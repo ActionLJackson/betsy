@@ -1,0 +1,35 @@
+import pickle
+import time
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.by import By
+from selenium.common.exceptions import TimeoutException
+import os
+import sys
+chrome_options = Options()
+chrome_options.add_argument('--no-sandbox')
+chrome_options.add_argument('--window-size=1420,1080')
+chrome_options.add_argument('--headless')
+chrome_options.add_argument('--disable-gpu')
+#chrome_options.add_argument("--headless")
+#chrome_options.add_argument("--window-size=1920x1080")
+chrome_options.add_argument("user-data-dir=selenium") 
+driver = webdriver.Chrome(chrome_options=chrome_options)
+driver.get(sys.argv[1])
+#clickable = '//span[@class="pggc-games-bar-date"]'
+clickable = '//span[text()="TOTAL"]'
+WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
+time.sleep(3)
+with open("selenium/action_ml.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+
+f.close()
+WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
+
+with open("selenium/action_total.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+
+f.close()
+driver.quit()
