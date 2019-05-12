@@ -2,15 +2,16 @@
 from bs4 import BeautifulSoup
 import re
 import datetime as dt
-#import psycopg2
+import psycopg2
 import sys
 
-#try:
-    #conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' password='cr4ck' port='5433'")
-#except:
-#    print "I am unable to connect to the database"
-#conn.autocommit = True
-#cur = conn.cursor()
+try:
+    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+except Exception as e:
+   print "I am unable to connect to the database: " , e
+   exit(1)
+conn.autocommit = True
+cur = conn.cursor()
 
 #gamets = sys.argv[1]
 
@@ -41,6 +42,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
+query = "SELECT gap_a FROM temp.rd where rot=%s and type=2"
 
 
 for sports in all_sports:
@@ -210,8 +212,7 @@ for sports in all_sports:
                     print "no matchup info"
         x=0
         for num in game_info:
-            for n in num.find_all('p'):
-                x = n.contents[0]
+            x = num.find('p').contents[0]
         p1=-1
         p2=-1
         g1=-1
@@ -300,8 +301,18 @@ for sports in all_sports:
         print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
         print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
+        rot = int(x)
+        cur.execute(query, (x,))
+        gap_a = cur.fetchone()
+        if cur.rowcount > 0:
+            gap_a_text = str(gap_a[0]) +  "% gap_a"
+        else:
+            gap_a_text  = ""
+
+        print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a
+
         if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
-            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -311,7 +322,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if ((p1-p2)>=20 and (p1-p2)*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
-            msg = str(gametime) + " OVER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " OVER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -321,7 +332,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15  and ('NFL' in sport)):
-            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])

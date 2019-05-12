@@ -1,0 +1,38 @@
+# -*- coding: utf-8 -*-
+from bs4 import BeautifulSoup
+import psycopg2
+import sys
+
+try:
+    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost'")
+except Exception as e:
+    print "I am unable to connect to the database ", e
+conn.autocommit = True
+cur = conn.cursor()
+
+sport = sys.argv[1]
+
+with open("selenium/action_total_" + sport + ".html") as fp:
+        soup = BeautifulSoup(fp, "html.parser")
+
+all_games = soup.find("table", {"class" : "view__table"})
+
+
+query = "INSERT into temp.rd as rd (rot, gap_a, type) VALUES(%s, %s, 2)"
+
+for row in all_games.findAll('tr')[1:]:
+    matchup_link = row.find('a',class_='game-matchup-link')
+    matchup_rot = matchup_link.find('span', class_ = 'text-muted').get_text()
+
+    
+    gap1 = row.find('div', class_='text-success').select_one('span.d-block').get_text().replace("+","").replace("%","")
+    gap2 = row.find('div', class_='text-success').select_one('span.d-block.mt-2').get_text().replace("+","").replace("%","")
+
+    if gap1 == "":
+        gap1 = 0
+    if gap2 == "":
+        gap2 = 0
+    gap = (-int(gap1), int(gap2)) [gap1 < gap2]
+
+    print "rotation: ", matchup_rot, "gap: ", gap
+    cur.execute(query, (matchup_rot, gap))
