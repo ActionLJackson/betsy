@@ -17,19 +17,21 @@ chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
-driver.get(sys.argv[1])
-#clickable = '//span[@class="pggc-games-bar-date"]'
-clickable = '//span[text()="TOTAL"]'
-WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(3)
-with open("selenium/action_ml.html", 'w') as f:
-    f.write(driver.page_source.encode('utf-8'))
+for sport in sys.argv[1:]:
+    website = "https://www.actionnetwork.com/" + sport + "/public-betting"
+    driver.get(website)
+    #clickable = '//span[@class="pggc-games-bar-date"]'
+    clickable = '//span[text()="TOTAL"]'
+    WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
+    time.sleep(3)
+    with open("selenium/action_side_" + sport + ".html", 'w') as f:
+        f.write(driver.page_source.encode('utf-8'))
 
-f.close()
-WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
+    f.close()
+    WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 
-with open("selenium/action_total.html", 'w') as f:
-    f.write(driver.page_source.encode('utf-8'))
+    with open("selenium/action_total_" + sport + ".html", 'w') as f:
+        f.write(driver.page_source.encode('utf-8'))
 
-f.close()
+    f.close()
 driver.quit()
