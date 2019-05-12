@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 from bs4 import BeautifulSoup
+from subprocess import call
 import re
 import datetime as dt
 import psycopg2
@@ -12,13 +13,9 @@ except Exception as e:
 conn.autocommit = True
 cur = conn.cursor()
 
-#gamets = sys.argv[1]
+sport = sys.argv[1]
 
-from subprocess import call
-call(["python", "get_action.py", "https://www.actionnetwork.com/mlb/public-betting"])
-
-
-with open("selenium/action_ml.html") as fp:
+with open("selenium/action_side_" + sport + ".html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
         
 
@@ -41,7 +38,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
-query = "INSERT into temp.rd as rd (rot, gap_a) VALUES(%s, %s) ON CONFLICT (rot) DO UPDATE SET gap_a=%s where rd.rot=%s"
+query = "INSERT into temp.rd as rd (rot, gap_a, type) VALUES(%s, %s, 1)"
 
 for row in all_games.findAll('tr')[1:]:
     matchup_link = row.find('a',class_='game-matchup-link')
@@ -58,7 +55,7 @@ for row in all_games.findAll('tr')[1:]:
     gap = (-int(gap1), int(gap2)) [gap1 < gap2]
 
     print "rotation: ", matchup_rot, "gap: ", gap
-    cur.execute(query, (matchup_rot, gap, gap, matchup_rot))
+    cur.execute(query, (matchup_rot, gap))
 
 #     all_tables = sports.find_all(class_='pggc-game')
 #     for table in all_tables:

@@ -2,22 +2,22 @@
 from bs4 import BeautifulSoup
 import re
 import datetime as dt
+import psycopg2
 import sys
 
-#try:
-#    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' password='cr4ck' port='5433'")
-#except:
-#    print "I am unable to connect to the database"
-#conn.autocommit = True
-#cur = conn.cursor()
+try:
+   conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+except Exception as e:
+   print "I am unable to connect to the database: " , e
+   exit(1)
+conn.autocommit = True
+cur = conn.cursor()
 
 #gamets = sys.argv[1]
 
 from subprocess import call
 
-#f = open("pregame_sides.html", "w")
 call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
-#f.close()
 
 with open("pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -41,7 +41,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
-
+query = "SELECT gap_a FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
@@ -193,8 +193,7 @@ for sports in all_sports:
                     print "no matchup info"
         x=0
         for num in game_info:
-            for n in num.find_all('p'):
-                x = n.contents[0]
+            x = num.find('p').contents[0]
         p1=-1
         p2=-1
         g1=-1
@@ -284,6 +283,17 @@ for sports in all_sports:
         print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
         print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
+        rot = int(x)
+        cur.execute(query, (x,))
+        gap_a = cur.fetchone()
+        if cur.rowcount > 0:
+            gap_a_text = str(gap_a[0]) +  "% gap_a"
+        else:
+            gap_a_text  = ""
+
+        print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a
+        
+
         if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport)):
             if g2-g1 > 0:
                 take_team = teams[0]
@@ -293,7 +303,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " CFB FADE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " CFB FADE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -303,7 +313,7 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
       
-        if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=50000):
+        if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=500):
             if g2-g1 < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -312,7 +322,7 @@ for sports in all_sports:
                 vs_team = teams[0]
                
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -331,7 +341,7 @@ for sports in all_sports:
                 vs_team = teams[0]
                
             instructions =  "Take " + take_team + " against " + vs_team
-            msg =  "UNLOAD ALERT, tickets on underdog!  " + str(gametime) + " cash: " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, open: " + str(open_gs) + " close: " + str(game_spread)
+            msg =  "UNLOAD ALERT, tickets on underdog!  " + str(gametime) + " cash: " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap,  " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
             if w_30 and not w_20:

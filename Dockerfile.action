@@ -3,10 +3,7 @@ FROM joyzoursky/python-chromedriver:2.7-selenium
 RUN pip install bs4 twilio psycopg2
 
 ADD monitor_sides_action.py /usr/workspace/monitor_sides_action.py
-ADD get_action.py /usr/workspace/get_action.py
-ADD login.py /usr/workspace/login.py
-ADD test5.py /usr/workspace/test5.py
-ADD twillio.py /usr/workspace/twillio.py
+ADD get_action_login.py /usr/workspace/get_action_login.py
 
 WORKDIR /usr/workspace/
 CMD ["python", "monitor_sides_action.py"]
