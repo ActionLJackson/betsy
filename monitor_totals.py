@@ -17,10 +17,10 @@ cur = conn.cursor()
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "pregame_totals.html"])
+call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 #f.close()
 
-with open("pregame_totals.html") as fp:
+with open("selenium/pregame_totals.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
         
 

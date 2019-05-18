@@ -32,7 +32,7 @@ for row in all_games.findAll('tr')[1:]:
         gap1 = 0
     if gap2 == "":
         gap2 = 0
-    gap = (-int(gap1), int(gap2)) [gap1 < gap2]
-
+    gap = (int(gap1), -int(gap2)) [gap1 < gap2]
+    
     print "rotation: ", matchup_rot, "gap: ", gap
     cur.execute(query, (matchup_rot, gap))
