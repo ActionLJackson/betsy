@@ -24,9 +24,15 @@ for row in all_games.findAll('tr')[1:]:
     matchup_link = row.find('a',class_='game-matchup-link')
     matchup_rot = matchup_link.find('span', class_ = 'text-muted').get_text()
 
-    
-    gap1 = row.find('div', class_='text-success').select_one('span.d-block').get_text().replace("+","").replace("%","")
-    gap2 = row.find('div', class_='text-success').select_one('span.d-block.mt-2').get_text().replace("+","").replace("%","")
+    gaps = row.find('div', class_='text-success').select('span.d-block')
+    try:
+        gap1 = gaps[0].get_text().replace("+","").replace("%","")
+        gap2 = gaps[1].get_text().replace("+","").replace("%","")
+    except Exception as e:
+        print "Unable to find gaps b/c: ", e
+        
+    # gap1 = row.find('div', class_='text-success').select_one('span.d-block').get_text().replace("+","").replace("%","")
+    # gap2 = row.find('div', class_='text-success').select_one('span.d-block.mt-2').get_text().replace("+","").replace("%","")
 
     if gap1 == "":
         gap1 = 0
