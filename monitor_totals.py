@@ -304,7 +304,9 @@ for sports in all_sports:
         rot = int(x)
         cur.execute(query, (x,))
         gap_a = cur.fetchone()
+        gap_t = 0
         if cur.rowcount > 0:
+            gap_t = int(gap_a[0])
             gap_a_text = str(gap_a[0]) +  "% gap_a"
         else:
             gap_a_text  = ""
@@ -333,6 +335,16 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15  and ('NFL' in sport)):
             msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            print msg
+            if w_20 and not w_five:
+                total_msg = "\n".join([total_msg, msg])
+            if w_five:
+                text_msg = "\n".join([text_msg, msg])
+            if w_30 and not w_20:
+                total_msg_30 = "\n".join([total_msg_30, msg])
+            sum_msg = "\n".join([sum_msg, msg])
+        if (abs(p1-p2)>=15  and abs(gap_t)>=15 and (p1-p2)*(gap_t)<0 and ('MLB' in sport)):
+            msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
