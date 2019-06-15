@@ -21,8 +21,8 @@ all_games = soup.find("table", {"class" : "view__table"})
 query = "INSERT into temp.rd as rd (rot, gap_a, type) VALUES(%s, %s, 2)"
 
 for row in all_games.findAll('tr')[1:]:
-    matchup_link = row.find('a',class_='game-matchup-link')
-    matchup_rot = matchup_link.find('span', class_ = 'text-muted').get_text()
+    #matchup_link = row.find('a',class_='game-matchup-link')
+    matchup_rot = row.select_one('span.pr-1.text-muted.fz-1').get_text()
 
     gaps = row.find('div', class_='text-success').select('span.d-block')
     try:
