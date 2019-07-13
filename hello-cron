@@ -1,0 +1,2 @@
+*/10 11-23 * * * root   cd /usr/workspace && python monitor.py > /proc/1/fd/1 2>/proc/1/fd/2
+
