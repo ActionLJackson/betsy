@@ -15,7 +15,7 @@ sport = sys.argv[1]
 with open("selenium/action_side_" + sport + ".html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-all_games = soup.find("table", {"class" : "view__table"})
+all_games = soup.find("table", {"class" : "table-layout__table"})
 
 
 query = "INSERT into temp.rd as rd (rot, gap_a, type) VALUES(%s, %s, 1)"
