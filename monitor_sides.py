@@ -288,12 +288,34 @@ for sports in all_sports:
         gap_a = cur.fetchone()
         if cur.rowcount > 0:
             gap_a_text = str(gap_a[0]) +  "% gap_a"
+            gap_a_num = int(gap_a[0])
         else:
             gap_a_text  = ""
+            gap_a_num = 0
 
-        print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a
+        print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
         
 
+
+        if (abs(g1-g2)>=15 and abs(gap_a_num)>=15):
+            if g2-g1 > 0:
+                take_team = teams[0]
+                vs_team = teams[1]
+            else:
+                take_team = teams[1]
+                vs_team = teams[0]
+            
+            instructions =  "Take " + take_team + " against " + vs_team
+            msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            print msg
+            if w_20 and not w_five:
+                total_msg = "\n".join([total_msg, msg])
+            if w_30 and not w_20:
+                total_msg_30 = "\n".join([total_msg_30, msg])
+            if w_five:
+                text_msg = "\n".join([text_msg, msg])
+            sum_msg = "\n".join([sum_msg, msg])
+            
         if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport)):
             if g2-g1 > 0:
                 take_team = teams[0]
