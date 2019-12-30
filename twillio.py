@@ -7,8 +7,8 @@ client = Client(account_sid, auth_token)
 message = client.messages \
                 .create(
                      body=sys.argv[1],
-                     from_='whatsapp:+14155238886',
-                     to='whatsapp:+17322663773'
+                     from_='+16066570872',
+                     to='+19086711711'
                  )
 
 print(message.sid)
