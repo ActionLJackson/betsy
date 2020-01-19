@@ -297,7 +297,7 @@ for sports in all_sports:
         
 
 
-        if (abs(g1-g2)>=15 and abs(gap_a_num)>=15):
+        if (abs(g1-g2)>=11 and abs(gap_a_num)>=11 and cash>=37000):
             if g2-g1 > 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -315,7 +315,7 @@ for sports in all_sports:
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
-            
+
         if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport)):
             if g2-g1 > 0:
                 take_team = teams[0]
