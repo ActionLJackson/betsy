@@ -23,9 +23,9 @@ for sport in sys.argv[1:]:
     driver.get(website)
     #clickable = '//span[@class="pggc-games-bar-date"]'
     #clickable = '//span[text()="TOTAL"]'
-    clickable = '//button[@aria-label="Previous Date"]'
-    WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-    time.sleep(3)
+    # clickable = '//button[@aria-label="Previous Date"]'
+    # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
+    time.sleep(5)
     with open("selenium/action_side_" + sport + ".html", 'w') as f:
         f.write(driver.page_source.encode('utf-8'))
 
