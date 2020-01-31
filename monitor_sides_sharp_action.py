@@ -2,6 +2,7 @@
 from bs4 import BeautifulSoup
 import psycopg2
 import sys
+import re
 
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost'")
@@ -18,7 +19,7 @@ with open("selenium/action_side_" + sport + ".html") as fp:
 all_games = soup.find("table", {"class" : "table-layout__table"})
 
 
-query = "INSERT into temp.rd as rd (rot, gap_a, type) VALUES(%s, %s, 1)"
+query = "INSERT into temp.rd as rd (rot, gap_a, crt, stm, rlm, mny, type) VALUES(%s, %s, %s, %s, %s, %s, 1)"
 
 for row in all_games.findAll('tr')[1:]:
     #matchup_link = row.find('a',class_='game-matchup-link')
@@ -29,6 +30,15 @@ for row in all_games.findAll('tr')[1:]:
         continue
     #print matchup_rot
     p = []
+    crt = 0
+    stm = 0
+    rlm = 0
+    mny = 0
+    
+    # if crt > "1":
+    #     print "match!"
+    #third_column = row.findAll('td')[7].findAll('div')[0]['style']
+    #print first_column, third_column
     data = row.findAll('div', class_='sharp-report__table-cell--text-center')
     for d in data:
         gaps = d.find('div', class_='d-block')
@@ -56,5 +66,22 @@ for row in all_games.findAll('tr')[1:]:
     #     gap2 = 0
     #gap = (-int(gap1), int(gap2)) [gap1 < gap2]
     gap = int(p[0]) - int(p[1])
-    print "rotation: ", matchup_rot, "gap: ", gap
-    cur.execute(query, (matchup_rot, gap))
+    
+    print "rotation: ", matchup_rot, "gap: ", gap,
+    crt1 = re.findall('opacity:(.*)', row.findAll('td')[6].findAll('div')[0]['style'])
+    crt2 = re.findall('opacity:(.*)', row.findAll('td')[6].findAll('div')[1]['style'])
+    crt = -float(crt1[0]) + float(crt2[0])
+    print "crt:", round(crt),
+    stm1 = re.findall('opacity:(.*)', row.findAll('td')[7].findAll('div')[0]['style'])
+    stm2 = re.findall('opacity:(.*)', row.findAll('td')[7].findAll('div')[1]['style'])
+    stm = -float(stm1[0]) + float(stm2[0])
+    print "stm:", round(stm),
+    rlm1 = re.findall('opacity:(.*)', row.findAll('td')[8].findAll('div')[0]['style'])
+    rlm2 = re.findall('opacity:(.*)', row.findAll('td')[8].findAll('div')[1]['style'])
+    rlm = -float(rlm1[0]) + float(rlm2[0])
+    print "rlm:", round(rlm),
+    mny1 = re.findall('opacity:(.*)', row.findAll('td')[9].findAll('div')[0]['style'])
+    mny2 = re.findall('opacity:(.*)', row.findAll('td')[9].findAll('div')[1]['style'])
+    mny = -float(mny1[0]) + float(mny2[0])
+    print "mny:", round(mny)
+    cur.execute(query, (matchup_rot, gap, round(crt), round(stm), round(rlm), round(mny)))

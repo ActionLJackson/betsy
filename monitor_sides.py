@@ -41,7 +41,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
-query = "SELECT gap_a FROM temp.rd where rot=%s and type=1"
+query = "SELECT gap_a, crt, stm, rlm, mny FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
@@ -285,20 +285,31 @@ for sports in all_sports:
 
         rot = int(x)
         cur.execute(query, (x,))
-        gap_a = cur.fetchone()
+        action = cur.fetchone()
         if cur.rowcount > 0:
-            gap_a_text = str(gap_a[0]) +  "% gap_a"
-            gap_a_num = int(gap_a[0])
+            crt=int(action[1])
+            stm=int(action[2]) 
+            rlm=int(action[3])
+            mny=int(action[4])
+            indic = crt + stm + rlm + mny
+            gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic"
+            gap_a_num = int(action[0])
         else:
             gap_a_text  = ""
             gap_a_num = 0
+            crt=0
+            stm=0
+            rlm=0
+            mny=0
+
+        
 
         print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
         
 
 
         if (abs(g1-g2)>=11 and abs(gap_a_num)>=11 and cash>=37000):
-            if g2-g1 > 0:
+            if g2-g1 < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
             else:
