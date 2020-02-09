@@ -324,7 +324,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " BIG BET ALERT: " + big_bet + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " BIG BET ALERT: " + str(big_bet) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
