@@ -41,7 +41,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
-query = "SELECT gap_a, crt, stm, rlm, mny FROM temp.rd where rot=%s and type=1"
+query = "SELECT gap_a, crt, stm, rlm, mny, big_bet FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
@@ -206,7 +206,13 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
         
-            
+            if cash>25000 and w_30:
+                carchive = percent[0]['href']
+                detail_file = x + "-carchive.html"
+                print "getting url: ", carchive
+                call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
+                call(["python", "monitor_big_bets.py", detail_file, x])
+
             for percentage in percent:
                     #print(percentage.prettify())
                     names = percentage.contents[0]
@@ -294,6 +300,8 @@ for sports in all_sports:
             indic = crt + stm + rlm + mny
             gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic"
             gap_a_num = int(action[0])
+            big_bet = action[5]
+            print big_bet
         else:
             gap_a_text  = ""
             gap_a_num = 0
@@ -301,12 +309,30 @@ for sports in all_sports:
             stm=0
             rlm=0
             mny=0
+            big_bet=0
 
         
 
         print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
         
-
+        if (abs(big_bet>0)):
+            if big_bet < 0:
+                take_team = teams[0]
+                vs_team = teams[1]
+            else:
+                take_team = teams[1]
+                vs_team = teams[0]
+            
+            instructions =  "Take " + take_team + " against " + vs_team
+            msg = str(gametime) + " BIG BET ALERT: " + big_bet + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            print msg
+            if w_20 and not w_five:
+                total_msg = "\n".join([total_msg, msg])
+            if w_30 and not w_20:
+                total_msg_30 = "\n".join([total_msg_30, msg])
+            if w_five:
+                text_msg = "\n".join([text_msg, msg])
+            sum_msg = "\n".join([sum_msg, msg])
 
         if (abs(g1-g2)>=11 and abs(gap_a_num)>=11 and cash>=37000):
             if g2-g1 < 0:
