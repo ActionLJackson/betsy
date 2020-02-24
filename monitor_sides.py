@@ -206,7 +206,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
         
-            if cash>25000:
+            if cash>25000 and w_30:
                 carchive = percent[0]['href']
                 detail_file = x + "-carchive.html"
                 print "getting url: ", carchive
