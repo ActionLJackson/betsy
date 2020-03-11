@@ -315,7 +315,7 @@ for sports in all_sports:
 
         print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
         
-        if (abs(big_bet>25000)):
+        if (abs(big_bet)>25000):
             if big_bet < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
