@@ -301,7 +301,9 @@ for sports in all_sports:
             gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic"
             gap_a_num = int(action[0])
             big_bet = action[5]
-            print big_bet
+            if big_bet == 'None':
+                big_bet=0
+            print "max bet found: ", big_bet
         else:
             gap_a_text  = ""
             gap_a_num = 0
