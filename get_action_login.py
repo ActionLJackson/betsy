@@ -18,13 +18,17 @@ chrome_options.add_argument('--disable-gpu')
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get("https://www.actionnetwork.com/login")
+with open("selenium/login.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+f.close()
 username = driver.find_element_by_id("email")
 password = driver.find_element_by_id("password")
 username.send_keys("pickalerts@gmail.com")
 password.send_keys("NhBmc9xvbS5A24X")
 #el = driver.find_element_by_xpath('//button[text()="Sign In"]')
-clickable = '//button[text()="Sign In"]'
-info = WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
+#clickable = '//button[@id="login-submit"]'
+#info = WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
+driver.find_element_by_id('login-button').click()
 time.sleep(3)
 for sport in sys.argv[1:]:
     website = "https://www.actionnetwork.com/" + sport + "/public-betting"
