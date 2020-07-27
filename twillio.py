@@ -1,13 +1,13 @@
 from twilio.rest import Client
 import sys
-account_sid = 'ACe5a608f73e0d37299208b99537be54a2'
-auth_token = '7efc6283f2987356a93517a4c73e329c'
+account_sid = 'ACebe492f73f736a08c1df17c618377794'
+auth_token = 'f44fc22d048c978c34cfbb0ae5e1fdfc'
 client = Client(account_sid, auth_token)
 
 message = client.messages \
                 .create(
                      body=sys.argv[1],
-                     from_='+16066570872',
+                     from_='+12566678175',
                      to='+19086711711'
                  )
 
