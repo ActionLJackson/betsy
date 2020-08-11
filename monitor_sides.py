@@ -421,15 +421,15 @@ print text_msg
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python", "twillio.py", text_msg])
+    call(["python", "slack.py", text_msg])
 
 if (total_msg != ""):
     print "within 20.. texting!"
-    call(["python", "twillio.py", "20 MIN WARNING: " + total_msg])   
+    call(["python", "slack.py", "20 MIN WARNING: " + total_msg])   
 
 if (total_msg_30 != ""):
     print "within 30.. texting!"
-    call(["python", "twillio.py", "30 MIN WARNING: " + total_msg_30])   
+    call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30])   
 
 print "review\n"
 print sum_msg
