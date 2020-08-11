@@ -6,4 +6,4 @@ COPY *.py /usr/workspace/
 #COPY selenium /usr/workspace/selenium
 
 WORKDIR /usr/workspace/
-CMD ["python", "login.py"]
+CMD ["python", "get_action_login.py", "mlb"]
