@@ -1,9 +1,9 @@
 from subprocess import call
 call(["python", "drop_data.py"])
-call(["python", "get_sharp_action.py", "mlb"])
-call(["python", "get_sharp_action.py", "nba"])
-call(["python", "monitor_sides_sharp_action.py", "mlb"])
-call(["python", "monitor_sides_sharp_action.py", "nba"])
+#call(["python", "get_sharp_action.py", "mlb"])
+#call(["python", "get_sharp_action.py", "nba"])
+#call(["python", "monitor_sides_sharp_action.py", "mlb"])
+#call(["python", "monitor_sides_sharp_action.py", "nba"])
 #call(["python", "monitor_sides_sharp_action.py", "ncaaf"])
 #call(["python", "monitor_sides_sharp_action.py", "nfl"])
 #call(["python", "monitor_sides_sharp_action.py", "nhl"])
