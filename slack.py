@@ -10,5 +10,5 @@ slack_client = SlackClient("xoxb-624891322981-1292743175765-ptU1fMYpDYOdhtIyImLf
 slack_client.api_call(
         "chat.postMessage",
         channel="betsy",
-        text="@joe " + sys.argv[1]
+        text=sys.argv[1]
     )
