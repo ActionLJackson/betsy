@@ -41,7 +41,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 '''
 #print query
 
-query = "SELECT gap_a, crt, stm, rlm, mny, big_bet FROM temp.rd where rot=%s and type=1"
+query = "SELECT gap_a, sharp, bigmoney, prosystems, model, experts, big_bet FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
@@ -203,6 +203,7 @@ for sports in all_sports:
         over_last=0
         cash2 = 0
         cash2_abv = ""
+        big_bet= 0
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
         
@@ -297,10 +298,11 @@ for sports in all_sports:
             stm=int(action[2]) 
             rlm=int(action[3])
             mny=int(action[4])
-            indic = crt + stm + rlm + mny
+            experts=int(action[5])
+            indic = crt + stm + rlm + mny + experts
             gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic"
             gap_a_num = int(action[0])
-            big_bet = action[5]
+            big_bet = action[6]
             if big_bet == 'None':
                 big_bet=0
             print "max bet found: ", big_bet

@@ -19,12 +19,12 @@ with open("selenium/action_side_" + sport + ".html") as fp:
 all_games = soup.find("table")
 
 
-query = "INSERT into temp.rd as rd (rot, gap_a, crt, stm, rlm, mny, type) VALUES(%s, %s, %s, %s, %s, %s, 1)"
+query = "INSERT into temp.rd as rd (rot, gap_a, sharp, bigmoney, prosystems, model, experts, type) VALUES(%s, %s, %s, %s, %s, %s, %s, 1)"
 
 for row in all_games.findAll('tr')[1:]:
     #matchup_link = row.find('a',class_='game-matchup-link')
     try:
-        matchup_rot = row.select_one('span.css-1ckcydd').get_text().strip()
+        matchup_rot = row.select_one('span.new-game-info__rot-number').get_text().strip()
     except Exception as e:
         print "Unable to find rotation number because: ", e
         continue
@@ -39,10 +39,10 @@ for row in all_games.findAll('tr')[1:]:
     #     print "match!"
     #third_column = row.findAll('td')[7].findAll('div')[0]['style']
     #print first_column, third_column
-    data = row.findAll('td', class_='e1dmxzgb1')
+    data = row.findAll('div', class_='sharp-report__percents-container')
 
     for d in data:
-        gaps = d.find('div')
+        gaps = d.find('span')
         # d1 = gaps.select('div.d-block.mt-1')[0].get_text()
         # d2 = gaps.select('div.d-block.mt-1')[1].get_text()
         # for g in gaps:
@@ -67,12 +67,22 @@ for row in all_games.findAll('tr')[1:]:
     #gap = (-int(gap1), int(gap2)) [gap1 < gap2]
     gap = 0
     if p[0] != "--":
-        gap = int(p[2]) - int(p[3])
+        gap = int(p[0]) - int(p[1])
 
     
     print "rotation: ", matchup_rot, "gap: ", gap
 
-    # crt1 = re.findall('opacity:(.*);', row.findAll('td')[6].findAll('div')[0]['style'])
+    buttons = row.findAll('button', class_='sharp-report__signal-button')
+    # print len(buttons)
+    # print buttons[2]["class"]
+    btz = []
+    for i in range(len(buttons)): 
+        if u'css-1etta45' in (buttons[i]["class"]):
+            btz.append(1)
+        else:
+            btz.append(0)
+
+    #crt1 = re.findall('opacity:(.*);', row.findAll('td')[6].findAll('div')[0]['style'])
     # crt2 = re.findall('opacity:(.*);', row.findAll('td')[6].findAll('div')[1]['style'])
     # print crt1, crt2
     # crt = -float(crt1[0]) + float(crt2[0])
@@ -89,4 +99,4 @@ for row in all_games.findAll('tr')[1:]:
     # mny2 = re.findall('opacity:(.*);', row.findAll('td')[9].findAll('div')[1]['style'])
     # mny = -float(mny1[0]) + float(mny2[0])
     # print "mny:", round(mny)
-    cur.execute(query, (matchup_rot, gap, round(crt), round(stm), round(rlm), round(mny)))
+    cur.execute(query, (matchup_rot, gap, btz[0] - btz[1], btz[2] - btz[3], btz[4]-btz[5], btz[6] - btz[7], btz[8] - btz[9]))
