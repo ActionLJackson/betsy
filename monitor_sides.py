@@ -300,7 +300,7 @@ for sports in all_sports:
             mny=int(action[4])
             experts=int(action[5])
             indic = crt + stm + rlm + mny + experts
-            gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic"
+            gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic "
             gap_a_num = int(action[0])
             big_bet = action[6]
             try:
