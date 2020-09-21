@@ -13,7 +13,11 @@ driver = webdriver.Remote(
                 'javascriptEnabled': True
             }
         )
-cookies = pickle.load(open("cookies.pkl", "rb"))
+try: 
+    cookies = pickle.load(open("cookies.pkl", "rb"))
+except:
+    print "no cookies exist"
+    cookies = []
 driver.implicitly_wait(10)
 
 if len(cookies) == 0:
