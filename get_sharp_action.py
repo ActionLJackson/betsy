@@ -14,11 +14,23 @@ chrome_options.add_argument('--no-sandbox')
 chrome_options.add_argument('--window-size=1420,1080')
 chrome_options.add_argument('--headless')
 chrome_options.add_argument('--disable-gpu')
-chrome_options.add_argument('--no-first-run')
-#chrome_options.add_argument("--headless")
+#chrome_options.add_argument('--no-first-run')r
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium")   
 driver = webdriver.Chrome(chrome_options=chrome_options)
+driver.get("https://www.actionnetwork.com/login")
+try:
+    username = driver.find_element_by_id("email")
+    password = driver.find_element_by_id("password")
+    username.send_keys("pickalerts@gmail.com")
+    password.send_keys("NhBmc9xvbS5A24X")
+    driver.find_element_by_id('login-submit').click()
+    time.sleep(3)
+except:
+    print "already logged in"
+# cookies = pickle.load(open("cookies1.pkl", "rb"))
+# for cookie in cookies:
+#     driver.add_cookie(cookie)
 for sport in sys.argv[1:]:
     website = "https://www.actionnetwork.com/" + sport + "/sharp-report"
     driver.get(website)
