@@ -50,8 +50,11 @@ for row in all_games.findAll('tr')[1:]:
             p.append(0)
        
     gap = 0
-    if p[0] != "--":
+    try: 
         gap = int(p[0]) - int(p[1])
+    except Exception as e:
+        print "Unable to find gaps b/c: ", e
+        gap = 0
 
     
     print "rotation: ", matchup_rot, "gap: ", gap
