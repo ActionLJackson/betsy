@@ -21,7 +21,7 @@ for sport in sys.argv[1:]:
     website = "https://www.actionnetwork.com/" + sport + "/public-betting"
     driver.get(website)
     #clickable = '//span[@class="pggc-games-bar-date"]'
-    clickable = '//span[text()="TOTAL"]'
+    clickable = '//span[text()="Total"]'
     WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
     time.sleep(3)
     with open("selenium/action_side_" + sport + ".html", 'w') as f:
