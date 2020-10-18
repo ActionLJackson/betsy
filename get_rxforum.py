@@ -56,7 +56,7 @@ cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'F
 #p = re.compile(r"\L<cappers>", cappers)
 divs = soup.find_all('div')
 
-with open('picks.txt') as f:
+with open('selenium/picks.txt') as f:
     mid_old = f.readline()
 f.close()
 for d in divs:
@@ -70,7 +70,7 @@ for d in divs:
                 message = d.find('blockquote').contents[0]
                 if re.findall(r"(?=("+'|'.join(cappers)+r"))",message):
                     print 'matched', message
-                    with open("picks.txt", 'w') as f:
+                    with open("selenium/picks.txt", 'w') as f:
                         f.write(str(mid))
                     f.close()
                     call(["python", "slack.py", message])
