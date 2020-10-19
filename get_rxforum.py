@@ -34,14 +34,15 @@ links = soup.find_all('a', class_='title')
 for l in links:
     match = re.match('(.+)Service Play Thread ' + datetime_ ,l.contents[0])
     if match:
-        print "forum found",
         forum = l['href']
+        print "forum found",
     # else:
     #     print l.contents[0]
 
 website = "http://www.therxforum.com/" + forum + "&page=100"
+print website
 driver.get(website)
-time.sleep(10)
+time.sleep(5)
 soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
 divs = soup.find_all('div')
 
@@ -52,7 +53,7 @@ divs = soup.find_all('div')
 #     soup = BeautifulSoup(fp, "html.parser")
 
 cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
-    'IndianCowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp']
+    'IndianCowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman']
 
 divs = soup.find_all('div')
 
@@ -63,17 +64,16 @@ for d in divs:
     if d.get('id'):
         match = re.match('post_message_(.+)' , d.get('id'))
         if match:
-            print "found id",
-            print match.group(1) 
+            #print match.group(1) 
             mid = match.group(1)
+            print "found id ", mid
             if mid_old != mid:
-                message = d.find('blockquote').contents[0]
-                if re.findall(r"(?=("+'|'.join(cappers)+r"))",message):
+                message = d.find('blockquote').get_text()
+                if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
                     print 'matched', message
                     with open("selenium/picks.txt", 'w') as f:
                         f.write(str(mid))
                     f.close()
                     call(["python", "slack.py", message])
-
     
 driver.quit()
