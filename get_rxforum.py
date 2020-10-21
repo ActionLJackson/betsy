@@ -53,7 +53,7 @@ divs = soup.find_all('div')
 #     soup = BeautifulSoup(fp, "html.parser")
 
 cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
-    'IndianCowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman']
+    'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman']
 
 divs = soup.find_all('div')
 
@@ -68,7 +68,7 @@ for d in divs:
             mid = match.group(1)
             print "found id ", mid
             if mid_old != mid:
-                message = d.find('blockquote').get_text()
+                message = d.find('blockquote').get_text().encode('utf-8')
                 if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
                     print 'matched', message
                     with open("selenium/picks.txt", 'w') as f:
