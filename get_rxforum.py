@@ -5,7 +5,16 @@ import sys
 import re
 import datetime as dt
 import sys
-import sqlite3
+
+import psycopg2
+
+try:
+   conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+except Exception as e:
+   print "I am unable to connect to the database: " , e
+   exit(1)
+conn.autocommit = True
+c = conn.cursor()
 
 from bs4 import BeautifulSoup
 from selenium import webdriver
@@ -18,20 +27,8 @@ from selenium.webdriver.support.ui import Select
 
 from subprocess import call
 
-try:
-    os.unlink('picks.db')
-except FileNotFoundError:
-    pass
 
-dbconn = sqlite3.connect('picks.db')
-c = dbconn.cursor()
 
-c.execute("pragma synchronous = off")
-c.execute("pragma journal_mode = memory")
-
-c.execute("""
-    select mid from picks where id = ?
-""", mid)
 
 
 chrome_options = Options()
@@ -75,7 +72,7 @@ cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'F
 
 divs = soup.find_all('div')
 
-
+query = "select mid from temp.picks where mid = %s"
 for d in divs:
     if d.get('id'):
         match = re.match('post_message_(.+)' , d.get('id'))
@@ -83,13 +80,13 @@ for d in divs:
             #print match.group(1) 
             mid = match.group(1)
             print "found id ", mid
-            c.execute("""select mid, count(*) as ct from picks where mid = ?""", mid)
+            c.execute(query, (int(mid),))
             row = c.fetchone()
-            if row[2] == 0:
+            if c.rowcount > 0:
                 message = d.find('blockquote').get_text().encode('utf-8')
                 if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
                     print 'matched', message
-                    c.execute("""insert into picks (mid) values (?})""", mid)
+                    c.execute("insert into temp.picks (mid) values (?)", (int(mid)))
                     call(["python", "slack.py", message])
     
 driver.quit()
