@@ -86,7 +86,7 @@ for d in divs:
                 message = d.find('blockquote').get_text().encode('utf-8')
                 if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
                     print 'matched', message
-                    c.execute("insert into temp.picks (mid) values (?)", (int(mid)))
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(mid)))
                     call(["python", "slack.py", message])
     
 driver.quit()
