@@ -4,6 +4,7 @@ import os
 import sys
 import re
 import datetime as dt
+from datetime import timedelta
 import sys
 
 import psycopg2
@@ -41,52 +42,63 @@ chrome_options.add_argument('--disable-gpu')
 chrome_options.add_argument("user-data-dir=selenium")   
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get("http://www.therxforum.com/forumdisplay.php?f=216")
-datetime_ = dt.datetime.now().strftime("%m/%d/%Y")
-print datetime_
+
 time.sleep(5)
 soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
+
+
 links = soup.find_all('a', class_='title')
-for l in links:
-    match = re.match('(.+)Service Play Thread ' + datetime_ ,l.contents[0])
-    if match:
-        forum = l['href']
-        print "forum found",
-    # else:
-    #     print l.contents[0]
-
-website = "http://www.therxforum.com/" + forum + "&page=100"
-print website
-driver.get(website)
-time.sleep(5)
-soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
-divs = soup.find_all('div')
-
-# with open("serviceplays.html", 'w') as f:
-#     f.write(driver.page_source.encode('utf-8'))
-
-# with open("serviceplays.html") as fp:
-#     soup = BeautifulSoup(fp, "html.parser")
-
-cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
-    'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman']
-
-divs = soup.find_all('div')
-
-query = "select mid from temp.picks where mid = %s"
-for d in divs:
-    if d.get('id'):
-        match = re.match('post_message_(.+)' , d.get('id'))
+for i in range(0,6):
+    datetime_ = dt.datetime.now() + timedelta(days=i) 
+    datestring = datetime_.strftime("%m/%d/%Y") 
+    print datestring
+    forum = ""
+    for l in links:
+        match = re.match('(.+)Service Play Thread ' + datestring ,l.contents[0])
         if match:
-            #print match.group(1) 
-            mid = match.group(1)
-            print "found id ", mid
-            c.execute(query, (int(mid),))
-            row = c.fetchone()
-            if c.rowcount == 0:  
-                message = d.find('blockquote').get_text().encode('utf-8')
-                if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
-                    print 'matched', message
-                    c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
-                    call(["python", "slack.py", message])
+            forum = l['href']
+            print "forum found",
+    if forum == "" and i<2: 
+        message = "forum not found for " + datestring + "!"
+        print message + " quitting.."
+        call(["python", "slack.py", message])
+        exit(0)
+    
+    website = "http://www.therxforum.com/" + forum + "&page=100"
+    print website
+    driver.get(website)
+    time.sleep(5)
+    soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
+    divs = soup.find_all('div')
+
+    # with open("serviceplays.html", 'w') as f:
+    #     f.write(driver.page_source.encode('utf-8'))
+
+    # with open("serviceplays.html") as fp:
+    #     soup = BeautifulSoup(fp, "html.parser")
+
+    cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
+        'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman']
+
+    divs = soup.find_all('div')
+
+    query = "select mid from temp.picks where mid = %s"
+    for d in divs:
+        if d.get('id'):
+            match = re.match('post_message_(.+)' , d.get('id'))
+            if match:
+                #print match.group(1) 
+                mid = match.group(1)
+                print "found id ", mid
+                c.execute(query, (int(mid),))
+                row = c.fetchone()
+                if c.rowcount == 0:  
+                    message = d.find('blockquote').get_text().encode('utf-8')
+                    if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
+                        if re.findall('Posting guidelines',message,flags=re.IGNORECASE):
+                            message = datestring + " " + website
+                        print 'matched', message
+                        c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
+                        call(["python", "slack.py", message])
     
 driver.quit()
