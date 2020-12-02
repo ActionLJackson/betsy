@@ -58,10 +58,11 @@ for i in range(0,6):
         if match:
             forum = l['href']
             print "forum found",
-    if forum == "" and i<2: 
+    if forum == "": 
         message = "forum not found for " + datestring + "!"
         print message + " quitting.."
-        call(["python", "slack.py", message])
+        if i<2: 
+            call(["python", "slack.py", message])
         exit(0)
     
     website = "http://www.therxforum.com/" + forum + "&page=100"
