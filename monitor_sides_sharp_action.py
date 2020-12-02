@@ -24,7 +24,7 @@ query = "INSERT into temp.rd as rd (rot, gap_a, sharp, bigmoney, prosystems, mod
 for row in all_games.findAll('tr')[1:]:
 
     try:
-        matchup_rot = row.select_one('span.new-game-info__rot-number').get_text().strip()
+        matchup_rot = row.select_one('span.game-info__rot-number').get_text().strip()
     except Exception as e:
         print "Unable to find rotation number because: ", e
         continue
