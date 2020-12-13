@@ -100,6 +100,6 @@ for i in range(0,6):
                             message = datestring + " " + website
                         print 'matched', message
                         c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
-                        call(["python", "slack.py", message])
+                        call(["python", "slack-rx.py", message])
     
 driver.quit()
