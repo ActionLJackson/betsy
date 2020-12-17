@@ -207,12 +207,12 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
         
-            if cash>25000 and w_30:
-                carchive = percent[0]['href']
-                detail_file = x + "-carchive.html"
-                print "getting url: ", carchive
-                call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
-                call(["python", "monitor_big_bets.py", detail_file, x])
+            # if cash>25000 and w_30:
+            #     carchive = percent[0]['href']
+            #     detail_file = x + "-carchive.html"
+            #     print "getting url: ", carchive
+            #     call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
+            #     call(["python", "monitor_big_bets.py", detail_file, x])
 
             for percentage in percent:
                     #print(percentage.prettify())
