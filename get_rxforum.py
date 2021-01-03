@@ -61,8 +61,8 @@ for i in range(0,6):
     if forum == "": 
         message = "forum not found for " + datestring + "!"
         print message + " quitting.."
-        if i<2: 
-            call(["python", "slack.py", message])
+        if i<1: 
+            call(["python", "slack-rx.py", message])
         exit(0)
     
     website = "http://www.therxforum.com/" + forum + "&page=100"
