@@ -359,7 +359,7 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
 
-        if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport)):
+        if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport) and cash>=37000):
             if g2-g1 > 0:
                 take_team = teams[0]
                 vs_team = teams[1]
