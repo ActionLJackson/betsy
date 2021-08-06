@@ -140,11 +140,14 @@ for sports in all_sports:
         total_spread = spreads_array[0]
         open_gs =  open_spreads_array[1]
         total_open = open_spreads_array[0]
+
         if abs(game_spread)>100:
             if game_spread < 0:
                 new = abs(100 / game_spread)
             else:
                 new = game_spread / 100
+        else:
+            new = 1
         print "open game spread", open_gs, " game close spread ",game_spread
         print "total open spread", total_open, " total close spread ", total_spread
 
@@ -320,7 +323,27 @@ for sports in all_sports:
         
 
         print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        
+        big_gap = new * cash * (g1-g2)
+        if (abs(big_gap)>25000):
+            if big_gap < 0:
+                take_team = teams[0]
+                vs_team = teams[1]
+            else:
+                take_team = teams[1]
+                vs_team = teams[0]
+            
+            instructions =  "Take " + take_team + " against " + vs_team
+            msg = str(gametime) + " BIG BET ALERT: " + str(big_gap) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            print msg
+            if w_20 and not w_five:
+                total_msg = "\n".join([total_msg, msg])
+            if w_30 and not w_20:
+                total_msg_30 = "\n".join([total_msg_30, msg])
+            if w_five:
+                text_msg = "\n".join([text_msg, msg])
+            sum_msg = "\n".join([sum_msg, msg])
+
+
         if (abs(big_bet)>25000):
             if big_bet < 0:
                 take_team = teams[0]
