@@ -140,11 +140,14 @@ for sports in all_sports:
         total_spread = spreads_array[0]
         open_gs =  open_spreads_array[1]
         total_open = open_spreads_array[0]
+
         if abs(game_spread)>100:
             if game_spread < 0:
                 new = abs(100 / game_spread)
             else:
                 new = game_spread / 100
+        else:
+            new = 1
         print "open game spread", open_gs, " game close spread ",game_spread
         print "total open spread", total_open, " total close spread ", total_spread
 
