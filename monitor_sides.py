@@ -325,7 +325,8 @@ for sports in all_sports:
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
-        big_gap = new * cash * ((g2-g1)/100)
+        diffpct = float(float(g2)-float(g1))/float(100))
+        big_gap = new * cash * diffpct
         if (abs(big_gap)>25000):
             if big_gap < 0:
                 take_team = teams[0]
