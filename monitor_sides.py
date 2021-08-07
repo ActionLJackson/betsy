@@ -327,7 +327,7 @@ for sports in all_sports:
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
         diffpct = (float(float(g2)-float(g1))/float(100))
         big_gap = new * cash * diffpct
-        if (abs(big_gap)>25000):
+        if (abs(big_gap)>25000 and abs(g1-g2)>=11):
             if big_gap < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -336,7 +336,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " BIG BET ALERT: " + str(big_gap) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " BIG BET ALERT: " + str(round(big_gap)) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
