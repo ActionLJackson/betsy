@@ -79,7 +79,7 @@ for i in range(0,6):
     #     soup = BeautifulSoup(fp, "html.parser")
 
     cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
-        'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman', 'Bet QL', "BetQL"]
+        'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman', 'Bet QL', "BetQL", 'Goodfella']
 
     divs = soup.find_all('div')
 
