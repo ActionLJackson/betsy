@@ -347,7 +347,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
 
 
-        if (abs(big_bet)>25000):
+        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(big_bet)>50000 and ('MLB' not in sport))):
             if big_bet < 0:
                 take_team = teams[0]
                 vs_team = teams[1]

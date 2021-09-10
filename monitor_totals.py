@@ -343,7 +343,7 @@ for sports in all_sports:
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
-        if (abs(p1-p2)>=15  and abs(gap_t)>=15 and (p1-p2)*(gap_t)<0 and ('MLB' in sport)):
+        if (abs(p1-p2)>=15 and ('MLB' in sport) and cash>=50000):
             msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
