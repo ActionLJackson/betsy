@@ -314,7 +314,7 @@ for sports in all_sports:
         print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a
 
         if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
-            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash-cash2) + " %: " + str(cash) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -324,7 +324,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if ((p1-p2)>=20 and (p1-p2)*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
-            msg = str(gametime) + " OVER ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " OVER ALERT cash:  " + str(cash-cash2) + " %: " + str(cash) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -334,7 +334,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15  and ('NFL' in sport)):
-            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash-cash2) + " %: " + str(cash) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -344,7 +344,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15 and ('MLB' in sport) and cash>=50000):
-            msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash-cash2) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash-cash2) + " %: " + str(cash) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])

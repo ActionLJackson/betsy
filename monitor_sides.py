@@ -336,7 +336,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " BIG BET ALERT: " + str(round(big_gap)) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " LARGE GAP ALERT: " + str(round(big_gap)) + " %:  " + str(g1) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -356,7 +356,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " BIG BET ALERT: " + str(big_bet) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " BIG BET ALERT: " + str(big_bet) + " %:  " + str(g1) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -375,7 +375,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
+            msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -394,7 +394,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " CFB FADE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
+            msg = str(gametime) + " CFB FADE ALERT cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -413,7 +413,7 @@ for sports in all_sports:
                 vs_team = teams[0]
                
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
+            msg = str(gametime) + " cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -432,7 +432,7 @@ for sports in all_sports:
                 vs_team = teams[0]
                
             instructions =  "Take " + take_team + " against " + vs_team
-            msg =  "UNLOAD ALERT, tickets on underdog!  " + str(gametime) + " cash: " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap,  " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
+            msg =  "UNLOAD ALERT, tickets on underdog!  " + str(gametime) + " cash: " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap,  " + gap_a_text +  " open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
             if w_30 and not w_20:
