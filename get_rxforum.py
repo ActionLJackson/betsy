@@ -47,14 +47,15 @@ time.sleep(5)
 soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
 
 
-links = soup.find_all('a', class_='title')
+links = soup.find_all('a',href=True)
 for i in range(0,6):
     datetime_ = dt.datetime.now() + timedelta(days=i) 
     datestring = datetime_.strftime("%m/%d/%Y") 
     print datestring
     forum = ""
     for l in links:
-        match = re.match('(.+)Service Play Thread ' + datestring ,l.contents[0])
+        #print(l['href'])
+        match = re.match('(.+)Service Play Thread ' + datestring ,str(l.contents[0])    )
         if match:
             forum = l['href']
             print "forum found",
@@ -65,7 +66,7 @@ for i in range(0,6):
             call(["python", "slack-rx.py", message])
         exit(0)
     
-    website = "http://www.therxforum.com/" + forum + "&page=100"
+    website = "https://www.therx.com" + forum + "page-100"
     print website
     driver.get(website)
     time.sleep(5)
