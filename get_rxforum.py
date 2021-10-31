@@ -79,23 +79,24 @@ for i in range(0,6):
     # with open("serviceplays.html") as fp:
     #     soup = BeautifulSoup(fp, "html.parser")
 
-    cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports',
+    cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports', 'Phil Steele',
         'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman', 'Bet QL', "BetQL", 'Goodfella', 'GIANNI THE GREEK']
 
-    divs = soup.find_all('div')
+    divs = soup.find_all('article', class_='message--post')
 
     query = "select mid from temp.picks where mid = %s"
     for d in divs:
         if d.get('id'):
-            match = re.match('post_message_(.+)' , d.get('id'))
+            match = re.match('js-post-(.+)' , d.get('id'))
             if match:
-                #print match.group(1) 
+                print match.group(1) 
                 mid = match.group(1)
                 print "found id ", mid
                 c.execute(query, (int(mid),))
                 row = c.fetchone()
                 if c.rowcount == 0:  
-                    message = d.find('blockquote').get_text().encode('utf-8')
+                    message = d.find('div', class_='bbWrapper').get_text().encode('utf-8')
+                    print message
                     if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
                         if re.findall('Posting guidelines',message,flags=re.IGNORECASE):
                             message = datestring + " " + website
