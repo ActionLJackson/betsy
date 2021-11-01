@@ -1,0 +1,21 @@
+WITH knn as (SELECT 
+d.date,
+d.rot,
+d.wager_sum,
+d.raw_tix_sum,
+d.open-d.close as omc,
+d.cash,
+d.tickets,
+d.picks,
+d.cover,
+case when d.cover>0 then 1 else 0 end as cover_b,
+abs( ((d.cash-m.cash)/s.cash) - ((cur.cash-m.cash)/s.cash) ) + 
+    abs( ((d.tickets-m.tickets)/s.tickets) - ((cur.tickets-m.tickets)/s.tickets) ) +
+    abs( (((d.tickets-d.cash)-m.gap)/s.gap) - (((cur.tickets-cur.cash)-m.gap)/s.gap) ) +
+    abs( (((d.open-d.close)-m.omc)/s.omc) - (((cur.open-cur.close)-m.omc)/s.omc) ) +
+    abs( ((d.wager_sum-s.wager_sum)/m.wager_sum) - ((cur.wager_sum-s.wager_sum)/m.wager_sum) ) 
+as delta
+FROM sports.data d JOIN sports.std_dev as s ON s.sp = LEFT(d.sport,3) JOIN sports.average as m on m.sp = LEFT(d.sport,3) 
+JOIN sports.data as cur on cur.id = %s
+WHERE LEFT(d.sport,3)=LEFT(cur.sport,3) and d.raw_tix_sum != 0 and d.cover !=0 and d.id != cur.id order by delta asc limit 10) 
+SELECT avg(cover_b) as p, avg(cover) as cover_margin, 1/avg(delta) as rank from knn

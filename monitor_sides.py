@@ -21,6 +21,12 @@ call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame
 
 with open("pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
+
+sql_file = open("select_knn.sql")
+sql_as_string = sql_file.read()
+
+sql_file2 = open("select_knn_list.sql")
+sql_as_string2 = sql_file2.read()
         
 
 def within_x_min(datetime_str,x_):
@@ -193,6 +199,7 @@ for sports in all_sports:
                     matchup = " ".join([matchup, re.sub('<[^<]+?>', '', str(n.contents[0]))])
                     teams.append(re.sub('<[^<]+?>', '', str(n.contents[0])))
                 except:
+                    teams.append("")
                     print "no matchup info"
         x=0
         for num in game_info:
@@ -294,40 +301,71 @@ for sports in all_sports:
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         rot = int(x)
-        cur.execute(query, (x,))
-        action = cur.fetchone()
-        if cur.rowcount > 0:
-            crt=int(action[1])
-            stm=int(action[2]) 
-            rlm=int(action[3])
-            mny=int(action[4])
-            experts=int(action[5])
-            indic = crt + stm + rlm + mny + experts
-            gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic "
-            gap_a_num = int(action[0])
-            big_bet = action[6]
-            try:
-                big_bet=int(big_bet)
-            except:
-                big_bet=0
-            print "max bet found: ", big_bet
-        else:
-            gap_a_text  = ""
-            gap_a_num = 0
-            crt=0
-            stm=0
-            rlm=0
-            mny=0
-            big_bet=0
+        # cur.execute(query, (x,))
+        # action = cur.fetchone()
+        # if cur.rowcount > 0:
+        #     crt=int(action[1])
+        #     stm=int(action[2]) 
+        #     rlm=int(action[3])
+        #     mny=int(action[4])
+        #     experts=int(action[5])
+        #     indic = crt + stm + rlm + mny + experts
+        #     gap_a_text = str(action[0]) +  "% gap_a " + str(indic) + " indic "
+        #     gap_a_num = int(action[0])
+        #     big_bet = action[6]
+        #     try:
+        #         big_bet=int(big_bet)
+        #     except:
+        #         big_bet=0
+        #     print "max bet found: ", big_bet
+        # else:
+        #     gap_a_text  = ""
+        #     gap_a_num = 0
+        #     crt=0
+        #     stm=0
+        #     rlm=0
+        #     mny=0
+        #     big_bet=0
+        gap_a_text  = ""
+        big_bet=0
 
-        
+        # adj_wager_sum = cash
+        # if raw_tix_sum > 0:
+        #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
+        #     print "adjust cash: "
+        query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+        " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
+        " where rd.rot=%s and rd.date=%s RETURNING id;"
+        cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+		    picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+		    picks, sport, teams[0], teams[1], x, gamets))
+        row = cur.fetchone()
+
+
+        cur.execute(sql_as_string, (row[0],))
+        knn = cur.fetchone()
+        if cur.rowcount > 0:
+            p_score=float(knn[0])
+            cover_margin=float(knn[1])
+            rank=float(knn[2])
+        else:
+            p_score=-1
+            cover_margin=0
+            rank=0
+        pmsg = ""
+       
+        pick_me = False
 
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
+        if abs(0.5-p_score)>=0.4 and abs(game_spread)<100:
+            pick_me = True
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
         diffpct = (float(float(g2)-float(g1))/float(100))
         big_gap = new * cash * diffpct
         if (abs(big_gap)>25000 and abs(g1-g2)>=11):
+            pick_me = True
             if big_gap < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -348,6 +386,7 @@ for sports in all_sports:
 
 
         if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(big_bet)>50000 and ('MLB' not in sport))):
+            pick_me = True
             if big_bet < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -366,26 +405,28 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
 
-        if (abs(g1-g2)>=11 and abs(gap_a_num)>=11 and cash>=37000):
-            if g2-g1 < 0:
-                take_team = teams[0]
-                vs_team = teams[1]
-            else:
-                take_team = teams[1]
-                vs_team = teams[0]
+        # if (abs(g1-g2)>=11 and abs(gap_a_num)>=11 and cash>=37000):
+        #     pick_me = True
+        #     if g2-g1 < 0:
+        #         take_team = teams[0]
+        #         vs_team = teams[1]
+        #     else:
+        #         take_team = teams[1]
+        #         vs_team = teams[0]
             
-            instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
-            print msg
-            if w_20 and not w_five:
-                total_msg = "\n".join([total_msg, msg])
-            if w_30 and not w_20:
-                total_msg_30 = "\n".join([total_msg_30, msg])
-            if w_five:
-                text_msg = "\n".join([text_msg, msg])
-            sum_msg = "\n".join([sum_msg, msg])
+        #     instructions =  "Take " + take_team + " against " + vs_team
+        #     msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
+        #     print msg
+        #     if w_20 and not w_five:
+        #         total_msg = "\n".join([total_msg, msg])
+        #     if w_30 and not w_20:
+        #         total_msg_30 = "\n".join([total_msg_30, msg])
+        #     if w_five:
+        #         text_msg = "\n".join([text_msg, msg])
+        #     sum_msg = "\n".join([sum_msg, msg])
 
         if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport) and cash>=37000):
+            pick_me = True
             if g2-g1 > 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -405,6 +446,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
       
         if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=50000):
+            pick_me = True
             if g2-g1 < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -423,6 +465,7 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=50000:
+            pick_me = True
             print "UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD"
             if g2-g1 < 0:
                 take_team = teams[0]
@@ -440,6 +483,25 @@ for sports in all_sports:
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
+
+        if pick_me:
+            cur.execute(sql_as_string2, (row[0],))
+            knn = cur.fetchall()
+            for k in knn:
+                pmsg = pmsg + str(k) + "\n"
+            pmsg = pmsg + "P-SCORE " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " "
+            
+            if (0.5-p_score) < 0:
+                take_team = teams[0]
+                vs_team = teams[1]
+            else:
+                take_team = teams[1]
+                vs_team = teams[0]
+            
+            instructions =  "Take " + take_team + " against " + vs_team
+            msg = str(gametime) + " P-SCORE ALERT cash:  " + pmsg + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            sum_msg = "\n".join([sum_msg, msg])
+            #print msg
 
  
     #end table loop
