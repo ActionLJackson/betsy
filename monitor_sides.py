@@ -506,12 +506,15 @@ for sports in all_sports:
             msg = str(gametime) + " P-SCORE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
+                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
+                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
+                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             sum_msg = "\n".join([sum_msg, msg])
-            sum_pmsg = "\n".join([sum_pmsg, pmsg])
+            #sum_pmsg = "\n".join([sum_pmsg, pmsg])
             #print msg
 
  
