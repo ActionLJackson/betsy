@@ -1,7 +1,7 @@
 WITH knn as (SELECT 
 d.away_team,
 d.home_team,
-d.date,
+to_char(d.date, 'MON/DD/YY') as date,
 d.rot,
 d.wager_sum,
 d.raw_tix_sum,
@@ -19,5 +19,5 @@ abs( ((d.cash-m.cash)/s.cash) - ((cur.cash-m.cash)/s.cash) ) +
 as delta
 FROM sports.data d JOIN sports.std_dev as s ON s.sp = LEFT(d.sport,3) JOIN sports.average as m on m.sp = LEFT(d.sport,3) 
 JOIN sports.data as cur on cur.id = %s
-WHERE LEFT(d.sport,3)=LEFT(cur.sport,3) and d.raw_tix_sum != 0 and d.cover !=0 and d.id != cur.id order by delta asc limit 10) 
+WHERE LEFT(d.sport,3)=LEFT(cur.sport,3) and d.raw_tix_sum != 0 order by delta asc limit 11) 
 SELECT date, rot, away_team, home_team, cash, tickets, omc, wager_sum, cover, delta as rank from knn
