@@ -346,11 +346,11 @@ for sports in all_sports:
 
         cur.execute(sql_as_string, (row[0],))
         knn = cur.fetchone()
-        if cur.rowcount > 0:
+        try:
             p_score=float(knn[0])
             cover_margin=float(knn[1])
             rank=float(knn[2])
-        else:
+        except:
             p_score=-1
             cover_margin=0
             rank=0
@@ -359,7 +359,7 @@ for sports in all_sports:
         pick_me = False
 
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        if abs(0.5-p_score)>=0.3 and abs(game_spread)<100:
+        if abs(0.5-p_score)>=0.3 and abs(game_spread)<100 and p_score>=0:
             pick_me = True
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
@@ -503,7 +503,7 @@ for sports in all_sports:
             pmsg = pmsg + "```"
 
             
-            msg = str(gametime) + " P-SCORE ALERT cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " P-SCORE ALERT: " + str(p_score) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])
