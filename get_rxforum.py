@@ -63,7 +63,7 @@ for i in range(0,6):
         message = "forum not found for " + datestring + "!"
         print message + " quitting.."
         if i<1: 
-            call(["python", "slack-rx.py", message])
+            call(["python", "slack.py", message, "service-plays"])
         exit(0)
     
     website = "https://www.therx.com" + forum + "page-100"
@@ -102,6 +102,6 @@ for i in range(0,6):
                             message = datestring + " " + website
                         print 'matched', message
                         c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
-                        call(["python", "slack-rx.py", message])
+                        call(["python", "slack.py", message, "service-plays"])
     
 driver.quit()

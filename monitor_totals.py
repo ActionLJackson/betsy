@@ -391,7 +391,7 @@ for sports in all_sports:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
         if pick_me:
-            if (0.5-p_score) < 0:
+            if (0.5-p_score) > 0:
                 instructions = "Take UNDER " + str(total_spread)
             else:
                 instructions = "Take OVER " + str(total_spread)
