@@ -417,7 +417,7 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])
             sum_msg = "\n".join([sum_msg, msg])
-            sum_pmsg = "\n".join([sum_pmsg, pmsg])
+            #sum_pmsg = "\n".join([sum_pmsg, pmsg])
     #end table loop
 #end sports loop
 text_msg= text_msg.lstrip()
