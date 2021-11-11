@@ -178,6 +178,11 @@ for sports in all_sports:
         w_30=False
         w_25=False
         gametime=""
+        # if game_time:
+        #     print game_time.contents[0]
+        # else:
+        #     game_time = "1:00 PM"
+
         if game_date and game_time:
             gamets = str(game_date.contents[0]) + " " + str(game_time.contents[0])
             print gamets
@@ -192,6 +197,9 @@ for sports in all_sports:
                 w_30=True
             if within_x_min(gamets,25):
                 w_25=True
+        else:
+            gamets=str(dt.datetime.now())
+            
         matchup = ""
         teams = []
         for names in team_names:
