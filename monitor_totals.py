@@ -324,9 +324,11 @@ for sports in all_sports:
         query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
             " WHERE sd.rot=%s and sd.date=%s RETURNING id;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
-        cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, x, gamets))
-        #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
-        row = cur.fetchone()
+        row = ["0"]
+        if gamets != "":
+            cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, x, gamets))
+            #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
+            row = cur.fetchone()
         if cur.rowcount > 0:
             cur.execute(sql_as_string, (row[0],))
             knn = cur.fetchone()

@@ -198,7 +198,7 @@ for sports in all_sports:
             if within_x_min(gamets,25):
                 w_25=True
         else:
-            gamets=str(dt.datetime.now())
+            gamets=""
             
         matchup = ""
         teams = []
@@ -346,10 +346,12 @@ for sports in all_sports:
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
         " where rd.rot=%s and rd.date=%s RETURNING id;"
-        cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-		    picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-		    picks, sport, teams[0], teams[1], x, gamets))
-        row = cur.fetchone()
+        row = ["0"]
+        if gamets != "":
+            cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+                picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+                picks, sport, teams[0], teams[1], x, gamets))
+            row = cur.fetchone()
 
 
         cur.execute(sql_as_string, (row[0],))
