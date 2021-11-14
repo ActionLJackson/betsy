@@ -105,7 +105,7 @@ for sports in all_sports:
             o = data.find_all('a', class_='pggc-col-data')
             for o_ in o:
                 try:
-                    print o_.contents[0]
+                    #print o_.contents[0]
                     match = re.match('(\d*[.]?\d*)([\+-]?.*)',o_.contents[0].replace(u"½",".5"))
                     if match:
                         if match.group(1):
