@@ -51,7 +51,9 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 query = "SELECT gap_a, sharp, bigmoney, prosystems, model, experts, big_bet FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
-    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
+    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace('COLLEGE BASKETBALL', 'CBB')
+    # if (str(sport).find("COLLEGE BASKET"):
+    #     sport = "CBB"
     print "doing ", sport
     all_tables = sports.find_all(class_='pggc-game')
     for table in all_tables:
@@ -475,7 +477,7 @@ for sports in all_sports:
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
-        if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=50000:
+        if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
             pick_me = True
             print "UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD UNLOAD"
             if g2-g1 < 0:
@@ -496,7 +498,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
 
         if pick_me and w_30:
-            if (0.5-p_score) < 0:
+            if (0.5-p_score) > 0:
                 take_team = teams[0]
                 vs_team = teams[1]
             else:
