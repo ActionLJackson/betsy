@@ -153,7 +153,7 @@ for sports in all_sports:
                     else:
                         print "bad regex"
                 except Exception as e:
-                    print "no odds found exception: ", e:
+                    print "no odds found exception: ", e
                     #print "no odds found"
                     spreads_array = [0,0]
 
