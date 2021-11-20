@@ -422,7 +422,7 @@ for sports in all_sports:
                 print "cant find list"
             pmsg = pmsg + "```"
 
-            msg = str(gametime) + " P-SCORE ALERT " + str(p_score) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " P-SCORE ALERT " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])
