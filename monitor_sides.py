@@ -51,7 +51,7 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 query = "SELECT gap_a, sharp, bigmoney, prosystems, model, experts, big_bet FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
-    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace('COLLEGE BASKETBALL', 'CBB')
+    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
     # if (str(sport).find("COLLEGE BASKET"):
     #     sport = "CBB"
     print "doing ", sport

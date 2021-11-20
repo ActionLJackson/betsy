@@ -52,7 +52,7 @@ query = "SELECT gap_a FROM temp.rd where rot=%s and type=2"
 
 
 for sports in all_sports:
-    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0]
+    sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
     print "doing ", sport
     all_tables = sports.find_all(class_='pggc-game')
     for table in all_tables:
