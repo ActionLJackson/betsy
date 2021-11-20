@@ -118,8 +118,8 @@ for sports in all_sports:
                             open_spreads_array.append(0)
                     else:
                         print "bad regex for open spreads"
-                except:
-                    print "no odds found"
+                except Exception as e:
+                    print "no odds found exception: ", e
                     open_spreads_array = [0,0]
                 
                     
@@ -371,7 +371,7 @@ for sports in all_sports:
         pick_me = False
 
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        if abs(0.5-p_score)>=0.3 and abs(game_spread)<100 and p_score>=0:
+        if abs(0.5-p_score)>=0.4 and abs(game_spread)<100 and p_score>=0:
             pick_me = True
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
