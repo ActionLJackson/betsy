@@ -361,7 +361,7 @@ for sports in all_sports:
         try:
             p_score=float(knn[0])
             cover_margin=float(knn[1])
-            rank=float(knn[2])
+            rank="{:.2f}".format(float(knn[2]))
         except:
             p_score=-1
             cover_margin=0
@@ -573,4 +573,5 @@ if (total_msg_30 != ""):
 
 print "review\n"
 print sum_msg
+#call(["python", "slack.py", sum_msg])
 #print(soup.prettify())
