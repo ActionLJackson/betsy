@@ -411,7 +411,12 @@ for sports in all_sports:
                 instructions = "Take UNDER " + str(total_spread)
             else:
                 instructions = "Take OVER " + str(total_spread)
-            pmsg = instructions + " P-SCORE " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            if (abs(0.5-p_score))>=0.3:
+                p_score_text=" *P-SCORE " + str(p_score) + "*"
+            else:
+                p_score_text=" P-SCORE " + str(p_score)
+
+            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
             
             try: 
                 cur.execute(sql_as_string2, (row[0],))
@@ -422,7 +427,7 @@ for sports in all_sports:
                 print "cant find list"
             pmsg = pmsg + "```"
 
-            msg = str(gametime) +  " " + str(sport) + " P-SCORE ALERT " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) +  " " + str(sport) + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])

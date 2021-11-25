@@ -504,18 +504,23 @@ for sports in all_sports:
             else:
                 take_team = teams[1]
                 vs_team = teams[0]
+
+            if (abs(0.5-p_score))>=0.3:
+                p_score_text = " *P-SCORE " + str(p_score) + "*"
+            else:
+                p_score_text = " P-SCORE " + str(p_score)
             
             instructions =  "Take " + take_team + " against " + vs_team
             
             cur.execute(sql_as_string2, (row[0],))
             knn = cur.fetchall()
-            pmsg = instructions + " P-SCORE " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
             for k in knn:
                 pmsg = pmsg + str(k) + "\n"
             pmsg = pmsg + "```"
 
             
-            msg = str(gametime) + " " + str(sport) + " P-SCORE ALERT: " + str(p_score) + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " " + str(sport) + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])
