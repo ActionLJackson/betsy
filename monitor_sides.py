@@ -227,13 +227,16 @@ for sports in all_sports:
         big_bet= 0
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
-        
-            # if cash>25000 and w_30:
-            #     carchive = percent[0]['href']
-            #     detail_file = x + "-carchive.html"
-            #     print "getting url: ", carchive
-            #     call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
-            #     call(["python", "monitor_big_bets.py", detail_file, x])
+
+            if w_30:
+                try:
+                    carchive = percent[0]['href']
+                    detail_file = x + "-carchive.html"
+                    print "getting url: ", carchive
+                    call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
+                    call(["python", "monitor_big_bets.py", detail_file, x])
+                except:
+                    print "get carchive failed"
 
             for percentage in percent:
                     #print(percentage.prettify())
@@ -347,7 +350,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date=%s RETURNING id;"
+        " where rd.rot=%s and rd.date=%s RETURNING id,big_bet;"
         row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
@@ -355,6 +358,12 @@ for sports in all_sports:
                 picks, sport, teams[0], teams[1], x, gamets))
             row = cur.fetchone()
 
+        try: 
+            big_bet=row[1]
+            ratio = big_bet / cash
+        except:
+            big_bet=0
+            ratio = 0
 
         cur.execute(sql_as_string, (row[0],))
         knn = cur.fetchone()
@@ -371,7 +380,7 @@ for sports in all_sports:
         pick_me = False
 
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        if abs(0.5-p_score)>=0.4 and abs(game_spread)<100 and p_score>=0:
+        if abs(0.5-p_score)>=0.3 and abs(game_spread)<100 and p_score>=0:
             pick_me = True
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
@@ -398,7 +407,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
 
 
-        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(big_bet)>50000 and ('MLB' not in sport))):
+        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.1 and ('MLB' not in sport))):
             pick_me = True
             if big_bet < 0:
                 take_team = teams[0]
