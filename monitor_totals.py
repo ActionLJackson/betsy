@@ -13,7 +13,10 @@ except Exception as e:
 conn.autocommit = True
 cur = conn.cursor()
 
-#gamets = sys.argv[1]
+try:
+    print_all = bool(sys.argv[1] == "print")
+except:
+    print_all = False
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
@@ -245,7 +248,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if cash>15000 and w_30:
+            if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
                     detail_file = x + "-total-carchive.html"
@@ -394,6 +397,7 @@ for sports in all_sports:
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
+
         if ((p1-p2)>=20 and (p1-p2)*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
             pick_me = True
             msg = str(gametime) + " OVER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
@@ -427,7 +431,8 @@ for sports in all_sports:
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
             sum_msg = "\n".join([sum_msg, msg])
-        if pick_me and w_30:
+
+        if pick_me and (w_30 or print_all):
             if (0.5-p_score) > 0:
                 instructions = "Take UNDER " + str(total_spread) + " max bet:" + str(big_bet) 
             else:
@@ -446,6 +451,7 @@ for sports in all_sports:
                     pmsg = pmsg + str(k) + "\n"
             except:
                 print "cant find list"
+
             pmsg = pmsg + "```"
 
             msg = str(gametime) +  " " + str(sport) + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 

@@ -13,8 +13,10 @@ except Exception as e:
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
-
-#gamets = sys.argv[1]
+try:
+    print_all = bool(sys.argv[1] == "print")
+except:
+    print_all = False
 
 from subprocess import call
 
@@ -229,7 +231,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if cash>15000 and w_30:
+            if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
                     detail_file = x + "-carchive.html"
@@ -508,7 +510,7 @@ for sports in all_sports:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
 
-        if pick_me and w_30:
+        if pick_me and (w_30 or print_all):
             if (0.5-p_score) > 0:
                 take_team = teams[0]
                 vs_team = teams[1]
@@ -584,5 +586,9 @@ if (total_msg_30 != ""):
 
 print "review\n"
 print sum_msg
-#call(["python", "slack.py", sum_msg])
+if print_all:
+    call(["python", "slack.py", sum_msg])
+    if (sum_pmsg != ""):
+        print "sending knn data"
+        call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 #print(soup.prettify())
