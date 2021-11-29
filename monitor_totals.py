@@ -432,7 +432,7 @@ for sports in all_sports:
                 instructions = "Take UNDER " + str(total_spread) + " max bet:" + str(big_bet) 
             else:
                 instructions = "Take OVER " + str(total_spread) + " max bet:" + str(big_bet) 
-            if (abs(0.5-p_score))>=0.3:
+            if (abs(0.5-p_score))>=0.3 or (ratio>=0.25):
                 p_score_text=" *P-SCORE " + str(p_score) + "*"
             else:
                 p_score_text=" P-SCORE " + str(p_score)
