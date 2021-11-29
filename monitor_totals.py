@@ -334,7 +334,7 @@ for sports in all_sports:
 
         rot = int(x)
         query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
-            " WHERE sd.rot=%s and sd.date=%s RETURNING id,bet_bet_t;"
+            " WHERE sd.rot=%s and sd.date=%s RETURNING id,big_bet_t;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
