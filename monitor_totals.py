@@ -334,7 +334,7 @@ for sports in all_sports:
 
         rot = int(x)
         query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
-            " WHERE sd.rot=%s and sd.date=%s RETURNING id;"
+            " WHERE sd.rot=%s and sd.date=%s RETURNING id,bet_bet_t;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
@@ -343,14 +343,19 @@ for sports in all_sports:
             row = cur.fetchone()
         if cur.rowcount > 0:
             cur.execute(sql_as_string, (row[0],))
+            
             knn = cur.fetchone()
             try:
+                big_bet = row[1]
+                ratio = big_bet / cash
                 p_score=float(knn[0])
                 cover_margin=float(knn[1])
                 rank="{:.2f}".format(float(knn[2]))
             except:
                 p_score=-1
                 cover_margin=0
+                big_bet = 0 
+                ratio = 0 
                 rank=0
         else:
             p_score=-1
@@ -375,7 +380,7 @@ for sports in all_sports:
 
         if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
             pick_me = True
-            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " UNDER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -386,7 +391,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
         if ((p1-p2)>=20 and (p1-p2)*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
             pick_me = True
-            msg = str(gametime) + " OVER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " OVER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -397,7 +402,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15  and ('NFL' in sport)):
             pick_me = True
-            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -408,7 +413,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
         if (abs(p1-p2)>=15 and ('MLB' in sport) and cash>=50000):
             pick_me = True
-            msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
@@ -419,9 +424,9 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
         if pick_me and w_30:
             if (0.5-p_score) > 0:
-                instructions = "Take UNDER " + str(total_spread)
+                instructions = "Take UNDER " + str(total_spread) + " max bet:" + str(big_bet) 
             else:
-                instructions = "Take OVER " + str(total_spread)
+                instructions = "Take OVER " + str(total_spread) + " max bet:" + str(big_bet) 
             if (abs(0.5-p_score))>=0.3:
                 p_score_text=" *P-SCORE " + str(p_score) + "*"
             else:
@@ -438,7 +443,7 @@ for sports in all_sports:
                 print "cant find list"
             pmsg = pmsg + "```"
 
-            msg = str(gametime) +  " " + str(sport) + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread)
+            msg = str(gametime) +  " " + str(sport) + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
                 sum_pmsg = "\n".join([sum_pmsg, pmsg])
