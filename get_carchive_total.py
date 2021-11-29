@@ -22,7 +22,7 @@ driver.get(sys.argv[1])
 driver.implicitly_wait(5) # seconds
 time.sleep(3)
 select = Select(driver.find_element_by_id('pgFilterBetType'))
-select.select_by_index(1)
+select.select_by_index(2)
 load_more=0
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
