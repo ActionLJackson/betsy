@@ -361,6 +361,8 @@ for sports in all_sports:
             p_score=-1
             cover_margin=0
             rank=0
+            big_bet = 0 
+            ratio = 0 
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
