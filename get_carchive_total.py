@@ -20,13 +20,13 @@ chrome_options.add_argument("user-data-dir=selenium")
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
 driver.implicitly_wait(5) # seconds
-time.sleep(5)
+time.sleep(3)
 selects = driver.find_elements_by_xpath("//select[@id='pgFilterBetType']")
 for ii in selects:
     select = Select(ii)
     select.select_by_value('2')
 
-time.sleep(10)
+time.sleep(3)
 load_more=0
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
