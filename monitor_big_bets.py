@@ -14,7 +14,7 @@ except Exception as e:
 conn.autocommit = True
 cur = conn.cursor()
 
-#date = sys.argv[2]
+date = sys.argv[3]
 rot = sys.argv[2]
 
 with open(sys.argv[1]) as fp:
@@ -28,7 +28,7 @@ all_moves = soup.find_all(class_='pg-move-list')
 all_moves_road = soup.find_all(class_='pg-move-list')
 all_moves_home = soup2.find_all(class_='pg-move-list')
 
-query = "UPDATE temp.rd SET big_bet=%s where rot=%s"
+query = "UPDATE sports.data SET big_bet=%s where rot=%s and date::date=%s"
 
 max_bet=0
 side = 0
@@ -150,6 +150,6 @@ for move in all_moves_home:
         p_cash=cash
 
 if max_bet > 0:
-    cur.execute(query, ((max_bet*side), rot))
+    cur.execute(query, ((max_bet*side), rot, date))
     print "max bet:", max_bet*side
 

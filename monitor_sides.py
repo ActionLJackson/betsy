@@ -4,6 +4,7 @@ import re
 import datetime as dt
 import psycopg2
 import sys
+import os
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -232,9 +233,10 @@ for sports in all_sports:
                 try:
                     carchive = percent[0]['href']
                     detail_file = x + "-carchive.html"
+                    #if not os.path.isfile(detail_file) or not os.path.isfile(detail_file + "2"):
                     print "getting url: ", carchive
                     call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
-                    call(["python", "monitor_big_bets.py", detail_file, x])
+                    call(["python", "monitor_big_bets.py", detail_file, x,gamets])
                 except:
                     print "get carchive failed"
 
