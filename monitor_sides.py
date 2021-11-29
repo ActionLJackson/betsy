@@ -229,7 +229,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if w_30:
+            if cash>15000 and w_30:
                 try:
                     carchive = percent[0]['href']
                     detail_file = x + "-carchive.html"
@@ -409,7 +409,7 @@ for sports in all_sports:
             sum_msg = "\n".join([sum_msg, msg])
 
 
-        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.1 and ('MLB' not in sport))):
+        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
             pick_me = True
             if big_bet < 0:
                 take_team = teams[0]
@@ -419,7 +419,7 @@ for sports in all_sports:
                 vs_team = teams[0]
             
             instructions =  "Take " + take_team + " against " + vs_team
-            msg = str(gametime) + " BIG BET ALERT: " + str(big_bet) + " %:  " + str(g1) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
+            msg = str(gametime) + " *BIG BET RATIO ALERT*: " + str(big_bet) + " %:  " + str(g1) + " cash:  " + str(cash_abv) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread)
             print msg
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])

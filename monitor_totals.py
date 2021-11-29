@@ -245,7 +245,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if w_30:
+            if cash>15000 and w_30:
                 try:
                     carchive = percent[0]['href']
                     detail_file = x + "-total-carchive.html"
@@ -380,7 +380,7 @@ for sports in all_sports:
         if abs(0.5-p_score)>=0.4 and p_score>=0:
             pick_me = True
         
-        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.1 and ('MLB' not in sport))):
+        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
             pick_me = True
 
         if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
