@@ -6,6 +6,12 @@ import datetime as dt
 import psycopg2
 import sys
 
+# def within_x_min(d1_,d2_,x):
+#     d1 = dt.datetime.strptime(d1_, "%I:%M %p")
+#     d2 = dt.datetime.strptime(d2_, "%I:%M %p")
+#     #dt.timedelta(minutes=x)
+#     return abs(d2 - d1) <= dt.timedelta(minutes=x)
+
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -14,21 +20,21 @@ except Exception as e:
 conn.autocommit = True
 cur = conn.cursor()
 
-date = sys.argv[3]
-rot = sys.argv[2]
+date = sys.argv[2]
+rot = sys.argv[3]
 
-with open(sys.argv[1]) as fp:
+dir = "pregame_side/detail/"
+with open(dir + sys.argv[1] + ".html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-with open(sys.argv[1] + "2") as fp:
+with open(dir + sys.argv[1] + ".html2") as fp:
         soup2 = BeautifulSoup(fp, "html.parser")
-        
 
-all_moves = soup.find_all(class_='pg-move-list')
 all_moves_road = soup.find_all(class_='pg-move-list')
 all_moves_home = soup2.find_all(class_='pg-move-list')
 
-query = "UPDATE sports.data SET big_bet=%s where rot=%s and date::date=%s"
+query = "INSERT into sports.data as rd (date, rot, big_bet) VALUES (%s, %s, %s) ON CONFLICT (date,rot)" \
+        " DO UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s"
 
 max_bet=0
 side = 0
@@ -144,12 +150,13 @@ for move in all_moves_home:
                 
                 
                 # break
-     
+        else:
+            n=0
         j= j+1
         p_n=n
         p_cash=cash
 
 if max_bet > 0:
-    cur.execute(query, ((max_bet*side), rot, date))
-    print "max bet:", max_bet*side
+    cur.execute(query, (date, rot, (max_bet*side), (max_bet*side), date, rot))
+    print "date: ",date, "rot: ",rot, "max bet side:", max_bet*side
 

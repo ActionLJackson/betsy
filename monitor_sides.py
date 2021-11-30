@@ -234,13 +234,15 @@ for sports in all_sports:
             if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
-                    detail_file = x + "-carchive.html"
-                    #if not os.path.isfile(detail_file) or not os.path.isfile(detail_file + "2"):
+                    datetime_ = dt.datetime.strptime(gamets, "%m/%d/%y %I:%M %p")
+                    strdate = datetime_.strftime("%Y-%m-%d")
+                    detail_file =  x + "-" + strdate
                     print "getting url: ", carchive
-                    call(["python", "get_carchive.py", "https://pregame.com" + carchive, detail_file])
-                    call(["python", "monitor_big_bets.py", detail_file, x,gamets])
-                except:
-                    print "get carchive failed"
+                    call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
+                    call(["python", "monitor_big_bets.py", detail_file, gamets, x])
+                    call(["python", "monitor_big_bets_total.py", detail_file, gamets, x])
+                except Exception as e:
+                    print "get carchive failed: ", e 
 
             for percentage in percent:
                     #print(percentage.prettify())
@@ -585,10 +587,11 @@ if (total_msg_30 != ""):
 #     call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 
 print "review\n"
-print sum_msg
+
 if print_all:
-    call(["python", "slack.py", sum_msg])
-    if (sum_pmsg != ""):
-        print "sending knn data"
-        call(["python", "slack.py", sum_pmsg, "betsy-knn"])
+    print sum_msg
+    # call(["python", "slack.py", sum_msg])
+    # if (sum_pmsg != ""):
+    #     print "sending knn data"
+    #     call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 #print(soup.prettify())
