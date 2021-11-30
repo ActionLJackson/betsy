@@ -20,7 +20,6 @@ chrome_options.add_argument("user-data-dir=selenium")
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
 driver.implicitly_wait(5) # seconds
-time.sleep(3)
 
 dir = "pregame_side/detail/"
 load_more=0
@@ -29,8 +28,15 @@ try:
     load_more=1
 except:
     print "no load-more button: "
+    
 if load_more==1:
     time.sleep(3)
+
+try: 
+    team = driver.find_element_by_class_name('pg-val--selected-team').text
+    #print team
+except:
+    team = "NA"
 
 with open(dir + sys.argv[2] + ".html", 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
@@ -38,7 +44,19 @@ with open(dir + sys.argv[2] + ".html", 'w') as f:
 f.close()
 
 driver.find_element_by_id('HomeTeam').click()
-time.sleep(3)
+#time.sleep(3)
+try:
+    selected = driver.find_element_by_class_name('pg-val--selected-team').text
+    n=0
+    while selected == team and n<3:
+        selected = driver.find_element_by_class_name('pg-val--selected-team').text
+        n = n+1
+        time.sleep(1)
+    
+    if n>=3:
+        time.sleep(1)
+except:
+    print "can't load data for side"
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
@@ -60,7 +78,20 @@ for ii in selects:
     select = Select(ii)
     select.select_by_value('2')
 
-time.sleep(3)
+#time.sleep(3)
+try:
+    selected = ""
+    n=0
+    while selected != "UN" and n<3:
+        selected = driver.find_element_by_class_name('pg-val--selected-team').text
+        n = n+1
+        time.sleep(1)
+
+    if n>=3:
+        time.sleep(1)
+
+except:
+    print "can't load data for totals"
 
 load_more=0
 try: 
@@ -68,6 +99,7 @@ try:
     load_more=1
 except:
     print "no load-more button: "
+    
 if load_more==1:
     time.sleep(3)
 
@@ -76,6 +108,17 @@ with open(dir + sys.argv[2] + ".html2", 'w') as f:
 
 f.close()
 driver.find_element_by_id('AwayTeam').click()
+try:
+    selected = ""
+    n=0
+    while selected != "OV" and n<3:
+        selected = driver.find_element_by_class_name('pg-val--selected-team').text
+        n = n+1
+        time.sleep(1)
+    if n>=3:
+        time.sleep(1)
+except:
+    print "can't load data for totals"
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
