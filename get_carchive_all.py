@@ -38,6 +38,7 @@ with open(dir + sys.argv[2] + ".html", 'w') as f:
 f.close()
 
 driver.find_element_by_id('HomeTeam').click()
+time.sleep(3)
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
@@ -75,6 +76,7 @@ with open(dir + sys.argv[2] + ".html", 'w') as f:
 
 f.close()
 driver.find_element_by_id('HomeTeam').click()
+time.sleep(3)
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
