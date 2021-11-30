@@ -71,12 +71,11 @@ except:
 if load_more==1:
     time.sleep(3)
 
-with open(dir + sys.argv[2] + ".html", 'w') as f:
+with open(dir + sys.argv[2] + ".html2", 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 f.close()
-driver.find_element_by_id('HomeTeam').click()
-time.sleep(3)
+driver.find_element_by_id('AwayTeam').click()
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
@@ -86,7 +85,7 @@ except:
 if load_more==1:
     time.sleep(3)
 
-with open(dir + sys.argv[2] + ".html" + "2", 'w') as f:
+with open(dir + sys.argv[2] + ".html", 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 f.close()
