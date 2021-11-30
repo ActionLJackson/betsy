@@ -30,14 +30,14 @@ with open(dir + sys.argv[1] + ".html") as fp:
 with open(dir + sys.argv[1] + ".html2") as fp:
         soup2 = BeautifulSoup(fp, "html.parser")
 
-all_moves_road = soup.find_all(class_='pg-move-list')
-all_moves_home = soup2.find_all(class_='pg-move-list')
+all_moves_over = soup.find_all(class_='pg-move-list')
+all_moves_under = soup2.find_all(class_='pg-move-list')
 
 query = "UPDATE sports.data SET big_bet_t=%s where date::date=%s and rot=%s"
 
 max_bet=0
 side = 0
-for move in all_moves_road:
+for move in all_moves_over:
 
     total_cash = move.find_all('td', class_='pg-col--cash-action')
     cash_percent = move.find_all(class_='pg-col--cash-percent')
@@ -87,7 +87,7 @@ for move in all_moves_road:
             if d_cash > max_bet and d_n == 1:
 
                 max_bet=d_cash
-                side = -1
+                side = 1
                 # cur.execute(query, ((d_cash), d_n, d_ts, date, rot))
                 # break
         else:
@@ -96,7 +96,7 @@ for move in all_moves_road:
         p_n = n
         p_cash = cash
 
-for move in all_moves_home:
+for move in all_moves_under:
 
     total_cash = move.find_all('td', class_='pg-col--cash-action')
     cash_percent = move.find_all(class_='pg-col--cash-percent')
@@ -146,7 +146,7 @@ for move in all_moves_home:
             if d_cash > max_bet and d_n==1:
 
                 max_bet=d_cash
-                side = 1
+                side = -1
                 
                 
                 # break
