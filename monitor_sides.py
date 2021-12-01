@@ -13,8 +13,10 @@ except Exception as e:
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
+print_all = False
 try:
-    print_all = bool(sys.argv[1] == "print")
+    if len(sys.argv)>1:
+        print_all=True
 except:
     print_all = False
 
