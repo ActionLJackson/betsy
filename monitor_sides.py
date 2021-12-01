@@ -233,7 +233,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if cash>15000 and (w_30 or print_all):
+            if cash>15000 and w_30:
                 try:
                     carchive = percent[0]['href']
                     datetime_ = dt.datetime.strptime(gamets, "%m/%d/%y %I:%M %p")
