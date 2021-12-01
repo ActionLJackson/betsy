@@ -13,10 +13,8 @@ except Exception as e:
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
-print_all = False
 try:
-    if len(sys.argv)>1:
-        print_all=True
+    print_all = bool(sys.argv[1] == "print")
 except:
     print_all = False
 
@@ -233,7 +231,7 @@ for sports in all_sports:
         for data in cash_percent:
             percent = data.find_all('a', class_='pggc-col-data')
 
-            if cash>15000 and w_30:
+            if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
                     datetime_ = dt.datetime.strptime(gamets, "%m/%d/%y %I:%M %p")
@@ -442,7 +440,7 @@ for sports in all_sports:
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
             pick_me = True
-            msg =  "UNLOAD ALERT, tickets on underdog!  "   
+            msg = msg + "UNLOAD ALERT, tickets on underdog!  "   
             
 
         if pick_me and (w_30 or print_all):
@@ -483,13 +481,10 @@ for sports in all_sports:
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             sum_msg = "\n".join([sum_msg, msg])
             sum_pmsg = "\n".join([sum_pmsg, pmsg])
             #print msg
