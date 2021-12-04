@@ -13,7 +13,7 @@ abs( ((d.cash-m.cash)/s.cash) - ((cur.cash-m.cash)/s.cash) ) +
     abs( ((d.tickets-m.tickets)/s.tickets) - ((cur.tickets-m.tickets)/s.tickets) ) +
     abs( (((d.tickets-d.cash)-m.gap)/s.gap) - (((cur.tickets-cur.cash)-m.gap)/s.gap) ) +
     abs( (((d.open-d.close)-m.omc)/s.omc) - (((cur.open-cur.close)-m.omc)/s.omc) ) +
-    abs( ((d.wager_sum-s.wager_sum)/m.wager_sum) - ((cur.wager_sum-s.wager_sum)/m.wager_sum) ) 
+    abs( ((d.wager_sum-m.wager_sum)/s.wager_sum) - ((cur.wager_sum-m.wager_sum)/s.wager_sum) ) 
 as delta
 FROM sports.data d JOIN sports.std_dev as s ON s.sp = LEFT(d.sport,3) JOIN sports.average as m on m.sp = LEFT(d.sport,3) 
 JOIN sports.data as cur on cur.id = %s
