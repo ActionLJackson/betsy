@@ -466,7 +466,7 @@ for sports in all_sports:
             else:
                 gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
 
-            msg = str(gametime) + " " + str(sport) + ratio_text + p_score_text + \
+            msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + \
                 " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
                 "open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             
