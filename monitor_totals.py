@@ -443,10 +443,16 @@ for sports in all_sports:
             else:
                 p_score_text=" P-SCORE " + str(p_score)
 
-            if (abs(ratio)>0.25) and big_bet>15000:
-                ratio_text = " *ratio: {:.2f}*".format(ratio) + " max bet: *" + str(big_bet) + "*"
+            if (abs(ratio)>0.25):
+                ratio_text = " *ratio: {:.2f}*".format(ratio)
             else:
-                ratio_text = " ratio: {:.2f}".format(ratio) + " max bet: " + str(big_bet)
+                ratio_text = " ratio: {:.2f}".format(ratio) 
+
+            if (abs(big_bet>15000)):
+                ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+            else:
+                ratio_text = ratio_text + " max bet: " + str(big_bet)
+
 
             pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
             
