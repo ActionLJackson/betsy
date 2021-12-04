@@ -234,8 +234,8 @@ for sports in all_sports:
             if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
-                    datetime_ = dt.datetime.strptime(gamets, "%m/%d/%y %I:%M %p")
-                    strdate = datetime_.strftime("%Y-%m-%d")
+                    today_ = dt.datetime.now()
+                    strdate = today_.strftime("%Y-%m-%d")
                     detail_file =  x + "-" + strdate
                     print "getting url: ", carchive
                     call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
@@ -455,10 +455,15 @@ for sports in all_sports:
                 p_score_text = " *P-SCORE " + str(p_score) + "*"
             else:
                 p_score_text = " P-SCORE " + str(p_score)
-            if (abs(ratio)>0.25) and big_bet>15000:
-                ratio_text = " *ratio: {:.2f}*".format(ratio) + " max bet: *" + str(big_bet) + "*"
+            if (abs(ratio)>0.25):
+                ratio_text = " *ratio: {:.2f}*".format(ratio)
             else:
-                ratio_text = " ratio: {:.2f}".format(ratio) + " max bet: " + str(big_bet)
+                ratio_text = " ratio: {:.2f}".format(ratio) 
+                
+            if (abs(big_bet>15000)):
+                ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+            else:
+                ratio_text = ratio_text + " max bet: " + str(big_bet)
 
             instructions =  "Take " + take_team + " against " + vs_team
             
