@@ -508,7 +508,7 @@ print text_msg
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python", "slack.py", text_msg])
+    call(["python", "slack.py", ":moneybag: " + text_msg])
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])

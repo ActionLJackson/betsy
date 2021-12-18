@@ -1,3 +1,6 @@
 *.html
+*.html2
+*.html.gz
+*.html2.gz
 ._*
 selenium
