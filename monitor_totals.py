@@ -383,8 +383,10 @@ for sports in all_sports:
         if abs(0.5-p_score)>=0.4 and p_score>=0:
             pick_me = True
         
-        if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
-            pick_me = True
+        # if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
+        #     pick_me = True
+        if ((abs(big_bet)>1000 and (abs(ratio)>=0.25))):
+             pick_me = True
 
         if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
             pick_me = True
@@ -498,7 +500,7 @@ print sum_pmsg
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python", "slack.py", text_msg])
+    call(["python", "slack.py", ":moneybag: " + text_msg])
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])
