@@ -417,7 +417,7 @@ for sports in all_sports:
             # sum_msg = "\n".join([sum_msg, msg])
 
 
-        if ((abs(big_bet)>25000) or (abs(ratio)>=0.25)):
+        if ((abs(big_bet)>=25000) or (abs(ratio)>=0.25)):
             pick_me = True
             # if big_bet < 0:
             #     take_team = teams[0]
@@ -463,7 +463,7 @@ for sports in all_sports:
             else:
                 ratio_text = " ratio: {:.2f}".format(ratio) 
                 
-            if (abs(big_bet>15000)):
+            if (abs(big_bet>=15000)):
                 ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
             else:
                 ratio_text = ratio_text + " max bet: " + str(big_bet)
