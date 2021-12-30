@@ -31,6 +31,8 @@ sql_as_string = sql_file.read()
 sql_file2 = open("select_knn_list.sql")
 sql_as_string2 = sql_file2.read()
         
+today_ = dt.datetime.now()
+strdate = today_.strftime("%Y-%m-%d")
 
 def within_x_min(datetime_str,x_):
     datetime_ = dt.datetime.strptime(datetime_str, "%m/%d/%y %I:%M %p")
@@ -203,7 +205,7 @@ for sports in all_sports:
             if within_x_min(gamets,25):
                 w_25=True
         else:
-            gamets=""
+            gamets=strdate
             
         matchup = ""
         teams = []
@@ -234,8 +236,6 @@ for sports in all_sports:
             if cash>15000 and (w_30 or print_all):
                 try:
                     carchive = percent[0]['href']
-                    today_ = dt.datetime.now()
-                    strdate = today_.strftime("%Y-%m-%d")
                     detail_file =  x + "-" + strdate
                     print "getting url: ", carchive
                     call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
@@ -317,8 +317,11 @@ for sports in all_sports:
         if over_last==0:
             picks = 100 - picks
 
-        print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
-        #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+        #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
+        try:
+            print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+        except Exception as e:
+            print "Failed to print vars:", e
 
         rot = int(x)
         # cur.execute(query, (x,))
@@ -356,7 +359,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date=%s RETURNING id,big_bet;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet;"
         row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
