@@ -419,6 +419,9 @@ for sports in all_sports:
 
         if ((abs(big_bet)>=25000) or (abs(ratio)>=0.25)):
             pick_me = True
+
+        if ((abs(big_bet)>=1000) and (abs(ratio)>=0.1) and (('CFB' in sport) or ('NBA' in sport))):
+            pick_me = True
             # if big_bet < 0:
             #     take_team = teams[0]
             #     vs_team = teams[1]
