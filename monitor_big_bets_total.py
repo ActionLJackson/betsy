@@ -143,10 +143,15 @@ for move in all_moves_under:
             d_n = p_n - n
             
             #print "d_cash: ", d_cash, " d_n:", d_n
-            if d_cash > max_bet and d_n==1:
+            if d_n==1:
+                if d_cash == max_bet and side == 1:
+                    side = 0 
+                
+                #print "d_cash: ", d_cash, " d_n:", d_n
+                if d_cash > max_bet:
 
-                max_bet=d_cash
-                side = -1
+                    max_bet=d_cash
+                    side = -1
                 
                 
                 # break
