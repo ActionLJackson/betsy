@@ -1,7 +1,7 @@
 FROM joyzoursky/python-chromedriver:2.7-selenium
 
 RUN pip install bs4 twilio psycopg2 slackclient
-
+ENV TZ="America/New_York"
 COPY *.py /usr/workspace/
 COPY *.sql /usr/workspace/
 WORKDIR /usr/workspace
