@@ -1,13 +1,23 @@
 from subprocess import call
 import argparse
+import os
+
+print str(os.environ.get('SKIP'))
+if bool(int(os.environ.get('SKIP'))==1):
+    print "true"
+else:
+    print "False"
 
 parser = argparse.ArgumentParser(description='Process some args.')
-parser.add_argument('--skip', action='store_false', help='switch for turning off getting detail', default=True)
+parser.add_argument('--skip', action='store_false', help='switch for turning off getting detail', default=bool(os.environ.get('SKIP')==1))
 args = parser.parse_args()
+print_param = "print"
 #call(["python", "drop_data_thresh.py"])
-if args.skip:
-    call(["python", "monitor_sides.py", "print"])
-    call(["python", "monitor_totals.py", "print"])
-call(["python", "monitor_sides_thresh.py", "print"])
-call(["python", "monitor_totals_thresh.py", "print"])
+if not args.skip:
+    call(["python", "monitor_sides.py",print_param])
+    call(["python", "monitor_totals.py",print_param])
+
+call(["python", "monitor_sides_thresh.py",print_param])
+call(["python", "monitor_totals_thresh.py",print_param])
+
 
