@@ -57,4 +57,5 @@ WHERE LEFT(d.sport,3)=LEFT(cur.sport,3) and d.raw_tix_sum != 0 and d.cover_t !=0
 --and d.id != cur.id  
 ORDER by delta asc limit 12
 ) 
-SELECT pretty_date, rot, away_team, home_team, cash_t, tickets_t, round(omc::numeric,3)::float, ou_cash, big_bet_t, ratio_t, round(delta::numeric,2)::float as d from knn
+SELECT round(delta::numeric,2)::float as d, 
+pretty_date, rot, away_team, home_team, cash_t, tickets_t, round(omc::numeric,3)::float, ou_cash, big_bet_t, ratio_t, cover_t from knn
