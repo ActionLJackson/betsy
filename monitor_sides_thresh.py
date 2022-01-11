@@ -20,10 +20,10 @@ except:
 
 from subprocess import call
 
-if not print_all:
-    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
-else:
-    print "print all activated"
+# if not print_all:
+#     call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
+# else:
+#     print "print all activated"
 
 with open("pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -504,8 +504,8 @@ print "review\n"
 if print_all:
     print sum_msg
     print sum_pmsg
-    # call(["python", "slack.py", sum_msg])
-    # if (sum_pmsg != ""):
-    #     print "sending knn data"
-    #     call(["python", "slack.py", sum_pmsg, "betsy-knn"])
+    call(["python", "slack.py", sum_msg])
+    if (sum_pmsg != ""):
+        print "sending knn data"
+        call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 #print(soup.prettify())

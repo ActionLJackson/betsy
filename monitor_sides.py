@@ -22,7 +22,7 @@ from subprocess import call
 
 call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
 
-with open("pregame_sides.html") as fp:
+with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 sql_file = open("select_knn.sql")

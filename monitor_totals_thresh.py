@@ -20,10 +20,10 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-if not print_all:
-    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
-else:
-    "print all activated"
+# if not print_all:
+#     call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+# else:
+#     "print all activated"
 #f.close()
 
 with open("selenium/pregame_totals.html") as fp:
@@ -488,6 +488,13 @@ if (total_msg_30 != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 
-print "review\n"
-print sum_msg
+
 #print(soup.prettify())
+if print_all:
+    print "review\n"
+    print sum_msg
+    print sum_pmsg
+    call(["python", "slack.py", sum_msg])
+    if (sum_pmsg != ""):
+        print "sending knn data"
+        call(["python", "slack.py", sum_pmsg, "betsy-knn"])
