@@ -473,24 +473,25 @@ sum_pmsg = sum_pmsg.lstrip()
 print total_msg
 print text_msg
 #print sum_pmsg
+slack_channel = "besty-bb"
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python", "slack.py", ":moneybag: " + text_msg])
+    call(["python", "slack.py", ":moneybag: " + text_msg, slack_channel])
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
     print "within 20.. texting!"
-    call(["python", "slack.py", "20 MIN WARNING: " + total_msg]) 
+    call(["python", "slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])  
 
 if (total_msg_30 != ""):
     print "within 30.. texting!"
-    call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30])   
+    call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])
@@ -504,7 +505,7 @@ print "review\n"
 if print_all:
     print sum_msg
     print sum_pmsg
-    call(["python", "slack.py", sum_msg])
+    call(["python", "slack.py", sum_msg, slack_channel])
     if (sum_pmsg != ""):
         print "sending knn data"
         call(["python", "slack.py", sum_pmsg, "betsy-knn"])
