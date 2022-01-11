@@ -27,14 +27,12 @@ try:
     team = driver.find_element_by_class_name('pg-val--selected-team').text
     #print team
 except Exception as e:
-    print e,
     team = "NA"
 
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except Exception as e:
-    print e,
     load_more=0
     print "no load-more button on away: "
     
@@ -60,7 +58,6 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print e,
     print "can't load data for side"
 
 load_more=0
@@ -68,7 +65,6 @@ try:
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except Exception as e:
-    print e,
     load_more=0
     print "no load-more button on home: "
 if load_more==1:
@@ -100,7 +96,6 @@ try:
         time.sleep(1)
 
 except Exception as e:
-    print e,
     print "can't load data for totals"
 
 load_more=0
@@ -108,7 +103,6 @@ try:
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except Exception as e:
-    print e,
     load_more=0
     print "no load-more button on under: "
     
@@ -131,7 +125,6 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print e,
     print "can't load data for totals"
 
 load_more=0
@@ -139,7 +132,6 @@ try:
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except Exception as e:
-    print e,
     load_more=0
     print "no load-more button on over: "
 if load_more==1:

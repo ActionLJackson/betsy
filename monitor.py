@@ -6,14 +6,41 @@ from subprocess import call
 # call(["python", "monitor_sides_sharp_action.py", "ncaaf"])
 # call(["python", "monitor_sides_sharp_action.py", "nfl"])
 #call(["python", "monitor_sides_sharp_action.py", "nhl"])
-call(["python", "monitor_sides.py"])
-call(["python", "monitor_sides_thresh.py"])
-#call(["python", "drop_data.py"])
-#call(["python", "monitor_totals_sharp_action.py", "mlb"])
-# call(["python", "monitor_totals_sharp_action.py", "nhl"])
-#call(["python", "monitor_totals_sharp_action.py", "nba"])
-# call(["python", "monitor_totals_sharp_action.py", "nfl"])
-# call(["python", "monitor_totals_sharp_action.py", "ncaaf"])
-call(["python", "monitor_totals.py"])
-call(["python", "monitor_totals_thresh.py"])
+# call(["python", "monitor_sides.py"])
+# call(["python", "monitor_sides_thresh.py"])
+# #call(["python", "drop_data.py"])
+# #call(["python", "monitor_totals_sharp_action.py", "mlb"])
+# # call(["python", "monitor_totals_sharp_action.py", "nhl"])
+# #call(["python", "monitor_totals_sharp_action.py", "nba"])
+# # call(["python", "monitor_totals_sharp_action.py", "nfl"])
+# # call(["python", "monitor_totals_sharp_action.py", "ncaaf"])
+# call(["python", "monitor_totals.py"])
+# call(["python", "monitor_totals_thresh.py"])
+# call(["python", "get_rxforum.py"])
+
+from subprocess import call
+import argparse
+import os
+
+print str(os.environ.get('FIRST_RUN'))
+if bool(int(os.environ.get('FIRST_RUN'))==1):
+    print "true"
+else:
+    print "False"
+
+parser = argparse.ArgumentParser(description='Process some args.')
+parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=bool(os.environ.get('FIRST_RUN')==1))
+args = parser.parse_args()
+print_param = ""
+#call(["python", "drop_data_thresh.py"])
+if args.first_run:
+    print_param = "print"
+
+call(["python", "monitor_sides.py",print_param])
+call(["python", "monitor_totals.py",print_param])
+call(["python", "monitor_sides_thresh.py",print_param])
+call(["python", "monitor_totals_thresh.py",print_param])
 call(["python", "get_rxforum.py"])
+
+
+
