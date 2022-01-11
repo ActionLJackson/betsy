@@ -22,12 +22,17 @@ from subprocess import call
 import argparse
 import os
 
-print str(os.environ.get('FIRST_RUN'))
-first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
-if first_run_env:
-    print "true"
-else:
-    print "False"
+
+try:
+    first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
+except:
+    first_run_env = False
+
+#print str(os.environ.get('FIRST_RUN'))
+# if first_run_env:
+#     print "true"
+# else:
+#     print "False"
 
 parser = argparse.ArgumentParser(description='Process some args.')
 parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
