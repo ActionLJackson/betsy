@@ -1,2 +1,3 @@
+git pull
 psql -U postgres -h localhost sports < drop_sports_data.sql
-docker run -it --network=host -v ~/betsy:/tmp postgres:13.1 /bin/bash -c "pg_restore -U postgres -h localhost -O --disable-triggers -d sports /tmp/sports.bak"
+docker run -it --network=host -v $(pwd):/tmp postgres:13.1 /bin/bash -c "pg_restore -U postgres -h localhost -O --disable-triggers -d sports /tmp/sports.bak"
