@@ -19,24 +19,28 @@ chrome_options.add_argument('--disable-gpu')
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
-driver.implicitly_wait(5) # seconds
+driver.implicitly_wait(1) # seconds
 
 dir = "pregame_side/detail/"
 load_more=0
 try: 
-    driver.find_element_by_class_name('pg-move-list--more').click()
-    load_more=1
-except:
-    print "no load-more button: "
-    
-if load_more==1:
-    time.sleep(3)
-
-try: 
     team = driver.find_element_by_class_name('pg-val--selected-team').text
     #print team
-except:
+except Exception as e:
+    print e,
     team = "NA"
+
+try: 
+    driver.find_element_by_class_name('pg-move-list--more').click()
+    load_more=1
+except Exception as e:
+    print e,
+    load_more=0
+    print "no load-more button on away: "
+    
+if load_more==1:
+    print "load more found on away"
+    time.sleep(3)
 
 with open(dir + sys.argv[2] + ".html", 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
@@ -55,15 +59,20 @@ try:
     
     if n>=3:
         time.sleep(1)
-except:
+except Exception as e:
+    print e,
     print "can't load data for side"
 
+load_more=0
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
-except:
-    print "no load-more button: "
+except Exception as e:
+    print e,
+    load_more=0
+    print "no load-more button on home: "
 if load_more==1:
+    print "load more found on home"
     time.sleep(3)
 
 with open(dir + sys.argv[2] + ".html" + "2", 'w') as f:
@@ -90,17 +99,21 @@ try:
     if n>=3:
         time.sleep(1)
 
-except:
+except Exception as e:
+    print e,
     print "can't load data for totals"
 
 load_more=0
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
-except:
-    print "no load-more button: "
+except Exception as e:
+    print e,
+    load_more=0
+    print "no load-more button on under: "
     
 if load_more==1:
+    print "load more found on under"
     time.sleep(3)
 
 with open(dir + sys.argv[2] + ".html2", 'w') as f:
@@ -117,15 +130,20 @@ try:
         time.sleep(1)
     if n>=3:
         time.sleep(1)
-except:
+except Exception as e:
+    print e,
     print "can't load data for totals"
 
+load_more=0
 try: 
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
-except:
-    print "no load-more button: "
+except Exception as e:
+    print e,
+    load_more=0
+    print "no load-more button on over: "
 if load_more==1:
+    print "load more found on over"
     time.sleep(3)
 
 with open(dir + sys.argv[2] + ".html", 'w') as f:
