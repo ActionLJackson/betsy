@@ -6,6 +6,8 @@ REFRESH MATERIALIZED VIEW sports.std_dev_all;
 REFRESH MATERIALIZED VIEW sports.average_all;
 REFRESH MATERIALIZED VIEW sports.std_dev_total_all;
 REFRESH MATERIALIZED VIEW sports.average_total_all;
+REFRESH MATERIALIZED VIEW sports.average_day_total;
+REFRESH MATERIALIZED VIEW sports.average_day;
 select * from sports.average;
 select * from sports.average_total;
 select * from sports.average_all;
