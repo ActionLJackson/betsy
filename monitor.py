@@ -23,13 +23,14 @@ import argparse
 import os
 
 print str(os.environ.get('FIRST_RUN'))
-if bool(int(os.environ.get('FIRST_RUN'))==1):
+first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
+if first_run_env:
     print "true"
 else:
     print "False"
 
 parser = argparse.ArgumentParser(description='Process some args.')
-parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=bool(os.environ.get('FIRST_RUN')==1))
+parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
 args = parser.parse_args()
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
