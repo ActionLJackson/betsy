@@ -41,7 +41,7 @@ chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium")   
 driver = webdriver.Chrome(chrome_options=chrome_options)
-driver.get("http://www.therxforum.com/forumdisplay.php?f=216")
+driver.get("https://www.therx.com/forum/service-plays-forum.216/#close")
 
 time.sleep(5)
 soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
@@ -53,13 +53,19 @@ for i in range(0,6):
     datestring = datetime_.strftime("%-m/%d/%Y") 
     print datestring
     forum = ""
+    link_text = ""
     for l in links:
-        #print(l['href'])
-        match = re.match('(.+)Service Play Thread ' + datestring ,str(l.contents[0])    )
+        #print l.text,
+        match = re.search('.*Service Play Thread ' + datestring + ".*",l.text)
+        #print match
+        #match = re.match(".*Saturday Service Play Thread 5/14/2022.*", l.text)
+        #print '(.+)Service Play Thread ' + datestring
         if match:
             forum = l['href']
+            link_text = l.text
             print "forum found",
     if forum == "": 
+        print "link text: ", link_text
         message = "forum not found for " + datestring + "!"
         print message + " quitting.."
         if i<1: 
