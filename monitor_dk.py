@@ -20,7 +20,7 @@ except:
 
 from subprocess import call
 
-#call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", "selenium/dk.html"])
+call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", "selenium/dk.html"])
 
 with open("selenium/dk.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
