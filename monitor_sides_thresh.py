@@ -25,7 +25,7 @@ from subprocess import call
 # else:
 #     print "print all activated"
 
-with open("pregame_sides.html") as fp:
+with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 sql_file = open("select_above_threshold.sql")
