@@ -359,7 +359,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk;"
         row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
@@ -370,9 +370,13 @@ for sports in all_sports:
         try: 
             big_bet=row[1]
             ratio = big_bet / cash
+            tickets_dk = row[2]
+            cash_dk = row[3]
         except:
             big_bet=0
             ratio = 0
+            tickets_dk = 0
+            cash_dk = 0
 
         cur.execute(sql_as_string, (row[0],))
         knn = cur.fetchone()
@@ -484,6 +488,11 @@ for sports in all_sports:
                 gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
             else:
                 gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
+
+            if abs(cash_dk-tickets_dk)>=20:
+                gap_text = gap_text + " dk%: " + str(cash_dk) + " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
+            else:
+                gap_text = gap_text + " dk%: " + str(cash_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
                 " cover margin: " + str(cover_margin) + \
