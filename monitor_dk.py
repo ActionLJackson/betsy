@@ -88,14 +88,14 @@ for sports in all_sports:
             #         d = -1
             #     print d,
 
-            tickets_rl = parse_perc(data[2].text)
-            handle_rl = parse_perc(data[3].text)
+            tickets_rl = parse_perc(data[3].text)
+            handle_rl = parse_perc(data[2].text)
             
-            tickets_total = parse_perc(data[5].text)
-            handle_total = parse_perc(data[6].text)
+            tickets_total = parse_perc(data[6].text)
+            handle_total = parse_perc(data[5].text)
 
-            tickets_ml = parse_perc(data[8].text)
-            handle_ml = parse_perc(data[9].text)
+            tickets_ml = parse_perc(data[9].text)
+            handle_ml = parse_perc(data[8].text)
 
             #['data_sort']
             print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
