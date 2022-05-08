@@ -46,6 +46,7 @@ call(["python", "monitor_sides.py",print_param])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_sides_thresh.py",print_param])
 call(["python", "monitor_totals_thresh.py",print_param])
+call(["python", "monitor_dk.py",print_param])
 #call(["python", "get_rxforum.py"])
 
 

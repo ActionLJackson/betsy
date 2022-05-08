@@ -337,7 +337,7 @@ for sports in all_sports:
 
         rot = int(x)
         query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
-            " WHERE sd.rot=%s and sd.date::date=%s::date RETURNING id,big_bet_t;"
+            " WHERE sd.rot=%s and sd.date::date=%s::date RETURNING id,big_bet_t,tickets_dk_t,cash_dk_t;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
@@ -350,6 +350,8 @@ for sports in all_sports:
             knn = cur.fetchone()
             try:
                 big_bet = row[1]
+                tickets_dk = row[2]
+                cash_dk = row[3]
                 ratio = big_bet / cash
                 p_score=float(knn[0])
                 cover_margin=float(knn[1])
@@ -360,6 +362,8 @@ for sports in all_sports:
                 big_bet = 0 
                 ratio = 0 
                 rank=0
+                cash_dk = 0
+                tickets_dk = 0
         else:
             p_score=-1
             cover_margin=0
@@ -477,6 +481,11 @@ for sports in all_sports:
                 gap_text = " %: " + str(p2) + " *" + str(p1-p2) + "% gap*, "
             else:
                 gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
+
+            if abs(cash_dk-tickets_dk)>=20:
+                gap_text = gap_text + " dk%: " + str(cash_dk) + " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
+            else:
+                gap_text = gap_text + " dk%: " + str(cash_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
             msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + \
                 " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
