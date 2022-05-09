@@ -109,5 +109,7 @@ for i in range(0,6):
                         print 'matched', message
                         c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
                         call(["python", "slack.py", message, "service-plays"])
+                else:
+                    print "already have a record of this message"
     
 driver.quit()
