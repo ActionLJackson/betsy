@@ -370,8 +370,8 @@ for sports in all_sports:
         try: 
             big_bet=row[1]
             ratio = big_bet / cash
-            tickets_dk = row[2]
-            cash_dk = row[3]
+            tickets_dk = int(row[2])
+            cash_dk = int(row[3])
         except:
             big_bet=0
             ratio = 0

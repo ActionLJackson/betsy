@@ -350,8 +350,8 @@ for sports in all_sports:
             knn = cur.fetchone()
             try:
                 big_bet = row[1]
-                tickets_dk = row[2]
-                cash_dk = row[3]
+                tickets_dk = int(row[2])
+                cash_dk = int(row[3])
                 ratio = big_bet / cash
                 p_score=float(knn[0])
                 cover_margin=float(knn[1])
