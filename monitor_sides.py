@@ -490,9 +490,9 @@ for sports in all_sports:
                 gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
 
             if abs(cash_dk-tickets_dk)>=20:
-                gap_text = gap_text + " dk%: " + str(cash_dk) + " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
+                gap_text = gap_text + " dk%: " + str(tickets_dk) + " *" + str(tickets_dk-cash_dk) + "% dk_gap*, "
             else:
-                gap_text = gap_text + " dk%: " + str(cash_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
+                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(tickets_dk-cash_dk) + "% dk_gap, "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
                 " cover margin: " + str(cover_margin) + \
