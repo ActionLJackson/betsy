@@ -58,10 +58,11 @@ for sports in all_sports:
             try:
                 #x = data[0]['data-sort']
                 print "trying to find url... ",
-                url = data.find('a', class_='simple-ajax-popup-align-top')['href']
+                links = data.find_all('a',href=True)
+                url = links[0]['href']
                 print "found url", url
                 filename2 = "selenium/dk-" + strdate + "_detailed.html"
-                call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?" + url, filenam2e])
+                call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?" + url, filename2])
                 with open(filename2) as fp2:
                     soup = BeautifulSoup(fp2, "html.parser")
                 data_table = soup.find(id='dksplits')
