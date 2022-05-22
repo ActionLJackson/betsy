@@ -70,7 +70,8 @@ for sports in all_sports:
                 d = g.find('td')
                 x = d['data-sort']
                 
-            except:
+            except Exception as e:
+                print(e)
                 continue
             # for i in data:
             #     #print i.text,
