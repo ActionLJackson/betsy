@@ -72,7 +72,7 @@ for sports in all_sports:
                 url = "https://stats.vsinstats.com/pageviewer/" + url
                 gameid = parse_dkid(url)
                 print "gameid: ", gameid, "found url", url, 
-                filename2 = "selenium/dk-" + strdate + "_detailed.html.gz"
+                filename2 = "selenium/dk-" + strdate + "_" + gameid + ".html.gz"
                 #url = "https://stats.vsinstats.com/pageviewer/" + url
                 if not os.path.isfile(filename2):
                     print "downloading..",
