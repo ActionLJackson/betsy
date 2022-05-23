@@ -24,17 +24,11 @@ from subprocess import call
 
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
-filename = "selenium/dk-" + strdate + ".html"
-call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+filename = "selenium/dk-" + strdate + ".html.gz"
+call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
-with open(filename) as fp:
+with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
-
-sql_file = open("select_knn.sql")
-sql_as_string = sql_file.read()
-
-sql_file2 = open("select_knn_list.sql")
-sql_as_string2 = sql_file2.read()
         
 def parse_perc(text):
     match = re.match('^(\d+)%',text)

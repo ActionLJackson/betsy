@@ -380,6 +380,7 @@ for sports in all_sports:
             ratio = 0
             tickets_dk = 0
             cash_dk = 0
+            dk_gap = 0
             tickets_dk_ml = 0
             cash_dk_ml = 0
 
