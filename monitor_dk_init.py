@@ -6,6 +6,7 @@ import datetime as dt
 import psycopg2
 import sys
 import os
+import gzip
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -23,10 +24,10 @@ from subprocess import call
 
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
-filename = "selenium/dk-" + strdate + ".html"
-call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+filename = "selenium/dk-" + strdate + ".html.gz"
+call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
-with open(filename) as fp:
+with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 sql_file = open("select_knn.sql")
@@ -43,12 +44,21 @@ def parse_perc(text):
         d = -1
     return d
 
+def parse_dkid(text):
+    match = re.match('.+gameid=(.+)',text)
+    try:
+        d = match.group(1)
+    except:
+        d = "n/a"
+    return d
+
+
 
 all_sports = soup.find_all(id='dksplits')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where date::date=%s::date and rot=%s"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where date::date=%s::date and rot=%s"
 
 for sports in all_sports:
     for games in sports.find_all('tr'):
@@ -57,17 +67,22 @@ for sports in all_sports:
             x = 0
             try:
                 #x = data[0]['data-sort']
-                print "trying to find url... ",
-                links = data.find_all('a',href=True)
+                links = data[0].find_all('a',href=True)
                 url = links[0]['href']
-                print "found url", url
-                filename2 = "selenium/dk-" + strdate + "_detailed.html"
-                call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?" + url, filename2])
-                with open(filename2) as fp2:
+                url = "https://stats.vsinstats.com/pageviewer/" + url
+                gameid = parse_dkid(url)
+                print "gameid: ", gameid, "found url", url, 
+                filename2 = "selenium/dk-" + strdate + "_detailed.html.gz"
+                #url = "https://stats.vsinstats.com/pageviewer/" + url
+                if not os.path.isfile(filename2):
+                    print "downloading..",
+                    call(["python", "test_dk_gz.py", url, filename2])
+                
+                with gzip.open(filename2) as fp2:
                     soup = BeautifulSoup(fp2, "html.parser")
                 data_table = soup.find(id='dksplits')
-                g = sports.find('tr')
-                d = g.find('td')
+                g = data_table.find_all('tr')
+                d = g[1].find('td')
                 x = d['data-sort']
                 
             except Exception as e:
@@ -94,8 +109,8 @@ for sports in all_sports:
             print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
             print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-            cur.execute(query, (date, int(x)-1, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, tickets_rl, 
-                tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, date, int(x)-1))
+            cur.execute(query, (tickets_rl, 
+                tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1))
         else:
             try:
                 data = games.find_all('th')
