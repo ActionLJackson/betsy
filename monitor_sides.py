@@ -359,7 +359,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml;"
         row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
@@ -372,11 +372,17 @@ for sports in all_sports:
             ratio = big_bet / cash
             tickets_dk = int(row[2])
             cash_dk = int(row[3])
+            dk_gap = tickets_dk - cash_dk
+            tickets_dk_ml = int(row[4])
+            cash_dk_ml = int(row[5])
         except:
             big_bet=0
             ratio = 0
             tickets_dk = 0
             cash_dk = 0
+            tickets_dk_ml = 0
+            cash_dk_ml = 0
+
 
         cur.execute(sql_as_string, (row[0],))
         knn = cur.fetchone()
@@ -419,7 +425,11 @@ for sports in all_sports:
             # if w_five:
             #     text_msg = "\n".join([text_msg, msg])
             # sum_msg = "\n".join([sum_msg, msg])
+        if (('MLB' in sport) or ('NHL' in sport)):
+            dk_gap = tickets_dk_ml - cash_dk_ml
 
+        if abs(dk_gap)>=20:
+            pick_me = True
 
         if ((abs(big_bet)>=25000) or (abs(ratio)>=0.25)):
             pick_me = True
@@ -489,10 +499,10 @@ for sports in all_sports:
             else:
                 gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
 
-            if abs(cash_dk-tickets_dk)>=20:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " *" + str(tickets_dk-cash_dk) + "% dk_gap*, "
+            if abs(dk_gap)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
             else:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(tickets_dk-cash_dk) + "% dk_gap, "
+                gap_text = gap_text + str(dk_gap) + "% dk_gap, "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
                 " cover margin: " + str(cover_margin) + \
