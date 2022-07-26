@@ -61,7 +61,7 @@ for i in range(0,6):
         #match = re.match(".*Saturday Service Play Thread 5/14/2022.*", l.text)
         #print '(.+)Service Play Thread ' + datestring
         if match:
-            forum = l['href']
+            forum = l['href'].strip()
             link_text = l.text
             print "forum found",
     if forum == "": 
