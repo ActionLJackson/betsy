@@ -458,6 +458,10 @@ for sports in all_sports:
       
         if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=50000):
             pick_me = True
+
+            
+        if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
+            pick_me = True
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
             pick_me = True
