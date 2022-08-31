@@ -4,7 +4,24 @@ import re
 import datetime as dt
 import psycopg2
 import sys
+import argparse
 import os
+
+
+try:
+    first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
+except:
+    first_run_env = False
+
+#print str(os.environ.get('FIRST_RUN'))
+# if first_run_env:
+#     print "true"
+# else:
+#     print "False"
+
+parser = argparse.ArgumentParser(description='Process some args.')
+parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
+args = parser.parse_args()
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
