@@ -45,7 +45,8 @@ if args.first_run:
     call(["python", "monitor_dk_init.py"])
 else:
     call(["python", "monitor_sides.py",print_param])
-    call(["python", "monitor_dk_update.py",print_param])
+    #call(["python", "monitor_dk_update.py",print_param])
+    call(["python", "monitor_dk_init.py",print_param])
 
 
 call(["python", "monitor_totals.py",print_param])
