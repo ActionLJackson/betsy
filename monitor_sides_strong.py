@@ -393,7 +393,7 @@ for sports in all_sports:
         diffpct = (float(float(g2)-float(g1))/float(100))
         big_gap = new * cash * diffpct
         
-        if abs(dk_gap + (g2-g1))>=45 and (cash>=37000):
+        if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g2)>=15:
             pick_me = True
 
         if (('MLB' in sport) or ('NHL' in sport)):
