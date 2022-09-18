@@ -388,10 +388,6 @@ for sports in all_sports:
         msg = ""
        
         pick_me = False
-
-        #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        if abs(0.5-p_score)>=0.3 and abs(game_spread)<100 and p_score>=0:
-            pick_me = True
         
         print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
         diffpct = (float(float(g2)-float(g1))/float(100))
@@ -445,11 +441,16 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(dk_gap) + "% dk_gap, "
 
-            msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
-                " cover margin: " + str(cover_margin) + \
-                " rank: " + str(rank) + " cash: " + str(cash_abv) \
-                + " rot:" + str(x) + " " + instructions  + gap_text + \
+            # msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
+            #     " cover margin: " + str(cover_margin) + \
+            #     " rank: " + str(rank) + " cash: " + str(cash_abv) \
+            #     + " rot:" + str(x) + " " + instructions  + gap_text + \
+            #     "open: " + str(open_gs) + " close: " + str(game_spread) 
+
+            msg = msg + str(gametime) + " " + str(sport)[0:3] + instructions + ratio_text + \
+               " cash:  " + str(cash_abv) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
+            
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
             if w_30 and not w_20:

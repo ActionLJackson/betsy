@@ -410,7 +410,7 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
-            msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + \
+            msg = str(gametime) + " " + str(sport)[0:3] + instructions + ratio_text + \
                " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
                 "open: " + str(total_open) + " close: " + str(total_spread)  
             
