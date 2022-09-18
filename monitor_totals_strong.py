@@ -340,7 +340,7 @@ for sports in all_sports:
             " WHERE sd.rot=%s and sd.date::date=%s::date RETURNING id,big_bet_t,tickets_dk_t,cash_dk_t;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
-        if gamets != "":
+        if gamets != "" and w_30:
             cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, x, gamets))
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
@@ -412,7 +412,7 @@ for sports in all_sports:
 
             msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + \
                " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
-                "open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
+                "open: " + str(total_open) + " close: " + str(total_spread)  
             
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
