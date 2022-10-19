@@ -412,8 +412,8 @@ for sports in all_sports:
 
             if abs(cash_dk-tickets_dk)>=20:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + \
-                    " <https://stats.vsinstats.com/pageviewer/showmodal.php?modalpage=dksplitsgame&gameid=" + dk_id + ">" + \
-                    str(cash_dk-tickets_dk) + "% dk_gap*, "
+                    " <https://stats.vsinstats.com/pageviewer/showmodal.php?modalpage=dksplitsgame&gameid=" + dk_id + "|" + \
+                    str(cash_dk-tickets_dk) + "% dk_gap>, "
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
