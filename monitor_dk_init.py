@@ -24,6 +24,7 @@ from subprocess import call
 
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
+date = strdate
 filename = "selenium/dk-" + strdate + ".html.gz"
 call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
@@ -72,7 +73,7 @@ for sports in all_sports:
                 url = "https://stats.vsinstats.com/pageviewer/" + url
                 gameid = parse_dkid(url)
                 print "gameid: ", gameid, "found url", url, 
-                filename2 = "selenium/dk-" + strdate + "_" + gameid + ".html.gz"
+                filename2 = "selenium/dk-" + gameid + ".html.gz"
                 #url = "https://stats.vsinstats.com/pageviewer/" + url
                 if not os.path.isfile(filename2):
                     print "downloading..",
