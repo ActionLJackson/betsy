@@ -337,7 +337,7 @@ for sports in all_sports:
 
         rot = int(x)
         query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
-            " WHERE sd.rot=%s and sd.date::date=%s::date RETURNING id,big_bet_t,tickets_dk_t,cash_dk_t;"
+            " WHERE sd.rot=%s and sd.date::date=%s::date RETURNING id,big_bet_t,tickets_dk_t,cash_dk_t,dk_id;"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
@@ -352,6 +352,7 @@ for sports in all_sports:
                 big_bet = row[1]
                 tickets_dk = int(row[2])
                 cash_dk = int(row[3])
+                dk_id = str(row[4])
                 ratio = big_bet / cash
                 p_score=float(knn[0])
                 cover_margin=float(knn[1])
@@ -364,12 +365,16 @@ for sports in all_sports:
                 rank=0
                 cash_dk = 0
                 tickets_dk = 0
+                dk_id = 0
         else:
             p_score=-1
             cover_margin=0
             rank=0
             big_bet = 0 
             ratio = 0 
+            cash_dk = 0
+            tickets_dk = 0
+            dk_id = 0
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
@@ -488,7 +493,9 @@ for sports in all_sports:
                 gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
 
             if abs(cash_dk-tickets_dk)>=20:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
+                gap_text = gap_text + " dk%: " + str(tickets_dk) + \
+                    " <https://stats.vsinstats.com/pageviewer/showmodal.php?modalpage=dksplitsgame&gameid=" + dk_id + "|" + \
+                    str(cash_dk-tickets_dk) + "% dk_gap>, "
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
