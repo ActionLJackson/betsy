@@ -401,7 +401,7 @@ for sports in all_sports:
             pick_me = False
         
         if pick_me and (w_30 or print_all):
-            if (0.5-p_score) > 0:
+            if (dk_gap) < 0:
                 take_team = teams[0]
                 vs_team = teams[1]
             else:
