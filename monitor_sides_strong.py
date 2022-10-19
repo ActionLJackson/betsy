@@ -447,7 +447,7 @@ for sports in all_sports:
             #     + " rot:" + str(x) + " " + instructions  + gap_text + \
             #     "open: " + str(open_gs) + " close: " + str(game_spread) 
 
-            msg = msg + str(gametime) + " " + str(sport)[0:3] + instructions + ratio_text + \
+            msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                " cash:  " + str(cash_abv) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             
