@@ -372,6 +372,7 @@ for sports in all_sports:
             rank=0
             big_bet = 0 
             ratio = 0 
+            cash_dk = 0
             dk_id = "na"
         pmsg = ""
         gap_a_text = ""
