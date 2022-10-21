@@ -388,7 +388,7 @@ for sports in all_sports:
 
         pick_me = False
 
-        if (abs((cash_dk-tickets_dk) + (p1-p2)))>=40 and (cash>=30000) and abs(cash_dk-tickets_dk)>=15 and abs(p1-p2)>=15:
+        if (abs((cash_dk-tickets_dk) + (p1-p2)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15):
             pick_me = True
 
         if pick_me and w_30:
