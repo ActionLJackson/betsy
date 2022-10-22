@@ -499,9 +499,9 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
-            msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + "\n" \
-                " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + "\n " + str(x) + " " + matchup + gap_text + \
-                "open: " + str(total_open) + " close: " + str(total_spread) + "\n max bet:" + str(big_bet) 
+            msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + "" \
+                " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
+                "open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
