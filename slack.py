@@ -9,11 +9,19 @@ slack_client = SlackClient("xoxb-624891322981-1292743175765-ptU1fMYpDYOdhtIyImLf
 #ch = "betsy"
 try:
     ch = sys.argv[2]
-except:
-    ch = "betsy"
+except Exception as e:
+    print e
+    ch = "betsy-bb"
+
+try:
+    text = str(sys.argv[1]).replace("\\n", "\n")
+except Exception as e:
+    print e
+    text = "no message"
+
 
 slack_client.api_call(
         "chat.postMessage",
         channel=ch,
-        text=sys.argv[1]
+        text=text
     )
