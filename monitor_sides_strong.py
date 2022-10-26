@@ -398,7 +398,7 @@ for sports in all_sports:
 
         if (('MLB' in sport) or ('NHL' in sport)):
             dk_gap = tickets_dk_ml - cash_dk_ml
-            pick_me = False
+            #pick_me = False
         
         if pick_me and (w_30 or print_all):
             if (dk_gap) < 0:
