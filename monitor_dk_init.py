@@ -75,7 +75,7 @@ for sports in all_sports:
                 print "gameid: ", gameid, "found url", url, 
                 filename2 = "selenium/dk-" + gameid + ".html.gz"
                 #url = "https://stats.vsinstats.com/pageviewer/" + url
-                if not os.path.isfile(filename2):
+                if not os.path.isfile(filename2) or print_all:
                     print "downloading..",
                     call(["python", "test_dk_gz.py", url, filename2])
                 

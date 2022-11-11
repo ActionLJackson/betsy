@@ -36,6 +36,7 @@ except:
 
 parser = argparse.ArgumentParser(description='Process some args.')
 parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
+parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=first_run_env)
 args = parser.parse_args()
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
@@ -44,12 +45,15 @@ if args.first_run:
     call(["python", "monitor_sides.py",print_param])
     call(["python", "monitor_dk_init.py"])
 else:
+    if args.refresh:
+        print_param = "print"
     call(["python", "monitor_sides.py",print_param])
     #call(["python", "monitor_dk_update.py",print_param])
     call(["python", "monitor_dk_init.py",print_param])
 
 
 call(["python", "monitor_totals.py",print_param])
+call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_sides_thresh.py",print_param])
 #call(["python", "monitor_totals_thresh.py",print_param])
 call(["python", "monitor_totals_strong.py",print_param])
