@@ -341,18 +341,18 @@ for sports in all_sports:
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
-            cur.execute(sql_as_string, (row[0],))
+            # cur.execute(sql_as_string, (row[0],))
             
-            knn = cur.fetchone()
+            # knn = cur.fetchone()
             try:
                 big_bet = row[1]
                 tickets_dk = int(row[2])
                 cash_dk = int(row[3])
                 dk_id = str(row[4])
                 ratio = big_bet / cash
-                p_score=float(knn[0])
-                cover_margin=float(knn[1])
-                rank="{:.2f}".format(float(knn[2]))
+                p_score= 0 #float(knn[0])
+                cover_margin= 0 #float(knn[1])
+                rank= 0 #"{:.2f}".format(float(knn[2]))
             except:
                 p_score=-1
                 cover_margin=0
