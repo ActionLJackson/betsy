@@ -436,9 +436,12 @@ for sports in all_sports:
             else:
                 ratio_text = " ratio: {:.2f}".format(ratio) 
                 
-            if (abs(big_bet>=15000)):
-                ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
-            else:
+            try:
+                if (abs(big_bet>=15000)):
+                    ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+                else:
+                    ratio_text = ratio_text + " max bet: " + str(big_bet)
+            except:
                 ratio_text = ratio_text + " max bet: " + str(big_bet)
 
             instructions =  "Take " + take_team + " against " + vs_team
