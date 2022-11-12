@@ -28,7 +28,7 @@ try:
     refresh_env= True
 except:
     first_run_env = False
-    refresh_env = True
+    refresh_env = False
 
 
 
