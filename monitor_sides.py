@@ -360,7 +360,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml;"
         #row = ["0"] 
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
@@ -368,41 +368,22 @@ for sports in all_sports:
                 picks, sport, teams[0], teams[1], x, gamets))
             row = cur.fetchone()
 
-        big_bet = 0
         try: 
             big_bet=row[1]
-        except:
-            big_bet=0
-        try: 
-            ratio = big_bet / float(cash)
+            ratio = big_bet / cash
             tickets_dk = int(row[2])
             cash_dk = int(row[3])
             dk_gap = tickets_dk - cash_dk
-
-        except Exception as e:
-            print "first block fail"
-            print e
+            tickets_dk_ml = int(row[4])
+            cash_dk_ml = int(row[5])
+        except:
+            big_bet=0
             ratio = 0
             tickets_dk = 0
             cash_dk = 0
             dk_gap = 0
-
-        try: 
-            tickets_dk_ml = int(row[4])
-            cash_dk_ml = int(row[5])
-            dk_gap_ml = tickets_dk_ml - cash_dk_ml
-            tickets_pg_ml = int(row[6])
-            cash_pg_ml = int(row[7])
-            pg_gap_ml = tickets_pg_ml - cash_pg_ml
-        except Exception as e:
-            print "second block fail"
-            print e
             tickets_dk_ml = 0
             cash_dk_ml = 0
-            dk_gap_ml = 0
-            tickets_pg_ml = 0
-            cash_pg_ml = 0
-            pg_gap_ml = 0
 
 
         cur.execute(sql_as_string, (row[0],))
@@ -528,18 +509,6 @@ for sports in all_sports:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
             else:
                 gap_text = gap_text + str(dk_gap) + "% dk_gap, "
-
-
-            if abs(dk_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
-            else:
-                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
-
-            if abs(pg_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
-            else:
-                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
-
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
                 " cover margin: " + str(cover_margin) + \
