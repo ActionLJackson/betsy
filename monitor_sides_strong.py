@@ -20,7 +20,8 @@ except:
 
 from subprocess import call
 
-call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
+if not print_all:
+    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -348,30 +349,48 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
         #row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
                 picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
                 picks, sport, teams[0], teams[1], x, gamets))
             row = cur.fetchone()
-
+        big_bet = 0
         try: 
             big_bet=row[1]
-            ratio = big_bet / cash
+        except:
+            big_bet=0
+        try: 
+            ratio = big_bet / float(cash)
             tickets_dk = int(row[2])
             cash_dk = int(row[3])
             dk_gap = tickets_dk - cash_dk
-            tickets_dk_ml = int(row[4])
-            cash_dk_ml = int(row[5])
-        except:
-            big_bet=0
+
+        except Exception as e:
+            print "first block fail"
+            print e
             ratio = 0
             tickets_dk = 0
             cash_dk = 0
             dk_gap = 0
+
+        try: 
+            tickets_dk_ml = int(row[4])
+            cash_dk_ml = int(row[5])
+            dk_gap_ml = tickets_dk_ml - cash_dk_ml
+            tickets_pg_ml = int(row[6])
+            cash_pg_ml = int(row[7])
+            pg_gap_ml = tickets_pg_ml - cash_pg_ml
+        except Exception as e:
+            print "second block fail"
+            print e
             tickets_dk_ml = 0
             cash_dk_ml = 0
+            dk_gap_ml = 0
+            tickets_pg_ml = 0
+            cash_pg_ml = 0
+            pg_gap_ml = 0
 
 
         cur.execute(sql_as_string, (row[0],))
@@ -394,9 +413,12 @@ for sports in all_sports:
         big_gap = new * cash * diffpct
         
         if (('MLB' in sport) or ('NHL' in sport)):
+            dk_gap_ml = dk_gap
             dk_gap = tickets_dk_ml - cash_dk_ml
-
+            
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
+            pick_me = True
+        else:
             pick_me = True
 
         if pick_me and (w_30 or print_all):
@@ -446,6 +468,17 @@ for sports in all_sports:
             #     + " rot:" + str(x) + " " + instructions  + gap_text + \
             #     "open: " + str(open_gs) + " close: " + str(game_spread) 
 
+            if abs(dk_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
+            else:
+                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
+
+            if abs(pg_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
+            else:
+                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
+
+
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                " cash:  " + str(cash_abv) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
@@ -473,6 +506,8 @@ print text_msg
 #print sum_pmsg
 
 slack_channel = "alerts"
+if print_all:
+    slack_channel = "betsy-bb"
 
 if (text_msg != ""):
     print "within 5.. texting!"
