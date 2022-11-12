@@ -327,8 +327,8 @@ for sports in all_sports:
         if over_last==0:
             picks = 100 - picks
 
-        print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
-        #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+        #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
+        print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         rot = int(x)
         query = "UPDATE sports.data as rd SET cash_pg_ml=%s, tickets_pg_ml=%s, picks_ml=%s, wager_sum_ml=%s, open_ml=%s, close_ml=%s, raw_tix_sum_ml=%s" \
@@ -337,7 +337,7 @@ for sports in all_sports:
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
-            cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, total_tix, x, gamets))
+            cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets))
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
