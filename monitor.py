@@ -25,8 +25,12 @@ import os
 
 try:
     first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
+    refresh_env= True
 except:
     first_run_env = False
+    refresh_env = True
+
+
 
 #print str(os.environ.get('FIRST_RUN'))
 # if first_run_env:
@@ -36,7 +40,7 @@ except:
 
 parser = argparse.ArgumentParser(description='Process some args.')
 parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
-parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=first_run_env)
+parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
 args = parser.parse_args()
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
