@@ -5,6 +5,7 @@ import re
 import datetime as dt
 import psycopg2
 import sys
+import gzip
 
 # def within_x_min(d1_,d2_,x):
 #     d1 = dt.datetime.strptime(d1_, "%I:%M %p")
@@ -24,17 +25,17 @@ date = sys.argv[2]
 rot = sys.argv[3]
 
 dir = "pregame_side/detail/"
-with open(dir + sys.argv[1] + ".html") as fp:
+with gzip.open(dir + sys.argv[1] + ".html.gz") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-with open(dir + sys.argv[1] + ".html2") as fp:
+with gzip.open(dir + sys.argv[1] + ".html2.gz") as fp:
         soup2 = BeautifulSoup(fp, "html.parser")
 
 all_moves_road = soup.find_all(class_='pg-move-list')
 all_moves_home = soup2.find_all(class_='pg-move-list')
 
 query = "INSERT into sports.data as rd (date, rot, big_bet) VALUES (%s, %s, %s) ON CONFLICT (date,rot)" \
-        " DO UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s"
+        " DO UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s" 
 
 max_bet=0
 side = 0
