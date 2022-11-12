@@ -219,7 +219,7 @@ for sports in all_sports:
                     print "no matchup info"
         x=0
         for num in game_info:
-            x = num.find('p').contents[0].replace(u"…","999")
+            x = num.find('p').contents[0].replace(u"…","308")
         p1=-1
         p2=-1
         g1=-1
