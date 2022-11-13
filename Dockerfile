@@ -7,5 +7,6 @@ COPY *.sql /usr/workspace/
 WORKDIR /usr/workspace
 RUN mkdir -p pregame_side/detail
 RUN mkdir -p pregame/detail
+RUN mkdir -p pregame_ml/detail
 CMD ["python", "monitor.py"]
 
