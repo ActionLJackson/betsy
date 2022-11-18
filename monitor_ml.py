@@ -385,8 +385,8 @@ for sports in all_sports:
         pick_me = False
 
         #print "MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED MATCHED Action Network is ", gap_a_text
-        if abs(0.5-p_score)>=0.4 and p_score>=0:
-            pick_me = True
+        # if abs(0.5-p_score)>=0.4 and p_score>=0:
+        #     pick_me = True
         
         if abs(cash_dk-tickets_dk)>=20:
             pick_me = True
