@@ -450,65 +450,74 @@ for sports in all_sports:
 
         if pick_me and (w_30 or print_all):
             if (0.5-p_score) > 0:
-                instructions = "Take UNDER " + str(total_spread) 
+                take_team = teams[0]
+                vs_team = teams[1]
             else:
-                instructions = "Take OVER " + str(total_spread)
-            
-            if (abs(0.5-p_score))>=0.3:
-                p_score_text=" *P-SCORE " + str(p_score) + "*"
-            else:
-                p_score_text=" P-SCORE " + str(p_score)
+                take_team = teams[1]
+                vs_team = teams[0]
 
+            if (abs(0.5-p_score))>=0.3:
+                p_score_text = " *P-SCORE " + str(p_score) + "*"
+            else:
+                p_score_text = " P-SCORE " + str(p_score)
             if (abs(ratio)>0.25):
                 ratio_text = " *ratio: {:.2f}*".format(ratio)
             else:
                 ratio_text = " ratio: {:.2f}".format(ratio) 
-
-            if (abs(big_bet>15000)):
-                ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
-            else:
+                
+            try: 
+                if (abs(big_bet>=15000)):
+                    ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+                else:
+                    ratio_text = ratio_text + " max bet: " + str(big_bet)
+            except:
                 ratio_text = ratio_text + " max bet: " + str(big_bet)
 
-
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            instructions =  "Moneyline Alert: Take " + take_team + " against " + vs_team
             
-            try: 
-                cur.execute(sql_as_string2, (row[0],))
-                knn = cur.fetchall()
-                for k in knn:
-                    pmsg = pmsg + str(k) + "\n"
-
-            except:
-                print "cant find list"
-
+            cur.execute(sql_as_string2, (row[0],))
+            knn = cur.fetchall()
+            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            for k in knn:
+                pmsg = pmsg + str(k) + "\n"
             pmsg = pmsg + "```"
 
-            if abs(p2-p1)>=20:
-                gap_text = " %: " + str(p2) + " *" + str(p1-p2) + "% gap*, "
+            if abs(g2-g1)>=20:
+                gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
             else:
-                gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
+                gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
 
-            if abs(cash_dk-tickets_dk)>=20:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + \
-                    " *<https://stats.vsinstats.com/pageviewer/showmodal.php?modalpage=dksplitsgame&gameid=" + dk_id + "|" + \
-                    str(cash_dk-tickets_dk) + "% dk_gap>*, "
+            if abs(dk_gap)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
             else:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
+                gap_text = gap_text + str(dk_gap) + "% dk_gap, "
 
-            msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + "" \
-                " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
-                "open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
-            
+
+            if abs(dk_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
+            else:
+                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
+
+            if abs(pg_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
+            else:
+                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
+
+
+            msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
+                " cover margin: " + str(cover_margin) + \
+                " rank: " + str(rank) + " cash: " + str(cash_abv) \
+                + " rot:" + str(x) + " " + instructions  + gap_text + \
+                "open: " + str(open_gs) + " close: " + str(game_spread) 
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_30 and not w_20:
                 total_msg_30 = "\n".join([total_msg_30, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
-                sum_pmsg = "\n".join([sum_pmsg, pmsg])
             sum_msg = "\n".join([sum_msg, msg])
+            sum_pmsg = "\n".join([sum_pmsg, pmsg])
+  
             #sum_pmsg = "\n".join([sum_pmsg, pmsg])
     #end table loop
 #end sports loop
