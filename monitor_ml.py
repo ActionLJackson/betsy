@@ -230,7 +230,7 @@ for sports in all_sports:
                     print "no matchup info"
         x=0
         for num in game_info:
-            x = num.find('p').contents[0].replace(u"…","999")
+            x = num.find('p').contents[0].replace(u"…","308")
         p1=-1
         p2=-1
         g1=-1
@@ -328,17 +328,17 @@ for sports in all_sports:
             picks = 100 - picks
 
         #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
-        print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+        #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         rot = int(x)
         query = "UPDATE sports.data as rd SET cash_pg_ml=%s, tickets_pg_ml=%s, picks_ml=%s, wager_sum_ml=%s, open_ml=%s, close_ml=%s, raw_tix_sum_ml=%s" \
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet_ml,tickets_dk_ml,cash_dk_ml,dk_id;"
 
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
-        row = ["0"]
+        #row = ["0"]
         if gamets != "":
             cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets))
-            #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
+            print matchup, g1, g2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
             # cur.execute(sql_as_string, (row[0],))
