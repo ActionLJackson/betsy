@@ -221,6 +221,8 @@ for sport in all_sports:
 
                         instructions =  "Take " + take_team + " against " + vs_team 
 
+                        gap_text = ""
+
                         if ('dk-wc' in sport_id):
                             if abs(dk_gap)>=20:
                                 gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
