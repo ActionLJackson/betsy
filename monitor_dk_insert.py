@@ -146,7 +146,7 @@ for sport in all_sports:
                 try: 
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
-                    dk_gap_t = tickets_total - handle_total
+                    dk_gap_t = handle_total - tickets_total
 
                 except:
                     print "no 2nd column data"
