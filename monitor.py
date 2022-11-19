@@ -56,7 +56,7 @@ else:
     call(["python", "monitor_dk_init.py",print_param])
 
 
-call(["python", "monitor_dk_insert.py",print_param])
+#call(["python", "monitor_dk_insert.py","print"])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_sides_thresh.py",print_param])

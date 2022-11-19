@@ -8,6 +8,8 @@ import sys
 import os
 import gzip
 
+from symbol import except_clause
+
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -26,7 +28,8 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".html.gz"
-call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+if print_all:
+    call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -53,7 +56,7 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
-
+msg = ""
 
 all_sports = soup.find_all('div',class_='tab-pane')
 
@@ -65,6 +68,7 @@ for sport in all_sports:
     sport_id = sport.get('id')
     print "sport_id", sport_id
     if sport_id in ["dk-wc","dk-ufc"]:
+        msg = ""
         for games in sport.find_all('tr'):
             data = games.find_all('td')
             if len(data) > 0:
@@ -101,37 +105,146 @@ for sport in all_sports:
                 #         d = -1
                 #     print d,
 
+                
+                try:
+                    # spread_rl_ = re.split(r"[+-]", data[1].text)
+                    # print spread_rl_, " ", data[1].txt
+                    # spread_rl = spread_rl_[0] 
+                    spread_rl = data[1].text
+
+                except:
+                    print "no spread column data"
+                    spread_rl = "na"
+
+                try:
+                    spread_total_ = data[4].text.split('Un')[0].split()
+                    spread_total = spread_total_[1]
+
+                except:
+                    print "no total column data"
+                    spread_total = "na"
+
+                try:
+                    spread_ml_ = data[7].text.split()
+                    spread_ml = stream_ml_[0]
+
+
+                except:
+                    print "no ml column data"
+                    spread_ml = "na"
+
                 try:
                     tickets_rl = parse_perc(data[3].text)
                     handle_rl = parse_perc(data[2].text)
+                    dk_gap = handle_rl - tickets_rl
+
                 except:
                     print "no 1st column data"
                     tickets_rl = 0
                     handle_rl = 0
-                
+                    dk_gap = 0
                 try: 
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
+                    dk_gap_t = tickets_total - handle_total
+
                 except:
                     print "no 2nd column data"
                     tickets_total = 0
                     handle_total = 0
+                    dk_gap_t = 0
 
                 try:
                     tickets_ml = parse_perc(data[9].text)
                     handle_ml = parse_perc(data[8].text)
+                    dk_gap_ml = tickets_ml - handle_ml
+
                 except:
                     print "no 3rd column data"
                     tickets_ml = 0
                     handle_ml = 0
+                    dk_gap_ml = 0
 
-                teams = data[0].text.split()
+                teams_ = data[0].text.split()
+                teams = []
+                if ('dk-ufc' in sport_id):
+                    print teams_
+                    slack_channel = "ufc"
+                    try:
+                        teams.append(teams_[0] + " " + teams_[1])
+                        teams.append(teams_[2] + " " + teams_[3])
+                        spread_ml = spread_rl
+                        spread_rl = "na"
+                        dk_gap_ml = dk_gap
+                        dk_gap = 0
+                    except Exception as e: 
+                        print e
+                        teams = teams_
+                if ('dk-wc' in sport_id):
+                    slack_channel = "world-cup"
+                    teams = teams_
+                
 
                 print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
 
-                cur.execute(query, (date, int(x)-1, teams[0], teams[0], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
+                cur.execute(query, (date, int(x)-1, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
                     teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1))
+                
+                d = dt.datetime.today()
+                default_date = d.strftime("%Y-%m-%d")
+                game_date = date.strftime("%Y-%m-%d")
+
+                pick_me = False
+                if default_date == game_date:
+                    print "date is today! "
+                    pick_me = True
+                
+
+                if (('dk-ufc' in sport_id) or ('dk-wc' in sport_id)) and pick_me:
+                    if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
+                        if (dk_gap) < 0:
+                            take_team = teams[0]
+                            vs_team = teams[1]
+                            # try: 
+                            #     spread_ml = -int(spread_ml)
+                            # except:
+                            #     spread_ml = spread_ml
+                            # try:
+                            #     spread_rl = -float(spread_rl)
+                            # except:
+                            #     spread_rl = spread_rl
+
+                        else:
+                            take_team = teams[1]
+                            vs_team = teams[0]
+
+                        instructions =  "Take " + take_team + " against " + vs_team 
+
+                        if ('dk-wc' in sport_id):
+                            if abs(dk_gap)>=20:
+                                gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
+                            else:
+                                gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
+
+                        if abs(dk_gap_ml)>=20:
+                            gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
+                        else:
+                            gap_text = gap_text + " moneyline: " + str(spread_ml) + " " + str(dk_gap_ml) + "% dk_gap_ml, "
+
+                        msg = msg + instructions + " " + gap_text + "\n"
+
+
+                    if abs(dk_gap_t)>=20:
+                        if (dk_gap_t) < 0:
+                            instructions = "Take UNDER " + spread_total + " " + teams[0] + " against " + teams[1]
+                        else:
+                            instructions = "Take OVER "  + spread_total + " " + teams[0] + " against " + teams[1]
+                        
+                        gap_text = "*" + str(dk_gap_t) + "% dk_gap*, "
+                        msg = msg + instructions + " " + gap_text + "\n"
+
+
             else:
                 try:
                     data = games.find_all('th')
@@ -141,6 +254,9 @@ for sport in all_sports:
                 except:
                     date = "now()"
 
-            
-       
+        if (msg != ""):
+            print "sending alert: "
+            print msg
+            if print_all:
+                call(["python", "slack.py", ":moneybag: " + msg, slack_channel])
 
