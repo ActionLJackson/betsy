@@ -25,7 +25,7 @@ import os
 
 try:
     first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
-    refresh_env= True
+    refresh_env = bool(int(os.environ.get('REFRESH'))==1)
 except:
     first_run_env = False
     refresh_env = False

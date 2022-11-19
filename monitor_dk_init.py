@@ -98,14 +98,29 @@ for sports in all_sports:
             #         d = -1
             #     print d,
 
-            tickets_rl = parse_perc(data[3].text)
-            handle_rl = parse_perc(data[2].text)
+            try:
+                tickets_rl = parse_perc(data[3].text)
+                handle_rl = parse_perc(data[2].text)
+            except:
+                print "no 1st column data"
+                tickets_rl = 0
+                handle_rl = 0
             
-            tickets_total = parse_perc(data[6].text)
-            handle_total = parse_perc(data[5].text)
+            try: 
+                tickets_total = parse_perc(data[6].text)
+                handle_total = parse_perc(data[5].text)
+            except:
+                print "no 2nd column data"
+                tickets_total = 0
+                handle_total = 0
 
-            tickets_ml = parse_perc(data[9].text)
-            handle_ml = parse_perc(data[8].text)
+            try:
+                tickets_ml = parse_perc(data[9].text)
+                handle_ml = parse_perc(data[8].text)
+            except:
+                print "no 3rd column data"
+                tickets_ml = 0
+                handle_ml = 0
 
             print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
             print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
