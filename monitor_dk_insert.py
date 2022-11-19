@@ -26,7 +26,7 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".html.gz"
-#call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -57,8 +57,8 @@ def parse_dkid(text):
 
 all_sports = soup.find_all('div',class_='tab-pane')
 
-query = "INSERT into sports.data as rd (date, rot, away_team, home_team, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id) VALUES (%s::date, %s, %s, %s,  %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-      " DO UPDATE SET away_team=%s, home_team=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where rd.date::date=%s::date and rd.rot=%s"
+query = "INSERT into sports.data as rd (date, rot, away_team, home_team, sport, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id) VALUES (%s::date, %s, %s, %s,  %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+      " DO UPDATE SET away_team=%s, home_team=%s, sport=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where rd.date::date=%s::date and rd.rot=%s"
 #query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where date::date=%s::date and rot=%s"
 
 for sport in all_sports:
@@ -130,8 +130,8 @@ for sport in all_sports:
                 print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-                cur.execute(query, (date, int(x)-1, teams[0], teams[0], tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
-                    teams[0], teams[1], tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1))
+                cur.execute(query, (date, int(x)-1, teams[0], teams[0], sport_id, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
+                    teams[0], teams[1], sport_id, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1))
             else:
                 try:
                     data = games.find_all('th')
