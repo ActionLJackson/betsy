@@ -403,6 +403,10 @@ for sports in all_sports:
                 ratio_text = " max bet: " + str(big_bet)
 
 
+            if abs(cash)>=100000:
+                cash_text = " cash: *" + str(cash_abv) + "*"
+            else:
+                cash_text = " cash: " + str(cash_abv) 
            
 
             if abs(p2-p1)>=20:
@@ -418,8 +422,7 @@ for sports in all_sports:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
 
             msg = str(gametime) + " " + str(sport)[0:3] + " " + instructions + " " + str(x) + " " + \
-                matchup + ratio_text + \
-               " cash:  " + str(cash_abv) + " " + gap_text + \
+                matchup + ratio_text + cash_text + " " + gap_text + \
                 "open: " + str(total_open) + " close: " + str(total_spread)  
             
             if w_20 and not w_five:

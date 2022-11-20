@@ -475,9 +475,9 @@ for sports in all_sports:
                 gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
 
             if abs(cash)>=100000:
-                cash_text = " cash: " +  "*" + str(cash_abv) + "% dk_gap_ml*, "
+                cash_text = " cash: *" + str(cash_abv) + "*"
             else:
-                cash_text = " cash: " + str(cash_abv) + "% dk_gap_ml, "
+                cash_text = " cash: " + str(cash_abv) 
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                + str(cash_text) + " " + str(x) + " " + gap_text + \
