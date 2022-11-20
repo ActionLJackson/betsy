@@ -474,14 +474,13 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
 
-            if abs(pg_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
+            if abs(cash)>=100000:
+                cash_text = " cash: " +  "*" + str(cash_abv) + "% dk_gap_ml*, "
             else:
-                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
-
+                cash_text = " cash: " + str(cash_abv) + "% dk_gap_ml, "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
-               " cash:  " + str(cash_abv) + " " + str(x) + " " + gap_text + \
+               + str(cash_text) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             
             if w_20 and not w_five:
