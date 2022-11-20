@@ -75,6 +75,13 @@ for sports in all_sports:
         total_cash = table.find(class_='pggc-col--cash-action')
         total_tickets = table.find(class_='pggc-col--ticket-action')
 
+        try:
+            print table['data-eventid']
+            pg_game_id = int(table['data-eventid'])
+        except:
+            print "no event id found"
+            pg_game_id = 0
+
         total_tix= 0
         t= total_tickets.find('a')
         if t:
@@ -357,14 +364,15 @@ for sports in all_sports:
         # if raw_tix_sum > 0:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
         #     print "adjust cash: "
-        query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-        " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
+        query = "INSERT into sports.data as rd (date, rot, pg_game_id, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+        " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
         #row = ["0"] 
         if gamets != "":
-            cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-                picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+            cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
+                open_gs, game_spread, picks, teams[0], teams[1], 
+                pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
                 picks, sport, teams[0], teams[1], x, gamets))
             row = cur.fetchone()
 
@@ -491,76 +499,7 @@ for sports in all_sports:
             msg = msg + "UNLOAD ALERT, tickets on underdog!  "   
             
 
-        if pick_me and (w_30 or print_all):
-            if (0.5-p_score) > 0:
-                take_team = teams[0]
-                vs_team = teams[1]
-            else:
-                take_team = teams[1]
-                vs_team = teams[0]
-
-            if (abs(0.5-p_score))>=0.3:
-                p_score_text = " *P-SCORE " + str(p_score) + "*"
-            else:
-                p_score_text = " P-SCORE " + str(p_score)
-            if (abs(ratio)>0.25):
-                ratio_text = " *ratio: {:.2f}*".format(ratio)
-            else:
-                ratio_text = " ratio: {:.2f}".format(ratio) 
-                
-            try: 
-                if (abs(big_bet>=15000)):
-                    ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
-                else:
-                    ratio_text = ratio_text + " max bet: " + str(big_bet)
-            except:
-                ratio_text = ratio_text + " max bet: " + str(big_bet)
-
-            instructions =  "Take " + take_team + " against " + vs_team
-            
-            cur.execute(sql_as_string2, (row[0],))
-            knn = cur.fetchall()
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
-            for k in knn:
-                pmsg = pmsg + str(k) + "\n"
-            pmsg = pmsg + "```"
-
-            if abs(g2-g1)>=20:
-                gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
-            else:
-                gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
-
-            if abs(dk_gap)>=20:
-                gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
-            else:
-                gap_text = gap_text + str(dk_gap) + "% dk_gap, "
-
-
-            if abs(dk_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
-            else:
-                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
-
-            if abs(pg_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
-            else:
-                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
-
-
-            msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
-                " cover margin: " + str(cover_margin) + \
-                " rank: " + str(rank) + " cash: " + str(cash_abv) \
-                + " rot:" + str(x) + " " + instructions  + gap_text + \
-                "open: " + str(open_gs) + " close: " + str(game_spread) 
-            if w_20 and not w_five:
-                total_msg = "\n".join([total_msg, msg])
-            if w_30 and not w_20:
-                total_msg_30 = "\n".join([total_msg_30, msg])
-            if w_five:
-                text_msg = "\n".join([text_msg, msg])
-            sum_msg = "\n".join([sum_msg, msg])
-            sum_pmsg = "\n".join([sum_pmsg, pmsg])
-            #print msg
+                #print msg
 
  
     #end table loop

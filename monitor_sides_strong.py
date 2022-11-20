@@ -76,6 +76,14 @@ for sports in all_sports:
         total_cash = table.find(class_='pggc-col--cash-action')
         total_tickets = table.find(class_='pggc-col--ticket-action')
 
+
+        try:
+            print table['data-eventid']
+            pg_game_id = int(table['data-eventid'])
+        except:
+            print "no event id found"
+            pg_game_id = 0
+
         total_tix= 0
         t= total_tickets.find('a')
         if t:
@@ -454,9 +462,13 @@ for sports in all_sports:
             pmsg = pmsg + "```"
 
             if abs(g2-g1)>=20:
-                gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
+                gap_text = " %: " + str(g1) + " *<https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                  str(g2-g1) + "%>* pg_gap, "
             else:
-                gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% gap, "
+                gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                  str(g2-g1) + "%> pg_gap, "
+           
+
 
             if abs(dk_gap)>=20:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
