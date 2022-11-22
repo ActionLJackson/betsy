@@ -61,9 +61,9 @@ msg = ""
 all_sports = soup.find_all('div',class_='tab-pane')
 
 query = "INSERT into sports.data as rd (date, rot, away_team, home_team, sport, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id) VALUES (%s::date, %s, %s, %s,  %s,  %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-      " DO UPDATE SET away_team=%s, home_team=%s, sport=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where rd.date::date=%s::date and rd.rot=%s"
+      " DO UPDATE SET away_team=%s, home_team=%s, sport=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where rd.date::date=%s::date and rd.rot=%s" \
 #query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where date::date=%s::date and rot=%s"
-
+x = 0
 for sport in all_sports:
     sport_id = sport.get('id')
     print "sport_id", sport_id
@@ -72,7 +72,7 @@ for sport in all_sports:
         for games in sport.find_all('tr'):
             data = games.find_all('td')
             if len(data) > 0:
-                x = 1
+                x = x + 2
                 try:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
@@ -201,7 +201,7 @@ for sport in all_sports:
                     pick_me = True
                 
 
-                if (('dk-ufc' in sport_id) or ('dk-wc' in sport_id)) and pick_me:
+                if ('dk-ufc' in sport_id) and pick_me:
                     if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
                         if (dk_gap) < 0:
                             take_team = teams[0]
@@ -258,7 +258,6 @@ for sport in all_sports:
 
         if (msg != ""):
             print "sending alert: "
-            print msg
             if print_all:
-                call(["python", "slack.py", ":moneybag: " + msg, slack_channel])
-
+                print msg
+            call(["python", "slack.py", ":moneybag: " + msg, slack_channel])

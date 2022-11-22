@@ -56,14 +56,15 @@ else:
     call(["python", "monitor_dk_init.py",print_param])
 
 
-#call(["python", "monitor_dk_insert.py","print"])
+call(["python", "monitor_dk_insert.py"])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_sides_thresh.py",print_param])
 #call(["python", "monitor_totals_thresh.py",print_param])
 call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
-#call(["python", "get_rxforum.py"])
+call(["python", "monitor_bk.py"])
+call(["python", "get_rxforum.py"])
 
 
 

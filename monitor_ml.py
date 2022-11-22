@@ -338,7 +338,7 @@ for sports in all_sports:
         #row = ["0"]
         if gamets != "":
             cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets))
-            print matchup, g1, g2, cash, total_open, total_spread, cover_t, x, gamets
+            print matchup, g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
             # cur.execute(sql_as_string, (row[0],))
