@@ -38,7 +38,7 @@ filename = "selenium/betkarma.wc.html.gz"
 if online:
     slack_channel = "betsy-bb"
 else:
-    slack_channel = "betsy-bb"
+    slack_channel = "world-cup"
     call(["python", "test_bk_gz.py", filename])
 
 with gzip.open(filename) as fp:
