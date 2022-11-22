@@ -101,7 +101,7 @@ for sports in all_sports:
             try:
                 tickets_rl = parse_perc(data[10].text)
                 handle_rl = parse_perc(data[11].text)
-                spread_rl = str(data[8].find('div').text)
+                spread_rl = data[8].find_all('div')
                 gap_bk = handle_rl - tickets_rl
             except:
                 print "no spread column data"
@@ -113,7 +113,7 @@ for sports in all_sports:
             try: 
                 tickets_total = parse_perc(data[16].text)
                 handle_total = parse_perc(data[17].text)
-                spread_total = str(data[14].find('div').text)
+                spread_total = data[14].find_all('div')
                 gap_bk_t = handle_total - tickets_total
 
             except:
@@ -127,7 +127,7 @@ for sports in all_sports:
                 tickets_ml = parse_perc(data[4].text)
                 handle_ml = parse_perc(data[5].text)
                 gap_bk_ml = tickets_ml - handle_ml
-                spread_ml = str(data[2].find('div').text)
+                spread_ml = data[2].find_all('div')
 
             except:
                 print "no moneyline column data"
@@ -189,7 +189,6 @@ for sports in all_sports:
             away_team = teams[0].split()[0]
             home_team = teams[1].split()[0]
             
-#                home_team = home_team[0]
             print tickets_rl, tickets_ml, tickets_ml, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
             cur.execute(query, (tickets_rl, tickets_ml, tickets_ml, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, 'dk-wc'))
             row = cur.fetchone()
@@ -234,36 +233,45 @@ for sports in all_sports:
  
             if pick_me and (print_all or w_30):
                 gap_text = "" 
-                if abs(gap_dk)>=20 or abs(gap_dk_ml)>=20 or abs(gap_bk)>=20 or abs(gap_bk_ml)>=20:
+                instructions = ""
+                n = 0
+                if abs(gap_dk+gap_dk_ml+gap_bk+gap_bk_ml)>=1:
                     if (gap_dk) < 0:
                         take_team = teams[0]
-                        vs_team = teams[1]
-                        # try: 
-                        #     spread_ml = -int(spread_ml)
-                        # except:
-                        #     spread_ml = spread_ml
-                        # try:
-                        #     spread_rl = -float(spread_rl)
-                        # except:
-                        #     spread_rl = spread_rl
-
+                        vs_team = teams[1] 
                     else:
                         take_team = teams[1]
                         vs_team = teams[0]
+                        n = 1
+
+                    try: 
+                        spread_ml = spread_ml[n].text
+                        if int(spread_ml) > 0:
+                            spread_ml = "+" + str(spread_ml)
+                    except:
+                        spread_ml = "na"
+                    try:
+                        spread_rl = spread_rl[n].text
+                        if float(spread_rl) > 0:
+                            spread_rl = "+" + str(spread_rl)
+                    except:
+                        spread_rl = "na"
+
+                    
 
                     instructions = gametime + " Take " + take_team + " against " + vs_team 
 
                     if abs(gap_dk)>=20:
-                        gap_text = " spread: " + str(spread_rl) + " *" + str(gap_dk) + "% gap_dk*, "
+                        gap_text = " spread: " + spread_rl + " *" + str(gap_dk) + "% gap_dk*, "
                     else:
-                        gap_text = " spread: " + str(spread_rl) + str(gap_dk) + "% gap_dk, "
+                        gap_text = " spread: " + spread_rl + " " + str(gap_dk) + "% gap_dk, "
 
                     gap_text = gap_text + "*" + str(gap_bk) + "% gap_bk*, " 
 
                     if abs(gap_dk_ml)>=20:
-                        gap_text = " moneyline: " + str(spread_ml) + " *" + str(gap_dk_ml) + "% gap_dk_ml*, "
+                        gap_text = gap_text + " moneyline: " + spread_ml + " *" + str(gap_dk_ml) + "% gap_dk_ml*, "
                     else:
-                        gap_text = " moneyline: " + str(spread_ml) + str(gap_dk_ml) + "% gap_dk_ml, "
+                        gap_text = gap_text + " moneyline: " + spread_ml + " " + str(gap_dk_ml) + "% gap_dk_ml, "
 
                     gap_text = gap_text + "*" + str(gap_bk_ml) + "% gap_bk_ml*, " 
 
@@ -271,16 +279,21 @@ for sports in all_sports:
 
 
                 if abs(gap_dk_t + gap_bk_t) > 0:
+                    instructions = ""
+                    try:
+                        spread_total = spread_total[0].text
+                    except:
+                        spread_total = "na"
                     if (gap_dk_t) < 0:
                         instructions = gametime + " Take UNDER " + spread_total + " " + teams[0] + " against " + teams[1]
                     else: 
                         instructions = gametime + " Take OVER "  + spread_total + " " + teams[0] + " against " + teams[1]
                     
-                    gap_text = gap_text + "*" + str(gap_dk_t) + "% gap_dk*, " 
+                    gap_text = " *" + str(gap_dk_t) + "% gap_dk*, " 
                     gap_text = gap_text + "*" + str(gap_bk_t) + "% gap_bk* " 
 
                     
-                    msg = msg + instructions + " " + gap_text + "\n"
+                    msg = msg + instructions + gap_text + "\n"
 
 if (msg != ""):
     print "sending alert: "
