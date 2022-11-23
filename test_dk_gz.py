@@ -23,7 +23,7 @@ driver.get(sys.argv[1])
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(2)
+time.sleep(5)
 #driver.find_element_by_xpath("//a[@href='#dk-nba']").click()
 # driver.find_element_by_link_text("NBA Splits").click()
 # time.sleep(2)

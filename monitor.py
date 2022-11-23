@@ -52,6 +52,8 @@ else:
     call(["python", "monitor_sides.py",print_param])
     if args.refresh:
         print_param = "print"
+    else:
+        print_param = "print"
     #call(["python", "monitor_dk_update.py",print_param])
     call(["python", "monitor_dk_init.py",print_param])
 
