@@ -83,8 +83,8 @@ for sports in all_sports:
                     soup = BeautifulSoup(fp2, "html.parser")
                 data_table = soup.find(id='dksplits')
                 g = data_table.find_all('tr')
-                d = g[1].find('td')
-                x = d['data-sort']
+                d = g[1].find_all('td')
+                x = d[1]['data-sort']
                 
             except Exception as e:
                 print(e)
