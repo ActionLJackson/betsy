@@ -368,65 +368,65 @@ for sports in all_sports:
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
-        #row = ["0"]
-        if gamets == "":
-            today_ = dt.datetime.now()
-            strdate = today_.strftime("%Y-%m-%d")
+        row = ["0"]
+
+
+        cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
+            open_gs, game_spread, picks, teams[0], teams[1], 
+            pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+            picks, sport, teams[0], teams[1], x, gamets))
+        row = cur.fetchone()
+        if cur.rowcount > 0:
+            big_bet = 0
+            try: 
+                big_bet=row[1]
+            except:
+                big_bet=0
+            try: 
+                ratio = big_bet / float(cash)
+                tickets_dk = int(row[2])
+                cash_dk = int(row[3])
+                dk_gap = tickets_dk - cash_dk
+
+            except Exception as e:
+                print "first block fail"
+                print e
+                ratio = 0
+                tickets_dk = 0
+                cash_dk = 0
+                dk_gap = 0
+
+            try: 
+                tickets_dk_ml = int(row[4])
+                cash_dk_ml = int(row[5])
+                dk_gap_ml = tickets_dk_ml - cash_dk_ml
+                tickets_pg_ml = int(row[6])
+                cash_pg_ml = int(row[7])
+                pg_gap_ml = tickets_pg_ml - cash_pg_ml
+            except Exception as e:
+                print "second block fail"
+                print e
+                tickets_dk_ml = 0
+                cash_dk_ml = 0
+                dk_gap_ml = 0
+                tickets_pg_ml = 0
+                cash_pg_ml = 0
+                pg_gap_ml = 0
+
+
+            cur.execute(sql_as_string, (row[0],))
+            knn = cur.fetchone()
+            try:
+                p_score=float(knn[0])
+                cover_margin=float(knn[1])
+                rank="{:.2f}".format(float(knn[2]))
+            except:
+                p_score=-1
+                cover_margin=0
+                rank=0
+        else:
+            print "no record inserted, continuing"
         
-        if gamets != "":
-            cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
-                open_gs, game_spread, picks, teams[0], teams[1], 
-                pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-                picks, sport, teams[0], teams[1], x, gamets))
-            row = cur.fetchone()
-
-        big_bet = 0
-        try: 
-            big_bet=row[1]
-        except:
-            big_bet=0
-        try: 
-            ratio = big_bet / float(cash)
-            tickets_dk = int(row[2])
-            cash_dk = int(row[3])
-            dk_gap = tickets_dk - cash_dk
-
-        except Exception as e:
-            print "first block fail"
-            print e
-            ratio = 0
-            tickets_dk = 0
-            cash_dk = 0
-            dk_gap = 0
-
-        try: 
-            tickets_dk_ml = int(row[4])
-            cash_dk_ml = int(row[5])
-            dk_gap_ml = tickets_dk_ml - cash_dk_ml
-            tickets_pg_ml = int(row[6])
-            cash_pg_ml = int(row[7])
-            pg_gap_ml = tickets_pg_ml - cash_pg_ml
-        except Exception as e:
-            print "second block fail"
-            print e
-            tickets_dk_ml = 0
-            cash_dk_ml = 0
-            dk_gap_ml = 0
-            tickets_pg_ml = 0
-            cash_pg_ml = 0
-            pg_gap_ml = 0
-
-
-        cur.execute(sql_as_string, (row[0],))
-        knn = cur.fetchone()
-        try:
-            p_score=float(knn[0])
-            cover_margin=float(knn[1])
-            rank="{:.2f}".format(float(knn[2]))
-        except:
-            p_score=-1
-            cover_margin=0
-            rank=0
         pmsg = ""
         msg = ""
        
