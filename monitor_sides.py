@@ -368,7 +368,7 @@ for sports in all_sports:
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
-        #row = ["0"] 
+        row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
                 open_gs, game_spread, picks, teams[0], teams[1], 
