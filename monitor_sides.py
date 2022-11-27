@@ -502,8 +502,86 @@ for sports in all_sports:
             pick_me = True
             msg = msg + "UNLOAD ALERT, tickets on underdog!  "   
             
+        if abs(cash)<=3000:
+            pick_me = False
 
-                #print msg
+        
+        if pick_me and (w_30 or print_all):
+            if (dk_gap) < 0:
+                take_team = teams[0]
+                vs_team = teams[1]
+            else:
+                take_team = teams[1]
+                vs_team = teams[0]
+
+            if (abs(0.5-p_score))>=0.3:
+                p_score_text = " *P-SCORE " + str(p_score) + "*"
+            else:
+                p_score_text = " P-SCORE " + str(p_score)
+            if (abs(ratio)>0.25):
+                ratio_text = " *ratio: {:.2f}*".format(ratio)
+            else:
+                ratio_text = " ratio: {:.2f}".format(ratio) 
+                
+            try:
+                if (abs(big_bet>=15000)):
+                    ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+                else:
+                    ratio_text = ratio_text + " max bet: " + str(big_bet)
+            except:
+                ratio_text = ratio_text + " max bet: " + str(big_bet)
+
+            instructions =  "Take " + take_team + " against " + vs_team
+            
+            cur.execute(sql_as_string2, (row[0],))
+            knn = cur.fetchall()
+            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            for k in knn:
+                pmsg = pmsg + str(k) + "\n"
+            pmsg = pmsg + "```"
+
+            if abs(g2-g1)>=20:
+                gap_text = " %: " + str(g1) + " *<https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                  str(g2-g1) + "%>* pg_gap, "
+            else:
+                gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                  str(g2-g1) + "%> pg_gap, "
+           
+
+
+            if abs(dk_gap)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
+            else:
+                gap_text = gap_text + str(dk_gap) + "% dk_gap, "
+
+            # msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
+            #     " cover margin: " + str(cover_margin) + \
+            #     " rank: " + str(rank) + " cash: " + str(cash_abv) \
+            #     + " rot:" + str(x) + " " + instructions  + gap_text + \
+            #     "open: " + str(open_gs) + " close: " + str(game_spread) 
+
+            if abs(dk_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
+            else:
+                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
+
+            if abs(cash)>=100000:
+                cash_text = " cash: *" + str(cash_abv) + "*"
+            else:
+                cash_text = " cash: " + str(cash_abv) 
+
+            msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
+               + str(cash_text) + " " + str(x) + " " + gap_text + \
+                "open: " + str(open_gs) + " close: " + str(game_spread) 
+            
+            if w_20 and not w_five:
+                total_msg = "\n".join([total_msg, msg])
+            if w_30 and not w_20:
+                total_msg_30 = "\n".join([total_msg_30, msg])
+            if w_five:
+                text_msg = "\n".join([text_msg, msg])
+            sum_msg = "\n".join([sum_msg, msg])
+            sum_pmsg = "\n".join([sum_pmsg, pmsg])
 
  
     #end table loop
