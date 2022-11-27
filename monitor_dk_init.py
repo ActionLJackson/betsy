@@ -59,7 +59,7 @@ all_sports = soup.find_all(id='dksplits')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where date::date=%s::date and rot=%s"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and rot=%s) or dk_id=%s"
 
 for sports in all_sports:
     for games in sports.find_all('tr'):
@@ -125,7 +125,7 @@ for sports in all_sports:
             print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
             print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1))
+            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1, gameid))
         else:
             try:
                 data = games.find_all('th')
