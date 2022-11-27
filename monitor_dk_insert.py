@@ -72,13 +72,14 @@ for sport in all_sports:
         for games in sport.find_all('tr'):
             data = games.find_all('td')
             if len(data) > 0:
-                x = x + 2
+                #x = x + 2
                 try:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
                     url = "https://stats.vsinstats.com/pageviewer/" + url
                     gameid = parse_dkid(url)
+                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
                     print "gameid: ", gameid, "found url", url, 
                     # filename2 = "selenium/dk-" + gameid + ".html.gz"
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
@@ -181,11 +182,12 @@ for sport in all_sports:
                         print e
                         teams = teams_
                 if ('dk-wc' in sport_id):
-                    slack_channel = "world-cup"
+                    slack_channel = "world-cupx"
                     teams = teams_
                 
 
                 print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
+                print  "tickets spread: ", tickets_rl, " handle: ", handle_rl,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
 
                 cur.execute(query, (date, int(x)-1, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,

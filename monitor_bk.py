@@ -77,7 +77,7 @@ sum_msg = ""
 
 query = "UPDATE sports.data SET cash_bk=%s, cash_bk_ml=%s, cash_bk_t=%s, tickets_bk=%s, tickets_bk_ml=%s, tickets_bk_t=%s" \
         " WHERE date::date=%s and (away_team=%s or home_team=%s) and sport=%s " \
-        " RETURNING cash_dk, cash_dk_ml, cash_dk_t, tickets_dk, tickets_dk_ml, tickets_dk_t"
+        " RETURNING cash_dk, cash_dk_ml, cash_dk_t, tickets_dk, tickets_dk_ml, tickets_dk_t, dk_id, id"
 
 for sports in all_sports:
     #sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace(u"…","").replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
@@ -190,7 +190,7 @@ for sports in all_sports:
             home_team = teams[1].split()[0]
             
             print tickets_rl, tickets_ml, tickets_ml, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
-            cur.execute(query, (tickets_rl, tickets_ml, tickets_ml, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, 'dk-wc'))
+            cur.execute(query, (tickets_rl, tickets_ml, tickets_ml, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, "dk-wc"))
             row = cur.fetchone()
             try: 
                 cash_dk=int(row[0])
@@ -199,9 +199,16 @@ for sports in all_sports:
                 tickets_dk=int(row[3])
                 tickets_dk_ml=int(row[4])
                 tickets_dk_t=int(row[5])
+                id = row[6]
+                dk_id = row[7]
+
                 gap_dk = tickets_dk - cash_dk
                 gap_dk_ml =  tickets_dk_ml - cash_dk_ml
                 gap_dk_t = cash_dk_t - tickets_dk_t
+                print "DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t,
+                print "tickets spread: ", tickets_dk, " handle spread: ", cash_dk, "tickets ml: ", tickets_dk_ml, " handle ml: ", cash_dk_ml
+                print "DK id", dk_id,  " sql_id", id
+
 
             except Exception as e:
                 print e
