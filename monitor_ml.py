@@ -26,6 +26,8 @@ call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=3", "seleniu
 with open("selenium/pregame_ml.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
+# sql_file2 = open("select_knn_list_ml.sql")
+# sql_as_string2 = sql_file2.read()
 
 def within_x_min(datetime_str,x_):
     datetime_ = dt.datetime.strptime(datetime_str, "%m/%d/%y %I:%M %p")
@@ -352,6 +354,7 @@ for sports in all_sports:
                 cash_dk = int(row[3])
                 dk_id = str(row[4])
                 ratio = big_bet / cash
+                dk_gap = tickets_dk - cash_dk
                 p_score= 0 #float(knn[0])
                 cover_margin= 0 #float(knn[1])
                 rank= 0 #"{:.2f}".format(float(knn[2]))
@@ -477,12 +480,13 @@ for sports in all_sports:
 
             instructions =  "Moneyline Alert: Take " + take_team + " against " + vs_team
             
-            cur.execute(sql_as_string2, (row[0],))
-            knn = cur.fetchall()
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
-            for k in knn:
-                pmsg = pmsg + str(k) + "\n"
-            pmsg = pmsg + "```"
+            # cur.execute(sql_as_string2, (row[0],))
+            # knn = cur.fetchall()
+            # pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            # for k in knn:
+            #     pmsg = pmsg + str(k) + "\n"
+            # pmsg = pmsg + "```"
+            pmsg = ""
 
             if abs(g2-g1)>=20:
                 gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
@@ -494,17 +498,10 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(dk_gap) + "% dk_gap, "
 
-
-            if abs(dk_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
-            else:
-                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
-
-            if abs(pg_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
-            else:
-                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
-
+            # if abs(dk_gap_ml)>=20:
+            #     gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
+            # else:
+            #     gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
                 " cover margin: " + str(cover_margin) + \
@@ -518,13 +515,14 @@ for sports in all_sports:
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
-            sum_pmsg = "\n".join([sum_pmsg, pmsg])
+            #sum_pmsg = "\n".join([sum_pmsg, pmsg])
   
             #sum_pmsg = "\n".join([sum_pmsg, pmsg])
     #end table loop
 #end sports loop
 text_msg= text_msg.lstrip()
 total_msg = total_msg.lstrip()
+sum_pmsg = ""
 print total_msg
 print text_msg
 print sum_pmsg
