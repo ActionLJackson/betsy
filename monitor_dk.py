@@ -96,8 +96,7 @@ for sports in all_sports:
             print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
             print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-            cur.execute(query, 
-#(date, int(x)-1, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, 
+            cur.execute(query,
                   (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, date, int(x)-1))
         else:
             try:
