@@ -452,6 +452,9 @@ for sports in all_sports:
             #     total_msg_30 = "\n".join([total_msg_30, msg])
             # sum_msg = "\n".join([sum_msg, msg])
 
+        if abs(cash)<=3000:
+            pick_me = False
+
         if pick_me and (w_30 or print_all):
             if (0.5-p_score) > 0:
                 instructions = "Take UNDER " + str(total_spread) 
