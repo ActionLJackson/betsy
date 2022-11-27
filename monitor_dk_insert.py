@@ -61,7 +61,7 @@ msg = ""
 all_sports = soup.find_all('div',class_='tab-pane')
 
 query = "INSERT into sports.data as rd (date, rot, away_team, home_team, sport, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id) VALUES (%s::date, %s, %s, %s,  %s,  %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-      " DO UPDATE SET away_team=%s, home_team=%s, sport=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where dk_id=%s" \
+      " DO UPDATE SET away_team=%s, home_team=%s, sport=%s, tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.dk_id=%s" \
 #query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where date::date=%s::date and rot=%s"
 x = 0
 for sport in all_sports:
@@ -194,7 +194,7 @@ for sport in all_sports:
                 game_date = date.strftime("%Y-%m-%d")
 
                 pick_me = False
-                if default_date == strdate:
+                if game_date == strdate:
                     print "date is today! "
                     pick_me = True
                 
