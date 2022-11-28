@@ -99,6 +99,12 @@ for sports in all_sports:
             #     print d,
 
             try:
+                y = int(x)
+            except:
+                print "cant find rot, using gameid"
+                x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+
+            try:
                 tickets_rl = parse_perc(data[3].text)
                 handle_rl = parse_perc(data[2].text)
             except:
