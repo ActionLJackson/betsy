@@ -21,6 +21,7 @@ try:
 except:
     print_all = False
 
+
 #today = sys.argv[1]
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
@@ -34,6 +35,9 @@ except:
     online = False
 
 filename = "selenium/betkarma.wc.html.gz"
+
+if print_all:
+    call(["python", "test_bk_gz.py", filename])
         
 if online:
     slack_channel = "betsy-bb"
