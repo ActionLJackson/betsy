@@ -137,7 +137,7 @@ for sport in all_sports:
                 try:
                     tickets_rl = parse_perc(data[3].text)
                     handle_rl = parse_perc(data[2].text)
-                    dk_gap = handle_rl - tickets_rl
+                    dk_gap = tickets_rl - handle_rl
 
                 except:
                     print "no 1st column data"
