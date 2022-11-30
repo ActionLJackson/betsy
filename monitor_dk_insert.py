@@ -182,7 +182,7 @@ for sport in all_sports:
                         print e
                         teams = teams_
                 if ('dk-wc' in sport_id):
-                    slack_channel = "world-cupx"
+                    slack_channel = "world-cup"
                     teams = teams_
                 
 
