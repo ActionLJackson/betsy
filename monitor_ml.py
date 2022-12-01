@@ -481,7 +481,7 @@ for sports in all_sports:
             except:
                 ratio_text = ratio_text + " max bet: " + str(big_bet)
 
-            instructions =  "Moneyline Alert: Take " + take_team + " against " + vs_team
+            instructions =  "*ML Alert*: Take " + take_team + " against " + vs_team
             
             # cur.execute(sql_as_string2, (row[0],))
             # knn = cur.fetchall()
