@@ -34,8 +34,7 @@ with gzip.open(dir + sys.argv[1] + ".html2.gz") as fp:
 all_moves_road = soup.find_all(class_='pg-move-list')
 all_moves_home = soup2.find_all(class_='pg-move-list')
 
-query = "INSERT into sports.data as rd (date, rot, big_bet) VALUES (%s, %s, %s) ON CONFLICT (date,rot)" \
-        " DO UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s" 
+query = "UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s" 
 
 max_bet=0
 side = 0
@@ -163,6 +162,6 @@ for move in all_moves_home:
         p_cash=cash
 
 if max_bet > 0:
-    cur.execute(query, (date, rot, (max_bet*side), (max_bet*side), date, rot))
+    cur.execute(query, ((max_bet*side), (max_bet*side), date, rot))
     print "date: ",date, "rot: ",rot, "max bet side:", max_bet*side
 
