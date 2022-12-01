@@ -486,6 +486,11 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
 
+            if abs(pg_gap_ml)>=20:
+                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
+            else:
+                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
+
             if abs(cash)>=100000:
                 cash_text = " cash: *" + str(cash_abv) + "*"
             else:
