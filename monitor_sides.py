@@ -520,6 +520,7 @@ for sports in all_sports:
                 p_score_text = " *P-SCORE " + str(p_score) + "*"
             else:
                 p_score_text = " P-SCORE " + str(p_score)
+
             if (abs(ratio)>0.25):
                 ratio_text = " *ratio: {:.2f}*".format(ratio)
             else:
@@ -572,7 +573,7 @@ for sports in all_sports:
                 cash_text = " cash: " + str(cash_abv) 
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
-               + str(cash_text) + " " + str(x) + " " + gap_text + \
+                str(cash_text) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             
             if w_20 and not w_five:
