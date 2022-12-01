@@ -489,7 +489,7 @@ for sports in all_sports:
             # for k in knn:
             #     pmsg = pmsg + str(k) + "\n"
             # pmsg = pmsg + "```"
-            pmsg = ""
+            msg = ""
 
             if abs(g2-g1)>=20:
                 gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "% gap*, "
