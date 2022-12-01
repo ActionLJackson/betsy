@@ -223,8 +223,8 @@ for sports in all_sports:
                 tickets_dk_t=0
                 tickets_dk_ml=0
 
-            gap_dk = cash_dk - tickets_dk
-            gap_dk_ml = cash_dk_ml - tickets_dk_ml
+            gap_dk = tickets_dk - cash_dk
+            gap_dk_ml = tickets_dk_ml - cash_dk_ml
             gap_dk_t = cash_dk_t - tickets_dk_t
         
             pick_me = False
