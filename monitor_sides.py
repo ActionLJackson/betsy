@@ -495,7 +495,9 @@ for sports in all_sports:
             pick_me = True
 
             
-        if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
+        # if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
+        #     pick_me = True
+        if abs(dk_gap + (g2-g1))>=30 and (cash>=30000) and abs(dk_gap)>=11 and abs(g2-g1)>=11:
             pick_me = True
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
@@ -509,7 +511,7 @@ for sports in all_sports:
         if pick_me and (w_30 or print_all):
             if (dk_gap) < 0:
                 take_team = teams[0]
-                vs_team = teams[1]
+                vs_team = teams[1] 
             else:
                 take_team = teams[1]
                 vs_team = teams[0]
