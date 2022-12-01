@@ -543,13 +543,12 @@ for sports in all_sports:
             pmsg = pmsg + "```"
 
             if abs(g2-g1)>=20:
-                gap_text = " %: " + str(g1) + " *<https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                gap_text = " %: " + str(g1) + " *<https://pregame.com/game-center/" + pg_game_id + "/consensus-archive|" + \
                   str(g2-g1) + "%>* pg_gap, "
             else:
-                gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + dk_id + "|" + \
+                gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive|" + \
                   str(g2-g1) + "%> pg_gap, "
            
-
 
             if abs(dk_gap)>=20:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
