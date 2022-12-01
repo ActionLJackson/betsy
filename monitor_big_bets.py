@@ -34,7 +34,7 @@ with gzip.open(dir + sys.argv[1] + ".html2.gz") as fp:
 all_moves_road = soup.find_all(class_='pg-move-list')
 all_moves_home = soup2.find_all(class_='pg-move-list')
 
-query = "UPDATE SET big_bet=%s where rd.date::date=%s and rd.rot=%s" 
+query = "UPDATE sports.data SET big_bet=%s where rd.date::date=%s::date and rd.rot=%s" 
 
 max_bet=0
 side = 0
