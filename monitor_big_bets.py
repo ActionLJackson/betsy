@@ -162,6 +162,6 @@ for move in all_moves_home:
         p_cash=cash
 
 if max_bet > 0:
-    cur.execute(query, ((max_bet*side), (max_bet*side), date, rot))
+    cur.execute(query, ((max_bet*side), date, rot))
     print "date: ",date, "rot: ",rot, "max bet side:", max_bet*side
 
