@@ -459,6 +459,7 @@ for sports in all_sports:
             #     text_msg = "\n".join([text_msg, msg])
             # sum_msg = "\n".join([sum_msg, msg])
         if (('MLB' in sport) or ('NHL' in sport)):
+            dk_gap_ml = dk_gap
             dk_gap = tickets_dk_ml - cash_dk_ml
 
         if abs(dk_gap)>=20:
@@ -498,6 +499,10 @@ for sports in all_sports:
         # if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
         #     pick_me = True
         if abs(dk_gap + (g2-g1))>=30 and (cash>=30000) and abs(dk_gap)>=11 and abs(g2-g1)>=11:
+            pick_me = True
+
+        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=40 and (cash>=10000):
+            msg = msg + "*Combined gap alert* "   
             pick_me = True
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
@@ -551,9 +556,9 @@ for sports in all_sports:
             #       str(g2-g1) + "%> pg_gap, "
             
             if abs(g2-g1)>=20:
-                gap_text = " %: " + str(g1) + " pg_gap: *" + str(g2-g1) + "%*, "
+                gap_text = " %: " + str(g1) + " *" + str(g2-g1) + "%* pg_gap, "
             else:
-                gap_text = " %: " + str(g1) + " pg_gap: " + str(g2-g1) + "%, "
+                gap_text = " %: " + str(g1) + " " + str(g2-g1) + "% pg_gap, "
 
             if abs(dk_gap)>=20:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "

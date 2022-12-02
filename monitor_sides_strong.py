@@ -427,6 +427,10 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
+                    
+        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=30000):
+            pick_me = True
+
         if pick_me and (w_30 or print_all):
             if (dk_gap) < 0:
                 take_team = teams[0]
@@ -462,9 +466,9 @@ for sports in all_sports:
             pmsg = pmsg + "```"
 
             if abs(g2-g1)>=20:
-                gap_text = " %: " + str(g1) + " pg_gap: *" + str(g2-g1) + "%*, "
+                gap_text = " *" + str(g2-g1) + "%* pg_gap, "
             else:
-                gap_text = " %: " + str(g1) + " pg_gap: " + str(g2-g1) + "%, "
+                gap_text = " " + str(g2-g1) + "% pg_gap, "
             #     gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + "|" + \
             #       str(g2-g1) + "%> pg_gap, "
            
