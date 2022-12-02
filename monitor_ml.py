@@ -396,7 +396,7 @@ for sports in all_sports:
         if abs(cash_dk-tickets_dk)>=20:
             pick_me = True
 
-        if (abs(cash_dk-tickets_dk) + abs(g2-g1))>=40:
+        if (abs(cash_dk-tickets_dk + g2-g1))>=40:
             pick_me = True
         # if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
         #     pick_me = True

@@ -427,7 +427,6 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
-                    
         if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=30000):
             pick_me = True
 
