@@ -144,6 +144,7 @@ for sport in all_sports:
                     tickets_rl = 0
                     handle_rl = 0
                     dk_gap = 0
+
                 try: 
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
@@ -186,9 +187,10 @@ for sport in all_sports:
                     teams = teams_
                 
 
-                print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
+                print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total,
                 print  "tickets spread: ", tickets_rl, " handle: ", handle_rl,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
+                print "game id: ", gameid
 
                 cur.execute(query, (date, int(x)-1, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
                     teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid))
