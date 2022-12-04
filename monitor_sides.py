@@ -576,27 +576,27 @@ for sports in all_sports:
             #     " rank: " + str(rank) + " cash: " + str(cash_abv) \
             #     + " rot:" + str(x) + " " + instructions  + gap_text + \
             #     "open: " + str(open_gs) + " close: " + str(game_spread) 
-
-            if abs(dk_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
-            else:
-                gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
-
-
-            if abs(pg_gap_ml)>=20:
-                gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
-            else:
-                gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
-
-            try:
-                if abs(wager_sum_ml)>=10000:
-                    gap_text = gap_text + "*$" + str(wager_sum_ml) + " ML Cash* "
+            if abs(wager_sum_ml)>0:
+                if abs(dk_gap_ml)>=20:
+                    gap_text = gap_text +  "*" + str(dk_gap_ml) + "% dk_gap_ml*, "
                 else:
-                    gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash "
+                    gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
+
+
+                if abs(pg_gap_ml)>=20:
+                    gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
+                else:
+                    gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
+
+                try:
+                    if abs(wager_sum_ml)>=10000:
+                        gap_text = gap_text + "*$" + str(wager_sum_ml) + " ML Cash* "
+                    else:
+                        gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash "
                 
-            except Exception as e:
-                print "Wager sum fail"
-                print e
+                except Exception as e:
+                    print "Wager sum fail"
+                    print e
 
             if abs(cash)>=100000:
                 cash_text = " Spread cash: *" + str(cash_abv) + "* "
