@@ -402,7 +402,6 @@ for sports in all_sports:
                 dk_gap_ml = tickets_dk_ml - cash_dk_ml
                 tickets_pg_ml = int(row[6])
                 cash_pg_ml = int(row[7])
-                wager_sum_ml = int(row[8])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
             except Exception as e:
                 print "second block fail"
@@ -413,6 +412,10 @@ for sports in all_sports:
                 tickets_pg_ml = 0
                 cash_pg_ml = 0
                 pg_gap_ml = 0
+            
+            try:
+                wager_sum_ml = int(row[8])
+            except:
                 wager_sum_ml = 0
 
 
