@@ -415,7 +415,8 @@ for sports in all_sports:
             
             try:
                 wager_sum_ml = int(row[8])
-            except:
+            except Exception as e:
+                print e
                 wager_sum_ml = 0
 
 
