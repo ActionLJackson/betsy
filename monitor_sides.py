@@ -334,7 +334,7 @@ for sports in all_sports:
         rot = int(x)
         # cur.execute(query, (x,))
         # action = cur.fetchone()
-        # if cur.rowcount > 0:
+        #   
         #     crt=int(action[1])
         #     stm=int(action[2]) 
         #     rlm=int(action[3])
@@ -367,7 +367,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, pg_game_id, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
         row = ["0"]
 
 
@@ -402,6 +402,7 @@ for sports in all_sports:
                 dk_gap_ml = tickets_dk_ml - cash_dk_ml
                 tickets_pg_ml = int(row[6])
                 cash_pg_ml = int(row[7])
+                wager_sum_ml = int(row[8])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
             except Exception as e:
                 print "second block fail"
@@ -412,6 +413,7 @@ for sports in all_sports:
                 tickets_pg_ml = 0
                 cash_pg_ml = 0
                 pg_gap_ml = 0
+                wager_sum_ml = 0
 
 
             cur.execute(sql_as_string, (row[0],))
@@ -582,11 +584,20 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
 
+            try:
+                if abs(wager_sum_ml)>=10000:
+                    gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash"
+                else:
+                    gap_text = gap_text + "*$" + str(wager_sum_ml) + " ML Cash*"
+                
+            except Exception as e:
+                print "Wager sum fail"
+                print e
 
             if abs(cash)>=100000:
-                cash_text = " cash: *" + str(cash_abv) + "*"
+                cash_text = " Spread cash: *" + str(cash_abv) + "*"
             else:
-                cash_text = " cash: " + str(cash_abv) 
+                cash_text = " Spread cash: " + str(cash_abv) 
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                 str(cash_text) + " " + str(x) + " " + gap_text + \
