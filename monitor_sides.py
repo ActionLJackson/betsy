@@ -590,18 +590,18 @@ for sports in all_sports:
 
             try:
                 if abs(wager_sum_ml)>=10000:
-                    gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash"
+                    gap_text = gap_text + "*$" + str(wager_sum_ml) + " ML Cash* "
                 else:
-                    gap_text = gap_text + "*$" + str(wager_sum_ml) + " ML Cash*"
+                    gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash "
                 
             except Exception as e:
                 print "Wager sum fail"
                 print e
 
             if abs(cash)>=100000:
-                cash_text = " Spread cash: *" + str(cash_abv) + "*"
+                cash_text = " Spread cash: *" + str(cash_abv) + "* "
             else:
-                cash_text = " Spread cash: " + str(cash_abv) 
+                cash_text = " Spread cash: " + str(cash_abv) + " "
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                 str(cash_text) + " " + str(x) + " " + gap_text + \
