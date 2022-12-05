@@ -354,63 +354,74 @@ for sports in all_sports:
         # if raw_tix_sum > 0:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
         #     print "adjust cash: "
-        query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-        " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
+        query = "INSERT into sports.data as rd (date, rot, pg_game_id, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+        " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
-        #row = ["0"]
-        if gamets != "":
-            cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-                picks, teams[0], teams[1], g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-                picks, sport, teams[0], teams[1], x, gamets))
-            row = cur.fetchone()
-        big_bet = 0
-        try: 
-            big_bet=row[1]
-        except:
-            big_bet=0
-        try: 
-            ratio = big_bet / float(cash)
-            tickets_dk = int(row[2])
-            cash_dk = int(row[3])
-            dk_gap = tickets_dk - cash_dk
-
-        except Exception as e:
-            print "first block fail"
-            print e
-            ratio = 0
-            tickets_dk = 0
-            cash_dk = 0
-            dk_gap = 0
-
-        try: 
-            tickets_dk_ml = int(row[4])
-            cash_dk_ml = int(row[5])
-            dk_gap_ml = tickets_dk_ml - cash_dk_ml
-            tickets_pg_ml = int(row[6])
-            cash_pg_ml = int(row[7])
-            pg_gap_ml = tickets_pg_ml - cash_pg_ml
-        except Exception as e:
-            print "second block fail"
-            print e
-            tickets_dk_ml = 0
-            cash_dk_ml = 0
-            dk_gap_ml = 0
-            tickets_pg_ml = 0
-            cash_pg_ml = 0
-            pg_gap_ml = 0
+        row = ["0"]
 
 
-        cur.execute(sql_as_string, (row[0],))
-        knn = cur.fetchone()
-        try:
-            p_score=float(knn[0])
-            cover_margin=float(knn[1])
-            rank="{:.2f}".format(float(knn[2]))
-        except:
-            p_score=-1
-            cover_margin=0
-            rank=0
+        cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
+            open_gs, game_spread, picks, teams[0], teams[1], 
+            pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+            picks, sport, teams[0], teams[1], x, gamets))
+        row = cur.fetchone()
+        if cur.rowcount > 0:
+            big_bet = 0
+            try: 
+                big_bet=row[1]
+            except:
+                big_bet=0
+            try: 
+                ratio = big_bet / float(cash)
+                tickets_dk = int(row[2])
+                cash_dk = int(row[3])
+                dk_gap = tickets_dk - cash_dk
+
+            except Exception as e:
+                print "first block fail"
+                print e
+                ratio = 0
+                tickets_dk = 0
+                cash_dk = 0
+                dk_gap = 0
+
+            try: 
+                tickets_dk_ml = int(row[4])
+                cash_dk_ml = int(row[5])
+                dk_gap_ml = tickets_dk_ml - cash_dk_ml
+                tickets_pg_ml = int(row[6])
+                cash_pg_ml = int(row[7])
+                pg_gap_ml = tickets_pg_ml - cash_pg_ml
+            except Exception as e:
+                print "second block fail"
+                print e
+                tickets_dk_ml = 0
+                cash_dk_ml = 0
+                dk_gap_ml = 0
+                tickets_pg_ml = 0
+                cash_pg_ml = 0
+                pg_gap_ml = 0
+            
+            try:
+                wager_sum_ml = int(row[8])
+            except Exception as e:
+                print e
+                wager_sum_ml = 0
+
+            cur.execute(sql_as_string, (row[0],))
+            knn = cur.fetchone()
+            try:
+                p_score=float(knn[0])
+                cover_margin=float(knn[1])
+                rank="{:.2f}".format(float(knn[2]))
+            except:
+                p_score=-1
+                cover_margin=0
+                rank=0
+        else:
+            print "no record inserted, continuing"
+
         pmsg = ""
         msg = ""
        
@@ -420,6 +431,7 @@ for sports in all_sports:
         # diffpct = (float(float(g2)-float(g1))/float(100))
         # big_gap = new * cash * diffpct
         
+        combined_gap = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml
         if (('MLB' in sport) or ('NHL' in sport)):
             dk_gap_ml = dk_gap
             dk_gap = tickets_dk_ml - cash_dk_ml
@@ -427,7 +439,12 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
-        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=80 and (cash>=30000):
+        if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread>=6) or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
+            msg = msg + ":hammer: :hammer: :hammer:"
+            pick_me = True
+        
+        if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread<=6) or abs(open_gs)<=6) and (pg_gap_ml*dk_gap>=0):
+            msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
             pick_me = True
 
         if pick_me and (w_30 or print_all):
