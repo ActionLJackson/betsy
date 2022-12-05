@@ -357,7 +357,7 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
         #row = ["0"]
         if gamets != "":
             cur.execute(query, (gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
@@ -416,9 +416,9 @@ for sports in all_sports:
        
         pick_me = False
         
-        print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
-        diffpct = (float(float(g2)-float(g1))/float(100))
-        big_gap = new * cash * diffpct
+        #print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
+        # diffpct = (float(float(g2)-float(g1))/float(100))
+        # big_gap = new * cash * diffpct
         
         if (('MLB' in sport) or ('NHL' in sport)):
             dk_gap_ml = dk_gap
@@ -427,7 +427,7 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
-        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=30000):
+        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=80 and (cash>=30000):
             pick_me = True
 
         if pick_me and (w_30 or print_all):

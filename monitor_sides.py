@@ -507,8 +507,12 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=30 and (cash>=30000) and abs(dk_gap)>=11 and abs(g2-g1)>=11:
             pick_me = True
 
-        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=40 and (cash>=10000):
-            msg = msg + "*Combined gap alert* "   
+        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=80 and (cash>=10000):
+            msg = msg + "*BIG Combined gap alert* "   
+            pick_me = True
+
+        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=10000):
+            msg = msg + "Medium combined alert:"   
             pick_me = True
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
