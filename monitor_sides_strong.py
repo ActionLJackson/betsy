@@ -439,11 +439,12 @@ for sports in all_sports:
         print combined_gap, " ", wager_sum_ml, " ", open_gs, " ", game_spread, " ", pg_gap_ml, " ", dk_gap
         if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread>=6) or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
             msg = msg + ":hammer: :hammer: :hammer:"
+            print "hammer (big spreaad)"
             pick_me = True
         
         if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread<=6) or abs(open_gs)<=6) and (pg_gap_ml*dk_gap>=0):
             msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
-            print "hammer!"
+            print "hammer (small spread)!"
             pick_me = True
 
         if pick_me and (w_30 or print_all):
