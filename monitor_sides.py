@@ -495,6 +495,7 @@ for sports in all_sports:
         #     instructions =  "Take " + take_team + " against " + vs_team
         #     msg = str(gametime) + " MAGNITUDE ALERT cash:  " + str(cash_abv) + " %:  " + str(g1) + " " + str(x) + " " + instructions + " " + str(g2-g1) + "% gap, " + gap_a_text +  "open: " + str(open_gs) + " close: " + str(game_spread) + " max bet:" + str(big_bet) 
 
+        combined_gap = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml
 
         if (abs(g1-g2)>=14 and abs(50-g2)>=19 and ('CFB' in sport) and cash>=37000):
             pick_me = True
@@ -502,17 +503,15 @@ for sports in all_sports:
         if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=50000):
             pick_me = True
 
-            
         # if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
         #     pick_me = True
         if abs(dk_gap + (g2-g1))>=30 and (cash>=30000) and abs(dk_gap)>=11 and abs(g2-g1)>=11:
             pick_me = True
 
-        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=80 and (cash>=10000):
+        if abs(combined_gap)>=80 and (wager_sum_ml>=5000):
             msg = msg + "*BIG Combined gap alert* "   
             pick_me = True
-
-        if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=10000):
+        elif abs(combined_gap)>=60 and (wager_sum_ml>=5000):
             msg = msg + "Medium combined alert:"   
             pick_me = True
 
