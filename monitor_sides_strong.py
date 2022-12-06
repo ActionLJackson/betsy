@@ -354,17 +354,13 @@ for sports in all_sports:
         # if raw_tix_sum > 0:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
         #     print "adjust cash: "
-        query = "INSERT into sports.data as rd (date, rot, pg_game_id, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-        " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
+        query = "UPDATE sports.data as rd SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
+        " where rd.pg_game_id=%s RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
         row = ["0"]
 
 
-        cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
-            open_gs, game_spread, picks, teams[0], teams[1], 
-            pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-            picks, sport, teams[0], teams[1], x, gamets))
+        cur.execute(query, (g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+            picks, sport, teams[0], teams[1], pg_game_id))
         row = cur.fetchone()
         if cur.rowcount > 0:
             big_bet = 0
@@ -406,6 +402,7 @@ for sports in all_sports:
             try:
                 wager_sum_ml = int(row[8])
             except Exception as e:
+                print "cant get wager sum"
                 print e
                 wager_sum_ml = 0
 
@@ -439,6 +436,7 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
+        print combined_gap, " ", wager_sum_ml, " ", open_gs, " ", game_spread, " ", pg_gap_ml, " ", dk_gap
         if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread>=6) or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
             msg = msg + ":hammer: :hammer: :hammer:"
             pick_me = True
