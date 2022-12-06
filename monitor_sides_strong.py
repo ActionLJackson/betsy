@@ -445,6 +445,7 @@ for sports in all_sports:
         
         if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread<=6) or abs(open_gs)<=6) and (pg_gap_ml*dk_gap>=0):
             msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
+            print "hammer!"
             pick_me = True
 
         if pick_me and (w_30 or print_all):

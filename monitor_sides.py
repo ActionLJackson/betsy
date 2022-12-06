@@ -514,6 +514,16 @@ for sports in all_sports:
         if abs(dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml)>=60 and (cash>=10000):
             msg = msg + "Medium combined alert:"   
             pick_me = True
+
+        if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread<=6) or abs(open_gs)<=6) and (pg_gap_ml*dk_gap>=0):
+            msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
+            print "hammer small spread!"
+            pick_me = True
+
+        if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread>=6) or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
+            print "hammer!!!!"
+            msg = msg + ":hammer: :hammer: :hammer:"
+            pick_me = True
                
         if ((open_gs+game_spread)/2 * (50-g2)) > 0 and  ((g2-g1)*(open_gs-game_spread))>=0 and abs(g1-g2)>=4 and cash>=40000:
             pick_me = True
