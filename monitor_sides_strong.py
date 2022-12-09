@@ -355,7 +355,7 @@ for sports in all_sports:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
         #     print "adjust cash: "
         query = "UPDATE sports.data as rd SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.pg_game_id=%s RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
+        " where rd.pg_game_id=%s RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml, big_bet_ml;"
         row = ["0"]
 
 
@@ -401,21 +401,12 @@ for sports in all_sports:
             
             try:
                 wager_sum_ml = int(row[8])
+                big_bet_ml = int(row[9])
             except Exception as e:
                 print "cant get wager sum"
                 print e
                 wager_sum_ml = 0
-
-            cur.execute(sql_as_string, (row[0],))
-            knn = cur.fetchone()
-            try:
-                p_score=float(knn[0])
-                cover_margin=float(knn[1])
-                rank="{:.2f}".format(float(knn[2]))
-            except:
-                p_score=-1
-                cover_margin=0
-                rank=0
+                big_bet_ml = 0
         else:
             print "no record inserted, continuing"
 
@@ -454,32 +445,25 @@ for sports in all_sports:
             else:
                 take_team = teams[1]
                 vs_team = teams[0]
-
-            if (abs(0.5-p_score))>=0.3:
-                p_score_text = " *P-SCORE " + str(p_score) + "*"
-            else:
-                p_score_text = " P-SCORE " + str(p_score)
+            
             if (abs(ratio)>0.25):
                 ratio_text = " *ratio: {:.2f}*".format(ratio)
             else:
                 ratio_text = " ratio: {:.2f}".format(ratio) 
                 
             try:
-                if (abs(big_bet>=15000)):
+                if (abs(big_bet)>=15000):
                     ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
                 else:
                     ratio_text = ratio_text + " max bet: " + str(big_bet)
-            except:
-                ratio_text = ratio_text + " max bet: " + str(big_bet)
+                if (abs(big_bet_ml)>=15000):
+                    ratio_text = ratio_text + " max bet ML: *" + str(big_bet_ml) + "*"
+                else:
+                    ratio_text = ratio_text + " max bet: " + str(big_bet_ml)
+            except Exception e:
+                print e
 
             instructions =  "Take " + take_team + " against " + vs_team
-            
-            cur.execute(sql_as_string2, (row[0],))
-            knn = cur.fetchall()
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
-            for k in knn:
-                pmsg = pmsg + str(k) + "\n"
-            pmsg = pmsg + "```"
 
             if abs(g2-g1)>=20:
                 gap_text = " *" + str(g2-g1) + "%* pg_gap, "
@@ -488,8 +472,6 @@ for sports in all_sports:
             #     gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + "|" + \
             #       str(g2-g1) + "%> pg_gap, "
            
-
-
             if abs(dk_gap)>=20:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
             else:
@@ -527,7 +509,6 @@ for sports in all_sports:
             if w_five:
                 text_msg = "\n".join([text_msg, msg])
             sum_msg = "\n".join([sum_msg, msg])
-            sum_pmsg = "\n".join([sum_pmsg, pmsg])
             #print msg
 
  
@@ -536,7 +517,6 @@ for sports in all_sports:
 text_msg= text_msg.lstrip()
 total_msg = total_msg.lstrip()
 total_msg_30 = total_msg_30.lstrip()
-sum_pmsg = sum_pmsg.lstrip()
 #sum_pmsg = sum_pmsg + "```"
 print total_msg
 print text_msg
@@ -562,7 +542,6 @@ print "review\n"
 
 if print_all:
     print sum_msg
-    print sum_pmsg
     # call(["python", "slack.py", sum_msg])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
