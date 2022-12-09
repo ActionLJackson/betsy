@@ -397,7 +397,7 @@ for sports in all_sports:
             else:
                 instructions = "Take OVER " + str(total_spread)
 
-            if (abs(big_bet>5000)):
+            if (abs(big_bet)>5000):
                 ratio_text = " max bet: *" + str(big_bet) + "*"
             else:
                 ratio_text = " max bet: " + str(big_bet)
