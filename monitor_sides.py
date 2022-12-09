@@ -556,9 +556,9 @@ for sports in all_sports:
                     ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
                 else:
                     ratio_text = ratio_text + " max bet: " + str(big_bet)
-            except:
-                ratio_text = ratio_text + " max bet: " + str(big_bet)
-
+            except Exception as e:
+                print e
+            
             instructions =  "Take " + take_team + " against " + vs_team
             
             cur.execute(sql_as_string2, (row[0],))
