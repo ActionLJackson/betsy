@@ -184,8 +184,13 @@ for sports in all_sports:
             
             a = away_team[0] #re.sub(r'^.{3}', '', away_team)
             b = home_team[0] #re.sub(r'^.{3}', '', home_team)
-            c = away_team[1]
-            d = home_team[1]
+            try: 
+                c = away_team[1]
+                d = home_team[1]
+            except Exception as e:
+                print e
+                c = a
+                d = b
             print tickets_rl, tickets_total, handle_rl, handle_total, strdate, c, d, spread_rl, spread_total 
             cur.execute(query, (tickets_rl, tickets_total, handle_rl, handle_total, strdate, "%" + c, "%" + d, "dk-ufc"))
             
