@@ -209,9 +209,9 @@ for sports in all_sports:
                 cur.execute(query, (-tickets_rl, tickets_total, -handle_rl, handle_total, strdate, "%" + d, "%" + c, "dk-ufc"))
                 row = cur.fetchone()
                 try:
-                    cash_dk=-int(row[0])
+                    cash_dk=50-int(row[0])
                     cash_dk_t=int(row[1])
-                    tickets_dk=-int(row[2])
+                    tickets_dk=50-int(row[2])
                     tickets_dk_t=int(row[3])
                     id = row[4]
                     dk_id = row[5]
@@ -273,7 +273,7 @@ for sports in all_sports:
                     msg = msg + instructions + " " + gap_text + "\n"
 
 
-                if abs(gap_dk_t + gap_bk_t) >= 50:
+                if abs(gap_dk_t + gap_bk_t)>= 50:
                     instructions = ""
                     try:
                         spread_total = spread_total[0].text
