@@ -494,12 +494,21 @@ for sports in all_sports:
                 gap_text = gap_text + str(pg_gap_ml) + "% pg_gap_ml, "
 
             if abs(cash)>=100000:
-                cash_text = " cash: *" + str(cash_abv) + "*"
+                cash_text = " spread cash: *" + str(cash_abv) + "*"
             else:
-                cash_text = " cash: " + str(cash_abv) 
+                cash_text = " spread cash: " + str(cash_abv) 
+
+            try:
+                if abs(wager_sum_ml)>=5000:
+                    cash_text = " moneyline cash: *" + str(wager_sum_ml) + "*"
+                else:
+                    cash_text = " moneyline cash: " + str(wager_sum_ml)   
+            except Exception as e:
+                print e
+            
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
-                str(cash_text) + " " + str(x) + " " + gap_text + \
+                str(cash_text) + " rotation number: " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             
             if w_20 and not w_five:
