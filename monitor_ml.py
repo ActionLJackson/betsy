@@ -69,6 +69,14 @@ for sports in all_sports:
         total_cash = table.find(class_='pggc-col--cash-action')
         total_tickets = table.find(class_='pggc-col--ticket-action')
 
+
+        try:
+            print table['data-eventid']
+            pg_game_id = int(table['data-eventid'])
+        except:
+            print "no event id found"
+            pg_game_id = 0
+
         total_tix= 0
         t= total_tickets.find('a')
         if t:
@@ -334,15 +342,15 @@ for sports in all_sports:
 
         rot = int(x)
         query = "UPDATE sports.data as rd SET cash_pg_ml=%s, tickets_pg_ml=%s, picks_ml=%s, wager_sum_ml=%s, open_ml=%s, close_ml=%s, raw_tix_sum_ml=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet_ml,tickets_dk_ml,cash_dk_ml,dk_id;"
+        " where rd.pg_game_id=%s RETURNING id,big_bet_ml,tickets_dk_ml,cash_dk_ml,dk_id;"
 
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         #row = ["0"]
 
 
         if gamets != "":
-            cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets))
-            print matchup, g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets
+            cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, pg_game_id))
+            print matchup, g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets, pg_game_id
             row = cur.fetchone()
         if cur.rowcount > 0:
             # cur.execute(sql_as_string, (row[0],))
@@ -367,6 +375,7 @@ for sports in all_sports:
                 cash_dk = 0
                 tickets_dk = 0
                 dk_id = 0
+                dk_gap = 0
         else:
             p_score=-1
             cover_margin=0
@@ -376,6 +385,7 @@ for sports in all_sports:
             cash_dk = 0
             tickets_dk = 0
             dk_id = 0
+            dk_gap = 0
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
