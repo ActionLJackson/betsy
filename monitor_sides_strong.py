@@ -500,12 +500,12 @@ for sports in all_sports:
 
             try:
                 if abs(wager_sum_ml)>=5000:
-                    cash_text = " moneyline cash: *" + str(wager_sum_ml) + "*"
+                    cash_text = cash_text + " moneyline cash: *" + str(wager_sum_ml) + "*"
                 else:
-                    cash_text = " moneyline cash: " + str(wager_sum_ml)   
+                    cash_text = cash_text + " moneyline cash: " + str(wager_sum_ml)   
             except Exception as e:
                 print e
-            
+        
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                 str(cash_text) + " rotation number: " + str(x) + " " + gap_text + \
