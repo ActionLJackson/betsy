@@ -460,7 +460,7 @@ for sports in all_sports:
                     ratio_text = ratio_text + " max bet ML: *" + str(big_bet_ml) + "*"
                 else:
                     ratio_text = ratio_text + " max bet: " + str(big_bet_ml)
-            except Exception e:
+            except Exception as e:
                 print e
 
             instructions =  "Take " + take_team + " against " + vs_team
@@ -499,7 +499,7 @@ for sports in all_sports:
                 cash_text = " cash: " + str(cash_abv) 
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
-               + str(cash_text) + " " + str(x) + " " + gap_text + \
+                str(cash_text) + " " + str(x) + " " + gap_text + \
                 "open: " + str(open_gs) + " close: " + str(game_spread) 
             
             if w_20 and not w_five:

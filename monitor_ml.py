@@ -192,10 +192,10 @@ for sports in all_sports:
         if scores:
             cover = scores_array[1] - scores_array[0] + game_spread
             cover_t = scores_array[1] + scores_array[0] - total_spread
+            print "team a covered team b by ", cover, " team a/b coeverd total by ", cover_t
         else:
-            print "scores not found"
-        print "team a covered team b by ", cover
-        print "team a/b coeverd total by ", cover_t
+            print "scores not found ", 
+        
         w_five=False
         w_15=False
         w_20=False
