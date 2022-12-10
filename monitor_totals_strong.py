@@ -349,7 +349,7 @@ for sports in all_sports:
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
-            cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, x, pg_game_id))
+            cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, pg_game_id))
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
