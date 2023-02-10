@@ -57,7 +57,7 @@ call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
 call(["python", "monitor_bk.py"])
 call(["python", "monitor_bk_ufc.py"])
-call(["python", "get_rxforum.py"])
+#call(["python", "get_rxforum.py"])
 
 
 
