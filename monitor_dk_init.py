@@ -62,7 +62,7 @@ all_sports = soup.find_all(id='dksplits')
 query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and rot=%s) or dk_id=%s"
 
 for sports in all_sports:
-    sport_id = sport.get('id')
+    sport_id = sports.get('id')
     print "sport_id", sport_id
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sports.find_all('tr'):
