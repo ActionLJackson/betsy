@@ -62,85 +62,89 @@ all_sports = soup.find_all(id='dksplits')
 query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and rot=%s) or dk_id=%s"
 
 for sports in all_sports:
-    for games in sports.find_all('tr'):
-        data = games.find_all('td')
-        if len(data) > 0:
-            x = 0
-            try:
-                #x = data[0]['data-sort']
-                links = data[0].find_all('a',href=True)
-                url = links[0]['href']
-                url = "https://stats.vsinstats.com/pageviewer/" + url
-                gameid = parse_dkid(url)
-                print "gameid: ", gameid, "found url", url, 
-                filename2 = "selenium/dk-" + gameid + ".html.gz"
-                #url = "https://stats.vsinstats.com/pageviewer/" + url
-                if not os.path.isfile(filename2) or print_all:
-                    print "downloading..",
-                    call(["python", "test_dk_gz.py", url, filename2])
+    sport_id = sport.get('id')
+    print "sport_id", sport_id
+    if sport_id not in ["dk-cbbbystate","dk-ufc"]:
+        for games in sports.find_all('tr'):
+            data = games.find_all('td')
+            if len(data) > 0:
+                x = 0
+                try:
+                    #x = data[0]['data-sort']
+                    links = data[0].find_all('a',href=True)
+                    url = links[0]['href']
+                    url = "https://stats.vsinstats.com/pageviewer/" + url
+                    gameid = parse_dkid(url)
+                    print "gameid: ", gameid, "found url", url, 
+                    filename2 = "selenium/dk-" + gameid + ".html.gz"
+                    #url = "https://stats.vsinstats.com/pageviewer/" + url
+                    if not os.path.isfile(filename2) or print_all:
+                        print "downloading..",
+                        call(["python", "test_dk_gz.py", url, filename2])
+                    
+                    with gzip.open(filename2) as fp2:
+                        soup = BeautifulSoup(fp2, "html.parser")
+                    data_table = soup.find(id='dksplits')
+                    g = data_table.find_all('tr')
+                    d = g[1].find_all('td')
+                    x = d[1]['data-sort']
+                    
+                except Exception as e:
+                    print(e)
+                    continue
+                # for i in data:
+                #     #print i.text,
+                #     match = re.match('^(\d+)%',i.text)
+                #     try:
+                #         d = match.group(1)
+                #     except:
+                #         d = -1
+                #     print d,
+
+                try:
+                    y = int(x)
+                except:
+                    print "cant find rot, using gameid"
+                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+
+                try:
+                    tickets_rl = parse_perc(data[3].text)
+                    handle_rl = parse_perc(data[2].text)
+                except:
+                    print "no 1st column data"
+                    tickets_rl = 0
+                    handle_rl = 0
                 
-                with gzip.open(filename2) as fp2:
-                    soup = BeautifulSoup(fp2, "html.parser")
-                data_table = soup.find(id='dksplits')
-                g = data_table.find_all('tr')
-                d = g[1].find_all('td')
-                x = d[1]['data-sort']
-                
-            except Exception as e:
-                print(e)
-                continue
-            # for i in data:
-            #     #print i.text,
-            #     match = re.match('^(\d+)%',i.text)
-            #     try:
-            #         d = match.group(1)
-            #     except:
-            #         d = -1
-            #     print d,
+                try: 
+                    tickets_total = parse_perc(data[6].text)
+                    handle_total = parse_perc(data[5].text)
+                except:
+                    print "no 2nd column data"
+                    tickets_total = 0
+                    handle_total = 0
 
-            try:
-                y = int(x)
-            except:
-                print "cant find rot, using gameid"
-                x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                try:
+                    tickets_ml = parse_perc(data[9].text)
+                    handle_ml = parse_perc(data[8].text)
+                except:
+                    print "no 3rd column data"
+                    tickets_ml = 0
+                    handle_ml = 0
 
-            try:
-                tickets_rl = parse_perc(data[3].text)
-                handle_rl = parse_perc(data[2].text)
-            except:
-                print "no 1st column data"
-                tickets_rl = 0
-                handle_rl = 0
-            
-            try: 
-                tickets_total = parse_perc(data[6].text)
-                handle_total = parse_perc(data[5].text)
-            except:
-                print "no 2nd column data"
-                tickets_total = 0
-                handle_total = 0
+                print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-            try:
-                tickets_ml = parse_perc(data[9].text)
-                handle_ml = parse_perc(data[8].text)
-            except:
-                print "no 3rd column data"
-                tickets_ml = 0
-                handle_ml = 0
-
-            print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-            print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
-
-            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1, gameid))
-        else:
-            try:
-                data = games.find_all('th')
-                date_ = data[0].text.encode("ascii", "ignore")   
-                date = dt.datetime.strptime(date_ + " 2023", "%A, %B %d %Y")
-                print date_, " converted: ", date
-            except:
-                date = "now()"
-
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, int(x)-1, gameid))
+            else:
+                try:
+                    data = games.find_all('th')
+                    date_ = data[0].text.encode("ascii", "ignore")   
+                    date = dt.datetime.strptime(date_ + " 2023", "%A, %B %d %Y")
+                    print date_, " converted: ", date
+                except:
+                    date = "now()"
+    else:
+        print "skipping this sport"
             
        
 
