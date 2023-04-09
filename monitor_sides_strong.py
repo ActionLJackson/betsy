@@ -20,6 +20,8 @@ except:
 
 from subprocess import call
 
+slack_channel = "alerts"
+
 if not print_all:
     call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
 
@@ -459,7 +461,7 @@ for sports in all_sports:
                 if (abs(big_bet_ml)>=15000):
                     ratio_text = ratio_text + " max bet ML: *" + str(big_bet_ml) + "*"
                 else:
-                    ratio_text = ratio_text + " max bet: " + str(big_bet_ml)
+                    ratio_text = ratio_text + " max bet ML: " + str(big_bet_ml)
             except Exception as e:
                 print e
 
@@ -531,7 +533,6 @@ print total_msg
 print text_msg
 #print sum_pmsg
 
-slack_channel = "alerts"
 if print_all:
     slack_channel = "betsy-bb"
 
@@ -546,6 +547,18 @@ if (total_msg != ""):
 if (total_msg_30 != ""):
     print "within 30.. texting!"
     call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
+
+# if (text_msg != ""):
+#     print "within 5.. texting!"
+#     call(["python", "slack.py", ":moneybag: " + text_msg, slack_channel])
+  
+# if (total_msg != ""):
+#     print "within 20.. texting!"
+#     call(["python", "slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
+  
+# if (total_msg_30 != ""):
+#     print "within 30.. texting!"
+#     call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
 
 print "review\n"
 
