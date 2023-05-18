@@ -85,7 +85,7 @@ for i in range(0,6):
     # with open("serviceplays.html") as fp:
     #     soup = BeautifulSoup(fp, "html.parser")
 
-    cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'tiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports', 'Phil Steele',
+    cappers = ['VR', 'sports insights', 'nfac', 'bigbetTiger', 'Fezzik', 'Fezzic', 'Fezzick', 'Jefferson sports', 'Phil Steele',
         'IndianCowboy', 'Indian Cowboy', 'Teddy Covers', 'Jeff Ma', 'Warren Sharp', 'Hitman', 'Bet QL', "BetQL", 'Goodfella', 'GIANNI THE GREEK']
 
     divs = soup.find_all('article', class_='message--post')
