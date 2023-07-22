@@ -84,7 +84,7 @@ for sports in all_sports:
                     
                     with gzip.open(filename2) as fp2:
                         soup = BeautifulSoup(fp2, "html.parser")
-                    data_table = soup.find(id='dksplits')
+                    data_table = soup.find(id='summarytable')
                     g = data_table.find_all('tr')
                     d = g[1].find_all('td')
                     x = d[1]['data-sort']
