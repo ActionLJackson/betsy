@@ -73,7 +73,7 @@ for sports in all_sports:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    url = "https://data.vsin.com/" + url
+                    url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
