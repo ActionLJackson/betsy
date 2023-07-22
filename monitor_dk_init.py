@@ -26,7 +26,7 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".html.gz"
-call(["python", "test_dk_gz.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+call(["python", "test_dk_gz.py", "https://data.vsin.com/draftkings/betting-splits/", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -55,7 +55,7 @@ def parse_dkid(text):
 
 
 
-all_sports = soup.find_all(id='dksplits')
+all_sports = soup.find_all(id='summarytable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
@@ -73,7 +73,7 @@ for sports in all_sports:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    url = "https://stats.vsinstats.com/pageviewer/" + url
+                    url = "https://data.vsin.com/" + url
                     gameid = parse_dkid(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
