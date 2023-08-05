@@ -98,14 +98,6 @@ for sports in all_sports:
 
             cur.execute(query,
                   (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, date, int(x)-1))
-        else:
-            try:
-                data = games.find_all('th')
-                date_ = data[0].text.encode("ascii", "ignore")   
-                date = dt.datetime.strptime(date_ + " 2022", "%A, %B %d %Y")
-                print date_, " converted: ", date
-            except:
-                date = "now()"
-
+       
             
        
