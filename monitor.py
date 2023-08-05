@@ -49,13 +49,13 @@ if args.first_run or args.refresh:
 
 
 call(["python", "monitor_sides.py",print_param])
-call(["python", "monitor_dk_init.py",print_param])
+#call(["python", "monitor_dk_init.py",print_param])
 #call(["python", "monitor_dk_insert.py"])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_ml.py",print_param])
 call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
-call(["python", "monitor_bk.py"])
+call(["python", "monitor_bk_mlb.py"])
 call(["python", "monitor_bk_ufc.py"])
 call(["python", "get_rxforum.py"])
 
