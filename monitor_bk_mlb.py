@@ -85,7 +85,7 @@ query = "UPDATE sports.data SET cash_bk=%s, cash_bk_ml=%s, cash_bk_t=%s, tickets
 
 for sports in all_sports:
     #sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace(u"…","").replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
-    sport = "World Cup"
+    sport = "MLB"
     print "doing ", sport, " ", strdate
     msg = ""
     all_games = sports.find_all('tr')
