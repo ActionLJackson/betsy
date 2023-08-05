@@ -80,8 +80,8 @@ sum_msg = ""
 # sql_as_string2 = sql_file2.read()
 
 query = "UPDATE sports.data SET cash_bk=%s, cash_bk_ml=%s, cash_bk_t=%s, tickets_bk=%s, tickets_bk_ml=%s, tickets_bk_t=%s" \
-        " WHERE date::date=%s and (away_team=left(%s,3) or home_team=left(%s,3)) and sport=%s " \
-        " RETURNING cash_dk, cash_dk_ml, cash_dk_t, tickets_dk, tickets_dk_ml, tickets_dk_t, dk_id, id"
+        " WHERE date::date=%s and (away_team=%s or home_team=%s) and sport=%s " \
+        " RETURNING cash, cash_pg_ml, cash_t, tickets, tickets_pg_ml, tickets_t, id"
 
 for sports in all_sports:
     #sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace(u"…","").replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
@@ -192,7 +192,7 @@ for sports in all_sports:
             # " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet_ml;"
             away_team = teams[0].split()[0]
             home_team = teams[1].split()[0]
-            
+            print "away team: ", away_team, " home team: ", home_team
             print tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
             cur.execute(query, (tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, "dk-wc"))
             row = cur.fetchone()
