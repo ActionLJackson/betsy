@@ -79,7 +79,7 @@ sum_msg = ""
 # sql_file2 = open("select_knn_thresh_ml_flip_list.sql")
 # sql_as_string2 = sql_file2.read()
 
-query = "UPDATE sports.data SET cash_bk=%s, cash_bk_ml=%s, cash_bk_t=%s, tickets_bk=%s, tickets_bk_ml=%s, tickets_bk_t=%s" \
+query = "UPDATE sports.data SET cash_bk=%s, cash_dk_ml=%s, cash_dk_t=%s, tickets_bk=%s, tickets_dk_ml=%s, tickets_dk_t=%s" \
         " WHERE date::date=%s and (away_team=%s or home_team=%s) and left(sport,3)=%s " \
         " RETURNING cash, cash_pg_ml, cash_t, tickets, tickets_pg_ml, tickets_t, id"
 
@@ -118,7 +118,7 @@ for sports in all_sports:
                 tickets_total = parse_perc(data[16].text)
                 handle_total = parse_perc(data[17].text)
                 spread_total = data[14].find_all('div')
-                gap_bk_t = handle_total - tickets_total
+                gap_st = handle_total - tickets_total
 
             except:
                 print "no total column data"
