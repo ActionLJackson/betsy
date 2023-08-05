@@ -42,7 +42,7 @@ if print_all:
 if online:
     slack_channel = "betsy-bb"
 else:
-    slack_channel = "world-cup"
+    slack_channel = "betsy-bb"
     call(["python", "test_bk_gz_custom.py", filename, "MLB"])
 
 with gzip.open(filename) as fp:
