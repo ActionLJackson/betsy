@@ -204,14 +204,13 @@ for sports in all_sports:
                 tickets_dk_ml=int(row[4])
                 tickets_dk_t=int(row[5])
                 id = row[6]
-                dk_id = row[7]
 
                 gap_dk = tickets_dk - cash_dk
                 gap_dk_ml =  tickets_dk_ml - cash_dk_ml
                 gap_dk_t = cash_dk_t - tickets_dk_t
                 print "DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t,
                 print "tickets spread: ", tickets_dk, " handle spread: ", cash_dk, "tickets ml: ", tickets_dk_ml, " handle ml: ", cash_dk_ml
-                print "DK id", dk_id,  " sql_id", id
+                print " sql_id", id
 
 
             except Exception as e:
