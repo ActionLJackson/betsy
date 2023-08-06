@@ -194,7 +194,7 @@ for sports in all_sports:
             home_team = teams[1].split()[0]
             print "away team: ", away_team, " home team: ", home_team
             print tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
-            cur.execute(query, (tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, "MLB"))
+            cur.execute(query, (handle_rl, handle_ml, handle_total, tickets_rl, tickets_ml, tickets_total, strdate, away_team, home_team, "MLB"))
             row = cur.fetchone()
             try: 
                 cash_dk=int(row[0])
