@@ -118,7 +118,7 @@ for sports in all_sports:
                 tickets_total = parse_perc(data[16].text)
                 handle_total = parse_perc(data[17].text)
                 spread_total = data[14].find_all('div')
-                gap_st = handle_total - tickets_total
+                gap_bk_t = handle_total - tickets_total
 
             except:
                 print "no total column data"
