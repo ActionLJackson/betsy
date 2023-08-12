@@ -305,9 +305,4 @@ for sports in all_sports:
                     
                     msg = msg + instructions + gap_text + "\n"
 
-if (msg != ""):
-    print "sending alert: "
-    if print_all:
-        print msg
-    call(["python", "slack.py", ":moneybag: " + msg, slack_channel])
 
