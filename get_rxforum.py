@@ -41,7 +41,7 @@ chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium")   
 driver = webdriver.Chrome(chrome_options=chrome_options)
-driver.get("https://www.therx.com/forum/service-plays-forum.216/#close")
+driver.get("https://www.therx.com/forums/service-plays-forum.216/#close")
 
 time.sleep(5)
 soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
