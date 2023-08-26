@@ -56,6 +56,7 @@ call(["python", "monitor_ml.py",print_param])
 call(["python", "monitor_bk_mlb.py"])
 call(["python", "monitor_bk_nfl.py"])
 call(["python", "monitor_bk_ufc.py"])
+call(["python", "monitor_bk_ncaaf.py"])
 call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
 
