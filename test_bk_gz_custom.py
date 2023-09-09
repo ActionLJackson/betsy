@@ -18,7 +18,29 @@ chrome_options.add_argument('--disable-gpu')
 chrome_options.add_argument('--disable-dev-shm-usage') 
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
+
+driver.get("https://betkarma.com/login")
+with open("selenium/login_bk3.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+f.close()
+username = driver.find_element_by_name("Email")
+password = driver.find_element_by_name("Password")
+username.send_keys("pickalerts@gmail.com")
+password.send_keys("nE6N8aUhzFdtacN$!")
+clickable = '//button[text()="Submit"]'
+WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
+time.sleep(10)
+with open("selenium/logged_in3.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+f.close()
+
+
 driver.get("https://betkarma.com/live-trends")
+
+with open("selenium/logged_in_data.html", 'w') as f:
+    f.write(driver.page_source.encode('utf-8'))
+f.close()
+
 clickable = '//select[@class="form-control form-control-sm"]'
 
 selects = driver.find_elements_by_xpath(clickable)
@@ -27,7 +49,7 @@ for ii in selects:
     select.select_by_value(sys.argv[2])
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(3)
+time.sleep(10)
 #driver.find_element_by_xpath("//a[@href='#dk-nba']").click()
 # driver.find_element_by_link_text("NBA Splits").click()
 # time.sleep(2)
