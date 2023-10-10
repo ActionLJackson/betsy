@@ -37,9 +37,9 @@ f.close()
  
 driver.get("https://betkarma.com/live-trends/" + sys.argv[2])
 
-with open("selenium/logged_in_data.html", 'w') as f:
-    f.write(driver.page_source.encode('utf-8'))
-f.close()
+# with open("selenium/logged_in_data.html", 'w') as f:
+#     f.write(driver.page_source.encode('utf-8'))
+# f.close()
 
 # clickable = '//select[@class="form-control form-control-sm"]'
 
@@ -57,7 +57,7 @@ time.sleep(10)
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 with gzip.open(sys.argv[1], 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
-
+f.close()
 #driver.find_element_by_xpath('//a[@href="#dk-nba"]').click()
 
 driver.quit()
