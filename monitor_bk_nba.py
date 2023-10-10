@@ -34,16 +34,16 @@ try:
 except:
     online = False
 
-filename = "selenium/betkarma.nfl.html.gz"
+filename = "selenium/betkarma.nba.html.gz"
 
 if print_all:
-    call(["python", "test_bk_gz_direct.py", filename, "NFL"])
+    call(["python", "test_bk_gz_direct.py", filename, "NBA"])
         
 if online:
     slack_channel = "betsy-bb"
 else:
     slack_channel = "world-cup"
-    call(["python", "test_bk_gz_direct.py", filename, "NFL"])
+    call(["python", "test_bk_gz_direct.py", filename, "NBA"])
 
 with gzip.open(filename) as fp:
     soup = BeautifulSoup(fp, "html.parser")
@@ -85,7 +85,7 @@ query = "UPDATE sports.data SET cash_dk=%s, cash_dk_ml=%s, cash_dk_t=%s, tickets
 
 for sports in all_sports:
     #sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace(u"…","").replace("MAJ", "NFL: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
-    sport = "NFL"
+    sport = "NBA"
     print "doing ", sport, " ", strdate
     msg = ""
     all_games = sports.find_all('tr')
@@ -194,7 +194,7 @@ for sports in all_sports:
             home_team = teams[1].split()[1]
             print "away team: ", away_team, " home team: ", home_team
             print tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
-            cur.execute(query, (handle_rl, handle_ml, handle_total, tickets_rl, tickets_ml, tickets_total, strdate, away_team, home_team, "NFL"))
+            cur.execute(query, (handle_rl, handle_ml, handle_total, tickets_rl, tickets_ml, tickets_total, strdate, away_team, home_team, "NBA"))
             row = cur.fetchone()
             try: 
                 cash_dk=int(row[0])
