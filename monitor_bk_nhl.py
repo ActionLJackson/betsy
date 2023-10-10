@@ -79,8 +79,12 @@ sum_msg = ""
 # sql_file2 = open("select_knn_thresh_ml_flip_list.sql")
 # sql_as_string2 = sql_file2.read()
 
+# query = "UPDATE sports.data SET cash_dk=%s, cash_dk_ml=%s, cash_dk_t=%s, tickets_dk=%s, tickets_dk_ml=%s, tickets_dk_t=%s" \
+#         " WHERE date::date=%s and (away_team=%s or home_team=%s) and left(sport,3)=%s " \
+#         " RETURNING cash, cash_pg_ml, cash_t, tickets, tickets_pg_ml, tickets_t, id"
+
 query = "UPDATE sports.data SET cash_dk=%s, cash_dk_ml=%s, cash_dk_t=%s, tickets_dk=%s, tickets_dk_ml=%s, tickets_dk_t=%s" \
-        " WHERE date::date=%s and (away_team=%s or home_team=%s) and left(sport,3)=%s " \
+        " WHERE date::date=%s and (upper(left(away_team,3))=%s or upper(left(home_team,3))=%s) and left(sport,3)=%s " \
         " RETURNING cash, cash_pg_ml, cash_t, tickets, tickets_pg_ml, tickets_t, id"
 
 for sports in all_sports:
@@ -190,8 +194,8 @@ for sports in all_sports:
             # print gamets, x
             # query = "UPDATE sports.data as rd SET cash_pg_ml=%s, tickets_pg_ml=%s, raw_tix_sum_ml=%s, wager_sum_ml=%s, open_ml=%s, close_ml=%s, picks_ml=%s, sport=%s, away_team=%s, home_team=%s" \
             # " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet_ml;"
-            away_team = teams[0].split()[1]
-            home_team = teams[1].split()[1]
+            away_team = teams[0].split()[0]
+            home_team = teams[1].split()[0]
             print "away team: ", away_team, " home team: ", home_team
             print tickets_rl, tickets_ml, tickets_total, handle_rl, handle_ml, handle_total, strdate, away_team, home_team, spread_ml, spread_rl, spread_total 
             cur.execute(query, (handle_rl, handle_ml, handle_total, tickets_rl, tickets_ml, tickets_total, strdate, away_team, home_team, "NHL"))
