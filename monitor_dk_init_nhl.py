@@ -53,13 +53,13 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
-
+all_teams = []
 
 all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and (away_team=%s or home_team=%s)) or dk_id=%s"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s"
 
 for sports in all_sports:
     sport_id = sports.get('id')
@@ -112,25 +112,7 @@ for sports in all_sports:
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
-                    # for team in tms:
-                    #     print team
-                        # try: 
-                        #     print team.text.split()[0]
-                        #     tms.append(team.text.split()[0])
-                        # except:
-                        #     print team.text
-                        #     nonsense.append(team.text)
-                    if len_tms == 4:
-                        away_team = tms[0]
-                        home_team = tms[2]
-                    elif len_tms == 5:
-                        away_team = tms[0] + " " + tms[1]
-                        home_team = tms[2] + " " + tms[3]
-                    elif len_tms == 6:
-                        away_team = tms[0] + " " + tms[1]
-                        home_team = tms[3] + " " + tms[4]
-                    
-                    print "\naway:", away_team, "home: ", home_team
+                 
                 except Exception as e:
                     print e
                     print "no team name data"
@@ -165,7 +147,7 @@ for sports in all_sports:
                 print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, away_team, home_team, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, teams, teams, gameid))
             else:
                 try:
                     data = games.find_all('th')
@@ -178,4 +160,4 @@ for sports in all_sports:
         print "skipping this sport"
             
        
-
+print all_teams
