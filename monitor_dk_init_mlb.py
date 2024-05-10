@@ -53,13 +53,45 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
+def translate_team_name_to_code(team_name):
+    teams = {
+        "Arizona": "ARI",
+        "Cincinnati": "CIN",
+        "San Francisco": "SFO",
+        "Houston": "HOU",
+        "St Louis Cardinals": "STL",
+        "Colorado": "COL",
+        "Kansas City": "KAN",
+        "Los Angeles Angels": "LAA",
+        "Detroit": "DET",
+        "New York Yankees": "NYY",
+        "Tampa Bay Rays": "TAM",
+        "Minnesota": "MIN",
+        "Toronto": "TOR",
+        "Philadelphia": "PHI",
+        "Washington": "WAS",
+        "Chicago White Sox": "CWS",
+        "Cleveland": "CLE",
+        "San Diego": "SDG",
+        "Texas": "TEX",
+        "Boston": "BOS",
+        "New York Mets": "NYM",
+        "Milwaukee": "MIL",
+        "Baltimore": "BAL"
+    }
+    return teams.get(team_name, "Team not found")
+
+# Test the function
+team_name = input("Enter team name: ")
+team_code = translate_team_name_to_code(team_name)
+print("Team code:", team_code)
 
 
 all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and (away_team=%s or home_team=%s)) or dk_id=%s"
 
 for sports in all_sports:
     sport_id = sports.get('id')
@@ -108,7 +140,7 @@ for sports in all_sports:
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
-                    teams = data[0].text.upper()
+                    teams = data[0].text
                     tms = teams.split()
                     nonsense = []
                     # for team in tms:
@@ -119,8 +151,8 @@ for sports in all_sports:
                         # except:
                         #     print team.text
                         #     nonsense.append(team.text)
-                    away_team = tms[1]
-                    home_team = tms[3]
+                    away_team = translate_team_name_to_code(tms[1])
+                    home_team = translate_team_name_to_code(tms[3])
                     print "\naway:", away_team, "home: ", home_team
                 except Exception as e:
                     print e
@@ -156,7 +188,7 @@ for sports in all_sports:
                 print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, teams, teams, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, away_team, home_team, gameid))
             else:
                 try:
                     data = games.find_all('th')
