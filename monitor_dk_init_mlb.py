@@ -81,12 +81,6 @@ def translate_team_name_to_code(team_name):
     }
     return teams.get(team_name, "Team not found")
 
-# Test the function
-team_name = input("Enter team name: ")
-team_code = translate_team_name_to_code(team_name)
-print("Team code:", team_code)
-
-
 all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
