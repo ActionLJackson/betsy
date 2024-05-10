@@ -55,7 +55,7 @@ def parse_dkid(text):
 
 def translate_team_name_to_code(team_name):
     teams = {
-        "Atlanta Braves", "ATL",
+        "Atlanta Braves": "ATL",
         "Arizona Diamondbacks": "ARI",
         "Cincinnati Reds": "CIN",
         "San Francisco Giants": "SFO",
