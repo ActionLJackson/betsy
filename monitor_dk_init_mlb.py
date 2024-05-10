@@ -108,7 +108,7 @@ for sports in all_sports:
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
-                    teams = data[0].text
+                    teams = data[0].text.upper()
                     tms = teams.split()
                     nonsense = []
                     # for team in tms:
