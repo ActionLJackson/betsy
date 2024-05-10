@@ -55,6 +55,7 @@ def parse_dkid(text):
 
 def translate_team_name_to_code(team_name):
     teams = {
+        "Atlanta Braves", "ATL",
         "Arizona Diamondbacks": "ARI",
         "Cincinnati Reds": "CIN",
         "San Francisco Giants": "SFO",
@@ -63,6 +64,7 @@ def translate_team_name_to_code(team_name):
         "Colorado Rockies": "COL",
         "Kansas City Royals": "KAN",
         "Los Angeles Angels": "LAA",
+        "Miami Marlins": "MIA",
         "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
         "Tampa Bay Rays": "TAM",
