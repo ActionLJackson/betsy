@@ -80,7 +80,8 @@ def translate_team_name_to_code(team_name):
         "Boston Red Sox": "BOS",
         "New York Mets": "NYM",
         "Milwaukee Brewers": "MIL",
-        "Baltimore Orioles": "BAL"
+        "Baltimore Orioles": "BAL",
+        "Seattle Mariners": "SEA"
     }
     matching_teams = [team for team in teams.keys() if team_name.lower() in team.lower()]
     if matching_teams:
