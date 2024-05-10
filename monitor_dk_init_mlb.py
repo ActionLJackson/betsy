@@ -83,7 +83,7 @@ def translate_team_name_to_code(team_name):
         "Baltimore Orioles": "BAL",
         "Seattle Mariners": "SEA"
     }
-    matching_teams = [team for team in teams.keys() if team_name.lower() in team.lower()]
+    matching_teams = [team for team in teams.values() if team_name.lower() in team.lower()]
     if matching_teams:
         return matching_teams[0]
     else:
