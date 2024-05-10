@@ -55,31 +55,36 @@ def parse_dkid(text):
 
 def translate_team_name_to_code(team_name):
     teams = {
-        "Arizona": "ARI",
-        "Cincinnati": "CIN",
-        "San Francisco": "SFO",
-        "Houston": "HOU",
+        "Arizona Diamondbacks": "ARI",
+        "Cincinnati Reds": "CIN",
+        "San Francisco Giants": "SFO",
+        "Houston Astros": "HOU",
         "St Louis Cardinals": "STL",
-        "Colorado": "COL",
-        "Kansas City": "KAN",
+        "Colorado Rockies": "COL",
+        "Kansas City Royals": "KAN",
         "Los Angeles Angels": "LAA",
-        "Detroit": "DET",
+        "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
         "Tampa Bay Rays": "TAM",
-        "Minnesota": "MIN",
-        "Toronto": "TOR",
-        "Philadelphia": "PHI",
-        "Washington": "WAS",
+        "Minnesota Twins": "MIN",
+        "Toronto Blue Jays": "TOR",
+        "Philadelphia Phillies": "PHI",
+        "Washington Nationals": "WAS",
         "Chicago White Sox": "CWS",
-        "Cleveland": "CLE",
+        "Cleveland Guardians": "CLE",
         "San Diego": "SDG",
-        "Texas": "TEX",
-        "Boston": "BOS",
+        "Texas Rangers": "TEX",
+        "Boston Red Sox": "BOS",
         "New York Mets": "NYM",
-        "Milwaukee": "MIL",
-        "Baltimore": "BAL"
+        "Milwaukee Brewers": "MIL",
+        "Baltimore Orioles": "BAL"
     }
-    return teams.get(team_name, "Team not found")
+    matching_teams = [team for team in teams.keys() if team_name.lower() in team.lower()]
+    if matching_teams:
+        return matching_teams[0]
+    else:
+        return "No matching team found"
+
 
 all_sports = soup.find_all(class_='freezetable')
 
