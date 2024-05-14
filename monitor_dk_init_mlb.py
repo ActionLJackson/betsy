@@ -196,7 +196,7 @@ for sports in all_sports:
                 try:
                     data = games.find_all('th')
                     date_ = data[0].text.encode("ascii", "ignore")   
-                    date = dt.datetime.strptime(date_ + " 2023", "%A, %B %d %Y")
+                    date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
                     print date_, " converted: ", date
                 except:
                     date = "now()"
