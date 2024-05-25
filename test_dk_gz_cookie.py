@@ -20,7 +20,7 @@ chrome_options.add_argument('--disable-dev-shm-usage')
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
 
-
+driver.get(sys.argv[1])
 cookies = []
 with open('cookies.txt', 'r') as cookie_file:
     lines = cookie_file.read().split('\n')
@@ -34,8 +34,9 @@ for cookie in cookies:
     driver.add_cookie(cookie)
 
 #driver.refresh()
-# clickable = '//a[@href="#dk-mlb"]'
 driver.get(sys.argv[1])
+# clickable = '//a[@href="#dk-mlb"]'
+
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
 time.sleep(10)
 
