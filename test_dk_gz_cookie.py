@@ -38,7 +38,7 @@ driver.get(sys.argv[1])
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(10)
+time.sleep(7)
 
 # with open("selenium/logged_in_dk.html", 'w') as f:
 #     f.write(driver.page_source.encode('utf-8'))
