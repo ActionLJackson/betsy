@@ -106,37 +106,20 @@ for sports in all_sports:
             data = games.find_all('td')
             if len(data) > 0:
                 x = 0
+                print "length of data:", len(data)
                 try:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
-                    #url = "https://stats.vsinstats.com/pageviewer/" + url
-                    # if not os.path.isfile(filename2) or print_all:
-                    #     print "downloading..",
-                    #     call(["python", "test_dk_gz.py", url, filename2])
-                    
-                    # with gzip.open(filename2) as fp2:
-                    #     soup = BeautifulSoup(fp2, "html.parser")
-                    # data_table = soup.find(id='summarytable')
-                    # g = data_table.find_all('tr')
-                    # d = g[1].find_all('td')
-                    # x = d[1]['data-sort']
+
                     
                 except Exception as e:
                     print(e)
                     continue
-                # for i in data:
-                #     #print i.text,
-                #     match = re.match('^(\d+)%',i.text)
-                #     try:
-                #         d = match.group(1)
-                #     except:
-                #         d = -1
-                #     print d,
+
 
                 try:
                     y = int(x)
@@ -144,6 +127,7 @@ for sports in all_sports:
                     print "cant find rot, using gameid"
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
+                teams = "yada yada yada yada"
                 try:
                     teams = data[0].text
                     tms = teams.split()
@@ -190,7 +174,7 @@ for sports in all_sports:
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
+                print "game:", teams, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, away_team, home_team))
