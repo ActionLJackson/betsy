@@ -23,10 +23,10 @@ except:
 from subprocess import call
 
 today_ = dt.datetime.now()
-strdate = today_.strftime("%Y-%m-%d")
+strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
 filename = "selenium/dk-" + strdate + ".mlb.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/mlb/betting-splits/", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
