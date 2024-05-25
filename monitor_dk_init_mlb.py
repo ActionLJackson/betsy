@@ -69,7 +69,7 @@ def translate_team_name_to_code(team_name):
         "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
         "Tampa Bay Rays": "TAM",
-        "Pittsburgh Pirates", "PIT",
+        "Pittsburgh Pirates": "PIT",
         "Minnesota Twins": "MIN",
         "Toronto Blue Jays": "TOR",
         "Philadelphia Phillies": "PHI",
