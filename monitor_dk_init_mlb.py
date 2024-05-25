@@ -190,18 +190,23 @@ for sports in all_sports:
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+                print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, away_team, home_team, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, date, away_team, home_team))
             else:
                 try:
                     data = games.find_all('th')
                     date_ = data[0].text.encode("ascii", "ignore")   
-                    date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
+                    date = dt.datetime.strptime(date_ + " 2024","%A,%B %d %Y")
                     print date_, " converted: ", date
                 except:
-                    date = "now()"
+                    today_date = dt.datetime.now().date()
+
+                    # Format the date as required by PostgreSQL
+                    formatted_date = today_date.strftime('%Y-%m-%d')
+                    date = formatted_date
+                    #date = "now()"
     else:
         print "skipping this sport"
             
