@@ -26,7 +26,7 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
 filename = "selenium/dk-" + strdate + ".mlb.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/mlb/betting-splits/", filename])
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -69,6 +69,7 @@ def translate_team_name_to_code(team_name):
         "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
         "Tampa Bay Rays": "TAM",
+        "Pittsburgh Pirates", "PIT",
         "Minnesota Twins": "MIN",
         "Toronto Blue Jays": "TOR",
         "Philadelphia Phillies": "PHI",
@@ -97,8 +98,9 @@ all_sports = soup.find_all(class_='freezetable')
 query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where (date::date=%s::date and (away_team=%s or home_team=%s))"
 
 for sports in all_sports:
-    sport_id = sports.get('id')
-    print "sport_id", sport_id
+    #sport_id = sports.get('id')
+    #print "sport_id", sport_id
+    sport_id = "tmp"
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sports.find_all('tr'):
             data = games.find_all('td')
