@@ -59,7 +59,7 @@ all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s, (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s"
 
 for sports in all_sports:
     sport_id = sports.get('id')
