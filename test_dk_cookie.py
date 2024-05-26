@@ -16,14 +16,14 @@ driver.get('https://www.vsin.com/my-account/login/')
 
 # username_input.send_keys('your_username')
 # password_input.send_keys('your_password')
-ca
+
 # # Find the login button and click it
 # login_button = driver.find_element_by_id('login-button')  # Change to the actual element ID or XPath
 # login_button.click()
 
 # Wait for the login to complete, and then save the cookies
 driver.implicitly_wait(100)  # Adjust the wait time as needed
-time.sleep(10)
+time.sleep(30)
 cookies = driver.get_cookies()
 
 # Save the cookies to a file for future use
