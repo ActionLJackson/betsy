@@ -119,8 +119,8 @@ for sport in all_sports:
                     spread_rl = "na"
 
                 try:
-                    spread_total_ = data[4].text.split('Un')[0].split()
-                    spread_total = spread_total_[1]
+                    spread_total_ = data[4].text.split()
+                    spread_total = spread_total_[0]
 
                 except:
                     print "no total column data"
@@ -128,7 +128,7 @@ for sport in all_sports:
 
                 try:
                     spread_ml_ = data[7].text.split()
-                    spread_ml = stream_ml_[0]
+                    spread_ml = spread_ml_[0]
 
 
                 except:
