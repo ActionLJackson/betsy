@@ -257,7 +257,7 @@ for sport in all_sports:
                     date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
                     print date_, " converted: ", date
                 except:
-                    date = "now()"
+                    date = strdate
 
         if (msg != ""):
             print "sending alert: "
