@@ -205,7 +205,7 @@ for sport in all_sports:
                 
 
                 if ('dk-wc' in sport_id) and pick_me:
-                    if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
+                    if abs(dk_gap)>=15 or abs(dk_gap_ml)>=15:
                         if (dk_gap) < 0:
                             take_team = teams[0]
                             vs_team = teams[1]
