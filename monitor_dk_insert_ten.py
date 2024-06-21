@@ -260,7 +260,7 @@ for sport in all_sports:
 
             else:
                 try:
-                    data = games.find_all('th')
+                    data = games.find_all('th').find_all('span')
                     date_ = data[0].text.encode("ascii", "ignore")   
                     date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
                     print date_, " converted: ", date
