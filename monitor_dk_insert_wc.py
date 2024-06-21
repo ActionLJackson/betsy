@@ -205,7 +205,7 @@ for sport in all_sports:
                 
 
                 if ('dk-wc' in sport_id) and pick_me:
-                    if abs(dk_gap)>=15 or abs(dk_gap_ml)>=15:
+                    if abs(dk_gap)>=11 or abs(dk_gap_ml)>=11:
                         if (dk_gap) < 0:
                             take_team = teams[0]
                             vs_team = teams[1]
@@ -240,7 +240,7 @@ for sport in all_sports:
                         msg = msg + instructions + " " + gap_text + "\n"
 
 
-                    if abs(dk_gap_t)>=20:
+                    if abs(dk_gap_t)>=11:
                         if (dk_gap_t) < 0:
                             instructions = "Take UNDER " + spread_total + " " + teams[0] + " against " + teams[1]
                         else:
