@@ -199,7 +199,12 @@ for sport in all_sports:
                 cur.execute(query, (date, 30, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
                     teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid))
                 
-                game_date = date.strftime("%Y-%m-%d")
+                try:
+                    game_date = date.strftime("%Y-%m-%d")
+                except Exception as e: 
+                    print e
+                    print "setting date to today"
+                    game_date = strdate
 
                 pick_me = False
                 if game_date == strdate:
