@@ -57,6 +57,7 @@ def translate_team_name_to_code(team_name):
     teams = {
         "Atlanta Braves": "ATL",
         "Arizona Diamondbacks": "ARI",
+        "Chicago Cubs": "CHC",
         "Cincinnati Reds": "CIN",
         "San Francisco Giants": "SFO",
         "Houston Astros": "HOU",
