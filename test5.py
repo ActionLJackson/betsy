@@ -19,7 +19,7 @@ chrome_options.add_argument("user-data-dir=selenium")
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
 clickable = '//span[@class="pggc-games-bar-date"]'
-WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
+WebDriverWait(driver, 30).until(EC.element_to_be_clickable((By.XPATH, clickable)))
 time.sleep(10)
 #clickable = '//span[text()="TOTAL"]'
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
