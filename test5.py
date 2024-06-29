@@ -17,6 +17,7 @@ chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("--user-data-dir=selenium") 
 chrome_options.add_argument("--disable-dev-shm-usage")  # This can help in Docker environments
+chrome_options.add_argument('--remote-debugging-pipe')
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
 #clickable = '//span[@class="pggc-games-bar-date"]'
