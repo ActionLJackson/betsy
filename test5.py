@@ -12,15 +12,15 @@ chrome_options = Options()
 chrome_options.add_argument('--no-sandbox')
 chrome_options.add_argument('--window-size=1420,1080')
 chrome_options.add_argument('--headless')
-chrome_options.add_argument('--disable-gpu')
+#chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument("--headless")
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
-clickable = '//span[@class="pggc-games-bar-date"]'
-WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(10)
+#clickable = '//span[@class="pggc-games-bar-date"]'
+#WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
+time.sleep(20)
 #clickable = '//span[text()="TOTAL"]'
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 with open(sys.argv[2], 'w') as f:
