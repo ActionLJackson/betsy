@@ -176,7 +176,7 @@ for sports in all_sports:
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", teams, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
+                print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, away_team, home_team))
