@@ -76,9 +76,6 @@ call(["python", "monitor_sides_strong.py",print_param])
 call(["python", "get_rxforum.py"])
 
 # Define the time window (10 minutes)
-time_window = timedelta(minutes=10)
-now = datetime.now()
-
 # Define the times of interest
 times_of_interest = [
     "08:45:00",  # 8:45 AM
@@ -86,21 +83,30 @@ times_of_interest = [
     "14:45:00"   # 2:45 PM
 ]
 
-# Convert times of interest to datetime.time objects
-times_of_interest = [datetime.strptime(time_str, "%H:%M:%S").time() for time_str in times_of_interest]
+# Convert times of interest to datetime objects for today's date
+now = datetime.now()
+times_of_interest = [datetime.strptime(time_str, "%H:%M:%S").replace(year=now.year, month=now.month, day=now.day) for time_str in times_of_interest]
+
+# Define the time window (10 minutes)
+time_window = timedelta(minutes=10)
 
 # Get current time
 current_time = now.time()
 
-# Check if the current time matches any of the times of interest
+# Function to calculate absolute difference between times in Python 2.7
+def abs_timedelta(td):
+    return td if td >= timedelta(0) else -td
+
+# Check if the current time is within 10 minutes of any of the times of interest
 for interest_time in times_of_interest:
-    difference = abs(datetime.combine(now.date(), current_time) - interest_time)
+    datetime_current = datetime.combine(now.date(), current_time)
+    difference = abs_timedelta(datetime_current - interest_time)
     if difference <= time_window:
         # Your if block here
         print("The current time with in 10m of 8:45 AM, 11:45 AM, or 2:45 PM.")
         call(["python", "monitor_dk_insert_wc.py", "print"])
         call(["python", "monitor_dk_insert_ten.py", "print"])
-
+        break
 else:
     print("The current time is not one of the specified times.")
 
