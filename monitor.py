@@ -78,6 +78,7 @@ call(["python", "get_rxforum.py"])
 times_of_interest = [
     (8, 45),   # 8:45 AM
     (11, 45),  # 11:45 AM
+    (12, 45),  # 12:45 PM
     (14, 45)   # 2:45 PM
 ]
 
@@ -102,7 +103,7 @@ for interest_hour, interest_minute in times_of_interest:
     difference = (now - interest_time).total_seconds() / 60
     if abs(difference) <= 10:
         # Your if block here
-        print("The current time with in 10m of 8:45 AM, 11:45 AM, or 2:45 PM.")
+        print("The current time within 10m of 8:45 AM, 11:45 AM, 12:45PM, 2:45 PM.")
         call(["python", "monitor_dk_insert_wc.py", "print"])
         call(["python", "monitor_dk_insert_ten.py", "print"])
         break
