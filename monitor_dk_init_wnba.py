@@ -77,18 +77,7 @@ for sports in all_sports:
                     gameid = parse_dkid(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
-                    #url = "https://stats.vsinstats.com/pageviewer/" + url
-                    # if not os.path.isfile(filename2) or print_all:
-                    #     print "downloading..",
-                    #     call(["python", "test_dk_gz.py", url, filename2])
-                    
-                    # with gzip.open(filename2) as fp2:
-                    #     soup = BeautifulSoup(fp2, "html.parser")
-                    # data_table = soup.find(id='summarytable')
-                    # g = data_table.find_all('tr')
-                    # d = g[1].find_all('td')
-                    # x = d[1]['data-sort']
-                    
+                  
                 except Exception as e:
                     print(e)
                     continue
@@ -108,7 +97,7 @@ for sports in all_sports:
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
-                    teams = data[0].text
+                    teams = data[0].text.encode("ascii", "ignore") 
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
