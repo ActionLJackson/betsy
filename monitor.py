@@ -92,7 +92,7 @@ if current_time in times_of_interest:
     # Your if block here
     print("The current time is 8:45 AM, 11:45 AM, or 2:45 PM.")
     call(["python", "monitor_dk_insert_wc.py", "print"])
-    call(["python", "monitor_dk_insert_tennis.py", "print"])
+    call(["python", "monitor_dk_insert_ten.py", "print"])
 
 else:
     print("The current time is not one of the specified times.")
