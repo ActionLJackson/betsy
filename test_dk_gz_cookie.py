@@ -34,12 +34,12 @@ for cookie in cookies:
     driver.add_cookie(cookie)
 
 #driver.refresh()
-time.sleep(3)
+time.sleep(2)
 driver.get(sys.argv[1])
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(14)
+time.sleep(8)
 
 # with open("selenium/logged_in_dk.html", 'w') as f:
 #     f.write(driver.page_source.encode('utf-8'))
