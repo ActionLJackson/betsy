@@ -131,7 +131,7 @@ for sports in all_sports:
 
                 teams = "yada yada yada yada"
                 try:
-                    teams = data[0].text.encode("ascii", "ignore")
+                    teams = data[0].text #.encode("ascii", "ignore")
                     tms = teams.split()
                     nonsense = []
                     # for team in tms:
