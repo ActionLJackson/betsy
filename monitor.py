@@ -1,5 +1,5 @@
 from subprocess import call
-from datetime import datetime
+from datetime import datetime, timedelta
 #call(["python", "drop_data.py"])
 #call(["python", "get_sharp_action3.py", "nfl", "ncaaf", "ncaab"])
 # #call(["python", "monitor_sides_sharp_action.py", "mlb"])
@@ -74,8 +74,10 @@ call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
 
 call(["python", "get_rxforum.py"])
-# Get current time
-current_time = datetime.now().time()
+
+# Define the time window (10 minutes)
+time_window = timedelta(minutes=10)
+now = datetime.now()
 
 # Define the times of interest
 times_of_interest = [
@@ -87,12 +89,17 @@ times_of_interest = [
 # Convert times of interest to datetime.time objects
 times_of_interest = [datetime.strptime(time_str, "%H:%M:%S").time() for time_str in times_of_interest]
 
+# Get current time
+current_time = now.time()
+
 # Check if the current time matches any of the times of interest
-if current_time in times_of_interest:
-    # Your if block here
-    print("The current time is 8:45 AM, 11:45 AM, or 2:45 PM.")
-    call(["python", "monitor_dk_insert_wc.py", "print"])
-    call(["python", "monitor_dk_insert_ten.py", "print"])
+for interest_time in times_of_interest:
+    difference = abs(datetime.combine(now.date(), current_time) - interest_time)
+    if difference <= time_window:
+        # Your if block here
+        print("The current time with in 10m of 8:45 AM, 11:45 AM, or 2:45 PM.")
+        call(["python", "monitor_dk_insert_wc.py", "print"])
+        call(["python", "monitor_dk_insert_ten.py", "print"])
 
 else:
     print("The current time is not one of the specified times.")
