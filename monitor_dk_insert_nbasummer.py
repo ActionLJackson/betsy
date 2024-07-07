@@ -193,7 +193,7 @@ for sport in all_sports:
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
                 print "game id: ", gameid
 
-                cur.execute(query, (date, 30, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
+                cur.execute(query, (date, 40, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
                     teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid))
                 
                 try:
@@ -231,11 +231,11 @@ for sport in all_sports:
 
                         gap_text = ""
 
-                        if ('dk-nba' in sport_id):
-                            if abs(dk_gap)>=11:
-                                gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
-                            else:
-                                gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
+                        
+                        if abs(dk_gap)>=11:
+                           gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
+                        else:
+                           gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
 
                         if abs(dk_gap_ml)>=11:
                             gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
