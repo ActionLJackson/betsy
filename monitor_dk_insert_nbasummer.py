@@ -183,9 +183,6 @@ for sport in all_sports:
                     except Exception as e: 
                         print e
                         teams = teams_
-                if ('dk-wc' in sport_id):
-                    slack_channel = "world-cup"
-                    teams = teams_
                 if ('dk-nba' in sport_id):
                     slack_channel = "summer-league"
                     teams = teams_
@@ -213,7 +210,7 @@ for sport in all_sports:
                 
 
                 if ('dk-nba' in sport_id) and pick_me:
-                    if abs(dk_gap)>=15 or abs(dk_gap_ml)>=15:
+                    if abs(dk_gap)>=11 or abs(dk_gap_ml)>=11:
                         if (dk_gap) < 0:
                             take_team = teams[0]
                             vs_team = teams[1]
@@ -235,12 +232,12 @@ for sport in all_sports:
                         gap_text = ""
 
                         if ('dk-nba' in sport_id):
-                            if abs(dk_gap)>=15:
+                            if abs(dk_gap)>=11:
                                 gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
                             else:
                                 gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
 
-                        if abs(dk_gap_ml)>=15:
+                        if abs(dk_gap_ml)>=11:
                             gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
                         else:
                             gap_text = gap_text + " moneyline: " + str(spread_ml) + " " + str(dk_gap_ml) + "% dk_gap_ml, "
@@ -248,7 +245,7 @@ for sport in all_sports:
                         msg = msg + instructions + " " + gap_text + "\n"
 
 
-                    if abs(dk_gap_t)>=15:
+                    if abs(dk_gap_t)>=11:
                         if (dk_gap_t) < 0:
                             instructions = "Take UNDER " + spread_total + " " + teams[0] + " against " + teams[1]
                         else:
