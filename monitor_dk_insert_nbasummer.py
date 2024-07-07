@@ -27,9 +27,9 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
-filename = "selenium/dk-" + strdate + ".tennis.html.gz"
+filename = "selenium/dk-" + strdate + ".nbasummer.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=ten", filename])
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=snba", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -67,8 +67,8 @@ x = 0
 for sport in all_sports:
     #sport_id = sport.get('id')
     #print "sport_id", sport_id
-    sport_id = "dk-ten"
-    if sport_id in ["dk-wc","dk-ufc","dk-ten"]:
+    sport_id = "dk-nba"
+    if sport_id in ["dk-wc","dk-ufc","dk-nba"]:
         msg = ""
         for games in sport.find_all('tr'):
             data = games.find_all('td')
@@ -186,8 +186,8 @@ for sport in all_sports:
                 if ('dk-wc' in sport_id):
                     slack_channel = "world-cup"
                     teams = teams_
-                if ('dk-ten' in sport_id):
-                    slack_channel = "tennis"
+                if ('dk-nba' in sport_id):
+                    slack_channel = "summer-league"
                     teams = teams_
                 
 
@@ -212,7 +212,7 @@ for sport in all_sports:
                     pick_me = True
                 
 
-                if ('dk-ten' in sport_id) and pick_me:
+                if ('dk-nba' in sport_id) and pick_me:
                     if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
                         if (dk_gap) < 0:
                             take_team = teams[0]
