@@ -123,7 +123,7 @@ for interest_hour, interest_minute in times_of_interest:
     difference = (now - interest_time).total_seconds() / 60
     if abs(difference) <= 10:
         # Your if block here
-        print("The current time within 10m of expected time for nba summer
+        print("The current time within 10m of expected time for nba summer")
         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
         break
     else:
