@@ -495,7 +495,13 @@ for sports in all_sports:
             except Exception as e:
                 print e
 
-            instructions =  "*ML Alert*: Take " + take_team + " against " + vs_team
+            instructions = "*ML Alert*: Take " 
+            try: 
+                instructions = instructions + str(take_team) + " against " + str(vs_team)
+            catch Exception as e:
+                print e
+                instructions = instructions + " somethings wrong with teams here"
+
             
             # cur.execute(sql_as_string2, (row[0],))
             # knn = cur.fetchall()
