@@ -232,12 +232,12 @@ for sport in all_sports:
                         gap_text = ""
 
                         
-                        if abs(dk_gap)>=11:
+                        if abs(dk_gap)>=20:
                            gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
                         else:
                            gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
 
-                        if abs(dk_gap_ml)>=11:
+                        if abs(dk_gap_ml)>=20:
                             gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
                         else:
                             gap_text = gap_text + " moneyline: " + str(spread_ml) + " " + str(dk_gap_ml) + "% dk_gap_ml, "
