@@ -108,9 +108,28 @@ for interest_hour, interest_minute in times_of_interest:
         call(["python", "monitor_dk_insert_ten.py", "print"])
         call(["python", "monitor_dk_insert_nbasummer.py", "print])
         break
-else:
-    print("The current time is not one of the specified times.")
 
+
+times_of_interest = [
+    (16, 15),   # 8:45 AM
+    (17, 15),  # 11:45 AM
+    (18, 45),  # 12:45 PM
+    (18, 45)   # 2:45 PM
+]
+
+for interest_hour, interest_minute in times_of_interest:
+    interest_time = time_to_datetime(interest_hour, interest_minute)
+    # Calculate difference in minutes
+    difference = (now - interest_time).total_seconds() / 60
+    if abs(difference) <= 10:
+        # Your if block here
+        print("The current time within 10m of expected time for nba summer
+        call(["python", "monitor_dk_insert_nbasummer.py", "print])
+        break
+    else:
+        print("The current time is not one of the specified times.")
+
+    
 
 
 
