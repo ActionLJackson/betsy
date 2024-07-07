@@ -498,7 +498,7 @@ for sports in all_sports:
             instructions = "*ML Alert*: Take " 
             try: 
                 instructions = instructions + str(take_team) + " against " + str(vs_team)
-            catch Exception as e:
+            except Exception as e:
                 print e
                 instructions = instructions + " somethings wrong with teams here"
 
