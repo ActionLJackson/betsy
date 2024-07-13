@@ -235,7 +235,7 @@ for sports in all_sports:
             for n in names.find_all('p'):
                 try:
                     matchup = " ".join([matchup, re.sub('<[^<]+?>', '', str(n.contents[0]))])
-                    teams.append(n.contents[0])
+                    teams.append(n.contents[0].strip())
                 except:
                     print "no matchup info"
         x=0
