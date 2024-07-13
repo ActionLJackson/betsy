@@ -35,17 +35,28 @@ driver = webdriver.Chrome(chrome_options=chrome_options)
 
 filename = "selenium/nba_summer.html.gz"
 
-if len(sys.argv) > 1:
-    argument = sys.argv[1]
-    if argument == 'get':
-        driver.get(url)
-        time.sleep(10)
-    
-        with gzip.open(filename, 'w') as f:
-            f.write(driver.page_source.encode('utf-8'))
 
-        f.close()
-        driver.quit()
+try:
+    first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
+    refresh_env = bool(int(os.environ.get('REFRESH'))==1)
+except:
+    first_run_env = False
+    refresh_env = True
+
+parser = argparse.ArgumentParser(description='Process some args.')
+parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
+parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
+args = parser.parse_args()
+
+if args.refresh:
+    driver.get(url)
+    time.sleep(10)
+
+    with gzip.open(filename, 'w') as f:
+        f.write(driver.page_source.encode('utf-8'))
+
+    f.close()
+    driver.quit()
 
 
 # Fetch the page content
@@ -109,17 +120,7 @@ for time_str in today_start_times:
     times_of_interest_nba.append(converted_time)
 
 
-try:
-    first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
-    refresh_env = bool(int(os.environ.get('REFRESH'))==1)
-except:
-    first_run_env = False
-    refresh_env = False
 
-parser = argparse.ArgumentParser(description='Process some args.')
-parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
-parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
-args = parser.parse_args()
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
 if args.first_run or args.refresh:
@@ -207,7 +208,7 @@ for interest_hour, interest_minute in times_of_interest_nba:
         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
         break
     else:
-        print("The current time is not one of the specified times.")
+        print("The current time is not one of the specified times for NBA.")
 
     
 
