@@ -112,9 +112,12 @@ for interest_hour, interest_minute in times_of_interest:
 
 times_of_interest = [
     (16, 15),   # 8:45 AM
-    (17, 15),  # 11:45 AM
-    (18, 45),  # 12:45 PM
-    (18, 45)   # 2:45 PM
+    (17, 15),  # 5:15 AM
+    (18, 45),  # 6:45 PM
+    (19, 45),   # 7:45 PM
+    (20, 45),   # 8:45 PM
+    (21, 45),   #  9:45 PM
+    (22, 45)  # 10:45 PM
 ]
 
 for interest_hour, interest_minute in times_of_interest:
