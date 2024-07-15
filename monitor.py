@@ -113,8 +113,11 @@ def convert_time(time_str):
 
 # Convert each time string in times_list and append to times_of_interest
 for time_str in today_start_times:
-    converted_time = convert_time(time_str)
-    times_of_interest_nba.append(converted_time)
+    if time_str != "LIVE":
+        converted_time = convert_time(time_str)
+        times_of_interest_nba.append(converted_time)
+    else:
+        print "some games are now live"
 
 
 
