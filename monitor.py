@@ -28,7 +28,6 @@ chrome_options.add_argument('--no-sandbox')
 chrome_options.add_argument('--window-size=1420,1080')
 chrome_options.add_argument('--headless')
 chrome_options.add_argument('--disable-gpu')
-chrome_options.add_argument("--headless")
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
@@ -81,22 +80,20 @@ parsed_date = datetime.strptime(splits , "%A, %B %d, %Y")
 #game_date_obj = datetime.strptime(splits[1], '%a, %b %d')
 game_date_str = parsed_date.strftime('%Y-%m-%d')
 
-#print "todays date: ", game_date_str, " and today is: ", today_date
+print "todays date: ", game_date_str, " and today is: ", today_date
 
 # Loop through each game row
 for row in game_rows:
     # Find the date and time of the game
    
-    time_str = row.find('td', class_='date__col Table__TD').text.strip()
+    try:
+        time_str = row.find('td', class_='date__col Table__TD').text.strip()
 
-    # # Parse the date and time string
-    # game_date, game_time = date_time_str.split(', ')
-    # game_date_obj = datetime.strptime(game_date, '%a, %b %d')
-    # game_date_str = game_date_obj.strftime('%Y-%m-%d')
-
-    # Check if the game is scheduled for today
-    if game_date_str == today_date:
-        today_start_times.append(time_str)
+        # Check if the game is scheduled for today
+        if game_date_str == today_date:
+            today_start_times.append(time_str)
+    except Exception as e:
+        print "Exception: ", e 
 
 
 # Initialize an empty list to store the converted times
