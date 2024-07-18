@@ -123,7 +123,7 @@ for time_str in today_start_times:
 
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
-if args.first_run or args.refresh:
+if args.first_run:
     print_param = "print"
 
 
