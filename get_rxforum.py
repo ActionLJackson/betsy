@@ -104,11 +104,13 @@ for i in range(0,6):
                     message = d.find('div', class_='bbWrapper').get_text().encode('utf-8')
                     print message
                     if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
-                        if re.findall('Posting guidelines',message,flags=re.IGNORECASE):
-                            message = datestring + " " + website
-                        print 'matched', message
-                        c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
+                        message = message + " <matched capper> "
+                    if re.findall('Posting guidelines',message,flags=re.IGNORECASE):
+                        print "posting guidelines, ignoring"
+                    else: 
                         call(["python", "slack.py", message, "service-plays"])
+                    
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
                 else:
                     print "already have a record of this message"
     
