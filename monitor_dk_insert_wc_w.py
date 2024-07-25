@@ -224,7 +224,7 @@ for sport in all_sports:
 
                         instructions =  "Take " + take_team + " against " + vs_team 
 
-                        gap_text = ""
+                        gap_text = "Womens Olympic Soccer: \n"
 
                         if ('dk-wc' in sport_id):
                             if abs(dk_gap)>=20:
