@@ -66,8 +66,11 @@ with gzip.open(filename) as fp:
 today_date = datetime.now().strftime('%Y-%m-%d')
 
 # Find all todays game rows only
-todays_game_rows = soup.find_all('div', class_="ScheduleTables")
-game_rows = todays_game_rows[0].find_all('tr', class_='Table__TR Table__TR--sm Table__even')
+try:
+    todays_game_rows = soup.find_all('div', class_="ScheduleTables")
+    game_rows = todays_game_rows[0].find_all('tr', class_='Table__TR Table__TR--sm Table__even')
+except:
+    print "cant find game rows"
 
 # Initialize list to store start times for today
 today_start_times = []
