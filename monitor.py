@@ -157,7 +157,8 @@ times_of_interest = [
     (8, 45),   # 8:45 AM
     (11, 45),  # 11:45 AM
     (12, 45),  # 12:45 PM
-    (14, 45)   # 2:45 PM
+    (14, 45),  # 2:45 PM
+    (23, 00)   # 11 :00 PM
 ]
 
 # Get current datetime
