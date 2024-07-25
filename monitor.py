@@ -21,7 +21,7 @@ import os
 
 
 # URL of the ESPN NBA Summer League schedule page
-url = "https://www.espn.com/nba-summer-league/schedule"
+url = "https://www.espn.com/soccer/scoreboard?league=fifa.w.olympics"
 
 chrome_options = Options()
 chrome_options.add_argument('--no-sandbox')
@@ -32,7 +32,7 @@ chrome_options.add_argument('--disable-gpu')
 chrome_options.add_argument("user-data-dir=selenium") 
 driver = webdriver.Chrome(chrome_options=chrome_options)
 
-filename = "selenium/nba_summer.html.gz"
+filename = "selenium/fifa_summer.html.gz"
 
 
 try:
@@ -184,7 +184,7 @@ for interest_hour, interest_minute in times_of_interest:
         print("The current time within 10m of 8:45 AM, 11:45 AM, 12:45PM, 2:45 PM.")
         call(["python", "monitor_dk_insert_wc.py", "print"])
         call(["python", "monitor_dk_insert_ten.py", "print"])
-        call(["python", "monitor_dk_insert_nbasummer.py", "print"])
+        call(["python", "monitor_dk_insert_wc_w.py", "print"])
         break
 
 
