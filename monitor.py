@@ -44,7 +44,7 @@ parser.add_argument('--refresh', action='store_true', help='switch for turning o
 args = parser.parse_args()
 print_param = ""
 #call(["python", "drop_data_thresh.py"])
-if args.first_run or args.refresh:
+if args.first_run:
     print_param = "print"
 
 
