@@ -74,7 +74,8 @@ call(["python", "monitor_sides_strong.py",print_param])
 
 call(["python", "get_rxforum.py"])
 call(["python", "monitor_dk_insert_wc.py", "print"])
-call(["python", "monitor_dk_insert_tennis.py", "print"])
+call(["python", "monitor_dk_insert_wc_w.py", "print"])
+call(["python", "monitor_dk_insert_ten.py", "print"])
 
 
 
