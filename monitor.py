@@ -76,6 +76,11 @@ call(["python", "get_rxforum.py"])
 call(["python", "monitor_dk_insert_wc.py", "print"])
 call(["python", "monitor_dk_insert_wc_w.py", "print"])
 call(["python", "monitor_dk_insert_ten.py", "print"])
+call(["python", "monitor_dk_insert_olybm.py", "print"])
+call(["python", "monitor_dk_insert_olybw.py", "print"])
+call(["python", "monitor_dk_insert_olyvm.py", "print"])
+call(["python", "monitor_dk_insert_olyvw.py", "print"])
+
 
 
 
