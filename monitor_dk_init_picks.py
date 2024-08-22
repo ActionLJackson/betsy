@@ -26,7 +26,10 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https:/vsin.com/picks/", filename, "https:/vsin.com/picks"])
+
+if print_all:
+    call(["python", "test_dk_gz_cookie.py", "https:/vsin.com/picks/", filename])
+
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
