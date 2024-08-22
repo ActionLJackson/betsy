@@ -1,0 +1,56 @@
+# -*- coding: utf-8 -*-
+#from asyncio.unix_events import _UnixSelectorEventLoop
+from bs4 import BeautifulSoup
+import re
+import datetime as dt
+import psycopg2
+import sys
+import os
+import gzip
+
+try:
+   conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+except Exception as e:
+   print "I am unable to connect to the database: " , e
+   exit(1)
+conn.autocommit = True
+c = conn.cursor()
+try:
+    print_all = bool(sys.argv[1] == "print")
+except:
+    print_all = False
+
+from subprocess import call
+
+today_ = dt.datetime.now()
+strdate = today_.strftime("%Y-%m-%d")
+date = strdate
+filename = "selenium/dk-" + strdate + ".picks.html.gz"
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=ten/", filename, "https:/vsin.com/picks"])
+
+with gzip.open(filename) as fp:
+        soup = BeautifulSoup(fp, "html.parser")
+
+
+table = soup.find_all(id='propicks')
+
+#query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+#       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
+#query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
+
+for sports in table:
+    tds = sports.get('td')
+    
+    query = "select mid from temp.picks where mid = %s"
+    for d in tds:
+        if d.get('data-sort'):
+            midd = int(d.get('data-sort').text)
+            c.execute(query, (int(mid),))
+            row = c.fetchone()
+            if c.rowcount == 0:  
+                message = d.find_all('td')[5].get_text().encode('utf-8')
+                print message       
+                call(["python", "slack.py", message, "service-plays"])
+                c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
+            else:
+                print "already have a record of this message"
