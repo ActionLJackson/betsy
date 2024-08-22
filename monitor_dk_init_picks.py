@@ -7,6 +7,7 @@ import psycopg2
 import sys
 import os
 import gzip
+import time
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -26,34 +27,56 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
-
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https:/vsin.com/picks/", filename])
-
+    call(["python", "test_dk_gz_cookie.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=propicks&filter=all", filename])
+    time.sleep(10)
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 
-table = soup.find_all(id='propicks')
+table = soup.find('table', id='propicks')
+
+query = "select mid from temp.picks where mid = %s"
+if table:
+    # Iterate over each row in the table
+    for row in table.find_all('tr'):
+        # Extract and print each cell in the row
+        cells = row.find_all('td')
+        try:
+            message = ""
+            midd= cells[0].get('data-sort')
+            print "data id: ",  midd
+            c.execute(query, (int(midd),))
+            row = c.fetchone()
+            if c.rowcount == 0:
+                for cell in cells:
+                    message = message + " -- " + cell.get_text(strip=True).encode('utf-8') 
+                message = message + "\n"
+                print message       
+                call(["python", "slack.py", message, "service-plays"])
+                c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+            else:
+                print "already have a record of this message"
+        except Exception as e:
+            print e
+else:
+    print("Table with id 'propicks' not found.")
+
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-#query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
+# #query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
 
-for sports in table:
-    tds = sports.get('td')
-    
-    query = "select mid from temp.picks where mid = %s"
-    for d in tds:
-        if d.get('data-sort'):
-            midd = int(d.get('data-sort').text)
-            c.execute(query, (int(mid),))
-            row = c.fetchone()
-            if c.rowcount == 0:  
-                message = d.find_all('td')[5].get_text().encode('utf-8')
-                print message       
-                call(["python", "slack.py", message, "service-plays"])
-                c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
-            else:
-                print "already have a record of this message"
+# for row in table.find_all('tr'):
+#     if row.get('data-sort'):
+#         midd = int(d.get('data-sort').text)
+#         c.execute(query, (int(midd,)))
+#         row = c.fetchone()
+#         if c.rowcount == 0:  
+#             message = row.find_all('td')[5].get_text().encode('utf-8')
+#             print message       
+#             call(["python", "slack.py", message, "service-plays"])
+#             c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
+#         else:
+#             print "already have a record of this message"
