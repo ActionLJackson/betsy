@@ -8,6 +8,14 @@ import sys
 import os
 import gzip
 import time
+import re
+
+def add_bold_encoding(text):
+    pattern = r'2 unit'
+    if re.search(pattern, text, re.IGNORECASE):
+        return text.replace('2 unit', ' *2 unit* ')
+    else:
+        return text
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -51,10 +59,11 @@ if table:
             row = c.fetchone()
             if c.rowcount == 0:
                 for cell in cells:
-                    message = message + " -- " + cell.get_text(strip=True).encode('utf-8') 
+                    pick = cell.get_text(strip=True).encode('utf-8') 
+                    message = message + " -- " + pick
                 message = message + "\n"
-                print message       
-                call(["python", "slack.py", message, "service-plays"])
+                print add_bold_encoding(message)       
+                call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
             else:
                 print "already have a record of this message"
