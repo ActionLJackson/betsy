@@ -188,7 +188,7 @@ for sport in all_sports:
                     teams = teams_
                 
 
-                print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total,
+                print "road team:", teams[0].encode("ascii", "ignore"), "home team:", teams[1].encode("ascii", "ignore"), "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total,
                 print  "tickets spread: ", tickets_rl, " handle: ", handle_rl,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
                 print "game id: ", gameid
