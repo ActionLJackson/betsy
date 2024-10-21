@@ -144,7 +144,7 @@ for sports in all_sports:
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
+                print "game:", data[0].text.tencode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "NHL", date, teams, teams, gameid))
