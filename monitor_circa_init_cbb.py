@@ -26,7 +26,7 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".circa.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa&view=today", filename])
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
