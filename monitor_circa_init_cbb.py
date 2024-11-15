@@ -36,7 +36,9 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".circa.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa", filename])
+if print_all:
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa", filename])
+
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -63,6 +65,14 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
+def parse_dkid_sport(text):
+    match = re.match('.+gameid=([A-Z]{3}).+', text)
+    try:
+        d = match.group(1)
+    except:
+        d = "n/a" 
+    return d
+
 
 
 all_sports = soup.find_all(class_='freezetable')
@@ -85,6 +95,7 @@ for sports in all_sports:
                     url = links[0]['href']
                     url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
+                    sport_id = parse_dkid_sport(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
                     #url = "https://stats.vsinstats.com/pageviewer/" + url
@@ -177,7 +188,7 @@ for sports in all_sports:
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "CBB", date, teams, teams, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, teams, teams, gameid))
                 row = cur.fetchone()
                 try:
                     id = row[0]
