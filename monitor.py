@@ -58,8 +58,9 @@ call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_bk_mlb.py"])
 #call(["python", "monitor_dk_init_mlb.py", "print"])
 call(["python", "monitor_dk_init_picks.py", "print"])
-call(["python", "monitor_dk_init_cbb.py, "print"])
-call(["python", "monitor_circa_init_cbb.py, "print"])
+call(["python", "monitor_dk_init_cbb.py", "print"])
+call(["python", "monitor_circa_init_cbb.py", "print"])
+#call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
 call(["python", "monitor_dk_init_nfl.py", "print"])
 call(["python", "monitor_dk_init_cfb.py", "print"])
 # call(["python", "monitor_dk_init_ncaaf.py"])
@@ -86,3 +87,4 @@ call(["python", "monitor_dk_insert_ten.py", "print"])
 
 
 
+py
