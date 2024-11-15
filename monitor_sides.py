@@ -367,7 +367,8 @@ for sports in all_sports:
         query = "INSERT into sports.data as rd (date, rot, pg_game_id, sport, cash, tickets, cover, total, raw_tix_sum , wager_sum, open, close, picks, away_team, home_team)" \
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
         " DO UPDATE SET pg_game_id=%s, cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml;"
+        " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml," \
+        " tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml;"
         row = ["0"]
 
 
@@ -403,15 +404,27 @@ for sports in all_sports:
                 tickets_pg_ml = int(row[6])
                 cash_pg_ml = int(row[7])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
+                tickets_circa = int(row[11])
+                cash_circa = int(row[12])
+                circa_gap = tickets_circa - cash_circa
+                tickets_circa_ml = int(row[11])
+                cash_circa_ml = int(row[12])
+                circa_gap_ml = tickets_circa_ml - cash_circa_ml
+                
             except Exception as e:
                 print "second block fail"
                 print e
-                tickets_dk_ml = 0
+                tickets_circa_ml = 0
+                tickets_circa = 0
+                tickets = 0
                 cash_dk_ml = 0
                 dk_gap_ml = 0
                 tickets_pg_ml = 0
+                tickets_dk_ml = 0 
                 cash_pg_ml = 0
                 pg_gap_ml = 0
+                circa_gap = 0 
+                circa_gap_ml = 0
             
             try:
                 wager_sum_ml = int(row[8])
@@ -585,6 +598,11 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + str(dk_gap) + "% dk_gap, "
 
+            if abs(circa_gap)>=20:
+                gap_text = gap_text +  "*" + str(circa_gap) + "% circa_gap*, "
+            else:
+                gap_text = gap_text + str(circa_gap) + "% circa_gap, "
+
             # msg = msg + str(gametime) + " " + str(sport)[0:3] + p_score_text + ratio_text + \
             #     " cover margin: " + str(cover_margin) + \
             #     " rank: " + str(rank) + " cash: " + str(cash_abv) \
@@ -596,6 +614,10 @@ for sports in all_sports:
                 else:
                     gap_text = gap_text + str(dk_gap_ml) + "% dk_gap_ml, "
 
+                if abs(circa_gap_ml)>=20:
+                    gap_text = gap_text +  "*" + str(circa_gap_ml) + "% circa_gap_ml*, "
+                else:
+                    gap_text = gap_text + str(circa_gap_ml) + "% circa_gap_ml, "
 
                 if abs(pg_gap_ml)>=20:
                     gap_text = gap_text +  "*" + str(pg_gap_ml) + "% pg_gap_ml*, "
