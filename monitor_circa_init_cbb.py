@@ -66,7 +66,7 @@ def parse_dkid(text):
     return d
 
 def parse_dkid_sport(text):
-    match = re.match('.+gameid=([A-Z]{3}).+', text)
+    match = re.match('\d+([A-Z]{3})\d+', text)
     try:
         d = match.group(1)
     except:
@@ -95,7 +95,7 @@ for sports in all_sports:
                     url = links[0]['href']
                     url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
-                    sport_id = parse_dkid_sport(url)
+                    sport_id = parse_dkid_sport(gameid)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
                     #url = "https://stats.vsinstats.com/pageviewer/" + url
@@ -186,7 +186,7 @@ for sports in all_sports:
                     handle_ml = 0
 
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, teams, teams, gameid))
                 row = cur.fetchone()
