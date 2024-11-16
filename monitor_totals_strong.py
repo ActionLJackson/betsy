@@ -439,7 +439,7 @@ for sports in all_sports:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
         
             if abs(cash_circa-tickets_circa)>=20:
-                gap_text = gap_text + " circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap>*, "
+                gap_text = gap_text + " *circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap*, "
             else:
                 gap_text = gap_text + "circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap, "
 
