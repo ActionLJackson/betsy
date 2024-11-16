@@ -404,8 +404,8 @@ for sports in all_sports:
                 tickets_pg_ml = int(row[6])
                 cash_pg_ml = int(row[7])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
-                tickets_circa = int(row[11])
-                cash_circa = int(row[12])
+                tickets_circa = int(row[9])
+                cash_circa = int(row[10])
                 circa_gap = tickets_circa - cash_circa
                 tickets_circa_ml = int(row[11])
                 cash_circa_ml = int(row[12])
