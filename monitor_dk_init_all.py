@@ -117,7 +117,7 @@ for sports in all_sports:
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
-                    teams = data[0].text
+                    teams = data[0].text.encode("ascii", "ignore")
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
