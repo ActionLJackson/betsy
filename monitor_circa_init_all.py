@@ -130,7 +130,6 @@ for sports in all_sports:
 
                 try:
                     teams = data[0].text.encode("ascii", "ignore")
-                    teams = data[0].text
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
