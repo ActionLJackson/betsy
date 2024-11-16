@@ -83,8 +83,3 @@ call(["python", "monitor_dk_insert_ten.py", "print"])
 # call(["python", "monitor_dk_insert_olybw.py", "print"])
 # call(["python", "monitor_dk_insert_olyvm.py", "print"])
 # call(["python", "monitor_dk_insert_olyvw.py", "print"])
-
-
-
-
-py
