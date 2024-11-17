@@ -412,7 +412,7 @@ for sports in all_sports:
         if (abs((cash_dk-tickets_dk) + (p1-p2)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((p1-p2)>=10):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (p1-p2)+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15):
+        if (abs((cash_dk-tickets_dk) + (p1-p2)+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15)):
             pick_me = True
 
 
