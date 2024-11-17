@@ -20,7 +20,11 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+if not print_all: 
+    slack_channel = "betsy-bb"
+    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+else:
+    slack_channel = "alerts"
 #f.close()
 
 with open("selenium/pregame_totals.html") as fp:
@@ -408,6 +412,10 @@ for sports in all_sports:
         if (abs((cash_dk-tickets_dk) + (p1-p2)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((p1-p2)>=10):
             pick_me = True
 
+        if (abs((cash_dk-tickets_dk) + (p1-p2)+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15):
+            pick_me = True
+
+
         if pick_me and w_30:
             if (cash_dk-tickets_dk) < 0:
                 instructions = "Take UNDER " + str(total_spread) 
@@ -468,7 +476,6 @@ print text_msg
 print sum_pmsg
 #sum_msg = sum_msg + " testing"
  
-slack_channel = "alerts"
 
 if (text_msg != ""):
     print "within 5.. texting!"

@@ -87,7 +87,7 @@ call(["python", "monitor_dk_insert_ten.py", "print"])
 
 times_of_interest = [
     (8, 45),   # 8:45 AM
-    (11, 15),  # 11:15 AM
+    (11, 30),  # 11:15 AM
 ]
 
 # Get current datetime
