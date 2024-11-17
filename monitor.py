@@ -21,6 +21,8 @@ from subprocess import call
 from subprocess import call
 import argparse
 import os
+from datetime import datetime
+import time
 
 
 try:
@@ -87,7 +89,7 @@ call(["python", "monitor_dk_insert_ten.py", "print"])
 
 times_of_interest = [
     (8, 45),   # 8:45 AM
-    (11, 30),  # 11:15 AM
+    (12, 30),  # 11:15 AM
 ]
 
 # Get current datetime
