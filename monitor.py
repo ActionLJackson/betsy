@@ -83,3 +83,58 @@ call(["python", "monitor_dk_insert_ten.py", "print"])
 # call(["python", "monitor_dk_insert_olybw.py", "print"])
 # call(["python", "monitor_dk_insert_olyvm.py", "print"])
 # call(["python", "monitor_dk_insert_olyvw.py", "print"])
+
+
+times_of_interest = [
+    (8, 45),   # 8:45 AM
+    (11, 15),  # 11:15 AM
+]
+
+# Get current datetime
+now = datetime.now()
+
+# Function to convert time tuple to datetime object for today's date
+def time_to_datetime(hour, minute):
+    return datetime(now.year, now.month, now.day, hour, minute)
+
+# Define the time window (10 minutes)
+time_window = timedelta(minutes=10)
+
+# Get current time as tuple of (hour, minute)
+current_hour = now.hour
+current_minute = now.minute
+
+# Check if the current time is within 10 minutes of any of the times of interest
+for interest_hour, interest_minute in times_of_interest:
+    interest_time = time_to_datetime(interest_hour, interest_minute)
+    # Calculate difference in minutes
+    difference = (now - interest_time).total_seconds() / 60
+    if abs(difference) <= 10:
+        # Your if block here
+        print("The current time within 10m of 8:45 AM, 11:15 AM")
+        call(["python", "monitor_sides_strong.py", "print"])
+        call(["python", "monitor_totals_strong.py", "print"])
+        break
+
+
+# times_of_interest = [
+#     (16, 15),   # 8:45 AM
+#     (17, 15),  # 5:15 AM
+#     (18, 45),  # 6:45 PM
+#     (19, 45),   # 7:45 PM
+#     (20, 45),   # 8:45 PM
+#     (21, 45),   #  9:45 PM
+#     (22, 45)  # 10:45 PM
+# ]
+
+# for interest_hour, interest_minute in times_of_interest_nba:
+#     interest_time = time_to_datetime(interest_hour, interest_minute)
+#     # Calculate difference in minutes
+#     difference = (now - interest_time).total_seconds() / 60
+#     if abs(difference) <= 10:
+#         # Your if block here
+#         print("The current time within 10m of expected time for nba summer")
+#         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
+#         break
+#     else:
+#         print("The current time is not one of the specified times.")

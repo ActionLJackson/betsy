@@ -435,10 +435,13 @@ for sports in all_sports:
         # big_gap = new * cash * diffpct
         
         combined_gap = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml
+        combined_gap2 = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml + circa_gap_ml + circa_gap
         if (('MLB' in sport) or ('NHL' in sport)):
             dk_gap_ml = dk_gap
             dk_gap = tickets_dk_ml - cash_dk_ml
-            
+            circa_gap = circa_gap_ml   
+            circa_gap_ml = tickets_circa - cash_circa
+
         if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
             pick_me = True
 
@@ -452,6 +455,12 @@ for sports in all_sports:
             msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
             print "hammer (small spread)!"
             pick_me = True
+
+        if abs(combined_gap2)>=80 and (wager_sum_ml>=5000) and ((pg_gap_ml*dk_gap>=0) and (dk_gap*circa_gap)>=0 and circa_gap_ml*dk_gap_ml>=0):
+            msg = msg + ":bomb: :bomb: :bomb:"
+            print "hammer (small spread)!"
+            pick_me = True
+
 
         if pick_me and (w_30 or print_all):
             if (dk_gap) < 0:
