@@ -494,6 +494,7 @@ print "review\n"
 if print_all:
     print sum_msg
     print sum_pmsg
+    sum_msg = "MORNING REPORT: " + sum_msg
     call(["python", "slack.py", sum_msg, slack_channel])
     if (sum_pmsg != ""):
         print "sending knn data"
