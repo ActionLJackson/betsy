@@ -192,6 +192,8 @@ for sports in all_sports:
         except Exception as e:
             print "scores not found exception: ", e
             scores_array = [0,0]
+            cover = 0
+            cover_t = 0
         
 
         print "team a covered team b by ", cover

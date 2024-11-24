@@ -189,13 +189,17 @@ for sports in all_sports:
         cover = 0
         cover_t = 0
         scores_array = []
-        for score in scores:
-            scores_array.append(int(score.contents[0]))
-        if scores:
-            cover = scores_array[1] - scores_array[0] + game_spread
-            cover_t = scores_array[1] + scores_array[0] - total_spread
-        else:
+        try: 
+            for score in scores:
+                scores_array.append(int(score.contents[0]))
+            if scores:
+                cover = scores_array[1] - scores_array[0] + game_spread
+                cover_t = scores_array[1] + scores_array[0] - total_spread
+        except Exception as e:
             print "scores not found"
+            scores_array = [0,0]
+            cover = 0
+            cover_t = 0
         print "team a covered team b by ", cover
         print "team a/b coeverd total by ", cover_t
         w_five=False
