@@ -83,14 +83,13 @@ for sports in all_sports:
             pg_game_id = 0
 
         total_tix= 0
-        t= total_tickets.find('a')
-        if t:
-            try:
+        try:
+            t= total_tickets.find('a')
+            if t:
                 total_tix = t.contents[0]
-            except:
-                print " total tix not found"
+        except:
+            print " total tix not found"
         
-
         cash = 0
         c = total_cash.find('a')
         cash_abv = ""
@@ -187,6 +186,9 @@ for sports in all_sports:
             print e
             print "scores not found"
             scores_array = [0,0]
+            cover = 0
+            cover_t = 0
+        
         print "team a covered team b by ", cover
         print "team a/b coeverd total by ", cover_t
         w_five=False

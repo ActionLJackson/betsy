@@ -80,12 +80,11 @@ for sports in all_sports:
             pg_game_id = 0
 
         total_tix= 0
-        t= total_tickets.find('a')
-        if t:
-            try:
-                total_tix = t.contents[0]
-            except:
-                print " total tix not found"
+        try:
+            t= total_tickets.find('a')
+            total_tix = t.contents[0]
+        except Exception as e:
+            print " total tix not found  ", e
         
 
         cash = 0
