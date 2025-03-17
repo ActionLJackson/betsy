@@ -26,11 +26,11 @@ call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "seleniu
 with open("selenium/pregame_totals.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-sql_file = open("select_knn_total.sql")
-sql_as_string = sql_file.read()
+# sql_file = open("select_knn_total.sql")
+# sql_as_string = sql_file.read()
 
-sql_file2 = open("select_knn_total_list.sql")
-sql_as_string2 = sql_file2.read()
+# sql_file2 = open("select_knn_total_list.sql")
+# sql_as_string2 = sql_file2.read()
 
 def within_x_min(datetime_str,x_):
     datetime_ = dt.datetime.strptime(datetime_str, "%m/%d/%y %I:%M %p")
@@ -79,8 +79,7 @@ for sports in all_sports:
             print "no event id found"
             pg_game_id = 0
 
-        total_tix= 0
-        try:
+        total_tix= 0        try:
             t= total_tickets.find('a')
             total_tix = t.contents[0]
         except Exception as e:
@@ -355,9 +354,9 @@ for sports in all_sports:
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
-            cur.execute(sql_as_string, (row[0],))
-            
-            knn = cur.fetchone()
+            # knn disabled
+            # cur.execute(sql_as_string, (row[0],))
+            # knn = cur.fetchone()
             try:
                 big_bet = row[1]
                 tickets_dk = int(row[2])
@@ -367,8 +366,8 @@ for sports in all_sports:
                 dk_id = str(row[6])
                 ratio = big_bet / cash
                 p_score=float(knn[0])
-                cover_margin=float(knn[1])
-                rank="{:.2f}".format(float(knn[2]))
+                # cover_margin=float(knn[1])
+                # rank="{:.2f}".format(float(knn[2]))
             except:
                 p_score=-1
                 cover_margin=0
@@ -495,19 +494,19 @@ for sports in all_sports:
             else:
                 ratio_text = ratio_text + " max bet: " + str(big_bet)
 
-
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            pmsg = "" #temp disable knn
+            #pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
             
-            try: 
-                cur.execute(sql_as_string2, (row[0],))
-                knn = cur.fetchall()
-                for k in knn:
-                    pmsg = pmsg + str(k) + "\n"
+            # try: 
+            #     cur.execute(sql_as_string2, (row[0],))
+            #     knn = cur.fetchall()
+            #     for k in knn:
+            #         pmsg = pmsg + str(k) + "\n"
 
-            except:
-                print "cant find list"
+            # except:
+            #     print "cant find list"
 
-            pmsg = pmsg + "```"
+            # pmsg = pmsg + "```"
 
             if abs(p2-p1)>=20:
                 gap_text = " %: " + str(p2) + " *" + str(p1-p2) + "% gap*, "

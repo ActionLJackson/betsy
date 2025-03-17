@@ -1,0 +1,211 @@
+# -*- coding: utf-8 -*-
+#from asyncio.unix_events import _UnixSelectorEventLoop
+from bs4 import BeautifulSoup
+import re
+import datetime as dt
+import psycopg2
+import sys
+import os
+import gzip
+
+try:
+   conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+except Exception as e:
+   print "I am unable to connect to the database: " , e
+   exit(1)
+conn.autocommit = True
+cur = conn.cursor()
+try:
+    print_all = bool(sys.argv[1] == "print")
+except:
+    print_all = False
+
+from subprocess import call
+
+today_ = dt.datetime.now()
+strdate = today_.strftime("%Y-%m-%d")
+date = strdate
+filename = "selenium/dk-" + strdate + ".today.html.gz"
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?", filename])
+
+with gzip.open(filename) as fp:
+        soup = BeautifulSoup(fp, "html.parser")
+
+sql_file = open("select_knn.sql")
+sql_as_string = sql_file.read()
+
+sql_file2 = open("select_knn_list.sql")
+sql_as_string2 = sql_file2.read()
+
+def translate_team_name_to_code(team_name):
+    teams = {
+        "Atlanta Braves": "ATL",
+        "Arizona Diamondbacks": "ARI",
+        "Chicago Cubs": "CHC",
+        "Cincinnati Reds": "CIN",
+        "San Francisco Giants": "SFO",
+        "Houston Astros": "HOU",
+        "St Louis Cardinals": "STL",
+        "Colorado Rockies": "COL",
+        "Kansas City Royals": "KAN",
+        "Los Angeles Angels": "LAA",
+        "Los Angeles Dodgers": "LAD",
+        "Miami Marlins": "MIA",
+        "Detroit Tigers": "DET",
+        "New York Yankees": "NYY",
+        "Oakland Athletics": "OAK",
+        "Tampa Bay Rays": "TAM",
+        "Pittsburgh Pirates": "PIT",
+        "Minnesota Twins": "MIN",
+        "Toronto Blue Jays": "TOR",
+        "Philadelphia Phillies": "PHI",
+        "Washington Nationals": "WAS",
+        "Chicago White Sox": "CWS",
+        "Cleveland Guardians": "CLE",
+        "San Diego Padres": "SDG",
+        "Texas Rangers": "TEX",
+        "Boston Red Sox": "BOS",
+        "New York Mets": "NYM",
+        "Milwaukee Brewers": "MIL",
+        "Baltimore Orioles": "BAL",
+        "Seattle Mariners": "SEA"
+    }
+    matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    if matching_teams:
+        return matching_teams[0]
+    else:
+        return "No matching team found"
+        
+def parse_perc(text):
+    match = re.match('^(\d+)%',text)
+    try:
+        d = int(match.group(1))
+    except:
+        d = -1
+    return d
+
+def parse_dkid(text):
+    match = re.match('.+gameid=(.+)',text)
+    try:
+        d = match.group(1)
+    except:
+        d = "n/a"
+    return d
+
+def parse_dkid_sport(text):
+    match = re.match('\d+([A-Z]{3})\d+', text)
+    try:
+        d = match.group(1)
+    except:
+        d = "n/a" 
+    return d
+
+all_teams = []
+
+all_sports = soup.find_all(class_='freezetable')
+
+#query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+#       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s))"
+
+for sports in all_sports:
+    sport_id = sports.get('id')
+    print "sport_id", sport_id
+    if sport_id not in ["dk-cbbbystate","dk-ufc"]:
+        for games in sports.find_all('tr'):
+            data = games.find_all('td')
+            if len(data) > 0:
+                x = 0
+                try:
+                    #x = data[0]['data-sort']
+                    links = data[0].find_all('a',href=True)
+                    url = links[0]['href']
+                    url = "https://data.vsin.com" + url
+                    gameid = parse_dkid(url)
+                    sport_id = parse_dkid_sport(gameid)
+                    print "gameid: ", gameid, "found url", url, 
+                    filename2 = "selenium/dk-" + gameid + ".html.gz"
+                    #url = "https://stats.vsinstats.com/pageviewer/" + url
+                    # if not os.path.isfile(filename2) or print_all:
+                    #     print "downloading..",
+                    #     call(["python", "test_dk_gz.py", url, filename2])
+                    
+                    # with gzip.open(filename2) as fp2:
+                    #     soup = BeautifulSoup(fp2, "html.parser")
+                    # data_table = soup.find(id='summarytable')
+                    # g = data_table.find_all('tr')
+                    # d = g[1].find_all('td')
+                    # x = d[1]['data-sort']
+                    
+                except Exception as e:
+                    print(e)
+                    continue
+                # for i in data:
+                #     #print i.text,
+                #     match = re.match('^(\d+)%',i.text)
+                #     try:
+                #         d = match.group(1)
+                #     except:
+                #         d = -1
+                #     print d,
+
+                try:
+                    y = int(x)
+                except:
+                    print "cant find rot, using gameid"
+                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+
+                try:
+                    teams = data[0].text.encode("ascii", "ignore")
+                    tms = teams.split()
+                    len_tms = len(tms)
+                    nonsense = []
+                 
+                except Exception as e:
+                    print e
+                    print "no team name data"
+                    away_team = "naaaaa"
+                    home_team = "nnnnnaaa"
+                
+
+                try:
+                    tickets_rl = parse_perc(data[3].text)
+                    handle_rl = parse_perc(data[2].text)
+                except:
+                    print "no 1st column data"
+                    tickets_rl = 0
+                    handle_rl = 0
+                
+                try: 
+                    tickets_total = parse_perc(data[6].text)
+                    handle_total = parse_perc(data[5].text)
+                except:
+                    print "no 2nd column data"
+                    tickets_total = 0
+                    handle_total = 0
+
+                try:
+                    tickets_ml = parse_perc(data[9].text)
+                    handle_ml = parse_perc(data[8].text)
+                except:
+                    print "no 3rd column data"
+                    tickets_ml = 0
+                    handle_ml = 0
+
+                print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+            else:
+                try:
+                    data = games.find_all('th')
+                    date_ = data[0].text.encode("ascii", "ignore")   
+                    date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
+                    print date_, " converted: ", date
+                except:
+                    date = "now()"
+    else:
+        print "skipping this sport"
+            
+       
+print all_teams

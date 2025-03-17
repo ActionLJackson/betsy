@@ -25,11 +25,11 @@ call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "seleniu
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-sql_file = open("select_knn.sql")
-sql_as_string = sql_file.read()
+# sql_file = open("select_knn.sql")
+# sql_as_string = sql_file.read()
 
-sql_file2 = open("select_knn_list.sql")
-sql_as_string2 = sql_file2.read()
+# sql_file2 = open("select_knn_list.sql")
+# sql_as_string2 = sql_file2.read()
         
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
@@ -439,16 +439,16 @@ for sports in all_sports:
                 wager_sum_ml = 0
 
 
-            cur.execute(sql_as_string, (row[0],))
-            knn = cur.fetchone()
-            try:
-                p_score=float(knn[0])
-                cover_margin=float(knn[1])
-                rank="{:.2f}".format(float(knn[2]))
-            except:
-                p_score=-1
-                cover_margin=0
-                rank=0
+            # cur.execute(sql_as_string, (row[0],))
+            # knn = cur.fetchone()
+            # try:
+            #     p_score=float(knn[0])
+            #     cover_margin=float(knn[1])
+            #     rank="{:.2f}".format(float(knn[2]))
+            # except:
+            p_score=-1
+            cover_margin=0
+            rank=0
         else:
             print "no record inserted, continuing"
         
@@ -579,12 +579,15 @@ for sports in all_sports:
             
             instructions =  "Take " + take_team + " against " + vs_team
             
-            cur.execute(sql_as_string2, (row[0],))
-            knn = cur.fetchall()
-            pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
-            for k in knn:
-                pmsg = pmsg + str(k) + "\n"
-            pmsg = pmsg + "```"
+            pmsg = ""
+            # Disable KNN printing for now
+            # cur.execute(sql_as_string2, (row[0],))
+            # knn = cur.fetchall()
+            # pmsg = instructions + p_score_text + " cover margin: " + str(cover_margin) + " rank: " + str(rank) + "\n```"
+            # for k in knn:
+            #     pmsg = pmsg + str(k) + "\n"
+
+            # pmsg = pmsg + "```"
 
             # if abs(g2-g1)>=20:
             #     gap_text = " %: " + str(g1) + " *<https://pregame.com/game-center/" + str(pg_game_id) + "/consensus-archive|" + \

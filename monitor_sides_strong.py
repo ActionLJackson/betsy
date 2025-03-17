@@ -27,12 +27,6 @@ if not print_all:
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
-
-sql_file = open("select_knn.sql")
-sql_as_string = sql_file.read()
-
-sql_file2 = open("select_knn_list.sql")
-sql_as_string2 = sql_file2.read()
         
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
