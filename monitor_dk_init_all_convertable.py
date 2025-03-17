@@ -26,7 +26,8 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".mlb.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=mlbps", filename])
+if print_all:
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=mlbps", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -39,35 +40,35 @@ sql_as_string2 = sql_file2.read()
 
 def translate_team_name_to_code(team_name):
     teams = {
-        "Angels": "LAA",
-        "Athletics": "OAK",
-        "Blue Jays": "TOR",
-        "Braves": "ATL",
-        "Brewers": "MIL",
-        "Cardinals": "STL",
-        "Cubs": "CHC",
-        "Diamondbacks": "ARI",
-        "Dodgers": "LAD",
-        "Giants": "SFO",
-        "Guardians": "CLE",
-        "Marlins": "MIA",
-        "Mariners": "SEA",
-        "Mets": "NYM",
-        "Nationals": "WAS",
-        "Orioles": "BAL",
-        "Padres": "SDG",
-        "Phillies": "PHI",
-        "Pirates": "PIT",
-        "Rangers": "TEX",
-        "Rays": "TAM",
-        "Red Sox": "BOS",
-        "Reds": "CIN",
-        "Rockies": "COL",
-        "Royals": "KAN",
-        "Tigers": "DET",
-        "Twins": "MIN",
-        "White Sox": "CWS",
-        "Yankees": "NYY"
+        "LAA": "Angels",
+        "OAK": "Athletics",
+        "TOR": "Blue Jays",
+        "ATL": "Braves",
+        "MIL": "Brewers",
+        "STL": "Cardinals",
+        "CHC": "Cubs",
+        "ARI": "Diamondbacks",
+        "LAD": "Dodgers",
+        "SFO": "Giants",
+        "CLE": "Guardians",
+        "MIA": "Marlins",
+        "SEA": "Mariners",
+        "NYM": "Mets",
+        "WAS": "Nationals",
+        "BAL": "Orioles",
+        "SDG": "Padres",
+        "PHI": "Phillies",
+        "PIT": "Pirates",
+        "TEX": "Rangers",
+        "TAM": "Rays",
+        "BOS": "Red Sox",
+        "CIN": "Reds",
+        "COL": "Rockies",
+        "KAN": "Royals",
+        "DET": "Tigers",
+        "MIN": "Twins",
+        "CWS": "White Sox",
+        "NYY": "Yankees"
     }
     matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
     if matching_teams:
@@ -106,10 +107,12 @@ all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s))  returning id"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=left(%s,3) and (date::date=%s::date and (away_team=%s or home_team=%s))  returning id"
 
 for sports in all_sports:
-    sport_id = sports.get('id')
+    header = sports.find('thead').find('td').find('span').text.strip()
+    print "header: ", header
+    sport_id = header.encode("ascii", "ignore")
     print "sport_id", sport_id
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sports.find_all('tr'):
@@ -157,11 +160,13 @@ for sports in all_sports:
 
                 try:
                     teams = data[0].text.encode("ascii", "ignore")
+                    print teams
                     tms = teams.split()
+                    print tms
                     len_tms = len(tms)
                     nonsense = []
-                    away_team = translate_team_name_to_code(tms[1])
-                    home_team = translate_team_name_to_code(tms[3])
+                    away_team = translate_team_name_to_code(tms[0].encode("ascii", "ignore"))
+                    home_team = tms[2].encode("ascii", "ignore")
                 except Exception as e:
                     print e
                     print "no team name data"
@@ -194,9 +199,15 @@ for sports in all_sports:
                     handle_ml = 0
 
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "date: ", date, " away team:", away_team, " home_team:", home_team
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, away_team, home_team))
+                try:
+                    if cur.rowcount > 0:
+                        row = cur.fetchone()
+                        print "found id! :", row[0]
+                except Exception as e:
+                    print e
             else:
                 try:
                     data = games.find_all('th')
