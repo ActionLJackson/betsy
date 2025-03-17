@@ -74,7 +74,8 @@ def translate_team_name_to_code(team_name):
     if matching_teams:
         return matching_teams[0]
     else:
-        return "No matching team found"
+        return team_name
+        print "No matching team found"
         
 def parse_perc(text):
     match = re.match('^(\d+)%',text)
