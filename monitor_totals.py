@@ -79,7 +79,8 @@ for sports in all_sports:
             print "no event id found"
             pg_game_id = 0
 
-        total_tix= 0        try:
+        total_tix= 0        
+        try:
             t= total_tickets.find('a')
             total_tix = t.contents[0]
         except Exception as e:
