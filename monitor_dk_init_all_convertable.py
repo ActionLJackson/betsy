@@ -26,7 +26,7 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".today.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?", filename])
+call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=mlbps", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -160,7 +160,8 @@ for sports in all_sports:
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
-                 
+                    away_team = translate_team_name_to_code(tms[1])
+                    home_team = translate_team_name_to_code(tms[3])
                 except Exception as e:
                     print e
                     print "no team name data"
