@@ -61,6 +61,7 @@ call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_dk_init_mlb.py", "print"])
 
 call(["python", "monitor_dk_init_all.py", "print"])
+
 call(["python", "monitor_circa_init_all.py", "print"])
 #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
 #call(["python", "monitor_dk_init_nfl.py", "print"])
@@ -74,12 +75,15 @@ call(["python", "monitor_circa_init_all.py", "print"])
 #call(["python", "monitor_bk_ufc.py"])
 #call(["python", "monitor_bk_nba.py"])
 #call(["python", "monitor_bk_ncaaf.py"])
+call(["python", "monitor_dk_init_all_convertable.py", "print"])
+call(["python", "monitor_circa_init_all_convertible.py", "print"])
 call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
 
 call(["python", "get_rxforum.py"])
 
 call(["python", "monitor_dk_init_picks.py", "print"])
+
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
 call(["python", "monitor_dk_insert_ten.py", "print"])
