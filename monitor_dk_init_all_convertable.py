@@ -25,7 +25,7 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
-filename = "selenium/dk-" + strdate + ".mlb.html.gz"
+filename = "selenium/dk-" + strdate + ".mlbps.html.gz"
 if print_all:
     call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=mlbps", filename])
 
