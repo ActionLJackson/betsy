@@ -25,9 +25,9 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
-filename = "selenium/dk-" + strdate + ".nhl.html.gz"
+filename = "selenium/dk-" + strdate + ".nba.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=nhl", filename])
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=nba", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
