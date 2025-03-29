@@ -65,7 +65,7 @@ all_sports = soup.find_all(class_='freezetable')
 query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)= %s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) returning id"
 first_sport = ""
 for sport in all_sports:
-    sport_id = "NHL"#sport.find('th').text.encode("ascii", "ignore").strip()[:3]
+    sport_id = "NBA"#sport.find('th').text.encode("ascii", "ignore").strip()[:3]
     print "sport_id", sport_id
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sport.find_all('tr'):
