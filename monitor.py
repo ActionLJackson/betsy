@@ -58,11 +58,17 @@ call(["python", "monitor_sides.py",print_param])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_bk_mlb.py"])
-#call(["python", "monitor_dk_init_mlb.py", "print"])
+call(["python", "monitor_dk_init_all_mlb.py", "print"])
+call(["python", "monitor_dk_init_all_nhl.py", "print"])
+call(["python", "monitor_dk_init_all_nba.py", "print"])
 
-call(["python", "monitor_dk_init_all.py", "print"])
 
-call(["python", "monitor_circa_init_all.py", "print"])
+
+#call(["python", "monitor_dk_init_all.py", "print"])
+
+call(["python", "monitor_circa_init_all_nba.py", "print"])
+call(["python", "monitor_circa_init_all_nhl.py", "print"])
+call(["python", "monitor_circa_init_all_mlb.py", "print"])
 #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
 #call(["python", "monitor_dk_init_nfl.py", "print"])
 #call(["python", "monitor_dk_init_cfb.py", "print"])
@@ -75,10 +81,11 @@ call(["python", "monitor_circa_init_all.py", "print"])
 #call(["python", "monitor_bk_ufc.py"])
 #call(["python", "monitor_bk_nba.py"])
 #call(["python", "monitor_bk_ncaaf.py"])
-call(["python", "monitor_dk_init_all_convertable.py", "print"])
-call(["python", "monitor_circa_init_all_convertible.py", "print"])
+#call(["python", "monitor_dk_init_all_convertable.py", "print"])
+#call(["python", "monitor_circa_init_all_convertible.py", "print"])
 call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
+
 
 call(["python", "get_rxforum.py"])
 
