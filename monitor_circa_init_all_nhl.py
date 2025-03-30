@@ -188,7 +188,7 @@ for sports in all_sports:
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, teams, teams, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "NHL", date, teams, teams, gameid))
                 row = cur.fetchone()
                 try:
                     id = row[0]
