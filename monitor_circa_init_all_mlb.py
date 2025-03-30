@@ -117,7 +117,7 @@ all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport,3) = %s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
+query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport,3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
 for sports in all_sports:
     sport_id = "MLB" #sports.get('id')
@@ -229,7 +229,7 @@ for sports in all_sports:
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, teams, teams, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
                 row = cur.fetchone()
                 try:
                     id = row[0]
