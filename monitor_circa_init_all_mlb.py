@@ -73,7 +73,45 @@ def parse_dkid_sport(text):
         d = "n/a" 
     return d
 
-
+def translate_team_name_to_code(team_name):
+    teams = {
+        "Atlanta Braves": "ATL",
+        "Arizona Diamondbacks": "ARI",
+        "Chicago Cubs": "CHC",
+        "Cincinnati Reds": "CIN",
+        "San Francisco Giants": "SFO",
+        "Houston Astros": "HOU",
+        "St Louis Cardinals": "STL",
+        "Colorado Rockies": "COL",
+        "Kansas City Royals": "KAN",
+        "Los Angeles Angels": "LAA",
+        "Los Angeles Dodgers": "LAD",
+        "Miami Marlins": "MIA",
+        "Detroit Tigers": "DET",
+        "New York Yankees": "NYY",
+        "Oakland Athletics": "OAK",
+        "Tampa Bay Rays": "TAM",
+        "Pittsburgh Pirates": "PIT",
+        "Minnesota Twins": "MIN",
+        "Toronto Blue Jays": "TOR",
+        "Philadelphia Phillies": "PHI",
+        "Washington Nationals": "WAS",
+        "Chicago White Sox": "CWS",
+        "Cleveland Guardians": "CLE",
+        "San Diego Padres": "SDG",
+        "Texas Rangers": "TEX",
+        "Boston Red Sox": "BOS",
+        "New York Mets": "NYM",
+        "Milwaukee Brewers": "MIL",
+        "Baltimore Orioles": "BAL",
+        "Seattle Mariners": "SEA"
+    }
+    matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    if matching_teams:
+        return matching_teams[0]
+    else:
+        print "no conversion found"
+        return team_name
 
 all_sports = soup.find_all(class_='freezetable')
 
@@ -134,8 +172,11 @@ for sports in all_sports:
                     len_tms = len(tms)
                     nonsense = []
                     away_team = "n/a"
+                    away_team = translate_team_name_to_code(tms[1])
+                    home_team = translate_team_name_to_code(tms[3])
                     print "length: ", len_tms
                     print "teams: ", teams
+                    
                     # for team in tms:
                     #     print team
                     #     try: 
