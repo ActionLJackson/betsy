@@ -167,34 +167,35 @@ for sports in all_sports:
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
-                    teams = data[0].text.encode("ascii", "ignore")
+                    teams = data[0].text
                     tms = teams.split()
                     len_tms = len(tms)
                     nonsense = []
                     away_team = "n/a"
-                    away_team = translate_team_name_to_code(tms[1])
-                    home_team = translate_team_name_to_code(tms[3])
+                    
                     print "length: ", len_tms
                     print "teams: ", teams
                     
+                    away_team = translate_team_name_to_code(tms[1])
+                    home_team = translate_team_name_to_code(tms[3])
                     # for team in tms:
                     #     print team
-                    #     try: 
-                    #         print team.text.split()[0]
-                    #         tms.append(team.text.split()[0])
-                    #     except:
-                    #         print team.text
-                    #         nonsense.append(team.text)
+                    #     # try: 
+                    #     #     print team.text.split()[0]
+                    #     #     tms.append(team.text.split()[0])
+                    #     # except:
+                    #     #     print team.text
+                    #     #     nonsense.append(team.text)
                     # if len_tms == 4:
-                    #     away_team = tms[0]
-                    #     home_team = tms[2]
-                    # elif len_tms == 5:
                     #     away_team = tms[0] + " " + tms[1]
                     #     home_team = tms[2] + " " + tms[3]
-                    # elif len_tms == 6:
+                    # elif len_tms == 5:
                     #     away_team = tms[0] + " " + tms[1]
-                    #     home_team = tms[3] + " " + tms[4]                
-                    # print "\naway:", away_team, "home: ", home_team
+                    #     home_team = tms[3] + " " + tms[4]
+                    # elif len_tms == 6:
+                    #     away_team = tms[0] + " " + tms[1] + " " + tms[2]
+                    #     home_team = tms[3] + " " + tms[4] + " " + tms[5]                
+                    print "\naway:", away_team, "home: ", home_team
                 except Exception as e:
                     print e
                     print "no team name data"
@@ -226,14 +227,14 @@ for sports in all_sports:
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
+                print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
+                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
-                row = cur.fetchone()
                 try:
-                    id = row[0]
-                    print "id match: ", id
+                    if cur.rowcount > 0:
+                        row = cur.fetchone()
+                        print "found id! :", row[0]
                 except Exception as e:
                     print e
             else:
