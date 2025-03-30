@@ -60,7 +60,7 @@ call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_bk_mlb.py"])
 call(["python", "monitor_dk_init_mlb.py", "print"])
 call(["python", "monitor_dk_init_all_nhl.py", "print"])
-call(["python", "monitor_dk_init_all_nba.py", "print"])
+call(["python", "monitor_dk_init_nba.py", "print"])
 
 
 

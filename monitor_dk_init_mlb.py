@@ -26,7 +26,8 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
 filename = "selenium/dk-" + strdate + ".mlb.html.gz"
-call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
+if print_all:
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -90,19 +91,20 @@ def translate_team_name_to_code(team_name):
     if matching_teams:
         return matching_teams[0]
     else:
-        return "No matching team found"
+        print "no conversion found"
+        return team_name
 
 
 all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s))"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
 for sports in all_sports:
     #sport_id = sports.get('id')
     #print "sport_id", sport_id
-    sport_id = "tmp"
+    sport_id = "MLB"
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sports.find_all('tr'):
             data = games.find_all('td')
@@ -179,7 +181,14 @@ for sports in all_sports:
                 print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, away_team, home_team))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+                try:
+                    if cur.rowcount > 0:
+                        row = cur.fetchone()
+                        print "found id! :", row[0]
+                except Exception as e:
+                    print e
+
             else:
                 try:
                     data = games.find_all('th')
