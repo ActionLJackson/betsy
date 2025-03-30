@@ -230,12 +230,15 @@ for sports in all_sports:
                 print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, away_team, home_team))
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
                         print "found id! :", row[0]
+                    else:
+                        print "butwhy1"
                 except Exception as e:
+                    print "but why???"
                     print e
             else:
                 try:
