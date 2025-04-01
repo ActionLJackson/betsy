@@ -95,18 +95,49 @@ def translate_team_name_to_code(team_name):
         return team_name
 
 
-all_sports = soup.find_all(class_='freezetable')
+all_sports = soup.find(class_='freezetable')
+table_heads = all_sports.find_all('thead')
+table_bodies = all_sports.find_all('tbody')
+for i, thead in enumerate(table_heads):
+    # Extract the heading text
+    headers = [header.text.strip() for header in thead.find_all('th')]
+    
+    # Find the rows under the corresponding tbody
+    tbody = table_bodies[i]
+    rows = tbody.find_all('tr')
+    
+    print" Section ", i + 1 
+    # print "Headers: ", headers
+
+
+    try:
+       date_ = headers[0]
+       print "date: " , date_
+       date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
+       print date_, " converted: ", date
+    except:
+        today_date = dt.datetime.now().date()
+        print "something went wrong"      
+         # Format the date as required by PostgreSQL
+        formatted_date = today_date.strftime('%Y-%m-%d')
+        date = formatted_date
+        #date = "now()"
+    
+    # Loop through rows and extract cell data
+    for row in rows:
+        cells = [cell.text.strip() for cell in row.find_all('td')]
+        #print "Row: ", cells
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3) = %s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
+    query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
-for sports in all_sports:
+#for sports in all_sports:
     #sport_id = sports.get('id')
     #print "sport_id", sport_id
     sport_id = "MLB"
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
-        for games in sports.find_all('tr'):
+        for games in tbody.find_all('tr'):
             data = games.find_all('td')
             if len(data) > 0:
                 x = 0
@@ -181,7 +212,7 @@ for sports in all_sports:
                 print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "MLB", date, away_team, home_team))
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
@@ -190,18 +221,7 @@ for sports in all_sports:
                     print e
 
             else:
-                try:
-                    data = games.find_all('th')
-                    date_ = data[0].text.encode("ascii", "ignore")   
-                    date = dt.datetime.strptime(date_ + " 2024","%A,%B %d %Y")
-                    print date_, " converted: ", date
-                except:
-                    today_date = dt.datetime.now().date()
-
-                    # Format the date as required by PostgreSQL
-                    formatted_date = today_date.strftime('%Y-%m-%d')
-                    date = formatted_date
-                    #date = "now()"
+               print "not a game column"
     else:
         print "skipping this sport"
             
