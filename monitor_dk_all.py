@@ -177,12 +177,15 @@ for i, thead in enumerate(table_heads):
                     if sport_id in ["MLB"]:
                         print "converting MLB method"
                         away_team = translate_team_name_to_code(tms[1])
-                        bome_team = translate_team_name_to_code(tms[3])
-                    else:
+                        home_team = translate_team_name_to_code(tms[3])
+                    elif sport_id in ["NHL"]: 
                         tms_ = tms[0].split()
                         tms_2 = tms[1].split()
                         away_team = tms_[0]
                         home_team = tms_2[0]
+                    else:
+                        away_team = tms[1]
+                        home_team = tms[3]
                     print "\naway:", away_team, "home: ", home_team
                 except Exception as e:
                     print e
