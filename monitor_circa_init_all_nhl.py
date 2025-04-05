@@ -79,7 +79,7 @@ all_sports = soup.find_all(class_='freezetable')
 
 #query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
-query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport,3) = %s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
+query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
 for sports in all_sports:
     sport_id = "NHL" #sports.get('id')
@@ -154,6 +154,18 @@ for sports in all_sports:
                     #     away_team = tms[0] + " " + tms[1]
                     #     home_team = tms[3] + " " + tms[4]                
                     # print "\naway:", away_team, "home: ", home_team
+                    if sport_id in ["MLB"]:
+                        print "converting MLB method"
+                        away_team = translate_team_name_to_code(tms[1])
+                        home_team = translate_team_name_to_code(tms[3])
+                    elif sport_id in ["NHL"]: 
+                        tms_ = tms[0].split()
+                        tms_2 = tms[1].split()
+                        away_team = tms_[0]
+                        home_team = tms_2[0]
+                    else:
+                        away_team = tms[1]
+                        home_team = tms[3]
                 except Exception as e:
                     print e
                     print "no team name data"
@@ -188,7 +200,7 @@ for sports in all_sports:
                 print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
                 print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
 
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "NHL", date, teams, teams, gameid))
+                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "NHL", date, away_team, home_team))
                 row = cur.fetchone()
                 try:
                     id = row[0]
