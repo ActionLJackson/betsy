@@ -49,7 +49,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+gameid=(.+)',text)
+    match = re.match('.+outcomes=(.+)',text)
     try:
         d = match.group(1)
     except:
@@ -67,7 +67,7 @@ x = 0
 for sport in all_sports:
     #sport_id = sport.get('id')
     #print "sport_id", sport_id
-    sport_id = "dk-ten"
+    sport_id = "dk-wwc"
     if sport_id in ["dk-wc","dk-ufc","dk-ten"]:
         msg = ""
         for games in sport.find_all('tr'):
