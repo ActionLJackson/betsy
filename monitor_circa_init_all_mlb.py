@@ -42,12 +42,6 @@ if print_all:
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
-
-sql_file = open("select_knn.sql")
-sql_as_string = sql_file.read()
-
-sql_file2 = open("select_knn_list.sql")
-sql_as_string2 = sql_file2.read()
         
 def parse_perc(text):
     match = re.match('^(\d+)%',text)
@@ -89,7 +83,7 @@ def translate_team_name_to_code(team_name):
         "Miami Marlins": "MIA",
         "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
-        "Oakland Athletics": "OAK",
+        "Athletics": "OAK",
         "Tampa Bay Rays": "TAM",
         "Pittsburgh Pirates": "PIT",
         "Minnesota Twins": "MIN",
@@ -234,7 +228,7 @@ for sports in all_sports:
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
-                        print "found id! :", row[0]
+                        print "CIRCA found id! :", row[0]
                     else:
                         print "butwhy1"
                 except Exception as e:

@@ -204,7 +204,7 @@ for sports in all_sports:
                 row = cur.fetchone()
                 try:
                     id = row[0]
-                    print "id match: ", id
+                    print "CIRCA id match: ", id
                 except Exception as e:
                     print e
             else:
