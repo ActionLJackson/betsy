@@ -64,7 +64,7 @@ def translate_team_name_to_code(team_name):
         "Miami Marlins": "MIA",
         "Detroit Tigers": "DET",
         "New York Yankees": "NYY",
-        "Oakland Athletics": "OAK",
+        "Athletics": "OAK",
         "Tampa Bay Rays": "TAM",
         "Pittsburgh Pirates": "PIT",
         "Minnesota Twins": "MIN",
