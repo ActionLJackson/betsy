@@ -19,4 +19,3 @@ class MyView(models.Model):
         managed = False  # No migrations will be created for this model
         db_table = 'main_view'  # Name of your PostgreSQL view
         app_label = 'sports'    
-        order_by = 'diff_all'
