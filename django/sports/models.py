@@ -13,6 +13,7 @@ class MyView(models.Model):
     cash_circa = models.IntegerField()
     tickets_circa = models.IntegerField()
     diff_circa = models.IntegerField() 
+    diff_all = models.IntegerField() 
     class Meta:
         managed = False  # No migrations will be created for this model
         db_table = 'main_view'  # Name of your PostgreSQL view
