@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MyView Data Table</title>
+    <style>
+        table {
+            border-collapse: collapse;
+            width: 95%;
+            margin: 30px auto;
+        }
+        th, td {
+            border: 1px solid #aaa;
+            padding: 8px 14px;
+            text-align: center;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        tr:nth-child(even) {background-color: #f9f9f9;}
+        .diff-green {
+            background-color: #d4edda !important; /* Light green */
+            color: #155724 !important;            /* Dark green text */
+            font-weight: bold;
+        }
+        .diff-red {
+            background-color: #f8d7da !important; /* Light red */
+            color: #721c24 !important;            /* Dark red text */
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h2 style="text-align:center;">MyView Data Table Totals</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Away Team</th>
+                <th>Home Team</th>
+                <th>Cash</th>
+                <th>Tickets</th>
+                <th>Diff</th>
+                <th>Cash DK</th>
+                <th>Tickets DK</th>
+                <th>Diff DK</th>
+                <th>Cash Circa</th>
+                <th>Tickets Circa</th>
+                <th>Diff Circa</th>
+                <th>Diff ALL</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in data %}
+            <tr>
+                <td>{{ row.date }}</td>
+                <td>{{ row.away_team }}</td>
+                <td>{{ row.home_team }}</td>
+                <td>{{ row.cash_t }}</td>
+                <td>{{ row.tickets_t }}</td>
+                <td>{{ row.diff_t }}</td>
+                <td>{{ row.cash_dk_t }}</td>
+                <td>{{ row.tickets_dk_t }}</td>
+                <td>{{ row.diff_dk_t }}</td>
+                <td>{{ row.cash_circa_t }}</td>
+                <td>{{ row.tickets_circa_t }}</td>
+                <td>{{ row.diff_circa_t }}</td>
+                <td
+                    {% if row.diff_all_t > 60 %}
+                        class="diff-green"
+                    {% elif row.diff_all_t < -60 %}
+                        class="diff-red"
+                    {% endif %}
+                    >
+                    {{ row.diff_all_t }}
+                    </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="12">No data available.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>
+

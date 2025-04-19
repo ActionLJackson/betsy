@@ -14,6 +14,16 @@ class MyView(models.Model):
     tickets_circa = models.IntegerField()
     diff_circa = models.IntegerField() 
     diff_all = models.IntegerField() 
+    cash_t = models.IntegerField()
+    tickets_t = models.IntegerField()
+    diff_t = models.IntegerField()
+    cash_dk_t = models.IntegerField()
+    tickets_dk_t = models.IntegerField()
+    diff_dk_t = models.IntegerField()
+    cash_circa_t = models.IntegerField()
+    tickets_circa_t = models.IntegerField()
+    diff_circa_t = models.IntegerField() 
+    diff_all_t = models.IntegerField() 
     
     class Meta:
         managed = False  # No migrations will be created for this model
