@@ -53,6 +53,15 @@
                 <td>{{ row.cash_circa }}</td>
                 <td>{{ row.tickets_circa }}</td>
                 <td>{{ row.diff_circa }}</td>
+                <td
+                    {% if row.diff_all > 60 %}
+                        class="diff-green"
+                    {% elif row.diff_all < -60 %}
+                        class="diff-red"
+                    {% endif %}
+                    >
+                    {{ row.diff_all }}
+                    </td>
             </tr>
             {% empty %}
             <tr>
