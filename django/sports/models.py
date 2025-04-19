@@ -14,7 +14,9 @@ class MyView(models.Model):
     tickets_circa = models.IntegerField()
     diff_circa = models.IntegerField() 
     diff_all = models.IntegerField() 
+    
     class Meta:
         managed = False  # No migrations will be created for this model
         db_table = 'main_view'  # Name of your PostgreSQL view
         app_label = 'sports'    
+        order_by = 'diff_all'
