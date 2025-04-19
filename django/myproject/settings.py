@@ -26,7 +26,7 @@ SECRET_KEY = 'django-insecure-lurqzi01mosog8mnyuj65@f3wtsv2th0wcvsljjd20x*evpg9r
 DEBUG = True
 ALLOWED_HOSTS = ['localhost']
 
-ALLOWED_CIDR_NETS = ['192.168.1.0/24']
+ALLOWED_CIDR_NETS = ['192.168.0.0/16']
 
 # Application definition
 
