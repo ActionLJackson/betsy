@@ -225,13 +225,13 @@ for i, thead in enumerate(table_heads):
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
-                        print "found id! :", row[0]
+                        print "DK found id! :", row[0]
                     else:
                         print "trying one other method"
                         cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, tms[0], tms[2]))
                         if cur.rowcount > 0:
                             row = cur.fetchone()
-                            print "found id! :", row[0]
+                            print "DK found id! :", row[0]
                 except Exception as e:
                     print e
 
