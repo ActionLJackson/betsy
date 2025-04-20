@@ -14,6 +14,18 @@ class MyView(models.Model):
     tickets_circa = models.IntegerField()
     diff_circa = models.IntegerField() 
     diff_all = models.IntegerField() 
+    
+    
+    class Meta:
+        managed = False  # No migrations will be created for this model
+        db_table = 'main_view'  # Name of your PostgreSQL view
+        app_label = 'sports'    
+
+
+class MyViewTotal(models.Model):
+    date = models.DateField(max_length=100)
+    away_team = models.CharField(max_length=100)
+    home_team = models.CharField(max_length=100)
     cash_t = models.IntegerField()
     tickets_t = models.IntegerField()
     diff_t = models.IntegerField()
@@ -24,8 +36,7 @@ class MyView(models.Model):
     tickets_circa_t = models.IntegerField()
     diff_circa_t = models.IntegerField() 
     diff_all_t = models.IntegerField() 
-    
     class Meta:
         managed = False  # No migrations will be created for this model
-        db_table = 'main_view'  # Name of your PostgreSQL view
+        db_table = 'main_view_total'  # Name of your PostgreSQL view
         app_label = 'sports'    
