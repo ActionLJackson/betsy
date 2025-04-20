@@ -10,7 +10,7 @@ ORDER BY diff_all DESC;
 
 CREATE VIEW main_view_total AS   
 (select id,date::date, away_team, home_team, cash_t,tickets_t,tickets_t-cash_t as diff_t, 
-cash_dk_t,tickets_dk_t, tickets_dk_t-cash_dk_t as diff_dk_t,cash_circa_t,tickets_circa, 
+cash_dk_t,tickets_dk_t, tickets_dk_t-cash_dk_t as diff_dk_t,cash_circa_t,tickets_circa_t, 
 tickets_circa_t-cash_circa_t as diff_circa_t, 
 (tickets-cash)+(tickets_dk_t-cash_dk_t)+(tickets_circa_t-cash_circa_t) as diff_all_t from sports.data 
 WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL'))
