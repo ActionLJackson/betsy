@@ -1,5 +1,6 @@
 DROP VIEW main_view;
 DROP VIEW main_view_total;
+ALTER DATABASE sports SET TIMEZONE TO 'America/New_York';
 CREATE VIEW main_view AS   
 (select id,date::date, away_team, home_team, cash,tickets,tickets-cash as diff, 
 cash_dk,tickets_dk, tickets_dk-cash_dk as diff_dk,cash_circa,tickets_circa, 
