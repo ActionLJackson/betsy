@@ -58,7 +58,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+gameid=(.+)',text)
+    match = re.match('.+outcomes=(.+)',text)
     try:
         d = match.group(1)
     except:
