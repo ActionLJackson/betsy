@@ -157,7 +157,10 @@ for i, thead in enumerate(table_heads):
                     y = int(x)
                 except:
                     print "cant find rot, using gameid"
-                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                    try: 
+                        x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                    except:
+                        print "cant find gameid"
 
                 teams = "yada yada yada yada"
                 try:

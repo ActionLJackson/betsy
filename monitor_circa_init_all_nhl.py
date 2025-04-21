@@ -126,8 +126,10 @@ for sports in all_sports:
                     y = int(x)
                 except:
                     print "cant find rot, using gameid"
-                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
-
+                    try: 
+                        x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                    except:
+                          print "cant find gameid"
                 try:
                     teams = data[0].text.encode("ascii", "ignore")
                     tms = teams.split()
