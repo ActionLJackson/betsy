@@ -92,7 +92,7 @@ call(["python", "monitor_dk_all.py", "print"])
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
 call(["python", "monitor_dk_insert_ten.py", "print"])
-call(["python", "monitor_dk_insert_wsoc.py", "print"])
+#call(["python", "monitor_dk_insert_wsoc.py", "print"])
 
 # call(["python", "monitor_dk_insert_olybm.py", "print"])
 # call(["python", "monitor_dk_insert_olybw.py", "print"])
