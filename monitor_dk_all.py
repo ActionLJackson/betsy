@@ -161,7 +161,7 @@ for i, thead in enumerate(table_heads):
 
                 teams = "yada yada yada yada"
                 try:
-                    teams = data[0].textx.encode("ascii", "ignore")
+                    teams = data[0].text.encode("ascii", "ignore")
                     tms = teams.split()
                     nonsense = []
                     # for team in tms:
