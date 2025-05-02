@@ -67,8 +67,8 @@ x = 0
 for sport in all_sports:
     #sport_id = sport.get('id')
     #print "sport_id", sport_id
-    sport_id = "dk-ten"
-    if sport_id in ["dk-wc","dk-ufc","dk-ten"]:
+    sport_id = "dk-cbase"
+    if sport_id in ["dk-wc","dk-ufc","dk-ten","dk-cbase"]:
         msg = ""
         for games in sport.find_all('tr'):
             data = games.find_all('td')
@@ -78,9 +78,9 @@ for sport in all_sports:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    url = "https://stats.vsinstats.com/pageviewer/" + url
+                    print url
                     gameid = parse_dkid(url)
-                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                    #x = int(re.sub(r'^[a-zA-Z0-9]*', '', gameid))
                     print "gameid: ", gameid, "found url", url, 
                     # filename2 = "selenium/dk-" + gameid + ".html.gz"
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
@@ -189,6 +189,9 @@ for sport in all_sports:
                 if ('dk-ten' in sport_id):
                     slack_channel = "tennis"
                     teams = teams_
+                if ('dk-cbase' in sport_id):
+                    slack_channel = "cbase"
+                    teams = teams_
                 
 
                 print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total,
@@ -262,7 +265,7 @@ for sport in all_sports:
                 try:
                     data = games.find_all('th').find_all('span')
                     date_ = data[0].text.encode("ascii", "ignore")   
-                    date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
+                    date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
                     print date_, " converted: ", date
                 except:
                     date = strdate

@@ -78,9 +78,9 @@ for sport in all_sports:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    url = "https://stats.vsinstats.com/pageviewer/" + url
+                    print url
                     gameid = parse_dkid(url)
-                    x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
+                    #x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
                     print "gameid: ", gameid, "found url", url, 
                     # filename2 = "selenium/dk-" + gameid + ".html.gz"
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
@@ -262,7 +262,7 @@ for sport in all_sports:
                 try:
                     data = games.find_all('th').find_all('span')
                     date_ = data[0].text.encode("ascii", "ignore")   
-                    date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
+                    date = dt.datetime.strptime(date_ + " 2025", "%A, %B %d %Y")
                     print date_, " converted: ", date
                 except:
                     date = strdate
