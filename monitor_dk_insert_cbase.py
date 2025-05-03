@@ -215,7 +215,7 @@ for sport in all_sports:
                     pick_me = True
                 
 
-                if ('dk-ten' in sport_id) and pick_me:
+                if pick_me:
                     if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
                         if (dk_gap) < 0:
                             take_team = teams[0]
