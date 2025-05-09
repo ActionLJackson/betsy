@@ -1,8 +1,8 @@
 from django.shortcuts import render
 from .models import MyView, MyViewTotal, MyViewTennis
-from datetime import dt
+from datetime import datetime
 
-today_ = dt.datetime.now()
+today_ = datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 
 def my_view_list(request):
