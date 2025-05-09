@@ -46,7 +46,7 @@ if print_all:
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
-
+fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
 table = soup.find('table', id='propicks')
 
 query = "select mid from temp.picks where mid = %s"
@@ -73,7 +73,7 @@ if table:
                     message = message + " -- " + pick
                 if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
                     print "Querying Zachs pick through perplexity AI deep research"
-                    call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick])
+                    call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
                 message = message + "\n"
                 print add_bold_encoding(message)       
                 call(["python", "slack.py", add_bold_encoding(message), "service-plays"])

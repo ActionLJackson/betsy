@@ -1,5 +1,9 @@
 from django.shortcuts import render
-from .models import MyView, MyViewTotal
+from .models import MyView, MyViewTotal, MyViewTennis
+from datetime import dt
+
+today_ = dt.datetime.now()
+strdate = today_.strftime("%Y-%m-%d")
 
 def my_view_list(request):
     data = MyView.objects.all()
@@ -8,3 +12,7 @@ def my_view_list(request):
 def my_view_list_total(request):
     data = MyViewTotal.objects.all()
     return render(request, 'sports/table_total.html', {'data': data})
+
+def my_view_tennis(request):
+    data = MyViewTennis.objects.all()
+    return render(request, "sports/tennis-" + strdate + ".html", {'data': data})
