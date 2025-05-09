@@ -11,11 +11,15 @@ import time
 import re
 
 def add_bold_encoding(text):
+    t = text
     pattern = r'2 unit'
     if re.search(pattern, text, re.IGNORECASE):
-        return text.replace('2 unit', ' *2 unit* ')
-    else:
-        return text
+        t = t.replace('2 unit', ' *2 unit* ')
+    pattern = r'Somich'
+    if re.search(pattern, text, re.IGNORECASE):
+        t = t.replace('Somich', '*Somich*')
+    
+    return t
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -57,10 +61,19 @@ if table:
             print "data id: ",  midd
             c.execute(query, (int(midd),))
             row = c.fetchone()
-            if c.rowcount == 0:
+            cellcount=0
+            savepick=""
+            if c.rowcount == 2:
                 for cell in cells:
+                    cellcount = cellcount + 1                
                     pick = cell.get_text(strip=True).encode('utf-8') 
+                    if cellcount == 6:
+                        savepick = pick
+                        print "The pick: ", savepick,
                     message = message + " -- " + pick
+                if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
+                    print "Querying Zachs pick through perplexity AI deep research"
+                    call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick])
                 message = message + "\n"
                 print add_bold_encoding(message)       
                 call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
