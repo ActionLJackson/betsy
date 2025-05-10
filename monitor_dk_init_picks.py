@@ -63,7 +63,7 @@ if table:
             row = c.fetchone()
             cellcount=0
             savepick=""
-            if c.rowcount == 2:
+            if c.rowcount == 0:
                 for cell in cells:
                     cellcount = cellcount + 1                
                     pick = cell.get_text(strip=True).encode('utf-8') 
