@@ -1,6 +1,6 @@
 import requests
 import sys
-import gzip
+import file
 from subprocess import call
 
 url = "https://api.perplexity.ai/chat/completions"
@@ -28,7 +28,7 @@ response = requests.request("POST", url, json=payload, headers=headers)
 call(["python", "slack.py", response.text.encode('utf-8'), "perplexity"])
 
 try:
-    with gzip.open(sys.argv[2], 'w') as f:
+    with file.open(sys.argv[2], 'w') as f:
         f.write(response.text.encode('utf-8'))
-except Exception as e
+except Exception as e:
     print e
