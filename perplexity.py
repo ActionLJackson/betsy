@@ -19,7 +19,7 @@ payload = {
     ]
 }
 headers = {
-    "Authorization": "Bearer AyoNXCagzfZ32Hy1teokVaa57HaIrlXhyD5fxeRxdze0IB0B",
+    "Authorization": "Bearer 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",
     "Content-Type": "application/json"
 }
 
