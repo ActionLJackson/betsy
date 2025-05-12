@@ -1,5 +1,6 @@
 DROP VIEW main_view;
 DROP VIEW main_view_total;
+DROP VIEW tennis_view;
 ALTER DATABASE sports SET TIMEZONE TO 'America/New_York';
 CREATE VIEW main_view AS   
 (select id,date::date, away_team, home_team, cash,tickets,tickets-cash as diff, 
@@ -17,9 +18,7 @@ tickets_circa_t-cash_circa_t as diff_circa_t,
 WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL'))
 ORDER BY diff_all_t DESC;
 
-
 CREATE VIEW tennis_view AS   
-(select id,date::date, away_team, home_team, cash,tickets,tickets-cash as diff, 
-from sports.data 
+(select id,date::date, away_team, home_team, cash,tickets,tickets-cash as diff from sports.data 
 WHERE date::date=now()::date and sport='dk-ten')
 ORDER BY diff DESC;
