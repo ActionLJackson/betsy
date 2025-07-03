@@ -64,7 +64,7 @@ call(["python", "monitor_dk_all.py", "print"])
 #call(["python", "monitor_dk_init_all.py", "print"])
 
 #call(["python", "monitor_circa_init_all_nba.py", "print"])
-call(["python", "monitor_circa_init_all_nhl.py", "print"])
+#call(["python", "monitor_circa_init_all_nhl.py", "print"])
 call(["python", "monitor_circa_init_all_mlb.py", "print"])
 
 #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
@@ -92,7 +92,7 @@ call(["python", "monitor_dk_all.py", "print"])
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
 call(["python", "monitor_dk_insert_ten.py", "print"])
-call(["python", "monitor_dk_insert_cbase.py", "print"])
+#call(["python", "monitor_dk_insert_cbase.py", "print"])
 call(["python", "monitor_dk_insert_fifaclub.py", "print"])
 #call(["python", "monitor_dk_insert_wsoc.py", "print"])
 
