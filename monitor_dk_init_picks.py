@@ -73,10 +73,11 @@ if table:
                     message = message + " -- " + pick
                 if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
                     print "Querying Zachs pick through perplexity AI deep research"
-                    call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
+                    #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
+                    call(["bash", "gemini.sh", savepick])
                 message = message + "\n"
                 print add_bold_encoding(message)       
-                call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
+                #call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
             else:
                 print "already have a record of this message"
@@ -86,7 +87,7 @@ else:
     print("Table with id 'propicks' not found.")
 
 
-#query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
+#query = "INSERT into sports.data as rd (date, rot, tickects_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
 #       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
 # #query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (position(away_team in %s)>0 or position(home_team in %s)>0)) or dk_id=%s returning id"
 
