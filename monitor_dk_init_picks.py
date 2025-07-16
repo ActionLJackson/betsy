@@ -77,7 +77,7 @@ if table:
                     call(["bash", "gemini.sh", savepick])
                 message = message + "\n"
                 print add_bold_encoding(message)       
-                #call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
+                call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
             else:
                 print "already have a record of this message"
