@@ -1,3 +1,4 @@
+import subprocess
 from subprocess import call
 #call(["python", "drop_data.py"])
 #call(["python", "get_sharp_action3.py", "nfl", "ncaaf", "ncaab"])
@@ -18,12 +19,23 @@ from subprocess import call
 # call(["python", "monitor_totals_thresh.py"])
 # call(["python", "get_rxforum.py"])
 
-from subprocess import call
 import argparse
 import os
 from datetime import datetime, timedelta
 import time
+from threading import Timer
 
+def run_with_timeout(cmd, timeout_sec):
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    timer = Timer(timeout_sec, proc.kill)
+    try:
+        timer.start()
+        stdout, stderr = proc.communicate()
+    finally:
+        timer.cancel()
+    return proc.returncode, stdout, stderr
+
+# Example usage:
 
 try:
     first_run_env = bool(int(os.environ.get('FIRST_RUN'))==1)
@@ -59,13 +71,27 @@ call(["python", "monitor_sides.py",print_param])
 call(["python", "monitor_totals.py",print_param])
 call(["python", "monitor_ml.py",print_param])
 #call(["python", "monitor_bk_mlb.py"])
-call(["python", "monitor_dk_all.py", "print"])
+cmd = ['python', 'monitor_dk_all.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process dk_all killed due to timeout.")
+else:
+    print(stdout)
+
+#call(["python", "monitor_dk_all.py", "print"])
 
 #call(["python", "monitor_dk_init_all.py", "print"])
 
 #call(["python", "monitor_circa_init_all_nba.py", "print"])
 #call(["python", "monitor_circa_init_all_nhl.py", "print"])
-call(["python", "monitor_circa_init_all_mlb.py", "print"])
+cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process killed due to timeout.")
+else:
+    print(stdout)
+
+#call(["python", "monitor_circa_init_all_mlb.py", "print"])
 
 #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
 #call(["python", "monitor_dk_init_nfl.py", "print"])
@@ -88,12 +114,25 @@ call(["python", "monitor_sides_strong.py",print_param])
 call(["python", "get_rxforum.py"])
 
 call(["python", "monitor_dk_init_picks.py", "print"])
-call(["python", "monitor_dk_all.py", "print"])
+cmd = ['python', 'monitor_dk_all.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process dk_all killed due to timeout.")
+else:
+    print(stdout)
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
-call(["python", "monitor_dk_insert_ten.py", "print"])
+
+cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process dk_ten killed due to timeout.")
+else:
+    print(stdout)
+
+#call(["python", "monitor_dk_insert_ten.py", "print"])
 #call(["python", "monitor_dk_insert_cbase.py", "print"])
-call(["python", "monitor_dk_insert_fifaclub.py", "print"])
+#call(["python", "monitor_dk_insert_fifaclub.py", "print"])
 #call(["python", "monitor_dk_insert_wsoc.py", "print"])
 
 # call(["python", "monitor_dk_insert_olybm.py", "print"])

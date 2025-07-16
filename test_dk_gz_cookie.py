@@ -34,8 +34,9 @@ for cookie in cookies:
     driver.add_cookie(cookie)
 
 #driver.refresh()
-time.sleep(2)
-driver.get(sys.argv[1])
+time.sleep(5)
+driver.refresh()
+#driver.get(sys.argv[1])
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
