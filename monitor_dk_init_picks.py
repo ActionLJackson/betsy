@@ -74,6 +74,8 @@ if table:
                 if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
                     print "Querying Zachs pick through perplexity AI deep research"
                     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
+                    call(["bash", "gemini_tennis.sh", savepick])
+                else:
                     call(["bash", "gemini.sh", savepick])
                 message = message + "\n"
                 print add_bold_encoding(message)       

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-TEXT="Dig deep and try to find some good hidden advantages in the following match: $1"
+TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1"
 
 response=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" \
   -H "X-goog-api-key: AIzaSyBZtnwhJU0fZ6vI_MbJKOi1hw-oESE0TKE" \
@@ -22,4 +22,4 @@ response=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemi
 export API_RESPONSE="$response"
 
 # Send it to Python script (pass as argument or read env in Python)
-python slack.py "$API_RESPONSE" perplexity
+python slack.py "$API_RESPONSE" gemini
