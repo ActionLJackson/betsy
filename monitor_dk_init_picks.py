@@ -75,6 +75,8 @@ if table:
                     print "Querying Zachs pick through perplexity AI deep research"
                     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
                     call(["bash", "gemini_tennis.sh", savepick])
+                elif ("Dustin Swedelson" in message):
+                    print "skipping Dustin"
                 else:
                     call(["bash", "gemini.sh", savepick])
                 message = message + "\n"
