@@ -19,6 +19,20 @@ def add_bold_encoding(text):
     if re.search(pattern, text, re.IGNORECASE):
         t = t.replace('Somich', '*Somich*')
     
+    file_path = "approval.html"
+
+    if os.path.isfile(file_path):
+        with open(file_path, "r") as f:
+            contents = f.read()
+        if "approval" in contents:
+            t = "*" + t + "*"            
+        else:
+            # File exists but does not contain the word
+            print("not approved")
+    else:
+        # File does not exist
+        print("no approval.txt")
+    
     return t
 
 try:
@@ -75,7 +89,7 @@ if table:
                     print "Querying Zachs pick through perplexity AI deep research"
                     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
                     call(["bash", "gemini_tennis.sh", savepick])
-                elif ("Dustin Swedelson" in message):
+                elif ("Dustin Swedelson" in message) or (""):
                     print "skipping Dustin"
                 else:
                     call(["bash", "gemini.sh", savepick])
