@@ -20,7 +20,7 @@ response=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemi
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-if grep -q MAD_GOOD_BET API_RESPONSE; then
+if grep -q MAD_GOOD_BET $API_RESPONSE; then
     python slack.py "GEMINI APPROVED BET^^^" service-plays
 else
     echo "Not found"
