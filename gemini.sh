@@ -25,7 +25,7 @@ if grep -q MAD_GOOD_BET approval.html; then
     echo "approved" > approval.html
     #python slack.py "GEMINI APPROVED BET^^^" service-plays
 else
-    echo "Not found"
+    echo "Not found" > apporval.html
 fi
 # Send it to Python script (pass as argument or read env in Python)
 python slack.py "$API_RESPONSE" gemini
