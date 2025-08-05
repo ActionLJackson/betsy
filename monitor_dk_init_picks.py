@@ -24,11 +24,12 @@ def add_bold_encoding(text):
     if os.path.isfile(file_path):
         with open(file_path, "r") as f:
             contents = f.read()
-        if "approval" in contents:
+        if "MAD_GOOD_BET" in contents:
             t = "*" + t + "*"            
         else:
             # File exists but does not contain the word
             print("not approved")
+        f.close()
     else:
         # File does not exist
         print("no approval.txt")
