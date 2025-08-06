@@ -32,7 +32,7 @@ def add_bold_encoding(text):
         f.close()
     else:
         # File does not exist
-        print("no approval.txt")
+        print("no approval.html")
     
     return t
 
@@ -86,17 +86,19 @@ if table:
                         savepick = pick
                         print "The pick: ", savepick,
                     message = message + " -- " + pick
-                if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
-                    print "Querying Zachs pick through perplexity AI deep research"
-                    #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
-                    call(["bash", "gemini_tennis.sh", savepick])
-                elif ("Dustin Swedelson" in message) or (""):
-                    print "skipping Dustin"
+                # if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
+                #     print "Querying Zachs pick through perplexity AI deep research"
+                #     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
+                #     call(["bash", "gemini.sh", savepick])
+                #     message = add_bold_encoding(message)
+                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                    print "skipping Dustin and Jesnsen"
                 else:
                     call(["bash", "gemini.sh", savepick])
+                    message = add_bold_encoding(message)
                 message = message + "\n"
-                print add_bold_encoding(message)       
-                call(["python", "slack.py", add_bold_encoding(message), "service-plays"])
+                print message
+                call(["python", "slack.py", message, "service-plays"])
                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
             else:
                 print "already have a record of this message"
