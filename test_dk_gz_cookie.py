@@ -10,28 +10,29 @@ import os
 import sys
 import gzip
 chrome_options = Options()
-chrome_options.add_argument('--no-sandbox')
-chrome_options.add_argument('--window-size=1420,1080')
-#chrome_options.add_argument('--headless')
-chrome_options.add_argument('--disable-gpu')
-chrome_options.add_argument('--disable-dev-shm-usage') 
-#chrome_options.add_argument("--headless")
-#chrome_options.add_argument("--window-size=1920x1080")
-chrome_options.add_argument("user-data-dir=selenium") 
+# chrome_options.add_argument('--no-sandbox')
+# chrome_options.add_argument('--window-size=1420,1080')
+# #chrome_options.add_argument('--headless')
+# chrome_options.add_argument('--disable-gpu')
+# chrome_options.add_argument('--disable-dev-shm-usage') 
+# #chrome_options.add_argument("--headless")
+# #chrome_options.add_argument("--window-size=1920x1080")
+#chrome_options.add_argument("user-data-dir=selenium") 
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
 driver = webdriver.Chrome(chrome_options=chrome_options)
 
-driver.get(sys.argv[1])
-cookies = []
-with open('cookies.txt', 'r') as cookie_file:
-    lines = cookie_file.read().split('\n')
-    for line in lines:
-        if line:
-            name, value = line.strip().split('=', 1)
-            cookies.append({'name': name, 'value': value})
+# driver.get(sys.argv[1])
+# cookies = []
+# with open('cookies.txt', 'r') as cookie_file:
+#     lines = cookie_file.read().split('\n')
+#     for line in lines:
+#         if line:
+#             name, value = line.strip().split('=', 1)
+#             cookies.append({'name': name, 'value': value})
 
-# Add the cookies to the browser session
-for cookie in cookies:
-    driver.add_cookie(cookie)
+# # Add the cookies to the browser session
+# for cookie in cookies:
+#     driver.add_cookie(cookie)
 
 #driver.refresh()
 time.sleep(5)
