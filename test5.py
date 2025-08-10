@@ -23,7 +23,7 @@ driver = webdriver.Chrome(chrome_options=chrome_options)
 driver.get(sys.argv[1])
 #clickable = '//span[@class="pggc-games-bar-date"]'
 #WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
-time.sleep(20))
+time.sleep(20)
 #clickable = '//span[text()="TOTAL"]'
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 with open(sys.argv[2], 'w') as f:

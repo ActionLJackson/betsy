@@ -66,7 +66,6 @@
 # -H "Content-Type: application/json" \
 # "https://discoveryengine.googleapis.com/v1alpha/projects/190354523206/locations/global/collections/default_collection/engines/betsy_1753971337302/servingConfigs/default_search:search" \
 # -d '{"query":"<QUERY>","pageSize":10,"queryExpansionSpec":{"condition":"AUTO"},"spellCorrectionSpec":{"mode":"AUTO"},"languageCode":"en-US","contentSearchSpec":{"extractiveContentSpec":{"maxExtractiveAnswerCount":1}},"userInfo":{"timeZone":"America/New_York"}}'
-7CLLLcw6u2_Yi.Y$
 
 
 # response=$(curl -X POST \
