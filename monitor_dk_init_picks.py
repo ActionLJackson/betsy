@@ -55,57 +55,128 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=propicks&filter=all", filename])
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
     time.sleep(10)
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
-table = soup.find('table', id='propicks')
+#table = soup.find('table', id='propicks')
+
 
 query = "select mid from temp.picks where mid = %s"
-if table:
-    # Iterate over each row in the table
-    for row in table.find_all('tr'):
-        # Extract and print each cell in the row
-        cells = row.find_all('td')
-        try:
-            message = ""
-            midd= cells[0].get('data-sort')
-            print "data id: ",  midd
-            c.execute(query, (int(midd),))
-            row = c.fetchone()
-            cellcount=0
-            savepick=""
-            if c.rowcount == 0:
-                for cell in cells:
-                    cellcount = cellcount + 1                
-                    pick = cell.get_text(strip=True).encode('utf-8') 
-                    if cellcount == 6:
-                        savepick = pick
-                        print "The pick: ", savepick,
-                    message = message + " -- " + pick
-                # if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
-                #     print "Querying Zachs pick through perplexity AI deep research"
-                #     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
-                #     call(["bash", "gemini.sh", savepick])
-                #     message = add_bold_encoding(message)
-                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
-                    print "skipping Dustin and Jesnsen"
-                else:
-                    call(["bash", "gemini.sh", savepick])
-                    message = add_bold_encoding(message)
-                message = message + "\n"
-                print message
-                call(["python", "slack.py", message, "service-plays"])
-                c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+
+for row in soup.find_all('tr', class_='double-border'):
+    # Find the row with the handicapper's name and details
+    name_row = row.find_previous_sibling('tr')
+    
+    # Extract the name
+    name_element = name_row.find('a', class_='fw-bold txt-color-vsinred')
+    
+    # Find the element containing the pick text
+    pick_span = row.find_all('span', class_='fw-bold')
+    pick_span = pick_span[1]
+
+    if name_element and pick_span:
+        name = name_element.text.strip()
+        pick = pick_span.text.strip()
+        
+        unique_id = None
+        
+        # Strategy 1: Look for a gameid
+        pick_link = pick_span.find_parent('a')
+        if pick_link and pick_link.has_attr('href') and 'gameid=' in pick_link['href']:
+            # Extract the gameid from the href URL
+            unique_id = pick_link['href'].split('gameid=')[-1]
+            full_game_id = pick_link['href'].split('gameid=')[-1]
+            
+            # **NEW:** Use regex to find the trailing integer part
+            match = re.search(r'\d+$', full_game_id)
+            if match:
+                unique_id = match.group(0) # Extracts the matched digits
             else:
-                print "already have a record of this message"
-        except Exception as e:
-            print e
-else:
-    print("Table with id 'propicks' not found.")
+                unique_id = full_game_id # Fallback to full ID if no numbers at the end
+        
+        # Strategy 2: If no gameid, create a composite key
+        else:
+            # Get expert ID and timestamp from the name row
+            expert_link = name_row.find('a', class_='txt-color-vsinred')
+            timestamp_span = name_row.find('span', class_='txt-color-blue')
+            
+            if expert_link and timestamp_span:
+                expert_id = expert_link['href'].split('vsinexpertid=')[-1]
+                timestamp = timestamp_span.text.strip()
+                
+                # Create a composite string and hash it for a unique ID
+                composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
+                unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+
+            try:
+                message = expert_id
+                midd= unique_id
+                print "data id: ",  midd
+                c.execute(query, (int(midd),))
+                row = c.fetchone()
+                if c.rowcount == 0:
+                        message = message + " -- " + pick
+                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                        print "skipping Dustin and Jensen"
+                    else:
+                        call(["bash", "gemini.sh", savepick])
+                        message = add_bold_encoding(message)
+                    message = message + "\n"
+                    print message
+                    call(["python", "slack.py", message, "service-plays"])
+                    c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+                else:
+                    print "already have a record of this message"
+            except Exception as e:
+                print e
+    else:
+        print("Table with id 'propicks' not found.")
+
+# # if table:
+# #     # Iterate over each row in the table
+# #     for row in table.find_all('tr'):
+# #         # Extract and print each cell in the row
+# #         cells = row.find_all('td')
+#         try:
+#             message = ""
+#             midd= cells[0].get('data-sort')
+#             print "data id: ",  midd
+#             c.execute(query, (int(midd),))
+#             row = c.fetchone()
+#             cellcount=0
+#             savepick=""
+#             if c.rowcount == 0:
+#                 for cell in cells:
+#                     cellcount = cellcount + 1                
+#                     pick = cell.get_text(strip=True).encode('utf-8') 
+#                     if cellcount == 6:
+#                         savepick = pick
+#                         print "The pick: ", savepick,
+#                     message = message + " -- " + pick
+#                 # if ("Zachary Cohen" in message) and ("TENNIS") in message and savepick != "":
+#                 #     print "Querying Zachs pick through perplexity AI deep research"
+#                 #     #call(["python", "perplexity.py", "Any hidden advantages in the match: " + savepick, fname])
+#                 #     call(["bash", "gemini.sh", savepick])
+#                 #     message = add_bold_encoding(message)
+#                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+#                     print "skipping Dustin and Jesnsen"
+#                 else:
+#                     call(["bash", "gemini.sh", savepick])
+#                     message = add_bold_encoding(message)
+#                 message = message + "\n"
+#                 print message
+#                 call(["python", "slack.py", message, "service-plays"])
+#                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+#             else:
+#                 print "already have a record of this message"
+#         except Exception as e:
+#             print e
+# else:
+#     print("Table with id 'propicks' not found.")
 
 
 #query = "INSERT into sports.data as rd (date, rot, tickects_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
