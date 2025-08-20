@@ -56,7 +56,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/eventdate/?eventdate="+strdate, filename])
     time.sleep(10)
 
 with gzip.open(filename) as fp:
