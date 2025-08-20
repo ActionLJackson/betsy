@@ -123,7 +123,7 @@ for row in soup.find_all('tr', class_='double-border'):
                     if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
                         print "skipping Dustin and Jensen"
                     else:
-                        call(["bash", "gemini.sh", savepick])
+                        call(["bash", "gemini.sh", pick])
                         message = add_bold_encoding(message)
                     message = message + "\n"
                     print message
