@@ -9,6 +9,7 @@ import os
 import gzip
 import time
 import re
+import hashlib
 
 def add_bold_encoding(text):
     t = text
