@@ -116,7 +116,7 @@ for row in table.find_all('tr', class_='double-border'):
 
             try:
                 message = expert_id
-                midd= digits_only
+                midd= digits_only[:7]
                 print "data id: ",  midd
                 c.execute(query, (int(midd),))
                 row = c.fetchone()
