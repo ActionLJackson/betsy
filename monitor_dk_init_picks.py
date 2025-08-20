@@ -63,13 +63,12 @@ with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
-table = soup.find_all('table')
-table_soup=table[1]
+table = soup.find('table', class_='mb-0')
 
 
 query = "select mid from temp.picks where mid = %s"
 
-for row in table_soup.find_all('tr', class_='double-border'):
+for row in table.find_all('tr', class_='double-border'):
     # Find the row with the handicapper's name and details
     name_row = row.find_previous_sibling('tr')
     
@@ -79,12 +78,12 @@ for row in table_soup.find_all('tr', class_='double-border'):
     # Find the element containing the pick text
     pick_span = row.find_all('span', class_='fw-bold')
     pick_span = pick_span[1]
-
+    unique_id = 1
     if name_element and pick_span:
         name = name_element.text.strip()
         pick = pick_span.text.strip()
         
-        unique_id = None
+        unique_id = unique_id +1 
         
         # Strategy 1: Look for a gameid
         pick_link = pick_span.find_parent('a')
@@ -112,11 +111,12 @@ for row in table_soup.find_all('tr', class_='double-border'):
                 
                 # Create a composite string and hash it for a unique ID
                 composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
-                #unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+                unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+                digits_only = "".join(char for char in unique_id if char.isdigit())
 
             try:
                 message = expert_id
-                midd= unique_id
+                midd= digits_only
                 print "data id: ",  midd
                 c.execute(query, (int(midd),))
                 row = c.fetchone()
