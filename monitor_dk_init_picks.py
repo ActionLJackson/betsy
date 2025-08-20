@@ -119,7 +119,7 @@ for row in soup.find_all('tr', class_='double-border'):
                 c.execute(query, (int(midd),))
                 row = c.fetchone()
                 if c.rowcount == 0:
-                        message = message + " -- " + pick
+                    message = message + " -- " + pick
                     if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
                         print "skipping Dustin and Jensen"
                     else:
