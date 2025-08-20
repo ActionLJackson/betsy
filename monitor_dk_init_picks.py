@@ -63,12 +63,13 @@ with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
-#table = soup.find('table', id='propicks')
+table = soup.find_all('table')
+table_soup=table[1]
 
 
 query = "select mid from temp.picks where mid = %s"
 
-for row in soup.find_all('tr', class_='double-border'):
+for row in table_soup.find_all('tr', class_='double-border'):
     # Find the row with the handicapper's name and details
     name_row = row.find_previous_sibling('tr')
     
