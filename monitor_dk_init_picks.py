@@ -111,7 +111,7 @@ for row in soup.find_all('tr', class_='double-border'):
                 
                 # Create a composite string and hash it for a unique ID
                 composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
-                unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+                #unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
 
             try:
                 message = expert_id
