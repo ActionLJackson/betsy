@@ -3,6 +3,7 @@
 from bs4 import BeautifulSoup
 import re
 import datetime as dt
+from datetime import datetime
 import psycopg2
 import sys
 import os
@@ -68,75 +69,154 @@ table = soup.find('table', class_='mb-0')
 
 query = "select mid from temp.picks where mid = %s"
 
-for row in table.find_all('tr', class_='double-border'):
-    # Find the row with the handicapper's name and details
-    name_row = row.find_previous_sibling('tr')
-    
-    # Extract the name
-    name_element = name_row.find('a', class_='fw-bold txt-color-vsinred')
-    
-    # Find the element containing the pick text
-    pick_span = row.find_all('span', class_='fw-bold')
-    pick_span = pick_span[1]
-    unique_id = 1
-    if name_element and pick_span:
-        name = name_element.text.strip()
-        pick = pick_span.text.strip()
-        
-        unique_id = unique_id +1 
-        
-        # Strategy 1: Look for a gameid
-        pick_link = pick_span.find_parent('a')
-        if pick_link and pick_link.has_attr('href') and 'gameid=' in pick_link['href']:
-            # Extract the gameid from the href URL
-            unique_id = pick_link['href'].split('gameid=')[-1]
-            full_game_id = pick_link['href'].split('gameid=')[-1]
-            
-            # **NEW:** Use regex to find the trailing integer part
-            match = re.search(r'\d+$', full_game_id)
-            if match:
-                unique_id = match.group(0) # Extracts the matched digits
-            else:
-                unique_id = full_game_id # Fallback to full ID if no numbers at the end
-        
-        # Strategy 2: If no gameid, create a composite key
-        else:
-            # Get expert ID and timestamp from the name row
-            expert_link = name_row.find('a', class_='txt-color-vsinred')
-            timestamp_span = name_row.find('span', class_='txt-color-blue')
-            
-            if expert_link and timestamp_span:
-                expert_id = expert_link['href'].split('vsinexpertid=')[-1]
-                timestamp = timestamp_span.text.strip()
-                
-                # Create a composite string and hash it for a unique ID
-                composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
-                unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
-                digits_only = "".join(char for char in unique_id if char.isdigit())
+handicapper_links = soup.find_all('a', class_='fw-bold txt-color-vsinred')
 
-            try:
-                message = expert_id
-                midd= digits_only[:7]
-                print "data id: ",  midd
-                c.execute(query, (int(midd),))
-                row = c.fetchone()
-                if c.rowcount == 0:
-                    message = message + " -- " + pick
-                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
-                        print "skipping Dustin and Jensen"
+current_time = datetime.now()
+print "Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S'))
+print "--- Processing Picks for Today Only ---\n"
+
+for link in handicapper_links:
+    try:
+        # Get the row with the name and the next row with the pick
+        name_row = link.find_parent('tr')
+        pick_row = name_row.find_next_sibling('tr')
+
+        if not pick_row:
+            continue
+
+        # Find the calendar link to extract the eventdate
+        date_link = pick_row.find('a', class_='txt-color-blue')
+        if date_link and date_link.has_attr('href') and 'eventdate=' in date_link['href']:
+            date_str = date_link['href'].split('eventdate=')[-1]
+            game_date = datetime.strptime(date_str, '%Y-%m-%d')
+
+            # **MODIFIED FILTER:** Check if the game date is EXACTLY today's date
+            if game_date.date() == current_time.date():
+                
+                # --- This extraction logic remains the same ---
+                name = link.text.strip()
+                pick_span = pick_row.find_all('span', class_='fw-bold')[1]
+                pick = pick_span.text.strip()
+                
+                unique_id = None
+                pick_link_tag = pick_span.find_parent('a')
+                expert_id = ""
+                
+                if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
+                    full_game_id = pick_link_tag['href'].split('gameid=')[-1]
+                    match = re.search(r'\d+$', full_game_id)
+                    if match:
+                        unique_id = match.group(0)
                     else:
-                        call(["bash", "gemini.sh", pick])
-                        message = add_bold_encoding(message)
-                    message = message + "\n"
-                    print message
-                    call(["python", "slack.py", message, "service-plays"])
-                    c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+                        unique_id = full_game_id
+                    digits_only = "".join(char for char in unique_id if char.isdigit())
                 else:
-                    print "already have a record of this message"
-            except Exception as e:
-                print e
-    else:
-        print("Table with id 'propicks' not found.")
+                    timestamp_span = name_row.find('span', class_='txt-color-blue')
+                    expert_id = link['href'].split('vsinexpertid=')[-1]
+                    timestamp = timestamp_span.text.strip()
+                    composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
+                    unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+                    digits_only = "".join(char for char in unique_id if char.isdigit())
+                
+                print 'ID: {}, {}: {}'.format(unique_id, name, pick)
+
+                try:
+                    message = expert_id
+                    midd= digits_only[:7]
+                    print "data id: ",  midd
+                    c.execute(query, (int(midd),))
+                    row = c.fetchone()
+                    if c.rowcount == 0:
+                        message = message + " -- " + pick
+                        if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                            print "skipping Dustin and Jensen"
+                        else:
+                            call(["bash", "gemini.sh", pick])
+                            message = add_bold_encoding(message)
+                        message = message + "\n"
+                        print message
+                        call(["python", "slack.py", message, "service-plays"])
+                        c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+                    else:
+                        print "already have a record of this message"
+                except Exception as e:
+                    print e
+
+              
+                
+    except Exception as e:
+        continue
+
+
+# for row in table.find_all('tr', class_='double-border'):
+#     # Find the row with the handicapper's name and details
+#     name_row = row.find_previous_sibling('tr')
+    
+#     # Extract the name
+#     name_element = name_row.find('a', class_='fw-bold txt-color-vsinred')
+    
+#     # Find the element containing the pick text
+#     pick_span = row.find_all('span', class_='fw-bold')
+#     pick_span = pick_span[1]
+#     unique_id = 1
+#     if name_element and pick_span:
+#         name = name_element.text.strip()
+#         pick = pick_span.text.strip()
+        
+#         unique_id = unique_id +1 
+        
+#         # Strategy 1: Look for a gameid
+#         pick_link = pick_span.find_parent('a')
+#         if pick_link and pick_link.has_attr('href') and 'gameid=' in pick_link['href']:
+#             # Extract the gameid from the href URL
+#             unique_id = pick_link['href'].split('gameid=')[-1]
+#             full_game_id = pick_link['href'].split('gameid=')[-1]
+            
+#             # **NEW:** Use regex to find the trailing integer part
+#             match = re.search(r'\d+$', full_game_id)
+#             if match:
+#                 unique_id = match.group(0) # Extracts the matched digits
+#             else:
+#                 unique_id = full_game_id # Fallback to full ID if no numbers at the end
+        
+#         # Strategy 2: If no gameid, create a composite key
+#         else:
+#             # Get expert ID and timestamp from the name row
+#             expert_link = name_row.find('a', class_='txt-color-vsinred')
+#             timestamp_span = name_row.find('span', class_='txt-color-blue')
+            
+#             if expert_link and timestamp_span:
+#                 expert_id = expert_link['href'].split('vsinexpertid=')[-1]
+#                 timestamp = timestamp_span.text.strip()
+                
+#                 # Create a composite string and hash it for a unique ID
+#                 composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
+#                 unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+#                 digits_only = "".join(char for char in unique_id if char.isdigit())
+
+#             try:
+#                 message = expert_id
+#                 midd= digits_only[:7]
+#                 print "data id: ",  midd
+#                 c.execute(query, (int(midd),))
+#                 row = c.fetchone()
+#                 if c.rowcount == 0:
+#                     message = message + " -- " + pick
+#                     if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+#                         print "skipping Dustin and Jensen"
+#                     else:
+#                         call(["bash", "gemini.sh", pick])
+#                         message = add_bold_encoding(message)
+#                     message = message + "\n"
+#                     print message
+#                     call(["python", "slack.py", message, "service-plays"])
+#                     c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+#                 else:
+#                     print "already have a record of this message"
+#             except Exception as e:
+#                 print e
+#     else:
+#         print("Table with id 'propicks' not found.")
 
 # # if table:
 # #     # Iterate over each row in the table
