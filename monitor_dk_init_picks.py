@@ -95,11 +95,11 @@ for link in handicapper_links:
                 
                 # --- This extraction logic remains the same ---
                 name = link.text.strip()
-                pick_span = pick_row.find_all('span', class_='fw-bold')[1]
-                pick = pick_span.text.strip()
+                pick_spans = pick_row.find_all('span', class_='fw-bold')
+                pick = pick_spans[1].text.strip()
                 
                 unique_id = None
-                pick_link_tag = pick_span.find_parent('a')
+                pick_link_tag = pick_spans[0].find_parent('a')
                 expert_id = ""
                 
                 if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
@@ -118,10 +118,10 @@ for link in handicapper_links:
                     unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
                     digits_only = "".join(char for char in unique_id if char.isdigit())
                 
-                print 'ID: {}, {}: {}'.format(unique_id, name, pick)
+                print 'ID: {}: {}'.format(name, pick)
 
                 try:
-                    message = expert_id
+                    message = name
                     midd= digits_only[:7]
                     print "data id: ",  midd
                     c.execute(query, (int(midd),))
@@ -131,11 +131,11 @@ for link in handicapper_links:
                         if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
                             print "skipping Dustin and Jensen"
                         else:
-                            call(["bash", "gemini.sh", pick])
+                            #call(["bash", "gemini.sh", pick])
                             message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
-                        call(["python", "slack.py", message, "service-plays"])
+                        #call(["python", "slack.py", message, "service-plays"])
                         c.execute("insert into temp.picks (mid) values (%s)", (midd,))
                     else:
                         print "already have a record of this message"
