@@ -28,6 +28,8 @@ def add_bold_encoding(text):
             contents = f.read()
         if "MAD_GOOD_BET" in contents:
             t = "*" + t + "*"            
+        elif "VERY_BAD_BET" in contents:
+            t = "_" + t + "_"
         else:
             # File exists but does not contain the word
             print("not approved")
