@@ -32,7 +32,7 @@ export TOKEN="ya29.A0AS3H6Nyyevja8w7GZRTgNccvHd4K2mmg3Wrpfyjs_hfYt2ccZk_iW7vDPBY
 #export TEXT="$1"
 
 # The corrected cURL command
-curl -X POST \
+response=$(curl -X POST \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json; charset=utf-8" \
   "https://${REGION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${REGION}/publishers/google/models/${MODEL}:generateContent" \
@@ -52,8 +52,7 @@ curl -X POST \
         \"google_search\": {}
        }
     ]
-  }"
-
+  }")
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
 echo $API_RESPONSE > approval.html
