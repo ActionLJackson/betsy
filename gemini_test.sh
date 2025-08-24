@@ -28,7 +28,7 @@ TEXT="Dig deep and try to find some good hidden advantages in the following bet:
 export PROJECT_ID="lunar-goal-219003"
 export REGION="us-central1"
 export MODEL="gemini-2.5-pro"
-export TOKEN="ya29.A0AS3H6Nyyevja8w7GZRTgNccvHd4K2mmg3Wrpfyjs_hfYt2ccZk_iW7vDPBYWXCo9DgahVg7t36ibcZbY1yMHymWUDFd6RcbwiXqTF--wY_zks71vtAuwugMvtWt7mT7r07UM6iGL4V5fosp7XPGcaTx95HQEkMLfOKwlGZfNs-dRsoppWH5qK_grreCJGM_Lf07czp_pH9noaCgYKAbkSARASFQHGX2MiLHxhABNxgvkmIumP4w6lhw0211"
+export TOKEN=$(gcloud auth print-access-token)
 #export TEXT="$1"
 
 # The corrected cURL command
@@ -55,7 +55,7 @@ response=$(curl -X POST \
   }")
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-echo $API_RESPONSE > approval.html
+echo $API_RESPONSE > approval.html    
 
 # Send it to Python script (pass as argument or read env in Python)
 python slack.py "$API_RESPONSE" gemini
