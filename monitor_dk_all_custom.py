@@ -186,7 +186,7 @@ for i, thead in enumerate(table_heads):
                         print "converting MLB method"
                         away_team = translate_team_name_to_code(tms[1])
                         home_team = translate_team_name_to_code(tms[3])
-                    elif sport_id in ["NHL"]: 
+                    elif sport_id in ["NHL","CFB","NFL"]: 
                         tms_ = tms[0].split()
                         tms_2 = tms[1].split()
                         away_team = tms_[0]
