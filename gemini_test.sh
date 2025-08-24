@@ -55,7 +55,9 @@ response=$(curl -X POST \
   }")
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-echo $API_RESPONSE | jq -r '.candidates[0].content.parts[0].text' > approval.html    
+echo $API_RESPONSE | jq -r '.candidates[0].content.parts[0].text'> approval.html    
+
+export API_RESPONSE=$(cat approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)
 python slack.py "$API_RESPONSE" gemini
