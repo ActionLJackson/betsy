@@ -48,6 +48,59 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
+TEAM_NAME_MAPPING = {
+    # State abbreviations
+    'Ball ST': 'Ball State',
+    'Ohio ST': 'Ohio State',
+    'Mississippi ST': 'Mississippi State',
+    'Kent ST': 'Kent State',
+    'Penn ST': 'Penn State',
+    'Florida ST': 'Florida State',
+    'Iowa ST': 'Iowa State',
+    'Illinois ST': 'Illinois State',
+    'SE Missouri ST': 'Southeast Missouri State',
+    'Arkansas ST': 'Arkansas State',
+    'Kansas ST': 'Kansas State',
+    'Morgan ST': 'Morgan State',
+    'Nicholls ST': 'Nicholls State',
+    'Utah ST': 'Utah State',
+    'Missouri ST': 'Missouri State',
+    'Georgia ST': 'Georgia State',
+    'Texas ST': 'Texas State',
+    'Fresno ST': 'Fresno State',
+    'Oregon ST': 'Oregon State',
+    'Colorado ST': 'Colorado State',
+    'Washington ST': 'Washington State',
+    'Arizona ST': 'Arizona State',
+    'Portland ST': 'Portland State',
+    'New Mexico ST': 'New Mexico State',
+    'Weber ST': 'Weber State',
+    'Montana ST': 'Montana State',
+
+    # Other abbreviations and standardizations
+    'C Conn ST': 'Central Connecticut State',
+    'Southern Miss': 'Southern Mississippi',
+    'UConn': 'Connecticut',
+    'UMass': 'Massachusetts',
+    'UTSA': 'UT San Antonio',
+    'LIU': 'Long Island University',
+    'SE Louisiana': 'Southeastern Louisiana',
+    'UTEP': 'UT El Paso',
+    'LSU': 'Louisiana State',
+    'USC': 'Southern California',
+    'SMU': 'Southern Methodist',
+    'BYU': 'Brigham Young',
+    'Albany NY': 'Albany',
+    'Ole Miss': 'Mississippi'
+}
+
+def translate_team_name(name, mapping):
+    """
+    Translates a team name using the provided mapping table.
+    If no mapping exists, it returns the original name.
+    """
+    return mapping.get(name, name)
+
 def translate_team_name_to_code(team_name):
     teams = {
         "Atlanta Braves": "ATL",
@@ -97,8 +150,12 @@ for i, thead in enumerate(table_heads):
     headers = [header.text.strip() for header in thead.find_all('th')]
     
     # Find the rows under the corresponding tbody
-    tbody = table_bodies[i]
-    rows = tbody.find_all('tr')
+    try:
+        tbody = table_bodies[i]
+        rows = tbody.find_all('tr')
+    except Exception as e:
+        print e
+        continue
     
     print" Section ", i + 1 
     print "Headers: ", headers
@@ -186,9 +243,17 @@ for i, thead in enumerate(table_heads):
                         tms_2 = tms[1].split()
                         away_team = tms_[0]
                         home_team = tms_2[0]
-                    else:
-                        away_team = tms[1]
-                        home_team = tms[3]
+                    else:                       
+                        # Within each cell, the team names are in 'a' tags with this specific class.
+                        team_links = data[0].find_all('a', class_='txt-color-vsinred')
+                        
+                        if len(team_links) >= 2:
+                            # The first team is the visitor, the second is the home team.
+                            away_team = translate_team_name(team_links[0].text.strip(),TEAM_NAME_MAPPING)
+                            home_team = translate_team_name(team_links[1].text.strip(),TEAM_NAME_MAPPING)
+                        else:
+                            away_team = tms[1]
+                            home_team = tms[3]
                     print "\naway:", away_team, "home: ", home_team
                 except Exception as e:
                     print e
