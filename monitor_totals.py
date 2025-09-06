@@ -366,7 +366,7 @@ for sports in all_sports:
                 cash_circa = int(row[5])
                 dk_id = str(row[6])
                 ratio = big_bet / cash
-                p_score=float(knn[0])
+                p_score=0 #float(knn[0])
                 # cover_margin=float(knn[1])
                 # rank="{:.2f}".format(float(knn[2]))
             except:
@@ -479,7 +479,7 @@ for sports in all_sports:
                 instructions = "Take UNDER " + str(total_spread) 
             else:
                 instructions = "Take OVER " + str(total_spread)
-            
+                    
             if (abs(0.5-p_score))>=0.3:
                 p_score_text=" *P-SCORE " + str(p_score) + "*"
             else:
