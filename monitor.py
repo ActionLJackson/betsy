@@ -91,6 +91,22 @@ if returncode is None:
 else:
     print(stdout)
 
+
+cmd = ['python', 'monitor_circa_init_all_cfb.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process killed due to timeout.")
+else:
+    print(stdout)
+
+
+cmd = ['python', 'monitor_circa_init_nfl.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process killed due to timeout.")
+else:
+    print(stdout)
+
 #call(["python", "monitor_circa_init_all_mlb.py", "print"])
 
 #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
@@ -101,7 +117,7 @@ else:
 #call(["python", "monitor_dk_init_nhl.py", "print"])
 #call(["python", "monitor_dk_init_nba.py", "print"])
 #call(["python", "monitor_dk_init_wnba.py", "print"])
-#call(["python", "monitor_bk_nfl.py"])
+#call(["python", "monitor_bk_nfl.py"])\
 #call(["python", "monitor_bk_ufc.py"])
 #call(["python", "monitor_bk_nba.py"])
 #call(["python", "monitor_bk_ncaaf.py"])
