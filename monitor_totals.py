@@ -366,7 +366,7 @@ for sports in all_sports:
                 cash_circa = int(row[5])
                 dk_id = str(row[6])
                 ratio = big_bet / cash
-                p_score=0 #float(knn[0])
+                p_score=0.5   #float(knn[0])
                 # cover_margin=float(knn[1])
                 # rank="{:.2f}".format(float(knn[2]))
             except:
