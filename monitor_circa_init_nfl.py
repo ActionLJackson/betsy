@@ -35,7 +35,7 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
-filename = "selenium/dk-" + strdate + ".circa.html.gz"
+filename = "selenium/dk-" + strdate + ".circa.nfl.html.gz"
 call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa&view=nfl", filename])
 
 with gzip.open(filename) as fp:
