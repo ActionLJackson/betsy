@@ -59,7 +59,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?, filename])
+    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
     time.sleep(10)
 
 with gzip.open(filename) as fp:
@@ -93,7 +93,7 @@ for link in handicapper_links:
             game_date = datetime.strptime(date_str, '%Y-%m-%d')
 
             # **MODIFIED FILTER:** Check if the game date is EXACTLY today's date
-            if game_date.date() == current_time.date():
+            if game_date.date() >= current_time.date():
                 
                 # --- This extraction logic remains the same ---
                 name = link.text.strip()
