@@ -83,7 +83,7 @@ else:
 #call(["python", "monitor_dk_init_all.py", "print"])
 
 #call(["python", "monitor_circa_init_all_nba.py", "print"])
-#call(["python", "monitor_circa_init_all_nhl.py", "print"])
+call(["python", "monitor_circa_init_all_nhl.py", "print"])
 cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
