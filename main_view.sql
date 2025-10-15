@@ -7,7 +7,7 @@ CREATE VIEW main_view AS
 cash_dk,tickets_dk, tickets_dk-cash_dk as diff_dk,cash_circa,tickets_circa, 
 tickets_circa-cash_circa as diff_circa, 
 (tickets-cash)+(tickets_dk-cash_dk)+(tickets_circa-cash_circa) as diff_all from sports.data 
-WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL'))
+WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL','CFB','NFL'))
 ORDER BY diff_all DESC;
 
 CREATE VIEW main_view_total AS   
@@ -15,7 +15,7 @@ CREATE VIEW main_view_total AS
 cash_dk_t,tickets_dk_t, tickets_dk_t-cash_dk_t as diff_dk_t,cash_circa_t,tickets_circa_t, 
 tickets_circa_t-cash_circa_t as diff_circa_t, 
 (tickets_t-cash_t)+(tickets_dk_t-cash_dk_t)+(tickets_circa_t-cash_circa_t) as diff_all_t from sports.data 
-WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL'))
+WHERE date::date=now()::date and left(sport,3) in ('MLB','NBA','NHL','UFL','CFB','NFL'))
 ORDER BY diff_all_t DESC;
 
 CREATE VIEW tennis_view AS   
