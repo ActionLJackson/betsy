@@ -130,7 +130,7 @@ for link in handicapper_links:
                     row = c.fetchone()
                     if c.rowcount == 0:
                         message = message + " -- " + pick
-                        if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                        if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                             print "skipping Dustin and Jensen"
                         else:
                             call(["bash", "gemini_test.sh", pick])
