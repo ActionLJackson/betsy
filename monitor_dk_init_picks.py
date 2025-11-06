@@ -133,8 +133,9 @@ for link in handicapper_links:
                         if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                             print "skipping Dustin and Jensen"
                         else:
-                            call(["bash", "gemini_test.sh", pick])
-                            message = add_bold_encoding(message)
+                            print "skip gemini"
+                            # call(["bash", "gemini_test.sh", pick])
+                            # message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
                         call(["python", "slack.py", message, "service-plays"])
