@@ -5,8 +5,7 @@ API_ENDPOINT="aiplatform.googleapis.com"
 MODEL_ID="gemini-3-pro-preview"
 GENERATE_CONTENT_API="streamGenerateContent"
 
-curl \
--X POST \
+response=$(curl -X POST \
 -H "Content-Type: application/json" \
 "https://${API_ENDPOINT}/v1/publishers/google/models/${MODEL_ID}:${GENERATE_CONTENT_API}?key=${API_KEY}" \
   -d "{
@@ -25,9 +24,9 @@ curl \
         \"google_search\": {}
        }
     ]
-  }"
-  
-  # Export the response as an environment variable if needed
+  }")
+
+# Export the response as an environment variable if needed
 export API_RESPONSE="$response"
 echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html    
 
