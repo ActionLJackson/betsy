@@ -420,7 +420,7 @@ for sports in all_sports:
                 big_bet_ml = int(row[9])
             except Exception as e:
                 print("cant get wager sum")
-                print e
+                print(e)
                 wager_sum_ml = 0
                 big_bet_ml = 0
         else:

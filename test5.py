@@ -19,7 +19,7 @@ chrome_options = Options()
 # chrome_options.add_argument("--disable-dev-shm-usage")  # This can help in Docker environments
 # chrome_options.add_argument('--remote-debugging-pipe')
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-driver = webdriver.Chrome(chrome_options=chrome_options)
+driver = webdriver.Chrome(options=chrome_options)
 driver.get(sys.argv[1])
 #clickable = '//span[@class="pggc-games-bar-date"]'
 #WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
@@ -27,6 +27,6 @@ time.sleep(30)
 #clickable = '//span[text()="TOTAL"]'
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 with open(sys.argv[2], 'w') as f:
-    f.write(driver.page_source.encode('utf-8'))
+    f.write(driver.page_source)
 
 driver.quit()
