@@ -40,7 +40,7 @@ chrome_options.add_argument('--disable-gpu')
 #chrome_options.add_argument('--no-first-run')r
 #chrome_options.add_argument("--window-size=1920x1080")
 chrome_options.add_argument("user-data-dir=selenium")   
-driver = webdriver.Chrome(chrome_options=chrome_options)
+driver = webdriver.Chrome(options=chrome_options)
 driver.get("https://www.therx.com/forums/service-plays-forum.216/#close")
 
 time.sleep(5)

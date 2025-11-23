@@ -401,7 +401,7 @@ for sports in all_sports:
                 circa_gap = tickets_circa - cash_circa
             except Exception as e:
                 print("second block fail")
-                print e
+                print(e)
                 tickets_dk_ml = 0
                 cash_dk_ml = 0
                 dk_gap_ml = 0

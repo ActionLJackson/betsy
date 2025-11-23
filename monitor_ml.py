@@ -493,7 +493,7 @@ for sports in all_sports:
                 else:
                     ratio_text = ratio_text + " max bet: " + str(big_bet)
             except Exception as e:
-                print e
+                print(e)
 
             instructions = "*ML Alert*: Take " 
             try: 

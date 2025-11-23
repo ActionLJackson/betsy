@@ -342,7 +342,7 @@ for sports in all_sports:
         if over_last==0:
             picks = 100 - picks
 
-        print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
+        print(g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread)))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         rot = int(x)
