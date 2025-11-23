@@ -485,7 +485,7 @@ print(sum_pmsg)
  
 
 if (text_msg != ""):
-    print "within 5.. texting!"
+    print("within 5.. texting!")
     call(["python3", "slack.py", ":moneybag: " + text_msg, slack_channel])
 
 if (total_msg != ""):

@@ -163,17 +163,17 @@ for i, thead in enumerate(table_heads):
     sport_id=""
 
     try:
-       info = headers[0].split("-")
-       date_ = info[1].strip()
-       sport_id = info[0].strip()
-    print("sport: ", sport_id)
-    print("date: ", date_)
-    date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
-    print(date_, " converted: ", date)
+        info = headers[0].split("-")
+        date_ = info[1].strip()
+        sport_id = info[0].strip()
+        print("sport: ", sport_id)
+        print("date: ", date_)
+        date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
+        print(date_, " converted: ", date)
     except:
         today_date = dt.datetime.now().date()
         print("something went wrong")
-         # Format the date as required by PostgreSQL
+        # Format the date as required by PostgreSQL
         formatted_date = today_date.strftime('%Y-%m-%d')
         date = formatted_date
         #date = "now()"

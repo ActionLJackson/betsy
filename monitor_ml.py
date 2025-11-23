@@ -548,7 +548,7 @@ total_msg = total_msg.lstrip()
 sum_pmsg = ""
 print(total_msg)
 print(text_msg)
-print sum_pmsg
+print(sum_pmsg)
 #sum_msg = sum_msg + " testing"
 ch = "betsy"
 

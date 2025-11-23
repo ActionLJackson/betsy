@@ -424,7 +424,7 @@ for sports in all_sports:
                 wager_sum_ml = 0
                 big_bet_ml = 0
         else:
-            print "no record inserted, continuing"
+            print("no record inserted, continuing")
 
         pmsg = ""
         msg = ""
