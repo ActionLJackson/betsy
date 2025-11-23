@@ -19,22 +19,22 @@ chrome_options = Options()
 # #chrome_options.add_argument("--window-size=1920x1080")
 #chrome_options.add_argument("user-data-dir=selenium") 
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
-driver = webdriver.Chrome(chrome_options=chrome_options)
+driver = webdriver.Chrome(options=chrome_options)
 
-# driver.get(sys.argv[1])
-# cookies = []
-# with open('cookies.txt', 'r') as cookie_file:
-#     lines = cookie_file.read().split('\n')
-#     for line in lines:
-#         if line:
-#             name, value = line.strip().split('=', 1)
-#             cookies.append({'name': name, 'value': value})
+driver.get(sys.argv[1])
+cookies = []
+with open('cookies.txt', 'r', encoding='utf-8') as cookie_file:
+    lines = cookie_file.read().split('\n')
+    for line in lines:
+        if line:
+            name, value = line.strip().split('=', 1)
+            cookies.append({'name': name, 'value': value})
 
 # # Add the cookies to the browser session
-# for cookie in cookies:
-#     driver.add_cookie(cookie)
+for cookie in cookies:
+    driver.add_cookie(cookie)
 
-#driver.refresh()
+driver.refresh()
 time.sleep(5)
 #driver.refresh()
 driver.get(sys.argv[1])
@@ -52,7 +52,7 @@ time.sleep(8)
 #clickable = '//span[text()="TOTAL"]'
 #WebDriverWait(driver, 10).until(EC.element_to_be_clickable((By.XPATH, clickable))).click()
 
-with gzip.open(sys.argv[2], 'w') as f:
+with gzip.open(sys.argv[2], 'wb') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 #driver.find_element_by_xpath('//a[@href="#dk-nba"]').click()
