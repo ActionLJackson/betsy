@@ -11,7 +11,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+    print("I am unable to connect to the database: ", e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -27,7 +27,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/brocco-" + strdate + ".all.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=bracco&view=front", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=bracco&view=front", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -138,7 +138,7 @@ def translate_team_name_to_code(team_name):
     if matching_teams:
         return matching_teams[0]
     else:
-        print "no conversion found"
+        print("no conversion found")
         return team_name
 
 
@@ -154,11 +154,11 @@ for i, thead in enumerate(table_heads):
         tbody = table_bodies[i]
         rows = tbody.find_all('tr')
     except Exception as e:
-        print e
+        print(e)
         continue
     
     print" Section ", i + 1 
-    print "Headers: ", headers
+    print("Headers: ", headers)
 
     sport_id=""
 
@@ -166,13 +166,13 @@ for i, thead in enumerate(table_heads):
        info = headers[0].split("-")
        date_ = info[1].strip()
        sport_id = info[0].strip()
-       print "sport: ", sport_id
-       print "date: " , date_
+    print("sport: ", sport_id)
+    print("date: ", date_)
        date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
-       print date_, " converted: ", date
+    print(date_, " converted: ", date)
     except:
         today_date = dt.datetime.now().date()
-        print "something went wrong"      
+        print("something went wrong")
          # Format the date as required by PostgreSQL
         formatted_date = today_date.strftime('%Y-%m-%d')
         date = formatted_date
@@ -195,13 +195,13 @@ for i, thead in enumerate(table_heads):
             data = games.find_all('td')
             if len(data) > 0:
                 x = 0
-                print "length of data:", len(data)
+                print("length of data:", len(data))
                 try:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
                     gameid = parse_dkid(url)
-                    print "gameid: ", gameid, "found url", url, 
+                    print("gameid: ", gameid, "found url", url)
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
 
                     
@@ -213,11 +213,11 @@ for i, thead in enumerate(table_heads):
                 try:
                     y = int(x)
                 except:
-                    print "cant find rot, using gameid"
+                    print("cant find rot, using gameid")
                     try: 
                         x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
                     except:
-                        print "cant find gameid"
+                        print("cant find gameid")
 
                 teams = "yada yada yada yada"
                 try:
@@ -235,7 +235,7 @@ for i, thead in enumerate(table_heads):
 
 
                     if sport_id in ["MLB"]:
-                        print "converting MLB method"
+                        print("converting MLB method")
                         away_team = translate_team_name_to_code(tms[1])
                         home_team = translate_team_name_to_code(tms[3])
                     elif sport_id in ["NHL"]: 
@@ -254,9 +254,9 @@ for i, thead in enumerate(table_heads):
                         else:
                             away_team = tms[1]
                             home_team = tms[3]
-                    print "\naway:", away_team, "home: ", home_team
+                    print("\naway:", away_team, "home: ", home_team)
                 except Exception as e:
-                    print e
+                    print(e)
                     print "no team name data"
                     away_team = "naaaaa"
                     home_team = "nnnnnaaa"

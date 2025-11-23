@@ -1,23 +1,23 @@
 import subprocess
 from subprocess import call
-#call(["python", "drop_data.py"])
-#call(["python", "get_sharp_action3.py", "nfl", "ncaaf", "ncaab"])
-# #call(["python", "monitor_sides_sharp_action.py", "mlb"])
-# call(["python", "monitor_sides_sharp_action.py", "ncaab"])
-# call(["python", "monitor_sides_sharp_action.py", "ncaaf"])
-# call(["python", "monitor_sides_sharp_action.py", "nfl"])
-#call(["python", "monitor_sides_sharp_action.py", "nhl"])
-# call(["python", "monitor_sides.py"])
-# call(["python", "monitor_sides_thresh.py"])
-# #call(["python", "drop_data.py"])
-# #call(["python", "monitor_totals_sharp_action.py", "mlb"])
-# # call(["python", "monitor_totals_sharp_action.py", "nhl"])
-# #call(["python", "monitor_totals_sharp_action.py", "nba"])
-# # call(["python", "monitor_totals_sharp_action.py", "nfl"])
-# # call(["python", "monitor_totals_sharp_action.py", "ncaaf"])
-# call(["python", "monitor_totals.py"])
-# call(["python", "monitor_totals_thresh.py"])
-# call(["python", "get_rxforum.py"])
+#call(["python3", "drop_data.py"])
+#call(["python3", "get_sharp_action3.py", "nfl", "ncaaf", "ncaab"])
+# #call(["python3", "monitor_sides_sharp_action.py", "mlb"])
+# call(["python3", "monitor_sides_sharp_action.py", "ncaab"])
+# call(["python3", "monitor_sides_sharp_action.py", "ncaaf"])
+# call(["python3", "monitor_sides_sharp_action.py", "nfl"])
+#call(["python3", "monitor_sides_sharp_action.py", "nhl"])
+# call(["python3", "monitor_sides.py"])
+# call(["python3", "monitor_sides_thresh.py"])
+# #call(["python3", "drop_data.py"])
+# #call(["python3", "monitor_totals_sharp_action.py", "mlb"])
+# # call(["python3", "monitor_totals_sharp_action.py", "nhl"])
+# #call(["python3", "monitor_totals_sharp_action.py", "nba"])
+# # call(["python3", "monitor_totals_sharp_action.py", "nfl"])
+# # call(["python3", "monitor_totals_sharp_action.py", "ncaaf"])
+# call(["python3", "monitor_totals.py"])
+# call(["python3", "monitor_totals_thresh.py"])
+# call(["python3", "get_rxforum.py"])
 
 import argparse
 import os
@@ -57,34 +57,34 @@ parser.add_argument('--first_run', action='store_true', help='switch for turning
 parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
 args = parser.parse_args()
 print_param = ""
-#call(["python", "drop_data_thresh.py"])
+#call(["python3", "drop_data_thresh.py"])
 if args.first_run:
     print_param = "print"
 
 
 call(["git", "pull"])
 call(["./update_main_view.sh"])
-call(["python", "monitor_dk_init_picks.py", "print"])
-call(["python", "monitor_sides.py",print_param])
-#call(["python", "monitor_dk_init.py",print_param])
-#call(["python", "monitor_dk_insert.py"])
-call(["python", "monitor_totals.py",print_param])
-call(["python", "monitor_ml.py",print_param])
-#call(["python", "monitor_bk_mlb.py"])
-cmd = ['python', 'monitor_dk_all.py', 'print']
+call(["python3", "monitor_dk_init_picks.py", "print"])
+call(["python3", "monitor_sides.py",print_param])
+#call(["python3", "monitor_dk_init.py",print_param])
+#call(["python3", "monitor_dk_insert.py"])
+call(["python3", "monitor_totals.py",print_param])
+call(["python3", "monitor_ml.py",print_param])
+#call(["python3", "monitor_bk_mlb.py"])
+cmd = ['python3', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
     print("Process dk_all killed due to timeout.")
 else:
     print(stdout)
 
-#call(["python", "monitor_dk_all.py", "print"])
+#call(["python3", "monitor_dk_all.py", "print"])
 
-#call(["python", "monitor_dk_init_all.py", "print"])
+#call(["python3", "monitor_dk_init_all.py", "print"])
 
-#call(["python", "monitor_circa_init_all_nba.py", "print"])
-call(["python", "monitor_circa_all.py", "print"])
-# cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
+#call(["python3", "monitor_circa_init_all_nba.py", "print"])
+call(["python3", "monitor_circa_all.py", "print"])
+# cmd = ['python3', 'monitor_circa_init_all_mlb.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
 #     print("Process killed due to timeout.")
@@ -92,7 +92,7 @@ call(["python", "monitor_circa_all.py", "print"])
 #     print(stdout)
 
 
-# cmd = ['python', 'monitor_circa_init_all_cfb.py', 'print']
+# cmd = ['python3', 'monitor_circa_init_all_cfb.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
 #     print("Process killed due to timeout.")
@@ -100,68 +100,68 @@ call(["python", "monitor_circa_all.py", "print"])
 #     print(stdout)
 
 
-# cmd = ['python', 'monitor_circa_init_nfl.py', 'print']
+# cmd = ['python3', 'monitor_circa_init_nfl.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
 #     print("Process killed due to timeout.")
 # else:
 #     print(stdout)
 
-#call(["python", "monitor_circa_init_all_mlb.py", "print"])
+#call(["python3", "monitor_circa_init_all_mlb.py", "print"])
 
-#call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
-#call(["python", "monitor_dk_init_nfl.py", "print"])
-#call(["python", "monitor_dk_init_cfb.py", "print"])
-#call(["python", "monitor_dk_init_ncaaf.py"])
-#call(["python", "monitor_dk_init_ufc.py"])
-#call(["python", "monitor_dk_init_nhl.py", "print"])
-#call(["python", "monitor_dk_init_nba.py", "print"])
-#call(["python", "monitor_dk_init_wnba.py", "print"])
-#call(["python", "monitor_bk_nfl.py"])\
-#call(["python", "monitor_bk_ufc.py"])
-#call(["python", "monitor_bk_nba.py"])
-#call(["python", "monitor_bk_ncaaf.py"])
-#call(["python", "monitor_dk_init_all_convertable.py", "print"])
-#call(["python", "monitor_circa_init_all_convertible.py", "print"])
-call(["python", "monitor_totals_strong.py",print_param])
-call(["python", "monitor_sides_strong.py",print_param])
+#call(["python3", "monitor_circa_init_cbb_yesterday.py, "print"])
+#call(["python3", "monitor_dk_init_nfl.py", "print"])
+#call(["python3", "monitor_dk_init_cfb.py", "print"])
+#call(["python3", "monitor_dk_init_ncaaf.py"])
+#call(["python3", "monitor_dk_init_ufc.py"])
+#call(["python3", "monitor_dk_init_nhl.py", "print"])
+#call(["python3", "monitor_dk_init_nba.py", "print"])
+#call(["python3", "monitor_dk_init_wnba.py", "print"])
+#call(["python3", "monitor_bk_nfl.py"])\
+#call(["python3", "monitor_bk_ufc.py"])
+#call(["python3", "monitor_bk_nba.py"])
+#call(["python3", "monitor_bk_ncaaf.py"])
+#call(["python3", "monitor_dk_init_all_convertable.py", "print"])
+#call(["python3", "monitor_circa_init_all_convertible.py", "print"])
+call(["python3", "monitor_totals_strong.py",print_param])
+call(["python3", "monitor_sides_strong.py",print_param])
 
 
-call(["python", "get_rxforum.py"])
+call(["python3", "get_rxforum.py"])
 
-call(["python", "monitor_dk_init_picks.py", "print"])
-cmd = ['python', 'monitor_dk_all.py', 'print']
+call(["python3", "monitor_dk_init_picks.py", "print"])
+cmd = ['python3', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
     print("Process dk_all killed due to timeout.")
 else:
     print(stdout)
-# call(["python", "monitor_dk_insert_wc.py", "print"])
-# call(["python", "monitor_dk_insert_wc_w.py", "print"])
+# call(["python3", "monitor_dk_insert_wc.py", "print"])
+# call(["python3", "monitor_dk_insert_wc_w.py", "print"])
 
-cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
+cmd = ['python3', 'monitor_dk_insert_ten.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
     print("Process dk_ten killed due to timeout.")
 else:
     print(stdout)
 
-cmd = ['python', 'monitor_brocco_all.py', 'print']
+cmd = ['python3', 'monitor_brocco_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
     print("Process dk_ten killed due to timeout.")
 else:
     print(stdout)
 
-#call(["python", "monitor_dk_insert_ten.py", "print"])
-#call(["python", "monitor_dk_insert_cbase.py", "print"])
-#call(["python", "monitor_dk_insert_fifaclub.py", "print"])
-#call(["python", "monitor_dk_insert_wsoc.py", "print"])
+#call(["python3", "monitor_dk_insert_ten.py", "print"])
+#call(["python3", "monitor_dk_insert_cbase.py", "print"])
+#call(["python3", "monitor_dk_insert_fifaclub.py", "print"])
+#call(["python3", "monitor_dk_insert_wsoc.py", "print"])
 
-# call(["python", "monitor_dk_insert_olybm.py", "print"])
-# call(["python", "monitor_dk_insert_olybw.py", "print"])
-# call(["python", "monitor_dk_insert_olyvm.py", "print"])
-# call(["python", "monitor_dk_insert_olyvw.py", "print"])
+# call(["python3", "monitor_dk_insert_olybm.py", "print"])
+# call(["python3", "monitor_dk_insert_olybw.py", "print"])
+# call(["python3", "monitor_dk_insert_olyvm.py", "print"])
+# call(["python3", "monitor_dk_insert_olyvw.py", "print"])
 
 
 times_of_interest = [
@@ -191,8 +191,8 @@ for interest_hour, interest_minute in times_of_interest:
     if abs(difference) <= 10:
         # Your if block here
         print("The current time within 10m of 8:45 AM, 11:15 AM")
-        call(["python", "monitor_sides_strong.py", "print"])
-        call(["python", "monitor_totals_strong.py", "print"])
+        call(["python3", "monitor_sides_strong.py", "print"])
+        call(["python3", "monitor_totals_strong.py", "print"])
         break
 
 
@@ -213,7 +213,7 @@ for interest_hour, interest_minute in times_of_interest:
 #     if abs(difference) <= 10:
 #         # Your if block here
 #         print("The current time within 10m of expected time for nba summer")
-#         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
+#         call(["python3", "monitor_dk_insert_nbasummer.py", "print"])
 #         break
 #     else:
 #         print("The current time is not one of the specified times.")

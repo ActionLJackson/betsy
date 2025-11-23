@@ -8,7 +8,7 @@ import sys
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+    print("I am unable to connect to the database: ", e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -20,7 +20,7 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=3", "selenium/pregame_ml.html"])
+call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=3", "selenium/pregame_ml.html"])
 #f.close()
 
 with open("selenium/pregame_ml.html") as fp:
@@ -46,14 +46,14 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 " DO UPDATE SET cash_ml=%s, tickets_ml=%s, cover=%s, cash_t=%s, tickets_t=%s, cover_t=%s, total=%s, total_cash=%s, open=%s, close=%s, open_t=%s, close_t=%s, picks=%s, picks_t=%s, sport=%s" \
 " where rd.rot=%s and rd.date=%s"
 '''
-#print query
+#print(query)
 
 query = "SELECT gap_a FROM temp.rd where rot=%s and type=2"
 
 
 for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
-    print "doing ", sport
+    print("doing", sport)
     all_tables = sports.find_all(class_='pggc-game')
     for table in all_tables:
         cash_percent = table.find_all(class_='pggc-col--cash')
@@ -71,10 +71,10 @@ for sports in all_sports:
 
 
         try:
-            print table['data-eventid']
+            print(table['data-eventid'])
             pg_game_id = int(table['data-eventid'])
         except:
-            print "no event id found"
+            print("no event id found")
             pg_game_id = 0
 
         total_tix= 0
@@ -83,7 +83,7 @@ for sports in all_sports:
             try:
                 total_tix = t.contents[0]
             except:
-                print " total tix not found"
+                print(" total tix not found")
         
 
         cash = 0
@@ -101,12 +101,12 @@ for sports in all_sports:
                         multiplier = 1000000
                     cash = float(match.group(1)) * multiplier
                 else:
-                    print "bad regex"
+                    print("bad regex")
             except:
-                print "no cash found"
+                print("no cash found")
 
 
-        print "cash", cash
+        print("cash", cash)
         modifier =0
         open_spreads_array = []
         for data in open_odds:
@@ -125,14 +125,14 @@ for sports in all_sports:
                             try: 
                                 open_spreads_array.append(float(match.group(1)) + modifier)
                             except:
-                                print "cant find a spread"
+                                print("cant find a spread")
                                 open_spreads_array.append(0)
                         else: 
                             open_spreads_array.append(0)
                     else:
-                        print "bad regex for open spreads"
+                        print("bad regex for open spreads")
                 except:
-                    print "no odds found"
+                    print("no odds found")
                     open_spreads_array = [0,0]
                 
                     
@@ -154,14 +154,14 @@ for sports in all_sports:
                             try: 
                                 spreads_array.append(float(match.group(1)) + modifier)
                             except:
-                                    print "cant find a spread"
+                                    print("cant find a spread")
                                     spreads_array.append(0)
                         else:  
                             spreads_array.append(0)
                     else:
-                        print "bad regex"
+                        print("bad regex")
                 except Exception as e:
-                    print "no odds found exception: ", e
+                    print("no odds found exception: ", e)
                     #print "no odds found"
                     spreads_array = [0,0]
 
@@ -179,8 +179,8 @@ for sports in all_sports:
                 new = abs(100 / game_spread)
             else:
                 new = game_spread / 100
-        print "open game spread", open_gs, " game close spread ",game_spread
-        print "total open spread", total_open, " total close spread ", total_spread
+        print("open game spread", open_gs, " game close spread ", game_spread)
+        print("total open spread", total_open, " total close spread ", total_spread)
 
 
 
@@ -192,7 +192,7 @@ for sports in all_sports:
         if scores:
             cover = scores_array[1] - scores_array[0] + game_spread
             cover_t = scores_array[1] + scores_array[0] - total_spread
-            print "team a covered team b by ", cover, " team a/b coeverd total by ", cover_t
+            print("team a covered team b by", cover, " team a/b coeverd total by", cover_t)
         else:
             print "scores not found ", 
         

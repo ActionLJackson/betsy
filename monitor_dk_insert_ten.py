@@ -13,7 +13,7 @@ from symbol import except_clause
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+    print("I am unable to connect to the database: ", e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -29,7 +29,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".tennis.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=ten", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=ten", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -78,10 +78,10 @@ for sport in all_sports:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
-                    print url
+                    print(url)
                     gameid = parse_dkid(url)
                     #x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
-                    print "gameid: ", gameid, "found url", url, 
+                    print("gameid: ", gameid, "found url", url)
                     # filename2 = "selenium/dk-" + gameid + ".html.gz"
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
@@ -115,7 +115,7 @@ for sport in all_sports:
                     spread_rl = data[1].text
 
                 except:
-                    print "no spread column data"
+                    print("no spread column data")
                     spread_rl = "na"
 
                 try:
@@ -123,7 +123,7 @@ for sport in all_sports:
                     spread_total = spread_total_[0]
 
                 except:
-                    print "no total column data"
+                    print("no total column data")
                     spread_total = "na"
 
                 try:
@@ -132,7 +132,7 @@ for sport in all_sports:
 
 
                 except:
-                    print "no ml column data"
+                    print("no ml column data")
                     spread_ml = "na"
 
                 try:
@@ -141,7 +141,7 @@ for sport in all_sports:
                     dk_gap = tickets_rl - handle_rl
 
                 except:
-                    print "no 1st column data"
+                    print("no 1st column data")
                     tickets_rl = 0
                     handle_rl = 0
                     dk_gap = 0
@@ -152,7 +152,7 @@ for sport in all_sports:
                     dk_gap_t = handle_total - tickets_total
 
                 except:
-                    print "no 2nd column data"
+                    print("no 2nd column data")
                     tickets_total = 0
                     handle_total = 0
                     dk_gap_t = 0
@@ -163,7 +163,7 @@ for sport in all_sports:
                     dk_gap_ml = tickets_ml - handle_ml
 
                 except:
-                    print "no 3rd column data"
+                    print("no 3rd column data")
                     tickets_ml = 0
                     handle_ml = 0
                     dk_gap_ml = 0
@@ -171,7 +171,7 @@ for sport in all_sports:
                 teams_ = data[0].text.split()
                 teams = []
                 if ('dk-ufc' in sport_id):
-                    print teams_
+                    print(teams_)
                     slack_channel = "ufc"
                     try:
                         teams.append(teams_[0] + " " + teams_[1])
@@ -181,7 +181,7 @@ for sport in all_sports:
                         dk_gap_ml = dk_gap
                         dk_gap = 0
                     except Exception as e: 
-                        print e
+                        print(e)
                         teams = teams_
                 if ('dk-wc' in sport_id):
                     slack_channel = "world-cup"
@@ -191,9 +191,9 @@ for sport in all_sports:
                     teams = teams_
                 
 
-                print "road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total,
-                print  "tickets spread: ", tickets_rl, " handle: ", handle_rl,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml
+                print("road team:", teams[0], "home team:", teams[1], "rot: ", x, "tickets total: ", tickets_total, " handle total: ", handle_total)
+                print("tickets spread: ", tickets_rl, " handle: ", handle_rl)
+                print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "spread rl: ", spread_rl, " spread total:", spread_total, " spread ml:", spread_ml)
                 print "game id: ", gameid
 
                 cur.execute(query, (date, 30, teams[0], teams[1], str(sport_id), tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid,
