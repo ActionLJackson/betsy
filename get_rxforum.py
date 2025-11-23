@@ -101,11 +101,11 @@ for i in range(0,6):
                 c.execute(query, (int(mid),))
                 row = c.fetchone()
                 if c.rowcount == 0:  
-                    message = d.find('div', class_='bbWrapper').get_text().encode('utf-8')
+                    message = d.find('div', class_='bbWrapper').get_text()
                     print(message)
-                    if re.findall(r"(?=("+'|'.join(cappers)+r"))",message, flags=re.IGNORECASE):
+                    if re.findall(r"(?=("+'|'.join(cappers)+r"))", message, flags=re.IGNORECASE):
                         message = message + " <matched capper> "
-                    if re.findall('Posting guidelines',message,flags=re.IGNORECASE):
+                    if re.findall('Posting guidelines', message, flags=re.IGNORECASE):
                         print("posting guidelines, ignoring")
                     else: 
                         call(["python3", "slack.py", message, "service-plays"])
