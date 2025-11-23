@@ -204,8 +204,8 @@ for sports in all_sports:
             cover = 0
             cover_t = 0
         
-        print "team a covered team b by ", cover
-        print "team a/b coeverd total by ", cover_t
+        print("team a covered team b by", cover)
+        print("team a/b coeverd total by", cover_t)
         w_five=False
         w_15=False
         w_20=False
@@ -224,7 +224,7 @@ for sports in all_sports:
 
         if game_date and game_time:
             gamets = str(game_date.contents[0]) + " " + str(game_time.contents[0])
-            print gamets
+            print(gamets)
             gametime = game_time.contents[0]
             if within_x_min(gamets,15):
                 w_15=True
@@ -247,7 +247,7 @@ for sports in all_sports:
                     matchup = " ".join([matchup, re.sub('<[^<]+?>', '', str(n.contents[0]))])
                     teams.append(n.contents[0])
                 except:
-                    print "no matchup info"
+                    print("no matchup info")
         x=0
         for num in game_info:
             x = num.find('p').contents[0].replace(u"…","999")
@@ -478,8 +478,8 @@ for sports in all_sports:
 #end sports loop
 text_msg= text_msg.lstrip()
 total_msg = total_msg.lstrip()
-print total_msg
-print text_msg
+print(total_msg)
+print(text_msg)
 print sum_pmsg
 #sum_msg = sum_msg + " testing"
  

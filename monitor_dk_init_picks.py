@@ -74,8 +74,8 @@ query = "select mid from temp.picks where mid = %s"
 handicapper_links = soup.find_all('a', class_='fw-bold txt-color-vsinred')
 
 current_time = datetime.now()
-print "Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S'))
-print "--- Processing Picks for Today Only ---\n"
+print("Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S')))
+print("--- Processing Picks for Today Only ---\n")
 
 for link in handicapper_links:
     try:
@@ -120,30 +120,30 @@ for link in handicapper_links:
                     unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
                     digits_only = "".join(char for char in unique_id if char.isdigit())
                 
-                print 'ID: {}: {}'.format(name, pick)
+                print('ID: {}: {}'.format(name, pick))
 
                 try:
                     message = name
                     midd= digits_only[:7]
-                    print "data id: ",  midd
+                    print("data id: ",  midd)
                     c.execute(query, (int(midd),))
                     row = c.fetchone()
                     if c.rowcount == 0:
                         message = message + " -- " + pick
                         if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
-                            print "skipping Dustin and Jensen"
+                            print("skipping Dustin and Jensen")
                         else:
-                            print "skip gemini"
+                            print("skip gemini")
                             #call(["bash", "gemini3_test2.sh", pick])
                             # message = add_bold_encoding(message)
                         message = message + "\n"
-                        print message
+                        print(message)
                         call(["python", "slack.py", message, "service-plays"])
                         c.execute("insert into temp.picks (mid) values (%s)", (midd,))
                     else:
-                        print "already have a record of this message"
+                        print("already have a record of this message")
                 except Exception as e:
-                    print e
+                    print(e)
 
               
                 

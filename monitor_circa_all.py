@@ -157,7 +157,7 @@ for i, thead in enumerate(table_heads):
         print(e)
         continue
     
-    print" Section ", i + 1 
+    print("Section", i + 1)
     print("Headers: ", headers)
 
     sport_id=""
@@ -257,7 +257,7 @@ for i, thead in enumerate(table_heads):
                     print("\naway:", away_team, "home: ", home_team)
                 except Exception as e:
                     print(e)
-                    print "no team name data"
+                    print("no team name data")
                     away_team = "naaaaa"
                     home_team = "nnnnnaaa"
                 
@@ -266,7 +266,7 @@ for i, thead in enumerate(table_heads):
                     tickets_rl = parse_perc(data[3].text)
                     handle_rl = parse_perc(data[2].text)
                 except:
-                    print "no 1st column data"
+                    print("no 1st column data")
                     tickets_rl = 0
                     handle_rl = 0
                 
@@ -274,7 +274,7 @@ for i, thead in enumerate(table_heads):
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
                 except:
-                    print "no 2nd column data"
+                    print("no 2nd column data")
                     tickets_total = 0
                     handle_total = 0
 
@@ -282,31 +282,31 @@ for i, thead in enumerate(table_heads):
                     tickets_ml = parse_perc(data[9].text)
                     handle_ml = parse_perc(data[8].text)
                 except:
-                    print "no 3rd column data"
+                    print("no 3rd column data")
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
+                print("game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date)
+                print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl)
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
-                        print "DK found id! :", row[0]
+                        print("DK found id! :", row[0])
                     else:
-                        print "trying one other method"
+                        print("trying one other method")
                         cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, tms[0], tms[2]))
                         if cur.rowcount > 0:
                             row = cur.fetchone()
-                            print "DK found id! :", row[0]
+                            print("DK found id! :", row[0])
                 except Exception as e:
-                    print e
+                    print(e)
 
             else:
-               print "not a game column"
+               print("not a game column")
     else:
-        print "skipping this sport"
+        print("skipping this sport")
             
        
 

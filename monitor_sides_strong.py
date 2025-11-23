@@ -190,7 +190,7 @@ for sports in all_sports:
         
 
         print("team a covered team b by", cover)
-        print "team a/b coeverd total by ", cover_t
+        print("team a/b coeverd total by", cover_t)
         w_five=False
         w_15=False
         w_20=False
@@ -204,7 +204,7 @@ for sports in all_sports:
 
         if game_date and game_time:
             gamets = str(game_date.contents[0]) + " " + str(game_time.contents[0])
-            print gamets
+            print(gamets)
             gametime = game_time.contents[0]
             if within_x_min(gamets,15):
                 w_15=True
@@ -228,7 +228,7 @@ for sports in all_sports:
                     teams.append(re.sub('<[^<]+?>', '', str(n.contents[0])))
                 except:
                     teams.append("")
-                    print "no matchup info"
+                    print("no matchup info")
         x=0
         for num in game_info:
             x = num.find('p').contents[0].replace(u"…","308")
@@ -320,9 +320,9 @@ for sports in all_sports:
 
         #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
         try:
-            print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+            print(matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t)
         except Exception as e:
-            print "Failed to print vars:", e
+            print("Failed to print vars:", e)
 
         rot = int(x)
         # cur.execute(query, (x,))
@@ -379,8 +379,8 @@ for sports in all_sports:
                 dk_gap = tickets_dk - cash_dk
 
             except Exception as e:
-                print "first block fail"
-                print e
+                print("first block fail")
+                print(e)
                 ratio = 0
                 tickets_dk = 0
                 cash_dk = 0
@@ -400,7 +400,7 @@ for sports in all_sports:
                 cash_circa = int(row[11])
                 circa_gap = tickets_circa - cash_circa
             except Exception as e:
-                print "second block fail"
+                print("second block fail")
                 print e
                 tickets_dk_ml = 0
                 cash_dk_ml = 0
