@@ -16,7 +16,7 @@ except Exception as e:
 try:
     text = str(sys.argv[1]).replace("\\n", "\n")
 except Exception as e:
-    print e
+    print (e)
     text = "no message"
 
 
