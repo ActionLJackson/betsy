@@ -417,26 +417,26 @@ for sports in all_sports:
                 circa_gap_ml = tickets_circa_ml - cash_circa_ml
                 
             except Exception as e:
-                 print("second block fail")
-                 print(e)
-                tickets_circa_ml = 0
-                tickets_circa = 0
-                tickets = 0
-                cash_dk_ml = 0
-                dk_gap_ml = 0
-                tickets_pg_ml = 0
-                tickets_dk_ml = 0 
-                cash_pg_ml = 0
-                pg_gap_ml = 0
-                circa_gap = 0 
-                circa_gap_ml = 0
+                    print("second block fail")
+                    print(e)
+                    tickets_circa_ml = 0
+                    tickets_circa = 0
+                    tickets = 0
+                    cash_dk_ml = 0
+                    dk_gap_ml = 0
+                    tickets_pg_ml = 0
+                    tickets_dk_ml = 0 
+                    cash_pg_ml = 0
+                    pg_gap_ml = 0
+                    circa_gap = 0 
+                    circa_gap_ml = 0
             
             try:
                 wager_sum_ml = int(row[8])
             except Exception as e:
                     print("cant get wager sum")
                     print(e)
-                wager_sum_ml = 0
+                    wager_sum_ml = 0
 
 
             # cur.execute(sql_as_string, (row[0],))
