@@ -417,8 +417,8 @@ for sports in all_sports:
                 circa_gap_ml = tickets_circa_ml - cash_circa_ml
                 
             except Exception as e:
-                print("second block fail")
-                print e
+                 print("second block fail")
+                 print(e)
                 tickets_circa_ml = 0
                 tickets_circa = 0
                 tickets = 0
@@ -434,8 +434,8 @@ for sports in all_sports:
             try:
                 wager_sum_ml = int(row[8])
             except Exception as e:
-                print "cant get wager sum"
-                print e
+                    print("cant get wager sum")
+                    print(e)
                 wager_sum_ml = 0
 
 
@@ -450,7 +450,7 @@ for sports in all_sports:
             cover_margin=0
             rank=0
         else:
-            print "no record inserted, continuing"
+              print("no record inserted, continuing")
         
         pmsg = ""
         msg = ""
@@ -461,7 +461,7 @@ for sports in all_sports:
         if abs(0.5-p_score)>=0.3 and abs(game_spread)<100 and p_score>=0:
             pick_me = True
         
-        print str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100))
+        print(str(new), str(cash), "{}".format(float(float(g2)-float(g1))/float(100)))
         diffpct = (float(float(g2)-float(g1))/float(100))
         big_gap = new * cash * diffpct
         if (abs(big_gap)>25000 and abs(g1-g2)>=11):
@@ -497,7 +497,7 @@ for sports in all_sports:
             if ((abs(big_bet)>=1000) and (abs(ratio)>=0.1) and (('CFB' in sport) or ('NBA' in sport))):
                 pick_me = True
         except Exception as e:
-            print e
+            print(e)
             # if big_bet < 0:
             #     take_team = teams[0]
             #     vs_team = teams[1]
@@ -535,11 +535,11 @@ for sports in all_sports:
 
         if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread)<=6 or abs(open_gs)<=6) and (pg_gap_ml*dk_gap)>=0:
             msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
-            print "hammer small spread!"
+            print("hammer small spread!")
             pick_me = True
 
         if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread)>=6 or abs(open_gs)>=6) and (pg_gap_ml*dk_gap)>=0:
-            print "hammer!!!!"
+            print("hammer!!!!")
             msg = msg + ":hammer: :hammer: :hammer:"
             pick_me = True
                
@@ -639,8 +639,8 @@ for sports in all_sports:
                         gap_text = gap_text + "$" + str(wager_sum_ml) + " ML Cash "
                 
                 except Exception as e:
-                    print "Wager sum fail"
-                    print e
+                    print("Wager sum fail")
+                    print(e)
 
             if abs(cash)>=100000:
                 cash_text = " Spread cash: *" + str(cash_abv) + "* "
@@ -668,41 +668,41 @@ total_msg = total_msg.lstrip()
 total_msg_30 = total_msg_30.lstrip()
 sum_pmsg = sum_pmsg.lstrip()
 #sum_pmsg = sum_pmsg + "```"
-print total_msg
-print text_msg
-#print sum_pmsg
+print(total_msg)
+print(text_msg)
+#print(sum_pmsg)
 ch = "betsy"
 
 if (text_msg != ""):
-    print "within 5.. texting!"
+    print("within 5.. texting!")
     call(["python3", "slack.py", ":moneybag: " + text_msg, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
-    print "within 20.. texting!"
+    print("within 20.. texting!")
     call(["python3", "slack.py", "20 MIN WARNING: " + total_msg, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg_30 != ""):
-    print "within 30.. texting!"
+    print("within 30.. texting!")
     call(["python3", "slack.py", "30 MIN WARNING: " + total_msg_30, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
 # if (sum_pmsg != ""):
 #     print "sending knn data"
 #     call(["python", "slack.py", sum_pmsg, "betsy-knn"])
 
-print "review\n"
+print("review\n")
 
 if print_all:
-    print sum_msg
-    print sum_pmsg
+    print(sum_msg)
+    print(sum_pmsg)
     # call(["python", "slack.py", sum_msg])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
