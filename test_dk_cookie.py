@@ -22,12 +22,12 @@ driver.get('https://www.vsin.com/my-account/login/')
 # login_button.click()
 
 # Wait for the login to complete, and then save the cookies
-driver.implicitly_wait(100)  # Adjust the wait time as needed
+#driver.implicitly_wait(100)  # Adjust the wait time as needed
 time.sleep(30)
 cookies = driver.get_cookies()
 
 # Save the cookies to a file for future use
-with open('cookies.txt', 'w') as cookie_file:
+with open('cookies.txt', 'w', encoding='utf-8') as cookie_file:
     for cookie in cookies:
         cookie_file.write(f"{cookie['name']}={cookie['value']}\n")
 
