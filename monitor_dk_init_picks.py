@@ -43,8 +43,8 @@ def add_bold_encoding(text):
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
-   exit(1)
+    print("I am unable to connect to the database: ", e)
+    exit(1)
 conn.autocommit = True
 c = conn.cursor()
 try:

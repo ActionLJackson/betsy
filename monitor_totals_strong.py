@@ -9,7 +9,7 @@ try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
     print("I am unable to connect to the database: ", e)
-   exit(1)
+    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
 
