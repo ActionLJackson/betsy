@@ -499,7 +499,7 @@ for sports in all_sports:
             try: 
                 instructions = instructions + str(take_team) + " against " + str(vs_team)
             except Exception as e:
-                print e
+                print(e)
                 instructions = instructions + " somethings wrong with teams here"
 
             

@@ -480,7 +480,7 @@ text_msg= text_msg.lstrip()
 total_msg = total_msg.lstrip()
 print(total_msg)
 print(text_msg)
-print sum_pmsg
+    print(sum_pmsg)
 #sum_msg = sum_msg + " testing"
  
 
