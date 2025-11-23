@@ -546,33 +546,35 @@ for sports in all_sports:
 #end sports loop
 text_msg= text_msg.lstrip()
 total_msg = total_msg.lstrip()
-    print(total_msg)
-print text_msg
-    print(sum_pmsg)
+# Print summary messages using Python 3 syntax and fix indentation
+print(total_msg)
+print(text_msg)
+print(sum_pmsg)
 #sum_msg = sum_msg + " testing"
 ch = "betsy"
 
 if (text_msg != ""):
-    print "within 5.. texting!"
+    print("within 5.. texting!")
     call(["python3", "slack.py", ":moneybag: " + text_msg, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
-    print "within 20.. texting!"
+    print("within 20.. texting!")
     call(["python3", "slack.py", "20 MIN WARNING: " + total_msg, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg_30 != ""):
-    print "within 30.. texting!"
+    print("within 30.. texting!")
     call(["python3", "slack.py", "30 MIN WARNING: " + total_msg_30, ch])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "slack.py", sum_pmsg, "betsy-knn"])
 
-print "review\n"
-    print(sum_msg)
+# Print review summary using Python 3 syntax and fix indentation
+print("review\n")
+print(sum_msg)
 #print(soup.prettify())
