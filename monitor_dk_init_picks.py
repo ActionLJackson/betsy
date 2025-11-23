@@ -59,7 +59,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".picks.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
     time.sleep(10)
 
 with gzip.open(filename) as fp:
@@ -138,7 +138,7 @@ for link in handicapper_links:
                             # message = add_bold_encoding(message)
                         message = message + "\n"
                         print(message)
-                        call(["python", "slack.py", message, "service-plays"])
+                        call(["python3", "slack.py", message, "service-plays"])
                         c.execute("insert into temp.picks (mid) values (%s)", (midd,))
                     else:
                         print("already have a record of this message")
