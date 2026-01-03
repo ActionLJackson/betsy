@@ -50,7 +50,7 @@ soup = BeautifulSoup(driver.page_source.encode('utf-8'), "html.parser")
 links = soup.find_all('a',href=True)
 for i in range(0,6):
     datetime_ = dt.datetime.now() + timedelta(days=i) 
-    datestring = datetime_.strftime("-%m/%d/%Y") 
+    datestring = datetime_.strftime("%-m/%d/%Y") 
     print datestring
     forum = ""
     link_text = ""
