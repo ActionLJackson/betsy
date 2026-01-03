@@ -55,7 +55,7 @@ chrome_options = Options()
 # chrome_options.add_argument('--remote-debugging-pipe')
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 driver = webdriver.Chrome(chrome_options=chrome_options)
-driver.get(sys.argv[1])
+driver.get("https://www.therx.com/forums/service-plays-forum.216/#close")
 #clickable = '//span[@class="pggc-games-bar-date"]'
 #WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
 time.sleep(30)
