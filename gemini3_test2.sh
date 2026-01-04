@@ -34,4 +34,4 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)
-$(pyenv which python3) slack3.py "$API_RESPONSE" gemini
+python slack.py "$API_RESPONSE" gemini
