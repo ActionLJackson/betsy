@@ -134,8 +134,8 @@ for link in handicapper_links:
                             print "skipping Dustin and Jensen"
                         else:
                             print "skip gemini"
-                            #call(["bash", "gemini3_test2.sh", pick])
-                            # message = add_bold_encoding(message)
+                            call(["bash", "gemini3_test2.sh", pick])
+                            message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
                         call(["python", "slack.py", message, "service-plays"])
