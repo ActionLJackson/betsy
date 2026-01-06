@@ -38,6 +38,7 @@ if response["ok"]:
         permalink = permalink_response["permalink"]
         with open("gemini-link.txt", "w") as f:
             f.write(permalink)
+        f.close()
     else:
         print("Error getting permalink:", permalink_response["error"])
 else:
