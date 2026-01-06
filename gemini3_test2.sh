@@ -29,6 +29,7 @@ response=$(curl -X POST \
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
 echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html  
+echo "*=============================== GEMINI RESPONSE ===================*\n" >> approval.html
 echo $API_RESPONSE > raw_response.json 
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.html
 export API_RESPONSE=$(cat approval.html)
