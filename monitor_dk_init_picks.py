@@ -27,8 +27,8 @@ def add_bold_encoding(text):
     if os.path.isfile(file_path):
         with open(file_path, "r") as f:
             contents = f.read()
-        with open(gemini_path, "r") as f:
-            contents_gemini = f.read()
+        with open(gemini_path, "r") as f2:
+            contents_gemini = f2.read()
         if "MAD_GOOD_BET" in contents:
             t = "*" + t + "*" + " <" + contents_gemini + "|Gemini Analysis>"
         elif "VERY_BAD_BET" in contents:
@@ -38,6 +38,7 @@ def add_bold_encoding(text):
             t = " <" + contents_gemini + "|Gemini Analysis>"
             print("not approved")
         f.close()
+        f2.close()
     else:
         # File does not exist
         print("no approval.html")
