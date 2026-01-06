@@ -22,16 +22,20 @@ def add_bold_encoding(text):
         t = t.replace('Somich', '*Somich*')
     
     file_path = "approval.html"
+    gemini_path = "gemini-link.txt"
 
     if os.path.isfile(file_path):
         with open(file_path, "r") as f:
             contents = f.read()
+        with open(gemini_path, "r") as f:
+            contents_gemini = f.read()
         if "MAD_GOOD_BET" in contents:
-            t = "*" + t + "*"            
+            t = "*" + t + "*" + " <" + contents_gemini + "|Gemini Analysis>"
         elif "VERY_BAD_BET" in contents:
-            t = "_" + t + "_"
+            t = "_" + t + "_" + " <" + contents_gemini + "|Gemini Analysis>"
         else:
             # File exists but does not contain the word
+            t = " <" + contents_gemini + "|Gemini Analysis>"
             print("not approved")
         f.close()
     else:

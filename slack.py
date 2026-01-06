@@ -20,8 +20,26 @@ except Exception as e:
     text = "no message"
 
 
-slack_client.api_call(
+
+response = slack_client.api_call(
         "chat.postMessage",
         channel=ch,
         text=text
     )
+
+if response["ok"]:
+    ts = response["ts"]
+    channel = response["channel"]
+    permalink_response = slack_client.api_call(
+        "chat.getPermalink",
+        channel=channel,
+        message_ts=ts
+    )
+    if permalink_response["ok"]:
+        permalink = permalink_response["permalink"]
+        with open("gemini-link.txt", "w") as f:
+            f.write(permalink)
+    else:
+        print("Error getting permalink:", permalink_response["error"])
+else:
+    print("Error posting message:", response["error"])
