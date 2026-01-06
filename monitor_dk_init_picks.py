@@ -24,7 +24,7 @@ def add_bold_encoding(text):
     file_path = "approval.html"
     gemini_path = "gemini-link.txt"
 
-    if os.path.isfile(file_path):
+    if os.path.isfile(file_path) and os.path.isfile(gemini_path):
         with open(file_path, "r") as f:
             contents = f.read()
         with open(gemini_path, "r") as f2:
