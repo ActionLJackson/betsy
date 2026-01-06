@@ -113,7 +113,7 @@ for i, thead in enumerate(table_heads):
     try:
        date_ = headers[0]
        print "date: " , date_
-       date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
+       date = dt.datetime.strptime(date_ + " 2026","%A,%b %d %Y")
        print date_, " converted: ", date
     except:
         today_date = dt.datetime.now().date()

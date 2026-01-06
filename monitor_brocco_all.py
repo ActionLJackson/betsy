@@ -168,7 +168,7 @@ for i, thead in enumerate(table_heads):
        sport_id = info[0].strip()
        print "sport: ", sport_id
        print "date: " , date_
-       date = dt.datetime.strptime(date_ + " 2025","%A,%b %d %Y")
+       date = dt.datetime.strptime(date_ + " 2026","%A,%b %d %Y")
        print date_, " converted: ", date
     except:
         today_date = dt.datetime.now().date()
