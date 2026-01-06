@@ -1,8 +1,8 @@
 
-TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1. Also consider the hidden advantages of the opposite side of the bet. If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the end of the conclusion paragraph. If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks! One last note, if its a LIVE bet or 2H bet, please search for the halftime score and statistics and take this into account in your analysis. Lastly, if the player or team in question has a revenge narrative, or it's someone's birthday on the team, consider this a very strong factor."
+TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1. Also consider the hidden advantages of the opposite side of the bet. If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the end of the conclusion paragraph. If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks! Lastly, if the player or team in question has a revenge narrative, or it's someone's birthday on the team, consider this a very strong factor."
 API_KEY="AQ.Ab8RN6KR_2Dyx5k9kCobwANRNjjTY2lwjq0mjNNvPgxbVcj_ow"
 API_ENDPOINT="aiplatform.googleapis.com"
-MODEL_ID="gemini-3-flash-preview"
+MODEL_ID="gemini-3-pro-preview"
 GENERATE_CONTENT_API="streamGenerateContent"
 
 response=$(curl -X POST \
