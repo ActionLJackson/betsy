@@ -20,7 +20,6 @@ except Exception as e:
     text = "no message"
 
 
-
 response = slack_client.api_call(
         "chat.postMessage",
         channel=ch,
