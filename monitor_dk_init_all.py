@@ -53,13 +53,19 @@ def parse_dkid(text):
         d = "n/a"
     return d
 
-def parse_dkid_sport(text):
-    match = re.match('\d+([A-Z]{3})\d+', text)
-    try:
-        d = match.group(1)
-    except:
-        d = "n/a" 
-    return d
+def parse_dkid_sport(url):
+    match = re.search(r'data.vsin.com/([a-zA-Z\-]+)/', url)
+    if match:
+        sport_name = match.group(1)
+        if sport_name == 'college-basketball':
+            return 'CBB'
+        elif sport_name == 'college-football':
+            return 'CFB'
+        
+        sport_name = sport_name.upper()
+        if len(sport_name) == 3:
+            return sport_name
+    return 'n/a'
 
 all_teams = []
 
@@ -83,7 +89,7 @@ for sports in all_sports:
                     url = links[0]['href']
                     url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
-                    sport_id = parse_dkid_sport(gameid)
+                    sport_id = parse_dkid_sport(url)
                     print "gameid: ", gameid, "found url", url, 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
                     #url = "https://stats.vsinstats.com/pageviewer/" + url
