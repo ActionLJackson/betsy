@@ -56,5 +56,5 @@ with gzip.open(sys.argv[2], 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 #driver.find_element_by_xpath('//a[@href="#dk-nba"]').click()
-
+f.close()
 driver.quit()
