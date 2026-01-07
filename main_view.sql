@@ -3,7 +3,7 @@ DROP VIEW main_view_total;
 DROP VIEW tennis_view;
 ALTER DATABASE sports SET TIMEZONE TO 'America/New_York';
 CREATE VIEW main_view AS   
-(select id,date::date, away_team, home_team, total_cash, cash,tickets,tickets-cash as diff, 
+(select id,date::date, away_team, home_team, wager_sum, cash,tickets,tickets-cash as diff, 
 cash_dk,tickets_dk, tickets_dk-cash_dk as diff_dk,cash_circa,tickets_circa, 
 tickets_circa-cash_circa as diff_circa, 
 wager_sum, wager_sum_ml,
