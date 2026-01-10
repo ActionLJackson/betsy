@@ -139,7 +139,7 @@ for link in handicapper_links:
                             print "skipping Dustin and Jensen"
                         else:
                             print "run gemini"
-                            call(["bash", "gemini3_test2.sh", pick, cwd="gemini/"])
+                            call(["bash", "gemini3_test2.sh", pick], cwd="gemini/")
                             message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
