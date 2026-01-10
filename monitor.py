@@ -61,9 +61,7 @@ print_param = ""
 if args.first_run:
     print_param = "print"
 
-call(["git", "stash"])
-call(["git", "checkout", "origin/master"])
-call(["git", "stash", "pop"])
+call(["git", "pull"])
 call(["./update_main_view.sh"])
 call(["python", "monitor_dk_init_picks.py", "print"])
 call(["python", "monitor_sides.py",print_param])
