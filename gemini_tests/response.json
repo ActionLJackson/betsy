@@ -1,0 +1,292 @@
+[{ "candidates": [ { "content": { "role": "model", "parts": [ { "text": "", "thoughtSignature": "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" } ] }, "groundingMetadata": { "webSearchQueries": [ "NHL betting trends December 10 2025", " NHL predictions expert picks Wednesday December 10", "VSiN NHL expert picks December 10 2025" ], "searchEntryPoint": { "renderedContent": "\u003cstyle\u003e
+.container {
+ align-items: center;
+ border-radius: 8px;
+ display: flex;
+ font-family: Google Sans, Roboto, sans-serif;
+ font-size: 14px;
+ line-height: 20px;
+ padding: 8px 12px;
+}
+.chip {
+ display: inline-block;
+ border: solid 1px;
+ border-radius: 16px;
+ min-width: 14px;
+ padding: 5px 16px;
+ text-align: center;
+ user-select: none;
+ margin: 0 8px;
+ -webkit-tap-highlight-color: transparent;
+}
+.carousel {
+ overflow: auto;
+ scrollbar-width: none;
+ white-space: nowrap;
+ margin-right: -12px;
+}
+.headline {
+ display: flex;
+ margin-right: 4px;
+}
+.gradient-container {
+ position: relative;
+}
+.gradient {
+ position: absolute;
+ transform: translate(3px, -9px);
+ height: 36px;
+ width: 9px;
+}
+@media (prefers-color-scheme: light) {
+ .container {
+ background-color: #fafafa;
+ box-shadow: 0 0 0 1px #0000000f;
+ }
+ .headline-label {
+ color: #1f1f1f;
+ }
+ .chip {
+ background-color: #ffffff;
+ border-color: #d2d2d2;
+ color: #5e5e5e;
+ text-decoration: none;
+ }
+ .chip:hover {
+ background-color: #f2f2f2;
+ }
+ .chip:focus {
+ background-color: #f2f2f2;
+ }
+ .chip:active {
+ background-color: #d8d8d8;
+ border-color: #b6b6b6;
+ }
+ .logo-dark {
+ display: none;
+ }
+ .gradient {
+ background: linear-gradient(90deg, #fafafa 15%, #fafafa00 100%);
+ }
+}
+@media (prefers-color-scheme: dark) {
+ .container {
+ background-color: #1f1f1f;
+ box-shadow: 0 0 0 1px #ffffff26;
+ }
+ .headline-label {
+ color: #fff;
+ }
+ .chip {
+ background-color: #2c2c2c;
+ border-color: #3c4043;
+ color: #fff;
+ text-decoration: none;
+ }
+ .chip:hover {
+ background-color: #353536;
+ }
+ .chip:focus {
+ background-color: #353536;
+ }
+ .chip:active {
+ background-color: #464849;
+ border-color: #53575b;
+ }
+ .logo-light {
+ display: none;
+ }
+ .gradient {
+ background: linear-gradient(90deg, #1f1f1f 15%, #1f1f1f00 100%);
+ }
+}
+\u003c/style\u003e
+\u003cdiv class=\"container\"\u003e
+ \u003cdiv class=\"headline\"\u003e
+ \u003csvg class=\"logo-light\" width=\"18\" height=\"18\" viewBox=\"9 9 35 35\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M42.8622 27.0064C42.8622 25.7839 42.7525 24.6084 42.5487 23.4799H26.3109V30.1568H35.5897C35.1821 32.3041 33.9596 34.1222 32.1258 35.3448V39.6864H37.7213C40.9814 36.677 42.8622 32.2571 42.8622 27.0064V27.0064Z\" fill=\"#4285F4\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M26.3109 43.8555C30.9659 43.8555 34.8687 42.3195 37.7213 39.6863L32.1258 35.3447C30.5898 36.3792 28.6306 37.0061 26.3109 37.0061C21.8282 37.0061 18.0195 33.9811 16.6559 29.906H10.9194V34.3573C13.7563 39.9841 19.5712 43.8555 26.3109 43.8555V43.8555Z\" fill=\"#34A853\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M16.6559 29.8904C16.3111 28.8559 16.1074 27.7588 16.1074 26.6146C16.1074 25.4704 16.3111 24.3733 16.6559 23.3388V18.8875H10.9194C9.74388 21.2072 9.06992 23.8247 9.06992 26.6146C9.06992 29.4045 9.74388 32.022 10.9194 34.3417L15.3864 30.8621L16.6559 29.8904V29.8904Z\" fill=\"#FBBC05\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M26.3109 16.2386C28.85 16.2386 31.107 17.1164 32.9095 18.8091L37.8466 13.8719C34.853 11.082 30.9659 9.3736 26.3109 9.3736C19.5712 9.3736 13.7563 13.245 10.9194 18.8875L16.6559 23.3388C18.0195 19.2636 21.8282 16.2386 26.3109 16.2386V16.2386Z\" fill=\"#EA4335\"/\u003e
+ \u003c/svg\u003e
+ \u003csvg class=\"logo-dark\" width=\"18\" height=\"18\" viewBox=\"0 0 48 48\" xmlns=\"http://www.w3.org/2000/svg\"\u003e
+ \u003ccircle cx=\"24\" cy=\"23\" fill=\"#FFF\" r=\"22\"/\u003e
+ \u003cpath d=\"M33.76 34.26c2.75-2.56 4.49-6.37 4.49-11.26 0-.89-.08-1.84-.29-3H24.01v5.99h8.03c-.4 2.02-1.5 3.56-3.07 4.56v.75l3.91 2.97h.88z\" fill=\"#4285F4\"/\u003e
+ \u003cpath d=\"M15.58 25.77A8.845 8.845 0 0 0 24 31.86c1.92 0 3.62-.46 4.97-1.31l4.79 3.71C31.14 36.7 27.65 38 24 38c-5.93 0-11.01-3.4-13.45-8.36l.17-1.01 4.06-2.85h.8z\" fill=\"#34A853\"/\u003e
+ \u003cpath d=\"M15.59 20.21a8.864 8.864 0 0 0 0 5.58l-5.03 3.86c-.98-2-1.53-4.25-1.53-6.64 0-2.39.55-4.64 1.53-6.64l1-.22 3.81 2.98.22 1.08z\" fill=\"#FBBC05\"/\u003e
+ \u003cpath d=\"M24 14.14c2.11 0 4.02.75 5.52 1.98l4.36-4.36C31.22 9.43 27.81 8 24 8c-5.93 0-11.01 3.4-13.45 8.36l5.03 3.85A8.86 8.86 0 0 1 24 14.14z\" fill=\"#EA4335\"/\u003e
+ \u003c/svg\u003e
+ \u003cdiv class=\"gradient-container\"\u003e\u003cdiv class=\"gradient\"\u003e\u003c/div\u003e\u003c/div\u003e
+ \u003c/div\u003e
+ \u003cdiv class=\"carousel\"\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQFwoPsSWtV7e3qmf8KIM52CO6BaFYvywsfJJfmQsjljZlqpQBGdTuKM_at49t2yx-ROoa2IRblJWsJh9LQh_t6h7-xa5kNiktFVt_7NMbLB5qaQpMXKMkO_WN0V7x0mVjkoRGimSuiIShqNvwJtJP6IDcA6OLG6UQCUuR7_v60V7xhe9JidM7A7wI6f-TRWyxddNSz9NuowqtcwCJGGw-lXfA3REdbU\"\u003eNHL betting trends December 10 2025\u003c/a\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE6bYP3WDinyLLyysgM4t7x5z9yMhclkuKucxCXIoeGNqXTsArNulMtr47WpBD79_eQodkeQOyEa6M19EpyKSnwjk5zlorcWiJWigYtB8SmPf7moEnRFD7ndIby4Qa_4qCdxG2AJgh78z2lWDvRl4JJAwQdpmlc7RTte29VxCwNkw3m_RlST5UEj_N3zGBrN7HYHEyCuJ24F1VTloSkkiyWXq7GekzqJkqlBQunXbemyFb8pNguaC8=\"\u003e NHL predictions expert picks Wednesday December 10\u003c/a\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHmO0Onic79ZTdV3eq1xf02oDx7yrh-7MREe6BWBKelSUn7wJA_irPwbM8Pim1gSGl5Bw7aXD4ohneDQmfQPYFfIrjrLDjbfJM00y3zgQSwxYPjxCbYST4txrgBB6MZ4Fy_rx-Mh6GmK9iOfuqXyt9ijNc3MnoGAAoEQe6EeEuYl-DF_qV4CUpk5dABWx4jU2FhUBCqSCv-ofJcPRCZE3OBA14zRKaZyDFY\"\u003eVSiN NHL expert picks December 10 2025\u003c/a\u003e
+ \u003c/div\u003e
+\u003c/div\u003e
+" }, "retrievalMetadata": {} } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": "Based on the content from VSiN's \"NHL Predictions: Expert Picks\" for Wednesday, December 10, 2025, here are the extracted selections that meet the 1-unit or higher criteria (classified as \"Best Bets\").
+
+" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": "```json
+{
+ \"selections\":" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " [
+ {
+ \"selection\": \"New York Rangers (Moneyline / Regulation)\",
+ \"handicapper\": \"Jonathan Davis\",
+ \"units\": \"1.0+ (Best Bet)\",
+ \"reasoning\": \"The author highlights the massive disparity in current form and road performance. The" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " Rangers are an elite road team (12-4-1 record mentioned), whereas the Chicago Blackhawks are struggling significantly, having been outscored by a combined 13-1 margin in their last two games. The analysis suggests the Rangers' structure and goaltending (Shesterkin) will overwhelm a young, sl" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": "umping Chicago squad.\",
+ \"corroboration\": \"Corroborated. The Rangers entered this game with a 15-12-4 record but a dominant road split. Chicago is 2-6-2 in their last 10 and coming off a 7-1 loss to Anaheim and a" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " 6-0 loss to LA, confirming the 'outscored 13-1' statistic. Market consensus heavily favors New York (-180 to -220 range), supporting this as a strong selection.\",
+ \"confidence_rank\": 1
+ },
+ {
+ \"selection\": \"Dylan" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " Guenther Over 2.5 Shots on Goal\",
+ \"handicapper\": \"Neil Parker\",
+ \"units\": \"1.0\",
+ \"reasoning\": \"Guenther is the Utah Mammoth's primary shooting threat, having recorded 3+ shots in 21 of" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " 31 games this season. He paces the club in shot attempts and plays on the top power-play unit. The author notes that the opponent, Florida Panthers, allows the 10th-most shots per game on the road, creating a favorable matchup for volume.\",
+ \"corroboration\":" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " \"Corroborated. Guenther is consistently Utah's volume shooter (leading team in shots/attempts). Florida's defensive metrics on the road have been looser, allowing ~29.4 shots against per game. The trend of Guenther hitting this over in ~67% of games makes" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " this statistically sound.\",
+ \"confidence_rank\": 2
+ },
+ {
+ \"selection\": \"Brandt Clarke Over 1.5 Shots on Goal\",
+ \"handicapper\": \"Neil Parker\",
+ \"units\": \"1.0\",
+ \"reasoning\": \"Clarke" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " is on a hot streak, recording 2 or more shots in 8 of his last 9 games (21 total shots on 46 attempts). The author points out his dominant possession metrics (57.3% Corsi For) and increased ice time, particularly on the power play, making this a" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " low-bar line to clear given his recent volume.\",
+ \"corroboration\": \"Corroborated. Clarke has emerged as a key offensive defenseman for the Kings. Facing a Seattle team that has lost 6 straight and is struggling to possess the puck (giving up 20 goals in 4 games) supports" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " the idea that the Kings will have high offensive zone time, leading to shots for point-men like Clarke.\",
+ \"confidence_rank\": 3
+ },
+ {
+ \"selection\": \"Mikhail Sergachev Over 1.5 Shots on Goal\",
+ \"handicapper\": \"" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": "Neil Parker\",
+ \"units\": \"1.0\",
+ \"reasoning\": \"Sergachev has hit this line in 11 of his past 15 games. He is logging massive ice time (over 24 minutes/game) and quarterbacks the top power-play unit. The consistent" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " volume and opportunity make this a strong value play.\",
+ \"corroboration\": \"Corroborated. Sergachev's usage rate is elite for a defenseman. While Florida is a tough opponent generally, the low threshold (1.5) combined with his 41 shots in the last 15" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": " games (avg ~2.7/game) validates the logic.\",
+ \"confidence_rank\": 4
+ }
+ ]
+}
+" } ] } } ], "usageMetadata": { "trafficType": "ON_DEMAND" }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } , { "candidates": [ { "content": { "role": "model", "parts": [ { "text": "```", "thoughtSignature": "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" } ] }, "finishReason": "STOP", "groundingMetadata": { "webSearchQueries": [ "VSiN NHL expert picks December 10 2025", " NHL predictions expert picks Wednesday December 10", "NHL betting trends December 10 2025", "\"New York Rangers\" \"Chicago Blackhawks\" VSiN prediction", "\"Los Angeles Kings\" \"Seattle Kraken\" VSiN prediction", "Jonathan Davis VSiN NHL picks \"December 10\" 2025" ], "searchEntryPoint": { "renderedContent": "\u003cstyle\u003e
+.container {
+ align-items: center;
+ border-radius: 8px;
+ display: flex;
+ font-family: Google Sans, Roboto, sans-serif;
+ font-size: 14px;
+ line-height: 20px;
+ padding: 8px 12px;
+}
+.chip {
+ display: inline-block;
+ border: solid 1px;
+ border-radius: 16px;
+ min-width: 14px;
+ padding: 5px 16px;
+ text-align: center;
+ user-select: none;
+ margin: 0 8px;
+ -webkit-tap-highlight-color: transparent;
+}
+.carousel {
+ overflow: auto;
+ scrollbar-width: none;
+ white-space: nowrap;
+ margin-right: -12px;
+}
+.headline {
+ display: flex;
+ margin-right: 4px;
+}
+.gradient-container {
+ position: relative;
+}
+.gradient {
+ position: absolute;
+ transform: translate(3px, -9px);
+ height: 36px;
+ width: 9px;
+}
+@media (prefers-color-scheme: light) {
+ .container {
+ background-color: #fafafa;
+ box-shadow: 0 0 0 1px #0000000f;
+ }
+ .headline-label {
+ color: #1f1f1f;
+ }
+ .chip {
+ background-color: #ffffff;
+ border-color: #d2d2d2;
+ color: #5e5e5e;
+ text-decoration: none;
+ }
+ .chip:hover {
+ background-color: #f2f2f2;
+ }
+ .chip:focus {
+ background-color: #f2f2f2;
+ }
+ .chip:active {
+ background-color: #d8d8d8;
+ border-color: #b6b6b6;
+ }
+ .logo-dark {
+ display: none;
+ }
+ .gradient {
+ background: linear-gradient(90deg, #fafafa 15%, #fafafa00 100%);
+ }
+}
+@media (prefers-color-scheme: dark) {
+ .container {
+ background-color: #1f1f1f;
+ box-shadow: 0 0 0 1px #ffffff26;
+ }
+ .headline-label {
+ color: #fff;
+ }
+ .chip {
+ background-color: #2c2c2c;
+ border-color: #3c4043;
+ color: #fff;
+ text-decoration: none;
+ }
+ .chip:hover {
+ background-color: #353536;
+ }
+ .chip:focus {
+ background-color: #353536;
+ }
+ .chip:active {
+ background-color: #464849;
+ border-color: #53575b;
+ }
+ .logo-light {
+ display: none;
+ }
+ .gradient {
+ background: linear-gradient(90deg, #1f1f1f 15%, #1f1f1f00 100%);
+ }
+}
+\u003c/style\u003e
+\u003cdiv class=\"container\"\u003e
+ \u003cdiv class=\"headline\"\u003e
+ \u003csvg class=\"logo-light\" width=\"18\" height=\"18\" viewBox=\"9 9 35 35\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M42.8622 27.0064C42.8622 25.7839 42.7525 24.6084 42.5487 23.4799H26.3109V30.1568H35.5897C35.1821 32.3041 33.9596 34.1222 32.1258 35.3448V39.6864H37.7213C40.9814 36.677 42.8622 32.2571 42.8622 27.0064V27.0064Z\" fill=\"#4285F4\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M26.3109 43.8555C30.9659 43.8555 34.8687 42.3195 37.7213 39.6863L32.1258 35.3447C30.5898 36.3792 28.6306 37.0061 26.3109 37.0061C21.8282 37.0061 18.0195 33.9811 16.6559 29.906H10.9194V34.3573C13.7563 39.9841 19.5712 43.8555 26.3109 43.8555V43.8555Z\" fill=\"#34A853\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M16.6559 29.8904C16.3111 28.8559 16.1074 27.7588 16.1074 26.6146C16.1074 25.4704 16.3111 24.3733 16.6559 23.3388V18.8875H10.9194C9.74388 21.2072 9.06992 23.8247 9.06992 26.6146C9.06992 29.4045 9.74388 32.022 10.9194 34.3417L15.3864 30.8621L16.6559 29.8904V29.8904Z\" fill=\"#FBBC05\"/\u003e
+ \u003cpath fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M26.3109 16.2386C28.85 16.2386 31.107 17.1164 32.9095 18.8091L37.8466 13.8719C34.853 11.082 30.9659 9.3736 26.3109 9.3736C19.5712 9.3736 13.7563 13.245 10.9194 18.8875L16.6559 23.3388C18.0195 19.2636 21.8282 16.2386 26.3109 16.2386V16.2386Z\" fill=\"#EA4335\"/\u003e
+ \u003c/svg\u003e
+ \u003csvg class=\"logo-dark\" width=\"18\" height=\"18\" viewBox=\"0 0 48 48\" xmlns=\"http://www.w3.org/2000/svg\"\u003e
+ \u003ccircle cx=\"24\" cy=\"23\" fill=\"#FFF\" r=\"22\"/\u003e
+ \u003cpath d=\"M33.76 34.26c2.75-2.56 4.49-6.37 4.49-11.26 0-.89-.08-1.84-.29-3H24.01v5.99h8.03c-.4 2.02-1.5 3.56-3.07 4.56v.75l3.91 2.97h.88z\" fill=\"#4285F4\"/\u003e
+ \u003cpath d=\"M15.58 25.77A8.845 8.845 0 0 0 24 31.86c1.92 0 3.62-.46 4.97-1.31l4.79 3.71C31.14 36.7 27.65 38 24 38c-5.93 0-11.01-3.4-13.45-8.36l.17-1.01 4.06-2.85h.8z\" fill=\"#34A853\"/\u003e
+ \u003cpath d=\"M15.59 20.21a8.864 8.864 0 0 0 0 5.58l-5.03 3.86c-.98-2-1.53-4.25-1.53-6.64 0-2.39.55-4.64 1.53-6.64l1-.22 3.81 2.98.22 1.08z\" fill=\"#FBBC05\"/\u003e
+ \u003cpath d=\"M24 14.14c2.11 0 4.02.75 5.52 1.98l4.36-4.36C31.22 9.43 27.81 8 24 8c-5.93 0-11.01 3.4-13.45 8.36l5.03 3.85A8.86 8.86 0 0 1 24 14.14z\" fill=\"#EA4335\"/\u003e
+ \u003c/svg\u003e
+ \u003cdiv class=\"gradient-container\"\u003e\u003cdiv class=\"gradient\"\u003e\u003c/div\u003e\u003c/div\u003e
+ \u003c/div\u003e
+ \u003cdiv class=\"carousel\"\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQHqK9W85Bdq7VpGjLD0kLfMp9d4Qcnj7O-CnncXTr6CIcQ2cAQ9rhhOoAp7orn9TFUwveQktnvOuTAqjCBD6hHOW4ls-E2QpHPn3zsZGG-AjVQgpszhGBnNbIPv5SNhW32x4cr7b9Z-dSu3qZRR_xFH4S1g5fWN584blGya0i7OELh6_3M5pEzw76PYFJ-M6w_BSIEJjItdTqm27hg7C70wbfCV88QgrLrFUeOV6bvUhZkf4WI5crwmYVqscRuGjQ==\"\u003e&quot;Los Angeles Kings&quot; &quot;Seattle Kraken&quot; VSiN prediction\u003c/a\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQE51k7x45WoBb2o8JsDtBj5F0jUVYOQgE-QsmBmSSlfjkOjHxvaQwPqkxXnkvF0TVEZdfmTASRYq6GzqIIESGK3PZdRYsvRWNNlxCRzpxTHQvD6ik0dgdST88qntrw-ufDPDD5spuTXbPP3WzXA9qcgW7BF46m-b-Q4IBSC3HfLCFBNyRBTa6WPfbOauoLSu60QW39KkOCJcrfeT7tXFTwMWZDg1ogakWjBDBwqYFnVZltumO_koWo=\"\u003eJonathan Davis VSiN NHL picks &quot;December 10&quot; 2025\u003c/a\u003e
+ \u003ca class=\"chip\" href=\"https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQGYgqGkzNensregQLp0DUIaw17zdbkqBKcbHH1W2I9wKL2rhBPsYlC1s-lJrcLX7O47SKMjaFQuKOFbTFgJ-S-x9yDkiBFTcV8iAamQwXZ7dC59hsEjii8tJ28wV5nHrZiyNcBN2NSdg-NVFEyt1yq3-0hvZIzWm5eJxPW8qhEztbgTXzoL9pdQYWuUJgEfGdj2oiI_ZfS9TK82sqarcAFR0pmTJki9mFaaJ6nTXXCHHPg78nzmgqMmhxYK3dIFZqfytg==\"\u003e&quot;New York Rangers&quot; &quot;Chicago Blackhawks&quot; VSiN prediction\u003c/a\u003e
+ \u003c/div\u003e
+\u003c/div\u003e
+" }, "retrievalMetadata": {} } } ], "usageMetadata": { "promptTokenCount": 118, "candidatesTokenCount": 941, "totalTokenCount": 4044, "cachedContentTokenCount": 50, "trafficType": "ON_DEMAND", "promptTokensDetails": [ { "modality": "TEXT", "tokenCount": 118 } ], "cacheTokensDetails": [ { "modality": "TEXT", "tokenCount": 50 } ], "candidatesTokensDetails": [ { "modality": "TEXT", "tokenCount": 941 } ], "thoughtsTokenCount": 2985 }, "modelVersion": "gemini-3-pro-preview", "createTime": "2025-12-10T20:42:50.934231Z", "responseId": "Sts5adeCOfOyjNsP1Lbm0Ac" } ]
