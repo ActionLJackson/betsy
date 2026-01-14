@@ -26,17 +26,20 @@ driver.get('https://www.vsin.com/my-account/')
 # login_button.click()
 
 # Wait for the login to complete, and then save the cookies
-if sys.argv[1] == "wait":
-    driver.get('https://www.vsin.com/my-account/login/')
-    driver.implicitly_wait(100)  # Adjust the wait time as needed
-    time.sleep(30)
-    
+try:
+    if sys.argv[1] == "wait":
+        driver.get('https://www.vsin.com/my-account/login/')
+        driver.implicitly_wait(100)  # Adjust the wait time as needed
+        time.sleep(30)
+except Exception as e:
+    print(e) 
 cookies = driver.get_cookies()
 
 # Save the cookies to a file for future use
 with open('cookies.txt', 'w') as cookie_file:
     for cookie in cookies:
-        cookie_file.write(f"{cookie['name']}={cookie['value']}\n")
+        cookie_file.write("{}={}\n".format(cookie['name'], cookie['value']))
+
 
 # Close the browser
 cookie_file.close()
