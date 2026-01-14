@@ -1,11 +1,14 @@
 from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
 import time
 
 # Set the path to the Chrome WebDriver executable
 #webdriver_path = 'path/to/chromedriver'
 
 # Create a new instance of the Chrome web driver
-driver = webdriver.Chrome()
+chrome_options = Options()
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
+driver = webdriver.Chrome(chrome_options=chrome_options)
 
 # Open the website you want to log in to
 driver.get('https://www.vsin.com/my-account/login/')
@@ -32,4 +35,5 @@ with open('cookies.txt', 'w') as cookie_file:
         cookie_file.write(f"{cookie['name']}={cookie['value']}\n")
 
 # Close the browser
+cookie_file.close()
 driver.quit()
