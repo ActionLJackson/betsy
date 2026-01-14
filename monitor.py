@@ -86,23 +86,82 @@ call(["python", "monitor_circa_all.py", "print"])
 # cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
-#     print("Process killed due to timeout.")
+#     print("Process dk_all killed due to timeout.")
 # else:
 #     print(stdout)
 
+# #call(["python", "monitor_dk_all.py", "print"])
 
-# cmd = ['python', 'monitor_circa_init_all_cfb.py', 'print']
+# #call(["python", "monitor_dk_init_all.py", "print"])
+
+# #call(["python", "monitor_circa_init_all_nba.py", "print"])
+# call(["python", "monitor_circa_all.py", "print"])
+# # cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
+# # returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# # if returncode is None:
+# #     print("Process killed due to timeout.")
+# # else:
+# #     print(stdout)
+
+
+# # cmd = ['python', 'monitor_circa_init_all_cfb.py', 'print']
+# # returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# # if returncode is None:
+# #     print("Process killed due to timeout.")
+# # else:
+# #     print(stdout)
+
+
+# # cmd = ['python', 'monitor_circa_init_nfl.py', 'print']
+# # returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# # if returncode is None:
+# #     print("Process killed due to timeout.")
+# # else:
+# #     print(stdout)
+
+# #call(["python", "monitor_circa_init_all_mlb.py", "print"])
+
+# #call(["python", "monitor_circa_init_cbb_yesterday.py, "print"])
+# #call(["python", "monitor_dk_init_nfl.py", "print"])
+# #call(["python", "monitor_dk_init_cfb.py", "print"])
+# #call(["python", "monitor_dk_init_ncaaf.py"])
+# #call(["python", "monitor_dk_init_ufc.py"])
+# #call(["python", "monitor_dk_init_nhl.py", "print"])
+# #call(["python", "monitor_dk_init_nba.py", "print"])
+# #call(["python", "monitor_dk_init_wnba.py", "print"])
+# #call(["python", "monitor_bk_nfl.py"])\
+# #call(["python", "monitor_bk_ufc.py"])
+# #call(["python", "monitor_bk_nba.py"])
+# #call(["python", "monitor_bk_ncaaf.py"])
+# #call(["python", "monitor_dk_init_all_convertable.py", "print"])
+# #call(["python", "monitor_circa_init_all_convertible.py", "print"])
+# call(["python", "monitor_totals_strong.py",print_param])
+# call(["python", "monitor_sides_strong.py",print_param])
+
+
+# call(["python", "get_rxforum.py"])
+
+# #call(["python", "monitor_dk_init_picks.py", "print"])
+# cmd = ['python', 'monitor_dk_all.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
-#     print("Process killed due to timeout.")
+#     print("Process dk_all killed due to timeout.")
+# else:
+#     print(stdout)
+# # call(["python", "monitor_dk_insert_wc.py", "print"])
+# # call(["python", "monitor_dk_insert_wc_w.py", "print"])
+
+# cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
+# returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# if returncode is None:
+#     print("Process dk_ten killed due to timeout.")
 # else:
 #     print(stdout)
 
-
-# cmd = ['python', 'monitor_circa_init_nfl.py', 'print']
+# cmd = ['python', 'monitor_brocco_all.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
-#     print("Process killed due to timeout.")
+#     print("Process dk_ten killed due to timeout.")
 # else:
 #     print(stdout)
 
@@ -157,62 +216,62 @@ else:
 #call(["python", "monitor_dk_insert_fifaclub.py", "print"])
 #call(["python", "monitor_dk_insert_wsoc.py", "print"])
 
-# call(["python", "monitor_dk_insert_olybm.py", "print"])
-# call(["python", "monitor_dk_insert_olybw.py", "print"])
-# call(["python", "monitor_dk_insert_olyvm.py", "print"])
-# call(["python", "monitor_dk_insert_olyvw.py", "print"])
-
-
-times_of_interest = [
-    (8, 45),   # 8:45 AM
-    (12, 30),  # 11:15 AM
-]
-
-# Get current datetime
-now = datetime.now()
-
-# Function to convert time tuple to datetime object for today's date
-def time_to_datetime(hour, minute):
-    return datetime(now.year, now.month, now.day, hour, minute)
-
-# Define the time window (10 minutes)
-time_window = timedelta(minutes=10)
-
-# Get current time as tuple of (hour, minute)
-current_hour = now.hour
-current_minute = now.minute
-
-# Check if the current time is within 10 minutes of any of the times of interest
-for interest_hour, interest_minute in times_of_interest:
-    interest_time = time_to_datetime(interest_hour, interest_minute)
-    # Calculate difference in minutes
-    difference = (now - interest_time).total_seconds() / 60
-    if abs(difference) <= 10:
-        # Your if block here
-        print("The current time within 10m of 8:45 AM, 11:15 AM")
-        call(["python", "monitor_sides_strong.py", "print"])
-        call(["python", "monitor_totals_strong.py", "print"])
-        break
+# # call(["python", "monitor_dk_insert_olybm.py", "print"])
+# # call(["python", "monitor_dk_insert_olybw.py", "print"])
+# # call(["python", "monitor_dk_insert_olyvm.py", "print"])
+# # call(["python", "monitor_dk_insert_olyvw.py", "print"])
 
 
 # times_of_interest = [
-#     (16, 15),   # 8:45 AM
-#     (17, 15),  # 5:15 AM
-#     (18, 45),  # 6:45 PM
-#     (19, 45),   # 7:45 PM
-#     (20, 45),   # 8:45 PM
-#     (21, 45),   #  9:45 PM
-#     (22, 45)  # 10:45 PM
+#     (8, 45),   # 8:45 AM
+#     (12, 30),  # 11:15 AM
 # ]
 
-# for interest_hour, interest_minute in times_of_interest_nba:
+# # Get current datetime
+# now = datetime.now()
+
+# # Function to convert time tuple to datetime object for today's date
+# def time_to_datetime(hour, minute):
+#     return datetime(now.year, now.month, now.day, hour, minute)
+
+# # Define the time window (10 minutes)
+# time_window = timedelta(minutes=10)
+
+# # Get current time as tuple of (hour, minute)
+# current_hour = now.hour
+# current_minute = now.minute
+
+# # Check if the current time is within 10 minutes of any of the times of interest
+# for interest_hour, interest_minute in times_of_interest:
 #     interest_time = time_to_datetime(interest_hour, interest_minute)
 #     # Calculate difference in minutes
 #     difference = (now - interest_time).total_seconds() / 60
 #     if abs(difference) <= 10:
 #         # Your if block here
-#         print("The current time within 10m of expected time for nba summer")
-#         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
+#         print("The current time within 10m of 8:45 AM, 11:15 AM")
+#         call(["python", "monitor_sides_strong.py", "print"])
+#         call(["python", "monitor_totals_strong.py", "print"])
 #         break
-#     else:
-#         print("The current time is not one of the specified times.")
+
+
+# # times_of_interest = [
+# #     (16, 15),   # 8:45 AM
+# #     (17, 15),  # 5:15 AM
+# #     (18, 45),  # 6:45 PM
+# #     (19, 45),   # 7:45 PM
+# #     (20, 45),   # 8:45 PM
+# #     (21, 45),   #  9:45 PM
+# #     (22, 45)  # 10:45 PM
+# # ]
+
+# # for interest_hour, interest_minute in times_of_interest_nba:
+# #     interest_time = time_to_datetime(interest_hour, interest_minute)
+# #     # Calculate difference in minutes
+# #     difference = (now - interest_time).total_seconds() / 60
+# #     if abs(difference) <= 10:
+# #         # Your if block here
+# #         print("The current time within 10m of expected time for nba summer")
+# #         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
+# #         break
+# #     else:
+# #         print("The current time is not one of the specified times.")

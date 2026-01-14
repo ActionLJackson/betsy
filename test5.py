@@ -29,4 +29,5 @@ time.sleep(30)
 with open(sys.argv[2], 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
 
+f.close()
 driver.quit()
