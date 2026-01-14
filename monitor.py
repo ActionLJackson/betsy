@@ -63,7 +63,7 @@ if args.first_run:
 
 call(["git", "pull"])
 call(["./update_main_view.sh"])
-call(["python", "monitor_dk_init_picks.py", "print"])
+#call(["python", "monitor_dk_init_picks.py", "print"])
 call(["python", "monitor_sides.py",print_param])
 #call(["python", "monitor_dk_init.py",print_param])
 #call(["python", "monitor_dk_insert.py"])
@@ -128,7 +128,7 @@ call(["python", "monitor_sides_strong.py",print_param])
 
 call(["python", "get_rxforum.py"])
 
-call(["python", "monitor_dk_init_picks.py", "print"])
+#call(["python", "monitor_dk_init_picks.py", "print"])
 cmd = ['python', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
