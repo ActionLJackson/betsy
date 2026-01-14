@@ -1,6 +1,7 @@
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 import time
+import sys
 
 # Set the path to the Chrome WebDriver executable
 #webdriver_path = 'path/to/chromedriver'
@@ -11,7 +12,7 @@ chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
 driver = webdriver.Chrome(chrome_options=chrome_options)
 
 # Open the website you want to log in to
-driver.get('https://www.vsin.com/my-account/login/')
+driver.get('https://www.vsin.com/my-account/')
 
 # Find the username and password input fields and enter your credentials
 # username_input = driver.find_element_by_id('username')  # Change to the actual element ID or XPath
@@ -25,8 +26,11 @@ driver.get('https://www.vsin.com/my-account/login/')
 # login_button.click()
 
 # Wait for the login to complete, and then save the cookies
-driver.implicitly_wait(100)  # Adjust the wait time as needed
-time.sleep(30)
+if sys.argv[1] == "wait":
+    driver.get('https://www.vsin.com/my-account/login/')
+    driver.implicitly_wait(100)  # Adjust the wait time as needed
+    time.sleep(30)
+    
 cookies = driver.get_cookies()
 
 # Save the cookies to a file for future use
