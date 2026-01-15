@@ -44,7 +44,7 @@ echo $API_RESPONSE > raw_response.json
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.html
 export API_RESPONSE=$(cat approval.html)
 
-# Send it to Python script (pass as argument or read env in Python)
+# Send it to Python script (pass as argument or read env in Python)=
+python ../slack.py "$API_RESPONSE" gemini
 cp -f approval.html ../
 cp -f gemini-link.txt ../
-python ../slack.py "$API_RESPONSE" gemini
