@@ -1,5 +1,5 @@
 #!/bin/bash
-export GAME="$1"
+GAME=$1
 TEXT=$(cat <<'EOF' 
 Dig deep and try to find some good hidden advantages in the following bet: $GAME. 
 Also consider the hidden advantages of the opposite side of the bet. If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text. 
