@@ -103,7 +103,9 @@ for link in handicapper_links:
                 # --- This extraction logic remains the same ---
                 name = link.text.strip()
                 pick_spans = pick_row.find_all('span', class_='fw-bold')
-                pick = pick_spans[1].text.strip()
+                print "span count: ", len(pick_spans)
+                pick = pick_spans[2].text.strip()
+                #pick = pick_spans[1].text.strip()
                 
                 unique_id = None
                 pick_link_tag = pick_spans[0].find_parent('a')
