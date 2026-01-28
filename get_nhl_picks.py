@@ -104,20 +104,13 @@ def get_todays_links(html_content):
 def extract_picks_from_url(url):
     print("Scanning {} for picks...".format(url))
     
-    try:
-        headers = {'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.114 Safari/537.36'}
-        resp = requests.get(url, headers=headers, timeout=10)
-        if resp.status_code == 200:
-            html = resp.text
-        else:
-            raise Exception("Status {}".format(resp.status_code))
-    except Exception:
-        temp_gz = os.path.join(BASE_DIR, 'temp_sub_page.html.gz')
-        run_downloader(url, temp_gz)
-        with gzip.open(temp_gz, 'rb') as f:
-            html = f.read().decode('utf-8')
-        if os.path.exists(temp_gz):
-            os.remove(temp_gz)
+   
+    temp_gz = os.path.join(BASE_DIR, 'temp_sub_page.html.gz')
+    run_downloader(url, temp_gz)
+    with gzip.open(temp_gz, 'rb') as f:
+        html = f.read().decode('utf-8')
+    if os.path.exists(temp_gz):
+        os.remove(temp_gz)
 
     soup = BeautifulSoup(html, 'html.parser')
     text = soup.get_text(separator='\n')
