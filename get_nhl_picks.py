@@ -42,9 +42,8 @@ def get_todays_links(html_content):
     
     # VSiN typically uses formats like "January 28, 2026" or "Jan 28, 2026"
     date_formats = [
-        '%B %-d, %Y', # January 28, 2026
-        '%b %-d, %Y', # Jan 28, 2026
-        '%B %d, %Y',  # January 28, 2026
+        '%B-%-d', # January 28, 2026
+        '%b-%-d', # Jan 28, 2026
     ]
     
     target_dates = set()
@@ -82,7 +81,7 @@ def get_todays_links(html_content):
                     inner_links = parent.find_all('a', href=True)
                     for l in inner_links:
                         href = l['href']
-                        if '/nhl/' in href or 'vsin.com' in href:
+                        if '/nhl/' in href:
                             found_link = href
                             break
                     if found_link:
