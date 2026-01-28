@@ -38,7 +38,7 @@ def run_downloader(url, output_path):
 
 def get_todays_links(html_content):
     soup = BeautifulSoup(html_content, 'html.parser')
-    today = datetime.date.yesterday()
+    today = datetime.date.today()-datetime.timedelta(days=1)
     
     # VSiN typically uses formats like "January 28, 2026" or "Jan 28, 2026"
     date_formats = [
