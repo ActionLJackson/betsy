@@ -9,9 +9,8 @@ from bs4 import BeautifulSoup
 
 # Configuration
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-# Assuming the selenium script is in the parent directory
-PARENT_DIR = os.path.dirname(BASE_DIR)
-SELENIUM_SCRIPT = os.path.join(PARENT_DIR, 'test_dk_gz_cookie.py')
+# Both scripts and cookies.txt are in the same directory
+SELENIUM_SCRIPT = os.path.join(BASE_DIR, 'test_dk_gz_cookie.py')
 NHL_URL = 'https://vsin.com/nhl'
 OUTPUT_GZ = os.path.join(BASE_DIR, 'nhl.html.gz')
 PICKS_FILE = os.path.join(BASE_DIR, 'jd_picks.txt')
@@ -19,17 +18,17 @@ PICKS_FILE = os.path.join(BASE_DIR, 'jd_picks.txt')
 def run_downloader(url, output_path):
     """
     Runs the selenium downloader script.
-    Executes from PARENT_DIR so it can find 'cookies.txt'.
+    Executes from BASE_DIR so it can find 'cookies.txt'.
     """
     script_path = os.path.abspath(SELENIUM_SCRIPT)
     output_abs_path = os.path.abspath(output_path)
     
-    cmd = ['pythoN', script_path, url, output_abs_path]
+    cmd = ['python', script_path, url, output_abs_path]
     print("Executing: " + ' '.join(cmd))
     
-    # Run from parent dir to ensure cookies.txt is found
+    # Run from BASE_DIR to ensure cookies.txt is found
     try:
-        subprocess.check_call(cmd, cwd=PARENT_DIR)
+        subprocess.check_call(cmd, cwd=BASE_DIR)
     except subprocess.CalledProcessError as e:
         print("Error running selenium script: {}".format(e))
         # Continue anyway if file exists, might be debugging
@@ -45,8 +44,6 @@ def get_todays_links(html_content):
         '%B %-d, %Y', # January 28, 2026
         '%b %-d, %Y', # Jan 28, 2026
         '%B %d, %Y',  # January 28, 2026
-    ]
-    
     target_dates = set()
     for fmt in date_formats:
         try:
@@ -201,5 +198,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+        print("No 1-unit+ picks found in today's posts.")
 
-                            
+if __name__ == "__main__":
+    main()
+
+
