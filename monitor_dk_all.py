@@ -249,8 +249,17 @@ for i, thead in enumerate(table_heads):
                         
                         if len(team_links) >= 2:
                             # The first team is the visitor, the second is the home team.
-                            away_team = translate_team_name(team_links[0].text.strip(),TEAM_NAME_MAPPING)
-                            home_team = translate_team_name(team_links[1].text.strip(),TEAM_NAME_MAPPING)
+                            
+                            away_team = team_links[0].text.strip()
+                            home_team = team_links[1].text.strip()
+                            if sport_id in ["NFL"]:
+                                away_team_ = away_team.split()
+                                away_team = away_team_[len(away_team_)-1]
+                                home_team_ = home_team.split()
+                                home_team = home_team_[len(home_team_)-1]
+                            else:
+                                away_team = translate_team_name(away_team,TEAM_NAME_MAPPING)
+                                home_team = translate_team_name(home_team,TEAM_NAME_MAPPING)
                         else:
                             away_team = tms[1]
                             home_team = tms[3]
