@@ -252,7 +252,7 @@ for i, thead in enumerate(table_heads):
                             
                             away_team = team_links[0].text.strip()
                             home_team = team_links[1].text.strip()
-                            if sport_id in ["NFL"]:
+                            if sport_id in ["NFL", "NBA"]:
                                 away_team_ = away_team.split()
                                 away_team = away_team_[len(away_team_)-1]
                                 home_team_ = home_team.split()
