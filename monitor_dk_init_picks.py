@@ -12,7 +12,7 @@ import time
 import re
 import hashlib
 
-def add_bold_encoding(text):
+def add_bold_encoding(text, use_gemini=True):
     t = text
     pattern = r'2 unit'
     if re.search(pattern, text, re.IGNORECASE):
@@ -24,7 +24,7 @@ def add_bold_encoding(text):
     file_path = "approval.html"
     gemini_path = "gemini-link.txt"
 
-    if os.path.isfile(file_path) and os.path.isfile(gemini_path):
+    if os.path.isfile(file_path) and os.path.isfile(gemini_path) and use_gemini:
         with open(file_path, "r") as f:
             contents = f.read()
         with open(gemini_path, "r") as f2:
@@ -141,8 +141,8 @@ for link in handicapper_links:
                             print "skipping Dustin and Jensen"
                         else:
                             print "run gemini"
-                            call(["bash", "gemini3_test2.sh", pick], cwd="gemini/")
-                            message = add_bold_encoding(message)
+                            #call(["bash", "gemini3_test2.sh", pick], cwd="gemini/")
+                            message = add_bold_encoding(message, False)
                         message = message + "\n"
                         print message
                         call(["python", "slack.py", message, "service-plays"])
