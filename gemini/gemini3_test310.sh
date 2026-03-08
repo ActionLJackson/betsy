@@ -2,7 +2,7 @@
 GAME=$1
 #API_KEY="AQ.Ab8RN6KR_2Dyx5k9kCobwANRNjjTY2lwjq0mjNNvPgxbVcj_ow" #joe.irgon
 #API_KEY="AQ.Ab8RN6Jb-zukrAsa9Oa0OlO1js8WKoccTE-G6-O5yB7he4-S7w" #wallstsports
-API_KEY="AIzaSyADUFS_-kMrSx45c2uGkIi2eITMbKFmxVY" #nicoleberry310
+API_KEY="AQ.Ab8RN6Kr12sDQpreITb6g_geZT8fO2befU5WwrDDIbztgXXz8Q" #nicoleberry310
 API_ENDPOINT="aiplatform.googleapis.com"
 TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1. \
     Also consider the hidden advantages of the opposite side of the bet. \
