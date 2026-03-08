@@ -2,7 +2,7 @@
 GAME=$1
 #API_KEY="AQ.Ab8RN6KR_2Dyx5k9kCobwANRNjjTY2lwjq0mjNNvPgxbVcj_ow" #joe.irgon
 #API_KEY="AQ.Ab8RN6Jb-zukrAsa9Oa0OlO1js8WKoccTE-G6-O5yB7he4-S7w" #wallstsports
-API_KEY="AIzaSyCKl-mK-2YGb9ING5xbMwFIPcRAbCpfU8Q" #nicoleberry31-
+API_KEY="AIzaSyADUFS_-kMrSx45c2uGkIi2eITMbKFmxVY" #nicoleberry310
 API_ENDPOINT="aiplatform.googleapis.com"
 TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1. \
     Also consider the hidden advantages of the opposite side of the bet. \
@@ -54,6 +54,6 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)=
-python slack.py "$API_RESPONSE" gemini
+python slack.py "$API_RESPONSE" gemini310
 cp -f approval.html ../
 cp -f gemini-link.txt ../
