@@ -141,11 +141,11 @@ for link in handicapper_links:
                             print "skipping Dustin and Jensen"
                         else:
                             print "run gemini"
-                            #call(["bash", "gemini3_test2.sh", pick], cwd="gemini/")
-                            message = add_bold_encoding(message, False)
+                            call(["bash", "gemini3_test310.sh", pick], cwd="gemini/")
+                            message = add_bold_encoding(message, True)
                         message = message + "\n"
                         print message
-                        call(["python", "slack.py", message, "service-plays"])
+                        call(["python", "slack.py", message, "ai-service-plays"])
                         c.execute("insert into temp.picks (mid) values (%s)", (midd,))
                     else:
                         print "already have a record of this message"
