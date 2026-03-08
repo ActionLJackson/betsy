@@ -46,7 +46,8 @@ response=$(curl -X POST \
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html  
+#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html  
+echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.html
 #sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.html
 perl -i -pe "print \"*== Gemini 3.0-pro: $GAME ===*\n\" if $. == 1" approval.html
 echo $API_RESPONSE > raw_response.json 
