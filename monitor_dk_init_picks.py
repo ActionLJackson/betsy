@@ -142,7 +142,7 @@ for link in handicapper_links:
                         else:
                             print "run gemini"
                             call(["bash", "gemini3_test310.sh", pick], cwd="gemini/")
-                            message = add_bold_encoding(message, True)
+                            message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
                         call(["python", "slack.py", message, "ai-service-plays"])
