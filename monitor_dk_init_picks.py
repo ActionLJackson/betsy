@@ -31,6 +31,8 @@ def add_bold_encoding(text, use_gemini=True):
             contents_gemini = f2.read()
         if "MAD_GOOD_BET" in contents:
             t = "*" + t + "*" + " <" + contents_gemini + "|Gemini Analysis>"
+            if "9.5/10" in contents or "10/10" in contents:
+                t = ":bomb: " + t
         elif "VERY_BAD_BET" in contents:
             t = "_" + t + "_" + " <" + contents_gemini + "|Gemini Analysis>"
         else:
