@@ -35,7 +35,7 @@ def add_bold_encoding(text, use_gemini=True):
             t = "_" + t + "_" + " <" + contents_gemini + "|Gemini Analysis>"
         else:
             # File exists but does not contain the word
-            t = " <" + contents_gemini + "|Gemini Analysis>"
+            t = t + " <" + contents_gemini + "|Gemini Analysis>"
             print("not approved")
         f.close()
         f2.close()
