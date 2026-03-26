@@ -6,6 +6,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
 import os
 import sys
 import gzip
@@ -19,7 +21,7 @@ chrome_options = Options()
 # #chrome_options.add_argument("--window-size=1920x1080")
 #chrome_options.add_argument("user-data-dir=selenium") 
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
-driver = webdriver.Chrome(chrome_options=chrome_options)
+driver = webdriver.Chrome(chrome_options=chrome_options,service=ChromeService(ChromeDriverManager().install()))
 
 driver.get(sys.argv[1])
 cookies = []
