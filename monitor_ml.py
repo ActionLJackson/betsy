@@ -20,7 +20,7 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=3", "selenium/pregame_ml.html"])
+call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=3", "selenium/pregame_ml.html"])
 #f.close()
 
 with open("selenium/pregame_ml.html") as fp:
