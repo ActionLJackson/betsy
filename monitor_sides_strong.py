@@ -23,7 +23,7 @@ from subprocess import call
 slack_channel = "alerts"
 
 if not print_all:
-    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
+    call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")

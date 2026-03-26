@@ -22,7 +22,7 @@ from subprocess import call
 #f = open("pregame_totals.html", "w")
 if not print_all: 
     slack_channel = "betsy-bb"
-    call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+    call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 else:
     slack_channel = "alerts"
 #f.close()
