@@ -196,10 +196,11 @@ call(["python", "monitor_totals_strong.py",print_param])
 print "sides_strong\n
 call(["python", "monitor_sides_strong.py",print_param])
 
-
-call(["python3", "get_rxforum.py"])
+# print "get rx again\n"
+# call(["python3", "get_rxforum.py"])
 
 #call(["python", "monitor_dk_init_picks.py", "print"])
+print "get dk all again\n"
 cmd = ['python', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
@@ -208,7 +209,7 @@ else:
     print(stdout)
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
-
+print "record tennis\n"
 cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
@@ -216,14 +217,15 @@ if returncode is None:
 else:
     print(stdout)
 
+# print "record wbc\n"
+# cmd = ['python', 'monitor_dk_wbc.py', 'print']
+# returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# if returncode is None:
+#     print("Process dk_ten killed due to timeout.")
+# else:
+#     print(stdout)
 
-cmd = ['python', 'monitor_dk_wbc.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 100)
-if returncode is None:
-    print("Process dk_ten killed due to timeout.")
-else:
-    print(stdout)
-
+print "record cbase\n"
 cmd = ['python', 'monitor_dk_cbase.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
