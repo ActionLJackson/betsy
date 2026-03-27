@@ -149,7 +149,7 @@ call(["python", "monitor_circa_all.py", "print"])
 
 print "get rx forum \n"
 call(["python3", "get_rxforum.py"])
-print "dk init picks again\"
+print "dk init picks again\n"
 call(["python", "monitor_dk_init_picks.py", "print"])
 print "get dk all again\n"
 cmd = ['python', 'monitor_dk_all.py', 'print']
@@ -193,7 +193,7 @@ else:
 #call(["python", "monitor_circa_init_all_convertible.py", "print"])\]
 print "totals_strong\n"
 call(["python", "monitor_totals_strong.py",print_param])
-print "sides_strong\n
+print "sides_strong\n"
 call(["python", "monitor_sides_strong.py",print_param])
 
 # print "get rx again\n"
