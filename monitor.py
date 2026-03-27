@@ -66,13 +66,18 @@ call(["git", "checkout", "master"])
 call(["git", "pull"])
 call(["git", "stash", "pop"])
 call(["./update_main_view.sh"])
+print "init picks...\n"
 call(["python", "monitor_dk_init_picks.py", "print"])
+print "monitor_sides\n"
 call(["python", "monitor_sides.py",print_param])
 #call(["python", "monitor_dk_init.py",print_param])
 #call(["python", "monitor_dk_insert.py"])
+print "monitor_total\m"
 call(["python", "monitor_totals.py",print_param])
+print "monitor_ml\m"
 call(["python", "monitor_ml.py",print_param])
-#call(["python", "monitor_bk_mlb.py"])
+#call(["python", "monitor_bk_mlb.py"]
+print "get dk_all\n"
 cmd = ['python', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
@@ -85,6 +90,7 @@ else:
 #call(["python", "monitor_dk_init_all.py", "print"])
 
 #call(["python", "monitor_circa_init_all_nba.py", "print"])
+print "circa get all\n"
 call(["python", "monitor_circa_all.py", "print"])
 # cmd = ['python', 'monitor_circa_init_all_mlb.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
@@ -141,10 +147,11 @@ call(["python", "monitor_circa_all.py", "print"])
 # call(["python", "monitor_totals_strong.py",print_param])
 # call(["python", "monitor_sides_strong.py",print_param])
 
-
-call(["python", "get_rxforum.py"])
-
+print "get rx forum \n"
+call(["python3", "get_rxforum.py"])
+print "dk init picks again\"
 call(["python", "monitor_dk_init_picks.py", "print"])
+print "get dk all again\n"
 cmd = ['python', 'monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
 if returncode is None:
@@ -183,8 +190,10 @@ else:
 #call(["python", "monitor_bk_nba.py"])
 #call(["python", "monitor_bk_ncaaf.py"])
 #call(["python", "monitor_dk_init_all_convertable.py", "print"])
-#call(["python", "monitor_circa_init_all_convertible.py", "print"])
+#call(["python", "monitor_circa_init_all_convertible.py", "print"])\]
+print "totals_strong\n"
 call(["python", "monitor_totals_strong.py",print_param])
+print "sides_strong\n
 call(["python", "monitor_sides_strong.py",print_param])
 
 
