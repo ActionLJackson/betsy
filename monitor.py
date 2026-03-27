@@ -188,7 +188,7 @@ call(["python", "monitor_totals_strong.py",print_param])
 call(["python", "monitor_sides_strong.py",print_param])
 
 
-call(["python", "get_rxforum.py"])
+call(["python3", "get_rxforum.py"])
 
 #call(["python", "monitor_dk_init_picks.py", "print"])
 cmd = ['python', 'monitor_dk_all.py', 'print']
