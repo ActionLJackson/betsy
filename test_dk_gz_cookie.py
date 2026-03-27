@@ -18,7 +18,7 @@ d
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 chrome_options.add_argument("--auto-open-devtools-for-tabs")
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9225")
 
 # Initialize Driver
 service = ChromeService(ChromeDriverManager().install())
