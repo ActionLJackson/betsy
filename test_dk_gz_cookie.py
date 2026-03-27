@@ -14,7 +14,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 #from selenium.webdriver.common.window_type import WindowType
 
 # Opens a new TAB and switches to it automatically
-d
+
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 chrome_options.add_argument("--auto-open-devtools-for-tabs")
