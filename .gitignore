@@ -9,4 +9,5 @@ pregame_total
 pregame_ml
 pregame
 gemini/raw_response.json
+raw_response.json
 *.backup
