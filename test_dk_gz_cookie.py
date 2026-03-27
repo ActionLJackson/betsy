@@ -9,8 +9,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.chrome.service import Service as ChromeService
-from webdriver_manager.chrome import ChromeDriverManager
+#from selenium.webdriver.chrome.service import Service as ChromeService
+#from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.common.window_type import WindowType
 
 # Opens a new TAB and switches to it automatically
@@ -21,8 +21,8 @@ chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 
 # Initialize Driver
-service = ChromeService(ChromeDriverManager().install())
-driver = webdriver.Chrome(options=chrome_options, service=service)
+#service = ChromeService(ChromeDriverManager().install())
+driver = webdriver.Chrome(options=chrome_options)
 
 # Ensure command line arguments exist
 if len(sys.argv) < 3:
