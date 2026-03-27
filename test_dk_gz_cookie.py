@@ -20,7 +20,7 @@ chrome_options = Options()
 # #chrome_options.add_argument("--headless")
 # #chrome_options.add_argument("--window-size=1920x1080")
 #chrome_options.add_argument("user-data-dir=selenium") 
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 driver = webdriver.Chrome(chrome_options=chrome_options,service=ChromeService(ChromeDriverManager().install()))
 
 driver.get(sys.argv[1])
@@ -39,7 +39,8 @@ for cookie in cookies:
 #driver.refresh()
 time.sleep(5)
 #driver.refresh()
-driver.get(sys.argv[1])
+url_to_open = sys.argv[1]
+driver.execute_script(f"window.open('{url_to_open}', '_blank');")
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
@@ -59,4 +60,3 @@ with gzip.open(sys.argv[2], 'w') as f:
 
 #driver.find_element_by_xpath('//a[@href="#dk-nba"]').click()
 f.close()
-driver.quit()
