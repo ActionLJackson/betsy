@@ -192,7 +192,7 @@ else:
 #call(["python", "monitor_circa_init_all_convertible.py", "print"])\]
 print "totals_strong\n"
 call(["python", "monitor_totals_strong.py",print_param])
-print "sides_strong\n
+print "sides_strong\n"
 call(["python", "monitor_sides_strong.py",print_param])
 
 # print "get rx again\n"
