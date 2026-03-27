@@ -8,6 +8,9 @@ from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.window_type import WindowType
+
+# Opens a new TAB and switches to it automatically
 
 # Initialize Chrome Options
 chrome_options = Options()
@@ -28,7 +31,7 @@ target_url = sys.argv[1]
 output_file = sys.argv[2]
 
 # Switch to first window and navigate
-driver.switch_to.window(driver.window_handles[0])
+driver.switch_to.new_window(WindowType.TAB)
 driver.get(target_url)
 
 # Wait for page load (using sleep as per your original script)
