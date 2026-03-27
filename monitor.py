@@ -149,7 +149,7 @@ call(["python", "monitor_circa_all.py", "print"])
 
 print "get rx forum \n"
 call(["python3", "get_rxforum.py"])
-print "dk init picks again\"
+print "dk init picks again\n"
 call(["python", "monitor_dk_init_picks.py", "print"])
 print "get dk all again\n"
 cmd = ['python', 'monitor_dk_all.py', 'print']
