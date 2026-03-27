@@ -11,7 +11,7 @@ from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.chrome.service import Service as ChromeService
 from webdriver_manager.chrome import ChromeDriverManager
-from selenium.webdriver.common.window_type import WindowType
+#from selenium.webdriver.common.window_type import WindowType
 
 # Opens a new TAB and switches to it automatically
 d
@@ -29,11 +29,11 @@ if len(sys.argv) < 3:
     print("Usage: python script.py <url> <output_gz_file>")
     sys.exit(1)
 
-url_to_open = sys.argv[1]
+driver.get(sys.argv[1])
 output_file = sys.argv[2]
 
 # Open URL in a new tab
-driver.switch_to.new_window(WindowType.TAB)
+#driver.switch_to.new_window(WindowType.TAB)
 
 time.sleep(8)
 
@@ -42,5 +42,5 @@ time.sleep(8)
 with gzip.open(output_file, 'wb') as f:
     f.write(driver.page_source.encode('utf-8'))
 
-print(f"Page source saved to {output_file}")
+#print(f"Page source saved to {output_file}")
 # No need for f.close() when using the 'with' statement
