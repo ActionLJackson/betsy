@@ -20,8 +20,9 @@ chrome_options = Options()
 # #chrome_options.add_argument("--headless")
 # #chrome_options.add_argument("--window-size=1920x1080")
 #chrome_options.add_argument("user-data-dir=selenium") 
+chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-driver = webdriver.Chrome(chrome_options=chrome_options,service=ChromeService(ChromeDriverManager().install()))
+driver = webdriver.Chrome(chrome_options=chrome_option,sservice=ChromeService(ChromeDriverManager().install()))
 
 driver.get(sys.argv[1])
 cookies = []
@@ -41,6 +42,7 @@ time.sleep(5)
 #driver.refresh()
 url_to_open = sys.argv[1]
 driver.execute_script(f"window.open('{url_to_open}', '_blank');")
+driver.switch_to.window(driver.window_handles[-1])
 # clickable = '//a[@href="#dk-mlb"]'
 
 # WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))

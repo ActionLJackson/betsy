@@ -25,6 +25,8 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import Select
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
 
 from subprocess import call
 
@@ -53,9 +55,12 @@ chrome_options = Options()
 # chrome_options.add_argument("--user-data-dir=selenium") 
 # chrome_options.add_argument("--disable-dev-shm-usage")  # This can help in Docker environments
 # chrome_options.add_argument('--remote-debugging-pipe')
+chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-driver = webdriver.Chrome(chrome_options=chrome_options)
-driver.get("https://www.therx.com/forums/service-plays-forum.216/#close")
+driver = webdriver.Chrome(chrome_options=chrome_option,sservice=ChromeService(ChromeDriverManager().install()))
+url_to_open="https://www.therx.com/forums/service-plays-forum.216/#close"
+driver.execute_script(f"window.open('{url_to_open}', '_blank');")
+driver.switch_to.window(driver.window_handles[-1])
 #clickable = '//span[@class="pggc-games-bar-date"]'
 #WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
 time.sleep(30)
@@ -129,4 +134,4 @@ for i in range(0,6):
                 else:
                     print "already have a record of this message"
     
-driver.quit()
+driver.switch_to.window(driver.window_handles[0])

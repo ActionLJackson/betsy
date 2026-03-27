@@ -24,7 +24,7 @@ import sys
 chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 driver = webdriver.Chrome(chrome_options=chrome_option,sservice=ChromeService(ChromeDriverManager().install()))
-
+driver.switch_to.window(driver.window_handles[0])
 driver.get(sys.argv[1])
 #clickable = '//span[@class="pggc-games-bar-date"]'
 #WebDriverWait(driver, 100).until(EC.element_to_be_clickable((By.XPATH, clickable)))
