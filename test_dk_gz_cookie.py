@@ -22,7 +22,7 @@ chrome_options = Options()
 #chrome_options.add_argument("user-data-dir=selenium") 
 chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-driver = webdriver.Chrome(chrome_options=chrome_option,sservice=ChromeService(ChromeDriverManager().install()))
+driver = webdriver.Chrome(chrome_options=chrome_options,service=ChromeService(ChromeDriverManager().install()))
 
 driver.get(sys.argv[1])
 cookies = []
