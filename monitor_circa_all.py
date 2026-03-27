@@ -27,7 +27,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/circa-" + strdate + ".all.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?bookid=circa&view=front", filename])
+    call(["python3", "test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?bookid=circa&view=front", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
