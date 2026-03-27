@@ -21,6 +21,7 @@ import sys
 # chrome_options.add_argument("--user-data-dir=selenium") 
 # chrome_options.add_argument("--disable-dev-shm-usage")  # This can help in Docker environments
 # chrome_options.add_argument('--remote-debugging-pipe')
+chrome_options.add_argument("--auto-open-devtools-for-tabs")
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 driver = webdriver.Chrome(chrome_options=chrome_option,sservice=ChromeService(ChromeDriverManager().install()))
 
@@ -34,4 +35,3 @@ with open(sys.argv[2], 'w') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 f.close()
-driver.quit()
