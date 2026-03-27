@@ -11,7 +11,10 @@ from selenium.webdriver.common.by import By
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.chrome.service import Service as ChromeService
 from webdriver_manager.chrome import ChromeDriverManager
+from selenium.webdriver.common.window_type import WindowType
 
+# Opens a new TAB and switches to it automatically
+d
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 chrome_options.add_argument("--auto-open-devtools-for-tabs")
@@ -30,8 +33,7 @@ url_to_open = sys.argv[1]
 output_file = sys.argv[2]
 
 # Open URL in a new tab
-driver.execute_script(f"window.open('{url_to_open}', '_blank');")
-driver.switch_to.window(driver.window_handles[-1])
+driver.switch_to.new_window(WindowType.TAB)
 
 time.sleep(8)
 
