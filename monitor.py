@@ -246,10 +246,10 @@ times_of_interest = [
     (11, 15),  # 11:15 AM
 ]
 times_of_interest_jd = [
-    (3,15)
-    (3,30)
-    (3,45)
-    (4,00)
+    (3,15),
+    (3,30),
+    (3,45),
+    (4,00),
 ]
 
 # Get current datetime
