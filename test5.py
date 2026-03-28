@@ -44,4 +44,4 @@ time.sleep(30)
 with open(output_file, 'wb') as f:
     f.write(driver.page_source.encode('utf-8'))
 
-print(f"Successfully saved source to {output_file}")
+#print(f"Successfully saved source to {output_file}")
