@@ -18,11 +18,11 @@ from selenium.webdriver.chrome.service import Service as ChromeService
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 #chrome_options.add_argument("--auto-open-devtools-for-tabs")
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222z")
 
 # Initialize Driver
-service = ChromeService(ChromeDriverManager().install())
-driver = webdriver.Chrome(options=chrome_options, service=service)
+#service = ChromeService(ChromeDriverManager().install())
+driver = webdriver.Chrome(options=chrome_options)
 
 # Ensure command line arguments exist
 if len(sys.argv) < 3:
