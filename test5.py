@@ -7,15 +7,15 @@ from selenium.webdriver.chrome.service import Service as ChromeService
 from webdriver_manager.chrome import ChromeDriverManager
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.window_type import WindowType
+#from selenium.webdriver.common.by import By
+#from selenium.webdriver.common.window_type import WindowType
 
 # Opens a new TAB and switches to it automatically
 
 # Initialize Chrome Options
 chrome_options = Options()
-chrome_options.add_argument("--auto-open-devtools-for-tabs")
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+#chrome_options.add_argument("--auto-open-devtools-for-tabs")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
 
 # Setup Driver
 # Note: Ensure Chrome is already running with --remote-debugging-port=9222
@@ -31,7 +31,7 @@ target_url = sys.argv[1]
 output_file = sys.argv[2]
 
 # Switch to first window and navigate
-driver.switch_to.new_window(WindowType.TAB)
+#driver.switch_to.new_window(WindowType.TAB)
 driver.get(target_url)
 
 # Wait for page load (using sleep as per your original script)
