@@ -19,8 +19,8 @@ chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
 
 # Setup Driver
 # Note: Ensure Chrome is already running with --remote-debugging-port=9222
-service = ChromeService(ChromeDriverManager().install())
-driver = webdriver.Chrome(options=chrome_options, service=service)
+#service = ChromeService(ChromeDriverManager().install())
+driver = webdriver.Chrome(options=chrome_options)
 
 # Check for required arguments
 if len(sys.argv) < 3:
