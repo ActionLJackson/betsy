@@ -33,7 +33,9 @@ with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
         
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    # Remove any arrows or extra whitespace
+    text = re.sub(r'[▲▼]', '', text).strip()
+    match = re.search(r'(\d+)%', text)
     try:
         d = int(match.group(1))
     except:
@@ -142,178 +144,115 @@ def translate_team_name_to_code(team_name):
         return team_name
 
 
-all_sports = soup.find(class_='freezetable')
-table_heads = all_sports.find_all('thead')
-table_bodies = all_sports.find_all('tbody')
-for i, thead in enumerate(table_heads):
-    # Extract the heading text
-    headers = [header.text.strip() for header in thead.find_all('th')]
-    
-    # Find the rows under the corresponding tbody
-    try:
-        tbody = table_bodies[i]
-        rows = tbody.find_all('tr')
-    except Exception as e:
-        print e
+all_sports_containers = soup.find_all(class_='sp-table-wrap')
+
+for container in all_sports_containers:
+    table = container.find('table', class_='sp-table')
+    if not table:
+        continue
+        
+    thead = table.find('thead')
+    tbody = table.find('tbody')
+    if not thead or not tbody:
+        continue
+
+    sport_name_th = thead.find('th', class_='sp-sport-name')
+    if not sport_name_th:
         continue
     
-    print" Section ", i + 1 
-    print "Headers: ", headers
-
-    sport_id=""
-
-    try:
-       info = headers[0].split("-")
-       date_ = info[1].strip()
-       sport_id = info[0].strip()
-       print "sport: ", sport_id
-       print "date: " , date_
-       date = dt.datetime.strptime(date_ + " 2026","%A,%b %d %Y")
-       print date_, " converted: ", date
-    except:
-        today_date = dt.datetime.now().date()
-        print "something went wrong"      
-         # Format the date as required by PostgreSQL
-        formatted_date = today_date.strftime('%Y-%m-%d')
-        date = formatted_date
-        #date = "now()"
+    sport_id = ""
+    current_year = dt.datetime.now().year
+    date = dt.datetime.now().date()
     
-    # Loop through rows and extract cell data
-    for row in rows:
-        cells = [cell.text.strip() for cell in row.find_all('td')]
-        #print "Row: ", cells
+    try:
+        # Extract "NBA - Sunday, Mar 29" logic
+        full_span = sport_name_th.find('span', class_='sp-full')
+        date_str = full_span.text.strip() if full_span else ""
+        link = sport_name_th.find('a')
+        if link:
+            # Get "NBA" from "NBA - Sunday, Mar 29Mar 29"
+            sport_id = link.text.split('-')[0].strip()
+            
+        if date_str:
+            # "Sunday, Mar 29" -> "Mar 29"
+            clean_date = date_str.split(',')[1].strip() if ',' in date_str else date_str
+            date = dt.datetime.strptime(clean_date + " " + str(current_year), "%b %d %Y")
+        
+        print "\nsport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')
+    except Exception as e:
+        print "Error parsing header:", e
 
-#query = "INSERT into sports.data as rd (date, rot, tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml) VALUES (%s::date, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date,rot)" \
-#       " DO UPDATE SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s where rd.date::date=%s::date and rd.rot=%s"
     query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
-#for sports in all_sports:
-    #sport_id = sports.get('id')
-    #print "sport_id", sport_id
-    if sport_id not in ["dk-cbbbystate","dk-ufc"]:
-        for games in tbody.find_all('tr'):
-            data = games.find_all('td')
-            if len(data) > 0:
-                x = 0
-                print "length of data:", len(data)
-                try:
-                    #x = data[0]['data-sort']
-                    links = data[0].find_all('a',href=True)
-                    url = links[0]['href']
-                    gameid = parse_dkid(url)
-                    print "gameid: ", gameid, "found url", url, 
-                    filename2 = "selenium/circa-" + gameid + ".html.gz"
+    # Iterate through rows in pairs (Away row, then Home row)
+    all_rows = tbody.find_all('tr', class_='sp-row')
+    for i in range(0, len(all_rows), 2):
+        try:
+            away_row = all_rows[i]
+            home_row = all_rows[i+1]
+            
+            away_data = away_row.find_all('td')
+            home_data = home_row.find_all('td')
+            
+            if len(away_data) < 11: continue
 
-                    
-                except Exception as e:
-                    print(e)
-                    continue
-
-
-                try:
-                    y = int(x)
-                except:
-                    print "cant find rot, using gameid"
-                    try: 
-                        x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
-                    except:
-                        print "cant find gameid"
-
-                teams = "yada yada yada yada"
-                try:
-                    teams = data[0].text.encode("ascii", "ignore")
-                    tms = teams.split()
-                    nonsense = []
-                    # for team in tms:
-                    #     print team
-                        # try: 
-                        #     print team.text.split()[0]
-                        #     tms.append(team.text.split()[0])
-                        # except:
-                        #     print team.text
-                        #     nonsense.append(team.text)
-
-
-                    if sport_id in ["MLB"]:
-                        print "converting MLB method"
-                        away_team = translate_team_name_to_code(tms[1])
-                        home_team = translate_team_name_to_code(tms[3])
-                    elif sport_id in ["NHL"]: 
-                        tms_ = tms[0].split()
-                        tms_2 = tms[1].split()
-                        away_team = tms_[0]
-                        home_team = tms_2[0]
-                    else:                       
-                        # Within each cell, the team names are in 'a' tags with this specific class.
-                        team_links = data[0].find_all('a', class_='txt-color-vsinred')
-                        
-                        if len(team_links) >= 2:
-                            away_team = team_links[0].text.strip()
-                            home_team = team_links[1].text.strip()
-                            if sport_id in ["NFL", "NBA"]:
-                                away_team_ = away_team.split()
-                                away_team = away_team_[len(away_team_)-1]
-                                home_team_ = home_team.split()
-                                home_team = home_team_[len(home_team_)-1]
-                            else:
-                                away_team = translate_team_name(away_team,TEAM_NAME_MAPPING)
-                                home_team = translate_team_name(home_team,TEAM_NAME_MAPPING)
-                        else:
-                            away_team = tms[1]
-                            home_team = tms[3]
-                    print "\naway:", away_team, "home: ", home_team
-                except Exception as e:
-                    print e
-                    print "no team name data"
-                    away_team = "naaaaa"
-                    home_team = "nnnnnaaa"
+            # Get Game ID and Team Names
+            gameid = "n/a"
+            btn = away_row.find('button', class_='sp-act-history')
+            if btn and btn.has_attr('data-gamecode'):
+                gameid = btn['data-gamecode']
+            
+            # Find team links
+            away_team_link = away_row.find('a', class_='sp-team-link')
+            home_team_link = home_row.find('a', class_='sp-team-link')
+            
+            if not away_team_link or not home_team_link:
+                continue
                 
-
-                try:
-                    tickets_rl = parse_perc(data[3].text)
-                    handle_rl = parse_perc(data[2].text)
-                except:
-                    print "no 1st column data"
-                    tickets_rl = 0
-                    handle_rl = 0
-                
-                try: 
-                    tickets_total = parse_perc(data[6].text)
-                    handle_total = parse_perc(data[5].text)
-                except:
-                    print "no 2nd column data"
-                    tickets_total = 0
-                    handle_total = 0
-
-                try:
-                    tickets_ml = parse_perc(data[9].text)
-                    handle_ml = parse_perc(data[8].text)
-                except:
-                    print "no 3rd column data"
-                    tickets_ml = 0
-                    handle_ml = 0
-
-                print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
-
-                cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
-                try:
-                    if cur.rowcount > 0:
-                        row = cur.fetchone()
-                        print "DK found id! :", row[0]
-                    else:
-                        print "trying one other method"
-                        cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, tms[0], tms[2]))
-                        if cur.rowcount > 0:
-                            row = cur.fetchone()
-                            print "DK found id! :", row[0]
-                except Exception as e:
-                    print e
-
+            away_team = away_team_link.text.strip()
+            home_team = home_team_link.text.strip()
+            
+            # Clean names for specific sports
+            if sport_id in ["NFL", "NBA"]:
+                away_team = away_team.split()[-1]
+                home_team = home_team.split()[-1]
+            elif sport_id == "MLB":
+                away_team = translate_team_name_to_code(away_team)
+                home_team = translate_team_name_to_code(home_team)
+            elif sport_id == "NHL":
+                away_team = away_team.split()[0]
+                home_team = home_team.split()[0]
             else:
-               print "not a game column"
-    else:
-        print "skipping this sport"
+                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+
+            # Extract Percentages
+            # Spread: Handle (3), Bets (4)
+            handle_rl = parse_perc(away_data[3].text)
+            tickets_rl = parse_perc(away_data[4].text)
+            
+            # Total: Handle (6), Bets (7)
+            handle_total = parse_perc(away_data[6].text)
+            tickets_total = parse_perc(away_data[7].text)
+            
+            # Moneyline: Handle (9), Bets (10)
+            handle_ml = parse_perc(away_data[9].text)
+            tickets_ml = parse_perc(away_data[10].text)
+
+            print "game: {} @ {} dkid: {} date: {}".format(away_team, home_team, gameid, date)
+            
+            # Execute Update
+            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+            
+            if cur.rowcount > 0:
+                res = cur.fetchone()
+                print "Circa Update Successful! DB ID:", res[0]
+            else:
+                print "No record found in DB to update."
+
+        except Exception as e:
+            print "Error processing row pair:", e
+            continue
             
        
 
