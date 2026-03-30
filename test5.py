@@ -16,7 +16,7 @@ from selenium.webdriver.support import expected_conditions as EC
 chrome_options = Options()
 #chrome_options.add_argument("--auto-open-devtools-for-tabs")
 port = sys.argv[3] if len(sys.argv) > 3 else "9222"
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 
 # Setup Driver
 # Note: Ensure Chrome is already running with --remote-debugging-port=9222
