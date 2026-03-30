@@ -170,8 +170,8 @@ for container in all_sports_containers:
         
         # Strip the day name to parse the date
         # "Sunday, Mar 29" -> "Mar 29"
-        #clean_date = date_str.split(',')[1].strip() if ',' in date_str else date_str
-        date = dt.datetime.strptime(date_str + " 2026", "%A, %b %d %Y")
+        clean_date = info.find('span', class_='sp-short').text.strip()
+        date = dt.datetime.strptime(clean_date + " 2026", "%b %d %Y")
         print "sport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')
     except Exception as e:
         print "Date parsing error:", e
