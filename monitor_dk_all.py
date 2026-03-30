@@ -143,6 +143,8 @@ def translate_team_name_to_code(team_name):
         return team_name
 
 
+all_sports_containers = soup.find_all(class_='sp-table-wrap')
+
 for container in all_sports_containers:
     table = container.find('table', class_='sp-table')
     if not table:
