@@ -1,7 +1,7 @@
 import pickle
 import time
 import os
-i3mport sys
+import sys
 import gzip
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -19,7 +19,7 @@ chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 #chrome_options.add_argument("--auto-open-devtools-for-tabs")
 port = sys.argv[3] if len(sys.argv) > 3 else "9222"
-chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 
 # Initialize Driver
 #service = ChromeService(ChromeDriverManager().install())
