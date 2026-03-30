@@ -166,7 +166,7 @@ for container in all_sports_containers:
     
     try:
         # Extract "NBA - Sunday, Mar 29" logic
-        full_span = sport_name_th.find('span', class_='sp-full')
+        full_span = sport_name_th.find('span', class_='sp-short')
         date_str = full_span.text.strip() if full_span else ""
         link = sport_name_th.find('a')
         if link:
