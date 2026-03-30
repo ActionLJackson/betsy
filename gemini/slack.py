@@ -10,13 +10,13 @@ slack_client = SlackClient("xoxb-624891322981-1292743175765-ptU1fMYpDYOdhtIyImLf
 try:
     ch = sys.argv[2]
 except Exception as e:
-    print e
+    print(e)
     ch = "betsy-bb"
 
 try:
     text = str(sys.argv[1]).replace("\\n", "\n")
 except Exception as e:
-    print e
+    print(e)
     text = "no message"
 
 
