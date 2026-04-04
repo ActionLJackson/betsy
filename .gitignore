@@ -8,9 +8,6 @@ pregame_side
 pregame_total
 pregame_ml
 pregame
-<<<<<<< Updated upstream
 gemini/raw_response.json
-=======
->>>>>>> Stashed changes
 raw_response.json
 *.backup
