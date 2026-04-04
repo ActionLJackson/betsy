@@ -8,7 +8,7 @@ import psycopg2
 from bs4 import BeautifulSoup
 from subprocess import call
 
---- Configuration & DB Connection ---
+#--- Configuration & DB Connection ---
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
     conn.autocommit = True
