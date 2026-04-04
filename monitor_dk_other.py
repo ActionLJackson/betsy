@@ -4,18 +4,18 @@ import re
 import gzip
 import sys
 import datetime as dt
-#import psycopg2
+import psycopg2
 from bs4 import BeautifulSoup
 from subprocess import call
 
-# --- Configuration & DB Connection ---
-# try:
-#     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
-#     conn.autocommit = True
-#     cur = conn.cursor()
-# except Exception as e:
-#     print(f"I am unable to connect to the database: {e}")
-#     sys.exit(1)
+--- Configuration & DB Connection ---
+try:
+    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+    conn.autocommit = True
+    cur = conn.cursor()
+except Exception as e:
+    print(f"I am unable to connect to the database: {e}")
+    sys.exit(1)
 
 try:
     print_all = bool(len(sys.argv) > 1 and sys.argv[1] == "print")
@@ -113,7 +113,7 @@ for label_tag in labels:
                     })
 
 # 3. Iterate through leagues
-#query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
+query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
 
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
@@ -129,72 +129,72 @@ for league_info in leagues_to_process:
     if not os.path.exists(filename):
         continue
 
-    # with gzip.open(filename, "rb") as fp:
-    #     soup = BeautifulSoup(fp, "html.parser")
+    with gzip.open(filename, "rb") as fp:
+        soup = BeautifulSoup(fp, "html.parser")
 
-    # for container in soup.find_all(class_='sp-table-wrap'):
-    #     table = container.find('table', class_='sp-table')
-    #     if not table: continue
+    for container in soup.find_all(class_='sp-table-wrap'):
+        table = container.find('table', class_='sp-table')
+        if not table: continue
             
-    #     thead = table.find('thead')
-    #     tbody = table.find('tbody')
-    #     if not thead or not tbody: continue
+        thead = table.find('thead')
+        tbody = table.find('tbody')
+        if not thead or not tbody: continue
 
-    #     # Parse Sport and Date safely
-    #     header_th = thead.find('th')
-    #     if not header_th: continue
+        # Parse Sport and Date safely
+        header_th = thead.find('th')
+        if not header_th: continue
         
-    #     try:
-    #         sport_id = header_th.text.split("-")[0].strip()
-    #         clean_date_tag = header_th.find('span', class_='sp-short')
-    #         if clean_date_tag:
-    #             date_val = dt.datetime.strptime(clean_date_tag.text.strip() + " 2026", "%b %d %Y")
-    #         else:
-    #             date_val = dt.datetime.now()
-    #     except Exception as e:
-    #         print(f"Date parsing error: {e}")
-    #         date_val = dt.datetime.now()
+        try:
+            sport_id = header_th.text.split("-")[0].strip()
+            clean_date_tag = header_th.find('span', class_='sp-short')
+            if clean_date_tag:
+                date_val = dt.datetime.strptime(clean_date_tag.text.strip() + " 2026", "%b %d %Y")
+            else:
+                date_val = dt.datetime.now()
+        except Exception as e:
+            print(f"Date parsing error: {e}")
+            date_val = dt.datetime.now()
 
-    #     all_rows = tbody.find_all('tr', class_='sp-row')
-    #     for i in range(0, len(all_rows), 2):
-    #         try:
-    #             away_row = all_rows[i]
-    #             home_row = all_rows[i+1]
-    #             away_data = away_row.find_all('td')
-    #             if len(away_data) < 11: continue
+        all_rows = tbody.find_all('tr', class_='sp-row')
+        for i in range(0, len(all_rows), 2):
+            try:
+                away_row = all_rows[i]
+                home_row = all_rows[i+1]
+                away_data = away_row.find_all('td')
+                if len(away_data) < 11: continue
 
-    #             gameid = parse_dkid(away_row)
-    #             away_link = away_row.find('a', class_='sp-team-link')
-    #             home_link = home_row.find('a', class_='sp-team-link')
-    #             if not away_link or not home_link: continue
+                gameid = parse_dkid(away_row)
+                away_link = away_row.find('a', class_='sp-team-link')
+                home_link = home_row.find('a', class_='sp-team-link')
+                if not away_link or not home_link: continue
                     
-    #             away_team = away_link.text.strip()
-    #             home_team = home_link.text.strip()
+                away_team = away_link.text.strip()
+                home_team = home_link.text.strip()
                 
-    #             # Standardize team names
-    #             if sport_id in ["NFL", "NBA"]:
-    #                 away_team, home_team = away_team.split()[-1], home_team.split()[-1]
-    #             elif sport_id == "MLB":
-    #                 away_team = translate_team_name_to_code(away_team)
-    #                 home_team = translate_team_name_to_code(home_team)
-    #             else:
-    #                 away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-    #                 home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+                # Standardize team names
+                if sport_id in ["NFL", "NBA"]:
+                    away_team, home_team = away_team.split()[-1], home_team.split()[-1]
+                elif sport_id == "MLB":
+                    away_team = translate_team_name_to_code(away_team)
+                    home_team = translate_team_name_to_code(home_team)
+                else:
+                    away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                    home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
 
-    #             # Extraction
-    #             h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
-    #             h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
-    #             h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
+                # Extraction
+                h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
+                h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
+                h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
 
-    #             if print_all:
-    #                 print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
+                if print_all:
+                    print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
 
-    #             # cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
-    #             # if cur.rowcount > 0:
-    #             #     print(f"DB Update Success: {gameid}")
-    #             # else:
-    #             #     if print_all: print("No matching DB record.")
+                cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
+                if cur.rowcount > 0:
+                    print(f"DB Update Success: {gameid}")
+                else:
+                    if print_all: print("No matching DB record.")
 
-    #         except Exception as e:
-    #             print(f"Error processing row pair: {e}")
-    #             continue
+            except Exception as e:
+                print(f"Error processing row pair: {e}")
+                continue
