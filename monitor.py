@@ -257,10 +257,35 @@ times_of_interest = [
     (11, 15),  # 11:15 AM
 ]
 times_of_interest_jd = [
-    (3,15),
-    (3,30),
-    (3,45),
-    (4,00),
+    (12,00),
+    (12,30),
+    (13,00),
+    (13,30),    
+    (13,00),    
+    (14,15),
+    (12,30),
+    (14,45),
+    (15,00),
+    (15,15),
+    (15,30),    
+    (15,45),    
+    (16,00),
+    (16,15),
+    (16,30),
+    (16,45),
+    (17,00),
+    (17,15),    
+    (17,30),
+    (17,45),
+    (18,00),
+    (18,15),
+    (18,30),
+    (18,45),
+    
+]
+
+times_of_interest_all_data = [
+    (23,45),
 ]
 
 # Get current datetime
@@ -288,15 +313,23 @@ for interest_hour, interest_minute in times_of_interest:
         call(["python", "monitor_sides_strong.py", "print"])
         call(["python", "monitor_totals_strong.py", "print"])
 
-for interest_hour, interest_minute in times_of_interest:
+for interest_hour, interest_minute in times_of_interest_jd:
     interest_time = time_to_datetime(interest_hour, interest_minute)
     # Calculate difference in minutes
     difference = (now - interest_time).total_seconds() / 60
     if abs(difference) <= 10:
         # Your if block here
-        print("The current time within 10m of 3 or 4PM.. checking JD")
-        #call(["python", "monitor_jd.py", "print"], cwd="gemini/") #TODO fix this
+        print("The current time within 10 minutes of noon.. checking JD every 10 minutes")
+        call(["python3", "monitor_jd.py", "print"], cwd="gemini/") 
 
+for interest_hour, interest_minute in times_of_interest_all_data:
+    interest_time = time_to_datetime(interest_hour, interest_minute)
+    # Calculate difference in minutes
+    difference = (now - interest_time).total_seconds() / 60
+    if abs(difference) <= 10:
+        # Your if block here
+        print("The current time within 10 minutes of 11:45 PM.. checking all data")
+        call(["python3", "monitor_dk_other.py", "print"], cwd="gemini/") 
 # times_of_interest = [
 #     (16, 15),   # 8:45 AM
 #     (17, 15),  # 5:15 AM
