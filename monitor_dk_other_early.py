@@ -96,7 +96,7 @@ picker_filename = f"selenium/dk-{strdate}.other.html.gz"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
 else:
-    yesterday_ = dt.datetime.yesterday()
+    yesterday_ = dt.datetime.now() - dt.timedelta(days=1)
     strdate = yesterday_.strftime("%Y-%m-%d")  
     picker_filename = f"selenium/dk-{strdate}.other.html.gz"
 
