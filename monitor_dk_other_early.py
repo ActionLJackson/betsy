@@ -224,13 +224,13 @@ for league_info in leagues_to_process:
                     print(f"DB Update Success: {gameid}")
 
                     pick_me = False
-                    if game_date == strdate:
-                        print "date is today! "
+                    if date_val.strftime("%Y-%m-%d") == strdate:
+                        print("date is today! ")
                         pick_me = True
                         msg = ""
                     
 
-                    if (['TEN', 'UFC', 'CBASE'] in sport_id) and pick_me:
+                    if (sport_id in ['TEN', 'UFC', 'CBASE']) and pick_me:
                         if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
                             if (dk_gap) <= 0 and dk_gap_ml <= 0:
                                 take_team = away_team
@@ -269,9 +269,9 @@ for league_info in leagues_to_process:
                                 
                             if abs(dk_gap_t)>=30:
                                 if (dk_gap_t) < 0:
-                                    instructions = "Take UNDER " + spread_total + " " + away_team + " against " + home_team
+                                    instructions = "Take UNDER " + spread_t + " " + away_team + " against " + home_team
                                 else:
-                                    instructions = "Take OVER "  + spread_total + " " + away_team + " against " + home_team
+                                    instructions = "Take OVER "  + spread_t + " " + away_team + " against " + home_team
                                 
                                 gap_text = "*" + str(dk_gap_t) + "% dk_gap_t*"
                                 msg = msg + instructions + " " + gap_text + "\n"
@@ -280,7 +280,7 @@ for league_info in leagues_to_process:
                                 print("sending alert: ")
                                 if print_all:
                                     print(msg)
-                                    call(["python", "slack.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
+                                    call(["python3", "slack3.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
                 else:
                     print("No matching DB record.")
 
