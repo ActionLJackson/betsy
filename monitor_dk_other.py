@@ -177,8 +177,8 @@ for league_info in leagues_to_process:
                 if len(away_data) < 11: continue
 
                 gameid = parse_dkid(away_row)
-                away_link = away_row.find('a', class_='sp-team-link')
-                home_link = home_row.find('a', class_='sp-team-link')
+                away_link = away_row.find('td', class_='sp-cell-team')
+                home_link = home_row.find('td', class_='sp-cell-team')
                 if not away_link or not home_link: continue
                     
                 away_team = away_link.text.strip()
