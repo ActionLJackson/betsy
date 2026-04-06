@@ -149,6 +149,7 @@ for league_info in leagues_to_process:
         call(["python3", "test_dk_gz_cookie.py", target_url, filename])
         
     if not os.path.exists(filename):
+        print("cant find file", filename)
         continue
 
     with gzip.open(filename, "rb") as fp:
