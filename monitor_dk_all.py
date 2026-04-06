@@ -211,6 +211,9 @@ for container in all_sports_containers:
             elif sport_id == "MLB":
                 away_team = translate_team_name_to_code(away_team)
                 home_team = translate_team_name_to_code(home_team)
+            elif sport_id == "NHL":
+                away_team = away_team.split()[0]
+                home_team = home_team.split()[0]
             else:
                 away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
                 home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
