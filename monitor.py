@@ -320,7 +320,7 @@ for interest_hour, interest_minute in times_of_interest_jd:
     if abs(difference) <= 10:
         # Your if block here
         print("The current time within 10 minutes of noon.. checking JD every 10 minutes")
-        call(["python3", "monitor_jd.py", "print"], cwd="gemini/") 
+        call(["python3", "monitor_jd.py", "print"]) 
 
 for interest_hour, interest_minute in times_of_interest_all_data:
     interest_time = time_to_datetime(interest_hour, interest_minute)
@@ -329,25 +329,5 @@ for interest_hour, interest_minute in times_of_interest_all_data:
     if abs(difference) <= 10:
         # Your if block here
         print("The current time within 10 minutes of 11:45 PM.. checking all data")
-        call(["python3", "monitor_dk_other.py", "print"], cwd="gemini/") 
-# times_of_interest = [
-#     (16, 15),   # 8:45 AM
-#     (17, 15),  # 5:15 AM
-#     (18, 45),  # 6:45 PM
-#     (19, 45),   # 7:45 PM
-#     (20, 45),   # 8:45 PM
-#     (21, 45),   #  9:45 PM
-#     (22, 45)  # 10:45 PM
-# ]
+        call(["python3", "monitor_dk_other.py", "print"]) 
 
-# for interest_hour, interest_minute in times_of_interest_nba:
-#     interest_time = time_to_datetime(interest_hour, interest_minute)
-#     # Calculate difference in minutes
-#     difference = (now - interest_time).total_seconds() / 60
-#     if abs(difference) <= 10:
-#         # Your if block here
-#         print("The current time within 10m of expected time for nba summer")
-#         call(["python", "monitor_dk_insert_nbasummer.py", "print"])
-#         break
-#     else:
-#         print("The current time is not one of the specified times.")
