@@ -96,7 +96,9 @@ picker_filename = f"selenium/dk-{strdate}.other.html.gz"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
 else:
-    picker_filename = "selenium/dk-2026-04-05.other.html.gz"
+    yesterday_ = dt.datetime.yesterday()
+    strdate = yesterday_.strftime("%Y-%m-%d")  
+    picker_filename = f"selenium/dk-{strdate}.other.html.gz"
 
 if not os.path.exists(picker_filename):
     print("Picker file not found. Exiting.")
@@ -145,11 +147,9 @@ for league_info in leagues_to_process:
     games = league_info['games']
     
     filename = f"selenium/dk-{strdate}.{sport_name}.{league_id}.html.gz"
-    
+    print(f"\n--- Processing {sport_name} (ID: {league_id}) games: {games} ---\n")
     if print_all:
-        print(f"\n--- Processing {sport_name} (ID: {league_id}) games: {games} ---\n")
         call(["python3", "test_dk_gz_cookie.py", target_url, filename])
-        
     if not os.path.exists(filename):
         print("cant find file", filename)
         continue
