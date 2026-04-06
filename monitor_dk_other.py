@@ -156,12 +156,9 @@ for league_info in leagues_to_process:
         tbody = table.find('tbody')
         if not thead or not tbody: continue
 
-        # Parse Sport and Date safely
-        header_th = thead.find('th')
-        if not header_th: continue
         
         try:
-            sport_id = header_th.text.split("-")[0].strip()
+            sport_id = sport_name
             clean_date_tag = header_th.find('span', class_='sp-short')
             if clean_date_tag:
                 date_val = dt.datetime.strptime(clean_date_tag.text.strip() + " 2026", "%b %d %Y")

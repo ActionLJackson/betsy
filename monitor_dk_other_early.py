@@ -95,6 +95,8 @@ strdate = today_.strftime("%Y-%m-%d")
 picker_filename = f"selenium/dk-{strdate}.other.html.gz"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
+else:
+    picker_filename = "selenium/dk-2026-04-05.other.html.gz"
 
 if not os.path.exists(picker_filename):
     print("Picker file not found. Exiting.")
