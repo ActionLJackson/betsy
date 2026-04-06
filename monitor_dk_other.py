@@ -106,24 +106,39 @@ for label_tag in labels:
                 sport_match = re.search(r'sport=([^&]+)', href)
                 league_match = re.search(r'league=([^&]+)', href)
                 if sport_match and league_match:
+                    count_div = card.find(class_='sp-league-count')
+                    games = 0
+                    if count_div:
+                        try:
+                            games = int(re.sub(r'[^\d+]', '', count_div.get_text(strip=True)))
+                        except Exception:
+                            pass
+
                     leagues_to_process.append({
                         'sport': sport_match.group(1),
                         'league': league_match.group(1),
-                        'url': "https://data.vsin.com/betting-splits/" + href
+                        'url': "https://data.vsin.com/betting-splits/" + href,
+                        'games': games
                     })
 
+leagues_to_process.sort(key=lambda x: x['games'], reverse=True)
+
+
 # 3. Iterate through leagues
-query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
+query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (dk_id) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, sport=EXCLUDED.sport, date=EXCLUDED.date, away_team=EXCLUDED.away_team, home_team=EXCLUDED.home_team RETURNING id"
 
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
     league_id = league_info['league']
     target_url = league_info['url']
+    games = league_info['games']
+    if games == 0:
+        continue
     
     filename = f"selenium/dk-{strdate}.{sport_name}.{league_id}.html.gz"
     
     if print_all:
-        print(f"\n--- Processing {sport_name} (ID: {league_id}) ---")
+        print(f"\n--- Processing {sport_name} (ID: {league_id}) (Games: {games} --\n")
         call(["python3", "test_dk_gz_cookie.py", target_url, filename])
         
     if not os.path.exists(filename):
@@ -171,15 +186,8 @@ for league_info in leagues_to_process:
                 away_team = away_link.text.strip()
                 home_team = home_link.text.strip()
                 
-                # Standardize team names
-                if sport_id in ["NFL", "NBA"]:
-                    away_team, home_team = away_team.split()[-1], home_team.split()[-1]
-                elif sport_id == "MLB":
-                    away_team = translate_team_name_to_code(away_team)
-                    home_team = translate_team_name_to_code(home_team)
-                else:
-                    away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-                    home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
 
                 # Extraction
                 h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
