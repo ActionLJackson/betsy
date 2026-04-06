@@ -30,17 +30,15 @@ except Exception as e:
 
 # Selenium Setup
 chrome_options = Options()
-chrome_options.add_argument("--auto-open-devtools-for-tabs")
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
 
 # Fixed: chrome_options keyword and service object
 driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
 
 url_to_open = "https://www.therx.com/forums/service-plays-forum.216/#close"
-driver.execute_script(f"window.open('{url_to_open}', '_blank');")
-driver.switch_to.window(driver.window_handles[-1])
+driver.get(url_to_open)
 
-time.sleep(30)
+time.sleep(15)
 # Python 3: BeautifulSoup handles the driver.page_source (string) directly without manual encoding
 soup = BeautifulSoup(driver.page_source, "html.parser")
 
@@ -114,4 +112,4 @@ for i in range(0, 6):
                 else:
                     print("already have a record of this message")
 
-driver.switch_to.window(driver.window_handles[0])
+driver.quit()
