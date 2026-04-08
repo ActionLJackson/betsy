@@ -158,6 +158,16 @@ for link in handicapper_links:
                             print "run gemini"
                             if "TEN" in full_game_id:
                                 call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                            elif "CBASE" in full_game_id:
+                                call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                            elif "MLB" in full_game_id:
+                                call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                            elif "NBA" in full_game_id:
+                                call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                            elif "NHL" in full_game_id:
+                                call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                            elif "NFL" in full_game_id:
+                                call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                             else:
                                 call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                             message = add_bold_encoding(message)

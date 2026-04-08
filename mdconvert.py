@@ -5,6 +5,8 @@ from markdownify import markdownify as md
 
 folder_path = 'todays_splits'
 tennis_list = []
+cbase_list = []
+soccer_list = []
 def combine_markdown_files(markdown_list, output_name):
     # Join the files with extra newlines and a separator
     # \n\n---\n\n creates a visual and structural break
@@ -24,14 +26,22 @@ for local_html_path in glob.glob(os.path.join(folder_path, '*.html')):
 
     if "TEN" in destination_name:
         tennis_list.append(markdown_content)
-        call(["rm", local_html_path])
+    elif "CBASE" in destination_name:
+        cbase_list.append(markdown_content)
+    elif "SOCCER" in destination_name:
+        soccer_list.append(markdown_content)
     else: 
         with open(destination_name, 'w', encoding='utf-8') as f:
             f.write(markdown_content)
     
+    call(["rm", local_html_path])
     print(f"Saved {destination_name}")
 
 combine_markdown_files(tennis_list, "todays_splits/TEN.md")
 print("Saved TEN.md")
+combine_markdown_files(cbase_list, "todays_splits/CBASE.md")
+print("Saved CBASE.md")
+combine_markdown_files(soccer_list, "todays_splits/SOCCER.md")
+print("Saved SOCCER.md")
 
 
