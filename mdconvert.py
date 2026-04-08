@@ -11,7 +11,7 @@ def combine_markdown_files(markdown_list, output_name):
     # Join the files with extra newlines and a separator
     # \n\n---\n\n creates a visual and structural break
     combined_content = "\n\n---\n\n".join(markdown_list)
-    with open(output_name, "w") as f:
+    with open(output_name, "w", encoding='utf-8') as f:
         f.write(combined_content)
 
 for local_html_path in glob.glob(os.path.join(folder_path, '*.html')):
