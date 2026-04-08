@@ -25,8 +25,7 @@ except Exception as e:
     print(f"Error getting text: {e}")
     text = "no message"
 
-response = slack_client.api_call(
-        "chat.postMessage",
+response = slack_client.chat_postMessage(
         channel=ch,
         text=text
     )
