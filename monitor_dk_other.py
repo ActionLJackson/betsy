@@ -125,7 +125,7 @@ leagues_to_process.sort(key=lambda x: x['games'], reverse=True)
 
 
 # 3. Iterate through leagues
-query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (dk_id) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, sport=EXCLUDED.sport, date=EXCLUDED.date, away_team=EXCLUDED.away_team, home_team=EXCLUDED.home_team RETURNING id"
+query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date, away_team, home_team) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, dk_id=EXCLUDED.dk_id, sport=EXCLUDED.sport RETURNING id"
 
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
