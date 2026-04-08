@@ -33,7 +33,7 @@ response = slack_client.chat_postMessage(
 if response["ok"]:
     ts = response["ts"]
     channel = response["channel"]
-    if channel == "gemini":
+    if channel == "gemini310":
         permalink_response = slack_client.chat_getPermalink(
             channel=channel,
             message_ts=ts

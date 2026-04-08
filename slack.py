@@ -29,7 +29,7 @@ response = slack_client.api_call(
 if response["ok"]:
     ts = response["ts"]
     channel = response["channel"]
-    if channel == "gemini":
+    if channel == "gemini310":
         permalink_response = slack_client.api_call(
             "chat.getPermalink",
             channel=channel,
