@@ -124,7 +124,7 @@ for label_tag in labels:
 leagues_to_process = [l for l in leagues_to_process if "TEN" in l['sport']]
 
 # 3. Iterate through leagues
-#query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date, away_team, home_team) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, dk_id=EXCLUDED.dk_id, sport=EXCLUDED.sport RETURNING id"
+query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date, away_team, home_team) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, dk_id=EXCLUDED.dk_id, sport=EXCLUDED.sport RETURNING id"
 
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
@@ -197,11 +197,11 @@ for league_info in leagues_to_process:
                 if print_all:
                     print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
 
-                # cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
-                # if cur.rowcount > 0:
-                #     print(f"DB Update Success: {gameid}")
-                # else:
-                #     if print_all: print("No matching DB record.")
+                cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
+                if cur.rowcount > 0:
+                    print(f"DB Update Success: {gameid}")
+                else:
+                    if print_all: print("No matching DB record.")
 
             except Exception as e:
                 print(f"Error processing row pair: {e}")
