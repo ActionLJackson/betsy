@@ -18,7 +18,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 #chrome_options.add_argument("--auto-open-devtools-for-tabs")
-port = sys.argv[3] if len(sys.argv) > 3 else "9223"
+port = sys.argv[3] if len(sys.argv) > 3 else "9222"
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 
 # Initialize Driver
