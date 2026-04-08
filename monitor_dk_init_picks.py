@@ -69,7 +69,8 @@ if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
     call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
     try:
-        call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"])
+        call(["python3", "markdownify.py"])
+        call(["gcloud", "storage", "rsync", "./todays_splits/*.md", "gs://betsy-data/todays_splits", "--recursive"])
     except Exception as e:
         print("gcloud storage cp failed: ", e)
         try:
