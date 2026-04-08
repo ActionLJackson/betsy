@@ -529,7 +529,7 @@ for sports in all_sports:
                 gap_text = gap_text + "circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap, "
 
             msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + \
-                " cover margin: " + str(cover_margin) + " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
+                 " rank: " + str(rank) + " cash:  " + str(cash_abv) + " " + str(x) + " " + matchup + gap_text + \
                 "open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             
             if w_20 and not w_five:
