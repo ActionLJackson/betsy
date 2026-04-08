@@ -64,7 +64,7 @@ response=$(curl -X POST \
     \"systemInstruction\": {
         \"parts\": [
         {
-            \"text\": \"Use these betting splits files attached as a basis to discover whether if the selection is a major sport side play , you can get the total amount wagered, and % of handle and tickets as well as the opening and closing lines. If the total amount wagered is not insignificant (>30K) and the line movement and the handle is in the favor of the pick (by at least 10%) then this should be considered a good sign. \\nIf it's a prop bet you can still use this data to affirm whether it lines up with a high or low scoring game and if the players side is more likely to overperform then the derivative markets should be positively affected.\"
+            \"text\": \"Use these betting splits files attached as a basis to discover whether the selection is a major sport play , you can get the total amount wagered, and % of handle and tickets as well as the opening and closing lines. If the total amount wagered is not well below average for that sport (use 30K as a baseline for low volume bets like totals, ML/RL/PL totals and 50K for sides) and/or the line movement and the handle is in the favor of the pick vs the tickets by at least 10% on every source (DK, circa and pregame then this should be considered a great sign. \\nIf it's a prop bet you can still use this data to affirm whether it lines up with a high or low scoring game and if the players side is more likely to overperform then the derivative markets should be positively affected.\"
         }
       ]
     },
