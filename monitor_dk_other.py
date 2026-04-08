@@ -154,8 +154,8 @@ for league_info in leagues_to_process:
             
         thead = table.find('thead')
         tbody = table.find('tbody')
+        header_th = thead.find('th')
         if not thead or not tbody: continue
-
         
         try:
             sport_id = sport_name
