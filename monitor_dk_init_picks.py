@@ -123,6 +123,7 @@ for link in handicapper_links:
                 unique_id = None
                 pick_link_tag = pick_spans[0].find_parent('a')
                 expert_id = ""
+                full_game_id = ""
                 
                 if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
                     full_game_id = pick_link_tag['href'].split('gameid=')[-1]
