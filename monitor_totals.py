@@ -21,6 +21,7 @@ except:
 from subprocess import call
 #f = open("pregame_totals.html", "w")
 call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+call(["cp", "selenium/pregame_totals.html", "todays_splits/pregame_totals.html"])
 #f.close()
 
 with open("selenium/pregame_totals.html") as fp:

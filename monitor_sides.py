@@ -21,6 +21,7 @@ except:
 from subprocess import call
 
 call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
+call (["cp", "selenium/pregame_sides.html", "todays_splits/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
