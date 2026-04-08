@@ -154,7 +154,10 @@ for link in handicapper_links:
                             print "skipping Dustin and Jensen"
                         else:
                             print "run gemini"
-                            call(["bash", "gemini3_test310.sh", pick], cwd="gemini/")
+                            if "TEN" in full_game_id:
+                                call(["bash", "gemini3_ten310.sh", pick], cwd="gemini/")
+                            else:
+                                call(["bash", "gemini3_test310.sh", pick], cwd="gemini/")
                             message = add_bold_encoding(message)
                         message = message + "\n"
                         print message
