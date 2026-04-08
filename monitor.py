@@ -207,13 +207,15 @@ if returncode is None:
     print("Process dk_all killed due to timeout.")
 else:
     print(stdout)
+
 print "get tennis\n"
-cmd = ['python', 'monitor_dk_tennis.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 100)
+cmd = ['python3', 'monitor_dk_tennis.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 1000)
 if returncode is None:
     print("Process dk_tennis killed due to timeout.")
 else:
     print(stdout)
+
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
 # print "record tennis\n"
