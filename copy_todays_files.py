@@ -14,6 +14,7 @@ def upload_directory_parallel(bucket_name, source_directory):
         bucket, 
         filenames, 
         source_directory=source_directory,
+        blob_name_prefix="todays_splits/",
         max_workers=8  # Adjust based on your CPU/Network
     )
 
