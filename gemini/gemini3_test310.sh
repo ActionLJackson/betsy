@@ -30,32 +30,32 @@ response=$(curl -X POST \
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_ml.html\",
-              \"mimeType\": \"text/html\"
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_ml.md\",
+              \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_sides.html\",
-              \"mimeType\": \"text/html\"
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_sides.md\",
+              \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_totals.html\",
-              \"mimeType\": \"text/html\"
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_totals.md\",
+              \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/dk.all.html\",
-              \"mimeType\": \"text/html\"
+              \"fileUri\": \"gs://betsy-data/todays_splits/dk.all.md\",
+              \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/circa.all.html\",
-              \"mimeType\": \"text/html\"
+              \"fileUri\": \"gs://betsy-data/todays_splits/circa.all.md\",
+              \"mimeType\": \"text/markdown\"
             }
           }
         ]
@@ -86,15 +86,15 @@ response=$(curl -X POST \
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html  
-echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.html
-#sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.html
-perl -i -pe "print \"*== Gemini 3.1-pro-preview: $GAME ===*\n\" if $. == 1" approval.html
+#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.md  
+echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.md
+#sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.md
+perl -i -pe "print \"*== Gemini 3.1-pro-preview: $GAME ===*\n\" if $. == 1" approval.md
 echo $API_RESPONSE > raw_response.json 
-#echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.html
-export API_RESPONSE=$(cat approval.html)
+#echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.md
+export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
 python slack.py "$API_RESPONSE" gemini310
-cp -f approval.html ../
+cp -f approval.md ../
 cp -f gemini-link.txt ../
