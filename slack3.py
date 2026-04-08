@@ -41,11 +41,11 @@ if response["ok"]:
             message_ts=ts
         )
         if permalink_response["ok"]:
-            permalink = permalink_response["permalink"
+            permalink = permalink_response["permalink"]
             with open("gemini-link.txt", "w") as f:
                 f.write(permalink)
         else:
-            print(f"Error getting permalink: {permalink_response['error'}")
+            print(f"Error getting permalink: {permalink_response['error']}")
     else:
         print(f"Message posted to channel {channel} at {ts}")
 else:
