@@ -68,7 +68,15 @@ filename = "selenium/dk-" + strdate + ".picks"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
     call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
-    call(["python3", "copy_todays_files.py"])
+    
+    try:
+        call(["python3", "copy_todays_files.py"])
+    except Exception as e:
+        print("copy_todays_files.py failed: ", e)
+        try:
+            call(["gcloud", "storage", "cp", "-r", "./todays_splits", "gs://betsy-data/"])
+        except Exception as e:
+            print("gcloud storage cp failed: ", e)
     time.sleep(10)
 
 with gzip.open(filename + ".html.gz", 'rb') as fp:
