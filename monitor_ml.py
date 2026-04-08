@@ -353,9 +353,13 @@ for sports in all_sports:
 
 
         if gamets != "":
-            cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, pg_game_id))
-            print matchup, g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets, pg_game_id
-            row = cur.fetchone()
+            try:
+                cur.execute(query,(g1, g2, picks, cash, total_open, total_spread, total_tix, pg_game_id))
+                print matchup, g1, g2, picks, cash, total_open, total_spread, total_tix, x, gamets, pg_game_id
+                row = cur.fetchone()
+            except Exception as e:
+                print "Failed to execute query: ", e
+                continue
         if cur.rowcount > 0:
             # cur.execute(sql_as_string, (row[0],))
             
