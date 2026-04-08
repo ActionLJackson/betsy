@@ -106,7 +106,7 @@ for i in range(0, 6):
                         print("posting guidelines, ignoring")
                     else:
                         # Ensure we call 'python3' for the subprocess
-                        call(["python3", "slack.py", message, "service-plays"])
+                        call(["python3", "slack3.py", message, "service-plays"])
                     
                     c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
                 else:
