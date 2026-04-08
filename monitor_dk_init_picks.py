@@ -64,12 +64,14 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 date = strdate
-filename = "selenium/dk-" + strdate + ".picks.html.gz"
+filename = "selenium/dk-" + strdate + ".picks"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+    call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
+    call(["python3", "copy_todays_files.py"])
     time.sleep(10)
 
-with gzip.open(filename) as fp:
+with gzip.open(filename + ".html.gz", 'rb') as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
 fname = "django/sports/templates/sports/tennis-" + strdate + ".html"

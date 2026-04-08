@@ -209,13 +209,13 @@ else:
     print(stdout)
 # call(["python", "monitor_dk_insert_wc.py", "print"])
 # call(["python", "monitor_dk_insert_wc_w.py", "print"])
-print "record tennis\n"
-cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 100)
-if returncode is None:
-    print("Process dk_ten killed due to timeout.")
-else:
-    print(stdout)
+# print "record tennis\n"
+# cmd = ['python', 'monitor_dk_insert_ten.py', 'print']
+# returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# if returncode is None:
+#     print("Process dk_ten killed due to timeout.")
+# else:
+#     print(stdout)
 
 # print "record wbc\n"
 # cmd = ['python', 'monitor_dk_wbc.py', 'print']
@@ -225,13 +225,13 @@ else:
 # else:
 #     print(stdout)
 
-print "record cbase\n"
-cmd = ['python', 'monitor_dk_cbase.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 100)
-if returncode is None:
-    print("Process dk_ten killed due to timeout.")
-else:
-    print(stdout)
+# print "record cbase\n"
+# cmd = ['python', 'monitor_dk_cbase.py', 'print']
+# returncode, stdout, stderr = run_with_timeout(cmd, 100)
+# if returncode is None:
+#     print("Process dk_ten killed due to timeout.")
+# else:
+#     print(stdout)
 
 
 # cmd = ['python', 'monitor_brocco_all.py', 'print']
@@ -320,7 +320,7 @@ for interest_hour, interest_minute in times_of_interest_jd:
     if abs(difference) <= 10:
         # Your if block here
         print("The current time within 10 minutes of noon.. checking JD every 10 minutes")
-        call(["python3", "monitor_jd.py", "print"]) 
+        call(["python3", "monitor_jd.py"]) 
 
 for interest_hour, interest_minute in times_of_interest_all_data:
     interest_time = time_to_datetime(interest_hour, interest_minute)

@@ -92,15 +92,15 @@ today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 
 # 1. Download and open the "picker" page
-picker_filename = f"selenium/dk-{strdate}.other.html.gz"
+picker_filename = f"selenium/dk-{strdate}.other"
 if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
 else:
     yesterday_ = dt.datetime.now() - dt.timedelta(days=1)
     strdate = yesterday_.strftime("%Y-%m-%d")  
-    picker_filename = f"selenium/dk-{strdate}.other.html.gz"
+    picker_filename = f"selenium/dk-{strdate}.other"
 
-if not os.path.exists(picker_filename):
+if not os.path.exists(picker_filename + ".html.gz"):
     print("Picker file not found. Exiting.")
     sys.exit(1)
 
@@ -146,15 +146,15 @@ for league_info in leagues_to_process:
     target_url = league_info['url']
     games = league_info['games']
     
-    filename = f"selenium/dk-{strdate}.{sport_name}.{league_id}.html.gz"
+    filename = f"selenium/dk-{strdate}.{sport_name}.{league_id} "
     print(f"\n--- Processing {sport_name} (ID: {league_id}) games: {games} ---\n")
     if print_all:
         call(["python3", "test_dk_gz_cookie.py", target_url, filename])
-    if not os.path.exists(filename):
-        print("cant find file", filename)
+    if not os.path.exists(filename + ".html.gz"):
+        print("cant find file", filename + ".html.gz")
         continue
 
-    with gzip.open(filename, "rb") as fp:
+    with gzip.open(filename + ".html.gz", "rb") as fp:
         soup = BeautifulSoup(fp, "html.parser")
 
     for container in soup.find_all(class_='sp-table-wrap'):

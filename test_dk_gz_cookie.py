@@ -18,7 +18,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 chrome_options = Options()
 # Set up debugger address if you are connecting to an existing browser instance
 #chrome_options.add_argument("--auto-open-devtools-for-tabs")
-port = sys.argv[3] if len(sys.argv) > 3 else "9222"
+port = sys.argv[3] if len(sys.argv) > 3 else "9223"
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 
 # Initialize Driver
@@ -40,7 +40,10 @@ time.sleep(8)
 
 # Writing to Gzip
 # We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
-with gzip.open(output_file, 'wb') as f:
+with gzip.open(output_file + ".html.gz", 'wb') as f:
+    f.write(driver.page_source.encode('utf-8'))
+
+with open(output_file + ".html", 'wb') as f:
     f.write(driver.page_source.encode('utf-8'))
 
 #print(f"Page source saved to {output_file}")
