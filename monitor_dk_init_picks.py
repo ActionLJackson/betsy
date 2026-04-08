@@ -126,6 +126,7 @@ for link in handicapper_links:
                 full_game_id = ""
                 
                 if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
+                    print(pick_link_tag['href'].split('gameid='))
                     full_game_id = pick_link_tag['href'].split('gameid=')[-1]
                     match = re.search(r'\d+$', full_game_id)
                     if match:
