@@ -376,13 +376,17 @@ for sports in all_sports:
         " where rd.rot=%s and rd.date::date=%s::date RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml," \
         " tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml;"
         row = ["0"]
+    
+        try:
+            cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
+                open_gs, game_spread, picks, teams[0], teams[1], 
+                pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
+                picks, sport, teams[0], teams[1], x, gamets))
+            row = cur.fetchone()
+        except Exception as e:
+            print "Failed to execute query: ", e
+            continue
 
-
-        cur.execute(query, (gamets, x, pg_game_id, sport, g1, g2, cover, cover_t, total_tix, cash, 
-            open_gs, game_spread, picks, teams[0], teams[1], 
-            pg_game_id, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-            picks, sport, teams[0], teams[1], x, gamets))
-        row = cur.fetchone()
         if cur.rowcount > 0:
             big_bet = 0
             try: 
