@@ -24,6 +24,7 @@ for local_html_path in glob.glob(os.path.join(folder_path, '*.html')):
 
     if "TEN" in destination_name:
         tennis_list.append(markdown_content)
+        call(["rm", local_html_path])
     else: 
         with open(destination_name, 'w', encoding='utf-8') as f:
             f.write(markdown_content)
