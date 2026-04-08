@@ -27,6 +27,36 @@ response=$(curl -X POST \
         \"parts\": [
           {
             \"text\": \"$TEXT\"
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_ml.html\",
+              \"mimeType\": \"text/html\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_sides.html\",
+              \"mimeType\": \"text/html\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_totals.html\",
+              \"mimeType\": \"text/html\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-data/todays_splits/dk.all.html\",
+              \"mimeType\": \"text/html\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-data/todays_splits/circa.all.html\",
+              \"mimeType\": \"text/html\"
+            }
           }
         ]
       }
@@ -34,7 +64,7 @@ response=$(curl -X POST \
     \"systemInstruction\": {
         \"parts\": [
         {
-            \"text\": \"Use these links as a basis to discover whether if the selection is a major sport side play , you can get the total amount wagered, and % of handle and tickets as well as the opening and closing lines. If the total amount wagered is not insignificant (>30K) and the line movement and the handle is in the favor of the pick (by at least 10%) then this should be considered a good sign. \\nSides:\\nhttps://pregame.com/game-center/?d=NaN&t=0&l=NaN&a=1&s=AwayRot&m=false&b=undefined&o=Current&c=All&k=\\n\\nTotals:\\nhttps://pregame.com/game-center/?d=NaN&t=0&l=NaN&a=2&s=AwayRot&m=false&b=undefined&o=Current&c=All&k=\\n\\nMoneyline (if not NHL or MLB), otherwise runline or puck line (if NHL or MLB)\\nhttps://pregame.com/game-center/?d=NaN&t=0&l=NaN&a=3&s=AwayRot&m=false&b=undefined&o=Current&c=All&k=\\n\\nIf it's a prop bet you can still use this data to affirm whether it lines up with a high or low scoring game and if the players side is more likely to overperform then the derivative markets should be positively affected.\"
+            \"text\": \"Use these betting splits files attached as a basis to discover whether if the selection is a major sport side play , you can get the total amount wagered, and % of handle and tickets as well as the opening and closing lines. If the total amount wagered is not insignificant (>30K) and the line movement and the handle is in the favor of the pick (by at least 10%) then this should be considered a good sign. \\nIf it's a prop bet you can still use this data to affirm whether it lines up with a high or low scoring game and if the players side is more likely to overperform then the derivative markets should be positively affected.\"
         }
       ]
     },
