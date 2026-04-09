@@ -30,8 +30,8 @@ if print_all:
     call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK", filename])
     call(["cp", filename + ".html", "todays_splits/dk.all.html"])
         
-with gzip.open(filename) as fp:
-        soup = BeautifulSoup(fp, "html.parser")
+with gzip.open(filename + ".html.gz", 'rb') as fp:
+    soup = BeautifulSoup(fp, "html.parser")
         
 def parse_perc(text):
     # Remove any arrows or extra whitespace
