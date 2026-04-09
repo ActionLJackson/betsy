@@ -114,7 +114,7 @@ if __name__ == "__main__":
             except Exception as e:
                 print("copy_todays_files.py failed:", e)
         
-    time.sleep(10)
+    #time.sleep(10)
     html_file = filename + ".html.gz"
     
     # Run the extraction
@@ -129,12 +129,17 @@ if __name__ == "__main__":
         print(f"Pick    : {item['pick']}")
         print("-" * 50)
     
-        digits_only = "".join(char for char in item['gameid'] if char.isdigit())
+        # Build a unique ID by hashing gameid + expert + pick text.
+        # Using raw gameid digits[:7] collides for all same-day same-sport games
+        # (e.g. 20260409NBA00072 and 20260409NBA00081 both → 2026040).
+        composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
+        midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
+        midd = "".join(c for c in midd if c.isdigit())[:7]
         query = "select mid from temp.picks where mid = %s"
-        
+
         try:
             message = item['expert']
-            midd = digits_only[:7]
+            pick = item['pick']
             print("data id:", midd)
             c.execute(query, (int(midd),))
             row = c.fetchone()
@@ -146,7 +151,7 @@ if __name__ == "__main__":
                     print("run gemini")
                     if "TEN" in item['gameid']:
                         call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
-                        print( "TEN")
+                        print("TEN")
                     elif "CBASE" in item['gameid']:
                         call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
                         print("CBASE")
