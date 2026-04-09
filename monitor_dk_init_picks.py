@@ -115,7 +115,7 @@ if __name__ == "__main__":
                 print("copy_todays_files.py failed:", e)
         
     time.sleep(10)
-    html_file = filename + "html.gz"
+    html_file = filename + ".html.gz"
     
     # Run the extraction
     results = extract_picks_with_experts(html_file)
