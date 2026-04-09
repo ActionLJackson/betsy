@@ -33,8 +33,8 @@ for local_html_path in glob.glob(os.path.join(folder_path, '*.html')):
     else: 
         with open(destination_name, 'w', encoding='utf-8') as f:
             f.write(markdown_content)
-    
-    call(["rm", local_html_path])
+        call(["rm", local_html_path])
+        
     print(f"Saved {destination_name}")
 
 combine_markdown_files(tennis_list, "todays_splits/TEN.md")
