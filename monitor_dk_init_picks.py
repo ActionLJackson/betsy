@@ -2,6 +2,7 @@
 #from asyncio.unix_events import _UnixSelectorEventLoop
 from bs4 import BeautifulSoup
 import re
+import urllib.parse
 import datetime as dt
 from datetime import datetime
 import psycopg2
@@ -77,107 +78,94 @@ if print_all:
         
     time.sleep(10)
 
-with gzip.open(filename + ".html.gz", 'rb') as fp:
-    soup = BeautifulSoup(fp, "html.parser")
+def extract_picks_with_experts(file_path):
+    # Open and read the HTML file
+    with gzip.open(file_path, 'rb') as fp:
+        html_content = fp.read()
 
-fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
-table = soup.find('table', class_='mb-0')
+    # Parse the HTML using BeautifulSoup
+    soup = BeautifulSoup(html_content, 'html.parser')
+    
+    extracted_data = []
 
-query = "select mid from temp.picks where mid = %s"
+    # Find all anchor <a> tags that have an 'href' containing 'gameid='
+    for pick_a_tag in soup.find_all('a', href=lambda href: href and 'gameid=' in href):
+        href = pick_a_tag['href']
+        
+        # Parse the URL to cleanly extract the gameid value
+        parsed_url = urllib.parse.urlparse(href)
+        query_params = urllib.parse.parse_qs(parsed_url.query)
+        gameid = query_params.get('gameid', [''])[0]
+        
+        # Extract the text inside the <a> tag for the pick
+        pick_text = pick_a_tag.get_text(strip=True)
+        
+        # Find the nearest preceding <a> tag that contains 'vsinexpertid=' for the expert's name
+        expert_a_tag = pick_a_tag.find_previous('a', href=lambda h: h and 'vsinexpertid=' in h)
+        expert_name = expert_a_tag.get_text(strip=True) if expert_a_tag else "Unknown Expert"
+        
+        # Append to our list if we successfully grabbed the gameid and pick
+        if gameid and pick_text:
+            extracted_data.append({
+                'expert': expert_name,
+                'gameid': gameid,
+                'pick': pick_text
+            })
 
-# Each pick card is an <a class="fw-bold txt-color-vsinred"> (the handicapper name link)
-handicapper_links = soup.find_all('div', class_='card-body')
+    return extracted_data
 
-current_time = datetime.now()
-print("Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S')))
-print("--- Processing Picks for Today Only ---\n")
-print(f"Found {len(handicapper_links)} handicapper links")
-
-for link in handicapper_links:
-    try:
-        # The HTML nests each pick inside a <div class="row"> which contains:
-        #   - <div class="col-xl-8"> → card → table → name/handicapper row
-        #   - <tr class="double-border"> → the actual pick row
-        # Both are direct children of the same row div.
-        row_div = link.find_parent('div', class_='row')
-
-        if not row_div:
-            continue
-
-        pick_row = row_div.find('tr', class_='double-border')
-        if not pick_row:
-            continue
-
-        # Find the calendar link to extract the eventdate
-        date_link = pick_row.find('a', class_='txt-color-blue')
-        if not (date_link and date_link.has_attr('href') and 'eventdate=' in date_link['href']):
-            continue
-
-        date_str = date_link['href'].split('eventdate=')[-1]
-        game_date = datetime.strptime(date_str, '%Y-%m-%d')
-
-        # Only process today or future picks
-        if game_date.date() < current_time.date():
-            continue
-
-        # Extract handicapper name
-        name = link.text.strip()
-
-        # The pick text is in the last <span class="fw-bold"> inside the pick row
-        pick_spans = pick_row.find_all('span', class_='fw-bold')
-        if not pick_spans:
-            continue
-        pickspan = len(pick_spans) - 1
-        pick = pick_spans[pickspan].text.strip()
-
-        unique_id = None
-        pick_link_tag = pick_spans[pickspan].find_parent('a')
-        expert_id = ""
-        full_game_id = ""
-
-        if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
-            full_game_id = pick_link_tag['href'].split('gameid=')[-1]
-            print("full_game_id:", full_game_id)
-            unique_id = full_game_id
-            digits_only = "".join(char for char in unique_id if char.isdigit())
-        else:
-            # Fallback: build composite ID from expert ID + timestamp + pick text
-            timestamp_span = row_div.find('span', class_='txt-color-blue')
-            # link is the <a> tag so .get('href') works fine
-            expert_id = link.get('href', '').split('vsinexpertid=')[-1]
-            timestamp = timestamp_span.text.strip() if timestamp_span else ""
-            composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
-            unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
-            digits_only = "".join(char for char in unique_id if char.isdigit())
-
-        print('ID: {}: {}'.format(name, pick))
-
+if __name__ == "__main__":
+    # Define the target file
+    html_file = 'vsin.html.gz' # filename + "html.gz"
+    
+    # Run the extraction
+    results = extract_picks_with_experts(html_file)
+    
+    # Print the results to the console
+    print(f"Total picks found: {len(results)}\n" + "-"*50)
+    for index, item in enumerate(results, start=1):
+        print(f"Pick {index}:")
+        print(f"Expert  : {item['expert']}")
+        print(f"Game ID : {item['gameid']}")
+        print(f"Pick    : {item['pick']}")
+        print("-" * 50)
+    
+        digits_only = "".join(char for char in item['gameid'] if char.isdigit())
+        query = "select mid from temp.picks where mid = %s"
+        
         try:
-            message = name
+            message = item['expert']
             midd = digits_only[:7]
             print("data id:", midd)
             c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:
-                message = message + " -- " + pick
+                message = message + " -- " + item['pick']
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
                 else:
                     print("run gemini")
-                    if "TEN" in full_game_id:
-                        call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
-                    elif "CBASE" in full_game_id:
-                        call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
-                    elif "MLB" in full_game_id:
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
-                    elif "NBA" in full_game_id:
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
-                    elif "NHL" in full_game_id:
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
-                    elif "NFL" in full_game_id:
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                    if "TEN" in item['gameid']:
+                        #call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                        print( "TEN")
+                    elif "CBASE" in item['gameid']:
+                        #call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                        print("CBASE")
+                    elif "MLB" in item['gameid']:
+                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        print("MLB")
+                    elif "NBA" in item['gameid']:
+                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        print("NBA")
+                    elif "NHL" in item['gameid']:
+                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        print("NHL")
+                    elif "NFL" in item['gameid']:
+                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        print("NFL")
                     else:
-                        call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
+                        #call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
+                        print("other")
                     message = add_bold_encoding(message)
                 message = message + "\n"
                 print(message)
@@ -188,6 +176,116 @@ for link in handicapper_links:
         except Exception as e:
             print(e)
 
-    except Exception as e:
-        print("Error processing pick:", e)
-        continue
+
+
+# fname = "django/sports/templates/sports/tennis-" + strdate + ".html"
+# table = soup.find('table', class_='mb-0')
+
+# query = "select mid from temp.picks where mid = %s"
+
+# # Each pick card is an <a class="fw-bold txt-color-vsinred"> (the handicapper name link)
+# handicapper_links = soup.find_all('div', class_='card-body')
+
+# current_time = datetime.now()
+# print("Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S')))
+# print("--- Processing Picks for Today Only ---\n")
+# print(f"Found {len(handicapper_links)} handicapper links")
+
+# for link in handicapper_links:
+#     try:
+#         # The HTML nests each pick inside a <div class="row"> which contains:
+#         #   - <div class="col-xl-8"> → card → table → name/handicapper row
+#         #   - <tr class="double-border"> → the actual pick row
+#         # Both are direct children of the same row div.
+#         row_div = link.find_parent('div', class_='row')
+
+#         if not row_div:
+#             continue
+
+#         pick_row = row_div.find('tr', class_='double-border')
+#         if not pick_row:
+#             continue
+
+#         # Find the calendar link to extract the eventdate
+#         date_link = pick_row.find('a', class_='txt-color-blue')
+#         if not (date_link and date_link.has_attr('href') and 'eventdate=' in date_link['href']):
+#             continue
+
+#         date_str = date_link['href'].split('eventdate=')[-1]
+#         game_date = datetime.strptime(date_str, '%Y-%m-%d')
+
+#         # Only process today or future picks
+#         if game_date.date() < current_time.date():
+#             continue
+
+#         # Extract handicapper name
+#         name = link.text.strip()
+
+#         # The pick text is in the last <span class="fw-bold"> inside the pick row
+#         pick_spans = pick_row.find_all('span', class_='fw-bold')
+#         if not pick_spans:
+#             continue
+#         pickspan = len(pick_spans) - 1
+#         pick = pick_spans[pickspan].text.strip()
+
+#         unique_id = None
+#         pick_link_tag = pick_spans[pickspan].find_parent('a')
+#         expert_id = ""
+#         full_game_id = ""
+
+#         if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
+#             full_game_id = pick_link_tag['href'].split('gameid=')[-1]
+#             print("full_game_id:", full_game_id)
+#             unique_id = full_game_id
+#             digits_only = "".join(char for char in unique_id if char.isdigit())
+#         else:
+#             # Fallback: build composite ID from expert ID + timestamp + pick text
+#             timestamp_span = row_div.find('span', class_='txt-color-blue')
+#             # link is the <a> tag so .get('href') works fine
+#             expert_id = link.get('href', '').split('vsinexpertid=')[-1]
+#             timestamp = timestamp_span.text.strip() if timestamp_span else ""
+#             composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
+#             unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
+#             digits_only = "".join(char for char in unique_id if char.isdigit())
+
+#         print('ID: {}: {}'.format(name, pick))
+
+#         try:
+#             message = name
+#             midd = digits_only[:7]
+#             print("data id:", midd)
+#             c.execute(query, (int(midd),))
+#             row = c.fetchone()
+#             if c.rowcount == 0:
+#                 message = message + " -- " + pick
+#                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
+#                     print("skipping Dustin and Jensen")
+#                 else:
+#                     print("run gemini")
+#                     if "TEN" in full_game_id:
+#                         call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+#                     elif "CBASE" in full_game_id:
+#                         call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+#                     elif "MLB" in full_game_id:
+#                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+#                     elif "NBA" in full_game_id:
+#                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+#                     elif "NHL" in full_game_id:
+#                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+#                     elif "NFL" in full_game_id:
+#                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+#                     else:
+#                         call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
+#                     message = add_bold_encoding(message)
+#                 message = message + "\n"
+#                 print(message)
+#                 call(["python3", "slack.py", message, "ai-service-plays"])
+#                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+#             else:
+#                 print("already have a record of this message")
+#         except Exception as e:
+#             print(e)
+
+#     except Exception as e:
+#         print("Error processing pick:", e)
+#         continue
