@@ -146,25 +146,25 @@ if __name__ == "__main__":
                 else:
                     print("run gemini")
                     if "TEN" in item['gameid']:
-                        #call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
                         print( "TEN")
                     elif "CBASE" in item['gameid']:
-                        #call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
                         print("CBASE")
                     elif "MLB" in item['gameid']:
-                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                         print("MLB")
                     elif "NBA" in item['gameid']:
-                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                         print("NBA")
                     elif "NHL" in item['gameid']:
-                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                         print("NHL")
                     elif "NFL" in item['gameid']:
-                        #call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                         print("NFL")
                     else:
-                        #call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                         print("other")
                     message = add_bold_encoding(message)
                 message = message + "\n"
