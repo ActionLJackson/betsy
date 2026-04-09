@@ -121,7 +121,7 @@ for link in handicapper_links:
                 pick = pick_spans[pickspan].text.strip()
                 
                 unique_id = None
-                pick_link_tag = pick_spans[pickspan].find_parent('a')
+                pick_link_tag = pick.find_parent('a')
                 expert_id = ""
                 full_game_id = ""
                 
