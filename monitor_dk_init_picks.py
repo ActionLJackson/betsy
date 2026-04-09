@@ -128,9 +128,10 @@ for link in handicapper_links:
                 if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
                     print(pick_link_tag['href'].split('gameid='))
                     full_game_id = pick_link_tag['href'].split('gameid=')[-1]
-                    match = re.search(r'\d+$', full_game_id)
+                    match = re.search(r'gameid=(.*)$', pick_link_tag['href'])
                     if match:
                         unique_id = match.group(0)
+                        full_game_id = unique_id
                     else:
                         unique_id = full_game_id
                     digits_only = "".join(char for char in unique_id if char.isdigit())
