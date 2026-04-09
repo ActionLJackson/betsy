@@ -97,10 +97,16 @@ print "--- Processing Picks for Today Only ---\n"
 
 for link in handicapper_links:
     try:
-        # Get the row with the name and the next row with the pick
-        name_row = link.find_parent('tr')
-        pick_row = name_row.find_next_sibling('tr')
+        # The HTML nests each pick inside a <div class="row"> which contains:
+        #   - <div class="col-xl-8"> → card → table → name/handicapper row
+        #   - <tr class="double-border"> → the actual pick row
+        # Both are children of the same row div, so we find it via find_parent.
+        row_div = link.find_parent('div', class_='row')
 
+        if not row_div:
+            continue
+
+        pick_row = row_div.find('tr', class_='double-border')
         if not pick_row:
             continue
 
@@ -130,9 +136,9 @@ for link in handicapper_links:
                     unique_id = full_game_id
                     digits_only = "".join(char for char in unique_id if char.isdigit())
                 else:
-                    timestamp_span = name_row.find('span', class_='txt-color-blue')
+                    timestamp_span = row_div.find('span', class_='txt-color-blue')
                     expert_id = link['href'].split('vsinexpertid=')[-1]
-                    timestamp = timestamp_span.text.strip()
+                    timestamp = timestamp_span.text.strip() if timestamp_span else ""
                     composite_string = '{}{}{}'.format(expert_id, timestamp, pick)
                     unique_id = hashlib.md5(composite_string.encode('utf-8')).hexdigest()
                     digits_only = "".join(char for char in unique_id if char.isdigit())
