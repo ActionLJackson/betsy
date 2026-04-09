@@ -115,9 +115,6 @@ def main():
                 post_to_slack(err_msg)
         else:   
             print(f"Found the same post at the top. Running next cycle")
-        
-        if driver:
-            driver.close()
 
         sys.exit(0)
 
