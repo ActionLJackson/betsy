@@ -6,7 +6,7 @@ GAME_ID=$2
 #API_KEY="AQ.Ab8RN6Kr12sDQpreITb6g_geZT8fO2befU5WwrDDIbztgXXz8Q" #nicoleberry310
 API_KEY="AQ.Ab8RN6JSXjrRAiC8qJK3LyrZAYprR8x2jHRXXSukJXtuRvTQYg" #josephirgon
 #API_KEY=$(gcloud auth print-access-token)
-API_ENDPOINT="aiplatform.googleapis.com"
+API_ENDPOINT="us-central1-aiplatform.googleapis.com"
 TEXT="Dig deep and try to find some good hidden advantages in the following bet: $1. \
     Also consider the hidden advantages of the opposite side of the bet. \
     If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.\
