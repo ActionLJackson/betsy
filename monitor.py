@@ -67,7 +67,7 @@ call(["git", "pull"])
 call(["git", "stash", "pop"])
 call(["./update_main_view.sh"])
 print "init picks...\n"
-call(["python", "monitor_dk_init_picks.py", "print"])
+call(["python3", "monitor_dk_init_picks.py", "print"])
 print "monitor_sides\n"
 call(["python", "monitor_sides.py",print_param])
 #call(["python", "monitor_dk_init.py",print_param])
