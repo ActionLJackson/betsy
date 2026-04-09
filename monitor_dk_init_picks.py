@@ -121,19 +121,14 @@ for link in handicapper_links:
                 pick = pick_spans[pickspan].text.strip()
                 
                 unique_id = None
-                pick_link_tag = pick.find_parent('a')
+                pick_link_tag = pick_spans[pickspan].find_parent('a')
                 expert_id = ""
                 full_game_id = ""
                 
                 if pick_link_tag and pick_link_tag.has_attr('href') and 'gameid=' in pick_link_tag['href']:
-                    print(pick_link_tag['href'].split('gameid='))
                     full_game_id = pick_link_tag['href'].split('gameid=')[-1]
-                    match = re.search(r'gameid=(.*)$', pick_link_tag['href'])
-                    if match:
-                        unique_id = match.group(0)
-                        full_game_id = unique_id
-                    else:
-                        unique_id = full_game_id
+                    print("full_game_id:", full_game_id)
+                    unique_id = full_game_id
                     digits_only = "".join(char for char in unique_id if char.isdigit())
                 else:
                     timestamp_span = name_row.find('span', class_='txt-color-blue')
