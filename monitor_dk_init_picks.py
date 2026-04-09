@@ -140,6 +140,7 @@ if __name__ == "__main__":
         try:
             message = item['expert']
             pick = item['pick']
+            gameid = item['gameid']
             print("data id:", midd)
             c.execute(query, (int(midd),))
             row = c.fetchone()
@@ -148,32 +149,32 @@ if __name__ == "__main__":
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
                 else:
-                    print("run gemini")
-                    if "TEN" in item['gameid']:
-                        call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                    print(f"run gemini for {gameid}")
+                    if "TEN" in gameid:
                         print("TEN")
-                    elif "CBASE" in item['gameid']:
-                        call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                    elif "CBASE" in gameid:
                         print("CBASE")
-                    elif "MLB" in item['gameid']:
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                    elif "MLB" in gameid:
                         print("MLB")
-                    elif "NBA" in item['gameid']:
                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                    elif "NBA" in gameid:
                         print("NBA")
-                    elif "NHL" in item['gameid']:
                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                    elif "NHL" in gameid:
                         print("NHL")
-                    elif "NFL" in item['gameid']:
                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                    elif "NFL" in gameid:
                         print("NFL")
+                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                     else:
-                        call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                         print("other")
+                        call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                     message = add_bold_encoding(message)
                 message = message + "\n"
                 print(message)
-                call(["python3", "slack.py", message, "ai-service-plays"])
+                call(["python3", "slack3.py", message, "ai-service-plays"])
                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
             else:
                 print("already have a record of this message")
