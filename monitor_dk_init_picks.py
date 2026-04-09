@@ -45,39 +45,6 @@ def add_bold_encoding(text, use_gemini=True):
     
     return t
 
-try:
-    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
-except Exception as e:
-    print("I am unable to connect to the database:", e)
-    exit(1)
-conn.autocommit = True
-c = conn.cursor()
-try:
-    print_all = bool(sys.argv[1] == "print")
-except:
-    print_all = False
-
-from subprocess import call
-
-today_ = dt.datetime.now()
-strdate = today_.strftime("%Y-%m-%d")
-date = strdate
-filename = "selenium/dk-" + strdate + ".picks"
-if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
-    call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
-    try:
-        call(["python3", "mdconvert.py"])
-        call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"])
-    except Exception as e:
-        print("gcloud storage cp failed:", e)
-        try:
-            call(["python3", "copy_todays_files.py"])
-        except Exception as e:
-            print("copy_todays_files.py failed:", e)
-        
-    time.sleep(10)
-
 def extract_picks_with_experts(file_path):
     # Open and read the HTML file
     with gzip.open(file_path, 'rb') as fp:
@@ -116,7 +83,39 @@ def extract_picks_with_experts(file_path):
 
 if __name__ == "__main__":
     # Define the target file
-    html_file = 'vsin.html.gz' # filename + "html.gz"
+    try:
+        conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+    except Exception as e:
+        print("I am unable to connect to the database:", e)
+        exit(1)
+    conn.autocommit = True
+    c = conn.cursor()
+    try:
+        print_all = bool(sys.argv[1] == "print")
+    except:
+        print_all = False
+
+    from subprocess import call
+
+    today_ = dt.datetime.now()
+    strdate = today_.strftime("%Y-%m-%d")
+    date = strdate
+    filename = "selenium/dk-" + strdate + ".picks"
+    if print_all:
+        call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+        call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
+        try:
+            call(["python3", "mdconvert.py"])
+            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"])
+        except Exception as e:
+            print("gcloud storage cp failed:", e)
+            try:
+                call(["python3", "copy_todays_files.py"])
+            except Exception as e:
+                print("copy_todays_files.py failed:", e)
+        
+    time.sleep(10)
+    html_file = filename + "html.gz"
     
     # Run the extraction
     results = extract_picks_with_experts(html_file)
