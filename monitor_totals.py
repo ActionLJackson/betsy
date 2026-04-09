@@ -359,6 +359,17 @@ for sports in all_sports:
             except Exception as e:
                 print "Failed to execute query: ", e
                 continue
+        
+        p_score=-1
+        cover_margin=0
+        rank=0
+        big_bet = 0 
+        ratio = 0 
+        cash_dk = 0
+        tickets_dk = 0
+        tickets_circa = 0   
+        cash_circa = 0 
+        dk_id = 0
         if cur.rowcount > 0:
             # knn disabled
             # cur.execute(sql_as_string, (row[0],))
@@ -372,30 +383,13 @@ for sports in all_sports:
                 dk_id = str(row[6])
                 ratio = big_bet / cash
                 p_score=0.5   #float(knn[0])
-                # cover_margin=float(knn[1])
+                #cover_margin=float(knn[1])
                 # rank="{:.2f}".format(float(knn[2]))
-            except:
-                p_score=-1
-                cover_margin=0
-                big_bet = 0 
-                ratio = 0 
-                rank=0
-                cash_dk = 0
-                tickets_dk = 0
-                tickets_circa = 0
-                cash_circa = 0
-                dk_id = 0
-        else:
-            p_score=-1
-            cover_margin=0
-            rank=0
-            big_bet = 0 
-            ratio = 0 
-            cash_dk = 0
-            tickets_dk = 0
-            tickets_circa = 0   
-            cash_circa = 0 
-            dk_id = 0
+            except Exception as e:
+                print "Failed to extract data from query: ", e
+                continue
+                
+           
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
