@@ -30,7 +30,7 @@ except Exception as e:
 
 # Selenium Setup
 chrome_options = Options()
-chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
+chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 
 # Fixed: chrome_options keyword and service object
 driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)

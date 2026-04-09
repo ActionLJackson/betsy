@@ -81,7 +81,7 @@ def main():
             print(f"Resuming... Last processed URL loaded: {last_url}")
     # Connect to existing Chrome instance
     chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9223")
+    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
     
     print(f"Monitoring {TARGET_URL} for new posts...")
 
