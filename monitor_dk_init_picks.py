@@ -86,7 +86,7 @@ table = soup.find('table', class_='mb-0')
 query = "select mid from temp.picks where mid = %s"
 
 # Each pick card is an <a class="fw-bold txt-color-vsinred"> (the handicapper name link)
-handicapper_links = soup.find_all('a', class_='fw-bold txt-color-vsinred')
+handicapper_links = soup.find_all('div', class_='card-body')
 
 current_time = datetime.now()
 print("Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S')))
