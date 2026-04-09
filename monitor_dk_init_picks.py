@@ -89,7 +89,7 @@ table = soup.find('table', class_='mb-0')
 
 query = "select mid from temp.picks where mid = %s"
 
-handicapper_links = soup.find_all('a', class_='fw-bold txt-color-vsinred')
+handicapper_links = soup.find_all('span', class_='fw-bold txt-color-vsinred')
 
 current_time = datetime.now()
 print "Current Time: {}".format(current_time.strftime('%Y-%m-%d %H:%M:%S'))
