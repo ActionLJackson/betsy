@@ -147,6 +147,7 @@ if __name__ == "__main__":
             pick = item['pick']
             gameid = item['gameid']
             print("data id:", midd)
+            c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:
                 message = message + " -- " + item['pick']
@@ -186,8 +187,7 @@ if __name__ == "__main__":
                         message = message_backup + "_gemini analysis not available will retry_"
                 message = message + "\n"
                 print(message)
-                call(["python3", "slack3.py", message, "ai-service-plays"])
-                
+                call(["python3", "slack3.py", message, "ai-service-plays"])    
             else:
                 print("already have a record of this message")
         except Exception as e:
