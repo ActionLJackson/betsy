@@ -174,8 +174,8 @@ if __name__ == "__main__":
                         print("NFL")
                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
                     elif "GOLF" in gameid:
-                        print("GOLF")
-                        call(["bash", "gemini3_golf310.sh", pick, midd], cwd="gemini/")
+                        print("skipping GOLF")
+                        #call(["bash", "gemini3_golf310.sh", pick, midd], cwd="gemini/")
                     else:
                         print("other")
                         call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
