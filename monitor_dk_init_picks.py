@@ -30,15 +30,20 @@ def add_bold_encoding(text, use_gemini=True):
         with open(gemini_path, "r") as f2:
             contents_gemini = f2.read()
         if "MAD_GOOD_BET" in contents:
+            print("approved")
             t = "*" + t + "*" + " <" + contents_gemini + "|Gemini Analysis>"
             if "9.5/10" in contents or "10/10" in contents:
+                print("bomb!")
                 t = ":bomb: " + t
         elif "VERY_BAD_BET" in contents:
             t = "_" + t + "_" + " <" + contents_gemini + "|Gemini Analysis>"
+            print("not approved")
+        elif ("Please try again later" in contents and "429" in contents) or "Resources Exhausted" in contents:
+            return "retry"
         else:
             # File exists but does not contain the word
             t = t + " <" + contents_gemini + "|Gemini Analysis>"
-            print("not approved")
+            print("neutral")
     else:
         # File does not exist
         print("no approval.html")
@@ -142,7 +147,6 @@ if __name__ == "__main__":
             pick = item['pick']
             gameid = item['gameid']
             print("data id:", midd)
-            c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:
                 message = message + " -- " + item['pick']
@@ -171,11 +175,16 @@ if __name__ == "__main__":
                     else:
                         print("other")
                         call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
+                    message_backup = message
                     message = add_bold_encoding(message)
+                    if message != "retry":
+                        c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+                    else:
+                        message = message_backup + "_gemini analysis not available will retry_"
                 message = message + "\n"
                 print(message)
                 call(["python3", "slack3.py", message, "ai-service-plays"])
-                c.execute("insert into temp.picks (mid) values (%s)", (midd,))
+                
             else:
                 print("already have a record of this message")
         except Exception as e:
