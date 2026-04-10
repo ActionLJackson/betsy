@@ -36,7 +36,7 @@ output_file = sys.argv[2]
 # Open URL in a new tab
 #driver.switch_to.new_window(WindowType.TAB)
 
-time.sleep(8)
+time.sleep(5)
 
 # Writing to Gzip
 # We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
