@@ -2,6 +2,7 @@
 *.html2
 *.html.gz
 *.html2.gz
+*.md
 ._*
 selenium
 pregame_side

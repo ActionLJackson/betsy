@@ -106,7 +106,7 @@ if __name__ == "__main__":
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
             call(["python3", "mdconvert.py"])
-            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"])
+            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
             print("gcloud storage cp failed:", e)
             try:

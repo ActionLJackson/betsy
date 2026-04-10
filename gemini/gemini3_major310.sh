@@ -31,31 +31,31 @@ response=$(curl -X POST \
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_ml.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_ml.md\",
               \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_sides.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_sides.md\",
               \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/pregame_totals.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_totals.md\",
               \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/dk.all.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/dk.all.md\",
               \"mimeType\": \"text/markdown\"
             }
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-data/todays_splits/circa.all.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/circa.all.md\",
               \"mimeType\": \"text/markdown\"
             }
           }
