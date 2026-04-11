@@ -31,7 +31,7 @@ response=$(curl -X POST \
           },
           { 
             \"fileData\": {
-              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/TEN.md\",
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/UFC.md\",
               \"mimeType\": \"text/markdown\"
             }
           }

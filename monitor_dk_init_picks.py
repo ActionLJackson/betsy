@@ -161,6 +161,9 @@ if __name__ == "__main__":
                     elif "CBASE" in gameid:
                         print("CBASE")
                         call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                    elif "UFC" in gameid:
+                        print("UFC")
+                        call(["bash", "gemini3_ufc310.sh", pick, midd], cwd="gemini/")
                     elif "MLB" in gameid:
                         print("MLB")
                         call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
@@ -181,12 +184,11 @@ if __name__ == "__main__":
                         call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                     message_backup = message
                     message = add_bold_encoding(message)
-                    if not "try again" in message:
-                        c.execute("insert into temp.picks (mid) values (%s)", (midd,))
-                    else:
+                    if "try again" in message or "Resources Exhausted" in message:
                         message = message_backup + "_gemini analysis not available will retry_"
                 message = message + "\n"
                 print(message)
+                c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 call(["python3", "slack3.py", message, "ai-service-plays"])    
             else:
                 print("already have a record of this message")
