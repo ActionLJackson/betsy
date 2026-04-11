@@ -181,7 +181,7 @@ if __name__ == "__main__":
                         call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
                     message_backup = message
                     message = add_bold_encoding(message)
-                    if message != "retry":
+                    if not "try again" in message:
                         c.execute("insert into temp.picks (mid) values (%s)", (midd,))
                     else:
                         message = message_backup + "_gemini analysis not available will retry_"
