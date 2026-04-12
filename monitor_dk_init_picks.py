@@ -153,6 +153,8 @@ if __name__ == "__main__":
                 message = message + " -- " + item['pick']
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                    call(["python3", "slack3.py", message, "ai-service-plays"])    
                 else:
                     print(f"run gemini for {gameid}")
                     if "TEN" in gameid:
@@ -161,7 +163,7 @@ if __name__ == "__main__":
                     elif "CBASE" in gameid:
                         print("CBASE")
                         call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
-                    elif "UFC" in gameid:
+                    elif "UFCf" in gameid:
                         print("UFC")
                         call(["bash", "gemini3_ufc310.sh", pick, midd], cwd="gemini/")
                     elif "MLB" in gameid:
@@ -186,10 +188,11 @@ if __name__ == "__main__":
                     message = add_bold_encoding(message)
                     if "try again" in message or "Resources Exhausted" in message:
                         message = message_backup + "_gemini analysis not available will retry_"
-                message = message + "\n"
-                print(message)
-                c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
-                call(["python3", "slack3.py", message, "ai-service-plays"])    
+                    else:
+                        message = message + "\n"
+                    print(message)
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                    
             else:
                 print("already have a record of this message")
         except Exception as e:
