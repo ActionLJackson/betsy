@@ -4,7 +4,7 @@ import sys
 from slack_sdk import WebClient
 
 # instantiate Slack client
-slack_client = WebClient(token="xoxb-624891322981-1292743175765-ptU1fMYpDYOdhtIyImLfZgg7")
+slack_client = WebClient(token="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ")
 # starterbot's user ID in Slack: value is assigned after the bot starts up
 #starterbot_id = None
 #ch = "betsy"

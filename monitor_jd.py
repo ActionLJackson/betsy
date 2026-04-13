@@ -15,7 +15,7 @@ from datetime import timedelta
 import subprocess
 
 # --- CONFIGURATION ---
-SLACK_TOKEN = "xoxb-624891322981-1292743175765-ptU1fMYpDYOdhtIyImLfZgg7" # Replace with your Bot User OAuth Token
+SLACK_TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ" # Replace with your Bot User OAuth Token
 SLACK_CHANNEL = "#nhl"
 TARGET_URL = "https://vsin.com/nhl"
 
