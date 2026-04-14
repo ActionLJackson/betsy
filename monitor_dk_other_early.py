@@ -283,7 +283,7 @@ for league_info in leagues_to_process:
                                 print("sending alert: ")
                                 if print_all:
                                     print(msg)
-                                    call(["python3", "slack3.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
+                                    call(["python3", "post_discord.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
                 else:
                     print("No matching DB record.")
 

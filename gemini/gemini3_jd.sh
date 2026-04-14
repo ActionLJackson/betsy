@@ -51,6 +51,6 @@ export API_RESPONSE=$(cat jd_approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)=
 echo "printing to slack: $API_RESPONSE"
-python3 slack3.py "$API_RESPONSE" nhl 
+python3 post_discord.py "$API_RESPONSE" nhl 
 #cp -f jd_approval.html ../
 #cp -f gemini-link.txt ../

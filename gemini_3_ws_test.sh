@@ -39,4 +39,4 @@ echo $API_RESPONSE | jq -r '.candidates[0].content.parts[0].text' > approval.htm
 export API_RESPONSE=$(cat approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)
-$(pyenv which python3) slack3.py "$API_RESPONSE" gemini
+$(pyenv which python3) post_discord.py "$API_RESPONSE" gemini
