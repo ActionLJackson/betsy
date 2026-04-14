@@ -11,7 +11,7 @@ try:
     ch = sys.argv[2]
 except Exception as e:
     print(e)
-    ch = "betsy-bb"
+    ch = "betsy"
 
 try:
     text = str(sys.argv[1]).replace("\\n", "\n")

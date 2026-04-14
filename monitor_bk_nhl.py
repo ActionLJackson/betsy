@@ -40,7 +40,7 @@ if print_all:
     call(["python", "test_bk_gz_direct.py", filename, "NHL"])
         
 if online:
-    slack_channel = "betsy-bb"
+    slack_channel = "betsy"
 else:
     slack_channel = "world-cup"
     call(["python", "test_bk_gz_direct.py", filename, "NHL"])

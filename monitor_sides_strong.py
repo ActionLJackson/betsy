@@ -567,7 +567,7 @@ print text_msg
 #print sum_pmsg
 
 if print_all:
-    slack_channel = "betsy-bb"
+    slack_channel = "betsy"
 
 if (text_msg != ""):
     print "within 5.. texting!"

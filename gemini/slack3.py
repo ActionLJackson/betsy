@@ -12,10 +12,10 @@ slack_client = WebClient(token="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImK
 try:
     ch = sys.argv[2]
 except IndexError:
-    ch = "betsy-bb"
+    ch = "betsy"
 except Exception as e:
     print(f"Error getting channel: {e}")
-    ch = "betsy-bb"
+    ch = "betsy"
 
 try:
     text = sys.argv[1].replace("\\n", "\n")
