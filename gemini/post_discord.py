@@ -5,6 +5,7 @@ import sys
 # --- Configuration ---
 # REMEMBER: Never share your bot token with anyone or commit it to GitHub!
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk' 
+channel_id = 1493698096801255485
 
 try:
     message = sys.argv[1]
