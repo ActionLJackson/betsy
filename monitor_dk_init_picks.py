@@ -154,7 +154,7 @@ if __name__ == "__main__":
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
-                    call(["python3", "post_discord.py", message, "ai-service-plays"])    
+                    call(["python3", "post_discord.py", message, "service-plays"])    
                     print ("printing to slack:", )
                 else:
                     print(f"run gemini for {gameid}")
