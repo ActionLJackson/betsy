@@ -61,11 +61,13 @@ export API_RESPONSE="$response"
 echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.md
 #sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.md
 perl -i -pe "print \"*== Gemini 3.1-pro-preview: $GAME ===*\n\" if $. == 1" approval.md
-echo $API_RESPONSE > raw_response_$GAME_ID.json 
+echo $API_RESPONSE > raw_response.json 
+tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response.json
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.md
 export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
+echo "printing to slack: $API_RESPONSE"
 python slack.py "$API_RESPONSE" gemini310
 cp -f approval.md ../
 cp -f gemini-link.txt ../

@@ -155,6 +155,7 @@ if __name__ == "__main__":
                     print("skipping Dustin and Jensen")
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                     call(["python3", "slack3.py", message, "ai-service-plays"])    
+                    print (f"printing to slack: {message}")
                 else:
                     print(f"run gemini for {gameid}")
                     if "TEN" in gameid:
