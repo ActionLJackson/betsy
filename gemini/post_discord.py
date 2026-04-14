@@ -23,7 +23,7 @@ CHANNEL_ID = 1493698096801255485  # ID for #service-plays in Wall Street Sports
 
 try:
     message = sys.argv[1]
-    channel_name = CHANNEL_ID
+    channel_name = sys.arv[2]
     if sys.argv[2] == "nhl":
         channel_name = 1493688539865550848  # ID for #nhl in Wall Street Sports
     elif sys.argv[2] == "ufc":
