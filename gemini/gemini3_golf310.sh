@@ -66,6 +66,6 @@ echo $API_RESPONSE > raw_response_$GAME_ID.json
 export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
-python slack.py "$API_RESPONSE" gemini310
+python3 post_discord.py "$API_RESPONSE" gemini310
 cp -f approval.md ../
 cp -f gemini-link.txt ../

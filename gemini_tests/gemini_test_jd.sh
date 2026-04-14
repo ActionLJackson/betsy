@@ -58,4 +58,4 @@ echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.html
 export API_RESPONSE=$(cat approval.html)
 
 # Send it to Python script (pass as argument or read env in Python)
-python slack.py "$API_RESPONSE" gemini
+python3 post_discord.py "$API_RESPONSE" gemini
