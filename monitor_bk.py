@@ -310,5 +310,5 @@ if (msg != ""):
     print "sending alert: "
     if print_all:
         print msg
-    call(["python", "slack.py", ":moneybag: " + msg, slack_channel])
+    call(["python3", "post_discord.py", ":moneybag: " + msg, slack_channel])
 

@@ -486,15 +486,15 @@ print sum_pmsg
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python", "slack.py", ":moneybag: " + text_msg, slack_channel])
+    call(["python3", "post_discord.py", ":moneybag: " + text_msg, slack_channel])
 
 if (total_msg != ""):
     print "within 20.. texting!"
-    call(["python", "slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
+    call(["python3", "post_discord.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
 
 if (total_msg_30 != ""):
     print "within 30.. texting!"
-    call(["python", "slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
+    call(["python3", "post_discord.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
 
 print "review\n"
 
@@ -502,8 +502,8 @@ if print_all:
     print sum_msg
     print sum_pmsg
     sum_msg = "MORNING REPORT: " + sum_msg
-    call(["python", "slack.py", sum_msg, slack_channel])
+    call(["python3", "post_discord.py", sum_msg, slack_channel])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
-    #     call(["python", "slack.py", sum_pmsg, "betsy-knn"])
+    #     call(["python3", "post_discord.py", sum_pmsg, "betsy-knn"])
 #print(soup.prettify())
