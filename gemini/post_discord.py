@@ -6,7 +6,7 @@ import requests
 # --- Configuration ---
 # REMEMBER: Never share your bot token with anyone or commit it to GitHub!
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk' 
-CHANNEL_ID = 1493688539865550848  # ID for #nhl in Wall Street Sports
+CHANNEL_ID = 1493698096801255485  # ID for #service-plays in Wall Street Sports
 
 # def get_channel_id_by_name(guild_id, channel_name, bot_token):
 #     url = f"https://discord.com/api/v10/guilds/{guild_id}/channels"
