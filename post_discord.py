@@ -16,6 +16,8 @@ try:
         channel_id = 1493699742654529657
     elif sys.argv[2] == "tennis":
         channel_id = 1493699646462361691
+    elif sys.argv[2] == "betsy":
+        channel_id = 1493743600993960016
     else:
         channel_id = 1493698096801255485  # service-plays
 except IndexError:
