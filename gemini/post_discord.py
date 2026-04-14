@@ -48,7 +48,20 @@ async def on_ready():
     
     if channel:
         # Send the message as Betsy
-        await channel.send(sys.argv[1])
+        try:
+            embed = discord.Embed(
+                title="Long Output",
+                description=sys.argv[1],
+                color=discord.Color.blue()
+            )
+            
+        except Exception as e:
+            long_text = sys.argv[1]
+            chunks = [long_text[i:i+2000] for i in range(0, len(long_text), 2000)]
+
+            for chunk in chunks:
+                await ctx.send(chunk)
+
         print('Message successfully posted.')
     else:
         print('Error: Could not find the specified channel. Does Betsy have read/send permissions?')
