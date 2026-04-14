@@ -24,10 +24,16 @@ CHANNEL_ID = 1493698096801255485  # ID for #service-plays in Wall Street Sports
 try:
     message = sys.argv[1]
     channel_name = CHANNEL_ID
-except IndexError as e:
-    print(f"Error: {e}")
-    sys.exit(1)
-
+    if sys.argv[2] == "nhl":
+        channel_name = 1493688539865550848  # ID for #nhl in Wall Street Sports
+    elif sys.argv[2] == "ufc":
+        channel_name = 1493688539865550848  # ID for #ufc in Wall Street Sports
+    elif sys.argv[2] == "gemini310":
+        channel_name = 1493699742654529657
+    elif sys.argv[2] == "tennis":
+        channel_name = 1493699646462361691
+    else:
+        channel_name = 1493698096801255485 # service-plays
 
 # Set up the bot with default intents
 intents = discord.Intents.default()

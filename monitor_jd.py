@@ -9,8 +9,6 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
-from slack_sdk import WebClient
-from slack_sdk.errors import SlackApiError
 from datetime import timedelta
 import subprocess
 
@@ -56,13 +54,14 @@ def extract_picks(driver, include_commentary):
                 
     return "\n\n".join(content_output)
 
-def post_to_slack(message):
-    client = WebClient(token=SLACK_TOKEN)
+def post_to_discord(message):
+    
     try:
-        client.chat_postMessage(channel=SLACK_CHANNEL, text=message)
-        print("Successfully posted to Slack.")
-    except SlackApiError as e:
-        print(f"Slack Error: {e.response['error']}")
+        subprocess.run(["python3", "post_discord.py", message, "nhl"])
+    except Exception as e:
+        print(f"Slack Error: {e}")
+
+    return True
 
 def main():
     parser = argparse.ArgumentParser(description="VSiN NHL Picks Scraper")
@@ -103,7 +102,7 @@ def main():
             
             if picks_data:
                 full_message = f"🚨 *New VSiN NHL Picks Posted!*\n\n{picks_data}\n\nSource: {current_url}"
-                post_to_slack(full_message)
+                post_to_discord(full_message)
                 subprocess.run(["bash", "gemini3_jd.sh", picks_data], cwd="gemini/")
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
@@ -112,7 +111,7 @@ def main():
             else:
                 err_msg = "Found new blog but could not extract picks yet. Retrying later..."
                 print(err_msg)
-                post_to_slack(err_msg)
+                post_to_discord(err_msg)
         else:   
             print(f"Found the same post at the top. Running next cycle")
 
