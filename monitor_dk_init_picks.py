@@ -21,7 +21,7 @@ def add_bold_encoding(text, use_gemini=True):
     if re.search(pattern, text, re.IGNORECASE):
         t = t.replace('Somich', '*Somich*')
     
-    file_path = "approval.html"
+    file_path = "approval.md"
     gemini_path = "gemini-link.txt"
 
     if os.path.isfile(file_path) and os.path.isfile(gemini_path) and use_gemini:
@@ -46,7 +46,7 @@ def add_bold_encoding(text, use_gemini=True):
             print("neutral")
     else:
         # File does not exist
-        print("no approval.html")
+        print("no approval.md")
     
     return t
 
@@ -153,9 +153,7 @@ if __name__ == "__main__":
                 message = message + " -- " + item['pick']
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
-                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
-                    call(["python3", "post_discord.py", message, "service-plays"])    
-                    print ("printing to slack:", )
+                    message = add_bold_encoding(message, False)
                 else:
                     print(f"run gemini for {gameid}")
                     if "TEN" in gameid:
@@ -191,9 +189,9 @@ if __name__ == "__main__":
                         message = message_backup + "_gemini analysis not available will retry_"
                     else:
                         message = message + "\n"
-                    print(message)
-                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
-                    
+                print(f"printing to discord: {message}")
+                call(["python3", "post_discord.py", message, "service-plays"])
+                c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
             else:
                 print("already have a record of this message")
         except Exception as e:

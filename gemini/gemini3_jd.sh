@@ -41,16 +41,16 @@ response=$(curl -X POST \
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > jd_approval.html  
-echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > jd_approval.html
-#sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" jd_approval.html
-perl -i -pe "print \"*== Gemini 3.1-pro: JD Picks ===*\n\" if $. == 1" jd_approval.html
+#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > jd_approval.md  
+echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > jd_approval.md
+#sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" jd_approval.md
+perl -i -pe "print \"*== Gemini 3.1-pro: JD Picks ===*\n\" if $. == 1" jd_approval.md
 echo $API_RESPONSE > raw_response.json 
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > jd_approval2.html
-export API_RESPONSE=$(cat jd_approval.html)
+export API_RESPONSE=$(cat jd_approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
 echo "printing to slack: $API_RESPONSE"
 python3 post_discord.py "$API_RESPONSE" nhl 
-#cp -f jd_approval.html ../
+#cp -f jd_approval.md ../
 #cp -f gemini-link.txt ../

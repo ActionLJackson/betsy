@@ -20,8 +20,8 @@ response=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemi
 
 # Export the response as an environment variable if needed
 export API_RESPONSE="$response"
-echo $API_RESPONSE | jq -r '.candidates[0].content.parts[0].text' > approval.html
-export API_RESPONSE=$(cat approval.html)
+echo $API_RESPONSE | jq -r '.candidates[0].content.parts[0].text' > approval.md
+export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)
 python3 post_discord.py "$API_RESPONSE" gemini
