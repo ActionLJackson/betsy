@@ -22,33 +22,41 @@ def add_bold_encoding(text, use_gemini=True):
         t = t.replace('Somich', '*Somich*')
     
     file_path = "approval.md"
-    gemini_path = "gemini-link.txt"
+    #gemini_path = "gemini-link.txt"
 
-    if os.path.isfile(file_path) and os.path.isfile(gemini_path) and use_gemini:
+    if os.path.isfile(file_path) and use_gemini:
         with open(file_path, "r") as f:
             contents = f.read()
-        with open(gemini_path, "r") as f2:
-            contents_gemini = f2.read()
         if "MAD_GOOD_BET" in contents:
             print("approved")
-            t = "*" + t + "*" + " <" + contents_gemini + "|Gemini Analysis>"
+            t = "*" + t + "*" # + " <" + contents_gemini + "|Gemini Analysis>"
             if "9.5/10" in contents or "10/10" in contents:
                 print("bomb!")
                 t = ":bomb: " + t
         elif "VERY_BAD_BET" in contents:
-            t = "_" + t + "_" + " <" + contents_gemini + "|Gemini Analysis>"
+            t = "_" + t + "_" # + " <" + contents_gemini + "|Gemini Analysis>"
             print("not approved")
         elif ("Please try again later" in contents and "429" in contents) or "Resources Exhausted" in contents:
             return "retry"
         else:
             # File exists but does not contain the word
-            t = t + " <" + contents_gemini + "|Gemini Analysis>"
+            t = t  #"<" + contents_gemini + "|Gemini Analysis>"
             print("neutral")
     else:
         # File does not exist
         print("no approval.md")
     
     return t
+
+def get_discord_message_id():
+    """Read the Discord message ID saved by post_discord.py after a pick was posted."""
+    if os.path.isfile("discord-msg-id.txt"):
+        with open("discord-msg-id.txt") as f:
+            parts = f.read().strip().split(":")
+            if len(parts) == 2:
+                return parts[1]  # just the message ID portion
+    return None
+
 
 def extract_picks_with_experts(file_path):
     # Open and read the HTML file
@@ -154,44 +162,49 @@ if __name__ == "__main__":
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
+                    print(f"printing to discord: {message}")
+                    call(["python3", "post_discord.py", message, "service-plays"])
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
                     print(f"run gemini for {gameid}")
+                    # Post the pick first so the Gemini analysis can reply into its thread
+                    print(f"printing to discord: {message}")
+                    call(["python3", "post_discord.py", message, "service-plays"])
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+
+                    # Read the message ID saved by post_discord.py
+                    discord_msg_id = get_discord_message_id()
+                    print(f"Discord message ID for Gemini thread: {discord_msg_id}")
+                    gemini_args = [pick, midd] + ([discord_msg_id] if discord_msg_id else [])
+
+                    # Run Gemini — shell script calls post_discord.py $MESSAGE_ID to reply in thread
                     if "TEN" in gameid:
                         print("TEN")
-                        call(["bash", "gemini3_ten310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/")
                     elif "CBASE" in gameid:
                         print("CBASE")
-                        call(["bash", "gemini3_cbase310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_cbase310.sh"] + gemini_args, cwd="gemini/")
                     elif "UFCf" in gameid:
                         print("UFC")
-                        call(["bash", "gemini3_ufc310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_ufc310.sh"] + gemini_args, cwd="gemini/")
                     elif "MLB" in gameid:
                         print("MLB")
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
                     elif "NBA" in gameid:
                         print("NBA")
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
                     elif "NHL" in gameid:
                         print("NHL")
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
                     elif "NFL" in gameid:
                         print("NFL")
-                        call(["bash", "gemini3_major310.sh", pick, midd], cwd="gemini/")
+                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
                     elif "GOLF" in gameid:
                         print("skipping GOLF")
-                        #call(["bash", "gemini3_golf310.sh", pick, midd], cwd="gemini/")
+                        #call(["bash", "gemini3_golf310.sh"] + gemini_args, cwd="gemini/")
                     else:
                         print("other")
-                        call(["bash", "gemini3_test310.sh", pick, midd], cwd="gemini/")
-                    message_backup = message
-                    message = add_bold_encoding(message)
-                    if "try again" in message or "Resources Exhausted" in message:
-                        message = message_backup + "_gemini analysis not available will retry_"
-                    else:
-                        message = message + "\n"
-                print(f"printing to discord: {message}")
-                call(["python3", "post_discord.py", message, "service-plays"])
-                c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                        call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/")
             else:
                 print("already have a record of this message")
         except Exception as e:
