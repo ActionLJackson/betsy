@@ -10,7 +10,10 @@ channel_id = 1493698096801255485
 reply_to_id = None  # set when in thread-reply mode
 
 try:
-    message = sys.argv[1]
+    message = sys.argv[1].strip()
+    if not message:
+        print("Error: Message is empty. Nothing to send.")
+        sys.exit(0)
     arg2 = sys.argv[2]
 
     if arg2.isdigit():
@@ -55,24 +58,28 @@ async def on_ready():
         await client.close()
         return
 
+    # Guard against blank messages (e.g. Gemini returned empty output)
+    if not message.strip():
+        print('Error: Message is empty — nothing to send. Skipping.')
+        await client.close()
+        return
+
     if reply_to_id:
-        # --- Thread reply mode ---
-        # Fetch the original message and reply to it so the Gemini analysis
-        # appears as the first response in the thread of the original pick post.
+        # --- Thread mode ---
+        # Create a thread on the original pick message and post the Gemini
+        # analysis as the first message inside it.
         try:
             original_msg = await channel.fetch_message(reply_to_id)
+            # Thread name: first 80 chars of the pick text (max 100 allowed by Discord)
+            thread_name = original_msg.content[:80] if original_msg.content else "Gemini Analysis"
+            thread = await original_msg.create_thread(name=thread_name)
             if len(message) <= 2000:
-                await original_msg.reply(message)
+                await thread.send(message)
             else:
                 chunks = [message[i:i+2000] for i in range(0, len(message), 2000)]
-                first = True
                 for chunk in chunks:
-                    if first:
-                        await original_msg.reply(chunk)
-                        first = False
-                    else:
-                        await channel.send(chunk)
-            print(f'Reply successfully posted to message {reply_to_id}.')
+                    await thread.send(chunk)
+            print(f'Thread created and analysis posted under message {reply_to_id}.')
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
 
