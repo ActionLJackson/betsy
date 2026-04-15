@@ -1,1 +1,13 @@
-discord.errors.DiscordServerError: 503 Service Unavailable (error code: 0): upstream connect error or disconnect/reset before headers. reset reason: remote connection failure, transport failure reason: immediate connect error: No such file or directory
+[2026-04-15 14:03:21] [ERROR   ] discord.client: Ignoring exception in on_ready
+Traceback (most recent call last):
+  File "/Users/joe/Library/Python/3.8/lib/python/site-packages/discord/client.py", line 508, in _run_event
+    await coro(*args, **kwargs)
+  File "post_discord.py", line 65, in on_ready
+    await original_msg.reply(message)
+  File "/Users/joe/Library/Python/3.8/lib/python/site-packages/discord/message.py", line 1875, in reply
+    return await self.channel.send(content, reference=self, **kwargs)
+  File "/Users/joe/Library/Python/3.8/lib/python/site-packages/discord/abc.py", line 1706, in send
+    data = await state.http.send_message(channel.id, params=params)
+  File "/Users/joe/Library/Python/3.8/lib/python/site-packages/discord/http.py", line 778, in request
+    raise HTTPException(response, data)
+discord.errors.HTTPException: 400 Bad Request (error code: 50006): Cannot send an empty message
