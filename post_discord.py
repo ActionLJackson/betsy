@@ -108,4 +108,19 @@ async def on_ready():
     await client.close()
 
 # Run the bot
-client.run(TOKEN)
+import time
+
+MAX_RETRIES = 3
+for attempt in range(1, MAX_RETRIES + 1):
+    try:
+        client.run(TOKEN)
+        break  # success — exit retry loop
+    except discord.errors.DiscordServerError as e:
+        print(f"Discord 503 error (attempt {attempt}/{MAX_RETRIES}): {e}")
+        if attempt < MAX_RETRIES:
+            wait = 5 * attempt  # 5s, 10s, 15s
+            print(f"Retrying in {wait}s...")
+            time.sleep(wait)
+        else:
+            print("Max retries reached. Message was not sent.")
+            raise
