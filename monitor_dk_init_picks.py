@@ -205,10 +205,26 @@ if __name__ == "__main__":
                     else:
                         print("other")
                         call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/")
+
+                    # Check if Gemini returned a 529 / Resources Exhausted response.
+                    # If so, stop processing picks this cycle — don't mark the remaining
+                    # picks as seen so they'll be retried when Gemini recovers.
+                    approval_path = "gemini/approval.md"
+                    if os.path.isfile(approval_path):
+                        with open(approval_path) as af:
+                            approval_contents = af.read()
+                        if "Resources Exhausted" in approval_contents or "529" in approval_contents or "Please try again later" in approval_contents:
+                            print("⚠️  Gemini is overloaded (529/Resources Exhausted). "
+                                  "Stopping pick processing this cycle — remaining picks will retry next cycle.")
+                            # Post notice in the thread of the pick that triggered the overload
+                            if discord_msg_id:
+                                call(["python3", "post_discord.py", "😴 Gemini is tired, will retry in ~10m", discord_msg_id])
+                            break
             else:
                 print("already have a record of this message")
         except Exception as e:
             print(e)
+
 
 
 

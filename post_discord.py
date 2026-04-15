@@ -72,14 +72,20 @@ async def on_ready():
             original_msg = await channel.fetch_message(reply_to_id)
             # Thread name: first 80 chars of the pick text (max 100 allowed by Discord)
             thread_name = original_msg.content[:80] if original_msg.content else "Gemini Analysis"
-            thread = await original_msg.create_thread(name=thread_name)
+            try:
+                thread = await original_msg.create_thread(name=thread_name)
+            except discord.errors.HTTPException as e:
+                if e.code == 160004:  # Thread already exists — just use it
+                    thread = original_msg.thread
+                else:
+                    raise
             if len(message) <= 2000:
                 await thread.send(message)
             else:
                 chunks = [message[i:i+2000] for i in range(0, len(message), 2000)]
                 for chunk in chunks:
                     await thread.send(chunk)
-            print(f'Thread created and analysis posted under message {reply_to_id}.')
+            print(f'Thread posted under message {reply_to_id}.')
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
 
