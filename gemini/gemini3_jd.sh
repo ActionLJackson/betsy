@@ -6,7 +6,7 @@ GAME=$1
 API_KEY="AQ.Ab8RN6JSXjrRAiC8qJK3LyrZAYprR8x2jHRXXSukJXtuRvTQYg" #josephirgon
 #API_KEY=$(gcloud auth print-access-token)
 API_ENDPOINT="aiplatform.googleapis.com"
-TEXT="The following is Jonathan Davis' best bets for today in NHL \n\n $1 \n \n. Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits: https://pregame.com/game-center/?d=NaN&t=2&l=6&a=2&s=AwayRot&m=false&b=undefined&o=Current&c=All&k= . Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered, but consider it more if its considerably higher than average for the day. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms."
+TEXT="These are the Jonathan Davis' best bets for today in NHL. Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits for NHL that are attached via markdown from DK, Circa and Pregame. Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered (visible via Pregame), but consider it even more seriously if its significantly higher than average for the day for NHL. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms. If its a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value."
 MODEL_ID="gemini-3.1-pro-preview"
 GENERATE_CONTENT_API="streamGenerateContent"
 
@@ -19,7 +19,7 @@ response=$(curl -X POST \
         \"role\": \"user\",
         \"parts\": [
           {
-            \"text\": \"$TEXT\"
+            \"text\": \"$1\"
           }
         ]
       }
@@ -29,10 +29,17 @@ response=$(curl -X POST \
         \"googleSearch\": {}
        }
     ],
+    \"systemInstruction\": {
+        \"parts\": [
+        {
+            \"text\": \"$TEXT\"
+        }
+      ]
+    },
     \"generationConfig\": {
       \"temperature\": 0.00,
       \"maxOutputTokens\": 65535,
-      \"topP\": 0.0711,
+      \"topP\": 0.0,
       \"thinkingConfig\": {
         \"thinkingLevel\": \"HIGH\"
       }
@@ -50,7 +57,7 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat jd_approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
-echo "printing to slack: $API_RESPONSE"
+echo "printing to discord: $API_RESPONSE"
 python3 post_discord.py "$API_RESPONSE" nhl 
 #cp -f jd_approval.md ../
 #cp -f gemini-link.txt ../

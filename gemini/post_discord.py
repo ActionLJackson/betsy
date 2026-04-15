@@ -38,19 +38,21 @@ async def on_ready():
     
     if channel:
         # Send the message, chunking if over Discord's 2000 char limit
-        sent_msg = None
+        first_msg = None
         if len(message) <= 2000:
-            sent_msg = await channel.send(message)
+            first_msg = await channel.send(message)
         else:
             chunks = [message[i:i+2000] for i in range(0, len(message), 2000)]
             for chunk in chunks:
-                sent_msg = await channel.send(chunk)
+                sent = await channel.send(chunk)
+                if first_msg is None:
+                    first_msg = sent  # capture only the first chunk
 
         # Build a Discord jump link to the first message and write to gemini-link.txt
         # (mirrors slack3.py's gemini-link.txt pattern)
-        if sent_msg and sys.argv[2] == "gemini310":
+        if first_msg and sys.argv[2] == "gemini310":
             guild_id = channel.guild.id
-            jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{sent_msg.id}"
+            jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{first_msg.id}"
             discord_link = f"[View in Discord]({jump_url})"
             with open("gemini-link.txt", "w") as f:
                 f.write(discord_link)

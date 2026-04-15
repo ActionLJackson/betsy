@@ -13,8 +13,8 @@ from datetime import timedelta
 import subprocess
 
 # --- CONFIGURATION ---
-SLACK_TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ" # Replace with your Bot User OAuth Token
-SLACK_CHANNEL = "#nhl"
+# SLACK_TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ" # Replace with your Bot User OAuth Token
+# SLACK_CHANNEL = "#nhl"
 TARGET_URL = "https://vsin.com/nhl"
 
 def get_latest_blog_url(driver):
@@ -55,12 +55,7 @@ def extract_picks(driver, include_commentary):
     return "\n\n".join(content_output)
 
 def post_to_discord(message):
-    
-    try:
-        subprocess.run(["python3", "post_discord.py", message, "nhl"])
-    except Exception as e:
-        print(f"Slack Error: {e}")
-
+    subprocess.run(["python3", "post_discord.py", message, "nhl"])
     return True
 
 def main():
@@ -90,7 +85,7 @@ def main():
             print("✅ Successfully connected to Chrome using ChromeDriverManager.")
         except Exception as e:
             print("❌ FATAL: Could not initialize WebDriver.")
-            post_to_slack("JD script is broken, something with chromedriver maybe")
+            post_to_discord("JD script is broken, something with chromedriver maybe")
             print(e)
             return
         current_url = get_latest_blog_url(driver)
