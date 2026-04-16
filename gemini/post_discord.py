@@ -54,6 +54,7 @@ except IndexError:
 # Set up the bot with default intents
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
+not_found = False
 
 @client.event
 async def on_ready():
@@ -79,7 +80,7 @@ async def on_ready():
         try:
             original_msg = await channel.fetch_message(reply_to_id)
             # Thread name: first 80 chars of the pick text (max 100 allowed by Discord)
-            thread_name = original_msg.content[:80] if original_msg.content else "Gemini Analysis"
+            thread_name = "Gemini Analysis"
             try:
                 thread = await original_msg.create_thread(name=thread_name)
             except discord.errors.HTTPException as e:
@@ -104,8 +105,9 @@ async def on_ready():
                 print(f'Added 👎 reaction (score: {reaction_score})')
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
+            not_found = True
 
-    else:
+    elif reply_to_id and not_found:
         # --- Normal post mode ---
         first_msg = None
         if len(message) <= 2000:
@@ -117,14 +119,14 @@ async def on_ready():
                 if first_msg is None:
                     first_msg = sent  # capture only the first chunk
 
-        if first_msg:
+        if first_msg and not not_found:
             # Save channel_id:message_id so the shell scripts can thread replies
             with open("discord-msg-id.txt", "w") as f:
                 f.write(f"{channel_id}:{first_msg.id}")
             print(f"Message ID saved: {channel_id}:{first_msg.id}")
 
             # Also write gemini-link.txt for gemini310 channel (legacy Slack pattern)
-            if sys.argv[2] == "gemini310":
+            if sys.argv[2] == "gemini310" or not_found:
                 guild_id = channel.guild.id
                 jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{first_msg.id}"
                 discord_link = f"[View in Discord]({jump_url})"
