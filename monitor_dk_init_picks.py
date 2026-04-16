@@ -45,8 +45,10 @@ def add_bold_encoding(text, use_gemini=True):
     else:
         # File does not exist
         print("no approval.md")
-    
-    return 0
+    if use_gemini:
+        return 0
+    else:
+        return t
 
 def get_discord_message_id():
     """Read the Discord message ID saved by post_discord.py after a pick was posted."""
