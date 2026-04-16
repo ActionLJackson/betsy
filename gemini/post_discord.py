@@ -106,6 +106,7 @@ async def on_ready():
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
             not_found = True
+            continue
 
     elif (reply_to_id and not_found) or not reply_to_id:
         # --- Normal post mode ---
