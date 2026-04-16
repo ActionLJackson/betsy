@@ -60,9 +60,9 @@ not_found = False
 async def on_ready():
     print(f'Successfully logged in as {client.user}!')
 
-    channel = client.get_channel(channel_id)
-
-    if not channel:
+    try:
+        channel = await client.fetch_channel(channel_id)
+    except discord.NotFound:
         print('Error: Could not find the specified channel. Does Betsy have read/send permissions?')
         await client.close()
         return
