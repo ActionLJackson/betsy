@@ -84,12 +84,28 @@ def extract_picks_with_experts(file_path):
         expert_a_tag = pick_a_tag.find_previous('a', href=lambda h: h and 'vsinexpertid=' in h)
         expert_name = expert_a_tag.get_text(strip=True) if expert_a_tag else "Unknown Expert"
         
+        # Look for a WIN/LOSS outcome in the same <tr class="double-border"> row.
+        # The outcome div lives in the first <td> of that row and has class
+        # 'box_highlight_for'.  cell-highlight4 = WIN, cell-highlight3 = LOSS.
+        # If the game hasn't finished yet the div is absent — we leave outcome as None.
+        outcome = None
+        tr_row = pick_a_tag.find_parent('tr', class_='double-border')
+        if tr_row:
+            result_div = tr_row.find('div', class_='box_highlight_for')
+            if result_div:
+                result_text = result_div.get_text(strip=True).upper()
+                if 'WIN' in result_text:
+                    outcome = True
+                elif 'LOSS' in result_text:
+                    outcome = False
+
         # Append to our list if we successfully grabbed the gameid and pick
         if gameid and pick_text:
             extracted_data.append({
                 'expert': expert_name,
                 'gameid': gameid,
-                'pick': pick_text
+                'pick': pick_text,
+                'outcome': outcome,
             })
 
     return extracted_data
@@ -223,6 +239,14 @@ if __name__ == "__main__":
                             break
             else:
                 print("already have a record of this message")
+                # If the game has now finished, update the won column
+                outcome = item.get('outcome')
+                if outcome is not None:
+                    c.execute(
+                        "UPDATE temp.picks SET result = %s WHERE mid = %s",
+                        (outcome, int(midd))
+                    )
+                    print(f"Updated mid={midd} won={outcome}")
         except Exception as e:
             print(e)
 
