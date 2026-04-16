@@ -16,7 +16,7 @@ try:
         sys.exit(0)
     arg2 = sys.argv[2]
 
-    if arg2.isdigit():
+    if int(arg2) > 0:
         # Numeric arg → reply mode: arg2 is the Discord message ID to reply to
         reply_to_id = int(arg2)
         # Read channel_id from discord-msg-id.txt (try local dir then parent)
