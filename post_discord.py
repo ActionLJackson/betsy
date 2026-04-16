@@ -136,6 +136,8 @@ async def on_ready():
                 print(f"Link written to gemini-link.txt: {discord_link}")
 
         print('Message successfully posted.')
+    else:
+        print("Error: Could not find the specified channel. Does Betsy have read/send permissions?")
 
     await client.close()
 
