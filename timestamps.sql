@@ -10,7 +10,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER update_your_table_name_modtime
-BEFORE UPDATE ON your_table_name
+CREATE TRIGGER update_picks_modtime
+BEFORE UPDATE ON temp.picks
 FOR EACH ROW
 EXECUTE FUNCTION update_modified_column();
