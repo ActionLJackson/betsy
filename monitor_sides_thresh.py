@@ -473,7 +473,7 @@ sum_pmsg = sum_pmsg.lstrip()
 print total_msg
 print text_msg
 #print sum_pmsg
-slack_channel = "besty-bb"
+slack_channel = "besty"
 
 if (text_msg != ""):
     print "within 5.. texting!"
@@ -508,5 +508,5 @@ if print_all:
     call(["python3", "post_discord.py", sum_msg, slack_channel])
     if (sum_pmsg != ""):
         print "sending knn data"
-        call(["python3", "post_discord.py", sum_pmsg, "betsy-knn"])
+        call(["python3", "post_discord.py", sum_pmsg, slack_channel])
 #print(soup.prettify())
