@@ -246,7 +246,7 @@ if __name__ == "__main__":
                         "UPDATE temp.picks SET result = %s WHERE mid = %s",
                         (outcome, int(midd))
                     )
-                    print(f"Updated mid={midd} won={outcome}")
+                    print(f"Updated mid={midd} result={outcome}")
         except Exception as e:
             print(e)
 
