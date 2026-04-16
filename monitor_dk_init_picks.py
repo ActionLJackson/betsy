@@ -14,12 +14,12 @@ import hashlib
 
 def add_bold_encoding(text, use_gemini=True):
     t = text
-    pattern = r'2 unit'
-    if re.search(pattern, text, re.IGNORECASE):
-        t = t.replace('2 unit', ' *2 unit* ')
-    pattern = r'Somich'
-    if re.search(pattern, text, re.IGNORECASE):
-        t = t.replace('Somich', '*Somich*')
+    # pattern = r'2 unit'
+    # if re.search(pattern, text, re.IGNORECASE):
+    #     t = t.replace('2 unit', ' *2 unit* ')
+    # pattern = r'Somich'
+    # if re.search(pattern, text, re.IGNORECASE):
+    #     t = t.replace('Somich', '*Somich*')
     
     file_path = "approval.md"
     #gemini_path = "gemini-link.txt"
@@ -29,13 +29,13 @@ def add_bold_encoding(text, use_gemini=True):
             contents = f.read()
         if "MAD_GOOD_BET" in contents:
             print("approved")
-            t = "*" + t + "*" # + " <" + contents_gemini + "|Gemini Analysis>"
+            return 1
             if "9.5/10" in contents or "10/10" in contents:
                 print("bomb!")
                 t = ":bomb: " + t
         elif "VERY_BAD_BET" in contents:
-            t = "_" + t + "_" # + " <" + contents_gemini + "|Gemini Analysis>"
             print("not approved")
+            return -1
         elif ("Please try again later" in contents and "429" in contents) or "Resources Exhausted" in contents:
             return "retry"
         else:
@@ -46,7 +46,7 @@ def add_bold_encoding(text, use_gemini=True):
         # File does not exist
         print("no approval.md")
     
-    return t
+    return 0
 
 def get_discord_message_id():
     """Read the Discord message ID saved by post_discord.py after a pick was posted."""
@@ -169,7 +169,8 @@ if __name__ == "__main__":
                     print(f"run gemini for {gameid}")
                     # Post the pick first so the Gemini analysis can reply into its thread
                     print(f"printing to discord: {message}")
-                    call(["python3", "post_discord.py", message, "service-plays"])
+                    score = add_bold_encoding(message)
+                    call(["python3", "post_discord.py", message, "service-plays", str(score)])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
 
                     # Read the message ID saved by post_discord.py

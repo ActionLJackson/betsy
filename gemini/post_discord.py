@@ -39,9 +39,17 @@ try:
         channel_id = 1493743600993960016
     else:
         channel_id = 1493698096801255485  # service-plays
+
+    # Parse optional argv[3] as a numeric score for emoji reaction on the pick message
+    # > 0 → 👍, < 0 → 👎, 0 or missing → no reaction
+    try:
+        reaction_score = float(sys.argv[3])
+    except (IndexError, ValueError):
+        reaction_score = 0
 except IndexError:
     message = "No message provided"
     channel_id = 1493698096801255485  # default to service-plays
+    reaction_score = 0
 
 # Set up the bot with default intents
 intents = discord.Intents.default()
@@ -86,6 +94,14 @@ async def on_ready():
                 for chunk in chunks:
                     await thread.send(chunk)
             print(f'Thread posted under message {reply_to_id}.')
+
+            # Add a reaction to the original pick message based on the Gemini score
+            if reaction_score > 0:
+                await original_msg.add_reaction('👍')
+                print(f'Added 👍 reaction (score: {reaction_score})')
+            elif reaction_score < 0:
+                await original_msg.add_reaction('👎')
+                print(f'Added 👎 reaction (score: {reaction_score})')
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
 
