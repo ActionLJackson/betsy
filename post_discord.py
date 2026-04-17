@@ -52,12 +52,11 @@ else:
 # Set up the bot with default intents
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
-not_found = False
 
 @client.event
 async def on_ready():
     print(f'Successfully logged in as {client.user}!')
-
+    not_found = False
     try:
         channel = await client.fetch_channel(channel_id)
     except discord.NotFound:
