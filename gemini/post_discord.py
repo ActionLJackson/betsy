@@ -7,16 +7,6 @@ import argparse
 
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk'
 
-CHANNEL_MAP = {
-    'service-plays': 1493698096801255485,
-    'nhl':           1493688539865550848,
-    'ufc':           1493688539865550848,
-    'gemini310':     1493699742654529657,
-    'tennis':        1493699646462361691,
-    'betsy':         1493743600993960016,
-}
-
-# Keycap number emojis 1-10 for score reactions
 NUMBER_EMOJI = {
     1:  '1️⃣',
     2:  '2️⃣',
@@ -28,6 +18,15 @@ NUMBER_EMOJI = {
     8:  '8️⃣',
     9:  '9️⃣',
     10: '🔟',
+}
+
+CHANNEL_MAP = {
+    'service-plays': 1493698096801255485,
+    'nhl':           1493688539865550848,
+    'ufc':           1493688539865550848,
+    'gemini310':     1493699742654529657,
+    'tennis':        1493699646462361691,
+    'betsy':         1493743600993960016,
 }
 
 parser = argparse.ArgumentParser(description='Post a message to Discord')
@@ -121,13 +120,20 @@ async def on_ready():
                 elif reaction_score <= 2.5:
                     await original_msg.add_reaction('\U0001f44e')  # 👎
                 print(f'Added reactions for score: {reaction_score} (digit {digit})')
+
+
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
             not_found = True
 
-
-    elif (reply_to_id and not_found) or not reply_to_id:
-        # --- Normal post mode ---
+    elif (reply_to_id and not_found):
+        # --- Normal post in gemini channel mode ---
+        try:
+            channel = await client.fetch_channel(CHANNEL_MAP.get(channel_name, 1493698096801255485))
+        except discord.NotFound:
+            print('Error: Could not find the specified channel. Does Betsy have read/send permissions?')
+            await client.close()
+            return
         first_msg = None
         if len(message) <= 2000:
             first_msg = await channel.send(message)
@@ -139,13 +145,6 @@ async def on_ready():
                     first_msg = sent  # capture only the first chunk
 
         if first_msg and not not_found:
-            # Save channel_id:message_id so the shell scripts can thread replies
-            with open("discord-msg-id.txt", "w") as f:
-                f.write(f"{channel_id}:{first_msg.id}")
-            print(f"Message ID saved: {channel_id}:{first_msg.id}")
-
-            # Also write gemini-link.txt for gemini310 channel (legacy Slack pattern)
-            if channel_name == "gemini310" or not_found:
                 guild_id = channel.guild.id
                 jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{first_msg.id}"
                 discord_link = f"[View in Discord]({jump_url})"
@@ -155,6 +154,32 @@ async def on_ready():
 
         print('Message successfully posted.')
     else:
+        # --- Normal post channel mode ---
+        try:
+            channel = await client.fetch_channel(CHANNEL_MAP.get('gemini310', 1493698096801255485))
+        except discord.NotFound:
+            print('Error: Could not find the specified channel. Does Betsy have read/send permissions?')
+            await client.close()
+            return
+        first_msg = None
+        if len(message) <= 2000:
+            first_msg = await channel.send(message)
+        else:
+            chunks = [message[i:i+2000] for i in range(0, len(message), 2000)]
+            for chunk in chunks:
+                sent = await channel.send(chunk)
+                if first_msg is None:
+                    first_msg = sent  # capture only the first chunk
+
+        if first_msg and not not_found:
+                guild_id = channel.guild.id
+                jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{first_msg.id}"
+                discord_link = f"[View in Discord]({jump_url})"
+                with open("gemini-link.txt", "w") as f:
+                    f.write(discord_link)
+                print(f"Link written to gemini-link.txt: {discord_link}")
+
+        print('Message successfully posted.')
         print("Error: Could not find the specified channel. Does Betsy have read/send permissions?")
 
     await client.close()
