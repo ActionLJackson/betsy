@@ -1,1 +1,1 @@
-COPY (select mid from temp.picks where score is null and created_at <= now() - interval '1 day') TO '/Users/joe/git/betsy/gemini/retry_picks.txt';
+COPY (select mid from temp.picks where score is null and created_at >= now() - interval '1 day') TO '/Users/joe/git/betsy/gemini/retry_picks.txt';
