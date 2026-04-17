@@ -195,7 +195,7 @@ if __name__ == "__main__":
                     print(f"printing to discord: {message}")
                     score = add_bold_encoding(message)
                     call(["python3", "post_discord.py", message, "service-plays", "--score", str(score)])
-                    c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd),float(score))
+                    c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
 
                     # Read the message ID saved by post_discord.py
                     discord_msg_id = get_discord_message_id()
