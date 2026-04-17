@@ -9,7 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
-from datetime import timedelta
+from datetime import timedelta, date
 import subprocess
 
 # --- CONFIGURATION ---
@@ -54,8 +54,8 @@ def extract_picks(driver, include_commentary):
                 
     return "\n\n".join(content_output)
 
-def post_to_discord(message):
-    subprocess.run(["python3", "post_discord.py", message, "nhl"])
+def post_to_discord(message, channel="nhl"):
+    subprocess.run(["python3", "post_discord.py", message, channel])
     return True
 
 def main():
@@ -96,12 +96,28 @@ def main():
             picks_data = extract_picks(driver, args.commentary)
             
             if picks_data:
-                full_message = f"🚨 *New VSiN NHL Picks Posted!*\n\n{picks_data}\n\nSource: {current_url}"
-                with open("jd_picks.html", "utf-8") as f:
-                    f.write(full_message)
-                subprocess.call(["python3", "mdconvert.py", "jd_picks.html"])
-                post_to_discord(full_message, "nhl")
-                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")
+                # Write picks to gemini/ so mdconvert can find them
+                jd_picks_path = os.path.join("gemini", "jd_picks.html")
+                with open(jd_picks_path, "w", encoding="utf-8") as f:
+                    f.write(picks_data)
+                subprocess.call(["python3", "mdconvert.py", "jd_picks.html"], cwd="gemini/")
+
+                post_to_discord(picks_data, "nhl")
+
+                # If jd_approval.md already exists and was written today, skip the
+                # Gemini API call and just repost the cached analysis.
+                approval_path = os.path.join("gemini", "jd_approval.md")
+                if os.path.isfile(approval_path) and \
+                        date.fromtimestamp(os.path.getmtime(approval_path)) == date.today():
+                    print("jd_approval.md is from today — skipping Gemini, reposting cached analysis.")
+                    with open(approval_path, "r", encoding="utf-8") as f:
+                        cached = f.read().strip()
+                    if cached:
+                        subprocess.call(["python3", "post_discord.py", cached, "nhl"])
+                else:
+                    print("Running Gemini for JD picks.")
+                    subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")
+
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
                     f.write(last_url.encode('utf-8'))
