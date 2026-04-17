@@ -52,19 +52,10 @@ export API_RESPONSE="$response"
 #echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > jd_approval.md  
 echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > jd_approval.md
 #sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" jd_approval.md
-perl -i -pe "print \"*== Gemini 3.1-pro: JD Picks ===*\n\" if $. == 1" jd_approval.md
+perl -i -pe "print \"**== Gemini 3.1-pro: JD Picks ===**\n\" if $. == 1" jd_approval.md
 echo $API_RESPONSE > raw_response.json 
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > jd_approval2.html
 export API_RESPONSE=$(cat jd_approval.md)
 
-# Send Gemini analysis to Discord
-# If MESSAGE_ID is set, reply into the thread of the original pick post;
-# otherwise fall back to posting directly in the nhl channel.
-echo "printing to discord: $API_RESPONSE"
-if [ -n "$MESSAGE_ID" ]; then
-    python3 post_discord.py "$API_RESPONSE" --reply-to "$MESSAGE_ID"
-else
-    python3 post_discord.py "$API_RESPONSE" nhl
-fi
-#cp -f jd_approval.md ../
-#cp -f gemini-link.txt ../
+
+python3 post_discord.py "$API_RESPONSE" nhl
