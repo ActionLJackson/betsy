@@ -97,8 +97,11 @@ def main():
             
             if picks_data:
                 full_message = f"🚨 *New VSiN NHL Picks Posted!*\n\n{picks_data}\n\nSource: {current_url}"
-                post_to_discord(full_message)
-                subprocess.run(["bash", "gemini3_jd.sh", picks_data], cwd="gemini/")
+                with open("jd_picks.html", "utf-8") as f:
+                    f.write(full_message)
+                subprocess.call(["python3", "mdconvert.py", "jd_picks.html"])
+                post_to_discord(full_message, "nhl")
+                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
                     f.write(last_url.encode('utf-8'))
