@@ -100,7 +100,7 @@ def main():
                 jd_picks_path = os.path.join("gemini", "jd_picks.html")
                 with open(jd_picks_path, "w", encoding="utf-8") as f:
                     f.write(picks_data)
-                subprocess.call(["python3", "mdconvert.py", "jd_picks.html"], cwd="gemini/")
+                subprocess.call(["python3", "mdconvert.py", jd_picks_path])
 
                 post_to_discord(picks_data, "nhl")
 
