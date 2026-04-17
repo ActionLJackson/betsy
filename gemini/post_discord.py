@@ -44,7 +44,10 @@ if reply_to_id:
             with open(id_file) as f:
                 parts = f.read().strip().split(':')
                 if len(parts) == 2:
-                    channel_id = int(parts[0])
+                    try:
+                        channel_id = int(parts[0])
+                    except ValueError:
+                        print(f'Warning: discord-msg-id.txt has unexpected content: {parts[0]!r}, using default channel.')
             break
 else:
     channel_id = CHANNEL_MAP.get(channel_name, 1493698096801255485)
@@ -124,7 +127,7 @@ async def on_ready():
             print(f"Message ID saved: {channel_id}:{first_msg.id}")
 
             # Also write gemini-link.txt for gemini310 channel (legacy Slack pattern)
-            if sys.argv[2] == "gemini310" or not_found:
+            if channel_name == "gemini310" or not_found:
                 guild_id = channel.guild.id
                 jump_url = f"https://discord.com/channels/{guild_id}/{channel_id}/{first_msg.id}"
                 discord_link = f"[View in Discord]({jump_url})"
