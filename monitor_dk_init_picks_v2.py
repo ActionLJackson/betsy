@@ -384,7 +384,7 @@ if __name__ == "__main__":
                                 call([
                                     "python3", "post_discord.py",
                                     md_text,
-                                    "--reply-to", str(discord_msg_id),
+                                    "--reply-to", int(discord_msg_id),
                                 ])
                             else:
                                 print("  ⚠️  Sanitized MD is empty — not posting thread.")

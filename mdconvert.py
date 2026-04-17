@@ -5,7 +5,7 @@ from subprocess import call
 from markdownify import markdownify as md
 
 
-if len(sys.argv) >= 2
+if len(sys.argv) >= 2:
     one_file = sys.argv[1]
 else:
     one_file = None
@@ -20,7 +20,6 @@ def combine_markdown_files(markdown_list, output_name):
     combined_content = "\n\n---\n\n".join(markdown_list)
     with open(output_name, "w", encoding='utf-8') as f:
         f.write(combined_content)
-
 
 
 if one_file:
