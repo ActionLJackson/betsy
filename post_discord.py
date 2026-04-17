@@ -7,6 +7,19 @@ import argparse
 
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk'
 
+NUMBER_EMOJI = {
+    1:  '1️⃣',
+    2:  '2️⃣',
+    3:  '3️⃣',
+    4:  '4️⃣',
+    5:  '5️⃣',
+    6:  '6️⃣',
+    7:  '7️⃣',
+    8:  '8️⃣',
+    9:  '9️⃣',
+    10: '🔟',
+}
+
 CHANNEL_MAP = {
     'service-plays': 1493698096801255485,
     'nhl':           1493688539865550848,
@@ -96,13 +109,19 @@ async def on_ready():
                     await thread.send(chunk)
             print(f'Thread posted under message {reply_to_id}.')
 
-            # Add a reaction to the original pick message based on the Gemini score
-            if reaction_score > 0:
-                await original_msg.add_reaction('👍')
-                print(f'Added 👍 reaction (score: {reaction_score})')
-            elif reaction_score < 0:
-                await original_msg.add_reaction('👎')
-                print(f'Added 👎 reaction (score: {reaction_score})')
+            # Reactions: keycap digit (floor .5) + 👍 if >=7.5 / 👎 if <=2.5
+            if reaction_score:
+                digit = min(10, max(1, int(reaction_score)))  # floor .5, clamp 1-10
+                num_emoji = NUMBER_EMOJI.get(digit)
+                if num_emoji:
+                    await original_msg.add_reaction(num_emoji)
+                if reaction_score >= 7.5:
+                    await original_msg.add_reaction('\U0001f44d')  # 👍
+                elif reaction_score <= 2.5:
+                    await original_msg.add_reaction('\U0001f44e')  # 👎
+                print(f'Added reactions for score: {reaction_score} (digit {digit})')
+
+
         except discord.NotFound:
             print(f'Error: Original message {reply_to_id} not found in channel.')
             not_found = True

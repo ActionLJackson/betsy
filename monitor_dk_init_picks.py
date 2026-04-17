@@ -12,43 +12,49 @@ import gzip
 import time
 import hashlib
 
-def add_bold_encoding(text, use_gemini=True):
+def add_bold_encoding(text, use_gemini=False):
     t = text
-    # pattern = r'2 unit'
-    # if re.search(pattern, text, re.IGNORECASE):
-    #     t = t.replace('2 unit', ' *2 unit* ')
-    # pattern = r'Somich'
-    # if re.search(pattern, text, re.IGNORECASE):
-    #     t = t.replace('Somich', '*Somich*')
+    pattern = r'2 unit'
+    if re.search(pattern, text, re.IGNORECASE):
+        t = t.replace('2 unit', ' *2 unit* ')
+    pattern = r'Somich'
+    if re.search(pattern, text, re.IGNORECASE):
+        t = t.replace('Somich', '*Somich*')
     
+def score_game_gemini(text, use_gemini=True):
     file_path = "approval.md"
     #gemini_path = "gemini-link.txt"
 
     if os.path.isfile(file_path) and use_gemini:
         with open(file_path, "r") as f:
             contents = f.read()
+
+        # Try to pull the exact numeric score, e.g. "8.5/10" or "9/10"
+        score_match = re.search(r'(\d+(?:\.\d+)?)\s*/\s*10', contents)
+        score = float(score_match.group(1)) if score_match else None
+
         if "MAD_GOOD_BET" in contents:
             print("approved")
-            return 1
-            if "9.5/10" in contents or "10/10" in contents:
-                print("bomb!")
-                t = ":bomb: " + t
+            if score is not None:
+                print(f"score: {score}/10")
+                return score
+            return 7  # fallback if no X/10 found
         elif "VERY_BAD_BET" in contents:
             print("not approved")
+            if score is not None:
+                print(f"score: {score}/10")
+                return score  # will be < 5, triggering 👎
+        elif score is None or ("Please try again later" in contents and "429" in contents) or "Resources Exhausted" in contents:
             return -1
-        elif ("Please try again later" in contents and "429" in contents) or "Resources Exhausted" in contents:
-            return "retry"
-        else:
-            # File exists but does not contain the word
-            t = t  #"<" + contents_gemini + "|Gemini Analysis>"
+        elif score is not None:
             print("neutral")
+            return(score)
     else:
         # File does not exist
         print("no approval.md")
-    if use_gemini:
-        return 0
-    else:
-        return t
+        return -1
+   
+   
 
 def get_discord_message_id():
     """Read the Discord message ID saved by post_discord.py after a pick was posted."""
