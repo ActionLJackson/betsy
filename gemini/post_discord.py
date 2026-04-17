@@ -3,53 +3,51 @@ import asyncio
 import sys
 import os
 
-# --- Configuration ---
-# REMEMBER: Never share your bot token with anyone or commit it to GitHub!
+import argparse
+
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk'
-channel_id = 1493698096801255485
-reply_to_id = None  # set when in thread-reply mode
 
-try:
-    message = sys.argv[1].strip()
-    if not message:
-        print("Error: Message is empty. Nothing to send.")
-        sys.exit(0)
-    arg2 = sys.argv[2]
+CHANNEL_MAP = {
+    'service-plays': 1493698096801255485,
+    'nhl':           1493688539865550848,
+    'ufc':           1493688539865550848,
+    'gemini310':     1493699742654529657,
+    'tennis':        1493699646462361691,
+    'betsy':         1493743600993960016,
+}
 
-    if int(arg2) > 0:
-        # Numeric arg → reply mode: arg2 is the Discord message ID to reply to
-        reply_to_id = int(arg2)
-        # Read channel_id from discord-msg-id.txt (try local dir then parent)
-        for id_file in ["discord-msg-id.txt", "../discord-msg-id.txt"]:
-            if os.path.isfile(id_file):
-                with open(id_file) as f:
-                    parts = f.read().strip().split(":")
-                    if len(parts) == 2:
-                        channel_id = int(parts[0])
-                break
-    elif arg2 == "nhl":
-        channel_id = 1493688539865550848  # ID for #nhl in Wall Street Sports
-    elif arg2 == "ufc":
-        channel_id = 1493688539865550848  # ID for #ufc in Wall Street Sports
-    elif arg2 == "gemini310":
-        channel_id = 1493699742654529657
-    elif arg2 == "tennis":
-        channel_id = 1493699646462361691
-    elif arg2 == "betsy":
-        channel_id = 1493743600993960016
-    else:
-        channel_id = 1493698096801255485  # service-plays
+parser = argparse.ArgumentParser(description='Post a message to Discord')
+parser.add_argument('message',    help='Message text to post')
+parser.add_argument('channel',    nargs='?', default='service-plays',
+                    help='Channel name (default: service-plays)')
+parser.add_argument('--reply-to', type=int, default=None, metavar='MSG_ID',
+                    help='Discord message ID to reply to in a thread')
+parser.add_argument('--score',    type=float, default=0,
+                    help='Gemini score for emoji reaction (>0: 👍, <0: 👎)')
+args = parser.parse_args()
 
-    # Parse optional argv[3] as a numeric score for emoji reaction on the pick message
-    # > 0 → 👍, < 0 → 👎, 0 or missing → no reaction
-    try:
-        reaction_score = float(sys.argv[3])
-    except (IndexError, ValueError):
-        reaction_score = 0
-except IndexError:
-    message = "No message provided"
-    channel_id = 1493698096801255485  # default to service-plays
-    reaction_score = 0
+message       = args.message.strip()
+channel_name  = args.channel
+reply_to_id   = args.reply_to
+reaction_score = args.score
+
+if not message:
+    print('Error: Message is empty. Nothing to send.')
+    import sys; sys.exit(0)
+
+# Resolve channel_id
+if reply_to_id:
+    # Thread-reply mode: read the saved channel from discord-msg-id.txt
+    channel_id = CHANNEL_MAP.get('service-plays')  # safe default
+    for id_file in ['discord-msg-id.txt', '../discord-msg-id.txt']:
+        if os.path.isfile(id_file):
+            with open(id_file) as f:
+                parts = f.read().strip().split(':')
+                if len(parts) == 2:
+                    channel_id = int(parts[0])
+            break
+else:
+    channel_id = CHANNEL_MAP.get(channel_name, 1493698096801255485)
 
 # Set up the bot with default intents
 intents = discord.Intents.default()

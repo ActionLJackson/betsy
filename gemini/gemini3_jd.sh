@@ -62,7 +62,7 @@ export API_RESPONSE=$(cat jd_approval.md)
 # otherwise fall back to posting directly in the nhl channel.
 echo "printing to discord: $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    python3 post_discord.py "$API_RESPONSE" "$MESSAGE_ID"
+    python3 post_discord.py "$API_RESPONSE" --reply-to "$MESSAGE_ID"
 else
     python3 post_discord.py "$API_RESPONSE" nhl
 fi

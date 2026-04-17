@@ -59,7 +59,7 @@ export API_RESPONSE=$(cat approval.md)
 # If MESSAGE_ID is set, reply into the thread of the original pick post;
 # otherwise fall back to posting directly in the gemini channel.
 if [ -n "$MESSAGE_ID" ]; then
-    python3 post_discord.py "$API_RESPONSE" "$MESSAGE_ID"
+    python3 post_discord.py "$API_RESPONSE" --reply-to "$MESSAGE_ID"
 else
     python3 post_discord.py "$API_RESPONSE" gemini
 fi

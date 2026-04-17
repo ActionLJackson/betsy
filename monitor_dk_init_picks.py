@@ -188,7 +188,7 @@ if __name__ == "__main__":
                     # Post the pick first so the Gemini analysis can reply into its thread
                     print(f"printing to discord: {message}")
                     score = add_bold_encoding(message)
-                    call(["python3", "post_discord.py", message, "service-plays", str(score)])
+                    call(["python3", "post_discord.py", message, "service-plays", "--score", str(score)])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
 
                     # Read the message ID saved by post_discord.py
@@ -237,7 +237,7 @@ if __name__ == "__main__":
                                   "Stopping pick processing this cycle — remaining picks will retry next cycle.")
                             # Post notice in the thread of the pick that triggered the overload
                             if discord_msg_id:
-                                call(["python3", "post_discord.py", "😴 Gemini is tired, will retry in ~10m", discord_msg_id])
+                                call(["python3", "post_discord.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(discord_msg_id)])
                             break
             else:
                 print("already have a record of this message")

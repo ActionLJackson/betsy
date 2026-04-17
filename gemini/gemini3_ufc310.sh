@@ -77,7 +77,7 @@ export API_RESPONSE=$(cat approval.md)
 # otherwise fall back to posting directly in the gemini310 channel.
 echo "printing to discord: $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    python3 post_discord.py "$API_RESPONSE" "$MESSAGE_ID"
+    python3 post_discord.py "$API_RESPONSE" --reply-to "$MESSAGE_ID"
 else
     python3 post_discord.py "$API_RESPONSE" gemini310
 fi
