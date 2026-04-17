@@ -200,7 +200,7 @@ if __name__ == "__main__":
                     # Read the message ID saved by post_discord.py
                     discord_msg_id = get_discord_message_id()
                     print(f"Discord message ID for Gemini thread: {discord_msg_id}")
-                    gemini_args = [pick],+ ([discord_msg_id] if discord_msg_id else [])
+                    gemini_args = [pick] + ([discord_msg_id] if discord_msg_id else [])
 
                     # Run Gemini — shell script calls post_discord.py $MESSAGE_ID to reply in thread
                     if "TEN" in gameid:
