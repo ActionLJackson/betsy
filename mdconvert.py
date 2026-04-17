@@ -5,12 +5,11 @@ from subprocess import call
 from markdownify import markdownify as md
 
 
-try:
+if len(sys.argv) >= 2
     one_file = sys.argv[1]
-except Exception as e:
-    print(e)
+else:
     one_file = None
-    
+
 folder_path = 'todays_splits'
 tennis_list = []
 cbase_list = []
