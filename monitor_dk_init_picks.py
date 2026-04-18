@@ -38,7 +38,8 @@ def score_game_gemini(text, use_gemini=True):
             if score is not None:
                 print(f"score: {score}/10")
                 return score
-            return 7  # fallback if no X/10 found
+            else:
+                return -1 # fallback if no X/10 found
         elif "VERY_BAD_BET" in contents:
             print("not approved")
             if score is not None:
@@ -194,7 +195,7 @@ if __name__ == "__main__":
                     # Post the pick first so the Gemini analysis can reply into its thread
                     print(f"printing to discord: {message}")
                     score = add_bold_encoding(message)
-                    call(["python3", "post_discord.py", message, "service-plays", "--score", str(score)])
+                    call(["python3", "post_discord.py", message, "service-plays", "--score", score])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
 
                     # Read the message ID saved by post_discord.py
