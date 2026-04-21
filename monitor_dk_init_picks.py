@@ -20,7 +20,8 @@ def add_bold_encoding(text, use_gemini=False):
     pattern = r'Somich'
     if re.search(pattern, text, re.IGNORECASE):
         t = t.replace('Somich', '*Somich*')
-    
+    return t
+
 def score_game_gemini(text, use_gemini=True):
     file_path = "approval.md"
     #gemini_path = "gemini-link.txt"
@@ -193,9 +194,12 @@ if __name__ == "__main__":
                 else:
                     print(f"run gemini for {gameid}")
                     # Post the pick first so the Gemini analysis can reply into its thread
+                    message = add_bold_encoding(message)
                     print(f"printing to discord: {message}")
-                    score = add_bold_encoding(message)
-                    call(["python3", "post_discord.py", message, "service-plays", "--score", score])
+                    score = score_game_gemini(message)
+                    if score is None:
+                        score = -1
+                    call(["python3", "post_discord.py", message, "service-plays", "--score", str(score)])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
 
                     # Read the message ID saved by post_discord.py
