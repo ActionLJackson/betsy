@@ -58,4 +58,4 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat jd_approval.md)
 
 
-python3 post_discord.py "$API_RESPONSE" nhl
+python3 post_slack.py "$API_RESPONSE" nhl

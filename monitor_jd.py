@@ -55,7 +55,7 @@ def extract_picks(driver, include_commentary):
     return "\n\n".join(content_output)
 
 def post_to_discord(message, channel="nhl"):
-    subprocess.run(["python3", "post_discord.py", message, channel])
+    subprocess.run(["python3", "post_slack.py", message, channel])
     return True
 
 def main():
@@ -113,7 +113,7 @@ def main():
                     with open(approval_path, "r", encoding="utf-8") as f:
                         cached = f.read().strip()
                     if cached:
-                        subprocess.call(["python3", "post_discord.py", cached, "nhl"])
+                        subprocess.call(["python3", "post_slack.py", cached, "nhl"])
                 else:
                     print("Running Gemini for JD picks.")
                     subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")

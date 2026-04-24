@@ -1,0 +1,7 @@
+bs4 
+selenium 
+slack_sdk 
+psycopg2-binary
+async
+markdownify
+webdriver_manager

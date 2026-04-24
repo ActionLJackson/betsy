@@ -22,4 +22,4 @@ response=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models/gemi
 export API_RESPONSE="$response"
 
 # Send it to Python script (pass as argument or read env in Python)
-python3 post_discord.py "$API_RESPONSE" gemini
+python3 post_slack.py "$API_RESPONSE" gemini

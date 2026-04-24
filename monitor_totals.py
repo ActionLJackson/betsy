@@ -552,24 +552,24 @@ ch = "betsy"
 
 if (text_msg != ""):
     print "within 5.. texting!"
-    call(["python3", "post_discord.py", ":moneybag: " + text_msg, ch])
+    call(["python3", "post_slack.py", ":moneybag: " + text_msg, ch])
     if (sum_pmsg != ""):
         print "sending knn data"
-        call(["python3", "post_discord.py", sum_pmsg, "betsy-knn"])
+        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
     print "within 20.. texting!"
-    call(["python3", "post_discord.py", "20 MIN WARNING: " + total_msg, ch]) 
+    call(["python3", "post_slack.py", "20 MIN WARNING: " + total_msg, ch]) 
     if (sum_pmsg != ""):
         print "sending knn data"
-        call(["python3", "post_discord.py", sum_pmsg, "betsy-knn"])  
+        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])  
 
 if (total_msg_30 != ""):
     print "within 30.. texting!"
-    call(["python3", "post_discord.py", "30 MIN WARNING: " + total_msg_30, ch])   
+    call(["python3", "post_slack.py", "30 MIN WARNING: " + total_msg_30, ch])   
     if (sum_pmsg != ""):
         print "sending knn data"
-        call(["python3", "post_discord.py", sum_pmsg, "betsy-knn"])
+        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
 
 print "review\n"
 print sum_msg

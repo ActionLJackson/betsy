@@ -58,10 +58,10 @@ def score_game_gemini(text, use_gemini=True):
    
    
 
-def get_discord_message_id():
-    """Read the Discord message ID saved by post_discord.py after a pick was posted."""
-    if os.path.isfile("discord-msg-id.txt"):
-        with open("discord-msg-id.txt") as f:
+def get_slack_message_ts():
+    """Read the Discord message ID saved by post_slack.py after a pick was posted."""
+    if os.path.isfile("slack-msg-ts.txt"):
+        with open("slack-msg-ts.txt") as f:
             parts = f.read().strip().split(":")
             if len(parts) == 2:
                 return parts[1]  # just the message ID portion
@@ -145,7 +145,7 @@ if __name__ == "__main__":
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
             call(["python3", "mdconvert.py"])
-            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
+            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
             print("gcloud storage cp failed:", e)
             try:
@@ -189,7 +189,7 @@ if __name__ == "__main__":
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
                     print(f"printing to discord: {message}")
-                    call(["python3", "post_discord.py", message, "service-plays"])
+                    call(["python3", "post_slack.py", message, "service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
                     print(f"run gemini for {gameid}")
@@ -199,15 +199,15 @@ if __name__ == "__main__":
                     score = score_game_gemini(message)
                     if score is None:
                         score = -1
-                    call(["python3", "post_discord.py", message, "service-plays", "--score", str(score)])
+                    call(["python3", "post_slack.py", message, "service-plays", "--score", str(score)])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
 
-                    # Read the message ID saved by post_discord.py
-                    discord_msg_id = get_discord_message_id()
-                    print(f"Discord message ID for Gemini thread: {discord_msg_id}")
-                    gemini_args = [pick, midd] + ([discord_msg_id] if discord_msg_id else [])
+                    # Read the message ID saved by post_slack.py
+                    slack_msg_ts = get_slack_message_ts()
+                    print(f"Discord message ID for Gemini thread: {slack_msg_ts}")
+                    gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
-                    # Run Gemini — shell script calls post_discord.py $MESSAGE_ID to reply in thread
+                    # Run Gemini — shell script calls post_slack.py $MESSAGE_ID to reply in thread
                     if "TEN" in gameid:
                         print("TEN")
                         call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/")
@@ -247,8 +247,8 @@ if __name__ == "__main__":
                             print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
                                   "Stopping pick processing this cycle — remaining picks will retry next cycle.")
                             # Post notice in the thread of the pick that triggered the overload
-                            if discord_msg_id:
-                                call(["python3", "post_discord.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(discord_msg_id)])
+                            if slack_msg_ts:
+                                call(["python3", "post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
                             break
             else:
                 print("already have a record of this message")
