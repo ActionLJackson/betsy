@@ -12,3 +12,5 @@ pregame
 gemini/raw_response.json
 raw_response.json
 *.backup
+gemini-link.txt
+slack-msg-ts.txt
