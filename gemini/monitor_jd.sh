@@ -19,6 +19,35 @@ response=$(curl -X POST \
         \"parts\": [
           {
             \"text\": \"$TEXT\"
+          },{ 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_ml.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_sides.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_totals.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/dk.all.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/circa.all.md\",
+              \"mimeType\": \"text/markdown\"
+            }
           }
         ]
       }
@@ -29,9 +58,9 @@ response=$(curl -X POST \
        }
     ],
     \"generationConfig\": {
-      \"temperature\": 0.00,
+      \"temperature\": 0.00,xm
       \"maxOutputTokens\": 65535,
-      \"topP\": 0.0711,
+      \"topP\": 0.00,
       \"thinkingConfig\": {
         \"thinkingLevel\": \"HIGH\"
       }
@@ -48,6 +77,4 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
-python3 post_slack.py "$API_RESPONSE" gemini310
-cp -f approval.md ../
-cp -f gemini-link.txt ../
+python3 post_slack.py "$API_RESPONSE" nhl

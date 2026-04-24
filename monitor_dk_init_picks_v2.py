@@ -8,7 +8,7 @@ Key changes vs. original:
   1. Before running Gemini for a pick, check if its midd is listed in
      gemini/retry_picks.txt.
   2. If it IS in retry_picks.txt:
-       - Post the pick to Discord as usual.
+       - Post the pick to slack as usual.
        - Do NOT call Gemini.
        - Instead extract raw_response_<midd>.json from
          ~/tmp/responses/raw_responses.tar.gz (also falls back to
@@ -83,7 +83,7 @@ def score_game_gemini(text, use_gemini=True):
 
 
 def get_slack_message_ts():
-    """Read the Discord message ID saved by post_slack.py after a pick was posted."""
+    """Read the slack message ID saved by post_slack.py after a pick was posted."""
     if os.path.isfile("slack-msg-ts.txt"):
         with open("slack-msg-ts.txt") as f:
             parts = f.read().strip().split(":")
@@ -357,7 +357,7 @@ if __name__ == "__main__":
                 message_full = add_bold_encoding(message_full, False)
 
                 if is_skip(message):
-                    # ---- Skip experts: post to Discord, no Gemini, no thread ----
+                    # ---- Skip experts: post to slack, no Gemini, no thread ----
                     print(f"Skipping Gemini for {message}")
                     call(["python3", "post_slack.py", message_full, "service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
@@ -366,13 +366,13 @@ if __name__ == "__main__":
                     # ---- Retry mode: post pick, then replay cached JSON --------
                     print(f"🔄 midd {midd} found in retry_picks.txt — using cached raw JSON")
 
-                    # Post the pick to Discord first
-                    print(f"Posting to discord: {message_full}")
+                    # Post the pick to slack first
+                    print(f"Posting to slack: {message_full}")
                     call(["python3", "post_slack.py", message_full, "service-plays"])
 
                     # Read back the message ID so we can thread-reply
                     slack_msg_ts = get_slack_message_ts()
-                    print(f"Discord message ID: {slack_msg_ts}")
+                    print(f"slack message ID: {slack_msg_ts}")
 
                     # Only thread-reply for Cohen experts
                     if is_cohen(message) and slack_msg_ts:
@@ -401,14 +401,14 @@ if __name__ == "__main__":
                 else:
                     # ---- Normal mode: post pick then run Gemini ---------------
                     print(f"Running Gemini for {gameid}")
-                    print(f"Posting to discord: {message_full}")
+                    print(f"Posting to slack: {message_full}")
                     call(["python3", "post_slack.py", message_full, "service-plays",
                           "--score", "-1"])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)",
                               (int(midd), -1))
 
                     slack_msg_ts = get_slack_message_ts()
-                    print(f"Discord message ID for Gemini thread: {slack_msg_ts}")
+                    print(f"slack message ID for Gemini thread: {slack_msg_ts}")
                     gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
                     if "TEN" in gameid:

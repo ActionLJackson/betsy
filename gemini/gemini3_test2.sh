@@ -55,7 +55,7 @@ echo $API_RESPONSE > raw_response.json
 #echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.html
 export API_RESPONSE=$(cat approval.md)
 
-# Send Gemini analysis to Discord
+# Send Gemini analysis to slack
 # If MESSAGE_ID is set, reply into the thread of the original pick post;
 # otherwise fall back to posting directly in the gemini channel.
 if [ -n "$MESSAGE_ID" ]; then

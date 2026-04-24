@@ -59,7 +59,7 @@ def score_game_gemini(text, use_gemini=True):
    
 
 def get_slack_message_ts():
-    """Read the Discord message ID saved by post_slack.py after a pick was posted."""
+    """Read the slack message ID saved by post_slack.py after a pick was posted."""
     if os.path.isfile("slack-msg-ts.txt"):
         with open("slack-msg-ts.txt") as f:
             parts = f.read().strip().split(":")
@@ -188,14 +188,14 @@ if __name__ == "__main__":
                 if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
-                    print(f"printing to discord: {message}")
+                    print(f"printing to slack: {message}")
                     call(["python3", "post_slack.py", message, "service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
                     print(f"run gemini for {gameid}")
                     # Post the pick first so the Gemini analysis can reply into its thread
                     message = add_bold_encoding(message)
-                    print(f"printing to discord: {message}")
+                    print(f"printing to slack: {message}")
                     score = score_game_gemini(message)
                     if score is None:
                         score = -1
@@ -204,7 +204,7 @@ if __name__ == "__main__":
 
                     # Read the message ID saved by post_slack.py
                     slack_msg_ts = get_slack_message_ts()
-                    print(f"Discord message ID for Gemini thread: {slack_msg_ts}")
+                    print(f"slack message ID for Gemini thread: {slack_msg_ts}")
                     gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
                     # Run Gemini — shell script calls post_slack.py $MESSAGE_ID to reply in thread

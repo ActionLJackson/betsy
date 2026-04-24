@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-post_discord.py — synchronous Discord poster via REST API (no async).
+post_slack.py — synchronous slack poster via REST API (no async).
 
-Drops discord.py entirely; uses requests + Discord HTTP API v10.
+Drops slack.py entirely; uses requests + slack HTTP API v10.
 This avoids on_ready / await race conditions that caused channel-not-found
 errors even when permissions were correct.
 """
@@ -21,7 +21,7 @@ import requests
 
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk'
 
-API_BASE = 'https://discord.com/api/v10'
+API_BASE = 'https://slack.com/api/v10'
 
 HEADERS = {
     'Authorization': f'Bot {TOKEN}',
@@ -59,7 +59,7 @@ RETRY_WAIT  = 5  # seconds between retries
 # ---------------------------------------------------------------------------
 
 def api_get(path):
-    """GET from Discord API with retry on 5xx / rate-limit."""
+    """GET from slack API with retry on 5xx / rate-limit."""
     url = f'{API_BASE}{path}'
     for attempt in range(1, MAX_RETRIES + 1):
         r = requests.get(url, headers=HEADERS)
@@ -71,7 +71,7 @@ def api_get(path):
             time.sleep(float(retry_after))
             continue
         if r.status_code >= 500:
-            print(f'Discord 5xx on GET {path} (attempt {attempt}): {r.status_code}')
+            print(f'slack 5xx on GET {path} (attempt {attempt}): {r.status_code}')
             time.sleep(RETRY_WAIT * attempt)
             continue
         print(f'Error {r.status_code} on GET {path}: {r.text}')
@@ -80,7 +80,7 @@ def api_get(path):
 
 
 def api_post(path, payload):
-    """POST to Discord API with retry on 5xx / rate-limit. Returns response JSON or None."""
+    """POST to slack API with retry on 5xx / rate-limit. Returns response JSON or None."""
     url = f'{API_BASE}{path}'
     for attempt in range(1, MAX_RETRIES + 1):
         r = requests.post(url, headers=HEADERS, json=payload)
@@ -92,7 +92,7 @@ def api_post(path, payload):
             time.sleep(float(retry_after))
             continue
         if r.status_code >= 500:
-            print(f'Discord 5xx on POST {path} (attempt {attempt}): {r.status_code}')
+            print(f'slack 5xx on POST {path} (attempt {attempt}): {r.status_code}')
             time.sleep(RETRY_WAIT * attempt)
             continue
         # 4xx — log and give up (wrong perms, bad channel, etc.)
@@ -114,7 +114,7 @@ def api_put(path):
             time.sleep(float(retry_after))
             continue
         if r.status_code >= 500:
-            print(f'Discord 5xx on PUT {path} (attempt {attempt}): {r.status_code}')
+            print(f'slack 5xx on PUT {path} (attempt {attempt}): {r.status_code}')
             time.sleep(RETRY_WAIT * attempt)
             continue
         print(f'Error {r.status_code} on PUT {path}: {r.text}')
@@ -158,24 +158,24 @@ def get_or_create_thread(channel_id, message_id, thread_name='Gemini Analysis'):
     return None
 
 
-def write_discord_link(channel_id, guild_id, message_id, link_file='gemini-link.txt'):
-    jump_url = f'https://discord.com/channels/{guild_id}/{channel_id}/{message_id}'
-    discord_link = f'[View in Discord]({jump_url})'
+def write_slack_link(channel_id, guild_id, message_id, link_file='gemini-link.txt'):
+    jump_url = f'https://slack.com/channels/{guild_id}/{channel_id}/{message_id}'
+    slack_link = f'[View in slack]({jump_url})'
     with open(link_file, 'w') as f:
-        f.write(discord_link)
-    print(f'Link written to {link_file}: {discord_link}')
+        f.write(slack_link)
+    print(f'Link written to {link_file}: {slack_link}')
 
 
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
 
-parser = argparse.ArgumentParser(description='Post a message to Discord (synchronous REST)')
+parser = argparse.ArgumentParser(description='Post a message to slack (synchronous REST)')
 parser.add_argument('message',   help='Message text to post')
 parser.add_argument('channel',   nargs='?', default='service-plays',
                     help='Channel name (default: service-plays)')
 parser.add_argument('--reply-to', type=int, default=None, metavar='MSG_ID',
-                    help='Discord message ID to reply to in a thread')
+                    help='slack message ID to reply to in a thread')
 parser.add_argument('--score',   type=float, default=0,
                     help='Gemini score for emoji reaction (>=7.5: 👍, <=2.5: 👎)')
 args = parser.parse_args()
@@ -197,7 +197,7 @@ if reply_to_id:
     # Thread-reply mode: read the channel that was saved when the original pick
     # was posted (format: "channel_id:message_id").
     channel_id = CHANNEL_MAP.get('service-plays')   # safe default
-    for id_file in ['discord-msg-id.txt', '../discord-msg-id.txt']:
+    for id_file in ['slack-msg-id.txt', '../slack-msg-id.txt']:
         if os.path.isfile(id_file):
             with open(id_file) as f:
                 parts = f.read().strip().split(':')
@@ -257,15 +257,15 @@ else:
     print('Message successfully posted.')
 
     # Save channel_id:message_id for downstream thread replies
-    with open('discord-msg-id.txt', 'w') as f:
+    with open('slack-msg-id.txt', 'w') as f:
         f.write(f'{channel_id}:{msg_id}')
-    print(f'Saved discord-msg-id.txt: {channel_id}:{msg_id}')
+    print(f'Saved slack-msg-id.txt: {channel_id}:{msg_id}')
 
-    # Write a clickable Discord link (used by monitor scripts)
+    # Write a clickable slack link (used by monitor scripts)
     if guild_id:
-        write_discord_link(channel_id, guild_id, msg_id)
+        write_slack_link(channel_id, guild_id, msg_id)
     else:
         # guild_id may not be in the response for some channels — fetch it
         ch = api_get(f'/channels/{channel_id}')
         if ch and ch.get('guild_id'):
-            write_discord_link(channel_id, ch['guild_id'], msg_id)
+            write_slack_link(channel_id, ch['guild_id'], msg_id)

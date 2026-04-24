@@ -24,6 +24,7 @@ import os
 from datetime import datetime, timedelta
 import time
 from threading import Timer
+import slack_sdk
 
 def run_with_timeout(cmd, timeout_sec):
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
