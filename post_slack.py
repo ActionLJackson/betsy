@@ -31,8 +31,8 @@ NUMBER_EMOJI = {
 
 parser = argparse.ArgumentParser(description='Post a message to Slack')
 parser.add_argument('message',   help='Message text to post')
-parser.add_argument('channel',   nargs='?', default='service-plays',
-                    help='Channel name (default: service-plays)')
+parser.add_argument('channel',   nargs='?', default='ai-service-plays',
+                    help='Channel name (default: ai-service-plays)')
 parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
                     help='Slack message ts (timestamp) to reply to in a thread')
 parser.add_argument('--score',   type=float, default=0,

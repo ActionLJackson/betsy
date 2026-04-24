@@ -35,7 +35,7 @@ chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 # Fixed: chrome_options keyword and service object
 driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
 
-url_to_open = "https://www.therx.com/forums/service-plays-forum.216/#close"
+url_to_open = "https://www.therx.com/forums/ai-service-plays-forum.216/#close"
 driver.get(url_to_open)
 
 time.sleep(15)
@@ -66,7 +66,7 @@ for i in range(0, 6):
         message = f"forum not found for {datestring}!"
         print(f"{message} quitting..")
         if i < 1:
-            call(["python3", "post_slack.py", message, "service-plays"])
+            call(["python3", "post_slack.py", message, "ai-service-plays"])
         sys.exit(0)
     
     website = "https://www.therx.com" + forum + "page-100"
@@ -106,7 +106,7 @@ for i in range(0, 6):
                         print("posting guidelines, ignoring")
                     else:
                         # Ensure we call 'python3' for the subprocess
-                        call(["python3", "post_slack.py", message, "service-plays"])
+                        call(["python3", "post_slack.py", message, "ai-service-plays"])
                     
                     c.execute("insert into temp.picks (mid) values (%s)", (int(mid),))
                 else:

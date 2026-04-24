@@ -43,7 +43,7 @@ NUMBER_EMOJI = {
 }
 
 CHANNEL_MAP = {
-    'service-plays': 1493698096801255485,
+    'ai-service-plays': 1493698096801255485,
     'nhl':           1493688539865550848,
     'ufc':           1493688539865550848,
     'gemini310':     1493699742654529657,
@@ -172,8 +172,8 @@ def write_slack_link(channel_id, guild_id, message_id, link_file='gemini-link.tx
 
 parser = argparse.ArgumentParser(description='Post a message to slack (synchronous REST)')
 parser.add_argument('message',   help='Message text to post')
-parser.add_argument('channel',   nargs='?', default='service-plays',
-                    help='Channel name (default: service-plays)')
+parser.add_argument('channel',   nargs='?', default='ai-service-plays',
+                    help='Channel name (default: ai-service-plays)')
 parser.add_argument('--reply-to', type=int, default=None, metavar='MSG_ID',
                     help='slack message ID to reply to in a thread')
 parser.add_argument('--score',   type=float, default=0,
@@ -196,7 +196,7 @@ if not message:
 if reply_to_id:
     # Thread-reply mode: read the channel that was saved when the original pick
     # was posted (format: "channel_id:message_id").
-    channel_id = CHANNEL_MAP.get('service-plays')   # safe default
+    channel_id = CHANNEL_MAP.get('ai-service-plays')   # safe default
     for id_file in ['slack-msg-id.txt', '../slack-msg-id.txt']:
         if os.path.isfile(id_file):
             with open(id_file) as f:
@@ -208,7 +208,7 @@ if reply_to_id:
                         print(f'Warning: unexpected content in {id_file}: {parts[0]!r}, using default.')
             break
 else:
-    channel_id = CHANNEL_MAP.get(channel_name, CHANNEL_MAP['service-plays'])
+    channel_id = CHANNEL_MAP.get(channel_name, CHANNEL_MAP['ai-service-plays'])
 
 # ---------------------------------------------------------------------------
 # Main logic

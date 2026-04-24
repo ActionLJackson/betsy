@@ -3,7 +3,7 @@
 """
 delete_service_plays.py
 
-Reads today's messages from #service-plays and deletes any message
+Reads today's messages from #ai-service-plays and deletes any message
 authored by Eric Cohen or Zachary Cohen.
 
 Usage:
@@ -19,12 +19,12 @@ import sys
 
 TOKEN = 'MTQ4NjAwMjU4MTAzMjQwMzA2Ng.GZaBcy.MV8iHYv-Oa7lp0P0T7YwgjZiuEUcp8ligHS7Tk'
 
-CHANNEL_ID = 1493698096801255485  # #service-plays
+CHANNEL_ID = 1493698096801255485  # #ai-service-plays
 
 # Display names (case-insensitive partial match)
 TARGET_NAMES = {"Eric Cohen", "Zachary Cohen"}
 
-parser = argparse.ArgumentParser(description="Delete Eric/Zachary Cohen picks from #service-plays")
+parser = argparse.ArgumentParser(description="Delete Eric/Zachary Cohen picks from #ai-service-plays")
 parser.add_argument("--dry-run", action="store_true",
                     help="Print what would be deleted without actually deleting")
 parser.add_argument("--days", type=float, default=1.0,

@@ -359,7 +359,7 @@ if __name__ == "__main__":
                 if is_skip(message):
                     # ---- Skip experts: post to slack, no Gemini, no thread ----
                     print(f"Skipping Gemini for {message}")
-                    call(["python3", "post_slack.py", message_full, "service-plays"])
+                    call(["python3", "post_slack.py", message_full, "ai-service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
 
                 elif in_retry:
@@ -368,7 +368,7 @@ if __name__ == "__main__":
 
                     # Post the pick to slack first
                     print(f"Posting to slack: {message_full}")
-                    call(["python3", "post_slack.py", message_full, "service-plays"])
+                    call(["python3", "post_slack.py", message_full, "ai-service-plays"])
 
                     # Read back the message ID so we can thread-reply
                     slack_msg_ts = get_slack_message_ts()
@@ -402,7 +402,7 @@ if __name__ == "__main__":
                     # ---- Normal mode: post pick then run Gemini ---------------
                     print(f"Running Gemini for {gameid}")
                     print(f"Posting to slack: {message_full}")
-                    call(["python3", "post_slack.py", message_full, "service-plays",
+                    call(["python3", "post_slack.py", message_full, "ai-service-plays",
                           "--score", "-1"])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)",
                               (int(midd), -1))

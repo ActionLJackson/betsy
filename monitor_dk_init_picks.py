@@ -189,7 +189,7 @@ if __name__ == "__main__":
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
                     print(f"printing to slack: {message}")
-                    call(["python3", "post_slack.py", message, "service-plays"])
+                    call(["python3", "post_slack.py", message, "ai-service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
                     print(f"run gemini for {gameid}")
@@ -199,7 +199,7 @@ if __name__ == "__main__":
                     score = score_game_gemini(message)
                     if score is None:
                         score = -1
-                    call(["python3", "post_slack.py", message, "service-plays", "--score", str(score)])
+                    call(["python3", "post_slack.py", message, "ai-service-plays", "--score", str(score)])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
 
                     # Read the message ID saved by post_slack.py
@@ -367,7 +367,7 @@ if __name__ == "__main__":
 #                     message = add_bold_encoding(message)
 #                 message = message + "\n"
 #                 print(message)
-#                 call(["python3", "slack.py", message, "ai-service-plays"])
+#                 call(["python3", "slack.py", message, "ai-ai-service-plays"])
 #                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
 #             else:
 #                 print("already have a record of this message")
