@@ -7,7 +7,7 @@ MESSAGE_ID=$2
 API_KEY="AQ.Ab8RN6JSXjrRAiC8qJK3LyrZAYprR8x2jHRXXSukJXtuRvTQYg" #josephirgon
 #API_KEY=$(gcloud auth print-access-token)
 API_ENDPOINT="aiplatform.googleapis.com"
-TEXT="These are the Jonathan Davis' best bets for today in NHL. Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits for NHL that are attached via markdown from DK, Circa and Pregame. Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered (visible via Pregame), but consider it even more seriously if its significantly higher than average for the day for NHL. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms. If its a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value."
+TEXT="These are the Jonathan Davis' best bets for today in NHL (in attached jd_picks.md file). Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits for NHL that are attached via markdown from DK, Circa and Pregame. Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered (visible via Pregame), but consider it even more seriously if its significantly higher than average for the day for NHL. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms. If its a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value."
 MODEL_ID="gemini-3.1-pro-preview"
 GENERATE_CONTENT_API="streamGenerateContent"
 
@@ -21,6 +21,42 @@ response=$(curl -X POST \
         \"parts\": [
           {
             \"text\": \"$1\"
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"file://Users/joe/git/betsy/jd_picks.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_ml.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_sides.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/pregame_totals.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/dk.all.md\",
+              \"mimeType\": \"text/markdown\"
+            }
+          },
+          { 
+            \"fileData\": {
+              \"fileUri\": \"gs://betsy-gpt-data/todays_splits/circa.all.md\",
+              \"mimeType\": \"text/markdown\"
+            }
           }
         ]
       }
