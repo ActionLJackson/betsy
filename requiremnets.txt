@@ -1,6 +1,6 @@
 bs4 
 selenium 
-slack_sdk 
+slack_sdk
 psycopg2-binary
 markdownify
 webdriver_manager

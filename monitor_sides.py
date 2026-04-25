@@ -251,10 +251,10 @@ for sports in all_sports:
                     carchive = percent[0]['href']
                     detail_file =  x + "-" + strdate
                     print "getting url: ", carchive
-                    call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
-                    call(["python", "monitor_big_bets.py", detail_file, gamets, x])
-                    call(["python", "monitor_big_bets_total.py", detail_file, gamets, x])
-                    call(["python", "monitor_big_bets_ml.py", detail_file, gamets, x])
+                    call(["python3", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
+                    call(["python3", "monitor_big_bets.py", detail_file, gamets, x])
+                    call(["python3", "monitor_big_bets_total.py", detail_file, gamets, x])
+                    call(["python3", "monitor_big_bets_ml.py", detail_file, gamets, x])
                 except Exception as e:
                     print "get carchive failed: ", e 
 

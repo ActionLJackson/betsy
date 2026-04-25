@@ -37,13 +37,13 @@ except:
 filename = "selenium/betkarma.mlb.html.gz"
 
 if print_all:
-    call(["python", "test_bk_gz_custom.py", filename, "MLB"])
+    call(["python3", "test_bk_gz_custom.py", filename, "MLB"])
         
 if online:
     slack_channel = "betsy"
 else:
     slack_channel = "betsy"
-    call(["python", "test_bk_gz_custom.py", filename, "MLB"])
+    call(["python3", "test_bk_gz_custom.py", filename, "MLB"])
 
 with gzip.open(filename) as fp:
     soup = BeautifulSoup(fp, "html.parser")

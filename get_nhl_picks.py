@@ -24,7 +24,7 @@ def run_downloader(url, output_path):
     output_abs_path = os.path.abspath(output_path)
     
     # Use lowercase 'python' for the command
-    cmd = ['python', script_path, url, output_abs_path]
+    cmd = ['python3', script_path, url, output_abs_path]
     print("Executing: " + ' '.join(cmd))
     
     # Run from BASE_DIR to ensure cookies.txt is found

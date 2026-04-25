@@ -86,7 +86,7 @@ for sport in all_sports:
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
                     #     print "downloading..",
-                    #     call(["python", "test_dk_gz.py", url, filename2])
+                    #     call(["python3", "test_dk_gz.py", url, filename2])
                     
                     # with gzip.open(filename2) as fp2:
                     #     soup = BeautifulSoup(fp2, "html.parser")

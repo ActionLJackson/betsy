@@ -21,7 +21,7 @@ except:
 from subprocess import call
 
 # if not print_all:
-#     call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
+#     call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
 # else:
 #     print "print all activated"
 
@@ -241,9 +241,9 @@ for sports in all_sports:
             #         carchive = percent[0]['href']
             #         detail_file =  x + "-" + strdate
             #         print "getting url: ", carchive
-            #         call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
-            #         call(["python", "monitor_big_bets.py", detail_file, gamets, x])
-            #         call(["python", "monitor_big_bets_total.py", detail_file, gamets, x])
+            #         call(["python3", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
+            #         call(["python3", "monitor_big_bets.py", detail_file, gamets, x])
+            #         call(["python3", "monitor_big_bets_total.py", detail_file, gamets, x])
             #     except Exception as e:
             #         print "get carchive failed: ", e 
 
