@@ -26,4 +26,5 @@ def upload_directory_parallel(bucket_name, source_directory):
             print(f"Successfully uploaded {name}")
 
 # Usage
-upload_directory_parallel("betsy-gpt-data", "./todays_splits")
+if __name__ == '__main__':
+    upload_directory_parallel("betsy-gpt-data", "./todays_splits")
