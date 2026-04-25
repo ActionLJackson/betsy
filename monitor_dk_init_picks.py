@@ -60,13 +60,15 @@ def score_game_gemini(text, use_gemini=True):
    
    
 
-def get_slack_message_ts():
-    """Read the slack message ID saved by post_slack.py after a pick was posted."""
-    if os.path.isfile("slack-msg-ts.txt"):
-        with open("slack-msg-ts.txt") as f:
-            parts = f.read().strip().split(":")
-            if len(parts) == 2:
-                return parts[1]  # just the message ID portion
+def get_slack_message_ts(channel='ai-service-plays'):
+    """Read the slack message ts saved by post_slack.py after a pick was posted."""
+    # Try channel-specific file first, then fall back to generic
+    for fname in [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']:
+        if os.path.isfile(fname):
+            with open(fname) as f:
+                parts = f.read().strip().split(':')
+                if len(parts) == 2:
+                    return parts[1]  # just the message ts portion
     return None
 
 

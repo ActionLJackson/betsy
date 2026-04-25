@@ -49,9 +49,17 @@ if not message:
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 
-# If thread-reply mode, try to resolve from slack-msg-ts.txt if channel is unknown or missing
+# If thread-reply mode, try to resolve channel from a channel-specific ts file
 if reply_to_ts:
-    for id_file in ['slack-msg-ts.txt', '../slack-msg-ts.txt']:
+    # Try channel-specific file first (e.g. slack-msg-ts-ai-service-plays.txt)
+    # then fall back to the generic file, checking both local and parent dirs
+    candidate_files = [
+        f'slack-msg-ts-{channel_name}.txt',
+        f'../slack-msg-ts-{channel_name}.txt',
+        'slack-msg-ts.txt',
+        '../slack-msg-ts.txt',
+    ]
+    for id_file in candidate_files:
         if os.path.isfile(id_file):
             with open(id_file) as f:
                 parts = f.read().strip().split(':')
@@ -124,9 +132,11 @@ try:
         print(f"Message successfully posted to {channel_name} at ts {ts}.")
 
         # Save channel_name:ts for downstream thread replies
-        with open('slack-msg-ts.txt', 'w') as f:
+        # Use a channel-specific filename so different monitors don't overwrite each other
+        ts_filename = f'slack-msg-ts-{channel_name}.txt'
+        with open(ts_filename, 'w') as f:
             f.write(f'{channel_name}:{ts}')
-        print(f'Saved slack-msg-ts.txt: {channel_name}:{ts}')
+        print(f'Saved {ts_filename}: {channel_name}:{ts}')
 
         # Add reactions to the initial post if score is provided
         if reaction_score:

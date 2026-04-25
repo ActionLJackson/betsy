@@ -1,7 +1,9 @@
-gemini/gemini-link.txt
 gemini-link.txt
-gemini/slack-msg-ts.txt
+gemini/gemini-link.txt
 slack-msg-ts.txt
+slack-msg-ts-*.txt
+gemini/slack-msg-ts.txt
+gemini/slack-msg-ts-*.txt
 *.html
 *.html2
 *.html.gz
@@ -16,9 +18,5 @@ pregame
 gemini/raw_response.json
 raw_response.json
 *.backup
-gemini/gemini-link.txt
-gemini-link.txt
-gemini/slack-msg-ts.txt
-slack-msg-ts.txt
 __pycache__
 venv
