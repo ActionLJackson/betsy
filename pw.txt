@@ -2,3 +2,8 @@ project-132cc26f-93ec-4b9e-b00
 y#M39M"5|2L71!a
 7CLLLcw6u2_Yi.Y$
 xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ
+
+
+import warnings
+warnings.filterwarnings("ignore", category=RuntimeWarning, module="google_crc32c")
+
