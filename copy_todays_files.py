@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+
+import warnings
+warnings.filterwarnings("ignore", category=RuntimeWarning, module="google_crc32c")
+
 import os
 from google.cloud.storage import Client, transfer_manager
 
