@@ -3,4 +3,5 @@ selenium
 slack_sdk
 psycopg2-binary
 markdownify
+google
 webdriver_manager

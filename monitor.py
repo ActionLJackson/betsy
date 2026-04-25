@@ -218,6 +218,9 @@ if returncode is None:
 else:
     print(stdout)
 
+call["gzip", "-f", "-k", "-S", ".md", "~/run.log.error"]
+call["mv", "~/run.log.error.md", "todays_splits/run.log.errors.md"]
+
 # call(["./monitor_dk_insert_wc.py", "print"])
 # call(["./monitor_dk_insert_wc_w.py", "print"])
 # print "record tennis\n"
