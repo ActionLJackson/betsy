@@ -184,79 +184,81 @@ if __name__ == "__main__":
             c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:
-                message = message + " -- " + item['pick']
-                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
-                    print("skipping Dustin and Jensen")
-                    message = add_bold_encoding(message, False)
-                    print(f"printing to slack: {message}")
-                    call(["python3", "post_slack.py", message, "ai-service-plays"])
-                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
-                else:
-                    print(f"run gemini for {gameid}")
-                    # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
-                    message = add_bold_encoding(message)
-                    print(f"printing to slack: {message}")
-                    call(["python3", "post_slack.py", message, "ai-service-plays"])
-                    c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(-1)))
-
-                    # Read the message ID saved by post_slack.py
-                    slack_msg_ts = get_slack_message_ts()
-                    print(f"slack message ID for Gemini thread: {slack_msg_ts}")
-                    gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
-
-                    # Run Gemini — shell script calls post_slack.py $MESSAGE_ID to reply in thread
-                    if "TEN" in gameid:
-                        print("TEN")
-                        call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/")
-                    elif "CBASE" in gameid:
-                        print("CBASE")
-                        call(["bash", "gemini3_cbase310.sh"] + gemini_args, cwd="gemini/")
-                    elif "UFCf" in gameid:
-                        print("UFC")
-                        call(["bash", "gemini3_ufc310.sh"] + gemini_args, cwd="gemini/")
-                    elif "MLB" in gameid:
-                        print("MLB")
-                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
-                    elif "NBA" in gameid:
-                        print("NBA")
-                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
-                    elif "NHL" in gameid:
-                        print("NHL")
-                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
-                    elif "NFL" in gameid:
-                        print("NFL")
-                        call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
-                    elif "GOLF" in gameid:
-                        print("skipping GOLF")
-                        #call(["bash", "gemini3_golf310.sh"] + gemini_args, cwd="gemini/")
-                    else:
-                        print("other")
-                        call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/")
-
-                    # Check if Gemini returned a 529 / Resources Exhausted response.
-                    # If so, stop processing picks this cycle — don't mark the remaining
-                    # picks as seen so they'll be retried when Gemini recovers.
-                    approval_path = "gemini/approval.md"
-                    if os.path.isfile(approval_path):
-                        with open(approval_path) as af:
-                            approval_contents = af.read()
-                        if "Resources Exhausted" in approval_contents or "429" in approval_contents or "Please try again later" in approval_contents:
-                            print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
-                                  "Stopping pick processing this cycle — remaining picks will retry next cycle.")
-                            # Post notice in the thread of the pick that triggered the overload
-                            if slack_msg_ts:
-                                call(["python3", "post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
-                            break
-            else:
-                print("already have a record of this message")
-                # If the game has now finished, update the won column
                 outcome = item.get('outcome')
+                # If the game has now finished, update the won column
                 if outcome is not None:
                     c.execute(
                         "UPDATE temp.picks SET result = %s WHERE mid = %s",
                         (outcome, int(midd))
                     )
                     print(f"Updated mid={midd} result={outcome}")
+                else:
+                    message = message + " -- " + item['pick']
+                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
+                        print("skipping Dustin and Jensen")
+                        message = add_bold_encoding(message, False)
+                        print(f"printing to slack: {message}")
+                        call(["python3", "post_slack.py", message, "ai-service-plays"])
+                        c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                    else:
+                        print(f"run gemini for {gameid}")
+                        # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
+                        message = add_bold_encoding(message)
+                        print(f"printing to slack: {message}")
+                        call(["python3", "post_slack.py", message, "ai-service-plays"])
+                        c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(-1)))
+
+                        # Read the message ID saved by post_slack.py
+                        slack_msg_ts = get_slack_message_ts()
+                        print(f"slack message ID for Gemini thread: {slack_msg_ts}")
+                        gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
+
+                        # Run Gemini — shell script calls post_slack.py $MESSAGE_ID to reply in thread
+                        if "TEN" in gameid:
+                            print("TEN")
+                            call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/")
+                        elif "CBASE" in gameid:
+                            print("CBASE")
+                            call(["bash", "gemini3_cbase310.sh"] + gemini_args, cwd="gemini/")
+                        elif "UFCf" in gameid:
+                            print("UFC")
+                            call(["bash", "gemini3_ufc310.sh"] + gemini_args, cwd="gemini/")
+                        elif "MLB" in gameid:
+                            print("MLB")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                        elif "NBA" in gameid:
+                            print("NBA")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                        elif "NHL" in gameid:
+                            print("NHL")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                        elif "NFL" in gameid:
+                            print("NFL")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                        elif "GOLF" in gameid:
+                            print("skipping GOLF")
+                            #call(["bash", "gemini3_golf310.sh"] + gemini_args, cwd="gemini/")
+                        else:
+                            print("other")
+                            call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/")
+
+                        # Check if Gemini returned a 529 / Resources Exhausted response.
+                        # If so, stop processing picks this cycle — don't mark the remaining
+                        # picks as seen so they'll be retried when Gemini recovers.
+                        approval_path = "gemini/approval.md"
+                        if os.path.isfile(approval_path):
+                            with open(approval_path) as af:
+                                approval_contents = af.read()
+                            if "Resources Exhausted" in approval_contents or "429" in approval_contents or "Please try again later" in approval_contents:
+                                print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
+                                    "Stopping pick processing this cycle — remaining picks will retry next cycle.")
+                                # Post notice in the thread of the pick that triggered the overload
+                                if slack_msg_ts:
+                                    call(["python3", "post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
+                                break
+            else:
+                print("already have a record of this message")
+
         except Exception as e:
             print(e)
 
