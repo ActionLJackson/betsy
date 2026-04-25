@@ -99,11 +99,12 @@ rm raw_response_*.json
 export API_RESPONSE=$(cat approval.md)
 
 # Send Gemini analysis to slack
-# If MESSAGE_ID is set, reply into the thread of the original pick post;
-# otherwise fall back to posting directly in the gemini310 channel.
-echo "printing to slack: $API_RESPONSE"
+# Extract score from approval.md so we can add the correct reactions to the original pick
+SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?/10' approval.md | head -1 | cut -d'/' -f1)
+SCORE=${SCORE:-0}
+echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID"
+    python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"
 else
     python3 post_slack.py "$API_RESPONSE" gemini310
 fi

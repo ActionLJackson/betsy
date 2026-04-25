@@ -193,14 +193,11 @@ if __name__ == "__main__":
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
                     print(f"run gemini for {gameid}")
-                    # Post the pick first so the Gemini analysis can reply into its thread
+                    # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
                     message = add_bold_encoding(message)
                     print(f"printing to slack: {message}")
-                    score = score_game_gemini(message)
-                    if score is None:
-                        score = -1
-                    call(["python3", "post_slack.py", message, "ai-service-plays", "--score", str(score)])
-                    c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(score)))
+                    call(["python3", "post_slack.py", message, "ai-service-plays"])
+                    c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(-1)))
 
                     # Read the message ID saved by post_slack.py
                     slack_msg_ts = get_slack_message_ts()
