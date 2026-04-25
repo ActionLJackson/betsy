@@ -142,15 +142,15 @@ if __name__ == "__main__":
     date = strdate
     filename = "selenium/dk-" + strdate + ".picks"
     if print_all:
-        call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
-            call(["python3", "mdconvert.py"])
+            call(["./mdconvert.py"])
             #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
             print(("gcloud storage cp failed:", e))
             try:
-                call(["python3", "copy_todays_files.py"])
+                call(["./copy_todays_files.py"])
             except Exception as e:
                 print(("copy_todays_files.py failed:", e))
         
@@ -199,14 +199,14 @@ if __name__ == "__main__":
                         print("skipping Dustin and Jensen")
                         message = add_bold_encoding(message, False)
                         print(f"printing to slack: {message}")
-                        call(["python3", "post_slack.py", message, "ai-service-plays"])
+                        call(["./post_slack.py", message, "ai-service-plays"])
                         c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                     else:
                         print(f"run gemini for {gameid}")
                         # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
                         message = add_bold_encoding(message)
                         print(f"printing to slack: {message}")
-                        call(["python3", "post_slack.py", message, "ai-service-plays"])
+                        call(["./post_slack.py", message, "ai-service-plays"])
                         c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(-1)))
 
                         # Read the message ID saved by post_slack.py
@@ -255,7 +255,7 @@ if __name__ == "__main__":
                                     "Stopping pick processing this cycle — remaining picks will retry next cycle.")
                                 # Post notice in the thread of the pick that triggered the overload
                                 if slack_msg_ts:
-                                    call(["python3", "post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
+                                    call(["./post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
                                 break
             else:
                 print("already have a record of this message")
@@ -367,7 +367,7 @@ if __name__ == "__main__":
 #                     message = add_bold_encoding(message)
 #                 message = message + "\n"
 #                 print(message)
-#                 call(["python3", "slack.py", message, "ai-ai-service-plays"])
+#                 call(["./slack.py", message, "ai-ai-service-plays"])
 #                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
 #             else:
 #                 print("already have a record of this message")

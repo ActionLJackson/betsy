@@ -21,7 +21,7 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+call(["./test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 call(["cp", "selenium/pregame_totals.html", "todays_splits/pregame_totals.html"])
 #f.close()
 
@@ -266,8 +266,8 @@ for sports in all_sports:
             #         detail_file = x + "-total-carchive.html"
             #         #if not os.path.isfile(detail_file) or not os.path.isfile(detail_file + "2"):
             #         print "getting url: ", carchive
-            #         call(["python3", "get_carchive_total.py", "https://pregame.com" + carchive, detail_file])
-            #         call(["python3", "monitor_big_bets_total.py", detail_file, x,gamets])
+            #         call(["./get_carchive_total.py", "https://pregame.com" + carchive, detail_file])
+            #         call(["./monitor_big_bets_total.py", detail_file, x,gamets])
             #     except:
             #         print "get carchive failed"
  
@@ -553,24 +553,24 @@ ch = "betsy"
 
 if (text_msg != ""):
     print("within 5.. texting!")
-    call(["python3", "post_slack.py", ":moneybag: " + text_msg, ch])
+    call(["./post_slack.py", ":moneybag: " + text_msg, ch])
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
     print("within 20.. texting!")
-    call(["python3", "post_slack.py", "20 MIN WARNING: " + total_msg, ch]) 
+    call(["./post_slack.py", "20 MIN WARNING: " + total_msg, ch]) 
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])  
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])  
 
 if (total_msg_30 != ""):
     print("within 30.. texting!")
-    call(["python3", "post_slack.py", "30 MIN WARNING: " + total_msg_30, ch])   
+    call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, ch])   
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 print("review\n")
 print(sum_msg)

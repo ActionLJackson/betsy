@@ -95,7 +95,7 @@ strdate = today_.strftime("%Y-%m-%d")
 # 1. Download and open the "picker" page
 picker_filename = f"selenium/dk-{strdate}.other"
 if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
 else:
     yesterday_ = dt.datetime.now() - dt.timedelta(days=1)
     strdate = yesterday_.strftime("%Y-%m-%d")  
@@ -150,7 +150,7 @@ for league_info in leagues_to_process:
     filename = f"selenium/dk-{strdate}.{sport_name}.{league_id} "
     print(f"\n--- Processing {sport_name} (ID: {league_id}) games: {games} ---\n")
     if print_all:
-        call(["python3", "test_dk_gz_cookie.py", target_url, filename])
+        call(["./test_dk_gz_cookie.py", target_url, filename])
     if not os.path.exists(filename + ".html.gz"):
         print(("cant find file", filename + ".html.gz"))
         continue
@@ -284,7 +284,7 @@ for league_info in leagues_to_process:
                                 print("sending alert: ")
                                 if print_all:
                                     print(msg)
-                                    call(["python3", "post_slack.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
+                                    call(["./post_slack.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
                 else:
                     print("No matching DB record.")
 

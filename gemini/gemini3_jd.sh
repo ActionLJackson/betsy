@@ -97,4 +97,4 @@ export API_RESPONSE=$(cat jd_approval.md)
 SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?/10' jd_approval.md | head -1 | cut -d'/' -f1)
 SCORE=${SCORE:-0}
 echo "Posting to slack (score: $SCORE): $API_RESPONSE"
-python3 post_slack.py "$API_RESPONSE" nhl --score "$SCORE"
+./post_slack.py "$API_RESPONSE" nhl --score "$SCORE"

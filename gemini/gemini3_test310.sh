@@ -74,8 +74,8 @@ SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?/10' approval.md | head -1 | cut -d'/' -f1)
 SCORE=${SCORE:-0}
 echo "Posting to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"
+    ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"
 else
-    python3 post_slack.py "$API_RESPONSE" gemini310
+    ./post_slack.py "$API_RESPONSE" gemini310
 fi
 cp -f approval.md ../

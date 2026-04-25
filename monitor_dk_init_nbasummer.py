@@ -30,7 +30,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".nbasummer.html.gz"
 if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=snba", filename])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=snba", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -86,7 +86,7 @@ for sport in all_sports:
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
                     #     print "downloading..",
-                    #     call(["python3", "test_dk_gz.py", url, filename2])
+                    #     call(["./test_dk_gz.py", url, filename2])
                     
                     # with gzip.open(filename2) as fp2:
                     #     soup = BeautifulSoup(fp2, "html.parser")

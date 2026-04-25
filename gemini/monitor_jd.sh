@@ -77,4 +77,4 @@ echo $API_RESPONSE > raw_response.json
 export API_RESPONSE=$(cat approval.md)
 
 # Send it to Python script (pass as argument or read env in Python)=
-python3 post_slack.py "$API_RESPONSE" nhl
+./post_slack.py "$API_RESPONSE" nhl

@@ -41,7 +41,7 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 filename = "selenium/dk-" + strdate + ".html"
-call(["python3", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+call(["./test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
 with open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")

@@ -85,7 +85,7 @@ strdate = today_.strftime("%Y-%m-%d")
 # 1. Download and open the "picker" page
 picker_filename = f"selenium/dk-{strdate}.other"
 if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&view=all", picker_filename])
 
 if not os.path.exists(picker_filename + ".html.gz"):
     print("Picker file not found. Exiting.")
@@ -140,7 +140,7 @@ for league_info in leagues_to_process:
     
     if print_all:
         print(f"\n--- Processing {sport_name} (ID: {league_id}) (Games: {games} --\n")
-        call(["python3", "test_dk_gz_cookie.py", target_url, filename])
+        call(["./test_dk_gz_cookie.py", target_url, filename])
         
     if not os.path.exists(filename + ".html.gz"):
         print(("cant find file", filename + ".html.gz"))

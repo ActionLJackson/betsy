@@ -22,7 +22,7 @@ except:
 from subprocess import call
 
 # if not print_all:
-#     call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
+#     call(["./test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
 # else:
 #     print "print all activated"
 
@@ -242,9 +242,9 @@ for sports in all_sports:
             #         carchive = percent[0]['href']
             #         detail_file =  x + "-" + strdate
             #         print "getting url: ", carchive
-            #         call(["python3", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
-            #         call(["python3", "monitor_big_bets.py", detail_file, gamets, x])
-            #         call(["python3", "monitor_big_bets_total.py", detail_file, gamets, x])
+            #         call(["./get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
+            #         call(["./monitor_big_bets.py", detail_file, gamets, x])
+            #         call(["./monitor_big_bets_total.py", detail_file, gamets, x])
             #     except Exception as e:
             #         print "get carchive failed: ", e 
 
@@ -478,36 +478,36 @@ slack_channel = "besty"
 
 if (text_msg != ""):
     print("within 5.. texting!")
-    call(["python3", "post_slack.py", ":moneybag: " + text_msg, slack_channel])
+    call(["./post_slack.py", ":moneybag: " + text_msg, slack_channel])
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
     print("within 20.. texting!")
-    call(["python3", "post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
+    call(["./post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])  
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])  
 
 if (total_msg_30 != ""):
     print("within 30.. texting!")
-    call(["python3", "post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
+    call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
+        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 # if (sum_pmsg != ""):
 #     print "sending knn data"
-#     call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
+#     call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 print("review\n")
 
 if print_all:
     print(sum_msg)
     print(sum_pmsg)
-    call(["python3", "post_slack.py", sum_msg, slack_channel])
+    call(["./post_slack.py", sum_msg, slack_channel])
     if (sum_pmsg != ""):
         print("sending knn data")
-        call(["python3", "post_slack.py", sum_pmsg, slack_channel])
+        call(["./post_slack.py", sum_pmsg, slack_channel])
 #print(soup.prettify())

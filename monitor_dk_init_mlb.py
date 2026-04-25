@@ -28,7 +28,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".mlb.html.gz"
 if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=mlb", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")

@@ -56,7 +56,7 @@ def extract_picks(driver, include_commentary):
     return "\n\n".join(content_output)
 
 def post_to_slack(message, channel="nhl"):
-    subprocess.run(["python3", "post_slack.py", message, channel])
+    subprocess.run(["./post_slack.py", message, channel])
     return True
 
 def main():
@@ -101,7 +101,7 @@ def main():
                 jd_picks_path = os.path.join("gemini", "jd_picks.html")
                 with open(jd_picks_path, "w", encoding="utf-8") as f:
                     f.write(picks_data)
-                subprocess.call(["python3", "mdconvert.py", jd_picks_path])
+                subprocess.call(["./mdconvert.py", jd_picks_path])
 
                 post_to_slack(picks_data, "nhl")
 
@@ -114,7 +114,7 @@ def main():
                     with open(approval_path, "r", encoding="utf-8") as f:
                         cached = f.read().strip()
                     if cached:
-                        subprocess.call(["python3", "post_slack.py", cached, "nhl"])
+                        subprocess.call(["./post_slack.py", cached, "nhl"])
                 else:
                     print("Running Gemini for JD picks.")
                     subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")

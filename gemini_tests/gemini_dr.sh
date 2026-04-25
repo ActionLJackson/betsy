@@ -76,4 +76,4 @@
 export API_RESPONSE="$response"
 echo $response
 # Send it to Python script (pass as argument or read env in Python)
-#python3 post_slack.py "$API_RESPONSE" gemini
+#./post_slack.py "$API_RESPONSE" gemini

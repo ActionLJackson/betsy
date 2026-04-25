@@ -30,7 +30,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".wsoc.html.gz"
 if print_all:
-    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?view=soc1027", filename])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?view=soc1027", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -87,7 +87,7 @@ for sport in all_sports:
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
                     #     print "downloading..",
-                    #     call(["python3", "test_dk_gz.py", url, filename2])
+                    #     call(["./test_dk_gz.py", url, filename2])
                     
                     # with gzip.open(filename2) as fp2:
                     #     soup = BeautifulSoup(fp2, "html.parser")
@@ -272,4 +272,4 @@ for sport in all_sports:
             print("sending alert: ")
             if print_all:
                 print(msg)
-            call(["python3", "post_slack.py", ":moneybag: " + msg, slack_channel])
+            call(["./post_slack.py", ":moneybag: " + msg, slack_channel])

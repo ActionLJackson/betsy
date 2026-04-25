@@ -38,13 +38,13 @@ except:
 filename = "selenium/betkarma.ufc.html.gz"
 
 if print_all:
-    call(["python3", "test_bk_gz_custom.py", filename, "UFC"])
+    call(["./test_bk_gz_custom.py", filename, "UFC"])
         
 if online:
     slack_channel = "betsy"
 else:
     slack_channel = "ufc"
-    call(["python3", "test_bk_gz_custom.py", filename, "UFC"])
+    call(["./test_bk_gz_custom.py", filename, "UFC"])
 
 with gzip.open(filename) as fp:
     soup = BeautifulSoup(fp, "html.parser")
@@ -299,5 +299,5 @@ if (msg != ""):
     print("sending alert: ")
     if print_all:
         print(msg)
-    call(["python3", "post_slack.py", ":moneybag: " + msg, slack_channel])
+    call(["./post_slack.py", ":moneybag: " + msg, slack_channel])
 

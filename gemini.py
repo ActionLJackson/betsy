@@ -14,7 +14,7 @@ print((response.text))
 
 response = requests.request("POST", url, json=payload, headers=headers)
 
-call(["python3", "post_slack.py", response.text.encode('utf-8'), "perplexity"])
+call(["./post_slack.py", response.text.encode('utf-8'), "perplexity"])
 
 try:
     with open(sys.argv[2], 'w') as f:

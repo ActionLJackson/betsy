@@ -305,17 +305,17 @@ if __name__ == "__main__":
     filename = "selenium/dk-" + strdate + ".picks"
 
     if print_all:
-        call(["python3", "test_dk_gz_cookie.py",
+        call(["./test_dk_gz_cookie.py",
               "https://data.vsin.com/propicks/active/?", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
-            call(["python3", "mdconvert.py"])
+            call(["./mdconvert.py"])
             call(["gcloud", "storage", "rsync",
                   "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
             print(("gcloud storage cp failed:", e))
             try:
-                call(["python3", "copy_todays_files.py"])
+                call(["./copy_todays_files.py"])
             except Exception as e2:
                 print(("copy_todays_files.py failed:", e2))
 
@@ -360,7 +360,7 @@ if __name__ == "__main__":
                 if is_skip(message):
                     # ---- Skip experts: post to slack, no Gemini, no thread ----
                     print(f"Skipping Gemini for {message}")
-                    call(["python3", "post_slack.py", message_full, "ai-service-plays"])
+                    call(["./post_slack.py", message_full, "ai-service-plays"])
                     c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
 
                 elif in_retry:
@@ -369,7 +369,7 @@ if __name__ == "__main__":
 
                     # Post the pick to slack first
                     print(f"Posting to slack: {message_full}")
-                    call(["python3", "post_slack.py", message_full, "ai-service-plays"])
+                    call(["./post_slack.py", message_full, "ai-service-plays"])
 
                     # Read back the message ID so we can thread-reply
                     slack_msg_ts = get_slack_message_ts()
@@ -383,7 +383,7 @@ if __name__ == "__main__":
                             if md_text:
                                 print(f"  Posting cached analysis as thread under {slack_msg_ts}")
                                 call([
-                                    "python3", "post_slack.py",
+                                    "./post_slack.py",
                                     md_text,
                                     "--reply-to", str(slack_msg_ts),
                                 ])
@@ -403,7 +403,7 @@ if __name__ == "__main__":
                     # ---- Normal mode: post pick then run Gemini ---------------
                     print(f"Running Gemini for {gameid}")
                     print(f"Posting to slack: {message_full}")
-                    call(["python3", "post_slack.py", message_full, "ai-service-plays",
+                    call(["./post_slack.py", message_full, "ai-service-plays",
                           "--score", "-1"])
                     c.execute("insert into temp.picks (mid,score) values (%s,%s)",
                               (int(midd), -1))
@@ -441,7 +441,7 @@ if __name__ == "__main__":
                                 or "Please try again later" in approval_contents):
                             print("⚠️  Gemini overloaded (429). Stopping this cycle.")
                             if slack_msg_ts:
-                                call(["python3", "post_slack.py",
+                                call(["./post_slack.py",
                                       "😴 Gemini is tired, will retry in ~10m",
                                       "--reply-to", str(slack_msg_ts)])
                             break
