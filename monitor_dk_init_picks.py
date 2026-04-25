@@ -12,6 +12,7 @@ import os
 import gzip
 import time
 import hashlib
+import subprocess
 
 def add_bold_encoding(text, use_gemini=False):
     t = text
@@ -145,12 +146,12 @@ if __name__ == "__main__":
         call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
-            call(["./mdconvert.py"])
+            call(["./mdconvert.py"], stderr=subprocess.STDOUT)
             #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
             print(("gcloud storage cp failed:", e))
             try:
-                call(["./copy_todays_files.py"])
+                call(["./copy_todays_files.py"], stderr=subprocess.STDOUT)
             except Exception as e:
                 print(("copy_todays_files.py failed:", e))
         
@@ -217,31 +218,31 @@ if __name__ == "__main__":
                         # Run Gemini — shell script calls post_slack.py $MESSAGE_ID to reply in thread
                         if "TEN" in gameid:
                             print("TEN")
-                            call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_ten310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "CBASE" in gameid:
                             print("CBASE")
-                            call(["bash", "gemini3_cbase310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_cbase310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "UFCf" in gameid:
                             print("UFC")
-                            call(["bash", "gemini3_ufc310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_ufc310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "MLB" in gameid:
                             print("MLB")
-                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "NBA" in gameid:
                             print("NBA")
-                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "NHL" in gameid:
                             print("NHL")
-                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "NFL" in gameid:
                             print("NFL")
-                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_major310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         elif "GOLF" in gameid:
                             print("skipping GOLF")
-                            #call(["bash", "gemini3_golf310.sh"] + gemini_args, cwd="gemini/")
+                            #call(["bash", "gemini3_golf310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
                         else:
                             print("other")
-                            call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/")
+                            call(["bash", "gemini3_test310.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.
                         # If so, stop processing picks this cycle — don't mark the remaining

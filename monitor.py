@@ -63,10 +63,10 @@ print_param = ""
 if args.first_run:
     print_param = "print"
 
-call(["git", "stash"])
-call(["git", "checkout", "master"])
-call(["git", "pull"])
-call(["git", "stash", "pop"])
+call(["git", "stash"],                  stderr=subprocess.STDOUT)
+call(["git", "checkout", "master"],     stderr=subprocess.STDOUT)
+call(["git", "pull"],                   stderr=subprocess.STDOUT)
+call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
 print("init picks...\n")
 call(["./monitor_dk_init_picks.py", "print"])
