@@ -8,7 +8,7 @@ def upload_directory_parallel(bucket_name, source_directory):
     bucket = storage_client.bucket(bucket_name)
 
     # Get a list of all files in the directory
-    filenames = [f for f in os.listdir(source_directory) if os.path.isfile(os.path.join(source_directory, f))]
+    filenames = [f for f in os.listdir(source_directory) if os.path.isfile(os.path.join(source_directory, f)) and f.endswith('.md')]
 
     # This helper manages threads/processes for you
     results = transfer_manager.upload_many_from_filenames(
