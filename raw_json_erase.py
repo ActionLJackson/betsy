@@ -18,7 +18,6 @@ if not unique_ids:
 else:
     # Format the IDs into the SQL VALUES clause: (1), (2), (3)
     values_clause = ", ".join(f"({mid})" for mid in sorted(unique_ids))
-.
     # Construct the final PostgreSQL query
     sql_query = f"INSERT INTO temp.picks (mid) VALUES {values_clause} ON CONFLICT DO NOTHING;"
 

@@ -11,7 +11,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print("I am unable to connect to the database: " , e)
+   print(("I am unable to connect to the database: " , e))
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -45,7 +45,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+outcomes=(.+)',text)
+    match = re.match(r'.+outcomes=(.+)',text)
     try:
         d = match.group(1)
     except:
@@ -138,7 +138,7 @@ def translate_team_name_to_code(team_name):
         "Baltimore Orioles": "BAL",
         "Seattle Mariners": "SEA"
     }
-    matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    matching_teams = [team_code for team, team_code in list(teams.items()) if team_name.lower() in team.lower()]
     if matching_teams:
         return matching_teams[0]
     else:
@@ -180,9 +180,9 @@ for container in all_sports_containers:
             clean_date = date_str.split(',')[1].strip() if ',' in date_str else date_str
             date = dt.datetime.strptime(clean_date + " " + str(current_year), "%b %d %Y")
         
-        print("\nsport: ", sport_id, "date: ", date.strftime('%Y-%m-%d'))
+        print(("\nsport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')))
     except Exception as e:
-        print("Error parsing header:", e)
+        print(("Error parsing header:", e))
 
     query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
 
@@ -241,7 +241,7 @@ for container in all_sports_containers:
             handle_ml = parse_perc(away_data[9].text)
             tickets_ml = parse_perc(away_data[10].text)
 
-            print "game: {} @ {} dkid: {} date: {} tickets_rl: {} tickets_total: {} tickets_ml: {} handle_rl: {} handle_total: {} handle_ml: {}".format(away_team, home_team, gameid, date, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml)
+            print(("game: {} @ {} dkid: {} date: {} tickets_rl: {} tickets_total: {} tickets_ml: {} handle_rl: {} handle_total: {} handle_ml: {}".format(away_team, home_team, gameid, date, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml)))
 
             
             # Execute Update
@@ -249,12 +249,12 @@ for container in all_sports_containers:
             
             if cur.rowcount > 0:
                 res = cur.fetchone()
-                print("Circa Update Successful! DB ID:", res[0])
+                print(("Circa Update Successful! DB ID:", res[0]))
             else:
                 print("No record found in DB to update.")
 
         except Exception as e:
-            print("Error processing row pair:", e)
+            print(("Error processing row pair:", e))
             continue
             
        

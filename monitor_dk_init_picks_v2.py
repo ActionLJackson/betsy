@@ -286,7 +286,7 @@ if __name__ == "__main__":
     try:
         conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
     except Exception as e:
-        print("Unable to connect to the database:", e)
+        print(("Unable to connect to the database:", e))
         sys.exit(1)
 
     conn.autocommit = True
@@ -312,22 +312,22 @@ if __name__ == "__main__":
             call(["gcloud", "storage", "rsync",
                   "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
-            print("gcloud storage cp failed:", e)
+            print(("gcloud storage cp failed:", e))
             try:
                 call(["python3", "copy_todays_files.py"])
             except Exception as e2:
-                print("copy_todays_files.py failed:", e2)
+                print(("copy_todays_files.py failed:", e2))
 
     html_file = filename + ".html.gz"
     results = extract_picks_with_experts(html_file)
 
-    print(f"Total picks found: {len(results)}\n" + "-" * 50)
+    print((f"Total picks found: {len(results)}\n" + "-" * 50))
     for index, item in enumerate(results, start=1):
         print(f"Pick {index}:")
         print(f"Expert  : {item['expert']}")
         print(f"Game ID : {item['gameid']}")
         print(f"Pick    : {item['pick']}")
-        print("-" * 50)
+        print(("-" * 50))
 
     # Load retry midds once for this run
     retry_midds = load_retry_midds("gemini/retry_picks.txt")

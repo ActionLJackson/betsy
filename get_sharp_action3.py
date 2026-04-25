@@ -24,7 +24,7 @@ try:
     for cookie in cookies:
         driver.add_cookie(cookie)
 except:
-    print "no cookies exist"
+    print("no cookies exist")
     quit()
 # cookies = pickle.load(open("cookies1.pkl", "rb"))
 # for cookie in cookies:

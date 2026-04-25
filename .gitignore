@@ -14,3 +14,5 @@ raw_response.json
 *.backup
 gemini-link.txt
 slack-msg-ts.txt
+__pycache__
+venv

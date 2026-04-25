@@ -125,7 +125,7 @@ if __name__ == "__main__":
     try:
         conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
     except Exception as e:
-        print("I am unable to connect to the database:", e)
+        print(("I am unable to connect to the database:", e))
         exit(1)
     conn.autocommit = True
     c = conn.cursor()
@@ -147,11 +147,11 @@ if __name__ == "__main__":
             call(["python3", "mdconvert.py"])
             #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"])
         except Exception as e:
-            print("gcloud storage cp failed:", e)
+            print(("gcloud storage cp failed:", e))
             try:
                 call(["python3", "copy_todays_files.py"])
             except Exception as e:
-                print("copy_todays_files.py failed:", e)
+                print(("copy_todays_files.py failed:", e))
         
     #time.sleep(10)
     html_file = filename + ".html.gz"
@@ -160,13 +160,13 @@ if __name__ == "__main__":
     results = extract_picks_with_experts(html_file)
     
     # Print the results to the console
-    print(f"Total picks found: {len(results)}\n" + "-"*50)
+    print((f"Total picks found: {len(results)}\n" + "-"*50))
     for index, item in enumerate(results, start=1):
         print(f"Pick {index}:")
         print(f"Expert  : {item['expert']}")
         print(f"Game ID : {item['gameid']}")
         print(f"Pick    : {item['pick']}")
-        print("-" * 50)
+        print(("-" * 50))
     
         # Build a unique ID by hashing gameid + expert + pick text.
         # Using raw gameid digits[:7] collides for all same-day same-sport games
@@ -180,7 +180,7 @@ if __name__ == "__main__":
             message = item['expert']
             pick = item['pick']
             gameid = item['gameid']
-            print("data id:", midd)
+            print(("data id:", midd))
             c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:

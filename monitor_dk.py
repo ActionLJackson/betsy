@@ -26,7 +26,7 @@ args = parser.parse_args()
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print("I am unable to connect to the database: " , e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -40,7 +40,7 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")
 filename = "selenium/dk-" + strdate + ".html"
-call(["python", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
+call(["python3", "test_dk.py", "https://stats.vsinstats.com/pageviewer/vsinstats.php?pageid=vsindksplits", filename])
 
 with open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -52,7 +52,7 @@ sql_file2 = open("select_knn_list.sql")
 sql_as_string2 = sql_file2.read()
         
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    match = re.match(r'^(\d+)%',text)
     try:
         d = int(match.group(1))
     except:
@@ -77,7 +77,7 @@ for sports in all_sports:
                 continue
             # for i in data:
             #     #print i.text,
-            #     match = re.match('^(\d+)%',i.text)
+            #     match = re.match(r'^(\d+)%',i.text)
             #     try:
             #         d = match.group(1)
             #     except:
@@ -93,8 +93,8 @@ for sports in all_sports:
             tickets_ml = parse_perc(data[9].text)
             handle_ml = parse_perc(data[8].text)
 
-            print "game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-            print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+            print("game:", data[0].text, "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, end=' ')
+            print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml)
 
             cur.execute(query,
                   (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, date, int(x)-1))

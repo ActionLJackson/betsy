@@ -30,10 +30,10 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on away: "
+    print("no load-more button on away: ")
     
 if load_more==1:
-    print "load more found on away"
+    print("load more found on away")
     time.sleep(3)
 
 try: 
@@ -60,7 +60,7 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print "can't load data for side"
+    print("can't load data for side")
 
 load_more=0
 try: 
@@ -68,9 +68,9 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on home: "
+    print("no load-more button on home: ")
 if load_more==1:
-    print "load more found on home"
+    print("load more found on home")
     time.sleep(3)
 
 with gzip.open(dir + sys.argv[2] + ".html2.gz", 'wb') as f:
@@ -98,7 +98,7 @@ try:
         time.sleep(1)
 
 except Exception as e:
-    print "can't load data for totals"
+    print("can't load data for totals")
 
 load_more=0
 try: 
@@ -106,10 +106,10 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on under: "
+    print("no load-more button on under: ")
     
 if load_more==1:
-    print "load more found on under"
+    print("load more found on under")
     time.sleep(3)
 
 with gzip.open(dir + sys.argv[2] + ".html2.gz", 'wb') as f:
@@ -127,7 +127,7 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print "can't load data for totals"
+    print("can't load data for totals")
 
 load_more=0
 try: 
@@ -135,9 +135,9 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on over: "
+    print("no load-more button on over: ")
 if load_more==1:
-    print "load more found on over"
+    print("load more found on over")
     time.sleep(3)
 
 with gzip.open(dir + sys.argv[2] + ".html.gz", 'wb') as f:
@@ -152,7 +152,7 @@ time.sleep(1)
 
 try: 
     team = driver.find_element_by_class_name('pg-val--selected-team').text
-    print team
+    print(team)
 except Exception as e:
     team = "NA"
 
@@ -172,7 +172,7 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print "can't load data for away ml:",
+    print("can't load data for away ml:", end=' ')
 
 load_more=0
 try: 
@@ -180,9 +180,9 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on away ml: "
+    print("no load-more button on away ml: ")
 if load_more==1:
-    print "load more found on away ml: "
+    print("load more found on away ml: ")
     time.sleep(3)
 
 with gzip.open(dir + sys.argv[2] + ".html.gz", 'wb') as f:
@@ -202,7 +202,7 @@ try:
     if n>=3:
         time.sleep(1)
 except Exception as e:
-    print "can't load data for home ml: "
+    print("can't load data for home ml: ")
 
 load_more=0
 try: 
@@ -210,9 +210,9 @@ try:
     load_more=1
 except Exception as e:
     load_more=0
-    print "no load-more button on home ml: "
+    print("no load-more button on home ml: ")
 if load_more==1:
-    print "load more found on home ml "
+    print("load more found on home ml ")
     time.sleep(3)
 
 with gzip.open(dir + sys.argv[2] + ".html2.gz", 'wb') as f:

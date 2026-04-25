@@ -21,7 +21,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print("I am unable to connect to the database: " , e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -37,7 +37,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".circa.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=circa", filename])
 
 
 with gzip.open(filename) as fp:
@@ -50,7 +50,7 @@ sql_file2 = open("select_knn_list.sql")
 sql_as_string2 = sql_file2.read()
         
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    match = re.match(r'^(\d+)%',text)
     try:
         d = int(match.group(1))
     except:
@@ -58,7 +58,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+gameid=(.+)',text)
+    match = re.match(r'.+gameid=(.+)',text)
     try:
         d = match.group(1)
     except:
@@ -89,7 +89,7 @@ query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_ci
 
 for sports in all_sports:
     sport_id = sports.get('id')
-    print "sport_id", sport_id
+    print("sport_id", sport_id)
     if sport_id not in ["dk-cbbbystate","dk-ufc"]:
         for games in sports.find_all('tr'):
             data = games.find_all('td')
@@ -102,12 +102,12 @@ for sports in all_sports:
                     url = "https://data.vsin.com" + url
                     gameid = parse_dkid(url)
                     sport_id = parse_dkid_sport(gameid)
-                    print "gameid: ", gameid, "found url", url, 
+                    print("gameid: ", gameid, "found url", url, end=' ') 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
                     #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
                     #     print "downloading..",
-                    #     call(["python", "test_dk_gz.py", url, filename2])
+                    #     call(["python3", "test_dk_gz.py", url, filename2])
                     
                     # with gzip.open(filename2) as fp2:
                     #     soup = BeautifulSoup(fp2, "html.parser")
@@ -121,7 +121,7 @@ for sports in all_sports:
                     continue
                 # for i in data:
                 #     #print i.text,
-                #     match = re.match('^(\d+)%',i.text)
+                #     match = re.match(r'^(\d+)%',i.text)
                 #     try:
                 #         d = match.group(1)
                 #     except:
@@ -131,7 +131,7 @@ for sports in all_sports:
                 try:
                     y = int(x)
                 except:
-                    print "cant find rot, using gameid"
+                    print("cant find rot, using gameid")
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
 
                 try:
@@ -140,8 +140,8 @@ for sports in all_sports:
                     len_tms = len(tms)
                     nonsense = []
                     away_team = "n/a"
-                    print "length: ", len_tms
-                    print "teams: ", teams
+                    print("length: ", len_tms)
+                    print("teams: ", teams)
                     # for team in tms:
                     #     print team
                     #     try: 
@@ -161,8 +161,8 @@ for sports in all_sports:
                     #     home_team = tms[3] + " " + tms[4]                
                     # print "\naway:", away_team, "home: ", home_team
                 except Exception as e:
-                    print e
-                    print "no team name data"
+                    print(e)
+                    print("no team name data")
                     away_team = "naaaaa"
                     home_team = "nnnnnaaa"
                 
@@ -171,7 +171,7 @@ for sports in all_sports:
                     tickets_rl = parse_perc(data[3].text)
                     handle_rl = parse_perc(data[2].text)
                 except:
-                    print "no 1st column data"
+                    print("no 1st column data")
                     tickets_rl = 0
                     handle_rl = 0
                 
@@ -179,7 +179,7 @@ for sports in all_sports:
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
                 except:
-                    print "no 2nd column data"
+                    print("no 2nd column data")
                     tickets_total = 0
                     handle_total = 0
 
@@ -187,30 +187,30 @@ for sports in all_sports:
                     tickets_ml = parse_perc(data[9].text)
                     handle_ml = parse_perc(data[8].text)
                 except:
-                    print "no 3rd column data"
+                    print("no 3rd column data")
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id
+                print("game:", data[0].text.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, end=' ')
+                print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml, " sport_id", sport_id)
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, teams, teams, gameid))
                 row = cur.fetchone()
                 try:
                     id = row[0]
-                    print "id match: ", id
+                    print("id match: ", id)
                 except Exception as e:
-                    print e
+                    print(e)
             else:
                 try:
                     data = games.find_all('th')
                     date_ = data[0].text.encode("ascii", "ignore")   
                     date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
-                    print date_, " converted: ", date
+                    print(date_, " converted: ", date)
                 except:
                     date = "now()"
     else:
-        print "skipping this sport"
+        print("skipping this sport")
             
        
 

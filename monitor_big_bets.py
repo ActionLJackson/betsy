@@ -16,7 +16,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print(("I am unable to connect to the database: " , e))
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -60,7 +60,7 @@ for move in all_moves_road:
         if c:
             #print c.contents
             try:
-                match = re.match('(\d*[\,]?\d*)([KM]?)',c.contents[0].replace("$", "").replace(",", ""))
+                match = re.match(r'(\d*[\,]?\d*)([KM]?)',c.contents[0].replace("$", "").replace(",", ""))
                 if match:
                     multiplier = 1
                     #cash_abv = match.group(1) + match.group(2)
@@ -70,9 +70,9 @@ for move in all_moves_road:
                         multiplier = 1000000
                     cash = float(match.group(1)) * multiplier
                 else:
-                    print "bad regex"
+                    print("bad regex")
             except:
-                print "no cash found"
+                print("no cash found")
 
 
         #print "cash", cash,
@@ -117,7 +117,7 @@ for move in all_moves_home:
         if c:
             #print c.contents
             try:
-                match = re.match('(\d*[\,]?\d*)([KM]?)',c.contents[0].replace("$", "").replace(",", ""))
+                match = re.match(r'(\d*[\,]?\d*)([KM]?)',c.contents[0].replace("$", "").replace(",", ""))
                 if match:
                     multiplier = 1
                     #cash_abv = match.group(1) + match.group(2)
@@ -127,9 +127,9 @@ for move in all_moves_home:
                         multiplier = 1000000
                     cash = float(match.group(1)) * multiplier
                 else:
-                    print "bad regex"
+                    print("bad regex")
             except:
-                print "no cash found"
+                print("no cash found")
 
 
         #print "cash", cash,
@@ -163,5 +163,5 @@ for move in all_moves_home:
 
 if max_bet > 0:
     cur.execute(query, ((max_bet*side), date, rot))
-    print "date: ",date, "rot: ",rot, "max bet side:", max_bet*side
+    print(("date: ",date, "rot: ",rot, "max bet side:", max_bet*side))
 

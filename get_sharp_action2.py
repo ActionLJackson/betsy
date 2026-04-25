@@ -16,7 +16,7 @@ driver = webdriver.Remote(
 try: 
     cookies = pickle.load(open("cookies.pkl", "rb"))
 except:
-    print "no cookies exist"
+    print("no cookies exist")
     cookies = []
 driver.implicitly_wait(10)
 

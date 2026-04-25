@@ -27,7 +27,7 @@ try:
     driver.find_element_by_id('login-submit').click()
     time.sleep(3)
 except:
-    print "already logged in"
+    print("already logged in")
 # cookies = pickle.load(open("cookies1.pkl", "rb"))
 # for cookie in cookies:
 #     driver.add_cookie(cookie)

@@ -11,7 +11,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print(("I am unable to connect to the database: " , e))
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -136,11 +136,11 @@ def translate_team_name_to_code(team_name):
         "Baltimore Orioles": "BAL",
         "Seattle Mariners": "SEA"
     }
-    matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    matching_teams = [team_code for team, team_code in list(teams.items()) if team_name.lower() in team.lower()]
     if matching_teams:
         return matching_teams[0]
     else:
-        print "no conversion found"
+        print("no conversion found")
         return team_name
 
 
@@ -159,8 +159,8 @@ for container in all_sports_containers:
     # Extract the heading text (e.g., "NBA - Sunday, Mar 29")
     headers = [header.text.strip() for header in thead.find_all('th')]
     
-    print "\nSection Found"
-    print "Headers: ", headers
+    print("\nSection Found")
+    print(("Headers: ", headers))
 
     sport_id = ""
     try:
@@ -173,9 +173,9 @@ for container in all_sports_containers:
         # "Sunday, Mar 29" -> "Mar 29"
         clean_date = info.find('span', class_='sp-short').text.strip()
         date = dt.datetime.strptime(clean_date + " 2026", "%b %d %Y")
-        print "sport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')
+        print(("sport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')))
     except Exception as e:
-        print "Date parsing error:", e
+        print(("Date parsing error:", e))
         date = dt.datetime.now().date()
 
     query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
@@ -232,20 +232,20 @@ for container in all_sports_containers:
             handle_ml = parse_perc(away_data[9].text)
             tickets_ml = parse_perc(away_data[10].text)
 
-            print "\nGame: {} @ {}".format(away_team, home_team)
-            print "ID: {} | Date: {}".format(gameid, date.strftime('%Y-%m-%d'))
-            print "Spread: H:{}% B:{}% | Total: H:{}% B:{}% | ML: H:{}% B:{}%".format(
-                handle_rl, tickets_rl, handle_total, tickets_total, handle_ml, tickets_ml)
+            print(("\nGame: {} @ {}".format(away_team, home_team)))
+            print(("ID: {} | Date: {}".format(gameid, date.strftime('%Y-%m-%d'))))
+            print(("Spread: H:{}% B:{}% | Total: H:{}% B:{}% | ML: H:{}% B:{}%".format(
+                handle_rl, tickets_rl, handle_total, tickets_total, handle_ml, tickets_ml)))
 
             # Execute Update
             cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
             
             if cur.rowcount > 0:
                 res = cur.fetchone()
-                print "DK Update Successful! DB ID:", res[0]
+                print(("DK Update Successful! DB ID:", res[0]))
             else:
-                print "No record found in DB to update."
+                print("No record found in DB to update.")
 
         except Exception as e:
-            print "Error processing row pair:", e
+            print(("Error processing row pair:", e))
             continue

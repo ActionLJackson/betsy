@@ -31,4 +31,4 @@ try:
     with open(sys.argv[2], 'w') as f:
         f.write(response.text.encode('utf-8'))
 except Exception as e:
-    print e
+    print(e)

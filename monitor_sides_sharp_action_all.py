@@ -7,7 +7,7 @@ import re
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost'")
 except Exception as e:
-    print "I am unable to connect to the database ", e
+    print(("I am unable to connect to the database ", e))
 conn.autocommit = True
 cur = conn.cursor()
 
@@ -26,7 +26,7 @@ for row in all_games.findAll('tr')[1:]:
     try:
         matchup_rot = row.select_one('span.new-game-info__rot-number').get_text().strip()
     except Exception as e:
-        print "Unable to find rotation number because: ", e
+        print(("Unable to find rotation number because: ", e))
         continue
     #print matchup_rot
     p = []
@@ -56,7 +56,7 @@ for row in all_games.findAll('tr')[1:]:
             p.append(gap1)
             #print gap1
         except Exception as e:
-            print "Unable to find gaps b/c: ", e
+            print(("Unable to find gaps b/c: ", e))
             p.append(0)
         # gap1 = row.find('div', class_='text-success').select_one('span.d-block').get_text().replace("+","").replace("%","")
         # gap2 = row.find('div', class_='text-success').select_one('span.d-block.mt-2').get_text().replace("+","").replace("%","")
@@ -70,36 +70,36 @@ for row in all_games.findAll('tr')[1:]:
     try: 
         gap = int(p[0]) - int(p[1])
     except Exception as e:
-        print "Unable to find gaps b/c: ", e
+        print(("Unable to find gaps b/c: ", e))
         gap = 0
            
-    print "rotation: ", matchup_rot, "gap: ", gap
+    print(("rotation: ", matchup_rot, "gap: ", gap))
 
     buttons = row.findAll('button', class_='sharp-report__signal-button')
     # print len(buttons)
     # print buttons[2]["class"]
     btz = []
     for i in range(len(buttons)): 
-        if u'css-1etta45' in (buttons[i]["class"]):
+        if 'css-1etta45' in (buttons[i]["class"]):
             btz.append(1)
         else:
             btz.append(0)
 
-    #crt1 = re.findall('opacity:(.*);', row.findAll('td')[6].findAll('div')[0]['style'])
-    # crt2 = re.findall('opacity:(.*);', row.findAll('td')[6].findAll('div')[1]['style'])
+    #crt1 = re.findall(r'opacity:(.*);', row.findAll('td')[6].findAll('div')[0]['style'])
+    # crt2 = re.findall(r'opacity:(.*);', row.findAll('td')[6].findAll('div')[1]['style'])
     # print crt1, crt2
     # crt = -float(crt1[0]) + float(crt2[0])
     # print "crt:", round(crt),
-    # stm1 = re.findall('opacity:(.*);', row.findAll('td')[7].findAll('div')[0]['style'])
-    # stm2 = re.findall('opacity:(.*);', row.findAll('td')[7].findAll('div')[1]['style'])
+    # stm1 = re.findall(r'opacity:(.*);', row.findAll('td')[7].findAll('div')[0]['style'])
+    # stm2 = re.findall(r'opacity:(.*);', row.findAll('td')[7].findAll('div')[1]['style'])
     # stm = -float(stm1[0]) + float(stm2[0])
     # print "stm:", round(stm),
-    # rlm1 = re.findall('opacity:(.*);', row.findAll('td')[8].findAll('div')[0]['style'])
-    # rlm2 = re.findall('opacity:(.*);', row.findAll('td')[8].findAll('div')[1]['style'])
+    # rlm1 = re.findall(r'opacity:(.*);', row.findAll('td')[8].findAll('div')[0]['style'])
+    # rlm2 = re.findall(r'opacity:(.*);', row.findAll('td')[8].findAll('div')[1]['style'])
     # rlm = -float(rlm1[0]) + float(rlm2[0])
     # print "rlm:", round(rlm),
-    # mny1 = re.findall('opacity:(.*);', row.findAll('td')[9].findAll('div')[0]['style'])
-    # mny2 = re.findall('opacity:(.*);', row.findAll('td')[9].findAll('div')[1]['style'])
+    # mny1 = re.findall(r'opacity:(.*);', row.findAll('td')[9].findAll('div')[0]['style'])
+    # mny2 = re.findall(r'opacity:(.*);', row.findAll('td')[9].findAll('div')[1]['style'])
     # mny = -float(mny1[0]) + float(mny2[0])
     # print "mny:", round(mny)
     cur.execute(query, (matchup_rot, gap, btz[1] - btz[0], btz[3] - btz[2], btz[5]-btz[4], btz[7] - btz[6], btz[9] - btz[8]))

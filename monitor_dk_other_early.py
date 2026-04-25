@@ -56,7 +56,7 @@ def translate_team_name_to_code(team_name):
         "Texas Rangers": "TEX", "Boston Red Sox": "BOS", "New York Mets": "NYM",
         "Milwaukee Brewers": "MIL", "Baltimore Orioles": "BAL", "Seattle Mariners": "SEA"
     }
-    for team, team_code in teams.items():
+    for team, team_code in list(teams.items()):
         if team_name.lower() in team.lower():
             return team_code
     print(f"no conversion found for {team_name}")
@@ -151,7 +151,7 @@ for league_info in leagues_to_process:
     if print_all:
         call(["python3", "test_dk_gz_cookie.py", target_url, filename])
     if not os.path.exists(filename + ".html.gz"):
-        print("cant find file", filename + ".html.gz")
+        print(("cant find file", filename + ".html.gz"))
         continue
 
     with gzip.open(filename + ".html.gz", "rb") as fp:

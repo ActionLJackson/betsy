@@ -41,7 +41,7 @@ def main():
 
     out.close()
 
-    print("Extracted %d picks/text blocks into picks.txt" % len(matches))
+    print(("Extracted %d picks/text blocks into picks.txt" % len(matches)))
 
 if __name__ == "__main__":
     main()

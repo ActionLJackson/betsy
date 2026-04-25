@@ -11,7 +11,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print("I am unable to connect to the database: " , e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -37,13 +37,13 @@ except:
 filename = "selenium/betkarma.ufc.html.gz"
 
 if print_all:
-    call(["python", "test_bk_gz_custom.py", filename, "UFC"])
+    call(["python3", "test_bk_gz_custom.py", filename, "UFC"])
         
 if online:
     slack_channel = "betsy"
 else:
     slack_channel = "ufc"
-    call(["python", "test_bk_gz_custom.py", filename, "UFC"])
+    call(["python3", "test_bk_gz_custom.py", filename, "UFC"])
 
 with gzip.open(filename) as fp:
     soup = BeautifulSoup(fp, "html.parser")
@@ -54,7 +54,7 @@ def within_x_min(datetime_str,x_):
 
     
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    match = re.match(r'^(\d+)%',text)
     try:
         d = int(match.group(1))
     except:
@@ -86,7 +86,7 @@ query = "UPDATE sports.data SET cash_bk=%s, cash_bk_t=%s, tickets_bk=%s, tickets
 for sports in all_sports:
     #sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace(u"…","").replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
     sport = "UFC"
-    print "doing ", sport, " ", strdate
+    print("doing ", sport, " ", strdate)
     msg = ""
     all_games = sports.find_all('tr')
     for game in all_games:
@@ -108,7 +108,7 @@ for sports in all_sports:
                 spread_rl = data[2].find_all('div')
                 gap_bk = tickets_rl - handle_rl
             except:
-                print "no spread column data"
+                print("no spread column data")
                 tickets_rl = 0
                 handle_rl = 0
                 spread_rl = 0
@@ -121,7 +121,7 @@ for sports in all_sports:
                 gap_bk_t = handle_total - tickets_total
 
             except:
-                print "no total column data"
+                print("no total column data")
                 tickets_total = 0
                 handle_total = 0
                 gap_bk_t = 0
@@ -135,7 +135,7 @@ for sports in all_sports:
             w_25=False
             #gametime=""
             
-            print "game time:", gamets
+            print("game time:", gamets)
             gametime = gamets
             gamets = strdate + " " + gamets
             if within_x_min(gamets,15):
@@ -165,15 +165,15 @@ for sports in all_sports:
             try:
                 rot = int(x)
             except:
-                print "rotation number invalid"
+                print("rotation number invalid")
                 
             # cur.execute(query, (x,))
             
             gap_a_text = ""
             gap_a_num = 0
             
-            print "road:", teams[0], " home:", teams[1], "tickets o/u: ", tickets_total, " handle o/u: ", handle_total,
-            print "tickets spread: ", tickets_rl, " handle spread: ", handle_rl
+            print("road:", teams[0], " home:", teams[1], "tickets o/u: ", tickets_total, " handle o/u: ", handle_total, end=' ')
+            print("tickets spread: ", tickets_rl, " handle spread: ", handle_rl)
 
             #print gamets, x, sport, g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread, picks
             # print gamets, x
@@ -188,10 +188,10 @@ for sports in all_sports:
                 c = away_team[1]
                 d = home_team[1]
             except Exception as e:
-                print e
+                print(e)
                 c = a
                 d = b
-            print tickets_rl, tickets_total, handle_rl, handle_total, strdate, c, d, spread_rl, spread_total 
+            print(tickets_rl, tickets_total, handle_rl, handle_total, strdate, c, d, spread_rl, spread_total) 
             cur.execute(query, (tickets_rl, tickets_total, handle_rl, handle_total, strdate, "%" + c, "%" + d, "dk-ufc"))
             
             row = cur.fetchone()
@@ -204,13 +204,13 @@ for sports in all_sports:
                 dk_id = row[5]
                 gap_dk = tickets_dk - cash_dk
                 gap_dk_t = cash_dk_t - tickets_dk_t
-                print "DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t,
-                print "tickets spread: ", tickets_dk, " handle spread: ", cash_dk,
-                print "DK id", dk_id,  " sql_id", id
+                print("DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t, end=' ')
+                print("tickets spread: ", tickets_dk, " handle spread: ", cash_dk, end=' ')
+                print("DK id", dk_id,  " sql_id", id)
 
 
             except Exception as e:
-                print "trying names flipped"
+                print("trying names flipped")
                 cur.execute(query, (-tickets_rl, tickets_total, -handle_rl, handle_total, strdate, "%" + d, "%" + c, "dk-ufc"))
                 row = cur.fetchone()
                 try:
@@ -222,11 +222,11 @@ for sports in all_sports:
                     dk_id = row[5]
                     gap_dk = tickets_dk - cash_dk
                     gap_dk_t = cash_dk_t - tickets_dk_t
-                    print "DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t,
-                    print "tickets spread: ", tickets_dk, " handle spread: ", cash_dk,
-                    print "DK id", dk_id,  " sql_id", id
+                    print("DK: tickets o/u: ", tickets_dk_t, " handle o/u: ", cash_dk_t, end=' ')
+                    print("tickets spread: ", tickets_dk, " handle spread: ", cash_dk, end=' ')
+                    print("DK id", dk_id,  " sql_id", id)
                 except Exception as e2:
-                    print e2
+                    print(e2)
                     cash_dk=0
                     cash_dk_t=0
                     tickets_dk=0
@@ -240,11 +240,11 @@ for sports in all_sports:
 
             if abs(gap_dk)>=20 or abs(gap_bk)>=20:
                 pick_me=True
-                print teams[0] + " vs " + teams[1] + " spread gaps: " + str(gap_dk) +  " bk: " +  str(gap_bk)
+                print(teams[0] + " vs " + teams[1] + " spread gaps: " + str(gap_dk) +  " bk: " +  str(gap_bk))
 
             if abs(gap_dk_t)>=20 or abs(gap_bk_t)>=20:
                 pick_me=True
-                print teams[0] + " vs " + teams[1] + " total gaps: " + str(gap_dk_t) +  " bk: " +  str(gap_bk_t)
+                print(teams[0] + " vs " + teams[1] + " total gaps: " + str(gap_dk_t) +  " bk: " +  str(gap_bk_t))
  
             if pick_me and (print_all or w_30):
                 gap_text = "" 
@@ -295,8 +295,8 @@ for sports in all_sports:
                     msg = msg + instructions + gap_text + "\n"
 
 if (msg != ""):
-    print "sending alert: "
+    print("sending alert: ")
     if print_all:
-        print msg
+        print(msg)
     call(["python3", "post_slack.py", ":moneybag: " + msg, slack_channel])
 

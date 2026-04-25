@@ -9,7 +9,7 @@ import os
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print(("I am unable to connect to the database: " , e))
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -21,7 +21,7 @@ except:
 from subprocess import call
 
 # if not print_all:
-#     call(["python", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
+#     call(["python3", "test5.py", "https://pregame.com/game-center/?t=2&a=1", "pregame_sides.html"])
 # else:
 #     print "print all activated"
 
@@ -62,7 +62,7 @@ for sports in all_sports:
     sport = sports.find(class_='pggc-games-bar-subtitle').contents[0].replace("MAJ", "MLB: MAJ").replace('COLLEGE BASKETBALL', 'CBB').replace('COLLEGE FOOTBALL', 'CFB')
     # if (str(sport).find("COLLEGE BASKET"):
     #     sport = "CBB"
-    print "doing ", sport
+    print(("doing ", sport))
     all_tables = sports.find_all(class_='pggc-game')
     for table in all_tables:
         cash_percent = table.find_all(class_='pggc-col--cash')
@@ -84,7 +84,7 @@ for sports in all_sports:
             try:
                 total_tix = t.contents[0]
             except:
-                print " total tix not found"
+                print(" total tix not found")
         
 
         cash = 0
@@ -92,7 +92,7 @@ for sports in all_sports:
         cash_abv = ""
         if c:
             try:
-                match = re.match('(\d*[.]?\d*)([KM]?)',c.contents[0].replace("$", ""))
+                match = re.match(r'(\d*[.]?\d*)([KM]?)',c.contents[0].replace("$", ""))
                 if match:
                     multiplier = 1
                     cash_abv = match.group(1) + match.group(2)
@@ -102,32 +102,32 @@ for sports in all_sports:
                         multiplier = 1000000
                     cash = float(match.group(1)) * multiplier
                 else:
-                    print "bad regex"
+                    print("bad regex")
             except:
-                print "no cash found"
+                print("no cash found")
 
 
-        print "cash", cash
+        print(("cash", cash))
         
         open_spreads_array = []
         for data in open_odds:
             o = data.find_all('a', class_='pggc-col-data')
             for o_ in o:
                 try:
-                    match = re.match('([+-]?\d*[.]?\d*)',o_.contents[0].replace(u"½",".5"))
+                    match = re.match(r'([+-]?\d*[.]?\d*)',o_.contents[0].replace("½",".5"))
                     if match:
                         if match.group(1):
                             try: 
                                 open_spreads_array.append(float(match.group(1)))
                             except:
-                                print "cant find a spread"
+                                print("cant find a spread")
                                 open_spreads_array.append(0)
                         else: 
                             open_spreads_array.append(0)
                     else:
-                        print "bad regex for open spreads"
+                        print("bad regex for open spreads")
                 except Exception as e:
-                    print "no odds found exception: ", e
+                    print(("no odds found exception: ", e))
                     open_spreads_array = [0,0]
                 
                     
@@ -137,20 +137,20 @@ for sports in all_sports:
             o = data.find_all('a', class_='pggc-col-data')
             for o_ in o:
                 try:
-                    match = re.match('([+-]?\d*[.]?\d*)',o_.contents[0].replace(u"½",".5"))
+                    match = re.match(r'([+-]?\d*[.]?\d*)',o_.contents[0].replace("½",".5"))
                     if match:
                         if match.group(1):
                             try: 
                                 spreads_array.append(float(match.group(1)))
                             except:
-                                    print "cant find a spread"
+                                    print("cant find a spread")
                                     spreads_array.append(0)
                         else:  
                             spreads_array.append(0)
                     else:
-                        print "bad regex"
+                        print("bad regex")
                 except:
-                    print "no odds found"
+                    print("no odds found")
                     spreads_array = [0,0]
 
         game_spread = spreads_array[1]
@@ -165,8 +165,8 @@ for sports in all_sports:
                 new = game_spread / 100
         else:
             new = 1
-        print "open game spread", open_gs, " game close spread ",game_spread
-        print "total open spread", total_open, " total close spread ", total_spread
+        print(("open game spread", open_gs, " game close spread ",game_spread))
+        print(("total open spread", total_open, " total close spread ", total_spread))
 
 
 
@@ -179,9 +179,9 @@ for sports in all_sports:
             cover = scores_array[1] - scores_array[0] + game_spread
             cover_t = scores_array[1] + scores_array[0] - total_spread
         else:
-            print "scores not found"
-        print "team a covered team b by ", cover
-        print "team a/b coeverd total by ", cover_t
+            print("scores not found")
+        print(("team a covered team b by ", cover))
+        print(("team a/b coeverd total by ", cover_t))
         w_five=False
         w_15=False
         w_20=False
@@ -195,7 +195,7 @@ for sports in all_sports:
 
         if game_date and game_time:
             gamets = str(game_date.contents[0]) + " " + str(game_time.contents[0])
-            print gamets
+            print(gamets)
             gametime = game_time.contents[0]
             if within_x_min(gamets,15):
                 w_15=True
@@ -215,14 +215,14 @@ for sports in all_sports:
         for names in team_names:
             for n in names.find_all('p'):
                 try:
-                    matchup = " ".join([matchup, re.sub('<[^<]+?>', '', str(n.contents[0]))])
-                    teams.append(re.sub('<[^<]+?>', '', str(n.contents[0])))
+                    matchup = " ".join([matchup, re.sub(r'<[^<]+?>', '', str(n.contents[0]))])
+                    teams.append(re.sub(r'<[^<]+?>', '', str(n.contents[0])))
                 except:
                     teams.append("")
-                    print "no matchup info"
+                    print("no matchup info")
         x=0
         for num in game_info:
-            x = num.find('p').contents[0].replace(u"…","999")
+            x = num.find('p').contents[0].replace("…","999")
         p1=-1
         p2=-1
         g1=-1
@@ -241,9 +241,9 @@ for sports in all_sports:
             #         carchive = percent[0]['href']
             #         detail_file =  x + "-" + strdate
             #         print "getting url: ", carchive
-            #         call(["python", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
-            #         call(["python", "monitor_big_bets.py", detail_file, gamets, x])
-            #         call(["python", "monitor_big_bets_total.py", detail_file, gamets, x])
+            #         call(["python3", "get_carchive_all.py", "https://pregame.com" + carchive, detail_file])
+            #         call(["python3", "monitor_big_bets.py", detail_file, gamets, x])
+            #         call(["python3", "monitor_big_bets_total.py", detail_file, gamets, x])
             #     except Exception as e:
             #         print "get carchive failed: ", e 
 
@@ -251,8 +251,8 @@ for sports in all_sports:
                     #print(percentage.prettify())
                     names = percentage.contents[0]
                     #print(names)
-                    match= re.match('([ou])(\d+)%',names)
-                    match_game = re.match('^(\d+)%',names)
+                    match= re.match(r'([ou])(\d+)%',names)
+                    match_game = re.match(r'^(\d+)%',names)
                     if match:
                         over_last=1
                         p1 = int(match.group(2))
@@ -261,7 +261,7 @@ for sports in all_sports:
                         #if match.group
                         #print "percentage: ", match.group(2)
                     else:
-                        match = re.match('-',names)
+                        match = re.match(r'-',names)
                         over_last=1
                     
                     if match_game:
@@ -277,8 +277,8 @@ for sports in all_sports:
                     #print(percentage.prettify())
                     names = percentage.contents[0]
                     #print(names)
-                    match= re.match('([ou])(\d+)%',names)
-                    match_game = re.match('^(\d+)%',names)
+                    match= re.match(r'([ou])(\d+)%',names)
+                    match_game = re.match(r'^(\d+)%',names)
                     if match:
                         over_last=1
                         p2 = int(match.group(2))
@@ -287,7 +287,7 @@ for sports in all_sports:
                         #if match.group
                         #print "percentage: ", match.group(2)
                     else:
-                        match = re.match('-',names)
+                        match = re.match(r'-',names)
                         over_last=1
                     
                     if match_game:
@@ -303,8 +303,8 @@ for sports in all_sports:
                     #print(percentage.prettify())
                     names = percentage.contents[0]
                     #print(names)
-                    match= re.match('([ou])(\d+)%',names)
-                    match_game = re.match('^(\d+)%',names)
+                    match= re.match(r'([ou])(\d+)%',names)
+                    match_game = re.match(r'^(\d+)%',names)
                     if match:
                         over_last=1
                         picks_t = int(match.group(2))
@@ -322,9 +322,9 @@ for sports in all_sports:
 
         #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
         try:
-            print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
+            print((matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t))
         except Exception as e:
-            print "Failed to print vars:", e
+            print(("Failed to print vars:", e))
 
         rot = int(x)
         # cur.execute(query, (x,))
@@ -468,33 +468,33 @@ total_msg = total_msg.lstrip()
 total_msg_30 = total_msg_30.lstrip()
 sum_pmsg = sum_pmsg.lstrip()
 #sum_pmsg = sum_pmsg + "```"
-print total_msg
-print text_msg
+print(total_msg)
+print(text_msg)
 #print sum_pmsg
 slack_channel = "alerts"
 
 if (text_msg != ""):
-    print "within 5.. texting!"
+    print("within 5.. texting!")
     call(["python3", "post_slack.py", ":moneybag: " + text_msg, slack_channel])
   
 
 if (total_msg != ""):
-    print "within 20.. texting!"
+    print("within 20.. texting!")
     call(["python3", "post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
 
 if (total_msg_30 != ""):
-    print "within 30.. texting!"
+    print("within 30.. texting!")
     call(["python3", "post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
 
 
 
-print "review\n"
+print("review\n")
 
 if print_all:
-    print sum_msg
-    print sum_pmsg
+    print(sum_msg)
+    print(sum_pmsg)
     call(["python3", "post_slack.py", sum_msg, slack_channel])
     if (sum_pmsg != ""):
-        print "sending knn data"
+        print("sending knn data")
         call(["python3", "post_slack.py", sum_pmsg, "betsy-knn"])
 #print(soup.prettify())

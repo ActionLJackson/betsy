@@ -13,7 +13,7 @@ from symbol import except_clause
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print("I am unable to connect to the database: " , e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -29,7 +29,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/dk-" + strdate + ".nbasummer.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=snba", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/draftkings/betting-splits/?view=snba", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -41,7 +41,7 @@ sql_file2 = open("select_knn_list.sql")
 sql_as_string2 = sql_file2.read()
         
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    match = re.match(r'^(\d+)%',text)
     try:
         d = int(match.group(1))
     except:
@@ -49,7 +49,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+gameid=(.+)',text)
+    match = re.match(r'.+gameid=(.+)',text)
     try:
         d = match.group(1)
     except:
@@ -80,12 +80,12 @@ for sport in all_sports:
                     url = "https://stats.vsinstats.com/pageviewer/" + url
                     gameid = parse_dkid(url)
                     x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
-                    print "gameid: ", gameid, "found url", url, 
+                    print("gameid: ", gameid, "found url", url, end=' ') 
                     # filename2 = "selenium/dk-" + gameid + ".html.gz"
                     # #url = "https://stats.vsinstats.com/pageviewer/" + url
                     # if not os.path.isfile(filename2) or print_all:
                     #     print "downloading..",
-                    #     call(["python", "test_dk_gz.py", url, filename2])
+                    #     call(["python3", "test_dk_gz.py", url, filename2])
                     
                     # with gzip.open(filename2) as fp2:
                     #     soup = BeautifulSoup(fp2, "html.parser")
@@ -99,7 +99,7 @@ for sport in all_sports:
                     continue
                 # for i in data:
                 #     #print i.text,
-                #     match = re.match('^(\d+)%',i.text)
+                #     match = re.match(r'^(\d+)%',i.text)
                 #     try:
                 #         d = match.group(1)
                 #     except:
@@ -114,7 +114,7 @@ for sport in all_sports:
                     spread_rl = data[1].text
 
                 except:
-                    print "no spread column data"
+                    print("no spread column data")
                     spread_rl = "na"
 
                 try:
@@ -122,7 +122,7 @@ for sport in all_sports:
                     spread_total = spread_total_[0]
 
                 except:
-                    print "no total column data"
+                    print("no total column data")
                     spread_total = "na"
 
                 try:
@@ -131,7 +131,7 @@ for sport in all_sports:
 
 
                 except:
-                    print "no ml column data"
+                    print("no ml column data")
                     spread_ml = "na"
 
                 try:
@@ -140,7 +140,7 @@ for sport in all_sports:
                     dk_gap = tickets_rl - handle_rl
 
                 except:
-                    print "no 1st column data"
+                    print("no 1st column data")
                     tickets_rl = 0
                     handle_rl = 0
                     dk_gap = 0
@@ -151,7 +151,7 @@ for sport in all_sports:
                     dk_gap_t = handle_total - tickets_total
 
                 except:
-                    print "no 2nd column data"
+                    print("no 2nd column data")
                     tickets_total = 0
                     handle_total = 0
                     dk_gap_t = 0
@@ -162,31 +162,31 @@ for sport in all_sports:
                     dk_gap_ml = tickets_ml - handle_ml
 
                 except:
-                    print "no 3rd column data"
+                    print("no 3rd column data")
                     tickets_ml = 0
                     handle_ml = 0
                     dk_gap_ml = 0
 
                 teams = data[0].text.split()
-                print "num teams: ", len(teams)
+                print("num teams: ", len(teams))
 
-                print "game:", teams[1].encode("ascii", "ignore"), teams[3].encode("ascii", "ignore"),  "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total,
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml
+                print("game:", teams[1].encode("ascii", "ignore"), teams[3].encode("ascii", "ignore"),  "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, end=' ')
+                print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml)
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, "NBA", date, teams[1], teams[3], gameid))
                 row = cur.fetchone()
                 try:
                     id = row[0]
-                    print "id match: ", id
+                    print("id match: ", id)
                 except Exception as e:
-                    print e
+                    print(e)
                 
             else:
                 try:
                     data = games.find_all('th').find_all('span')
                     date_ = data[0].text.encode("ascii", "ignore")   
                     date = dt.datetime.strptime(date_ + " 2024", "%A, %B %d %Y")
-                    print date_, " converted: ", date
+                    print(date_, " converted: ", date)
                 except:
                     date = strdate
 

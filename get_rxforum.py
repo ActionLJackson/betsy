@@ -102,7 +102,7 @@ for i in range(0, 6):
                     if re.findall(r"(?=("+'|'.join(cappers)+r"))", message, flags=re.IGNORECASE):
                         message = message + " <matched capper> "
                     
-                    if re.findall('Posting guidelines', message, flags=re.IGNORECASE):
+                    if re.findall(r'Posting guidelines', message, flags=re.IGNORECASE):
                         print("posting guidelines, ignoring")
                     else:
                         # Ensure we call 'python3' for the subprocess

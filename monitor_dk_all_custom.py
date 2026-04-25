@@ -11,7 +11,7 @@ import gzip
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
-   print "I am unable to connect to the database: " , e
+   print("I am unable to connect to the database: " , e)
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
@@ -32,13 +32,13 @@ from subprocess import call
 # date = strdate
 filename = "selenium/dk-" + strdate + ".all.html.gz"
 if print_all:
-    call(["python", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=front", filename])
+    call(["python3", "test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?bookid=dk&view=front", filename])
 
 with gzip.open(filename) as fp:
         soup = BeautifulSoup(fp, "html.parser")
         
 def parse_perc(text):
-    match = re.match('^(\d+)%',text)
+    match = re.match(r'^(\d+)%',text)
     try:
         d = int(match.group(1))
     except:
@@ -46,7 +46,7 @@ def parse_perc(text):
     return d
 
 def parse_dkid(text):
-    match = re.match('.+outcomes=(.+)',text)
+    match = re.match(r'.+outcomes=(.+)',text)
     try:
         d = match.group(1)
     except:
@@ -86,11 +86,11 @@ def translate_team_name_to_code(team_name):
         "Baltimore Orioles": "BAL",
         "Seattle Mariners": "SEA"
     }
-    matching_teams = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    matching_teams = [team_code for team, team_code in list(teams.items()) if team_name.lower() in team.lower()]
     if matching_teams:
         return matching_teams[0]
     else:
-        print "no conversion found"
+        print("no conversion found")
         return team_name
 
 
@@ -105,8 +105,8 @@ for i, thead in enumerate(table_heads):
     tbody = table_bodies[i]
     rows = tbody.find_all('tr')
     
-    print" Section ", i + 1 
-    print "Headers: ", headers
+    print(" Section ", i + 1) 
+    print("Headers: ", headers)
 
     sport_id=""
 
@@ -114,13 +114,13 @@ for i, thead in enumerate(table_heads):
        info = headers[0].split("-")
        date_ = info[1].strip()
        sport_id = info[0].strip()
-       print "sport: ", sport_id
-       print "date: " , date_
+       print("sport: ", sport_id)
+       print("date: " , date_)
        date = dt.datetime.strptime(date_ + " 2026","%A,%b %d %Y")
-       print date_, " converted: ", date
+       print(date_, " converted: ", date)
     except:
         today_date = dt.datetime.now().date()
-        print "something went wrong"      
+        print("something went wrong")      
          # Format the date as required by PostgreSQL
         formatted_date = today_date.strftime('%Y-%m-%d')
         date = formatted_date
@@ -143,13 +143,13 @@ for i, thead in enumerate(table_heads):
             data = games.find_all('td')
             if len(data) > 0:
                 x = 0
-                print "length of data:", len(data)
+                print("length of data:", len(data))
                 try:
                     #x = data[0]['data-sort']
                     links = data[0].find_all('a',href=True)
                     url = links[0]['href']
                     gameid = parse_dkid(url)
-                    print "gameid: ", gameid, "found url", url, 
+                    print("gameid: ", gameid, "found url", url, end=' ') 
                     filename2 = "selenium/dk-" + gameid + ".html.gz"
 
                     
@@ -161,11 +161,11 @@ for i, thead in enumerate(table_heads):
                 try:
                     y = int(x)
                 except:
-                    print "cant find rot, using gameid"
+                    print("cant find rot, using gameid")
                     try: 
                         x = int(re.sub(r'^[a-zA-Z]*', '', gameid))
                     except:
-                        print "cant find gameid"
+                        print("cant find gameid")
 
                 teams = "yada yada yada yada"
                 try:
@@ -183,7 +183,7 @@ for i, thead in enumerate(table_heads):
 
 
                     if sport_id in ["MLB"]:
-                        print "converting MLB method"
+                        print("converting MLB method")
                         away_team = translate_team_name_to_code(tms[1])
                         home_team = translate_team_name_to_code(tms[3])
                     elif sport_id in ["NHL","CFB","NFL"]: 
@@ -194,10 +194,10 @@ for i, thead in enumerate(table_heads):
                     else:
                         away_team = tms[1]
                         home_team = tms[3]
-                    print "\naway:", away_team, "home: ", home_team
+                    print("\naway:", away_team, "home: ", home_team)
                 except Exception as e:
-                    print e
-                    print "no team name data"
+                    print(e)
+                    print("no team name data")
                     away_team = "naaaaa"
                     home_team = "nnnnnaaa"
                 
@@ -206,7 +206,7 @@ for i, thead in enumerate(table_heads):
                     tickets_rl = parse_perc(data[3].text)
                     handle_rl = parse_perc(data[2].text)
                 except:
-                    print "no 1st column data"
+                    print("no 1st column data")
                     tickets_rl = 0
                     handle_rl = 0
                 
@@ -214,7 +214,7 @@ for i, thead in enumerate(table_heads):
                     tickets_total = parse_perc(data[6].text)
                     handle_total = parse_perc(data[5].text)
                 except:
-                    print "no 2nd column data"
+                    print("no 2nd column data")
                     tickets_total = 0
                     handle_total = 0
 
@@ -222,31 +222,31 @@ for i, thead in enumerate(table_heads):
                     tickets_ml = parse_perc(data[9].text)
                     handle_ml = parse_perc(data[8].text)
                 except:
-                    print "no 3rd column data"
+                    print("no 3rd column data")
                     tickets_ml = 0
                     handle_ml = 0
 
-                print "game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date
-                print "tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl
+                print("game:", teams.encode("ascii", "ignore"), "rot: ", x, "tickets: ", tickets_total, " handle: ", handle_total, "date: ", date)
+                print("tickets ml: ", tickets_ml, " handle ml: ", handle_ml, "tickets rl: ", tickets_rl, " handle rl: ", handle_rl)
 
                 cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
                 try:
                     if cur.rowcount > 0:
                         row = cur.fetchone()
-                        print "DK found id! :", row[0]
+                        print("DK found id! :", row[0])
                     else:
-                        print "trying one other method"
+                        print("trying one other method")
                         cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, tms[0], tms[2]))
                         if cur.rowcount > 0:
                             row = cur.fetchone()
-                            print "DK found id! :", row[0]
+                            print("DK found id! :", row[0])
                 except Exception as e:
-                    print e
+                    print(e)
 
             else:
-               print "not a game column"
+               print("not a game column")
     else:
-        print "skipping this sport"
+        print("skipping this sport")
             
        
 

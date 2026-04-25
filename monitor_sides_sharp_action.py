@@ -7,7 +7,7 @@ import re
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost'")
 except Exception as e:
-    print "I am unable to connect to the database ", e
+    print(("I am unable to connect to the database ", e))
 conn.autocommit = True
 cur = conn.cursor()
 
@@ -26,7 +26,7 @@ for row in all_games.findAll('tr')[1:]:
     try:
         matchup_rot = row.select_one('span.game-info__rot-number').get_text().strip()
     except Exception as e:
-        print "Unable to find rotation number because: ", e
+        print(("Unable to find rotation number because: ", e))
         continue
     #print matchup_rot
     p = []
@@ -46,25 +46,25 @@ for row in all_games.findAll('tr')[1:]:
             p.append(gap1)
             #print gap1
         except Exception as e:
-            print "Unable to find gaps b/c: ", e
+            print(("Unable to find gaps b/c: ", e))
             p.append(0)
        
     gap = 0
     try: 
         gap = int(p[0]) - int(p[1])
     except Exception as e:
-        print "Unable to find gaps b/c: ", e
+        print(("Unable to find gaps b/c: ", e))
         gap = 0
 
     
-    print "rotation: ", matchup_rot, "gap: ", gap
+    print(("rotation: ", matchup_rot, "gap: ", gap))
 
     buttons = row.findAll('button', class_='sharp-report__signal-button')
     # print len(buttons)
     # print buttons[2]["class"]
     btz = []
     for i in range(len(buttons)): 
-        if u'css-1etta45' in (buttons[i]["class"]):
+        if 'css-1etta45' in (buttons[i]["class"]):
             btz.append(1)
         else:
             btz.append(0)

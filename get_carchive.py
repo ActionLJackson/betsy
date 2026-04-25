@@ -24,7 +24,7 @@ try:
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except:
-    print "no load-more button: "
+    print("no load-more button: ")
 if load_more==1:
     time.sleep(3)
 
@@ -37,7 +37,7 @@ try:
     driver.find_element_by_class_name('pg-move-list--more').click()
     load_more=1
 except:
-    print "no load-more button: "
+    print("no load-more button: ")
 if load_more==1:
     time.sleep(3)
 

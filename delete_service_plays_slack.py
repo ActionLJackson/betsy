@@ -68,7 +68,7 @@ async def on_ready():
     after_dt = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=args.days)
     print(f"Scanning #{channel.name} for messages after {after_dt.strftime('%Y-%m-%d %H:%M UTC')} ...")
     print(f"Mode: {'DRY RUN' if args.dry_run else 'LIVE DELETE'}")
-    print("-" * 60)
+    print(("-" * 60))
 
     async for msg in channel.history(limit=None, after=after_dt, oldest_first=True):
         author = msg.author
@@ -93,7 +93,7 @@ async def on_ready():
         #     print(f"  keep: {getattr(msg.author,'display_name',str(msg.author))}")
 
     action = "Would delete" if args.dry_run else "Deleted"
-    print("-" * 60)
+    print(("-" * 60))
     print(f"{action} {deleted} message(s). Skipped/errors: {skipped}.")
     await client.close()
 

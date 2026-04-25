@@ -6,7 +6,7 @@ import sys
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost'")
 except Exception as e:
-    print "I am unable to connect to the database ", e
+    print(("I am unable to connect to the database ", e))
 conn.autocommit = True
 cur = conn.cursor()
 
@@ -29,7 +29,7 @@ for row in all_games.findAll('tr')[1:]:
         gap1 = gaps[0].get_text().replace("+","").replace("%","")
         gap2 = gaps[1].get_text().replace("+","").replace("%","")
     except Exception as e:
-        print "Unable to find gaps b/c: ", e
+        print(("Unable to find gaps b/c: ", e))
         
     # gap1 = row.find('div', class_='text-success').select_one('span.d-block').get_text().replace("+","").replace("%","")
     # gap2 = row.find('div', class_='text-success').select_one('span.d-block.mt-2').get_text().replace("+","").replace("%","")
@@ -40,5 +40,5 @@ for row in all_games.findAll('tr')[1:]:
         gap2 = 0
     gap = (-int(gap1), int(gap2)) [gap1 < gap2]
 
-    print "rotation: ", matchup_rot, "gap: ", gap
+    print(("rotation: ", matchup_rot, "gap: ", gap))
     cur.execute(query, (matchup_rot, gap))
