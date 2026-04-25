@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Django settings for myproject project.
 

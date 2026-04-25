@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 post_slack.py — synchronous slack poster via REST API (no async).

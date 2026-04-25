@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from twilio.rest import Client
 import sys
 account_sid = 'ACebe492f73f736a08c1df17c618377794'

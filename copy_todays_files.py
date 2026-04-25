@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 from google.cloud.storage import Client, transfer_manager
 

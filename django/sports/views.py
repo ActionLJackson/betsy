@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from django.shortcuts import render
 from .models import MyView, MyViewTotal, MyViewTennis
 from datetime import datetime

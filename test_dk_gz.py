@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import pickle
 import time
 from selenium import webdriver

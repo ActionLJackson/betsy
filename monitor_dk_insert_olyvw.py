@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #from asyncio.unix_events import _UnixSelectorEventLoop
 from bs4 import BeautifulSoup

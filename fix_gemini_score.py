@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 
 OLD_BLOCK = '''# Send Gemini analysis to slack

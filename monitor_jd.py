@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import argparse
 import time
 import sys
@@ -54,7 +55,7 @@ def extract_picks(driver, include_commentary):
                 
     return "\n\n".join(content_output)
 
-def post_to_skack(message, channel="nhl"):
+def post_to_slack(message, channel="nhl"):
     subprocess.run(["python3", "post_slack.py", message, channel])
     return True
 
@@ -85,7 +86,7 @@ def main():
             print("✅ Successfully connected to Chrome using ChromeDriverManager.")
         except Exception as e:
             print("❌ FATAL: Could not initialize WebDriver.")
-            post_to_skack("JD script is broken, something with chromedriver maybe")
+            post_to_slack("JD script is broken, something with chromedriver maybe")
             print(e)
             return
         current_url = get_latest_blog_url(driver)
@@ -102,7 +103,7 @@ def main():
                     f.write(picks_data)
                 subprocess.call(["python3", "mdconvert.py", jd_picks_path])
 
-                post_to_skack(picks_data, "nhl")
+                post_to_slack(picks_data, "nhl")
 
                 # If jd_approval.md already exists and was written today, skip the
                 # Gemini API call and just repost the cached analysis.
@@ -125,7 +126,7 @@ def main():
             else:
                 err_msg = "Found new blog but could not extract picks yet. Retrying later..."
                 print(err_msg)
-                post_to_skack(err_msg)
+                post_to_slack(err_msg)
         else:   
             print(f"Found the same post at the top. Running next cycle")
 

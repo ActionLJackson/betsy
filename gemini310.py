@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from vertexai.generative_models import GenerativeModel, Part
 from vertexai.preview import caching
 
