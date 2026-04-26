@@ -19,7 +19,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
 # POST to Vane search API
-RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
+RESPONSE=$(curl -s -X POST http://10.0.0.149:3000/api/search \
   -H "Content-Type: application/json" \
   -d "{
     \"chatModel\": {
