@@ -24,11 +24,11 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
   -d "{
     \"chatModel\": {
       \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
-      \"key\": \"llama3:70b\"
+      \"key\": \"llama3.3:latest\"
     },
     \"embeddingModel\": {
       \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
-      \"key\": \"llama3:70b\"
+      \"key\": \"llama3.3:latest\"
     },  
     \"optimizationMode\": \"quality\",
     \"sources\": [\"web\"],
