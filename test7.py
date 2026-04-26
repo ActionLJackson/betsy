@@ -27,6 +27,7 @@ directory as OUTPUT_FILE.
 import sys
 import time
 import os
+import glob
 import argparse
 
 from selenium import webdriver
@@ -48,13 +49,26 @@ parser.add_argument("debug_port",  nargs="?", default="9222",
                     help="Chrome remote-debugging port (default: 9222)")
 parser.add_argument("--drive-file", dest="drive_files", action="append",
                     default=[],
-                    help="Drive filename to attach (can be repeated)")
+                    help="Drive filename to attach (can be repeated); "
+                         "defaults to all *.md files in todays_splits/")
 args = parser.parse_args()
 
 output_file  = args.output_file
 prompt_text  = args.prompt
 port         = args.debug_port
 drive_files  = args.drive_files
+
+# Default: attach every *.md in todays_splits/ if nothing was explicitly passed
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if not drive_files:
+    drive_files = [
+        os.path.basename(p)
+        for p in sorted(glob.glob(os.path.join(SCRIPT_DIR, "todays_splits", "*.md")))
+    ]
+    if drive_files:
+        print(f"[test7] Auto-attaching {len(drive_files)} splits file(s): {drive_files}")
+    else:
+        print("[test7] No *.md files found in todays_splits/; skipping Drive attachment.")
 
 output_dir   = os.path.dirname(os.path.abspath(output_file))
 base_name    = os.path.basename(output_file)
