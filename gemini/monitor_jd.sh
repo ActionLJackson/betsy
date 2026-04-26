@@ -2,7 +2,7 @@
 
 GAME=$1
 
-GEMINI_URL="https://gemini.google.com/app/"
+GEMINI_URL="https://gemini.google.com//"
 
 # Google Drive markdown files to attach (must already be uploaded to your Drive)
 DRIVE_FILES="pregame_ml.md,pregame_sides.md,pregame_totals.md,dk.all.md,circa.all.md"

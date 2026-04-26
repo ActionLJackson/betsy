@@ -3,7 +3,7 @@
 test6.py — Extension of test5.py
 Usage: python3 test6.py <URL> <OUTPUT_FILE> <PROMPT> [<DEBUG_PORT>]
 
-  <URL>          Gemini URL to navigate to (e.g. https://gemini.google.com/app/)
+  <URL>          Gemini URL to navigate to (e.g. https://gemini.google.com//)
   <OUTPUT_FILE>  File to save the page source to (same as test5.py)
   <PROMPT>       Text to enter into the Gemini prompt box and submit
   <DEBUG_PORT>   Chrome remote-debugging port (default: 9222)
@@ -48,7 +48,7 @@ answer_file  = os.path.join(output_dir, "answer_" + base_name)
 chrome_options = Options()
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 service = ChromeService(ChromeDriverManager().install())
-driver = webdriver.Chrome(options=chrome_options, service=service)
+driver = webdriver.Chrome(options=chrome_options)#, service=service)
 
 
 # ---------------------------------------------------------------------------

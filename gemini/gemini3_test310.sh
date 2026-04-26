@@ -4,7 +4,7 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 
-GEMINI_URL="https://gemini.google.com/app/"
+GEMINI_URL="https://gemini.google.com//"
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="You are a professional sports bettor, you have been betting sports for at least 20 years and have a deep understanding of the game. You are trying to decide if a recommended sports bet by another professional is truly a good bet, but you like to be selective and only play games that rank 8/10 or better because you rather bet less games and win more often than bet a lot of games and win less often.
