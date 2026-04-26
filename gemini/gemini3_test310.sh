@@ -4,7 +4,8 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 
-GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"
+GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"  # kept for reference
+
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="You are a professional sports bettor, you have been betting sports for at least 20 years and have a deep understanding of the game. You are trying to decide if a recommended sports bet by another professional is truly a good bet, but you like to be selective and only play games that rank 8/10 or better because you rather bet less games and win more often than bet a lot of games and win less often.
@@ -18,8 +19,9 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
-# Use test6.py (Selenium → Gemini web UI) to generate the response
-python3 ./test6.py "$GEMINI_URL" "approval.html" "$FULL_PROMPT"
+# Use test7.py (Selenium → Chrome AI Mode / gemini.html) to generate the response
+# test7.py args: <OUTPUT_FILE> <PROMPT> [<DEBUG_PORT>] [--drive-file <name>]
+python3 ./test7.py "approval.html" "$FULL_PROMPT"
 
 # test6.py writes the answer to answer_approval.html — use that as approval.md
 cp -f answer_approval.html approval.md
