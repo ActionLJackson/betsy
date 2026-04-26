@@ -20,3 +20,5 @@ raw_response.json
 *.backup
 __pycache__
 venv
+answer.txt
+test.txt

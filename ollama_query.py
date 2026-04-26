@@ -14,7 +14,7 @@ Usage:
                   (default: ./todays_splits)
   --no-splits     Skip auto-loading splits files even if they exist.
   --endpoint      Base URL for the OpenAI-compatible API
-                  (default: http://10.0.0.239:11434/v1)
+                  (default: http://10.0.0.239:50254/v1)
 
 Requirements:
   pip install openai
@@ -41,8 +41,8 @@ parser.add_argument("output_file", help="File to save the raw response")
 parser.add_argument("prompt",      help="Prompt text to send")
 parser.add_argument("--model",     default="gemini-3-flash-preview:latest",
                     help="Ollama model name (default: gemini-3-flash-preview:latest)")
-parser.add_argument("--endpoint",  default="http://10.0.0.239:11434/v1",
-                    help="Ollama API base URL (default: http://10.0.0.239:11434/v1)")
+parser.add_argument("--endpoint",  default="http://10.0.0.239:50254/v1",
+                    help="Ollama API base URL (default: http://10.0.0.239:50254/v1)")
 parser.add_argument("--splits-dir",
                     default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                          "todays_splits"),
@@ -70,11 +70,13 @@ if not args.no_splits:
     if md_files:
         parts = []
         for path in md_files:
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    parts.append(f"### {os.path.basename(path)}\n{f.read()}")
-            except Exception as e:
-                print(f"[ollama] WARNING: Could not read {path}: {e}")
+            exclude_files=["vsin.picks.md", "errors.md", "run.log.errors.md"] 
+            if path not in exclude_files:
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        parts.append(f"### {os.path.basename(path)}\n{f.read()}")
+                except Exception as e:
+                    print(f"[ollama] WARNING: Could not read {path}: {e}")
         if parts:
             context_block = (
                 "Below are today's betting splits files for context:\n\n"
