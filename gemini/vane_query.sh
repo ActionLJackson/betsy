@@ -23,14 +23,14 @@ RESPONSE=$(curl -s -X POST http://localhost:3000/api/search \
   -H "Content-Type: application/json" \
   -d "{
     \"chatModel\": {
-      \"providerId\": \"550e8400-e29b-41d4-a716-446655440000\",
-      \"key\": \"gpt-4o-mini\"
+      \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
+      \"key\": \"llama3:70b\"
     },
     \"embeddingModel\": {
-      \"providerId\": \"550e8400-e29b-41d4-a716-446655440000\",
-      \"key\": \"text-embedding-3-large\"
-    },
-    \"optimizationMode\": \"speed\",
+      \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
+      \"key\": \"llama3:70b\"
+    },  
+    \"optimizationMode\": \"quality\",
     \"sources\": [\"web\"],
     \"query\": $(echo "$FULL_PROMPT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
     \"history\": [],
@@ -61,7 +61,7 @@ perl -i -pe "print \"*== Vane (web): $GAME ===*\n\" if \$. == 1" approval.md
 # Archive raw response (plain text)
 cp -f approval.md raw_response_${GAME_ID}.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
-rm -f raw_response_*.txt
+#rm -f raw_response_*.txt
 
 export API_RESPONSE=$(cat approval.md)
 
