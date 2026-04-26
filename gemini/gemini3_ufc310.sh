@@ -4,7 +4,7 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 
-GEMINI_URL="https://gemini.google.com/"
+GEMINI_URL="https://gemini.google.com/app/"
 
 # Google Drive markdown file to attach (must already be uploaded to your Drive)
 DRIVE_FILES="ten.md"

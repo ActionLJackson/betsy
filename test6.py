@@ -3,7 +3,7 @@
 test6.py — Extension of test5.py
 Usage: python3 test6.py <URL> <OUTPUT_FILE> <PROMPT> [<DEBUG_PORT>]
 
-  <URL>          Gemini URL to navigate to (e.g. https://gemini.google.com/)
+  <URL>          Gemini URL to navigate to (e.g. https://gemini.google.com/app/)
   <OUTPUT_FILE>  File to save the page source to (same as test5.py)
   <PROMPT>       Text to enter into the Gemini prompt box and submit
   <DEBUG_PORT>   Chrome remote-debugging port (default: 9222)

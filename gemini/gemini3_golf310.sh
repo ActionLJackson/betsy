@@ -4,7 +4,7 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 
-GEMINI_URL="https://gemini.google.com/"
+GEMINI_URL="https://gemini.google.com/app/"
 
 
 # Build the full prompt (system instruction is baked into the prompt for web UI)
