@@ -47,6 +47,15 @@ parser.add_argument("--splits-dir",
                     default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                          "todays_splits"),
                     help="Directory of *.md splits files to inline as context")
+parser.add_argument("--exclude-files",
+                    default=["vsin.picks.md", "errors.md", "run.log.errors.md",
+                             "TEN.md", "CBASE.md", "UFC.md", "SOCCER.md"],
+                    nargs="*",
+                    help="Filenames to exclude from context (space-separated)")
+parser.add_argument("--include-only",
+                    default=None,
+                    nargs="*",
+                    help="If set, only include these filenames from splits dir")
 parser.add_argument("--no-splits", action="store_true",
                     help="Skip auto-loading splits files")
 args = parser.parse_args()
@@ -66,12 +75,18 @@ answer_file  = os.path.join(output_dir, "answer_" + base_name)
 # ---------------------------------------------------------------------------
 context_block = ""
 if not args.no_splits:
-    md_files = sorted(glob.glob(os.path.join(splits_dir, "*.md")))
+    if args.include_only:
+        # Resolve bare filenames to full paths under splits_dir
+        md_files = [
+            os.path.join(splits_dir, fn) if not os.path.isabs(fn) else fn
+            for fn in args.include_only
+        ]
+    else:
+        md_files = sorted(glob.glob(os.path.join(splits_dir, "*.md")))
     if md_files:
         parts = []
         for path in md_files:
-            exclude_files=["vsin.picks.md", "errors.md", "run.log.errors.md"] 
-            if path not in exclude_files:
+            if os.path.basename(path) not in args.exclude_files:
                 try:
                     with open(path, "r", encoding="utf-8") as f:
                         parts.append(f"### {os.path.basename(path)}\n{f.read()}")
@@ -79,15 +94,17 @@ if not args.no_splits:
                     print(f"[ollama] WARNING: Could not read {path}: {e}")
         if parts:
             context_block = (
-                "Below are today's betting splits files for context:\n\n"
+                "I am including today's betting splits files below as supporting context:\n\n"
                 + "\n\n".join(parts)
-                + "\n\n---\n\n"
             )
             print(f"[ollama] Loaded {len(parts)} splits file(s) as context.")
     else:
         print(f"[ollama] No *.md files found in {splits_dir}; sending prompt only.")
 
-full_prompt = context_block + prompt_text
+if context_block:
+    full_prompt = prompt_text + "\n\n---\n\n" + context_block
+else:
+    full_prompt = prompt_text
 
 # ---------------------------------------------------------------------------
 # Query the local Ollama endpoint
@@ -98,7 +115,7 @@ client = OpenAI(
 )
 
 print(f"[ollama] Sending prompt to {endpoint} (model: {model_name}) …")
-print(f"[ollama] Prompt preview: {full_prompt[:120]}{'…' if len(full_prompt) > 120 else ''}")
+print(f"[ollama] Prompt ({len(full_prompt)} chars):\n{full_prompt}")
 
 try:
     response = client.chat.completions.create(

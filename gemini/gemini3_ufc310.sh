@@ -20,7 +20,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
 # Use ollama_query.py (local Ollama endpoint, OpenAI-compatible API)
-python3 ./ollama_query.py "approval.html" "$FULL_PROMPT"
+python3 ./ollama_query.py "approval.html" "$FULL_PROMPT" --include-only UFC.md
 
 # ollama_query.py writes the answer to answer_approval.html — use that as approval.md
 cp -f answer_approval.html approval.md
