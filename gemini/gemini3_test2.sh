@@ -3,7 +3,7 @@
 GAME=$1
 MESSAGE_ID=$2
 
-GEMINI_URL="https://gemini.google.com//"
+GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
