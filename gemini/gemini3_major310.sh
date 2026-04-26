@@ -4,10 +4,8 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 
-GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"
 
 # Google Drive markdown files to attach (must already be uploaded to your Drive)
-DRIVE_FILES="pregame_ml.md,pregame_sides.md,pregame_totals.md,dk.all.md,circa.all.md"
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="If the play is within a few hours of start time, you can use betting splits data as a basis to discover whether the selection is a major sport play — look at the total amount wagered, % of handle and tickets, and the opening/closing lines. If the total amount wagered is not well below average for that sport (use 30K as a baseline for low volume bets like totals, ML/RL/PL totals and 50K for sides) and/or the line movement and the handle is in the favor of the pick vs the tickets by at least 10% on every source then this should be considered a great sign. If it's a prop bet you can still use this data to affirm whether it lines up with a high or low scoring game and if the players side is more likely to overperform then the derivative markets should be positively affected.
@@ -21,10 +19,10 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
-# Use test6.py (Selenium → Gemini web UI) to generate the response
-python3 ./test6.py "$GEMINI_URL" "approval.html" "$FULL_PROMPT" "9222" "$DRIVE_FILES"
+# Use ollama_query.py (local Ollama endpoint, OpenAI-compatible API)
+python3 ./ollama_query.py "approval.html" "$FULL_PROMPT"
 
-# test6.py writes the answer to answer_approval.html — use that as approval.md
+# ollama_query.py writes the answer to answer_approval.html — use that as approval.md
 cp -f answer_approval.html approval.md
 
 perl -i -pe "print \"*== Gemini (web): $GAME ===*\n\" if \$. == 1" approval.md
