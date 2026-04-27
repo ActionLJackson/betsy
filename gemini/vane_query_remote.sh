@@ -30,7 +30,7 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
       \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
       \"key\": \"gemma4:latest\"
     },  
-    \"optimizationMode\": \"quality\",
+    \"optimizationMode\": \"balanced\",
     \"sources\": [\"web\"],
     \"query\": $(echo "$FULL_PROMPT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
     \"history\": [],
