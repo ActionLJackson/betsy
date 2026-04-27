@@ -149,8 +149,8 @@ if __name__ == "__main__":
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
             call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
-            call(["./upload_splits_to_drive.py"])
+            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
+            #call(["./upload_splits_to_drive.py"])
         except Exception as e:
             print(("gcloud storage cp failed:", e))
             try:
