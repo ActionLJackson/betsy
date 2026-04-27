@@ -41,7 +41,7 @@ parser.add_argument("output_file", help="File to save the raw response")
 parser.add_argument("prompt",      help="Prompt text to send")
 parser.add_argument("--model",     default="llama3",
                     help="Ollama model name (default: llama3)")
-parser.add_argument("--endpoint",  default="http://10.0.0.239:3000//",
+parser.add_argument("--endpoint",  default="http://10.0.0.239:3000/api/search",
                     help="Ollama API base URL (default: http://10.0.0.239:11434/v1)")
 parser.add_argument("--splits-dir",
                     default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
