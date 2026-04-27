@@ -61,7 +61,7 @@ perl -i -pe "print \"*== Vane (web): $GAME ===*\n\" if \$. == 1" approval.md
 # Archive raw response (plain text)
 cp -f approval.md raw_response_${GAME_ID}.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
-#rm -f raw_response_*.txt
+rm -f raw_response_*.txt
 
 export API_RESPONSE=$(cat approval.md)
 
