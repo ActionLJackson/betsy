@@ -5,11 +5,35 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=$4
 
-# Google Drive markdown file to attach (must already be uploaded to your Drive)
+# Read split files from ~/todays_splits and build context string
+SPLITS_DIR=../todays_splits
+SPLITS_CONTEXT=""
+
+if [ "$SPORT_MD" = "MAJOR.md" ]; then
+  # MAJOR.md: load the 5 combined source files
+  MAJOR_FILES=("dk.all.md" "circa.all.md" "pregame_ml.md" "pregame_totals.md" "pregame_sides.md")
+  for fname in "${MAJOR_FILES[@]}"; do
+    f="$SPLITS_DIR/$fname"
+    [ -f "$f" ] || continue
+    content=$(head -c 2000 "$f")
+    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
+  done
+else
+  # Normal case: just load the single sport file
+  f="$SPLITS_DIR/$SPORT_MD"
+  if [ -f "$f" ]; then
+    content=$(head -c 2000 "$f")
+    SPLITS_CONTEXT="[${SPORT_MD}]:\n${content}\n\n"
+  fi
+fi
 
 # Build the full prompt (system instruction baked in for web UI)
-FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
-Betting split data will be found in the /home/vane/uploads folder as a markdown file named $SPORT_MD, unless its MAJOR.md which doesn't exist, it represents all the major spots contained in: dk.all.md (DK), circa.all.md (circa), pregame_ml.md (pregame), pregame_totals.md (pregame totals), pregame_sides.md (pregame sides), 
+FULL_PROMPT="--- Splits Context ---
+$SPLITS_CONTEXT
+--- End Context ---
+
+If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
+Betting split data will be found in the above in the Splits context section as a markdown.
 
 Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
     Also consider the hidden advantages of the opposite side of the bet. \
