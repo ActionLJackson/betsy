@@ -9,7 +9,7 @@ SPORT_MD=$4
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
-Betting split data will be found in the uploads folder as a markdown file named $SPORT_MD, unless its MAJOR.md which doesn't exist, it represents all the major spots contained in: dk.all.md (DK), circa.all.md (circa), pregame_ml.md (pregame), pregame_totals.md (pregame totals), pregame_sides.md (pregame sides), 
+Betting split data will be found in the /home/vane/uploads folder as a markdown file named $SPORT_MD, unless its MAJOR.md which doesn't exist, it represents all the major spots contained in: dk.all.md (DK), circa.all.md (circa), pregame_ml.md (pregame), pregame_totals.md (pregame totals), pregame_sides.md (pregame sides), 
 
 Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
     Also consider the hidden advantages of the opposite side of the bet. \
