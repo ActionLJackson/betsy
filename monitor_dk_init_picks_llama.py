@@ -13,6 +13,7 @@ import gzip
 import time
 import hashlib
 import subprocess
+from threading import Timer
 
 def add_bold_encoding(text, use_gemini=False):
     t = text
@@ -23,6 +24,16 @@ def add_bold_encoding(text, use_gemini=False):
     if re.search(pattern, text, re.IGNORECASE):
         t = t.replace('Somich', '*Somich*')
     return t
+
+def run_with_timeout(cmd, timeout_sec):
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    timer = Timer(timeout_sec, proc.kill)
+    try:
+        timer.start()
+        stdout, stderr = proc.communicate()
+    finally:
+        timer.cancel()
+    return proc.returncode, stdout, stderr
 
 def score_game_gemini(text, use_gemini=True):
     file_path = "approval.md"
@@ -234,7 +245,19 @@ if __name__ == "__main__":
                             gemini_args.append(sport_md)
                         print(f"sport={sport_code} -> splits file={sport_md}")
 
-                        call(["bash", "vane_query_remote.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
+                        cmd = ["bash", "vane_query_remote.sh"] + gemini_args
+                        proc = subprocess.Popen(cmd, cwd="gemini/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                        timer = __import__('threading').Timer(1000, proc.kill)
+                        try:
+                            timer.start()
+                            stdout, _ = proc.communicate()
+                        finally:
+                            timer.cancel()
+                        if proc.returncode is None:
+                            print("Process vane_query_remote killed due to timeout.")
+                        else:
+                            print(stdout.decode(errors="replace"))
+                        #call(["bash", "vane_query_remote.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.
                         # If so, stop processing picks this cycle — don't mark the remaining
