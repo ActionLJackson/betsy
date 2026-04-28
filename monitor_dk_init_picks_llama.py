@@ -193,10 +193,14 @@ if __name__ == "__main__":
                 # If the game has now finished, update the won column
                 if outcome is not None:
                     c.execute(
-                        "UPDATE temp.picks SET result = %s WHERE mid = %s",
+                        "UPDATE temp.picks SET result = %s WHERE mid = %s returning slack_message_id",
                         (outcome, int(midd))
                     )
-                    print(f"Updated mid={midd} result={outcome}")
+                    row = c.fetchone()
+                    slack_message_id = row[0]
+                    print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
+                    if slack_message_id:
+                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(outcome)])
                 else:
                     message = message + " -- " + item['pick']
                     if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
@@ -211,14 +215,20 @@ if __name__ == "__main__":
                         message = add_bold_encoding(message)
                         print(f"printing to slack: {message}")
                         call(["./post_slack.py", message, "ai-service-plays"])
-                        c.execute("insert into temp.picks (mid,score) values (%s,%s)", (int(midd), float(-1)))
-
-                        # Read the message ID saved by post_slack.py
                         slack_msg_ts = get_slack_message_ts()
+                        c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
+
+                        # Read the message ID saved by post_slacslack_msg_ts = get_slack_message_ts()
                         print(f"slack message ID for Gemini thread: {slack_msg_ts}")
                         gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
-                        
+                        sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
+                        sport_code = gameid[8:11].upper()
+                        sport_md = sport_md_map.get(sport_code, default="MAJOR.md")
+                        if sport_md:
+                            gemini_args.append(sport_md)
+                        print(f"sport={sport_code} -> splits file={sport_md}")
+
                         call(["bash", "vane_query_remote.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.

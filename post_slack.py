@@ -38,6 +38,8 @@ parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
                     help='Slack message ts (timestamp) to reply to in a thread')
 parser.add_argument('--score',   type=float, default=0,
                     help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
+parser.add_argument('--result', type=int, default=0,
+                    help='for end of day tracking: 1 = win, -1 = loss')
 args = parser.parse_args()
 
 message        = args.message.strip().replace("\\n", "\n")
