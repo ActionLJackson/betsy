@@ -223,13 +223,13 @@ if __name__ == "__main__":
                         slack_msg_ts = get_slack_message_ts()
                         c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
 
-                        # Read the message ID saved by post_slacslack_msg_ts = get_slack_message_ts()
+                        # Read the message ID saved by post_slack.py
                         print(f"slack message ID for Gemini thread: {slack_msg_ts}")
                         gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
                         sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
                         sport_code = gameid[8:11].upper()
-                        sport_md = sport_md_map.get(sport_code, default="MAJOR.md")
+                        sport_md = sport_md_map.get(sport_code, "MAJOR.md")
                         if sport_md:
                             gemini_args.append(sport_md)
                         print(f"sport={sport_code} -> splits file={sport_md}")
