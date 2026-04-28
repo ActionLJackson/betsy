@@ -173,6 +173,25 @@ try:
                     print(f"Error adding thumb reaction: {e}")
 
             print(f'Added reactions for score: {reaction_score} (digit {digit})')
+        
+            try: 
+                if args.result == 1:
+                    slack_client.reactions_add(
+                        channel=resolved_channel,
+                        name="green_check_mark",
+                        timestamp=ts
+                    )
+                elif args.result == -1:
+                    slack_client.reactions_add(
+                        channel=resolved_channel,
+                        name="red_x",
+                        timestamp=ts
+                    )
+                else:
+                    print("No result specified, skipping result reaction.")
+            except SlackApiError as e:
+                if e.response.get("error") != "already_reacted":
+                    print(f"Error adding result reaction: {e}")
 
         # Try to get permalink
         try:
