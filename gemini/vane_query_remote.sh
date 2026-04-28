@@ -3,7 +3,8 @@
 GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
-SPORT_MD=$4
+SPORT_MD=${4:-"MAJOR.md"}
+QUALITY=${5-"balanced"}
 
 # Read split files from ~/todays_splits and build context string
 SPLITS_DIR=../todays_splits
@@ -50,13 +51,13 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
   -d "{
     \"chatModel\": {
       \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
-      \"key\": \"gemma4:latest\"
+      \"key\": \"gemma4:31b\"
     },
     \"embeddingModel\": {
       \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
-      \"key\": \"gemma4:latest\"
+      \"key\": \"gemma4:31b\"
     },  
-    \"optimizationMode\": \"balanced\",
+    \"optimizationMode\": \"$QUALITY\",
     \"sources\": [\"web\"],
     \"query\": $(echo "$FULL_PROMPT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'),
     \"history\": [],
@@ -82,7 +83,7 @@ if sources:
 
 cp -f answer_approval.html approval.md
 
-perl -i -pe "print \"*== Vane (web): $GAME ===*\n\" if \$. == 1" approval.md
+perl -i -pe "print \"*== Gemma4:31b (web): $GAME ===*\n\" if \$. == 1" approval.md
 
 # Archive raw response (plain text)
 cp -f approval.md raw_response_${GAME_ID}.txt
