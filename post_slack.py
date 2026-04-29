@@ -122,6 +122,19 @@ try:
                     
             print(f'Added reactions for score: {reaction_score} (digit {digit})')
 
+        # Win/loss result reaction on original pick message — independent of score
+        if args.result in (1, -1):
+            try:
+                result_emoji = "white_check_mark" if args.result == 1 else "x"
+                slack_client.reactions_add(
+                    channel=response["channel"],
+                    name=result_emoji,
+                    timestamp=reply_to_ts
+                )
+            except SlackApiError as e:
+                if e.response["error"] != "already_reacted":
+                    print(f"Error adding result reaction: {e}")
+
     else:
         # Normal mode — post to the specified channel
         response = slack_client.chat_postMessage(
@@ -173,22 +186,16 @@ try:
                     print(f"Error adding thumb reaction: {e}")
 
             print(f'Added reactions for score: {reaction_score} (digit {digit})')
-        
-            try: 
-                if args.result == 1:
-                    slack_client.reactions_add(
-                        channel=resolved_channel,
-                        name="green_check_mark",
-                        timestamp=ts
-                    )
-                elif args.result == -1:
-                    slack_client.reactions_add(
-                        channel=resolved_channel,
-                        name="red_x",
-                        timestamp=ts
-                    )
-                else:
-                    print("No result specified, skipping result reaction.")
+
+        # Win/loss result reaction — independent of score
+        if args.result in (1, -1):
+            try:
+                result_emoji = "white_check_mark" if args.result == 1 else "x"
+                slack_client.reactions_add(
+                    channel=resolved_channel,
+                    name=result_emoji,
+                    timestamp=ts
+                )
             except SlackApiError as e:
                 if e.response.get("error") != "already_reacted":
                     print(f"Error adding result reaction: {e}")
