@@ -25,8 +25,8 @@ def add_bold_encoding(text, use_gemini=False):
         t = t.replace('Somich', '*Somich*')
     return t
 
-def run_with_timeout(cmd, timeout_sec):
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def run_with_timeout(cmd, timeout_sec, cwd=None):
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd)
     timer = Timer(timeout_sec, proc.kill)
     try:
         timer.start()
@@ -246,8 +246,7 @@ if __name__ == "__main__":
                         print(f"sport={sport_code} -> splits file={sport_md}")
 
                         cmd = ["bash", "vane_query_remote.sh"] + gemini_args
-                        proc = subprocess.Popen(cmd, cwd="gemini/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                        returncode, stdout, stderr = run_with_timeout(cmd, 1000)
+                        returncode, stdout, stderr = run_with_timeout(cmd, 1000, cwd="gemini/")
                         if returncode is None:
                             print("Process vane_query_remote killed due to timeout.")
                         else:
