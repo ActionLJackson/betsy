@@ -50,11 +50,11 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
   -H "Content-Type: application/json" \
   -d "{
     \"chatModel\": {
-      \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
+      \"providerId\": \"4162149a-f613-4431-b9fe-bc7fe99ee3fc\",
       \"key\": \"gemma4:31b\"
     },
     \"embeddingModel\": {
-      \"providerId\": \"dbd03e82-289d-4f82-83eb-adf2baa2d351\",
+      \"providerId\": \"4162149a-f613-4431-b9fe-bc7fe99ee3fc\",
       \"key\": \"gemma4:31b\"
     },  
     \"optimizationMode\": \"$QUALITY\",
