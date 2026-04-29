@@ -247,17 +247,11 @@ if __name__ == "__main__":
 
                         cmd = ["bash", "vane_query_remote.sh"] + gemini_args
                         proc = subprocess.Popen(cmd, cwd="gemini/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                        timer = __import__('threading').Timer(1000, proc.kill)
-                        try:
-                            timer.start()
-                            stdout, _ = proc.communicate()
-                        finally:
-                            timer.cancel()
-                        if proc.returncode is None:
+                        returncode, stdout, stderr = run_with_timeout(cmd, 1000)
+                        if returncode is None:
                             print("Process vane_query_remote killed due to timeout.")
                         else:
                             print(stdout.decode(errors="replace"))
-                        #call(["bash", "vane_query_remote.sh"] + gemini_args, cwd="gemini/", stderr=subprocess.STDOUT)
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.
                         # If so, stop processing picks this cycle — don't mark the remaining
