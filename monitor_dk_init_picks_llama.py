@@ -245,12 +245,15 @@ if __name__ == "__main__":
                             gemini_args.append(sport_md)
                         print(f"sport={sport_code} -> splits file={sport_md}")
 
-                        cmd = ["bash", "vane_query_remote.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
-                        if returncode is None:
-                            print("Process vane_query_remote killed due to timeout.")
+                        if "GOLF" in gameid:
+                            print("skipping GOLF")
                         else:
-                            print(stdout.decode(errors="replace"))
+                            cmd = ["bash", "vane_query_remote.sh"] + gemini_args
+                            returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
+                            if returncode is None:
+                                print("Process vane_query_remote killed due to timeout.")
+                            else:
+                                print(stdout.decode(errors="replace"))
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.
                         # If so, stop processing picks this cycle — don't mark the remaining
