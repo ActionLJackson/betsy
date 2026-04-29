@@ -246,7 +246,7 @@ if __name__ == "__main__":
                         print(f"sport={sport_code} -> splits file={sport_md}")
 
                         cmd = ["bash", "vane_query_remote.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 1000, cwd="gemini/")
+                        returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                         if returncode is None:
                             print("Process vane_query_remote killed due to timeout.")
                         else:
