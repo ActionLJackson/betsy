@@ -54,8 +54,8 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
       \"key\": \"gemma4:31b\"
     },
     \"embeddingModel\": {
-      \"providerId\": \"4162149a-f613-4431-b9fe-bc7fe99ee3fc\",
-      \"key\": \"gemma4:31b\"
+      \"providerId\": \"15518189-9d25-4f3d-a0f7-44ff3ad29c77\",
+      \"key\": \"Xenova/nomic-embed-text-v1\"
     },  
     \"optimizationMode\": \"$QUALITY\",
     \"sources\": [\"web\"],
