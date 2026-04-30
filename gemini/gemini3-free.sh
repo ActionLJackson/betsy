@@ -56,8 +56,8 @@ tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
 rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAMEID.md
-rm full_prompt_$GAMEID.md
+tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
+rm full_prompt_$GAME_ID.md
 export API_RESPONSE=$(cat approval.md)
 
 # Send analysis to slack
