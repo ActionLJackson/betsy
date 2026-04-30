@@ -45,7 +45,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
-cat $FULL_PROMPT > full_prompt_$GAME_ID.md
+echo $FULL_PROMPT > full_prompt_$GAME_ID.md
 tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAMEID.md
 rm full_prompt_$GAMEID.md
 python3 gemini-free.py "$FULL_PROMPT" > answer_approval.html
