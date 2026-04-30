@@ -268,8 +268,8 @@ if __name__ == "__main__":
                     else:
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
-                    if slack_message_id:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
+                    if slack_message_id is not None:
+                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", t])
 
         except Exception as e:
             print(e)
