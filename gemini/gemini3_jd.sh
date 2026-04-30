@@ -69,7 +69,7 @@ if sources:
 
 cp -f answer_approval.html approval.md
 # ollama_query.py writes the answer to answer_jd_approval.html — use that as jd_approval.md
-cp -f answer_jd_approval.html jd_approval.md
+cp -f answer_approval.html jd_approval.md
 
 perl -i -pe "print \"**== Gemini (web): JD Picks ===**\n\" if \$. == 1" jd_approval.md
 cp -f jd_approval.md raw_response.txt
