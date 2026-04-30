@@ -29,13 +29,21 @@ def generate():
         tools=tools,
     )
 
+    output_parts = []
     for chunk in client.models.generate_content_stream(
         model=model,
         contents=contents,
         config=generate_content_config,
     ):
         if text := chunk.text:
-            print(text, end="")
+            print(text, end="", flush=True)
+            output_parts.append(text)
+
+    full_response = "".join(output_parts)
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_approval.html")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(full_response)
+    print(f"\n[gemini-free] Written to {out_path}", file=sys.stderr)
 
 if __name__ == "__main__":
     generate()

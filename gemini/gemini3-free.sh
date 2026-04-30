@@ -48,7 +48,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 echo $FULL_PROMPT > full_prompt_$GAME_ID.md
 tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAMEID.md
 rm full_prompt_$GAMEID.md
-python3 gemini-free.py "$FULL_PROMPT" > answer_approval.html
+python3 gemini-free.py "$FULL_PROMPT"
 
 cp -f answer_approval.html approval.md
 export API_RESPONSE=$(cat approval.md)
