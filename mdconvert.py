@@ -14,10 +14,10 @@ def extract_tables_as_markdown(html_content):
     are found (shouldn't normally happen).
     """
     soup = BeautifulSoup(html_content, "html.parser")
-    tables = soup.find_all("table",_class="sp-table") 
+    tables = soup.find_all("table",class_="sp-table") 
 
     if not tables:
-        tables = soup.find_all("table",_class="pggc-table") 
+        tables = soup.find_all("table",class_="pggc-table") 
         if not tables:
             # Fallback: strip scripts/styles then convert everything
             print("No tables found, converting full page")
