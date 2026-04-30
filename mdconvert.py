@@ -3,7 +3,7 @@ import os
 import sys
 import glob
 from subprocess import call
-from bs4 import BeautifulSoupp
+from bs4 import BeautifulSoup
 from markdownify import markdownify as md
 
 
