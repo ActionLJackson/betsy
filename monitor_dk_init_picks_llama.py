@@ -200,60 +200,42 @@ if __name__ == "__main__":
             c.execute(query, (int(midd),))
             row = c.fetchone()
             if c.rowcount == 0:
-                outcome = item.get('outcome')
-                # If the game has now finished, update the won column
-                if outcome is not None:
-                    c.execute(
-                        "UPDATE temp.picks SET result = %s WHERE mid = %s returning slack_message_id",
-                        (outcome, int(midd))
-                    )
-                    row = c.fetchone()
-                    slack_message_id = row[0]
-                    t = 0
-                    if outcome:
-                        t = 1
-                    else:
-                        t = -1
-                    print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
-                    if slack_message_id:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
+                message = message + " -- " + item['pick']
+                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
+                    print("skipping Dustin and Jensen")
+                    message = add_bold_encoding(message, False)
+                    print(f"printing to slack: {message}")
+                    call(["./post_slack.py", message, "ai-service-plays"])
+                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
                 else:
-                    message = message + " -- " + item['pick']
-                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
-                        print("skipping Dustin and Jensen")
-                        message = add_bold_encoding(message, False)
-                        print(f"printing to slack: {message}")
-                        call(["./post_slack.py", message, "ai-service-plays"])
-                        c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                    print(f"run gemini for {gameid}")
+                    # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
+                    message = add_bold_encoding(message)
+                    print(f"printing to slack: {message}")
+                    call(["./post_slack.py", message, "ai-service-plays"])
+                    slack_msg_ts = get_slack_message_ts()
+                    c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
+
+                    # Read the message ID saved by post_slack.py
+                    print(f"slack message ID for Gemini thread: {slack_msg_ts}")
+                    gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
+
+                    sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
+                    sport_code = gameid[8:11].upper()
+                    sport_md = sport_md_map.get(sport_code, "MAJOR.md")
+                    if sport_md:
+                        gemini_args.append(sport_md)
+                    print(f"sport={sport_code} -> splits file={sport_md}")
+
+                    if "GOLF" in gameid:
+                        print("skipping GOLF")
                     else:
-                        print(f"run gemini for {gameid}")
-                        # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
-                        message = add_bold_encoding(message)
-                        print(f"printing to slack: {message}")
-                        call(["./post_slack.py", message, "ai-service-plays"])
-                        slack_msg_ts = get_slack_message_ts()
-                        c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
-
-                        # Read the message ID saved by post_slack.py
-                        print(f"slack message ID for Gemini thread: {slack_msg_ts}")
-                        gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
-
-                        sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
-                        sport_code = gameid[8:11].upper()
-                        sport_md = sport_md_map.get(sport_code, "MAJOR.md")
-                        if sport_md:
-                            gemini_args.append(sport_md)
-                        print(f"sport={sport_code} -> splits file={sport_md}")
-
-                        if "GOLF" in gameid:
-                            print("skipping GOLF")
+                        cmd = ["bash", "gemini3-free.sh"] + gemini_args
+                        returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
+                        if returncode is None:
+                            print("Process vane_query_remote killed due to timeout.")
                         else:
-                            cmd = ["bash", "gemini3-free.sh"] + gemini_args
-                            returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
-                            if returncode is None:
-                                print("Process vane_query_remote killed due to timeout.")
-                            else:
-                                print(stdout.decode(errors="replace"))
+                            print(stdout.decode(errors="replace"))
 
                         # Check if Gemini returned a 529 / Resources Exhausted response.
                         # If so, stop processing picks this cycle — don't mark the remaining
@@ -271,6 +253,23 @@ if __name__ == "__main__":
                                 break
             else:
                 print("already have a record of this message")
+                outcome = item.get('outcome')
+                # If the game has now finished, update the won column
+                if outcome is not None:
+                    c.execute(
+                        "UPDATE temp.picks SET result = %s WHERE mid = %s returning slack_message_id",
+                        (outcome, int(midd))
+                    )
+                    row = c.fetchone()
+                    slack_message_id = row[0] if row else None
+                    t = 0
+                    if outcome:
+                        t = 1
+                    else:
+                        t = -1
+                    print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
+                    if slack_message_id:
+                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
 
         except Exception as e:
             print(e)
