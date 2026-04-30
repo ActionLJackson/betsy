@@ -49,14 +49,7 @@ python3 gemini-free.py "$FULL_PROMPT"
 
 cp -f answer_approval.html approval.md
 export API_RESPONSE=$(cat approval.md)
-#echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.md  
-#echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.md
-#sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.md
 perl -i -pe "print \"*== Gemme 4b-free-preview: $GAME ===*\n\" if $. == 1" approval.md
-#echo $API_RESPONSE | jq -r '.candidates[0].content.parts[] | select(.text != null) | .text' > approval2.md
-
-perl -i -pe "print \"*== Gemini studio free tier (web): $GAME ===*\n\" if \$. == 1" approval.md
-
 # Archive raw response (plain text)
 cp -f approval.md raw_response_${GAME_ID}.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
@@ -75,6 +68,6 @@ echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"
 else
-    ./post_slack.py "$API_RESPONSE" vane
+    ./post_slack.py "$API_RESPONSE"  
 fi
 cp -f approval.md ../
