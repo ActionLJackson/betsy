@@ -50,9 +50,9 @@ python3 gemini-free.py "$FULL_PROMPT"
 cp -f answer_approval.html approval.md
 export API_RESPONSE=$(cat approval.md)
 #echo $API_RESPONSE | jq -r '[.. | .text? // empty] | join("")' > approval.md  
-echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.md
+#echo $API_RESPONSE| tr -d '\000-\037' | jq -j '.[].candidates[].content.parts[].text' > approval.md
 #sed -i '' "1s|^|*========================== Gemini 3.0-pro: $GAME =========================*\n|" approval.md
-perl -i -pe "print \"*== Gemini 3.1-pro-preview: $GAME ===*\n\" if $. == 1" approval.md
+perl -i -pe "print \"*== Gemme 4b-free-preview: $GAME ===*\n\" if $. == 1" approval.md
 echo $API_RESPONSE > raw_response_$GAME_ID.json 
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.json
 rm raw_response_*.json
