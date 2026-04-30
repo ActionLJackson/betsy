@@ -16,14 +16,14 @@ if [ "$SPORT_MD" = "MAJOR.md" ]; then
   for fname in "${MAJOR_FILES[@]}"; do
     f="$SPLITS_DIR/$fname"
     [ -f "$f" ] || continue
-    content=$(head -c 2000 "$f")
+    content=$(cat "$f")
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
   done
 else
   # Normal case: just load the single sport file
   f="$SPLITS_DIR/$SPORT_MD"
   if [ -f "$f" ]; then
-    content=$(head -c 2000 "$f")
+    content=$(cat "$f")
     SPLITS_CONTEXT="[${SPORT_MD}]:\n${content}\n\n"
   fi
 fi
@@ -46,7 +46,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
 echo $FULL_PROMPT
-python3 gemini3-free.py "$FULL_PROMPT" > answer_approval.html
+python3 gemini-free.py "$FULL_PROMPT" > answer_approval.html
 
 cp -f answer_approval.html approval.md
 export API_RESPONSE=$(cat approval.md)

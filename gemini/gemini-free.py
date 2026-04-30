@@ -6,10 +6,10 @@ from google.genai import types
 
 def generate():
     client = genai.Client(
-        api_key=os.environ.get("AIzaSyC1vqWXAja1lYRWzVT6wkUh5TBsg3wXBzE"),
+        api_key="AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
     )
 
-    model = "gemini-3-flash-preview"
+    model = "gemma-4-31b-it"
     contents = [
         types.Content(
             role="user",
