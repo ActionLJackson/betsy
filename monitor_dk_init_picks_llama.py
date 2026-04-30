@@ -221,7 +221,16 @@ if __name__ == "__main__":
                     gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
                     sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
-                    sport_code = gameid[8:11].upper()
+                    if "TEN" in gameid:
+                        sport_code = "TEN"
+                    elif "CFB" in gameid:
+                        sport_code = "CFB"
+                    elif "SOC" in gameid:
+                        sport_code = "SOC"
+                    elif "UFC" in gameid:
+                        sport_code = "UFC"
+                    else:
+                        sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
                     if sport_md:
                         gemini_args.append(sport_md)
@@ -378,7 +387,7 @@ if __name__ == "__main__":
 #                     message = add_bold_encoding(message)
 #                 message = message + "\n"
 #                 print(message)
-#                 call(["./slack.py", message, "ai-ai-service-plays"])
+#                 call(["./slack.py", message, "ai-gemini"])
 #                 c.execute("insert into temp.picks (mid) values (%s)", (midd,))
 #             else:
 #                 print("already have a record of this message")
