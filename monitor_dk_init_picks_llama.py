@@ -248,7 +248,7 @@ if __name__ == "__main__":
                         if "GOLF" in gameid:
                             print("skipping GOLF")
                         else:
-                            cmd = ["bash", "vane_query_remote.sh"] + gemini_args
+                            cmd = ["bash", "gemini3-free.sh"] + gemini_args
                             returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                             if returncode is None:
                                 print("Process vane_query_remote killed due to timeout.")
