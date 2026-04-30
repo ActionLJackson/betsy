@@ -71,13 +71,14 @@ call(["./update_main_view.sh"])
 print("init picks...\n")
 call(["./monitor_dk_init_picks_llama.py", "print"])
 print("monitor_sides\n")
+
 call(["./monitor_sides.py",print_param])
 #call(["./monitor_dk_init.py",print_param])
 #call(["./monitor_dk_insert.py"])
-print("monitor_total\n")
-call(["./monitor_totals.py",print_param])
-print("monitor_ml\n")
-call(["./monitor_ml.py",print_param])
+# print("monitor_total\n")
+# call(["./monitor_totals.py",print_param])
+# print("monitor_ml\n")
+# call(["./monitor_ml.py",print_param])
 #call(["./monitor_bk_mlb.py"]
 print("get dk_all\n")
 cmd = ['./monitor_dk_all.py', 'print']
@@ -193,10 +194,10 @@ else:
 #call(["./monitor_bk_ncaaf.py"])
 #call(["./monitor_dk_init_all_convertable.py", "print"])
 #call(["./monitor_circa_init_all_convertible.py", "print"])\]
-print("totals_strong\n")
-call(["./monitor_totals_strong.py",print_param])
-print("sides_strong\n")
-call(["./monitor_sides_strong.py",print_param])
+# print("totals_strong\n")
+# call(["./monitor_totals_strong.py",print_param])
+# print("sides_strong\n")
+# call(["./monitor_sides_strong.py",print_param])
 
 # print "get rx again\n"
 # call(["./get_rxforum.py"])
@@ -210,13 +211,6 @@ if returncode is None:
 else:
     print(stdout)
 
-print("get tennis\n")
-cmd = ['./monitor_dk_tennis.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 1000)
-if returncode is None:
-    print("Process dk_tennis killed due to timeout.")
-else:
-    print(stdout)
 
 call(["gzip", "-f", "-k", "-S", ".md", "run.log.error"], cwd="/Users/joe/")
 call(["mv","/Users/joe/run.log.error.md", "todays_splits/run.log.errors.md"])

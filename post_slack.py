@@ -38,7 +38,7 @@ parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
                     help='Slack message ts (timestamp) to reply to in a thread')
 parser.add_argument('--score',   type=float, default=0,
                     help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
-parser.add_argument('--result', type=int, default=0,
+parser.add_argument('--result', type=str, default="0",
                     help='for end of day tracking: 1 = win, -1 = loss')
 args = parser.parse_args()
 
@@ -123,9 +123,10 @@ try:
             print(f'Added reactions for score: {reaction_score} (digit {digit})')
 
         # Win/loss result reaction on original pick message — independent of score
-        if args.result in (1, -1):
+        result = int(args.result)
+        if result in (1, -1):
             try:
-                result_emoji = "white_check_mark" if args.result == 1 else "x"
+                result_emoji = "white_check_mark" if result == 1 else "x"
                 slack_client.reactions_add(
                     channel=response["channel"],
                     name=result_emoji,

@@ -158,16 +158,6 @@ if __name__ == "__main__":
     if print_all:
         call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
-        try:
-            call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
-            #call(["./upload_splits_to_drive.py"])
-        except Exception as e:
-            print(("gcloud storage cp failed:", e))
-            try:
-                call(["./copy_todays_files.py"], stderr=subprocess.STDOUT)
-            except Exception as e:
-                print(("copy_todays_files.py failed:", e))
         
     #time.sleep(10)
     html_file = filename + ".html.gz"
@@ -221,16 +211,26 @@ if __name__ == "__main__":
                     gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
 
                     sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
+                    filename = "selenium/dk-" + strdate + ".splits"
                     if "TEN" in gameid:
                         sport_code = "TEN"
+                        call(["./monitor_dk_tennis.py", "print"])
                     elif "CFB" in gameid:
                         sport_code = "CFB"
-                    elif "SOC" in gameid:
+                    elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
                         sport_code = "SOC"
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
                     elif "UFC" in gameid:
                         sport_code = "UFC"
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
+                        call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
                     else:
-                        sport_code = "MAJOR"
+                        sport_code = "MAJOR"`
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
                     if sport_md:
                         gemini_args.append(sport_md)
@@ -239,6 +239,7 @@ if __name__ == "__main__":
                     if "GOLF" in gameid:
                         print("skipping GOLF")
                     else:
+                        call(["./mdconvert.py"], stderr=subprocess.STDOUT)
                         cmd = ["bash", "gemini3-free.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                         if returncode is None:
@@ -278,7 +279,7 @@ if __name__ == "__main__":
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
                     if slack_message_id is not None:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", t])
+                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
 
         except Exception as e:
             print(e)
