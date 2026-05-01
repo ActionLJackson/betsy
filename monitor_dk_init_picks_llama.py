@@ -230,7 +230,7 @@ if __name__ == "__main__":
                         call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
                         call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
                     else:
-                        sport_code = "MAJOR"`
+                        sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
                     if sport_md:
                         gemini_args.append(sport_md)
