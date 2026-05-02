@@ -69,7 +69,7 @@ if reply_to_ts:
 
     # Ensure channel name has no leading '#'
     if channel_name.startswith('#'):
-    channel_name = channel_name[1:]
+        channel_name = channel_name[1:]
 
 # ---------------------------------------------------------------------------
 # Main logic
