@@ -12,18 +12,18 @@ SPLITS_CONTEXT=""
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
   # MAJOR.md: load the 5 combined source files
-  MAJOR_FILES=("dk.all.md" "circa.all.md" "pregame_ml.md" "pregame_totals.md" "pregame_sides.md")
+  MAJOR_FILES=("dk.all.md" "circa.all.md")
   for fname in "${MAJOR_FILES[@]}"; do
     f="$SPLITS_DIR/$fname"
     [ -f "$f" ] || continue
-    content=$(head -c 2000 "$f")
+    content=$(cat "$f")
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
   done
 else
   # Normal case: just load the single sport file
   f="$SPLITS_DIR/$SPORT_MD"
   if [ -f "$f" ]; then
-    content=$(head -c 2000 "$f")
+    content=$(cat "$f")
     SPLITS_CONTEXT="[${SPORT_MD}]:\n${content}\n\n"
   fi
 fi
@@ -51,7 +51,7 @@ RESPONSE=$(curl -s -X POST http://10.0.0.239:3000/api/search \
   -d "{
     \"chatModel\": {
       \"providerId\": \"4162149a-f613-4431-b9fe-bc7fe99ee3fc\",
-      \"key\": \"gemma4:31b\"
+      \"key\": \"mistral-medium-3.5:latest\"
     },
     \"embeddingModel\": {
       \"providerId\": \"15518189-9d25-4f3d-a0f7-44ff3ad29c77\",

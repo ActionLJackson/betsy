@@ -67,7 +67,7 @@ if sources:
         print(f'[{i}] {title} - {url}')
 " > answer_approval.html
 
-cp -f answer_approval.html approval.md
+
 # ollama_query.py writes the answer to answer_jd_approval.html — use that as jd_approval.md
 cp -f answer_approval.html jd_approval.md
 

@@ -240,10 +240,10 @@ if __name__ == "__main__":
                         print("skipping GOLF")
                     else:
                         call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-                        cmd = ["bash", "gemini3-free.sh"] + gemini_args
+                        cmd = ["bash", "vane_query_remote.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                         if returncode is None:
-                            print("Process vane_query_remote killed due to timeout.")
+                            print("Process gemini-free killed due to timeout.")
                         else:
                             print(stdout.decode(errors="replace"))
 
@@ -279,7 +279,7 @@ if __name__ == "__main__":
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
                     if slack_message_id is not None:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
+                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", str(slack_message_id), "--result", str(t)])
 
         except Exception as e:
             print(e)
