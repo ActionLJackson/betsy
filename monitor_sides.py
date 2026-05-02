@@ -54,7 +54,6 @@ query = "INSERT into nba.rawdata as rd (date, rot, sport, cash, tickets, cover, 
 " where rd.rot=%s and rd.date=%s"
 '''
 #print query
-
 query = "SELECT gap_a, sharp, bigmoney, prosystems, model, experts, big_bet FROM temp.rd where rot=%s and type=1"
 
 for sports in all_sports:
