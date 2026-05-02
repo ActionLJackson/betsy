@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+import base64
+import hashlib
+import json
+import csv
+import requests
+import os
+import time
+import argparse
+from datetime import datetime, timedelta
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.backends import default_backend
+
+# The hardcoded AES key used by Pikkit's frontend
+PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
+
+def decrypt_pikkit_payload(response_text: str) -> dict:
+    """
+    Decrypts a payload returned by the Pikkit API.
+    Sometimes the API returns plain JSON, and sometimes it's encrypted with AES.
+    """
+    if not response_text:
+        return {}
+        
+    # First, try to parse it as plain JSON
+    try:
+        return json.loads(response_text)
+    except json.JSONDecodeError:
+        pass # Not plain JSON, proceed to decryption
+        
+    try:
+        # Strip quotes if present
+        response_text = response_text.strip('\"')
+        
+        # Decode the base64 payload
+        encrypted_bytes = base64.b64decode(response_text)
+        
+        # CryptoJS "Salted__" format:
+        # Bytes 0-7: "Salted__" (8 bytes)
+        # Bytes 8-15: Salt (8 bytes)
+        # Bytes 16+: Ciphertext
+        if encrypted_bytes[:8] != b'Salted__':
+            raise ValueError("Invalid payload: Missing 'Salted__' prefix and not valid JSON")
+            
+        salt = encrypted_bytes[8:16]
+        ciphertext = encrypted_bytes[16:]
+        
+        # CryptoJS uses EVP_BytesToKey (MD5) to derive the 32-byte Key and 16-byte IV
+        key_iv = b''
+        prev = b''
+        while len(key_iv) < 48: # 32 bytes for Key + 16 bytes for IV
+            prev = hashlib.md5(prev + PIKKIT_AES_PASSPHRASE + salt).digest()
+            key_iv += prev
+            
+        key = key_iv[:32]
+        iv = key_iv[32:48]
+        
+        # Decrypt using AES-CBC
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
+        decryptor = cipher.decryptor()
+        padded_plaintext = decryptor.update(ciphertext) + decryptor.finalize()
+        
+        # PKCS7 unpadding
+        padding_len = padded_plaintext[-1]
+        plaintext = padded_plaintext[:-padding_len]
+        
+        # Parse and return JSON
+        return json.loads(plaintext.decode('utf-8'))
+        
+    except Exception as e:
+        print(f"Error parsing/decrypting payload: {e}")
+        return {}
+
+
+def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
+    """
+    Fetches the list of all events for all sports for a given date.
+    Returns the decrypted JSON containing leagues and events.
+    """
+    url = "https://prod-website.pikkit.app/events/all"
+    
+    headers = {
+        "Authorization": session_id,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    }
+    
+    params = {
+        "query_date": date_str,
+        "league_offset": offset
+    }
+
+    print(f"Fetching all events for {date_str} (offset {offset})...")
+    response = requests.get(url, headers=headers, params=params)
+    
+    if response.status_code == 200:
+        encrypted_response = response.text.strip('\"')
+        return decrypt_pikkit_payload(encrypted_response)
+    else:
+        print(f"Failed to fetch event list: HTTP {response.status_code}")
+        return None
+
+def fetch_event_foryou(event_id: str, session_id: str):
+    """
+    Fetches the specific event data, including % bets and % tickets.
+    """
+    url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
+    
+    headers = {
+        "Authorization": session_id,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    }
+    
+    print(f"Fetching data for event: {event_id}...")
+    response = requests.get(url, headers=headers)
+    
+    if response.status_code == 200:
+        encrypted_response = response.text.strip('\"')
+        return decrypt_pikkit_payload(encrypted_response)
+    else:
+        print(f"Failed to fetch event data: HTTP {response.status_code}")
+        return None
+
+def write_csv_headers_if_needed(csv_filename, include_event_id=True):
+    if not os.path.exists(csv_filename) or os.path.getsize(csv_filename) == 0:
+        with open(csv_filename, 'w', newline='') as f:
+            writer = csv.writer(f)
+            header = [
+                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            ]
+            if include_event_id:
+                header.insert(0, 'event_id')
+            writer.writerow(header)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch and decrypt ALL Pikkit events across all sports.")
+    parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
+    parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
+    parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
+    args = parser.parse_args()
+    
+    if not args.start_date and not args.today:
+        parser.error("Either --start_date or --today must be provided.")
+        
+    # 1. Provide your Session ID
+    session_id = "76a58b36c89f6c7dd4188e46"
+    
+    # 2. Setup date range
+    if args.today:
+        start_date = datetime.now().date()
+        end_date = start_date
+    else:
+        if args.end_date:
+            end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+        else:
+            end_date = (datetime.now() - timedelta(days=1)).date()
+            
+        start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
+        
+    os.makedirs("/Users/joe/git/betsy/pikkit_splits", exist_ok=True)
+    
+    current_date = start_date
+    while current_date <= end_date:
+        date_str = current_date.strftime("%Y-%m-%d")
+        
+        offset = 0
+        while True:
+            data = fetch_all_events(session_id, date_str, offset)
+            if not data or "leagues" not in data:
+                break
+                
+            leagues = data["leagues"]
+            if not leagues:
+                break
+                
+            for league_events in leagues:
+                league_name = "unknown"
+                for item in league_events:
+                    # Look for the header to identify the sport
+                    if item.get("type") == "header":
+                        league_name = item.get("value", "").lower()
+                    
+                    elif item.get("type") == "event":
+                        event_id = item.get("value", {}).get("_id")
+                        if not event_id:
+                            continue
+                            
+                        # If league_name wasn't caught from header, try to extract from event_info
+                        if league_name == "unknown":
+                            league_obj = item.get("value", {}).get("event_info", {}).get("league", {})
+                            league_name = league_obj.get("short", "unknown").lower()
+                            
+                        if league_name == "mlb":
+                            continue
+                        
+                        event_data = fetch_event_foryou(event_id, session_id)
+                        with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
+                            json.dump(event_data, f, indent=4)
+                            
+                        if event_data:
+                            info = event_data.get('info', {})
+                            event_info = info.get('event_info', {})
+                            event_context = info.get('event_context', {}) or {}
+                            
+                            extracted_event_id = info.get('_id', event_id)
+                            home_team = event_info.get('home', {}).get('full', '')
+                            road_team = event_info.get('away', {}).get('full', '')
+                            
+                            # Final verification of league name from the actual event
+                            league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
+                            
+                            csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                            write_csv_headers_if_needed(csv_filename, include_event_id=not args.today)
+                            
+                            print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
+                            
+                            home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
+                            road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                            
+                            community = event_data.get('community') or {}
+                            total_wagered = community.get('total_wagered', 0)
+                            num_bets = community.get('num_picks', 0)
+                            
+                            breakdowns = community.get('breakdowns', {})
+                            
+                            # Moneyline
+                            moneyline = breakdowns.get('moneyline', {})
+                            home_ml = moneyline.get('home', {})
+                            home_handle = home_ml.get('handle', 0)
+                            home_bets = home_ml.get('bets', 0)
+                            home_bet_pct = home_ml.get('bet_pct', 0)
+                            home_handle_pct = home_ml.get('handle_pct', 0)
+
+                            # Spread
+                            spread = breakdowns.get('spread', {})
+                            home_spread = spread.get('home', {})
+                            home_spread_handle = home_spread.get('handle', 0)
+                            home_spread_bets = home_spread.get('bets', 0)
+                            home_spread_bet_pct = home_spread.get('bet_pct', 0)
+                            home_spread_handle_pct = home_spread.get('handle_pct', 0)
+
+                            # Total
+                            totals = breakdowns.get('total', {})
+                            over_total = totals.get('over', {})
+                            over_total_handle = over_total.get('handle', 0)
+                            over_total_bets = over_total.get('bets', 0)
+                            over_total_bet_pct = over_total.get('bet_pct', 0)
+                            over_total_handle_pct = over_total.get('handle_pct', 0)
+                            
+                            line_movement = event_data.get('line_movement') or {}
+                            lm_total_change = line_movement.get('total', {}).get('change', 0)
+                            lm_spread_change = line_movement.get('spread', {}).get('change', 0)
+                            lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
+                            
+                            with open(csv_filename, 'a', newline='') as f:
+                                writer = csv.writer(f)
+                                row = [
+                                    date_str, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
+                                    total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                                    home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
+                                    over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
+                                    lm_total_change, lm_spread_change, lm_ml_change
+                                ]
+                                if not args.today:
+                                    row.insert(0, extracted_event_id)
+                                writer.writerow(row)
+                                
+                        # Sleep to avoid rate limiting
+                        time.sleep(2)
+            
+            # Check for next offset
+            offset = data.get("league_offset")
+            if not offset:
+                break
+                
+        current_date += timedelta(days=1)
+        
+    print(f"\nAll done! Extracted all sports to pikkit_splits/ directory.")

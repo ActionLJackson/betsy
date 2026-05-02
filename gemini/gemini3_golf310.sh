@@ -35,7 +35,16 @@ export API_RESPONSE=$(cat approval.md)
 
 # Send Gemini analysis to slack
 # Extract score from approval.md so we can add the correct reactions to the original pick
-SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?/10' approval.md | head -1 | cut -d'/' -f1)
+SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+if [ -z "$SCORE" ]; then
+    if grep -q "MAD_GOOD_BET" approval.md; then
+        SCORE=8
+    elif grep -q "VERY_BAD_BET" approval.md; then
+        SCORE=2
+    else
+        SCORE=0
+    fi
+fi
 SCORE=${SCORE:-0}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then

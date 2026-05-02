@@ -26,6 +26,11 @@ NUMBER_EMOJI = {
     10: 'keycap_ten',
 }
 
+CHANNEL_ID_MAP = {
+    "ai-service-plays": "C0AKB9QPHJ8",
+    "nhl": "C0A6TNRUHS8"
+}
+
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
@@ -47,7 +52,7 @@ channel_name   = args.channel
 reply_to_ts    = args.reply_to
 reaction_score = args.score
 
-if not message:
+if not message and int(args.result) not in (1, -1):
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 
@@ -79,13 +84,17 @@ if reply_to_ts:
 
 try:
     if reply_to_ts:
+        resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
+        
         # Thread mode — post Gemini analysis as a thread under the pick msg
-        response = slack_client.chat_postMessage(
-            channel=f"#{channel_name}",
-            text=message,
-            thread_ts=reply_to_ts
-        )
-        print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
+        if message:
+            response = slack_client.chat_postMessage(
+                channel=resolved_channel,
+                text=message,
+                thread_ts=reply_to_ts
+            )
+            print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
+            resolved_channel = response["channel"]
 
         # Reactions on the original pick message
         if reaction_score:
@@ -94,7 +103,7 @@ try:
             if num_emoji:
                 try:
                     slack_client.reactions_add(
-                        channel=response["channel"], # actual channel ID from response
+                        channel=resolved_channel, # actual channel ID from response or name
                         name=num_emoji,
                         timestamp=reply_to_ts
                     )
@@ -106,13 +115,13 @@ try:
             try:
                 if reaction_score >= 7.5:
                     slack_client.reactions_add(
-                        channel=response["channel"],
+                        channel=resolved_channel,
                         name="thumbsup",
                         timestamp=reply_to_ts
                     )
                 elif reaction_score <= 2.5:
                     slack_client.reactions_add(
-                        channel=response["channel"],
+                        channel=resolved_channel,
                         name="thumbsdown",
                         timestamp=reply_to_ts
                     )
@@ -128,7 +137,7 @@ try:
             try:
                 result_emoji = "white_check_mark" if result == 1 else "x"
                 slack_client.reactions_add(
-                    channel=response["channel"],
+                    channel=resolved_channel,
                     name=result_emoji,
                     timestamp=reply_to_ts
                 )
@@ -189,9 +198,10 @@ try:
             print(f'Added reactions for score: {reaction_score} (digit {digit})')
 
         # Win/loss result reaction — independent of score
-        if args.result in (1, -1):
+        result = int(args.result)
+        if result in (1, -1):
             try:
-                result_emoji = "white_check_mark" if args.result == 1 else "x"
+                result_emoji = "white_check_mark" if result == 1 else "x"
                 slack_client.reactions_add(
                     channel=resolved_channel,
                     name=result_emoji,
@@ -202,18 +212,18 @@ try:
                     print(f"Error adding result reaction: {e}")
 
         # Try to get permalink
-        try:
-            permalink_response = slack_client.chat_getPermalink(
-                channel=resolved_channel,
-                message_ts=ts
-            )
-            if permalink_response["ok"]:
-                permalink = permalink_response["permalink"]
-                with open("gemini-link.txt", "w") as f:
-                    f.write(permalink)
-                print(f"Link written to gemini-link.txt: {permalink}")
-        except SlackApiError as e:
-            print(f"Could not get permalink: {e}")
+        # try:
+        #     permalink_response = slack_client.chat_getPermalink(
+        #         channel=resolved_channel,
+        #         message_ts=ts
+        #     )
+        #     if permalink_response["ok"]:
+        #         permalink = permalink_response["permalink"]
+        #         with open("gemini-link.txt", "w") as f:
+        #             f.write(permalink)
+        #         print(f"Link written to gemini-link.txt: {permalink}")
+        # except SlackApiError as e:
+        #     print(f"Could not get permalink: {e}")
 
 except SlackApiError as e:
     print(f"Error posting message: {e.response['error']}")

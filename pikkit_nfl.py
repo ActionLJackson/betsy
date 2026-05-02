@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+from cryptography import utils
+import base64
+import hashlib
+import json
+import csv
+import requests
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.backends import default_backend
+
+# The hardcoded AES key used by Pikkit's frontend
+PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
+
+def decrypt_pikkit_payload(response_text: str) -> dict:
+    """
+    Decrypts a payload returned by the Pikkit API.
+    Sometimes the API returns plain JSON, and sometimes it's encrypted with AES.
+    """
+    if not response_text:
+        return {}
+        
+    # First, try to parse it as plain JSON
+    try:
+        return json.loads(response_text)
+    except json.JSONDecodeError:
+        pass # Not plain JSON, proceed to decryption
+        
+    try:
+        # Strip quotes if present
+        response_text = response_text.strip('\"')
+        
+        # Decode the base64 payload
+        encrypted_bytes = base64.b64decode(response_text)
+        
+        # CryptoJS "Salted__" format:
+        # Bytes 0-7: "Salted__" (8 bytes)
+        # Bytes 8-15: Salt (8 bytes)
+        # Bytes 16+: Ciphertext
+        if encrypted_bytes[:8] != b'Salted__':
+            raise ValueError("Invalid payload: Missing 'Salted__' prefix and not valid JSON")
+            
+        salt = encrypted_bytes[8:16]
+        ciphertext = encrypted_bytes[16:]
+        
+        # CryptoJS uses EVP_BytesToKey (MD5) to derive the 32-byte Key and 16-byte IV
+        key_iv = b''
+        prev = b''
+        while len(key_iv) < 48: # 32 bytes for Key + 16 bytes for IV
+            prev = hashlib.md5(prev + PIKKIT_AES_PASSPHRASE + salt).digest()
+            key_iv += prev
+            
+        key = key_iv[:32]
+        iv = key_iv[32:48]
+        
+        # Decrypt using AES-CBC
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
+        decryptor = cipher.decryptor()
+        padded_plaintext = decryptor.update(ciphertext) + decryptor.finalize()
+        
+        # PKCS7 unpadding
+        padding_len = padded_plaintext[-1]
+        plaintext = padded_plaintext[:-padding_len]
+        
+        # Parse and return JSON
+        return json.loads(plaintext.decode('utf-8'))
+        
+    except Exception as e:
+        print(f"Error parsing/decrypting payload: {e}")
+        return {}
+
+
+def fetch_event_list(session_id: str, week: str, sport: str, utc_hour_offset: int = -4):
+    """
+    Fetches the list of events (games) for a given date.
+    Returns the decrypted JSON containing eventIDs.
+    """
+    url = "https://prod-website.pikkit.app/league/events"
+    
+    headers = {
+        "Authorization": session_id,
+        "Origin": "https://app.pikkit.com",
+        "Referer": "https://app.pikkit.com/",
+        "Accept": "application/json, text/plain, */*",
+        "Sec-Ch-Ua": "\"Chromium\";v=\"147\", \"Google Chrome\";v=\"147\", \"Not_A Brand\";v=\"99\"",
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": "\"macOS\"",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    }
+    
+    params = {
+        "league": sport,
+        "week": week,
+        "utc_hour_offset": utc_hour_offset,
+        "offset": 0
+    }
+
+    
+    print(f"Fetching event list for week {week}...")
+    response = requests.get(url, headers=headers, params=params)
+    
+    if response.status_code == 200:
+        encrypted_response = response.text.strip('\"')
+        return decrypt_pikkit_payload(encrypted_response)
+    else:
+        print(f"Failed to fetch event list: HTTP {response.status_code}")
+        return None
+
+def fetch_event_foryou(event_id: str, session_id: str):
+    """
+    Fetches the specific event data, including % bets and % tickets.
+    """
+    url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
+    
+    headers = {
+        "Authorization": session_id,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
+    }
+    
+    print(f"Fetching data for event: {event_id}...")
+    response = requests.get(url, headers=headers)
+    
+    if response.status_code == 200:
+        encrypted_response = response.text.strip('\"')
+        return decrypt_pikkit_payload(encrypted_response)
+    else:
+        print(f"Failed to fetch event data: HTTP {response.status_code}")
+        return None
+
+if __name__ == "__main__":
+    from datetime import datetime, timedelta
+    import time
+    import argparse
+    
+    parser = argparse.ArgumentParser(description="Fetch and decrypt Pikkit events.")
+    parser.add_argument('--append', action='store_true', help="Append to the CSV without overwriting or writing headers")
+    args = parser.parse_args()
+     
+    # 1. Provide your Session ID
+    session_id = "76a58b36c89f6c7dd4188e46"
+        
+    csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_nfl.csv"
+    
+    if not args.append:
+        # Open CSV in write mode once to write headers
+        with open(csv_filename, 'w', newline='') as f:
+            writer = csv.writer(f)
+            header = [
+                'week', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            ]
+            writer.writerow(header)
+
+    # Loop over the days
+    for i in range(9,22):
+        
+        # 3. Fetch the event list for the day
+        #events_data = fetch_event_list(session_id, i, "nfl")
+        with open(f"response_week_{i}.json", "r") as f:
+            events_data = json.load(f)
+    
+        if events_data and isinstance(events_data, list):
+            print(f"\n--- Found {len(events_data)} events for {i} ---")
+            
+            # Loop over every event on this day
+            for item in events_data:
+                # Some items might be headers or other types, make sure it's an event
+                if item.get("type") != "event" or "value" not in item:
+                    continue
+                    
+                event_id = item["value"].get("_id")
+                if not event_id:
+                    continue
+                    
+                # 4. Fetch the specific event data
+                event_data = fetch_event_foryou(event_id, session_id)
+                with open(f"response_{event_id}.json", "w") as f:
+                    json.dump(event_data, f, indent=4)
+                if event_data:
+                    # Extract info
+                    info = event_data.get('info', {})
+                    event_info = info.get('event_info', {})
+                    event_context = info.get('event_context', {}) or {}
+                    
+                    # Teams and ID
+                    extracted_event_id = info.get('_id', event_id)
+                    home_team = event_info.get('home', {}).get('full', '')
+                    road_team = event_info.get('away', {}).get('full', '')
+                    
+                    print(f"Extracting Data: {road_team} @ {home_team}")
+                    
+                    # Scores
+                    home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
+                    road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                    
+                    # Community overall stats
+                    community = event_data.get('community') or {}
+                    total_wagered = community.get('total_wagered', 0)
+                    num_picks = community.get('num_picks', 0)
+                    
+                    # Home moneyline splits
+                    breakdowns = community.get('breakdowns', {})
+                    moneyline = breakdowns.get('moneyline', {})
+                    home_ml = moneyline.get('home', {})
+                    
+                    home_handle = home_ml.get('handle', 0)
+                    home_bets = home_ml.get('bets', 0)
+                    home_bet_pct = home_ml.get('bet_pct', 0)
+                    home_handle_pct = home_ml.get('handle_pct', 0)
+                    
+                    # Home spread splits
+                    spread = breakdowns.get('spread', {})
+                    home_spread = spread.get('home', {})
+                    
+                    home_spread_handle = home_spread.get('handle', 0)
+                    home_spread_bets = home_spread.get('bets', 0)
+                    home_spread_bet_pct = home_spread.get('bet_pct', 0)
+                    home_spread_handle_pct = home_spread.get('handle_pct', 0)
+
+                    # Over total splits
+                    totals = breakdowns.get('total', {})
+                    over_total = totals.get('over', {})
+                    
+                    over_total_handle = over_total.get('handle', 0)
+                    over_total_bets = over_total.get('bets', 0)
+                    over_total_bet_pct = over_total.get('bet_pct', 0)
+                    over_total_handle_pct = over_total.get('handle_pct', 0)
+
+                    # Line movement changes
+                    line_movement = event_data.get('line_movement') or {}
+                    lm_total_change = line_movement.get('total', {}).get('change', 0)
+                    lm_spread_change = line_movement.get('spread', {}).get('change', 0)
+                    lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
+                    
+                    # Append to CSV
+                    with open(csv_filename, 'a', newline='') as f:
+                        writer = csv.writer(f)
+                        row = [
+                            i, 'NFL', home_team, road_team, home_points, road_points,
+                            total_wagered, num_picks, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                            home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
+                            over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
+                            lm_total_change, lm_spread_change, lm_ml_change
+                        ]
+                        writer.writerow(row)
+                
+                # Sleep briefly to avoid getting rate limited by their API
+                time.sleep(3)
+        else:
+            print(f"No valid event data found for week {i}.")
+            
+    print(f"\nAll done! Check {csv_filename} for your complete dataset.")

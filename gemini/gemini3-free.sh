@@ -4,21 +4,28 @@ GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
-QUALITY=${5-"balanced"}
+PIKKIT_FILE=${5:-}
 
 # Read split files from ~/todays_splits and build context string
 SPLITS_DIR=../todays_splits
+PIKKIT_DIR=../pikkit
 SPLITS_CONTEXT=""
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
   # MAJOR.md: load the 5 combined source files
-  MAJOR_FILES=("dk.all.md" "circa.all.md" "pregame_ml.md" "pregame_totals.md" "pregame_sides.md")
+  MAJOR_FILES=("dk.all.md" "circa.all.md")
   for fname in "${MAJOR_FILES[@]}"; do
     f="$SPLITS_DIR/$fname"
     [ -f "$f" ] || continue
     content=$(cat "$f")
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
   done
+elif [ -n "$PIKKIT_FILE" ]; then
+ f="$PIKKIT_DIR/$PIKKIT_FILE"
+  if [ -f "$f" ]; then
+    content=$(cat "$f")
+    SPLITS_CONTEXT="[${PIKKIT_FILE}]:\n${content}\n\n"
+  fi
 else
   # Normal case: just load the single sport file
   f="$SPLITS_DIR/$SPORT_MD"
@@ -62,7 +69,16 @@ export API_RESPONSE=$(cat approval.md)
 
 # Send analysis to slack
 # Extract score from approval.md so we can add the correct reactions to the original pick
-SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?/10' approval.md | head -1 | cut -d'/' -f1)
+SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+if [ -z "$SCORE" ]; then
+    if grep -q "MAD_GOOD_BET" approval.md; then
+        SCORE=8
+    elif grep -q "VERY_BAD_BET" approval.md; then
+        SCORE=2
+    else
+        SCORE=0
+    fi
+fi
 SCORE=${SCORE:-0}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then

@@ -191,7 +191,7 @@ if __name__ == "__main__":
             row = c.fetchone()
             if c.rowcount == 0:
                 message = message + " -- " + item['pick']
-                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
+                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message):
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
                     print(f"printing to slack: {message}")
@@ -279,7 +279,7 @@ if __name__ == "__main__":
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
                     if slack_message_id is not None:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", str(slack_message_id), "--result", str(t)])
+                        call(["./post_slack.py", "", "ai-service-plays", "--reply-to", str(slack_message_id), "--result", str(t)])
 
         except Exception as e:
             print(e)

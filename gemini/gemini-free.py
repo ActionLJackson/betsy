@@ -10,12 +10,28 @@ def generate():
     )
 
     model = "gemma-4-31b-it"
+    # Build parts: prompt first, then any optional gs:// URIs or local paths from extra args
+    parts = [types.Part.from_text(text=sys.argv[1])]
+
+    for arg in sys.argv[2:]:
+        if arg.startswith("gs://"):
+            parts.append(types.Part.from_uri(file_uri=arg, mime_type="text/markdown"))
+            print(f"[gemini-free] Attached GCS URI: {arg}", file=sys.stderr)
+        elif os.path.isfile(arg):
+            with open(arg, "r", encoding="utf-8", errors="replace") as fh:
+                content = fh.read().strip()
+            if content:
+                parts.append(types.Part.from_text(text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"))
+                print(f"[gemini-free] Attached local file: {arg}", file=sys.stderr)
+            else:
+                print(f"[gemini-free] WARNING: empty file, skipping: {arg}", file=sys.stderr)
+        else:
+            print(f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}", file=sys.stderr)
+
     contents = [
         types.Content(
             role="user",
-            parts=[
-                types.Part.from_text(text=sys.argv[1]),
-            ],
+            parts=parts,
         ),
     ]
     tools = [

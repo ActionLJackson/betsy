@@ -23,3 +23,5 @@ venv
 answer.txt
 test.txt
 *_token.json
+pikkit_splits/*.json
+pikkit_splits/*.csv

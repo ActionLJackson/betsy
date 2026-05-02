@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 from cryptography import utils
 import base64
 import hashlib
@@ -129,32 +130,45 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch and decrypt Pikkit events.")
     parser.add_argument('--append', action='store_true', help="Append to the CSV without overwriting or writing headers")
     parser.add_argument('--sport', type=str, required=True, help="Sport/league to fetch data for (e.g., ncaab, tennis, nba)")
-    parser.add_argument('--start_date', type=str, required=True, help="Start date in YYYY-MM-DD format")
+    parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
+    parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
     args = parser.parse_args()
     
+    if not args.start_date and not args.today:
+        parser.error("Either --start_date or --today must be provided.")
+        
     # 1. Provide your Session ID
-    session_id = "8e481153cc03691552e4760e"
+    session_id = "76a58b36c89f6c7dd4188e46"
     
     # 2. Setup date range
-    if args.end_date:
-        end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+    if args.today:
+        start_date = datetime.now().date()
+        end_date = start_date
     else:
-        end_date = (datetime.now() - timedelta(days=1)).date()
-        
-    start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
+        if args.end_date:
+            end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+        else:
+            end_date = (datetime.now() - timedelta(days=1)).date()
+            
+        start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
-    csv_filename = f"/Users/joe/git/betsy/pikkit_{args.sport}.csv"
+    csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{args.sport}.csv"
     
     if not args.append:
         # Open CSV in write mode once to write headers
         with open(csv_filename, 'w', newline='') as f:
             writer = csv.writer(f)
-            writer.writerow([
-                'event_id', 'date', 'home_team', 'road_team', 'home_points', 'road_points',
+            header = [
+                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
                 'lm_total_change', 'lm_spread_change', 'lm_ml_change'
-            ])
+            ]
+            if not args.today:
+                header.insert(0, 'event_id')
+            writer.writerow(header)
             
     # Generate list of dates to process
     current_date = start_date
@@ -184,6 +198,8 @@ if __name__ == "__main__":
                     
                 # 4. Fetch the specific event data
                 event_data = fetch_event_foryou(event_id, session_id)
+                with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
+                    json.dump(event_data, f, indent=4)
                 if event_data:
                     # Extract info
                     info = event_data.get('info', {})
@@ -204,7 +220,7 @@ if __name__ == "__main__":
                     # Community overall stats
                     community = event_data.get('community') or {}
                     total_wagered = community.get('total_wagered', 0)
-                    num_picks = community.get('num_picks', 0)
+                    num_bets = community.get('num_picks', 0)
                     
                     # Home moneyline splits
                     breakdowns = community.get('breakdowns', {})
@@ -215,6 +231,24 @@ if __name__ == "__main__":
                     home_bets = home_ml.get('bets', 0)
                     home_bet_pct = home_ml.get('bet_pct', 0)
                     home_handle_pct = home_ml.get('handle_pct', 0)
+
+                    # Home spread splits
+                    spread = breakdowns.get('spread', {})
+                    home_spread = spread.get('home', {})
+                    
+                    home_spread_handle = home_spread.get('handle', 0)
+                    home_spread_bets = home_spread.get('bets', 0)
+                    home_spread_bet_pct = home_spread.get('bet_pct', 0)
+                    home_spread_handle_pct = home_spread.get('handle_pct', 0)
+
+                    # Over total splits
+                    totals = breakdowns.get('total', {})
+                    over_total = totals.get('over', {})
+                    
+                    over_total_handle = over_total.get('handle', 0)
+                    over_total_bets = over_total.get('bets', 0)
+                    over_total_bet_pct = over_total.get('bet_pct', 0)
+                    over_total_handle_pct = over_total.get('handle_pct', 0)
                     
                     # Line movement changes
                     line_movement = event_data.get('line_movement') or {}
@@ -225,11 +259,16 @@ if __name__ == "__main__":
                     # Append to CSV
                     with open(csv_filename, 'a', newline='') as f:
                         writer = csv.writer(f)
-                        writer.writerow([
-                            extracted_event_id, date_str,home_team, road_team, home_points, road_points,
-                            total_wagered, num_picks, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                        row = [
+                            date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
+                            total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                            home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
+                            over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
                             lm_total_change, lm_spread_change, lm_ml_change
-                        ])
+                        ]
+                        if not args.today:
+                            row.insert(0, extracted_event_id)
+                        writer.writerow(row)
                 
                 # Sleep briefly to avoid getting rate limited by their API
                 time.sleep(2)

@@ -117,7 +117,22 @@ def main():
                         subprocess.call(["./post_slack.py", cached, "nhl"])
                 else:
                     print("Running Gemini for JD picks.")
-                    subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md"], cwd="gemini/")
+                    message_id = None
+                    candidate_files = [
+                        f'slack-msg-ts-nhl.txt',
+                        f'../slack-msg-ts-nhl.txt',
+                        'slack-msg-ts.txt',
+                        '../slack-msg-ts.txt',
+                    ]
+                    for id_file in candidate_files:
+                        if os.path.isfile(id_file):
+                            with open(id_file) as f:
+                                parts = f.read().strip().split(':')
+                                if len(parts) == 2:
+                                    message_id = parts[1]
+                            break
+
+                    subprocess.run(["bash", "gemini-free.sh", jd_picks_path, message_id, "MAJOR.md"], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
