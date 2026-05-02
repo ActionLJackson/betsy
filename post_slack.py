@@ -55,23 +55,23 @@ if not message:
 if reply_to_ts:
     # Try channel-specific file first (e.g. slack-msg-ts-ai-service-plays.txt)
     # then fall back to the generic file, checking both local and parent dirs
-    candidate_files = [
-        f'slack-msg-ts-{channel_name}.txt',
-        f'../slack-msg-ts-{channel_name}.txt',
-        'slack-msg-ts.txt',
-        '../slack-msg-ts.txt',
-    ]
-    for id_file in candidate_files:
-        if os.path.isfile(id_file):
-            with open(id_file) as f:
-                parts = f.read().strip().split(':')
-                if len(parts) == 2:
-                    channel_name = parts[0]
-            break
+    # candidate_files = [
+    #     f'slack-msg-ts-{channel_name}.txt',
+    #     f'../slack-msg-ts-{channel_name}.txt',
+    #     'slack-msg-ts.txt',
+    #     '../slack-msg-ts.txt',
+    # ]
+    # for id_file in candidate_files:
+    #     if os.path.isfile(id_file):
+    #         with open(id_file) as f:
+    #             parts = f.read().strip().split(':')
+    #             if len(parts) == 2:
+    #                 channel_name = parts[0]
+    #         break
 
-# Ensure channel name has no leading '#'
-if channel_name.startswith('#'):
-    channel_name = channel_name[1:]
+    # Ensure channel name has no leading '#'
+    if channel_name.startswith('#'):
+        channel_name = channel_name[1:]
 
 # ---------------------------------------------------------------------------
 # Main logic
