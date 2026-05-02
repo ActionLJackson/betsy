@@ -153,7 +153,7 @@ if __name__ == "__main__":
             
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
-    csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{args.sport}.csv"
+    csv_filename = f"pikkit/{args.sport}.csv"
     
     if not args.append:
         # Open CSV in write mode once to write headers
