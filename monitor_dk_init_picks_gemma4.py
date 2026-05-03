@@ -191,7 +191,7 @@ if __name__ == "__main__":
             row = c.fetchone()
             if c.rowcount == 0:
                 message = message + " -- " + item['pick']
-                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message) or ("Will Hill" in message) or ("Wes Reynolds" in message):
+                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
                     print("skipping Dustin and Jensen")
                     message = add_bold_encoding(message, False)
                     print(f"printing to slack: {message}")
