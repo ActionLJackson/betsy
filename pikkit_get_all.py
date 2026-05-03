@@ -7,6 +7,10 @@ import requests
 import os
 import time
 import argparse
+import tarfile
+import tempfile
+import shutil
+import atexit
 from datetime import datetime, timedelta
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
@@ -128,6 +132,7 @@ def write_csv_headers_if_needed(csv_filename, include_event_id=True):
             writer = csv.writer(f)
             header = [
                 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'spread', 'total_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
@@ -164,6 +169,21 @@ if __name__ == "__main__":
         
     os.makedirs("/Users/joe/git/betsy/pikkit_splits", exist_ok=True)
     
+    # Tarfile cache setup
+    tar_path = os.path.expanduser("~/tmp/pikkit_response.tar.gz")
+    cache_dir = None
+    if os.path.exists(tar_path):
+        print(f"Extracting tar archive {tar_path} to temporary cache. This may take a moment...")
+        cache_dir = tempfile.mkdtemp()
+        
+        def cleanup():
+            shutil.rmtree(cache_dir, ignore_errors=True)
+        atexit.register(cleanup)
+        
+        with tarfile.open(tar_path, "r:*") as tar:
+            tar.extractall(path=cache_dir)
+        print("Tar archive extraction complete.")
+        
     current_date = start_date
     while current_date <= end_date:
         date_str = current_date.strftime("%Y-%m-%d")
@@ -198,9 +218,23 @@ if __name__ == "__main__":
                         if league_name == "mlb":
                             continue
                         
-                        event_data = fetch_event_foryou(event_id, session_id)
-                        with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
-                            json.dump(event_data, f, indent=4)
+                        event_data = None
+                        
+                        # First check the local tar cache if it exists
+                        if cache_dir:
+                            cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
+                            if os.path.exists(cached_file):
+                                print(f"[{league_name.upper()}] Loading {event_id} from tar cache...")
+                                with open(cached_file, 'r') as f:
+                                    event_data = json.load(f)
+                        
+                        # If not in cache, fallback to the API
+                        if not event_data:
+                            event_data = fetch_event_foryou(event_id, session_id)
+                            # Only sleep if we actually hit the API
+                            time.sleep(2)
+                            with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
+                                json.dump(event_data, f, indent=4)
                             
                         if event_data:
                             info = event_data.get('info', {})
@@ -257,10 +291,22 @@ if __name__ == "__main__":
                             lm_spread_change = line_movement.get('spread', {}).get('change', 0)
                             lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
                             
+                            # Extract spread and total_line from closing_line
+                            closing_lines = event_data.get('closing_line', [])
+                            spread_line = 0
+                            total_line = 0
+                            for cl in closing_lines:
+                                if cl.get("key") == "full":
+                                    odds = cl.get("odds", {})
+                                    spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
+                                    total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                    break
+                            
                             with open(csv_filename, 'a', newline='') as f:
                                 writer = csv.writer(f)
                                 row = [
                                     date_str, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
+                                    spread_line, total_line,
                                     total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                                     home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                                     over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,

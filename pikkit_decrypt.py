@@ -153,7 +153,7 @@ if __name__ == "__main__":
             
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
-    csv_filename = f"pikkit/{args.sport}.csv"
+    csv_filename = f"pikkit_splits/{args.sport}.csv"
     
     if not args.append:
         # Open CSV in write mode once to write headers
@@ -161,6 +161,7 @@ if __name__ == "__main__":
             writer = csv.writer(f)
             header = [
                 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'spread', 'total_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
@@ -250,17 +251,28 @@ if __name__ == "__main__":
                     over_total_bet_pct = over_total.get('bet_pct', 0)
                     over_total_handle_pct = over_total.get('handle_pct', 0)
                     
-                    # Line movement changes
                     line_movement = event_data.get('line_movement') or {}
                     lm_total_change = line_movement.get('total', {}).get('change', 0)
                     lm_spread_change = line_movement.get('spread', {}).get('change', 0)
                     lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
+                    
+                    # Extract spread and total_line from closing_line
+                    closing_lines = event_data.get('closing_line', [])
+                    spread_line = 0
+                    total_line = 0
+                    for cl in closing_lines:
+                        if cl.get("key") == "full":
+                            odds = cl.get("odds", {})
+                            spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
+                            total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                            break
                     
                     # Append to CSV
                     with open(csv_filename, 'a', newline='') as f:
                         writer = csv.writer(f)
                         row = [
                             date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
+                            spread_line, total_line,
                             total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                             home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                             over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
@@ -271,7 +283,7 @@ if __name__ == "__main__":
                         writer.writerow(row)
                 
                 # Sleep briefly to avoid getting rate limited by their API
-                time.sleep(2)
+                time.sleep(3)
         else:
             print(f"No valid event data found for {date_str}.")
             
