@@ -227,7 +227,7 @@ if __name__ == "__main__":
                         total_wagered = community.get('total_wagered', 0)
                         num_bets = community.get('num_picks', 0)
                         
-                        breakdowns = community.get('br`eakdowns', {})
+                        breakdowns = community.get('breakdowns', {})
                         
                         # Moneyline
                         moneyline = breakdowns.get('moneyline', {})
