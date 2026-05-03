@@ -52,6 +52,7 @@ def main():
             if 'spread' not in header:
                 header.insert(insert_idx, 'spread')
                 header.insert(insert_idx + 1, 'total_line')
+                header.insert(insert_idx + 2, 'moneyline')
                 needs_header_insert = True
                 
             updated_rows = [header]
@@ -64,6 +65,7 @@ def main():
                 event_id = row[0]
                 spread_line = 0
                 total_line = 0
+                moneyline_line = 0.0
                 
                 # Check for the JSON file in the extracted tar cache
                 json_path = os.path.join(cache_dir, f"response_{event_id}.json")
@@ -71,26 +73,30 @@ def main():
                     try:
                         with open(json_path, 'r') as f:
                             event_data = json.load(f)
-                            closing_lines = event_data.get('closing_line', [])
+                            # Fallback to 'odds' array if 'closing_line' doesn't exist
+                            closing_lines = event_data.get('closing_line') or event_data.get('odds') or []
                             for cl in closing_lines:
                                 if cl.get("key") == "full":
                                     odds = cl.get("odds", {})
                                     spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
                                     total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                    moneyline_line = odds.get("moneyline", {}).get("home", {}).get("odds") or ""
                                     break
                     except Exception as e:
                         print(f"  -> Error parsing JSON for {event_id}: {e}")
                 
                 # Insert or update the row with the new data
-                if needs_header_insert and len(row) == len(header) - 2:
+                if needs_header_insert and len(row) == len(header) - 3:
                     # CSV didn't have the columns previously, so we insert them
                     row.insert(insert_idx, spread_line)
                     row.insert(insert_idx + 1, total_line)
+                    row.insert(insert_idx + 2, moneyline_line)
                     updated_count += 1
                 elif len(row) == len(header):
                     # The columns already exist in the row, so we just overwrite/update them
                     row[insert_idx] = spread_line
                     row[insert_idx + 1] = total_line
+                    row[insert_idx + 2] = moneyline_line
                     updated_count += 1
                 else:
                     # Row length is mismatched, skip modification

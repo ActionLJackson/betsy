@@ -68,10 +68,11 @@ def main():
         SET tickets_pk=%s, tickets_pk_t=%s, tickets_pk_ml=%s, 
             cash_pk=%s, cash_pk_t=%s, cash_pk_ml=%s, pk_id=%s,
             total_wagered_pk=%s, num_bets_pk=%s,
-            lm_total_change_pk=%s, lm_spread_change_pk=%s, lm_ml_change_pk=%s
+            lm_total_change_pk=%s, lm_spread_change_pk=%s, lm_ml_change_pk=%s,
+            close_spread_pk=%s, close_total_pk=%s, close_ml_pk=%s
         WHERE left(sport,3)=%s 
           AND date::date = %s::date 
-          AND (away_team = %s AND home_team = %s) 
+          AND (away_team = %s OR home_team = %s) 
         RETURNING id
     """
 
@@ -89,50 +90,67 @@ def main():
                 if row[0] == 'event_id':
                     continue
                 
-                # Based on the 23-column format of pikkit_mlb.csv
+                # Based on the latest CSV format from pikkit_decrypt.py
                 event_id = row[0]
                 date = row[1]
-                home_team_raw = row[2]
-                away_team_raw = row[3]
+                # row[2] is sport/league_name
+                home_team_raw = row[3]
+                away_team_raw = row[4]
                 
                 home_team = translate_team_name_to_code(home_team_raw)
                 away_team = translate_team_name_to_code(away_team_raw)
                 
+                try:
+                    close_spread_pk = float(row[7])
+                except ValueError:
+                    close_spread_pk = 0.0
+                    
+                try:
+                    close_total_pk = float(row[8])
+                except ValueError:
+                    close_total_pk = 0.0
+
+                try:
+                    close_ml_pk = float(row[9]) if row[9] else None
+                except (ValueError, IndexError):
+                    close_ml_pk = None
+                
                 # Extract % fields (multiplying by 100 to store as int, matching DK style)
-                tickets_pk_ml = parse_perc(row[10]) # home_bet_pct
-                cash_pk_ml = parse_perc(row[11])    # home_handle_pct
+                tickets_pk_ml = parse_perc(row[13]) # home_bet_pct
+                cash_pk_ml = parse_perc(row[14])    # home_handle_pct
                 
-                tickets_pk = parse_perc(row[14])    # home_spread_bet_pct
-                cash_pk = parse_perc(row[15])       # home_spread_handle_pct
+                tickets_pk = parse_perc(row[17])    # home_spread_bet_pct
+                cash_pk = parse_perc(row[18])       # home_spread_handle_pct
                 
-                tickets_pk_t = parse_perc(row[18])  # over_total_bet_pct
-                cash_pk_t = parse_perc(row[19])     # over_total_handle_pct
+                tickets_pk_t = parse_perc(row[21])  # over_total_bet_pct
+                cash_pk_t = parse_perc(row[22])     # over_total_handle_pct
                 
                 try:
-                    total_wagered_pk = float(row[6])
+                    total_wagered_pk = float(row[9])
                 except ValueError:
                     total_wagered_pk = 0.0
 
                 try:
-                    num_bets_pk = int(row[7])
+                    num_bets_pk = int(row[10])
                 except ValueError:
                     num_bets_pk = 0
 
                 try:
-                    lm_total_change_pk = float(row[20])
+                    lm_total_change_pk = parse_perc(row[23])
                 except ValueError:
                     lm_total_change_pk = 0.0
 
                 try:
-                    lm_spread_change_pk = float(row[21])
+                    lm_spread_change_pk = parse_perc(row[24])
                 except ValueError:
                     lm_spread_change_pk = 0.0
 
                 try:
-                    lm_ml_change_pk = float(row[22])
+                    lm_ml_change_pk = parse_perc(row[25])
                 except ValueError:
                     lm_ml_change_pk = 0.0
-                
+
+               
                 processed += 1
 
                 try:
@@ -141,6 +159,7 @@ def main():
                         cash_pk, cash_pk_t, cash_pk_ml, event_id,
                         total_wagered_pk, num_bets_pk, 
                         lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
+                        close_spread_pk, close_total_pk, close_ml_pk,
                         args.sport.upper()[:3],
                         date, away_team, home_team
                     ))

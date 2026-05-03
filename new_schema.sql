@@ -1,13 +1,5 @@
 ALTER TABLE sports.data
-ADD COLUMN tickets_pk INTEGER,
-ADD COLUMN tickets_pk_t INTEGER,
-ADD COLUMN tickets_pk_ml INTEGER,
-ADD COLUMN cash_pk INTEGER,
-ADD COLUMN cash_pk_t INTEGER,
-ADD COLUMN cash_pk_ml INTEGER,
-ADD COLUMN pk_id TEXT,
-ADD COLUMN total_wagered_pk DOUBLE PRECISION,
-ADD COLUMN num_bets_pk INTEGER,
-ADD COLUMN lm_total_change_pk DOUBLE PRECISION,
-ADD COLUMN lm_spread_change_pk DOUBLE PRECISION,
-ADD COLUMN lm_ml_change_pk DOUBLE PRECISION;
+ADD COLUMN close_spread_pk DOUBLE PRECISION,
+ADD COLUMN close_ml_pk DOUBLE PRECISION,
+ADD COLUMN close_total_pk DOUBLE PRECISION
+
