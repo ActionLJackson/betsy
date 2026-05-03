@@ -151,7 +151,10 @@ def write_csv_headers_if_needed(csv_filename):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch Pikkit today data")
     parser.add_argument("--import_db", action="store_true", help="Call import_to_pgsql.py for each sport after extraction")
+    parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
     args = parser.parse_args()
+
+    ignore_sports = set(s.strip().lower() for s in args.ignore_sports.split(',') if s.strip())
 
     # 1. Provide your Session ID
     session_id = "76a58b36c89f6c7dd4188e46"
@@ -206,7 +209,7 @@ if __name__ == "__main__":
                         league_obj = item.get("value", {}).get("event_info", {}).get("league", {})
                         league_name = league_obj.get("short", "unknown").lower()
                         
-                    if league_name == "golf":
+                    if league_name in ignore_sports:
                         continue
                     event_data = None
                     # First check the local tar cache if it exists
