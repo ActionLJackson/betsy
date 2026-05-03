@@ -271,14 +271,14 @@ if __name__ == "__main__":
                         (outcome, int(midd))
                     )
                     row = c.fetchone()
-                    slack_message_id = row[0] if row else None
+                    slack_message_id = row[0] if row else 0
                     t = 0
                     if outcome:
                         t = 1
                     else:
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
-                    if slack_message_id is not None:
+                    if slack_message_id > 0:
                         call(["./post_slack.py", "", "ai-service-plays", "--reply-to", str(slack_message_id), "--result", str(t)])
 
         except Exception as e:
