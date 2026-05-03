@@ -241,6 +241,18 @@ if __name__ == "__main__":
                             event_info = info.get('event_info', {})
                             event_context = info.get('event_context', {}) or {}
                             
+                            event_date_ts = date_str
+                            start_time_str = info.get('start_time')
+                            if start_time_str:
+                                try:
+                                    from zoneinfo import ZoneInfo
+                                    from datetime import datetime
+                                    dt_utc = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
+                                    dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
+                                    event_date_ts = dt_est.strftime("%Y-%m-%d %H:%M:00")
+                                except Exception as e:
+                                    print(f"Error parsing start_time {start_time_str}: {e}")
+                            
                             extracted_event_id = info.get('_id', event_id)
                             home_team = event_info.get('home', {}).get('full', '')
                             road_team = event_info.get('away', {}).get('full', '')
@@ -305,7 +317,7 @@ if __name__ == "__main__":
                             with open(csv_filename, 'a', newline='') as f:
                                 writer = csv.writer(f)
                                 row = [
-                                    date_str, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
+                                    event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
                                     spread_line, total_line,
                                     total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                                     home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,

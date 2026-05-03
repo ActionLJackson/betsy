@@ -9,6 +9,9 @@ import tarfile
 import tempfile
 import shutil
 import atexit
+import argparse
+import subprocess
+import csv
 from datetime import datetime
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
@@ -131,7 +134,25 @@ def write_md_headers_if_needed(md_filename):
             f.write("| " + " | ".join(header) + " |\n")
             f.write("|" + "|".join(["---" for _ in header]) + "|\n")
 
+def write_csv_headers_if_needed(csv_filename):
+    if not os.path.exists(csv_filename) or os.path.getsize(csv_filename) == 0:
+        with open(csv_filename, 'w', newline='') as f:
+            writer = csv.writer(f)
+            header = [
+                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'spread', 'total_line',
+                'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            ]
+            writer.writerow(header)
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch Pikkit today data")
+    parser.add_argument("--import_db", action="store_true", help="Call import_to_pgsql.py for each sport after extraction")
+    args = parser.parse_args()
+
     # 1. Provide your Session ID
     session_id = "76a58b36c89f6c7dd4188e46"
     
@@ -158,6 +179,7 @@ if __name__ == "__main__":
         print("Tar archive extraction complete.")
         
     offset = 0
+    extracted_leagues = set()
     while True:
         data = fetch_all_events(session_id, date_str, offset)
         if not data or "leagues" not in data:
@@ -208,6 +230,18 @@ if __name__ == "__main__":
                         info = event_data.get('info', {})
                         event_info = info.get('event_info', {})
                         event_context = info.get('event_context', {}) or {}
+                        
+                        event_date_ts = date_str
+                        start_time_str = info.get('start_time')
+                        if start_time_str:
+                            try:
+                                from zoneinfo import ZoneInfo
+                                from datetime import datetime
+                                dt_utc = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
+                                dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
+                                event_date_ts = dt_est.strftime("%Y-%m-%d %H:%M:00")
+                            except Exception as e:
+                                print(f"Error parsing start_time {start_time_str}: {e}")
                         
                         home_team = event_info.get('home', {}).get('full', '')
                         road_team = event_info.get('away', {}).get('full', '')
@@ -270,7 +304,7 @@ if __name__ == "__main__":
                                 break
                         
                         row = [
-                            date_str, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
+                            event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
                             spread_line, total_line,
                             total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                             home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
@@ -282,6 +316,14 @@ if __name__ == "__main__":
                         with open(md_filename, 'a') as f:
                             f.write("| " + " | ".join(row_str) + " |\n")
                             
+                        csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        write_csv_headers_if_needed(csv_filename)
+                        with open(csv_filename, 'a', newline='') as f:
+                            writer = csv.writer(f)
+                            writer.writerow(row)
+                            
+                        extracted_leagues.add(league_name_from_event)
+                            
                     # Sleep to avoid rate limiting
                     time.sleep(2)
         
@@ -290,4 +332,11 @@ if __name__ == "__main__":
         if not offset:
             break
             
-    print(f"\\nAll done! Extracted today's sports to today_splits/ directory.")
+    print(f"\\nAll done! Extracted today's sports to today_splits/ and pikkit_splits/ directories.")
+    
+    if args.import_db:
+        print("\nStarting database imports...")
+        for league in extracted_leagues:
+            print(f"Running import_to_pgsql.py for {league}...")
+            subprocess.run(["python3", "import_to_pgsql.py", "--sport", league], cwd="/Users/joe/git/betsy/pikkit_splits")
+        print("Database imports complete.")

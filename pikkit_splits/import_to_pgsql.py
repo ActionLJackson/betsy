@@ -64,15 +64,45 @@ def main():
     csv_file = f"pikkit_{args.sport.lower()}.csv"
     
     query = """
-        UPDATE sports.data 
-        SET tickets_pk=%s, tickets_pk_t=%s, tickets_pk_ml=%s, 
-            cash_pk=%s, cash_pk_t=%s, cash_pk_ml=%s, pk_id=%s,
-            total_wagered_pk=%s, num_bets_pk=%s,
-            lm_total_change_pk=%s, lm_spread_change_pk=%s, lm_ml_change_pk=%s,
-            close_spread_pk=%s, close_total_pk=%s, close_ml_pk=%s
-        WHERE left(sport,3)=%s 
-          AND date::date = %s::date 
-          AND (away_team = %s OR home_team = %s) 
+        INSERT INTO sports.data (
+            date, sport, home_team, away_team,
+            tickets_pk, tickets_pk_t, tickets_pk_ml, 
+            cash_pk, cash_pk_t, cash_pk_ml, pk_id,
+            total_wagered_pk, num_bets_pk,
+            lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
+            close_spread_pk, close_total_pk, close_ml_pk,
+            tickets, tickets_t, tickets_pg_ml,
+            cash, cash_t, cash_pg_ml,
+            close, total, close_ml,
+            wager_sum, raw_tix_sum
+        ) VALUES (
+            %s, %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s, %s,
+            %s, %s,
+            %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s,
+            %s, %s
+        ) ON CONFLICT (home_team, away_team, date) DO UPDATE SET
+            tickets_pk=EXCLUDED.tickets_pk, tickets_pk_t=EXCLUDED.tickets_pk_t, tickets_pk_ml=EXCLUDED.tickets_pk_ml,
+            cash_pk=EXCLUDED.cash_pk, cash_pk_t=EXCLUDED.cash_pk_t, cash_pk_ml=EXCLUDED.cash_pk_ml, pk_id=EXCLUDED.pk_id,
+            total_wagered_pk=EXCLUDED.total_wagered_pk, num_bets_pk=EXCLUDED.num_bets_pk,
+            lm_total_change_pk=EXCLUDED.lm_total_change_pk, lm_spread_change_pk=EXCLUDED.lm_spread_change_pk, lm_ml_change_pk=EXCLUDED.lm_ml_change_pk,
+            close_spread_pk=EXCLUDED.close_spread_pk, close_total_pk=EXCLUDED.close_total_pk, close_ml_pk=EXCLUDED.close_ml_pk,
+            tickets=COALESCE(sports.data.tickets, EXCLUDED.tickets),
+            tickets_t=COALESCE(sports.data.tickets_t, EXCLUDED.tickets_t),
+            tickets_pg_ml=COALESCE(sports.data.tickets_pg_ml, EXCLUDED.tickets_pg_ml),
+            cash=COALESCE(sports.data.cash, EXCLUDED.cash),
+            cash_t=COALESCE(sports.data.cash_t, EXCLUDED.cash_t),
+            cash_pg_ml=COALESCE(sports.data.cash_pg_ml, EXCLUDED.cash_pg_ml),
+            close=COALESCE(sports.data.close, EXCLUDED.close),
+            total=COALESCE(sports.data.total, EXCLUDED.total),
+            close_ml=COALESCE(sports.data.close_ml, EXCLUDED.close_ml),
+            wager_sum=COALESCE(sports.data.wager_sum, EXCLUDED.wager_sum),
+            raw_tix_sum=COALESCE(sports.data.raw_tix_sum, EXCLUDED.raw_tix_sum)
         RETURNING id
     """
 
@@ -137,17 +167,17 @@ def main():
 
                 try:
                     lm_total_change_pk = parse_perc(row[23])
-                except ValueError:
+                except (ValueError, IndexError):
                     lm_total_change_pk = 0.0
 
                 try:
                     lm_spread_change_pk = parse_perc(row[24])
-                except ValueError:
+                except (ValueError, IndexError):
                     lm_spread_change_pk = 0.0
 
                 try:
                     lm_ml_change_pk = parse_perc(row[25])
-                except ValueError:
+                except (ValueError, IndexError):
                     lm_ml_change_pk = 0.0
 
                
@@ -155,13 +185,16 @@ def main():
 
                 try:
                     cur.execute(query, (
+                        date, args.sport.upper()[:3], home_team, away_team,
                         tickets_pk, tickets_pk_t, tickets_pk_ml,
                         cash_pk, cash_pk_t, cash_pk_ml, event_id,
                         total_wagered_pk, num_bets_pk, 
                         lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
                         close_spread_pk, close_total_pk, close_ml_pk,
-                        args.sport.upper()[:3],
-                        date, away_team, home_team
+                        tickets_pk, tickets_pk_t, tickets_pk_ml,
+                        cash_pk, cash_pk_t, cash_pk_ml,
+                        close_spread_pk, close_total_pk, close_ml_pk,
+                        total_wagered_pk, num_bets_pk
                     ))
                     if cur.rowcount > 0:
                         res = cur.fetchone()

@@ -161,7 +161,7 @@ if __name__ == "__main__":
             writer = csv.writer(f)
             header = [
                 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
-                'spread', 'total_line',
+                'spread', 'total_line', 'home_moneyline_close', 
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
@@ -265,6 +265,7 @@ if __name__ == "__main__":
                             odds = cl.get("odds", {})
                             spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
                             total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                            moneyline = odds.get("moneyline", {}).get("home", {}).get("value") or 0
                             break
                     
                     # Append to CSV
@@ -272,7 +273,7 @@ if __name__ == "__main__":
                         writer = csv.writer(f)
                         row = [
                             date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
-                            spread_line, total_line,
+                            spread_line, total_line, moneyline,
                             total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                             home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                             over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
