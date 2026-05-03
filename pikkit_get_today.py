@@ -184,8 +184,9 @@ if __name__ == "__main__":
                         league_obj = item.get("value", {}).get("event_info", {}).get("league", {})
                         league_name = league_obj.get("short", "unknown").lower()
                         
-                    event_data = "GOLF"
-                    
+                    if league_name == "golf":
+                        continue
+
                     # First check the local tar cache if it exists
                     if cache_dir:
                         cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
