@@ -271,15 +271,17 @@ if __name__ == "__main__":
                         (outcome, int(midd))
                     )
                     row = c.fetchone()
-                    slack_message_id = row[0] if row else None
+                    slack_message_id = row[0] if row and row[0] is not None else 0
                     t = 0
                     if outcome:
                         t = 1
                     else:
                         t = -1
                     print(f"Updated mid={midd} result={outcome}, slack_message_id={slack_message_id}")
-                    if slack_message_id is not None:
-                        call(["./post_slack.py", message, "ai-service-plays", "--reply-to", slack_message_id, "--result", str(t)])
+                    if slack_message_id > 0:
+                        # Convert float to exactly 6 decimal places to ensure Slack API accepts it
+                        str_ts = f"{slack_message_id:.6f}"
+                        call(["./post_slack.py", "", "ai-service-plays", "--reply-to", str_ts, "--result", str(t)])
 
         except Exception as e:
             print(e)
