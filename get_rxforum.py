@@ -36,7 +36,7 @@ chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
 # Fixed: chrome_options keyword and service object
 driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
 
-url_to_open = "https://www.therx.com/forums/ai-service-plays-forum.216/#close"
+url_to_open = "https://www.therx.com/forums/service-plays-forum.216/#close"
 driver.get(url_to_open)
 
 time.sleep(15)
