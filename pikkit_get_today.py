@@ -186,7 +186,7 @@ if __name__ == "__main__":
                         
                     if league_name == "golf":
                         continue
-
+                    event_data = None
                     # First check the local tar cache if it exists
                     if cache_dir:
                         cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
