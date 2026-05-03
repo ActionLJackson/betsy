@@ -199,10 +199,11 @@ if __name__ == "__main__":
                         event_data = fetch_event_foryou(event_id, session_id)
                         # Only sleep if we actually hit the API
                         time.sleep(2)
-                        with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
-                            json.dump(event_data, f, indent=4)
+                        
                         
                     if event_data:
+                        with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
+                            json.dump(event_data, f, indent=4)
                         info = event_data.get('info', {})
                         event_info = info.get('event_info', {})
                         event_context = info.get('event_context', {}) or {}
