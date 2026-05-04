@@ -132,7 +132,7 @@ def main():
                                     message_id = parts[1]
                             break
 
-                    subprocess.run(["bash", "gemini-free.sh", jd_picks_path, message_id, "MAJOR.md"], cwd="gemini/")
+                    subprocess.run(["bash", "gemini3-free.sh", jd_picks_path, message_id, "MAJOR.md"], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
