@@ -180,7 +180,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid from temp.picks where mid = %s"
+        query = "select mid from temp.picks where mid = %s returning result"
 
         try:
             message = item['expert']
@@ -264,6 +264,8 @@ if __name__ == "__main__":
             else:
                 print("already have a record of this message")
                 outcome = item.get('outcome')
+                if row[0] != outcome:
+                    print(f"recorded outcome is different than real outcome for mid={midd}, {item['expert']} {item['pick']}: {row[0]} vs {outcome}")
                 # If the game has now finished, update the won column
                 if outcome is not None:
                     c.execute(
