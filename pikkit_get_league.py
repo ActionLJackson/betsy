@@ -333,8 +333,8 @@ if __name__ == "__main__":
                         writer = csv.writer(f)
                         writer.writerow(row)
                 
-                # Sleep briefly to avoid getting rate limited by their API
-                time.sleep(3)
+                    # Sleep briefly to avoid getting rate limited by their API
+                    time.sleep(3)
         else:
             print(f"No valid event data found for {date_str}.")
             
