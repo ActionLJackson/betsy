@@ -82,7 +82,19 @@ def get_slack_message_ts(channel='ai-service-plays'):
                     return parts[1]  # just the message ts portion
     return None
 
-
+def check_and_update_ratelimit(sport_code, timeout_sec=300):
+    marker_file = f".last_{sport_code}_update"
+    current_time = time.time()
+    last_update = 0
+    if os.path.exists(marker_file):
+        last_update = os.path.getmtime(marker_file)
+    if (current_time - last_update) > timeout_sec:
+        with open(marker_file, "w") as f:
+            f.write(str(current_time))
+        return True
+    else:
+        print(f"Skipping {sport_code} split updates (last update < {timeout_sec//60}m ago)")
+        return False
 def extract_picks_with_experts(file_path):
     # Open and read the HTML file
     with gzip.open(file_path, 'rb') as fp:
@@ -214,37 +226,45 @@ if __name__ == "__main__":
                     filename = "selenium/dk-" + strdate + ".splits"
                     if "TEN" in gameid:
                         sport_code = "TEN"
-                        call(["./monitor_dk_tennis.py", "print"])
-                        call(["./pickkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./monitor_dk_tennis.py", "print"])
+                            call(["./pickkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
                     elif "CFB" in gameid:
                         sport_code = "CFB"
                     elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
                         sport_code = "SOC"
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
-                        call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
-                        call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
-                        call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
+                            call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
+                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
+                            call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
+                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
+                            call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
                     elif "UFC" in gameid:
                         sport_code = "UFC"
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
-                        call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
+                            call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
                     elif "NBA" in gameid:
                         sport_code = "nba"
-                        call(["./pickkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pickkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
                     elif "CBB" in gameid:
                         sport_code = "cbb"
-                        call(["./pickkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pickkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
                     elif "NFL" in gameid:
                         sport_code = "nfl"
-                        call(["./pickkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pickkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
                     elif "NHL" in gameid:
                         sport_code = "nhl"
-                        call(["./pickkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pickkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
                     elif "CBASE" in gameid:
                         sport_code = "ncaabaseball"
-                        call(["./pickkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pickkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
                     else:
                         sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
