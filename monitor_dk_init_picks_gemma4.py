@@ -257,6 +257,10 @@ if __name__ == "__main__":
                         sport_code = "nfl"
                         if check_and_update_ratelimit(sport_code):
                             call(["./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                    elif "MLB" in gameid:
+                        sport_code = "mlb"
+                        if check_and_update_ratelimit(sport_code):
+                            call(["./pikkit_get_league.py", "--sport", "mlb", "--today"],stderr=subprocess.STDOUT)
                     elif "NHL" in gameid:
                         sport_code = "nhl"
                         if check_and_update_ratelimit(sport_code):
