@@ -251,7 +251,7 @@ if __name__ == "__main__":
                     if sport_md:
                         gemini_args.append(sport_md)
                     if sport_code == "TEN":
-                        print("sport_code = "tennis"
+                        print("sport_code is tennis")
 
                     if os.path.exists(f"./todays_splits/pickit_{sport_code}.md"):
                         gemini_args.append(f"./todays_splits/pickit_{sport_code}.md")
