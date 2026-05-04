@@ -167,7 +167,7 @@ if __name__ == "__main__":
     current_date = datetime.now().date()
     date_str = current_date.strftime("%Y-%m-%d")
         
-    os.makedirs("/Users/joe/git/betsy/today_splits", exist_ok=True)
+    os.makedirs("/Users/joe/git/betsy/todays_splits", exist_ok=True)
     os.makedirs("/Users/joe/git/betsy/pikkit_splits", exist_ok=True)
     
     # Tarfile cache setup
@@ -279,7 +279,7 @@ if __name__ == "__main__":
                         # Final verification of league name from the actual event
                         league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                         
-                        md_filename = f"/Users/joe/git/betsy/today_splits/pikkit_{league_name_from_event}.md"
+                        md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{league_name_from_event}.md"
                         write_md_headers_if_needed(md_filename)
                         
                         print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
@@ -357,7 +357,7 @@ if __name__ == "__main__":
                             
                     # Sleep to avoid rate limiting
                     # time.sleep(2)
-    print(f"\\nAll done! Extracted today's sports to today_splits/ and pikkit_splits/ directories.")
+    print(f"\\nAll done! Extracted today's sports to todays_splits/ and pikkit_splits/ directories.")
 
     if args.import_db:
         print("\nStarting database imports...")

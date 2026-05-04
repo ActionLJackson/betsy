@@ -8,7 +8,6 @@ PIKKIT_FILE=${5:-}
 
 # Read split files from ~/todays_splits and build context string
 SPLITS_DIR=../todays_splits
-PIKKIT_DIR=../pikkit
 SPLITS_CONTEXT=""
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
@@ -20,18 +19,20 @@ if [ "$SPORT_MD" = "MAJOR.md" ]; then
     content=$(cat "$f")
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
   done
-elif [ -n "$PIKKIT_FILE" ]; then
- f="$PIKKIT_DIR/$PIKKIT_FILE"
-  if [ -f "$f" ]; then
-    content=$(cat "$f")
-    SPLITS_CONTEXT="[${PIKKIT_FILE}]:\n${content}\n\n"
-  fi
 else
   # Normal case: just load the single sport file
   f="$SPLITS_DIR/$SPORT_MD"
   if [ -f "$f" ]; then
     content=$(cat "$f")
     SPLITS_CONTEXT="[${SPORT_MD}]:\n${content}\n\n"
+  fi
+fi
+
+if [ -n "$PIKKIT_FILE" ]; then
+  f="$SPLITS_DIR/$PIKKIT_FILE"
+  if [ -f "$f" ]; then
+    content=$(cat "$f")
+    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${PIKKIT_FILE}]:\n${content}\n\n"
   fi
 fi
 

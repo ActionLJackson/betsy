@@ -5,6 +5,8 @@ import hashlib
 import json
 import csv
 import requests
+import os
+import gzip
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 
@@ -122,6 +124,39 @@ def fetch_event_foryou(event_id: str, session_id: str):
         print(f"Failed to fetch event data: HTTP {response.status_code}")
         return None
 
+def write_md_headers_if_needed(md_filename):
+    if not os.path.exists(md_filename) or os.path.getsize(md_filename) == 0:
+        with open(md_filename, 'w') as f:
+            header = [
+                'Game Date', 'Sport League', 'Home Team Name', 'Road/Away Team Name', 
+                'Home Team Score', 'Road/Away Team Score',
+                'Closing Spread Line (Home)', 'Closing Total Line (Over/Under)',
+                'Total Money Wagered (All Bets)', 'Total Number of Bets Placed', 
+                'Home Moneyline Cash Handle ($)', 'Home Moneyline Number of Bets', 
+                'Home Moneyline Bet % (Tickets)', 'Home Moneyline Handle % (Cash)',
+                'Home Spread Cash Handle ($)', 'Home Spread Number of Bets', 
+                'Home Spread Bet % (Tickets)', 'Home Spread Handle % (Cash)',
+                'Over Total Cash Handle ($)', 'Over Total Number of Bets', 
+                'Over Total Bet % (Tickets)', 'Over Total Handle % (Cash)',
+                'Line Movement: Total Change (%)', 'Line Movement: Spread Change (%)', 'Line Movement: Moneyline Change (%)'
+            ]
+            f.write("| " + " | ".join(header) + " |\n")
+            f.write("|" + "|".join(["---" for _ in header]) + "|\n")
+
+def write_csv_headers_if_needed(csv_filename):
+    if not os.path.exists(csv_filename) or os.path.getsize(csv_filename) == 0:
+        with open(csv_filename, 'w', newline='') as f:
+            writer = csv.writer(f)
+            header = [
+                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'spread', 'total_line',
+                'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            ]
+            writer.writerow(header)
+
 if __name__ == "__main__":
     from datetime import datetime, timedelta
     import time
@@ -177,12 +212,18 @@ if __name__ == "__main__":
     while current_date <= end_date:
         dates_to_process.append(current_date.strftime("%Y-%m-%d"))
         current_date += timedelta(days=1)
-    
+   
     # Loop over the days
     for date_str in dates_to_process:
-        
+        events_file = f"./pikkit_splits/pikkit_events_{args.sport}_{date_str}.json.gz"
         # 3. Fetch the event list for the day
-        events_data = fetch_event_list(session_id, date_str, args.sport)
+        if not os.path.exists(events_file):
+            events_data = fetch_event_list(session_id, date_str, args.sport)
+            with gzip.open(events_file, 'wt', encoding='utf-8') as f:
+                json.dump(events_data, f)
+        else:
+            with gzip.open(events_file, 'rt', encoding='utf-8') as f:
+                events_data = json.load(f)
     
         if events_data and isinstance(events_data, list):
             print(f"\n--- Found {len(events_data)} events for {date_str} ---")
@@ -202,6 +243,8 @@ if __name__ == "__main__":
                 with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
                     json.dump(event_data, f, indent=4)
                 if event_data:
+                    md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
+                    write_md_headers_if_needed(md_filename)
                     # Extract info
                     info = event_data.get('info', {})
                     event_info = info.get('event_info', {})
@@ -261,13 +304,18 @@ if __name__ == "__main__":
                     spread_line = 0
                     total_line = 0
                     for cl in closing_lines:
-                        if cl.get("key") == "full":
-                            odds = cl.get("odds", {})
-                            spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
-                            total_line = odds.get("total", {}).get("over", {}).get("value") or 0
-                            moneyline = odds.get("moneyline", {}).get("home", {}).get("value") or 0
-                            break
+                            if cl.get("key") == "full":
+                                odds = cl.get("odds") or {}
+                                spread_line = ((odds.get("spread") or {}).get("home") or {}).get("value") or 0
+                                total_line = ((odds.get("total") or {}).get("over") or {}).get("value") or 0
+                                moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
+                                break
                     
+                    # Append to MD
+                    row_str = [str(x) for x in row]
+                    with open(md_filename, 'a') as f:
+                        f.write("| " + " | ".join(row_str) + " |\n")
+
                     # Append to CSV
                     with open(csv_filename, 'a', newline='') as f:
                         writer = csv.writer(f)

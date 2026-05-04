@@ -180,7 +180,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid from temp.picks where mid = %s"
+        query = "select mid, result from temp.picks where mid = %s and result is null"
 
         try:
             message = item['expert']
@@ -215,6 +215,7 @@ if __name__ == "__main__":
                     if "TEN" in gameid:
                         sport_code = "TEN"
                         call(["./monitor_dk_tennis.py", "print"])
+                        call(["./pickkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
                     elif "CFB" in gameid:
                         sport_code = "CFB"
                     elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
@@ -229,17 +230,43 @@ if __name__ == "__main__":
                         sport_code = "UFC"
                         call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
                         call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
+                    elif "NBA" in gameid:
+                        sport_code = "nba"
+                        call(["./pickkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
+                    elif "CBB" in gameid:
+                        sport_code = "cbb"
+                        call(["./pickkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
+                    elif "NFL" in gameid:
+                        sport_code = "nfl"
+                        call(["./pickkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                    elif "NHL" in gameid:
+                        sport_code = "nhl"
+                        call(["./pickkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
+                    elif "CBASE" in gameid:
+                        sport_code = "ncaabaseball"
+                        call(["./pickkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
                     else:
                         sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
                     if sport_md:
                         gemini_args.append(sport_md)
+                    if sport_code == "TEN":
+                        print("sport_code = "tennis"
+
+                    if os.path.exists(f"./todays_splits/pickit_{sport_code}.md"):
+                        gemini_args.append(f"./todays_splits/pickit_{sport_code}.md")
+                    
                     print(f"sport={sport_code} -> splits file={sport_md}")
 
                     if "GOLF" in gameid:
                         print("skipping GOLF")
                     else:
-                        call(["./mdconvert.py"], stderr=subprocess.STDOUT)
+                        try:
+                            call(["./mdconvert.py"], stderr=subprocess.STDOUT)
+                            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
+                            call(["./upload_splits_to_drive.py"], stderr=subprocess.STDOUT)
+                        except Exception as e:
+                            print(f"Error running mdconvert.py or uploading to drive {e}")
                         cmd = ["bash", "gemini3-free.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                         if returncode is None:
@@ -262,16 +289,18 @@ if __name__ == "__main__":
                                     call(["./post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
                                 break
             else:
-                print("already have a record of this message")
+                print("already have a record and result of this message")
                 outcome = item.get('outcome')
                 # If the game has now finished, update the won column
+                if row[1] != outcome:
+                    print(f"recorded outcome is different than real outcome for mid={midd}, {item['expert']} {item['pick']}: {row[1]} vs {outcome}")
                 if outcome is not None:
                     c.execute(
                         "UPDATE temp.picks SET result = %s WHERE mid = %s returning slack_message_id",
                         (outcome, int(midd))
                     )
-                    row = c.fetchone()
-                    slack_message_id = row[0] if row and row[0] is not None else 0
+                    o_row = c.fetchone()
+                    slack_message_id = o_row[0] if o_row and o_row[0] is not None else 0
                     t = 0
                     if outcome:
                         t = 1
