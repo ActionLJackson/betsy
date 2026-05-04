@@ -228,7 +228,7 @@ if __name__ == "__main__":
                         sport_code = "TEN"
                         if check_and_update_ratelimit(sport_code):
                             call(["./monitor_dk_tennis.py", "print"])
-                            call(["./pickkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
                     elif "CFB" in gameid:
                         sport_code = "CFB"
                     elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
@@ -248,23 +248,23 @@ if __name__ == "__main__":
                     elif "NBA" in gameid:
                         sport_code = "nba"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pickkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
                     elif "CBB" in gameid:
                         sport_code = "cbb"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pickkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
                     elif "NFL" in gameid:
                         sport_code = "nfl"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pickkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
                     elif "NHL" in gameid:
                         sport_code = "nhl"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pickkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
                     elif "CBASE" in gameid:
                         sport_code = "ncaabaseball"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pickkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
                     else:
                         sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
@@ -273,8 +273,8 @@ if __name__ == "__main__":
                     if sport_code == "TEN":
                         print("sport_code is tennis")
 
-                    if os.path.exists(f"./todays_splits/pickit_{sport_code}.md"):
-                        gemini_args.append(f"./todays_splits/pickit_{sport_code}.md")
+                    if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
+                        gemini_args.append(f"pikkit_{sport_code}.md")
                     
                     print(f"sport={sport_code} -> splits file={sport_md}")
 
