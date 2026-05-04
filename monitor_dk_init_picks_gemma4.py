@@ -192,7 +192,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid, result from temp.picks where mid = %s and result is null"
+        query = "select mid, result from temp.picks where mid = %s"
 
         try:
             message = item['expert']
