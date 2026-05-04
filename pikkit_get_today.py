@@ -12,6 +12,7 @@ import atexit
 import argparse
 import subprocess
 import csv
+import gzip
 from datetime import datetime
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
@@ -152,6 +153,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch Pikkit today data")
     parser.add_argument("--import_db", action="store_true", help="Call import_to_pgsql.py for each sport after extraction")
     parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
+    parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
+    parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
+
     args = parser.parse_args()
 
     ignore_sports = set(s.strip().lower() for s in args.ignore_sports.split(',') if s.strip())
@@ -167,9 +171,9 @@ if __name__ == "__main__":
     os.makedirs("/Users/joe/git/betsy/pikkit_splits", exist_ok=True)
     
     # Tarfile cache setup
-    tar_path = os.path.expanduser("~/tmp/pikkit_response.tar.gz")
+    tar_path = os.path.join("/Users/joe", "/tmp/pikkit_response.tar.gz")
     cache_dir = None
-    if os.path.exists(tar_path):
+    if os.path.exists(tar_path) and args.dry_run:
         print(f"Extracting tar archive {tar_path} to temporary cache. This may take a moment...")
         cache_dir = tempfile.mkdtemp()
         
@@ -180,18 +184,37 @@ if __name__ == "__main__":
         with tarfile.open(tar_path, "r:*") as tar:
             tar.extractall(path=cache_dir)
         print("Tar archive extraction complete.")
+        print(f"Cache directory: {cache_dir}")
         
     offset = 0
     extracted_leagues = set()
-    while True:
-        data = fetch_all_events(session_id, date_str, offset)
-        if not data or "leagues" not in data:
-            break
-            
-        leagues = data["leagues"]
+    events_file = f"./pikkit_splits/pikkit_events_{date_str}.json.gz"
+    
+    all_data = []
+    if os.path.exists(events_file):
+        print(f"Loading cached events from {events_file}...")
+        with gzip.open(events_file, 'rt', encoding='utf-8') as f:
+            all_data = json.load(f)
+    else: 
+        while True:
+            data = fetch_all_events(session_id, date_str, offset)
+            if not data or "leagues" not in data:
+                break
+            all_data.append(data)
+            offset = data.get("league_offset")
+            if not offset:
+                break
+                
+        # Save cache
+        with gzip.open(events_file, 'wt', encoding='utf-8') as f:
+            json.dump(all_data, f)
+
+    for data in all_data:
+        leagues = data.get("leagues", [])
         if not leagues:
-            break
-            
+            continue
+        
+        # TODO: 
         for league_events in leagues:
             league_name = "unknown"
             for item in league_events:
@@ -213,7 +236,8 @@ if __name__ == "__main__":
                         continue
                     event_data = None
                     # First check the local tar cache if it exists
-                    if cache_dir:
+                    cache_dir = "./pikkit_splits"
+                    if cache_dir and args.dry_run:
                         cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
                         if os.path.exists(cached_file):
                             print(f"[{league_name.upper()}] Loading {event_id} from tar cache...")
@@ -222,6 +246,9 @@ if __name__ == "__main__":
                     
                     # If not in cache, fallback to the API
                     if not event_data:
+                        if args.dry_run and not args.fill_online:
+                            print(f"[{league_name.upper()}] Skipping {event_id} (not in cache, --dry-run active)")
+                            continue
                         event_data = fetch_event_foryou(event_id, session_id)
                         # Only sleep if we actually hit the API
                         time.sleep(2)
@@ -301,14 +328,15 @@ if __name__ == "__main__":
                         total_line = 0
                         for cl in closing_lines:
                             if cl.get("key") == "full":
-                                odds = cl.get("odds", {})
-                                spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
-                                total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                odds = cl.get("odds") or {}
+                                spread_line = ((odds.get("spread") or {}).get("home") or {}).get("value") or 0
+                                total_line = ((odds.get("total") or {}).get("over") or {}).get("value") or 0
+                                moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
                                 break
                         
                         row = [
                             event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
-                            spread_line, total_line,
+                            spread_line, total_line, moneyline_home_line,
                             total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                             home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                             over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
@@ -328,15 +356,9 @@ if __name__ == "__main__":
                         extracted_leagues.add(league_name_from_event)
                             
                     # Sleep to avoid rate limiting
-                    time.sleep(2)
-        
-        # Check for next offset
-        offset = data.get("league_offset")
-        if not offset:
-            break
-            
+                    # time.sleep(2)
     print(f"\\nAll done! Extracted today's sports to today_splits/ and pikkit_splits/ directories.")
-    
+
     if args.import_db:
         print("\nStarting database imports...")
         for league in extracted_leagues:
