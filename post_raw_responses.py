@@ -16,15 +16,12 @@ import os
 import tarfile
 import argparse
 import psycopg2
-from slack_sdk import WebClient
-from slack_sdk.errors import SlackApiError
+import re
+import subprocess
 
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-
-TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
-slack_client = WebClient(token=TOKEN)
 
 TAR_PATHS = [
     os.path.expanduser("~/tmp/responses/raw_responses.tar.gz"),
@@ -85,28 +82,6 @@ def get_text_from_tar(mid, tar_paths=None):
     return None
 
 
-def post_thread_reply(channel, thread_ts, text, dry_run=False):
-    """Post text as a thread reply.  channel should be the channel ID or name."""
-    if dry_run:
-        print(f"  [dry-run] Would post {len(text)} chars to thread {thread_ts} in {channel}")
-        return True
-    try:
-        response = slack_client.chat_postMessage(
-            channel=channel,
-            text=text,
-            thread_ts=str(thread_ts),
-        )
-        if response["ok"]:
-            print(f"  ✅ Thread reply posted (ts={response['ts']})")
-            return True
-        else:
-            print(f"  ❌ Slack error: {response.get('error')}")
-            return False
-    except SlackApiError as e:
-        print(f"  ❌ SlackApiError: {e.response['error']}")
-        return False
-
-
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -155,10 +130,33 @@ def main():
             continue
 
         # slack_message_id is stored as double precision; format as a Slack ts string
-        # e.g. 1746000000.123456  — keep full precision
+        # e.g. 1746000000.123456  — keep full precis
+        # ion
         thread_ts = f"{slack_message_id:.6f}"
 
-        post_thread_reply(channel, thread_ts, text, dry_run=dry_run)
+        # Extract score from text so we can add the correct reactions to the original pick
+        score = 0
+        match = re.search(r'([0-9]+(?:\.[0-9]+)?)\s*/\s*10', text)
+        if match:
+            score = float(match.group(1))
+        else:
+            if "MAD_GOOD_BET" in text:
+                score = 8
+            elif "VERY_BAD_BET" in text:
+                score = 2
+            else:
+                score = 0
+        cmd = [
+            "./post_slack.py",
+            text,
+            channel,
+            "--reply-to", thread_ts,
+            "--score", str(score)
+        ]
+        if dry_run:
+            cmd.append("--dry-run")
+            
+        subprocess.call(cmd)
         print()
 
     cur.close()
