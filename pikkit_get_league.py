@@ -311,6 +311,18 @@ if __name__ == "__main__":
                                 moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
                                 break
                     
+                    # Define row data
+                    row = [
+                        date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
+                        spread_line, total_line, moneyline_home_line,
+                        total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                        home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
+                        over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
+                        lm_total_change, lm_spread_change, lm_ml_change
+                    ]
+                    if not args.today:
+                        row.insert(0, extracted_event_id)
+
                     # Append to MD
                     row_str = [str(x) for x in row]
                     with open(md_filename, 'a') as f:
@@ -319,16 +331,6 @@ if __name__ == "__main__":
                     # Append to CSV
                     with open(csv_filename, 'a', newline='') as f:
                         writer = csv.writer(f)
-                        row = [
-                            date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
-                            spread_line, total_line, moneyline,
-                            total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
-                            home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
-                            over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
-                            lm_total_change, lm_spread_change, lm_ml_change
-                        ]
-                        if not args.today:
-                            row.insert(0, extracted_event_id)
                         writer.writerow(row)
                 
                 # Sleep briefly to avoid getting rate limited by their API
