@@ -141,7 +141,7 @@ def write_csv_headers_if_needed(csv_filename):
             writer = csv.writer(f)
             header = [
                 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
-                'spread', 'total_line',
+                'spread', 'total_line', 'moneyline_home_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
