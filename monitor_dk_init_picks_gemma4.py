@@ -264,7 +264,7 @@ if __name__ == "__main__":
                     elif "CBASE" in gameid:
                         sport_code = "ncaabaseball"
                         if check_and_update_ratelimit(sport_code):
-                            call(["./pikit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
+                            call(["./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
                     else:
                         sport_code = "MAJOR"
                     sport_md = sport_md_map.get(sport_code, "MAJOR.md")
