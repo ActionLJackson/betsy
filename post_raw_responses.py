@@ -150,7 +150,8 @@ def main():
             text,
             channel,
             "--reply-to", thread_ts,
-            "--score", str(score)
+            "--score", str(score),
+            "--update-score-db"
         ]
         if dry_run:
             cmd.append("--dry-run")
