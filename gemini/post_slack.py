@@ -2,6 +2,7 @@
 import sys
 import os
 import argparse
+import subprocess
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
@@ -45,6 +46,7 @@ parser.add_argument('--score',   type=float, default=0,
                     help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
 parser.add_argument('--result', type=str, default="0",
                     help='for end of day tracking: 1 = win, -1 = loss')
+parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
 parser.add_argument('--dry-run', action='store_true', help='Print what would be posted without actually posting')
 args = parser.parse_args()
 
@@ -54,7 +56,7 @@ reply_to_ts    = args.reply_to
 reaction_score = args.score
 dry_run        = args.dry_run
 
-if not message or int(args.result) not in (1, -1) or args.score <= 0:
+if not message and int(args.result) not in (1, -1) and args.score <= 0:
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 
@@ -162,6 +164,17 @@ try:
                 except SlackApiError as e:
                     if e.response["error"] != "already_reacted":
                         print(f"Error adding result reaction: {e}")
+
+        # DB update
+        if args.update_score_db:
+            if dry_run:
+                print(f"[dry-run] Would update temp.picks SET score = {reaction_score} WHERE slack_message_id = {reply_to_ts};")
+            else:
+                try:
+                    subprocess.run(["psql", "-U", "postgres", "-d", "sports", "-c", f"UPDATE temp.picks SET score = {reaction_score} WHERE slack_message_id = {reply_to_ts};"], check=True)
+                    print(f"Updated DB temp.picks with score {reaction_score} for slack_message_id {reply_to_ts}")
+                except subprocess.CalledProcessError as e:
+                    print(f"Error updating DB: {e}")
 
     else:
         # Normal mode — post to the specified channel
