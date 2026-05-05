@@ -303,6 +303,7 @@ if __name__ == "__main__":
                     closing_lines = event_data.get('closing_line', [])
                     spread_line = 0
                     total_line = 0
+                    moneyline_home_line = 0
                     for cl in closing_lines:
                             if cl.get("key") == "full":
                                 odds = cl.get("odds") or {}
