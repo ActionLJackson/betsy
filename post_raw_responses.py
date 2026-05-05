@@ -109,7 +109,6 @@ def main():
         SELECT mid, slack_message_id
         FROM temp.picks
         WHERE score = -1
-          AND created_at::date = now()::date
           AND slack_message_id IS NOT NULL
     """
     cur.execute(query)

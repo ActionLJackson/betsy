@@ -84,6 +84,7 @@ SCORE=${SCORE:-0}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"
+    psql -U postgres -d sports -c "UPDATE temp.picks SET score = $SCORE WHERE slack_message_id = $MESSAGE_ID;"
 else
     ./post_slack.py "$API_RESPONSE"  
 fi

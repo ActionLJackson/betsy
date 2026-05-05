@@ -54,7 +54,7 @@ reply_to_ts    = args.reply_to
 reaction_score = args.score
 dry_run        = args.dry_run
 
-if not message and int(args.result) not in (1, -1):
+if not message or int(args.result) not in (1, -1) or args.score <= 0:
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 

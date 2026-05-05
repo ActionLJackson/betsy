@@ -132,7 +132,7 @@ def write_csv_headers_if_needed(csv_filename, include_event_id=True):
             writer = csv.writer(f)
             header = [
                 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
-                'spread', 'total_line',
+                'spread', 'total_line', 'moneyline_home_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
@@ -307,18 +307,20 @@ if __name__ == "__main__":
                             closing_lines = event_data.get('closing_line', [])
                             spread_line = 0
                             total_line = 0
+                            moneyline_home_line = 0
                             for cl in closing_lines:
                                 if cl.get("key") == "full":
                                     odds = cl.get("odds", {})
                                     spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
                                     total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                    money_line_home = odds.get("moneyline", {}).get("home", {}).get("value") or 0
                                     break
                             
                             with open(csv_filename, 'a', newline='') as f:
                                 writer = csv.writer(f)
                                 row = [
                                     event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
-                                    spread_line, total_line,
+                                    spread_line, total_line, money_line_home,
                                     total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                                     home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                                     over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
