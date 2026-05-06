@@ -90,6 +90,7 @@ def main():
     parser = argparse.ArgumentParser(description="Post raw_response_<mid>.txt files as Slack thread replies")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be posted without actually posting")
     parser.add_argument("--channel", default="ai-service-plays", help="Slack channel name (default: ai-service-plays)")
+    parser.add_argument("--days-back", type=int, default=0, help="Number of days to look back (default: 0)")
     args = parser.parse_args()
 
     dry_run = args.dry_run
@@ -110,15 +111,16 @@ def main():
         FROM temp.picks
         WHERE score = -1
           AND slack_message_id IS NOT NULL
+          AND DATE(created_at) >= CURRENT_DATE - CAST(%s AS INTEGER) * INTERVAL '1 day';
     """
-    cur.execute(query)
+    cur.execute(query, (args.days_back,))
     rows = cur.fetchall()
 
     if not rows:
-        print("No rows found matching score=-1 for today.")
+        print(f"No rows found matching score=-1 going back {args.days_back} days.")
         return
 
-    print(f"Found {len(rows)} row(s) with score=-1 today.\n")
+    print(f"Found {len(rows)} row(s) with score=-1 going back {args.days_back} days.\n")
 
     for mid, slack_message_id in rows:
         print(f"[mid={mid}] slack_message_id={slack_message_id}")
