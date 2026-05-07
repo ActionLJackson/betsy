@@ -214,9 +214,6 @@ if __name__ == "__main__":
                         if league_name == "unknown":
                             league_obj = item.get("value", {}).get("event_info", {}).get("league", {})
                             league_name = league_obj.get("short", "unknown").lower()
-                            
-                        if league_name == "mlb":
-                            continue
                         
                         event_data = None
                         
@@ -330,8 +327,6 @@ if __name__ == "__main__":
                                     row.insert(0, extracted_event_id)
                                 writer.writerow(row)
                                 
-                        # Sleep to avoid rate limiting
-                        time.sleep(2)
             
             # Check for next offset
             offset = data.get("league_offset")
