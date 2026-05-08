@@ -68,8 +68,8 @@ def score_game_gemini(text, use_gemini=True):
         # File does not exist
         print("no approval.md")
         return -1
-   
-   
+    
+    
 
 def get_slack_message_ts(channel='ai-service-plays'):
     """Read the slack message ts saved by post_slack.py after a pick was posted."""
@@ -283,8 +283,8 @@ if __name__ == "__main__":
                     if sport_code == "TEN":
                         print("sport_code is tennis")
 
-                    if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
-                        gemini_args.append(f"pikkit_{sport_code}.md")
+                    #if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
+                    #    gemini_args.append(f"pikkit_{sport_code}.md")
                     
                     print(f"sport={sport_code} -> splits file={sport_md}")
 
@@ -459,3 +459,4 @@ if __name__ == "__main__":
 #     except Exception as e:
 #         print("Error processing pick:", e)
 #         continue
+
