@@ -153,7 +153,7 @@ if __name__ == "__main__":
         parser.error("Either --start_date or --today must be provided.")
         
     # 1. Provide your Session ID
-    session_id = "76a58b36c89f6c7dd4188e46"
+    session_id = "74f6bb266e21eaa47778c000"
     
     # 2. Setup date range
     if args.today:
@@ -234,99 +234,118 @@ if __name__ == "__main__":
                                 json.dump(event_data, f, indent=4)
                             
                         if event_data:
-                            info = event_data.get('info', {})
-                            event_info = info.get('event_info', {})
-                            event_context = info.get('event_context', {}) or {}
-                            
-                            event_date_ts = date_str
-                            start_time_str = info.get('start_time')
-                            if start_time_str:
-                                try:
-                                    from zoneinfo import ZoneInfo
-                                    from datetime import datetime
-                                    dt_utc = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
-                                    dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
-                                    event_date_ts = dt_est.strftime("%Y-%m-%d %H:%M:00")
-                                except Exception as e:
-                                    print(f"Error parsing start_time {start_time_str}: {e}")
-                            
-                            extracted_event_id = info.get('_id', event_id)
-                            home_team = event_info.get('home', {}).get('full', '')
-                            road_team = event_info.get('away', {}).get('full', '')
-                            
-                            # Final verification of league name from the actual event
-                            league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
-                            
-                            csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
-                            write_csv_headers_if_needed(csv_filename, include_event_id=not args.today)
-                            
-                            print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
-                            
-                            home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
-                            road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
-                            
-                            community = event_data.get('community') or {}
-                            total_wagered = community.get('total_wagered', 0)
-                            num_bets = community.get('num_picks', 0)
-                            
-                            breakdowns = community.get('breakdowns', {})
-                            
-                            # Moneyline
-                            moneyline = breakdowns.get('moneyline', {})
-                            home_ml = moneyline.get('home', {})
-                            home_handle = home_ml.get('handle', 0)
-                            home_bets = home_ml.get('bets', 0)
-                            home_bet_pct = home_ml.get('bet_pct', 0)
-                            home_handle_pct = home_ml.get('handle_pct', 0)
-
-                            # Spread
-                            spread = breakdowns.get('spread', {})
-                            home_spread = spread.get('home', {})
-                            home_spread_handle = home_spread.get('handle', 0)
-                            home_spread_bets = home_spread.get('bets', 0)
-                            home_spread_bet_pct = home_spread.get('bet_pct', 0)
-                            home_spread_handle_pct = home_spread.get('handle_pct', 0)
-
-                            # Total
-                            totals = breakdowns.get('total', {})
-                            over_total = totals.get('over', {})
-                            over_total_handle = over_total.get('handle', 0)
-                            over_total_bets = over_total.get('bets', 0)
-                            over_total_bet_pct = over_total.get('bet_pct', 0)
-                            over_total_handle_pct = over_total.get('handle_pct', 0)
-                            
-                            line_movement = event_data.get('line_movement') or {}
-                            lm_total_change = line_movement.get('total', {}).get('change', 0)
-                            lm_spread_change = line_movement.get('spread', {}).get('change', 0)
-                            lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
-                            
-                            # Extract spread and total_line from closing_line
-                            closing_lines = event_data.get('closing_line', [])
-                            spread_line = 0
-                            total_line = 0
-                            moneyline_home_line = 0
-                            for cl in closing_lines:
-                                if cl.get("key") == "full":
-                                    odds = cl.get("odds", {})
-                                    spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
-                                    total_line = odds.get("total", {}).get("over", {}).get("value") or 0
-                                    money_line_home = odds.get("moneyline", {}).get("home", {}).get("value") or 0
-                                    break
-                            
-                            with open(csv_filename, 'a', newline='') as f:
-                                writer = csv.writer(f)
-                                row = [
-                                    event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
-                                    spread_line, total_line, money_line_home,
-                                    total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
-                                    home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
-                                    over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
-                                    lm_total_change, lm_spread_change, lm_ml_change
-                                ]
-                                if not args.today:
-                                    row.insert(0, extracted_event_id)
-                                writer.writerow(row)
+                            try:
+                                info = event_data.get('info', {})
+                                event_info = info.get('event_info', {})
+                                event_context = info.get('event_context', {}) or {}
                                 
+                                event_date_ts = date_str
+                                start_time_str = info.get('start_time')
+                                if start_time_str:
+                                    try:
+                                        from zoneinfo import ZoneInfo
+                                        from datetime import datetime
+                                        dt_utc = datetime.fromisoformat(start_time_str.replace("Z", "+00:00"))
+                                        dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
+                                        event_date_ts = dt_est.strftime("%Y-%m-%d %H:%M:00")
+                                    except Exception as e:
+                                        print(f"Error parsing start_time {start_time_str}: {e}")
+                                
+                                extracted_event_id = info.get('_id', event_id)
+                                home_team = event_info.get('home', {}).get('full', '')
+                                road_team = event_info.get('away', {}).get('full', '')
+                                
+                                # Final verification of league name from the actual event
+                                league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
+                                
+                                csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                                write_csv_headers_if_needed(csv_filename, include_event_id=not args.today)
+                                
+                                print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
+                                
+                                home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
+                                road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                                
+                                community = event_data.get('community') or {}
+                                total_wagered = community.get('total_wagered', 0)
+                                num_bets = community.get('num_picks', 0)
+                                
+                                breakdowns = community.get('breakdowns', {})
+                                
+                                # Moneyline
+                                moneyline = breakdowns.get('moneyline', {})
+                                home_ml = moneyline.get('home', {})
+                                home_handle = home_ml.get('handle', 0)
+                                home_bets = home_ml.get('bets', 0)
+                                home_bet_pct = home_ml.get('bet_pct', 0)
+                                home_handle_pct = home_ml.get('handle_pct', 0)
+
+                                # Spread
+                                spread = breakdowns.get('spread', {})
+                                home_spread = spread.get('home', {})
+                                home_spread_handle = home_spread.get('handle', 0)
+                                home_spread_bets = home_spread.get('bets', 0)
+                                home_spread_bet_pct = home_spread.get('bet_pct', 0)
+                                home_spread_handle_pct = home_spread.get('handle_pct', 0)
+
+                                # Total
+                                totals = breakdowns.get('total', {})
+                                over_total = totals.get('over', {})
+                                over_total_handle = over_total.get('handle', 0)
+                                over_total_bets = over_total.get('bets', 0)
+                                over_total_bet_pct = over_total.get('bet_pct', 0)
+                                over_total_handle_pct = over_total.get('handle_pct', 0)
+                                
+                                line_movement = event_data.get('line_movement') or {}
+                                lm_total_change = line_movement.get('total', {}).get('change', 0)
+                                lm_spread_change = line_movement.get('spread', {}).get('change', 0)
+                                lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
+                                
+                                # Extract spread and total_line from closing_line
+                                closing_lines = event_data.get('closing_line', [])
+                                spread_line = 0
+                                total_line = 0
+                                money_line_home = 0
+                                for cl in closing_lines:
+                                    if cl.get("key") == "full":
+                                        odds = cl.get("odds", {})
+                                        if odds.get("spread", {}).get("home", {}):
+                                            spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
+                                        else:
+                                            spread_line = 0
+                                        if odds.get("total", {}).get("over", {}):
+                                            total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                        else:
+                                            total_line = 0
+                                        if odds.get("moneyline", {}).get("home", {}):
+                                            money_line_home = odds.get("moneyline", {}).get("home", {}).get("odds") or 0
+                                        else:
+                                            money_line_home = 0
+                                        break
+                                
+                                if money_line_home:
+                                    ml_home = money_line_home
+                                elif home_ml:
+                                    ml_home = home_ml
+                                else:
+                                    ml_home = None
+
+                                with open(csv_filename, 'a', newline='') as f:
+                                    writer = csv.writer(f)
+                                    row = [
+                                        event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
+                                        spread_line, total_line, ml_home,
+                                        total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
+                                        home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
+                                        over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
+                                        lm_total_change, lm_spread_change, lm_ml_change
+                                    ]
+                                    if not args.today:
+                                        row.insert(0, extracted_event_id)
+                                    writer.writerow(row)
+                            except Exception as e:
+                                print(f"Error extracting event {event_id}: {e}")
+                                continue
             
             # Check for next offset
             offset = data.get("league_offset")

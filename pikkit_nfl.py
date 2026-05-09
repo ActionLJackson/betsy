@@ -137,7 +137,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
      
     # 1. Provide your Session ID
-    session_id = "76a58b36c89f6c7dd4188e46"
+    session_id = "74f6bb266e21eaa47778c000"
         
     csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_nfl.csv"
     
