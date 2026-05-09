@@ -59,7 +59,7 @@ def generate():
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_approval.html")
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(full_response)
-    print(f"\n[gemini-free] Written to {out_path}", file=sys.stderr)
+    print(f"[gemini-free] Written to {out_path}", file=sys.stdout)
 
 if __name__ == "__main__":
     generate()
