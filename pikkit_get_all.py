@@ -167,7 +167,7 @@ if __name__ == "__main__":
             
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
         
-    os.makedirs("/Users/joe/git/betsy/pikkit_splits", exist_ok=True)
+    os.makedirs("/Users/joe/git/betsy/pikkit_db/clean", exist_ok=True)
     
     # Tarfile cache setup
     tar_path = os.path.expanduser("~/tmp/pikkit_response.tar.gz")
@@ -188,15 +188,35 @@ if __name__ == "__main__":
     while current_date <= end_date:
         date_str = current_date.strftime("%Y-%m-%d")
         
-        offset = 0
-        while True:
-            data = fetch_all_events(session_id, date_str, offset)
+        events_file = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
+        days_events = []
+        
+        # 1. Fetch or Load all pages for the day
+        if not os.path.exists(events_file):
+            offset = 0
+            while offset >= 0:
+                data = fetch_all_events(session_id, date_str, offset)
+                if not data:
+                    break
+                days_events.append(data)
+                offset = data.get("league_offset")
+                if not offset:
+                    break
+            # Save the list as a single valid JSON array (use 'w' instead of 'a')
+            with open(events_file, 'w', encoding='utf-8') as f:
+                json.dump(days_events, f)
+        else:
+            with open(events_file, 'r', encoding='utf-8') as f:
+                days_events = json.load(f)
+
+        # 2. Process each page of events
+        for data in days_events:
             if not data or "leagues" not in data:
-                break
+                continue
                 
             leagues = data["leagues"]
             if not leagues:
-                break
+                continue
                 
             for league_events in leagues:
                 league_name = "unknown"
@@ -230,7 +250,7 @@ if __name__ == "__main__":
                             event_data = fetch_event_foryou(event_id, session_id)
                             # Only sleep if we actually hit the API
                             time.sleep(2)
-                            with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
+                            with open(f"pikkit_db/clean/response_{event_id}.json", "w") as f:
                                 json.dump(event_data, f, indent=4)
                             
                         if event_data:
@@ -258,7 +278,7 @@ if __name__ == "__main__":
                                 # Final verification of league name from the actual event
                                 league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                                 
-                                csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                                csv_filename = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_{league_name_from_event}.csv"
                                 write_csv_headers_if_needed(csv_filename, include_event_id=not args.today)
                                 
                                 print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
@@ -346,12 +366,6 @@ if __name__ == "__main__":
                             except Exception as e:
                                 print(f"Error extracting event {event_id}: {e}")
                                 continue
-            
-            # Check for next offset
-            offset = data.get("league_offset")
-            if not offset:
-                break
-                
         current_date += timedelta(days=1)
         
-    print(f"\nAll done! Extracted all sports to pikkit_splits/ directory.")
+    print(f"\nAll done! Extracted all sports to pikkit_db/clean/ directory.")

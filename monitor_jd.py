@@ -105,34 +105,35 @@ def main():
 
                 post_to_slack(picks_data, "nhl")
 
-                # If jd_approval.md already exists and was written today, skip the
-                # Gemini API call and just repost the cached analysis.
-                approval_path = os.path.join("gemini", "jd_approval.md")
-                if os.path.isfile(approval_path) and \
-                        date.fromtimestamp(os.path.getmtime(approval_path)) == date.today():
-                    print("jd_approval.md is from today — skipping Gemini, reposting cached analysis.")
-                    with open(approval_path, "r", encoding="utf-8") as f:
-                        cached = f.read().strip()
-                    if cached:
-                        subprocess.call(["./post_slack.py", cached, "nhl"])
-                else:
-                    print("Running Gemini for JD picks.")
-                    message_id = None
-                    candidate_files = [
-                        f'slack-msg-ts-nhl.txt',
-                        f'../slack-msg-ts-nhl.txt',
-                        'slack-msg-ts.txt',
-                        '../slack-msg-ts.txt',
-                    ]
-                    for id_file in candidate_files:
-                        if os.path.isfile(id_file):
-                            with open(id_file) as f:
-                                parts = f.read().strip().split(':')
-                                if len(parts) == 2:
-                                    message_id = parts[1]
-                            break
+                # # If jd_approval.md already exists and was written today, skip the
+                # # Gemini API call and just repost the cached analysis.
+                # approval_path = os.path.join("gemini", "jd_approval.md")
+                # if os.path.isfile(approval_path) and \
+                #         date.fromtimestamp(os.path.getmtime(approval_path)) == date.today():
+                #     print("jd_approval.md is from today — skipping Gemini, reposting cached analysis.")
+                #     with open(approval_path, "r", encoding="utf-8") as f:
+                #         cached = f.read().strip()
+                #     if cached:
+                #         subprocess.call(["./post_slack.py", cached, "nhl"])
+        
+                print("Running Gemini for JD picks.")
+                message_id = None
+                candidate_files = [
+                    f'slack-msg-ts-nhl.txt',
+                    f'../slack-msg-ts-nhl.txt',
+                    'slack-msg-ts.txt',
+                    '../slack-msg-ts.txt',
+                ]
+                for id_file in candidate_files:
+                    if os.path.isfile(id_file):
+                        with open(id_file) as f:
+                            parts = f.read().strip().split(':')
+                            if len(parts) == 2:
+                                message_id = parts[1]
+                        break
 
-                    subprocess.run(["bash", "gemini3-free.sh", jd_picks_path, message_id, "MAJOR.md"], cwd="gemini/")
+                subprocess.run(["bash", "gemma4_jd.sh", jd_picks_path, message_id], cwd="gemini/")
+                subprocess.run(["bash", "gemma-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:

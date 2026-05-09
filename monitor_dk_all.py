@@ -160,8 +160,9 @@ for container in all_sports_containers:
     # Extract the heading text (e.g., "NBA - Sunday, Mar 29")
     headers = [header.text.strip() for header in thead.find_all('th')]
     
-    print("\nSection Found")
-    print(("Headers: ", headers))
+    print()
+    print("Section Found")
+    print("Headers:", headers)
 
     sport_id = ""
     try:
@@ -174,9 +175,9 @@ for container in all_sports_containers:
         # "Sunday, Mar 29" -> "Mar 29"
         clean_date = info.find('span', class_='sp-short').text.strip()
         date = dt.datetime.strptime(clean_date + " 2026", "%b %d %Y")
-        print(("sport: ", sport_id, "date: ", date.strftime('%Y-%m-%d')))
+        print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
     except Exception as e:
-        print(("Date parsing error:", e))
+        print("Date parsing error:", e)
         date = dt.datetime.now().date()
 
     query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
