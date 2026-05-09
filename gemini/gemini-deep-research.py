@@ -17,6 +17,7 @@ agent_config = {
 interaction = client.interactions.create(
     input=[
         {"type": "text", "text": prompt},
+        {"type": "text", "uri": "https://drive.google.com/file/d/1Weca8t37aCcmjJJ8mR5nDiHSpz2p-ELA/view?usp=sharing", "mime_type": "text/markdown"},
         {"type": "text", "uri": "https://drive.google.com/file/d/15Nu8EASHavE5N2WWIlKx2Xm292c6Dpxb/view?usp=sharing", "mime_type": "text/markdown"},
         {"type": "text", "uri": "https://drive.google.com/file/d/1HBAEV3L_nLi_Oat7XMBnda4wiGtMfpOE/view?usp=sharing", "mime_type": "text/markdown"},
         {"type": "text", "uri": "https://drive.google.com/file/d/1_9tUtdDbmufDg1SzXEaaDxXbEEunHsHT/view?usp=sharing", "mime_type": "text/markdown"}
