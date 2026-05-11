@@ -59,6 +59,7 @@ if [ -z "$SCORE" ]; then
         SCORE=0
     fi
 fi
+export API_RESPONSE=$(cat jd_approval.md)
 SCORE=${SCORE:-0}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
@@ -66,5 +67,5 @@ if [ -n "$MESSAGE_ID" ]; then
 else
     ./post_slack.py "$API_RESPONSE"  
 fi
-cp -f approval.md ../
+cp -f jd_approval.md ../
 
