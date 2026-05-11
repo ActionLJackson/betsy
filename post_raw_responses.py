@@ -109,7 +109,7 @@ def main():
     query = """
         SELECT mid, slack_message_id
         FROM temp.picks
-        WHERE score = -1
+        WHERE score >= 0
           AND slack_message_id IS NOT NULL
           AND DATE(created_at) >= CURRENT_DATE + INTERVAL '1 day' - CAST(%s AS INTEGER) * INTERVAL '1 day';
     """
