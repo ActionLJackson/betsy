@@ -132,8 +132,8 @@ def main():
                                 message_id = parts[1]
                         break
 
-                subprocess.run(["bash", "gemma4_jd.sh", jd_picks_path, message_id], cwd="gemini/")
-                subprocess.run(["bash", "gemma-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
+                subprocess.run(["bash", "gemma4_jd.sh", "jd_picks.md", message_id], cwd="gemini/")
+                #subprocess.run(["bash", "gemma-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
