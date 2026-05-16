@@ -174,7 +174,7 @@ if __name__ == "__main__":
         parser.error("Either --start_date or --today must be provided.")
         
     # 1. Provide your Session ID
-    session_id = "74f6bb266e21eaa47778c000"
+    session_id = "685c8d45d18d5f1c68591eed"
     
     # 2. Setup date range
     if args.today:
