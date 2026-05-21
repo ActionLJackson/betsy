@@ -6,7 +6,8 @@ from google.genai import types
 
 def generate():
     client = genai.Client(
-        api_key="AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
+        api_key="AQ.Ab8RN6KR_2Dyx5k9kCobwANRNjjTY2lwjq0mjNNvPgxbVcj_ow"
+        #"AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
     )
 
     model = "gemma-4-31b-it"
