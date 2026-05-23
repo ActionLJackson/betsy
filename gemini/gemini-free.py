@@ -6,7 +6,7 @@ from google.genai import types
 
 def generate():
     client = genai.Client(
-        api_key="AIzaSyC1vqWXAja1lYRWzVT6wkUh5TBsg3wXBzE"
+        api_key="AIzaSyAl0RP7GhdGpENKTQ-TGzyOFLcBho-6uwg"
         #"AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
     )
 
