@@ -48,6 +48,7 @@ else:
     one_file = None
 
 folder_path = 'todays_splits'
+os.makedirs(folder_path, exist_ok=True)
 tennis_list = []
 cbase_list = []
 soccer_list = []
