@@ -10,7 +10,7 @@ def generate():
         #"AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
     )
 
-    model = "gemini-3.5-flash"
+    model = "gemma-3-4b-it"
     # Build parts: prompt first, then any optional gs:// URIs or local paths from extra args
     parts = [types.Part.from_text(text=sys.argv[1])]
 
