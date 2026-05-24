@@ -192,7 +192,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid, result from temp.picks where mid = %s"
+        query = "select mid, result, score, slack_message_id from temp.picks where mid = %s"
 
         try:
             message = item['expert']
@@ -201,131 +201,150 @@ if __name__ == "__main__":
             print(("data id:", midd))
             c.execute(query, (int(midd),))
             row = c.fetchone()
-            if c.rowcount == 0:
-                message = message + " -- " + item['pick']
-                if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
-                    print("skipping Dustin and Jensen")
-                    message = add_bold_encoding(message, False)
-                    print(f"printing to slack: {message}")
-                    call(["./post_slack.py", message, "ai-service-plays"])
-                    c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+            
+            is_new = (c.rowcount == 0)
+            is_failed_pending = (not is_new and row and (row[2] == -1.0 or row[2] is None))
+
+            if is_new or is_failed_pending:
+                if is_new:
+                    message = message + " -- " + item['pick']
+                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                        print("skipping Dustin and Jensen")
+                        message = add_bold_encoding(message, False)
+                        print(f"printing to slack: {message}")
+                        call(["./post_slack.py", message, "ai-service-plays"])
+                        c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                        continue
+                    else:
+                        print(f"run gemini for {gameid}")
+                        # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
+                        message = add_bold_encoding(message)
+                        print(f"printing to slack: {message}")
+                        call(["./post_slack.py", message, "ai-service-plays"])
+                        slack_msg_ts = get_slack_message_ts()
+                        c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
                 else:
-                    print(f"run gemini for {gameid}")
-                    # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
-                    message = add_bold_encoding(message)
-                    print(f"printing to slack: {message}")
-                    call(["./post_slack.py", message, "ai-service-plays"])
-                    slack_msg_ts = get_slack_message_ts()
-                    c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
+                    slack_msg_ts = row[3] if (row and len(row) > 3 and row[3] is not None) else None
+                    print(f"Retrying failed/pending Gemini run for {gameid} using existing slack_message_id {slack_msg_ts}")
 
-                    # Read the message ID saved by post_slack.py
-                    print(f"slack message ID for Gemini thread: {slack_msg_ts}")
-                    gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
+                # Format slack_msg_ts to string with 6 decimal places if it's a float/number
+                if slack_msg_ts is not None:
+                    try:
+                        slack_msg_ts = f"{float(slack_msg_ts):.6f}"
+                    except Exception:
+                        slack_msg_ts = str(slack_msg_ts)
 
-                    sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
-                    filename = "selenium/dk-" + strdate + ".splits"
-                    if "TEN" in gameid:
-                        sport_code = "TEN"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./monitor_dk_tennis.py", "print"])
-                            call(["./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
-                    elif "CFB" in gameid:
-                        sport_code = "CFB"
-                    elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
-                        sport_code = "SOC"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
-                            call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
-                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
-                            call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
-                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
-                            call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
-                    elif "UFC" in gameid:
-                        sport_code = "UFC"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
-                            call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
-                    elif "NBA" in gameid:
-                        sport_code = "nba"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
-                            pass
-                    elif "CBB" in gameid:
-                        sport_code = "cbb"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
-                            pass
-                    elif "NFL" in gameid:
-                        sport_code = "nfl"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
-                            pass
-                    elif "MLB" in gameid:
-                        sport_code = "mlb"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "mlb", "--today"],stderr=subprocess.STDOUT)
-                            pass
-                    elif "NHL" in gameid:
-                        sport_code = "nhl"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
-                            pass
-                    elif "CBASE" in gameid:
-                        sport_code = "ncaabaseball"
-                        if check_and_update_ratelimit(sport_code):
-                            call(["./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
-                            pass
+                # Read the message ID saved by post_slack.py or retrieved from database
+                print(f"slack message ID for Gemini thread: {slack_msg_ts}")
+                gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
+
+                sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
+                filename = "selenium/dk-" + strdate + ".splits"
+                if "TEN" in gameid:
+                    sport_code = "TEN"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./monitor_dk_tennis.py", "print"])
+                        call(["./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
+                elif "CFB" in gameid:
+                    sport_code = "CFB"
+                elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
+                    sport_code = "SOC"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
+                elif "UFC" in gameid:
+                    sport_code = "UFC"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
+                        call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
+                elif "NBA" in gameid:
+                    sport_code = "nba"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                elif "CBB" in gameid:
+                    sport_code = "cbb"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                elif "NFL" in gameid:
+                    sport_code = "nfl"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                elif "MLB" in gameid:
+                    sport_code = "mlb"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "mlb", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                elif "NHL" in gameid:
+                    sport_code = "nhl"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                elif "CBASE" in gameid:
+                    sport_code = "ncaabaseball"
+                    if check_and_update_ratelimit(sport_code):
+                        call(["./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
+                        pass
+                else:
+                    sport_code = "MAJOR"
+                sport_md = sport_md_map.get(sport_code, "MAJOR.md")
+                if sport_md:
+                    gemini_args.append(sport_md)
+                if sport_code == "TEN":
+                    print("sport_code is tennis")
+
+                if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
+                    gemini_args.append(f"pikkit_{sport_code}.md")
+                
+                print(f"sport={sport_code} -> splits file={sport_md}")
+
+                if "GOLF" in gameid:
+                    print("skipping GOLF")
+                else:
+                    try:
+                        call(["./mdconvert.py"], stderr=subprocess.STDOUT)
+                        #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
+                        call(["./upload_splits_to_drive.py"], stderr=subprocess.STDOUT)
+                    except Exception as e:
+                        print(f"Error running mdconvert.py or uploading to drive {e}")
+                    # Clean up any stale approval files before running the new cycle
+                    for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "approval.md", "answer_approval.html"]:
+                        if os.path.exists(fpath):
+                            try:
+                                os.remove(fpath)
+                            except Exception as ex:
+                                print(f"Error removing stale file {fpath}: {ex}")
+
+                    cmd = ["bash", "gemini3-free.sh"] + gemini_args
+                    returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="gemini/")
+                    if returncode is None:
+                        print("Process gemini-free killed due to timeout.")
                     else:
-                        sport_code = "MAJOR"
-                    sport_md = sport_md_map.get(sport_code, "MAJOR.md")
-                    if sport_md:
-                        gemini_args.append(sport_md)
-                    if sport_code == "TEN":
-                        print("sport_code is tennis")
+                        print(stdout.decode(errors="replace"))
 
-                    if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
-                        gemini_args.append(f"pikkit_{sport_code}.md")
-                    
-                    print(f"sport={sport_code} -> splits file={sport_md}")
+                    # Rate limit sleep to prevent hitting limits and overspending
+                    time.sleep(5)
 
-                    if "GOLF" in gameid:
-                        print("skipping GOLF")
-                    else:
-                        try:
-                            call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-                            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
-                            call(["./upload_splits_to_drive.py"], stderr=subprocess.STDOUT)
-                        except Exception as e:
-                            print(f"Error running mdconvert.py or uploading to drive {e}")
-                        # Clean up any stale approval files before running the new cycle
-                        for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "approval.md", "answer_approval.html"]:
-                            if os.path.exists(fpath):
-                                try:
-                                    os.remove(fpath)
-                                except Exception as ex:
-                                    print(f"Error removing stale file {fpath}: {ex}")
-
-                        cmd = ["bash", "gemini3-free.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
-                        if returncode is None:
-                            print("Process gemini-free killed due to timeout.")
-                        else:
-                            print(stdout.decode(errors="replace"))
-
-                        # Check if Gemini returned a 529 / Resources Exhausted response.
-                        # If so, stop processing picks this cycle — don't mark the remaining
-                        # picks as seen so they'll be retried when Gemini recovers.
-                        approval_path = "gemini/approval.md"
-                        if os.path.isfile(approval_path):
-                            with open(approval_path) as af:
-                                approval_contents = af.read()
-                            if "Resources Exhausted" in approval_contents or "429" in approval_contents or "Please try again later" in approval_contents:
-                                print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
-                                    "Stopping pick processing this cycle — remaining picks will retry next cycle.")
-                                # Post notice in the thread of the pick that triggered the overload
-                                if slack_msg_ts:
-                                    call(["./post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
-                                break
+                    # Check if Gemini returned a 529 / Resources Exhausted response.
+                    # If so, stop processing picks this cycle — don't mark the remaining
+                    # picks as seen so they'll be retried when Gemini recovers.
+                    approval_path = "gemini/approval.md"
+                    if os.path.isfile(approval_path):
+                        with open(approval_path) as af:
+                            approval_contents = af.read()
+                        if "Resources Exhausted" in approval_contents or "429" in approval_contents or "Please try again later" in approval_contents:
+                            print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
+                                "Stopping pick processing this cycle — remaining picks will retry next cycle.")
+                            # Post notice in the thread of the pick that triggered the overload
+                            if slack_msg_ts:
+                                call(["./post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
+                            break
             else:
                 print("already have a record and result of this message")
                 outcome = item.get('outcome')
