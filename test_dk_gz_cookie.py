@@ -31,15 +31,53 @@ if len(sys.argv) < 3:
     print("Usage: python script.py <url> <output_gz_file>")
     sys.exit(1)
 
-driver.get(sys.argv[1])
+target_url = sys.argv[1]
 output_file = sys.argv[2]
 if os.path.dirname(output_file):
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
 
-# Open URL in a new tab
-#driver.switch_to.new_window(WindowType.TAB)
+# Function to check if the page has a paywall/login prompt
+def is_logged_out(page_src):
+    lower_src = page_src.lower()
+    return ("login" in lower_src or "subscribe" in lower_src or "sign in" in lower_src)
 
-time.sleep(5)
+print(f"[vsin-cookie] Connecting and navigating to: {target_url}")
+driver.get(target_url)
+time.sleep(4)
+
+# 1. Attempt to load cookies if logged out
+if is_logged_out(driver.page_source):
+    print("[vsin-cookie] Detected logged out state. Attempting to load cookies from vsin_cookies.pkl...")
+    cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
+    if os.path.exists(cookie_path):
+        try:
+            with open(cookie_path, "rb") as f:
+                cookies = pickle.load(f)
+            for cookie in cookies:
+                try:
+                    driver.add_cookie(cookie)
+                except Exception:
+                    pass
+            print("[vsin-cookie] Cookies loaded and injected. Refreshing page...")
+            driver.refresh()
+            time.sleep(4)
+        except Exception as e:
+            print(f"[vsin-cookie] Error injecting cookies: {e}")
+    else:
+        print("[vsin-cookie] No saved cookies file found.")
+
+# 2. Re-check state and save cookies if we are now successfully logged in
+page_src = driver.page_source
+if not is_logged_out(page_src):
+    print("[vsin-cookie] Successfully logged in! Saving/updating cookies to vsin_cookies.pkl...")
+    try:
+        cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
+        with open(cookie_path, "wb") as f:
+            pickle.dump(driver.get_cookies(), f)
+    except Exception as e:
+        print(f"[vsin-cookie] Error saving cookies: {e}")
+else:
+    print("[vsin-cookie] WARNING: Still logged out. Please log in manually in your Chrome browser window.")
 
 # Writing to Gzip
 # We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
