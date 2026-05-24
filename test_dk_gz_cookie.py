@@ -33,6 +33,8 @@ if len(sys.argv) < 3:
 
 driver.get(sys.argv[1])
 output_file = sys.argv[2]
+if os.path.dirname(output_file):
+    os.makedirs(os.path.dirname(output_file), exist_ok=True)
 
 # Open URL in a new tab
 #driver.switch_to.new_window(WindowType.TAB)

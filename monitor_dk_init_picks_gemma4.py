@@ -166,6 +166,7 @@ if __name__ == "__main__":
     today_ = dt.datetime.now()
     strdate = today_.strftime("%Y-%m-%d")
     date = strdate
+    os.makedirs("selenium", exist_ok=True)
     filename = "selenium/dk-" + strdate + ".picks"
     if print_all:
         call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
