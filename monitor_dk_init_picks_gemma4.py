@@ -297,6 +297,14 @@ if __name__ == "__main__":
                             call(["./upload_splits_to_drive.py"], stderr=subprocess.STDOUT)
                         except Exception as e:
                             print(f"Error running mdconvert.py or uploading to drive {e}")
+                        # Clean up any stale approval files before running the new cycle
+                        for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "approval.md", "answer_approval.html"]:
+                            if os.path.exists(fpath):
+                                try:
+                                    os.remove(fpath)
+                                except Exception as ex:
+                                    print(f"Error removing stale file {fpath}: {ex}")
+
                         cmd = ["bash", "gemini3-free.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, 500, cwd="gemini/")
                         if returncode is None:
