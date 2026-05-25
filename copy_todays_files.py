@@ -31,4 +31,4 @@ def upload_directory_parallel(bucket_name, source_directory):
 
 # Usage
 if __name__ == '__main__':
-    upload_directory_parallel("betsy-gpt-data", "./todays_splits")
+    upload_directory_parallel("betsy-data", "./todays_splits")

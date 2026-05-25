@@ -310,10 +310,10 @@ if __name__ == "__main__":
                 else:
                     try:
                         call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-                        #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
-                        call(["./upload_splits_to_drive.py"], stderr=subprocess.STDOUT)
+                        print("Syncing splits with GCS bucket...")
+                        call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)
                     except Exception as e:
-                        print(f"Error running mdconvert.py or uploading to drive {e}")
+                        print(f"Error running mdconvert.py or syncing to GCS: {e}")
                     # Clean up any stale approval files before running the new cycle
                     for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "approval.md", "answer_approval.html"]:
                         if os.path.exists(fpath):

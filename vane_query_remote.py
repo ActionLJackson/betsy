@@ -10,7 +10,7 @@ def fetch_gcs_context(bucket_name):
     return "\n\n".join(context_chunks)
 
 def search(query):
-    context = fetch_gcs_context("betsy-gpt-data")
+    context = fetch_gcs_context("betsy-data")
     augmented_query = f"Use this context:\n{context}\n\nQuestion: {query}"
     return requests.post("http://localhost:3000/api/search", json={
         "query": augmented_query,

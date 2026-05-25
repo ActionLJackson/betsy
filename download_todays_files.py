@@ -40,4 +40,4 @@ def download_directory_parallel(bucket_name, gcs_prefix, dest_directory):
             print(f"Downloaded {local_name}")
 
 if __name__ == "__main__":
-    download_directory_parallel("betsy-gpt-data", "todays_splits/", "./todays_splits")
+    download_directory_parallel("betsy-data", "todays_splits/", "./todays_splits")

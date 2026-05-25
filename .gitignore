@@ -22,3 +22,5 @@ answer.txt
 test.txt
 *.json
 *.csv
+.last_*
+pikkit_splits/

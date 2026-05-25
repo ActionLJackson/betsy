@@ -4,13 +4,15 @@ from google import genai
 from google.genai import types
 
 
-def generate():
+
+ def generate():
     client = genai.Client(
         api_key="AIzaSyAl0RP7GhdGpENKTQ-TGzyOFLcBho-6uwg"
-        #"AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8",
+
     )
 
-    model = "gemma-3-4b-it"
+    model = "gemini-3.5-flash"
+
     # Build parts: prompt first, then any optional gs:// URIs or local paths from extra args
     parts = [types.Part.from_text(text=sys.argv[1])]
 

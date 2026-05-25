@@ -6,43 +6,25 @@ MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
 
-# Read split files from ~/todays_splits and build context string
-SPLITS_DIR=../todays_splits
-SPLITS_CONTEXT=""
+# Build GCS URIs
+GCS_BUCKET="gs://betsy-data/todays_splits"
+GCS_FILES=()
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
-  # MAJOR.md: load the 5 combined source files
-  MAJOR_FILES=("dk.all.md" "circa.all.md")
-  for fname in "${MAJOR_FILES[@]}"; do
-    f="$SPLITS_DIR/$fname"
-    [ -f "$f" ] || continue
-    content=$(cat "$f")
-    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
-  done
+  # MAJOR.md: attach the 2 combined source files
+  GCS_FILES+=("${GCS_BUCKET}/dk.all.md" "${GCS_BUCKET}/circa.all.md")
 else
-  # Normal case: just load the single sport file
-  f="$SPLITS_DIR/$SPORT_MD"
-  if [ -f "$f" ]; then
-    content=$(cat "$f")
-    SPLITS_CONTEXT="[${SPORT_MD}]:\n${content}\n\n"
-  fi
+  # Normal case: attach the single GCS splits file
+  GCS_FILES+=("${GCS_BUCKET}/${SPORT_MD}")
 fi
 
 if [ -n "$PIKKIT_FILE" ]; then
-  f="$SPLITS_DIR/$PIKKIT_FILE"
-  if [ -f "$f" ]; then
-    content=$(cat "$f")
-    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${PIKKIT_FILE}]:\n${content}\n\n"
-  fi
+  GCS_FILES+=("${GCS_BUCKET}/${PIKKIT_FILE}")
 fi
 
-# Build the full prompt (system instruction baked in for web UI)
-FULL_PROMPT="--- Splits Context ---
-$SPLITS_CONTEXT
---- End Context ---
-
-If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
-Betting split data will be found in the above in the Splits context section as a markdown.
+# Build the full prompt (splits will be attached natively via GCS URIs)
+FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
+Betting split data will be found in the attached GCS markdown splits files.
 
 Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
     Also consider the hidden advantages of the opposite side of the bet. \
@@ -56,13 +38,13 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 gemini-free.py "$FULL_PROMPT"
+python3 gemini-free.py "$FULL_PROMPT" "${GCS_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Gemme 4b-free-preview: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Gemini (Vertex AI): $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
