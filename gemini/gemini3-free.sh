@@ -6,25 +6,25 @@ MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
 
-# Build GCS URIs
-GCS_BUCKET="gs://betsy-gpt-data/todays_splits"
-GCS_FILES=()
+# Build local file paths instead of GCS URIs (GCS URIs are not supported by the Developer API key client)
+LOCAL_SPLITS_DIR="../todays_splits"
+LOCAL_FILES=()
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
   # MAJOR.md: attach the 2 combined source files
-  GCS_FILES+=("${GCS_BUCKET}/dk.all.md" "${GCS_BUCKET}/circa.all.md")
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/dk.all.md" "${LOCAL_SPLITS_DIR}/circa.all.md")
 else
-  # Normal case: attach the single GCS splits file
-  GCS_FILES+=("${GCS_BUCKET}/${SPORT_MD}")
+  # Normal case: attach the single local splits file
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
 fi
 
 if [ -n "$PIKKIT_FILE" ]; then
-  GCS_FILES+=("${GCS_BUCKET}/${PIKKIT_FILE}")
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-# Build the full prompt (splits will be attached natively via GCS URIs)
+# Build the full prompt (splits will be attached natively via local markdown splits files)
 FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
-Betting split data will be found in the attached GCS markdown splits files.
+Betting split data will be found in the attached local markdown splits files.
 
 Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
     Also consider the hidden advantages of the opposite side of the bet. \
@@ -38,7 +38,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 gemini-free.py "$FULL_PROMPT" "${GCS_FILES[@]}"
+python3 gemini-free.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
