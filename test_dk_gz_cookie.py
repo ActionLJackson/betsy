@@ -39,7 +39,7 @@ if os.path.dirname(output_file):
 # Function to check if the page has a paywall/login prompt
 def is_logged_out(page_src):
     lower_src = page_src.lower()
-    return ("login" in lower_src or "subscribe" in lower_src or "sign in" in lower_src)
+    return ("mike jones" not in lower_src)
 
 print(f"[vsin-cookie] Connecting and navigating to: {target_url}")
 driver.get(target_url)

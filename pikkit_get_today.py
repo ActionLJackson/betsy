@@ -162,7 +162,7 @@ if __name__ == "__main__":
 
     # 1. Provide your Session ID
     session_id = "0bd84026d6e3026af4a2b558"
-"
+
     
     # 2. Setup date to TODAY
     current_date = datetime.now().date()
