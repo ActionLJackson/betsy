@@ -1,6 +1,6 @@
 try:
             call(["./mdconvert.py"], stderr=subprocess.STDOUT)
-            #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
+            call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)   
             #call(["./upload_splits_to_drive.py"])
         except Exception as e:
             print(("gcloud storage cp failed:", e))

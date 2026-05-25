@@ -311,7 +311,7 @@ if __name__ == "__main__":
                     try:
                         call(["./mdconvert.py"], stderr=subprocess.STDOUT)
                         print("Syncing splits with GCS bucket...")
-                        call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)
+                        call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)
                     except Exception as e:
                         print(f"Error running mdconvert.py or syncing to GCS: {e}")
                     # Clean up any stale approval files before running the new cycle

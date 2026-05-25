@@ -7,7 +7,7 @@ SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
 
 # Build GCS URIs
-GCS_BUCKET="gs://betsy-data/todays_splits"
+GCS_BUCKET="gs://betsy-gpt-data/todays_splits"
 GCS_FILES=()
 
 if [ "$SPORT_MD" = "MAJOR.md" ]; then
