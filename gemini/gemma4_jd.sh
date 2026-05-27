@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Read arguments
+PICKS_FILE=$1
+if [ -z "$PICKS_FILE" ]; then
+    PICKS_FILE="jd_picks.md"
+fi
+MESSAGE_ID=$2
 
 SPLITS_DIR=../todays_splits
 SPLITS_CONTEXT=""
@@ -12,14 +18,15 @@ for fname in "${MAJOR_FILES[@]}"; do
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
 done
 
-JD_PICKS_FILES=("jd_picks.md")
-for fname in "${JD_PICKS_FILES[@]}"; do
-    f="$SPLITS_DIR/$fname"
-    if [ -f "$f" ]; then
-        content=$(cat"$f")
-        JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${fname}]:\n${content}\n\n"
-    fi
-done
+JD_PICKS_CONTEXT=""
+# Try current directory first, then fallback to splits directory
+if [ -f "$PICKS_FILE" ]; then
+    content=$(cat "$PICKS_FILE")
+    JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${PICKS_FILE}]:\n${content}\n\n"
+elif [ -f "$SPLITS_DIR/$PICKS_FILE" ]; then
+    content=$(cat "$SPLITS_DIR/$PICKS_FILE")
+    JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${PICKS_FILE}]:\n${content}\n\n"
+fi
 
 # Build the full prompt (system instruction baked in for web UI)
 FULL_PROMPT="--- Splits Context ---

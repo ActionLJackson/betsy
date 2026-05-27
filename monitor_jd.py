@@ -22,30 +22,44 @@ def get_latest_blog_url(driver):
     """Finds the URL of the most recent NHL Predictions/Picks blog post."""
     driver.get(TARGET_URL)
     try:
-        # Wait for the main content to load
+        # Wait for the main content wrap to load
         WebDriverWait(driver, 30).until(
             EC.presence_of_element_located((By.CLASS_NAME, "td-main-content-wrap"))
         )
         
-        # Try several link-finding heuristics to be robust for regular season and playoffs
-        # 1. Look for standard regular-season partial link text
-        try:
-            elements = driver.find_elements(By.PARTIAL_LINK_TEXT, "NHL Predictions: Expert Picks")
-            if elements:
-                return elements[0].get_attribute("href")
-        except Exception:
-            pass
-            
-        # 2. Look for playoff expert picks partial link text
-        for candidate_text in ["NHL Expert Picks", "Expert Picks on", "Expert Picks"]:
+        # We target links inside H3 elements with standard entry/module title classes.
+        # These are used for article headers in WordPress themes, and are ordered chronologically.
+        # This guarantees we look at the main feed before any sidebar or footer links.
+        h3_elements = driver.find_elements(By.XPATH, "//h3[contains(@class, 'entry-title') or contains(@class, 'td-module-title')]/a")
+        
+        for elem in h3_elements:
             try:
-                elements = driver.find_elements(By.PARTIAL_LINK_TEXT, candidate_text)
-                if elements:
-                    return elements[0].get_attribute("href")
-            except Exception:
-                pass
+                href = elem.get_attribute("href")
+                if not href:
+                    continue
+                href = href.strip()
                 
-        # 3. Fallback: scan all links under /nhl/ category
+                # We want a blog post URL (starts with category base, but is not the base itself)
+                if href.startswith("https://vsin.com/nhl/") and href not in ["https://vsin.com/nhl/", "https://vsin.com/nhl"]:
+                    # Exclude non-article links
+                    if "/page/" in href or "/category/" in href or "/tag/" in href:
+                        continue
+                    if any(exclude in href for exclude in ["vegas-odds", "betting-splits", "injury-report", "power-ratings", "games"]):
+                        continue
+                    
+                    text = elem.text.strip().lower()
+                    title = elem.get_attribute("title")
+                    title = title.strip().lower() if title else ""
+                    
+                    # Ensure the article is actually a picks/predictions/bets post
+                    keywords = ["pick", "prediction", "best bet", "preview"]
+                    if any(kw in text for kw in keywords) or any(kw in title for kw in keywords) or any(kw in href.lower() for kw in keywords):
+                        print(f"Matched latest article from H3 feed: href={href}, text={elem.text}")
+                        return href
+            except Exception:
+                continue
+                
+        # Fallback: scan all anchors on the page chronologically
         elements = driver.find_elements(By.TAG_NAME, "a")
         for elem in elements:
             try:
@@ -54,9 +68,7 @@ def get_latest_blog_url(driver):
                     continue
                 href = href.strip()
                 
-                # Filter to links under the /nhl/ path
                 if href.startswith("https://vsin.com/nhl/") and href not in ["https://vsin.com/nhl/", "https://vsin.com/nhl"]:
-                    # Exclude pagination, category index, author, and specific data tool links
                     if "/page/" in href or "/category/" in href or "/tag/" in href:
                         continue
                     if any(exclude in href for exclude in ["vegas-odds", "betting-splits", "injury-report", "power-ratings", "games"]):
@@ -68,19 +80,8 @@ def get_latest_blog_url(driver):
                     
                     keywords = ["pick", "prediction", "best bet", "preview"]
                     if any(kw in text for kw in keywords) or any(kw in title for kw in keywords) or any(kw in href.lower() for kw in keywords):
-                        print(f"Fallback matched link: href={href}, text={elem.text}")
+                        print(f"Fallback matched latest link: href={href}, text={elem.text}")
                         return href
-            except Exception:
-                continue
-                
-        # 4. Ultimate fallback: first link in td-module-title
-        h3_elements = driver.find_elements(By.XPATH, "//h3[contains(@class, 'entry-title')]/a")
-        for elem in h3_elements:
-            try:
-                href = elem.get_attribute("href")
-                if href and href.startswith("https://vsin.com/nhl/") and href not in ["https://vsin.com/nhl/", "https://vsin.com/nhl"]:
-                    print(f"Ultimate fallback matched entry-title: href={href}, text={elem.text}")
-                    return href
             except Exception:
                 continue
                 
