@@ -8,7 +8,7 @@ GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"
 DRIVE_FILES="pregame_ml.md,pregame_sides.md,pregame_totals.md,dk.all.md,circa.all.md"
 
 # Build the full prompt
-FULL_PROMPT="Navigate to https://vsin.com/nhl/ and check if the newest blog post for today's date has been published yet. If so, read the article and analyze if it has any strong betting insights for today's NHL games. \
+FULL_PROMPT="Navigate to https://vsin.com/nhl/ and check if the newest blog post for today's date (which during the Stanley Cup Playoffs is typically titled with game names, e.g. '[Teams] Game [N]: NHL Expert Picks on [Date]') has been published yet. If so, read the article and analyze if it has any strong betting insights for today's NHL games. \
 Please extract all 1 unit or higher plays and check your best sources to see if they are good +EV plays.  please share them in the output. If you find the article is not published yet, please output NO_UPDATES_YET."
 
 # Use test6.py (Selenium → Gemini web UI) to generate the response

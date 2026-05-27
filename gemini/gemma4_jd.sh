@@ -49,9 +49,9 @@ export API_RESPONSE=$(cat jd_approval.md)
 
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --channel "nhl"
+    ./post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "nhl"
 else
-    ./post_slack.py "$API_RESPONSE" --channel "nhl"  
+    ./post_slack.py "$API_RESPONSE" "nhl"  
 fi
 
 

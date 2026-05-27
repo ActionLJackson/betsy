@@ -19,15 +19,72 @@ import subprocess
 TARGET_URL = "https://vsin.com/nhl"
 
 def get_latest_blog_url(driver):
-    """Finds the URL of the most recent NHL Predictions blog post."""
+    """Finds the URL of the most recent NHL Predictions/Picks blog post."""
     driver.get(TARGET_URL)
     try:
-        # VSiN typically uses standard WordPress classes or specific card titles
-        # This finds the first link that looks like an expert picks article
-        elements = WebDriverWait(driver, 30).until(
-            EC.presence_of_all_elements_located((By.PARTIAL_LINK_TEXT, "NHL Predictions: Expert Picks"))
+        # Wait for the main content to load
+        WebDriverWait(driver, 30).until(
+            EC.presence_of_element_located((By.CLASS_NAME, "td-main-content-wrap"))
         )
-        return elements[0].get_attribute("href")
+        
+        # Try several link-finding heuristics to be robust for regular season and playoffs
+        # 1. Look for standard regular-season partial link text
+        try:
+            elements = driver.find_elements(By.PARTIAL_LINK_TEXT, "NHL Predictions: Expert Picks")
+            if elements:
+                return elements[0].get_attribute("href")
+        except Exception:
+            pass
+            
+        # 2. Look for playoff expert picks partial link text
+        for candidate_text in ["NHL Expert Picks", "Expert Picks on", "Expert Picks"]:
+            try:
+                elements = driver.find_elements(By.PARTIAL_LINK_TEXT, candidate_text)
+                if elements:
+                    return elements[0].get_attribute("href")
+            except Exception:
+                pass
+                
+        # 3. Fallback: scan all links under /nhl/ category
+        elements = driver.find_elements(By.TAG_NAME, "a")
+        for elem in elements:
+            try:
+                href = elem.get_attribute("href")
+                if not href:
+                    continue
+                href = href.strip()
+                
+                # Filter to links under the /nhl/ path
+                if href.startswith("https://vsin.com/nhl/") and href not in ["https://vsin.com/nhl/", "https://vsin.com/nhl"]:
+                    # Exclude pagination, category index, author, and specific data tool links
+                    if "/page/" in href or "/category/" in href or "/tag/" in href:
+                        continue
+                    if any(exclude in href for exclude in ["vegas-odds", "betting-splits", "injury-report", "power-ratings", "games"]):
+                        continue
+                        
+                    text = elem.text.strip().lower()
+                    title = elem.get_attribute("title")
+                    title = title.strip().lower() if title else ""
+                    
+                    keywords = ["pick", "prediction", "best bet", "preview"]
+                    if any(kw in text for kw in keywords) or any(kw in title for kw in keywords) or any(kw in href.lower() for kw in keywords):
+                        print(f"Fallback matched link: href={href}, text={elem.text}")
+                        return href
+            except Exception:
+                continue
+                
+        # 4. Ultimate fallback: first link in td-module-title
+        h3_elements = driver.find_elements(By.XPATH, "//h3[contains(@class, 'entry-title')]/a")
+        for elem in h3_elements:
+            try:
+                href = elem.get_attribute("href")
+                if href and href.startswith("https://vsin.com/nhl/") and href not in ["https://vsin.com/nhl/", "https://vsin.com/nhl"]:
+                    print(f"Ultimate fallback matched entry-title: href={href}, text={elem.text}")
+                    return href
+            except Exception:
+                continue
+                
+        return None
     except Exception as e:
         print(f"Error finding latest blog: {e}")
         return None
@@ -45,8 +102,9 @@ def extract_picks(driver, include_commentary):
         if not text:
             continue
             
-        # VSiN highlights picks after this specific phrase
-        if "NHL Predictions and Best Bets:" in text:
+        # VSiN highlights picks after this specific phrase (check case-insensitively and for variations)
+        lower_text = text.lower()
+        if "predictions and best bets" in lower_text or "predictions & best bets" in lower_text or "expert picks" in lower_text:
             content_output.append(f"*PICKS:* {text}")
         elif include_commentary:
             # Basic heuristic: include descriptive text blocks that aren't navigation/ads
