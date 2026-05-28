@@ -161,8 +161,7 @@ if __name__ == "__main__":
     ignore_sports = set(s.strip().lower() for s in args.ignore_sports.split(',') if s.strip())
 
     # 1. Provide your Session ID
-    session_id = "7d21064f451884c8429a4972"
-
+    session_id = "8b599da71ac4453d48dadc83"
     
     # 2. Setup date to TODAY
     current_date = datetime.now().date()
