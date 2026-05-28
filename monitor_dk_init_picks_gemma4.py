@@ -331,6 +331,19 @@ if __name__ == "__main__":
                             print(stdout.decode(errors="replace"))
                         if stderr:
                             print(stderr.decode(errors="replace"))
+                        if returncode != 0:
+                            print(
+                                "OpenAI analysis failed. Stopping pick processing this cycle "
+                                "so remaining picks can retry next run."
+                            )
+                            if slack_msg_ts:
+                                call([
+                                    "./post_slack.py",
+                                    "OpenAI analysis failed, will retry next run",
+                                    "--reply-to",
+                                    str(slack_msg_ts),
+                                ])
+                            break
 
                     # Rate limit sleep to prevent hitting limits and overspending
                     time.sleep(5)
