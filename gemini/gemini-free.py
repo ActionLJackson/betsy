@@ -1,18 +1,39 @@
+#!/usr/bin/env python3
 import os
 import sys
+
 from google import genai
 from google.genai import types
 
 
+def load_dotenv(path):
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
 
 def generate():
-    client = genai.Client(
-        api_key="AIzaSyCbTUKqNvEYUUz0D4rVlmNPVmrf58JqqfY" #AIzaSyAl0RP7GhdGpENKTQ-TGzyOFLcBho-6uwg"
-    )
+    repo_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    load_dotenv(os.path.join(repo_dir, ".env.local"))
+    load_dotenv(os.path.join(repo_dir, ".env"))
 
-    model = "gemini-3.5-flash"
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        print(
+            "[gemini-free] ERROR: GEMINI_API_KEY or GOOGLE_API_KEY is not set.",
+            file=sys.stderr,
+        )
+        return 1
 
-    # Build parts: prompt first, then any optional gs:// URIs or local paths from extra args
+    client = genai.Client(api_key=api_key)
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
+
     parts = [types.Part.from_text(text=sys.argv[1])]
 
     for arg in sys.argv[2:]:
@@ -23,12 +44,19 @@ def generate():
             with open(arg, "r", encoding="utf-8", errors="replace") as fh:
                 content = fh.read().strip()
             if content:
-                parts.append(types.Part.from_text(text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"))
+                parts.append(
+                    types.Part.from_text(
+                        text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
+                    )
+                )
                 print(f"[gemini-free] Attached local file: {arg}", file=sys.stderr)
             else:
                 print(f"[gemini-free] WARNING: empty file, skipping: {arg}", file=sys.stderr)
         else:
-            print(f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}", file=sys.stderr)
+            print(
+                f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}",
+                file=sys.stderr,
+            )
 
     contents = [
         types.Content(
@@ -37,8 +65,9 @@ def generate():
         ),
     ]
     tools = [
-        types.Tool(googleSearch=types.GoogleSearch(
-        )),
+        types.Tool(
+            googleSearch=types.GoogleSearch(),
+        ),
     ]
     generate_content_config = types.GenerateContentConfig(
         thinking_config=types.ThinkingConfig(
@@ -62,6 +91,8 @@ def generate():
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(full_response)
     print(f"[gemini-free] Written to {out_path}", file=sys.stdout)
+    return 0
+
 
 if __name__ == "__main__":
-    generate()
+    sys.exit(generate())

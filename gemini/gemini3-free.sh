@@ -6,7 +6,6 @@ MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
 
-# Build local file paths instead of GCS URIs (GCS URIs are not supported by the Developer API key client)
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
 
@@ -22,7 +21,6 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-# Build the full prompt (splits will be attached natively via local markdown splits files)
 FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
 Betting split data will be found in the attached local markdown splits files.
 
@@ -44,7 +42,7 @@ python_exit=$?
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Gemini (Vertex AI): $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Gemini: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt

@@ -322,17 +322,20 @@ if __name__ == "__main__":
                             except Exception as ex:
                                 print(f"Error removing stale file {fpath}: {ex}")
 
-                    cmd = ["bash", "gemini3-free.sh"] + gemini_args
+                    cmd = ["bash", "openai-business.sh"] + gemini_args
                     returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="gemini/")
                     if returncode is None:
-                        print("Process gemini-free killed due to timeout.")
+                        print("Process openai-business killed due to timeout.")
                     else:
-                        print(stdout.decode(errors="replace"))
+                        if stdout:
+                            print(stdout.decode(errors="replace"))
+                        if stderr:
+                            print(stderr.decode(errors="replace"))
 
                     # Rate limit sleep to prevent hitting limits and overspending
                     time.sleep(5)
 
-                    # Check if Gemini returned a 529 / Resources Exhausted response.
+                    # Check if the model provider returned a rate-limit/overload response.
                     # If so, stop processing picks this cycle — don't mark the remaining
                     # picks as seen so they'll be retried when Gemini recovers.
                     approval_path = "gemini/approval.md"
@@ -340,11 +343,11 @@ if __name__ == "__main__":
                         with open(approval_path) as af:
                             approval_contents = af.read()
                         if "Resources Exhausted" in approval_contents or "429" in approval_contents or "Please try again later" in approval_contents:
-                            print("⚠️  Gemini is overloaded (429/Resources Exhausted). "
+                            print("OpenAI is overloaded or rate-limited (429/Resources Exhausted). "
                                 "Stopping pick processing this cycle — remaining picks will retry next cycle.")
                             # Post notice in the thread of the pick that triggered the overload
                             if slack_msg_ts:
-                                call(["./post_slack.py", "😴 Gemini is tired, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
+                                call(["./post_slack.py", "OpenAI is rate-limited, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
                             break
             else:
                 print("already have a record and result of this message")
@@ -487,4 +490,3 @@ if __name__ == "__main__":
 #     except Exception as e:
 #         print("Error processing pick:", e)
 #         continue
-

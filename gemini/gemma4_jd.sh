@@ -43,7 +43,7 @@ python3 gemini-free.py "$FULL_PROMPT"
 
 cp -f answer_approval.html jd_approval.md
 export API_RESPONSE=$(cat jd_approval.md)
-perl -i -pe "print \"*== Gemma 31-4b-free-preview: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
+perl -i -pe "print \"*== Gemini: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
 # Archive raw response (plain text)
 cp -f jd_approval.md raw_response_jd.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt
@@ -60,5 +60,3 @@ if [ -n "$MESSAGE_ID" ]; then
 else
     ./post_slack.py "$API_RESPONSE" "nhl"  
 fi
-
-

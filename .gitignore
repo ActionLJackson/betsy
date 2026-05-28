@@ -2,6 +2,7 @@ gemini-link.txt
 gemini/gemini-link.txt
 slack-msg-ts.txt
 slack-msg-ts-*.txt
+.env.local
 gemini/slack-msg-ts.txt
 gemini/slack-msg-ts-*.txt
 *.html
