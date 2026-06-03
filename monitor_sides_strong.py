@@ -24,7 +24,7 @@ from subprocess import call
 slack_channel = "alerts"
 
 if print_all:
-    call(["./test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
+    call(["./test5.py", "https://pregame.com/game-center/?t=2", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -569,7 +569,7 @@ print(text_msg)
 #print sum_pmsg
 
 if print_all:
-    slack_channel = "betsy"
+    slack_channel = "betsy-bb"
 
 if (text_msg != ""):
     print("within 5.. texting!")

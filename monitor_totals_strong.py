@@ -348,12 +348,12 @@ for sports in all_sports:
         if over_last==0:
             picks = 100 - picks
 
-        print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
+        #print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
             "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, wager_sum, raw_tix_sum " \
-            "FROM sports.data WHERE date::date=now()::date - 1 and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
+            "FROM sports.data WHERE date::date=now()::date - INTERVAL '1' DAY and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
@@ -366,6 +366,10 @@ for sports in all_sports:
                 tickets_t = int(row[1])
                 picks = int(row[2])
                 pg_gap = tickets_t - cash_t
+                open_t = float(row[4])
+                close_t = float(row[5])
+                cover_t = float(row[6])
+                game_id = int(row[7])
                 tickets_dk = int(row[8])
                 cash_dk = int(row[9])
                 dk_gap = tickets_dk - cash_dk
@@ -421,13 +425,13 @@ for sports in all_sports:
 
         pick_me = False
 
-        if (abs((cash_dk-tickets_dk) + pg_gap))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and (pg_gap>=10 or pg_gap<=-15):
+        if (abs((cash_dk-tickets_dk) + (cash - tickets))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + pg_gap))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
+        if (abs((cash_dk-tickets_dk) + (cash - tickets)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + pg_gap+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk-tickets_dk) + (cash - tickets) + (cash_circa-tickets_circa)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
@@ -437,10 +441,10 @@ for sports in all_sports:
             else:
                 instructions = "Take OVER " + str(total_spread)
 
-            if (abs(big_bet)>5000):
-                ratio_text = " max bet: *" + str(big_bet) + "*"
-            else:
-                ratio_text = " max bet: " + str(big_bet)
+            # if (abs(big_bet)>5000):
+            #     ratio_text = " max bet: *" + str(big_bet) + "*"
+            # else:
+            #     ratio_text = " max bet: " + str(big_bet)
 
 
             if abs(cash)>=100000:
@@ -449,7 +453,7 @@ for sports in all_sports:
                 cash_text = " cash: " + str(cash_abv) 
            
 
-            if abs(p2-p1)>=20:
+            if abs(pg_gap)>=20:
                 gap_text = " pg%: " + str(p2) + " *" + strpg_gap + "% gap*, "
             else:
                 gap_text = " pg%: " + str(p2) + " " + strpg_gap + "% gap, "
@@ -508,7 +512,7 @@ print("review\n")
 if print_all:
     print(sum_msg)
     print(sum_pmsg)
-    sum_msg = "MORNING REPORT: " + sum_msg
+   # sum_msg = "MORNING REPORT: " + sum_msg
     call(["./post_slack.py", sum_msg, slack_channel])
     # if (sum_pmsg != ""):
     #     print "sending knn data"

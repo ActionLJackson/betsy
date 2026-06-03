@@ -250,16 +250,21 @@ def main():
                 home_team_raw = row[col['home_team']]
                 away_team_raw = row[col['road_team']]
                 
+                cover = 0
+                cover_t = 0
                 try:
+                    home_team_points = int(row[col['home_points']])
+                    away_team_points = int(row[col['road_points']])
+                    diff_pts = home_team_points - away_team_points
+                    total_pts = home_team_points + away_team_points
+                    close_total_pk = float(row[col['total_line']])
+                    cover_t = total_pts - close_total_pk
                     close_spread_pk = float(row[col['spread']])
+                    cover = diff_pts - close_spread_pk
                 except ValueError:
                     close_spread_pk = 0.0
-                    
-                try:
-                    close_total_pk = float(row[col['total_line']])
-                except ValueError:
                     close_total_pk = 0.0
-
+                    
                 try:
                     close_ml_pk = float(row[col[ml_key]]) if row[col[ml_key]] else None
                 except (ValueError, IndexError):
@@ -274,6 +279,7 @@ def main():
                 
                 tickets_pk_t = parse_perc(row[col['over_total_bet_pct']], factor)
                 cash_pk_t = parse_perc(row[col['over_total_handle_pct']], factor)
+                over_total_handle =row[col['over_total_handle']]
                 
                 try:
                     total_wagered_pk = float(row[col['total_wagered']])
@@ -303,7 +309,7 @@ def main():
                 # Fetch all active candidate games from DB on this calendar date for this sport
                 sport_key = args.sport.upper()[:3]
                 cur.execute("""
-                    SELECT DISTINCT home_team, away_team, date 
+                    SELECT DISTINCT home_team, away_team, date
                     FROM sports.data 
                     WHERE date::date = %s::date AND left(sport,3) = %s
                 """, (date, sport_key))
@@ -347,7 +353,10 @@ def main():
                             total = %s,
                             close_ml = %s,
                             wager_sum = %s,
-                            raw_tix_sum = %s
+                            raw_tix_sum = %s,
+                            ou_cash = ROUND(%s, 0)::int,
+                            cover_t = %s,
+                            cover = %s
                         WHERE home_team = %s AND away_team = %s AND date = %s
                     """
                     
@@ -361,6 +370,7 @@ def main():
                         cash_pk, cash_pk_t, cash_pk_ml,
                         close_spread_pk, close_total_pk, close_ml_pk,
                         total_wagered_pk, num_bets_pk,
+                        over_total_handle, cover_t, cover,
                         db_home, db_away, db_date
                     ))
                     if cur.rowcount > 0:

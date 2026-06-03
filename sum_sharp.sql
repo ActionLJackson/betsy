@@ -1,0 +1,3 @@
+    SELECT away_team, home_team, cover_t, cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, 
+                tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, wager_sum, raw_tix_sum, (cash_t-tickets_t) + (cash_dk_t-tickets_dk_t) + (cash_circa_t-tickets_circa_t) as total_raw_diff 
+                FROM sports.data WHERE date::date=now()::date - INTERVAL '1' DAY and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null order by total_raw_diff;
