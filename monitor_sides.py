@@ -526,7 +526,7 @@ for sports in all_sports:
         if (abs(g1-g2)>=9 and ((50-g1)*(50-g2))>0 and ((g2-g1)*(open_gs-game_spread))>0 and (abs(50-g2)<19 or 'CFB' not in sport) and cash>=50000):
             pick_me = True
 
-        # if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=45:
+        # if (abs(cash_dk-tickets_dk) + ab*(pg_gap)>=45:
         #     pick_me = True
         if abs(dk_gap + (g2-g1))>=30 and (cash>=30000) and abs(dk_gap)>=11 and abs(g2-g1)>=11:
             pick_me = True
@@ -708,7 +708,7 @@ print("review\n")
 if print_all:
     print(sum_msg)
     print(sum_pmsg)
-    # call(["./post_slack.py", sum_msg])
+    call(["./post_slack.py", sum_msg, "#betsy-bb"])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
     #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])

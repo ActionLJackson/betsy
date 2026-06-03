@@ -400,7 +400,7 @@ for sports in all_sports:
        
         pick_me = False
 
-        if (abs(cash_dk-tickets_dk) + (p1-p2))>=40:
+        if (abs(cash_dk-tickets_dk) + (pg_gap)>=40:
             pick_me = True
 
         if pick_me and (w_30 or print_all):

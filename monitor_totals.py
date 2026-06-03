@@ -414,7 +414,7 @@ for sports in all_sports:
         if abs(cash_circa-tickets_circa)>=20:
             pick_me = True
 
-        if (abs(cash_dk-tickets_dk) + abs(p1-p2))>=40:
+        if (abs(cash_dk-tickets_dk) + abs(pg_gap))>=40:
             pick_me = True
         # if ((abs(big_bet)>25000 and ('MLB' in sport)) or (abs(ratio)>=0.25 and ('MLB' not in sport))):
         #     pick_me = True
@@ -425,9 +425,9 @@ for sports in all_sports:
         if ((abs(big_bet)>1000 and (abs(ratio)>=0.25))):
              pick_me = True
 
-        if (abs(p1-p2)>=29 and (p1-p2)*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
+        if (abs(pg_gap)>=29 and pg_gap*(total_spread-total_open)>=0 and p2>67 and cash>=10000):
             pick_me = True
-            # msg = str(gametime) + " UNDER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
+            # msg = str(gametime) + " UNDER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(pg_gap) + "% gap, " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             # print msg
             # if w_20 and not w_five:
             #     total_msg = "\n".join([total_msg, msg])
@@ -437,9 +437,9 @@ for sports in all_sports:
             #     total_msg_30 = "\n".join([total_msg_30, msg])
             # sum_msg = "\n".join([sum_msg, msg])
 
-        if ((p1-p2)>=20 and (p1-p2)*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
+        if (pg_gap>=20 and pg_gap*(total_spread-total_open)>=0 and p2<60 and cash>=10000):
             pick_me = True
-            # msg = str(gametime) + " OVER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
+            # msg = str(gametime) + " OVER ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + strpg_gap + "% gap,  " + gap_a_text +  " open " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             # print msg
             # if w_20 and not w_five:
             #     total_msg = "\n".join([total_msg, msg])
@@ -448,9 +448,9 @@ for sports in all_sports:
             # if w_30 and not w_20:
             #     total_msg_30 = "\n".join([total_msg_30, msg])
             # sum_msg = "\n".join([sum_msg, msg])
-        if (abs(p1-p2)>=15  and ('NFL' in sport)):
+        if (abspg_gap>=15  and ('NFL' in sport)):
             pick_me = True
-            # msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
+            # msg = str(gametime) + " NFL TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + strpg_gap +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             # print msg
             # if w_20 and not w_five:
             #     total_msg = "\n".join([total_msg, msg])
@@ -459,9 +459,9 @@ for sports in all_sports:
             # if w_30 and not w_20:
             #     total_msg_30 = "\n".join([total_msg_30, msg])
             # sum_msg = "\n".join([sum_msg, msg])
-        if (abs(p1-p2)>=15 and ('MLB' in sport) and cash>=50000):
+        if (abspg_gap>=15 and ('MLB' in sport) and cash>=50000):
             pick_me = True
-            # msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + str(p1-p2) +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
+            # msg = str(gametime) + " MLB TOTAL ALERT cash:  " + str(cash_abv) + " %: " + str(p1) + " " + str(x) + " " + matchup + " " + strpg_gap +  "% gap,  " + gap_a_text +  " open: " + str(total_open) + " close: " + str(total_spread) + " max bet:" + str(big_bet) 
             # print msg
             # if w_20 and not w_five:
             #     total_msg = "\n".join([total_msg, msg])
@@ -510,9 +510,9 @@ for sports in all_sports:
             # pmsg = pmsg + "```"
 
             if abs(p2-p1)>=20:
-                gap_text = " %: " + str(p2) + " *" + str(p1-p2) + "% gap*, "
+                gap_text = " %: " + str(p2) + " *" + strpg_gap + "% gap*, "
             else:
-                gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
+                gap_text = " %: " + str(p2) + " " + strpg_gap + "% gap, "
 
             if abs(cash_dk-tickets_dk)>=20:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + \
@@ -549,28 +549,28 @@ print(total_msg)
 print(text_msg)
 print(sum_pmsg)
 #sum_msg = sum_msg + " testing"
-ch = "betsy"
+ch = "betsy-bb"
 
 if (text_msg != ""):
     print("within 5.. texting!")
     call(["./post_slack.py", ":moneybag: " + text_msg, ch])
-    if (sum_pmsg != ""):
-        print("sending knn data")
-        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
+    # if (sum_pmsg != ""):
+    #     print("sending knn data")
+    #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 if (total_msg != ""):
     print("within 20.. texting!")
     call(["./post_slack.py", "20 MIN WARNING: " + total_msg, ch]) 
-    if (sum_pmsg != ""):
-        print("sending knn data")
-        call(["./post_slack.py", sum_pmsg, "betsy-knn"])  
+    # if (sum_pmsg != ""):
+    #     print("sending knn data")
+    #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])  
 
 if (total_msg_30 != ""):
     print("within 30.. texting!")
     call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, ch])   
-    if (sum_pmsg != ""):
-        print("sending knn data")
-        call(["./post_slack.py", sum_pmsg, "betsy-knn"])
+    # if (sum_pmsg != ""):
+    #     print("sending knn data")
+    #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])
 
 print("review\n")
 print(sum_msg)

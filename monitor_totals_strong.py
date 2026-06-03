@@ -21,7 +21,7 @@ except:
 
 from subprocess import call
 #f = open("pregame_totals.html", "w")
-if not print_all: 
+if print_all: 
     slack_channel = "betsy"
     call(["./test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 else:
@@ -351,30 +351,31 @@ for sports in all_sports:
         print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
-        rot = int(x)
-        query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
-            " WHERE sd.pg_game_id=%s RETURNING id,big_bet_t,tickets_dk_t,cash_dk_t,tickets_circa_t,cash_circa_t,dk_id;"
+        query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
+            "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, wager_sum, raw_tix_sum " \
+            "FROM sports.data WHERE date::date=now()::date - 1 and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
         if gamets != "":
-            cur.execute(query,(p1, p2, picks_t, cash, total_open, total_spread, cover_t, pg_game_id))
+            cur.execute(query)
             #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
             row = cur.fetchone()
         if cur.rowcount > 0:
-            # cur.execute(sql_as_string, (row[0],))
-            
-            # knn = cur.fetchone()
             try:
-                big_bet = row[1]
-                tickets_dk = int(row[2])
-                cash_dk = int(row[3])
-                tickets_circa = int(row[4])
-                cash_circa = int(row[5])
-                dk_id = str(row[6])
-                ratio = big_bet / cash
-                # p_score= float(knn[0])
-                # cover_margin=float(knn[1])
-                # rank="{:.2f}".format(float(knn[2]))
+                cash_t = int(row[0])
+                tickets_t = int(row[1])
+                picks = int(row[2])
+                pg_gap = tickets_t - cash_t
+                tickets_dk = int(row[8])
+                cash_dk = int(row[9])
+                dk_gap = tickets_dk - cash_dk
+                tickets_circa = int(row[10])
+                cash_circa = int(row[11])
+                circa_gap = tickets_circa - cash_circa
+                total_wagered = int(row[12])
+                raw_tix_sum = int(row[13])
+                avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
+                ratio_text = ""
                 p_score=0
                 cover_margin=0
                 rank=0
@@ -382,25 +383,31 @@ for sports in all_sports:
             except:
                 p_score=-1
                 cover_margin=0
-                big_bet = 0 
-                dk_id = "na"
-                ratio = 0 
+                ratio_text = ""
                 rank=0
                 cash_dk = 0
                 tickets_dk = 0
+                dk_gap = 0
                 tickets_circa = 0
                 cash_circa = 0
+                circa_gap = 0
+                total_wagered = 0
+                raw_tix_sum = 0
+                avg_bet = 0
         else:
             p_score=-1
             cover_margin=0
             rank=0
-            big_bet = 0 
-            ratio = 0 
+            ratio_text = ""
             cash_dk = 0
             tickets_dk = 0
+            dk_gap = 0
             tickets_circa = 0   
             cash_circa = 0
-            dk_id = "na"
+            circa_gap = 0
+            total_wagered = 0
+            raw_tix_sum = 0
+            avg_bet = 0
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
@@ -414,13 +421,13 @@ for sports in all_sports:
 
         pick_me = False
 
-        if (abs((cash_dk-tickets_dk) + (p1-p2)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15):
+        if (abs((cash_dk-tickets_dk) + pg_gap))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and (pg_gap>=10 or pg_gap<=-15):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (p1-p2)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((p1-p2)>=10):
+        if (abs((cash_dk-tickets_dk) + pg_gap))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (p1-p2)+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and ((p1-p2)>=10 or (p1-p2)<=-15)):
+        if (abs((cash_dk-tickets_dk) + pg_gap+ (cash_circa-tickets_circa))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
@@ -443,14 +450,13 @@ for sports in all_sports:
            
 
             if abs(p2-p1)>=20:
-                gap_text = " pg%: " + str(p2) + " *" + str(p1-p2) + "% gap*, "
+                gap_text = " pg%: " + str(p2) + " *" + strpg_gap + "% gap*, "
             else:
-                gap_text = " pg%: " + str(p2) + " " + str(p1-p2) + "% gap, "
+                gap_text = " pg%: " + str(p2) + " " + strpg_gap + "% gap, "
 
             if abs(cash_dk-tickets_dk)>=20:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + \
-                    " *<https://stats.vsinstats.com/pageviewer/showmodal.php?modalpage=dksplitsgame&gameid=" + dk_id + "|" + \
-                    str(cash_dk-tickets_dk) + "% dk_gap>*, "
+                    " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
         

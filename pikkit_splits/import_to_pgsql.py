@@ -196,7 +196,7 @@ def main():
     csv_file2 = f"{args.sport.lower()}.csv"
     
     if os.path.exists(csv_file1) and os.path.exists(csv_file2):
-        csv_file = csv_file1 if os.path.getmtime(csv_file1) > os.path.getmtime(csv_file2) else csv_file2
+        csv_file = csv_file1 if os.path.getmtime(csv_file1) else csv_file2 # > os.path.getmtime(csv_file2) else csv_file2
     elif os.path.exists(csv_file1):
         csv_file = csv_file1
     else:
@@ -213,81 +213,91 @@ def main():
                 print("Empty CSV file")
                 return
             
-            offset = 1 if header[0] == 'event_id' else 0
+            # Strip whitespace and build a name->index map from the header row
+            header = [h.strip() for h in header]
+            col = {name: idx for idx, name in enumerate(header)}
+            print(f"CSV columns: {header}")
+
+            # Normalise the moneyline header (some files use different names)
+            ml_key = 'moneyline_home_line' if 'moneyline_home_line' in col else 'home_moneyline_close'
             
             # Detect percentage factor (float vs integer) from the first data row
+            pct_fields = ['home_bet_pct', 'home_handle_pct',
+                          'home_spread_bet_pct', 'home_spread_handle_pct',
+                          'over_total_bet_pct', 'over_total_handle_pct']
             factor = 1
             first_row = next(reader, None)
             if first_row:
-                for idx in [offset+13, offset+14, offset+17, offset+18, offset+21, offset+22]:
-                    try:
-                        pct_val = float(first_row[idx])
-                        if 0.0 < pct_val < 1.0:
-                            factor = 100
-                            break
-                    except:
-                        pass
+                for fname in pct_fields:
+                    if fname in col:
+                        try:
+                            pct_val = float(first_row[col[fname]])
+                            if 0.0 < pct_val < 1.0:
+                                factor = 100
+                                break
+                        except:
+                            pass
                 rows = [first_row] + list(reader)
             else:
                 rows = []
             
             for row in rows:
-                if not row or len(row) < (23 if offset == 0 else 24):
+                if not row or len(row) < len(header):
                     continue
                 
-                event_id = row[0] if offset == 1 else None
-                date = row[offset]
-                home_team_raw = row[offset+2]
-                away_team_raw = row[offset+3]
+                event_id = row[col['event_id']] if 'event_id' in col else None
+                date = row[col['date']]
+                home_team_raw = row[col['home_team']]
+                away_team_raw = row[col['road_team']]
                 
                 try:
-                    close_spread_pk = float(row[offset+6])
+                    close_spread_pk = float(row[col['spread']])
                 except ValueError:
                     close_spread_pk = 0.0
                     
                 try:
-                    close_total_pk = float(row[offset+7])
+                    close_total_pk = float(row[col['total_line']])
                 except ValueError:
                     close_total_pk = 0.0
 
                 try:
-                    close_ml_pk = float(row[offset+8]) if row[offset+8] else None
+                    close_ml_pk = float(row[col[ml_key]]) if row[col[ml_key]] else None
                 except (ValueError, IndexError):
                     close_ml_pk = None
                 
-                # Extract % fields (multiplying by 100 to store as int, matching DK style)
-                tickets_pk_ml = parse_perc(row[offset+13], factor) # home_bet_pct
-                cash_pk_ml = parse_perc(row[offset+14], factor)    # home_handle_pct
+                # Extract % fields (multiplying by factor to store as int, matching DK style)
+                tickets_pk_ml = parse_perc(row[col['home_bet_pct']], factor)
+                cash_pk_ml = parse_perc(row[col['home_handle_pct']], factor)
                 
-                tickets_pk = parse_perc(row[offset+17], factor)    # home_spread_bet_pct
-                cash_pk = parse_perc(row[offset+18], factor)       # home_spread_handle_pct
+                tickets_pk = parse_perc(row[col['home_spread_bet_pct']], factor)
+                cash_pk = parse_perc(row[col['home_spread_handle_pct']], factor)
                 
-                tickets_pk_t = parse_perc(row[offset+21], factor)  # over_total_bet_pct
-                cash_pk_t = parse_perc(row[offset+22], factor)     # over_total_handle_pct
+                tickets_pk_t = parse_perc(row[col['over_total_bet_pct']], factor)
+                cash_pk_t = parse_perc(row[col['over_total_handle_pct']], factor)
                 
                 try:
-                    total_wagered_pk = float(row[offset+9])
+                    total_wagered_pk = float(row[col['total_wagered']])
                 except ValueError:
                     total_wagered_pk = 0.0
 
                 try:
-                    num_bets_pk = int(row[offset+10])
+                    num_bets_pk = int(row[col['num_picks']])
                 except ValueError:
                     num_bets_pk = 0
 
                 try:
-                    lm_total_change_pk = parse_perc(row[offset+23], factor)
-                except (ValueError, IndexError):
+                    lm_total_change_pk = parse_perc(row[col['lm_total_change']], factor)
+                except (ValueError, IndexError, KeyError):
                     lm_total_change_pk = 0.0
 
                 try:
-                    lm_spread_change_pk = parse_perc(row[offset+24], factor)
-                except (ValueError, IndexError):
+                    lm_spread_change_pk = parse_perc(row[col['lm_spread_change']], factor)
+                except (ValueError, IndexError, KeyError):
                     lm_spread_change_pk = 0.0
 
                 try:
-                    lm_ml_change_pk = parse_perc(row[offset+25], factor)
-                except (ValueError, IndexError):
+                    lm_ml_change_pk = parse_perc(row[col['lm_ml_change']], factor)
+                except (ValueError, IndexError, KeyError):
                     lm_ml_change_pk = 0.0
                 
                 # Fetch all active candidate games from DB on this calendar date for this sport
@@ -295,8 +305,8 @@ def main():
                 cur.execute("""
                     SELECT DISTINCT home_team, away_team, date 
                     FROM sports.data 
-                    WHERE date::date = %s::date AND (sport = %s OR sport = %s)
-                """, (date, sport_key, args.sport.upper()))
+                    WHERE date::date = %s::date AND left(sport,3) = %s
+                """, (date, sport_key))
                 db_games = cur.fetchall()
                 
                 candidate_teams = list(set([g[0] for g in db_games] + [g[1] for g in db_games]))
@@ -327,17 +337,17 @@ def main():
                             total_wagered_pk = %s, num_bets_pk = %s,
                             lm_total_change_pk = %s, lm_spread_change_pk = %s, lm_ml_change_pk = %s,
                             close_spread_pk = %s, close_total_pk = %s, close_ml_pk = %s,
-                            tickets = COALESCE(NULLIF(sports.data.tickets, -1), %s),
-                            tickets_t = COALESCE(NULLIF(sports.data.tickets_t, -1), %s),
-                            tickets_pg_ml = COALESCE(NULLIF(sports.data.tickets_pg_ml, -1), %s),
-                            cash = COALESCE(NULLIF(sports.data.cash, -1), %s),
-                            cash_t = COALESCE(NULLIF(sports.data.cash_t, -1), %s),
-                            cash_pg_ml = COALESCE(NULLIF(sports.data.cash_pg_ml, -1), %s),
-                            close = COALESCE(NULLIF(sports.data.close, -1), %s),
-                            total = COALESCE(NULLIF(sports.data.total, -1), %s),
-                            close_ml = COALESCE(NULLIF(sports.data.close_ml, -1), %s),
-                            wager_sum = COALESCE(NULLIF(sports.data.wager_sum, -1), %s),
-                            raw_tix_sum = COALESCE(NULLIF(sports.data.raw_tix_sum, -1), %s)
+                            tickets = %s,
+                            tickets_t = %s,
+                            tickets_pg_ml = %s,
+                            cash = %s,
+                            cash_t = %s,
+                            cash_pg_ml = %s,
+                            close = %s,
+                            total = %s,
+                            close_ml = %s,
+                            wager_sum = %s,
+                            raw_tix_sum = %s
                         WHERE home_team = %s AND away_team = %s AND date = %s
                     """
                     

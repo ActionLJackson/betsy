@@ -23,7 +23,7 @@ from subprocess import call
 
 slack_channel = "alerts"
 
-if not print_all:
+if print_all:
     call(["./test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
@@ -319,7 +319,7 @@ for sports in all_sports:
         if over_last==0:
             picks = 100 - picks
 
-        #print g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))
+        #print g1, g2, g1-g2, (50-g1)*(50-g2), (pg_gap*(open_gs-game_spread))
         try:
             print((matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t))
         except Exception as e:
@@ -357,42 +357,31 @@ for sports in all_sports:
         # adj_wager_sum = cash
         # if raw_tix_sum > 0:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
-        #     print "adjust cash: "
-        query = "UPDATE sports.data as rd SET cash=%s, tickets=%s, cover=%s, total=%s, raw_tix_sum=%s, wager_sum=%s,open=%s, close=%s, picks=%s, sport=%s, away_team=%s, home_team=%s" \
-        " where rd.pg_game_id=%s RETURNING id,big_bet, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum_ml, big_bet_ml," \
-        " tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml;"
+        #     print "adjust cash: "\\\\
+        query = "UPDATE sports.data as rd SET cover =%s, cover_t=%s, open=%s, close=%s, picks=%s " \
+            "where rd.pg_game_id = %s RETURNING id, tickets, cash, picks, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum, raw_tix_sum, " \
+            "tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml;"
         row = ["0"]
 
 
-        cur.execute(query, (g1, g2, cover, cover_t, total_tix, cash, open_gs, game_spread,
-            picks, sport, teams[0], teams[1], pg_game_id))
+        cur.execute(query, (cover, cover_t, open_gs, game_spread,
+            picks,pg_game_id))
         row = cur.fetchone()
         if cur.rowcount > 0:
-            big_bet = 0
             try: 
-                big_bet=row[1]
-            except:
-                big_bet=0
-            try: 
-                ratio = big_bet / float(cash)
-                tickets_dk = int(row[2])
-                cash_dk = int(row[3])
-                dk_gap = tickets_dk - cash_dk
-
-            except Exception as e:
-                print("first block fail")
-                print(e)
-                ratio = 0
-                tickets_dk = 0
-                cash_dk = 0
-                dk_gap = 0
-
-            try: 
-                tickets_dk_ml = int(row[4])
-                cash_dk_ml = int(row[5])
+                id   = int(row[0])
+                tickets = int(row[1])
+                cash = int(row[2])
+                picks = int(row[3])
+                pg_gap = tickets - cash # aka pikkit for now too
+                tickets_dk = int(row[4])
+                cash_dk = int(row[5])
+                dk_gap = tickets_dk-cash_dk
+                tickets_dk_ml = int(row[6])
+                cash_dk_ml = int(row[7])
                 dk_gap_ml = tickets_dk_ml - cash_dk_ml
-                tickets_pg_ml = int(row[6])
-                cash_pg_ml = int(row[7])
+                tickets_pg_ml = int(row[8])
+                cash_pg_ml = int(row[9])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
                 tickets_circa_ml = int(row[12])
                 cash_circa_ml = int(row[13])
@@ -417,15 +406,27 @@ for sports in all_sports:
                 circa_gap = 0
             
             try:
-                wager_sum_ml = int(row[8])
-                big_bet_ml = int(row[9])
+                total_wagered = int(row[10])
+                raw_tix_sum = int(row[11])
+                #big_bet_ml = int(row[9])
             except Exception as e:
                 print("cant get wager sum")
                 print(e)
-                wager_sum_ml = 0
-                big_bet_ml = 0
+                total_wagered = 0
+                raw_tix_sum = 0
+                
+                #big_bet_ml = 0
+            avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
+            ratio_text = ""
         else:
             print("no record inserted, continuing")
+            tickets_dk = 0; cash_dk = 0; dk_gap = 0
+            tickets_dk_ml = 0; cash_dk_ml = 0; dk_gap_ml = 0
+            tickets_pg_ml = 0; cash_pg_ml = 0; pg_gap_ml = 0
+            tickets_circa = 0; cash_circa = 0; circa_gap = 0
+            tickets_circa_ml = 0; cash_circa_ml = 0; circa_gap_ml = 0
+            total_wagered = 0; raw_tix_sum = 0; avg_bet = 0
+            ratio_text = ""
 
         pmsg = ""
         msg = ""
@@ -436,30 +437,30 @@ for sports in all_sports:
         # diffpct = (float(float(g2)-float(g1))/float(100))
         # big_gap = new * cash * diffpct
         
-        combined_gap = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml
-        combined_gap2 = dk_gap + (g2-g1) + pg_gap_ml + dk_gap_ml + circa_gap_ml + circa_gap
+        combined_gap = dk_gap + (pg_gap)+ pg_gap_ml + dk_gap_ml
+        combined_gap2 = dk_gap + (pg_gap)+ pg_gap_ml + dk_gap_ml + circa_gap_ml + circa_gap
         if (('MLB' in sport) or ('NHL' in sport)):
             dk_gap_ml = dk_gap
             dk_gap = tickets_dk_ml - cash_dk_ml
             circa_gap = circa_gap_ml   
             circa_gap_ml = tickets_circa - cash_circa
 
-        if abs(dk_gap + (g2-g1))>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(g2-g1)>=15:
+        if abs(dk_gap + pg_gap)>=40 and (cash>=30000) and abs(dk_gap)>=15 and abs(pg_gap)>=15:
             pick_me = True
 
-        print((combined_gap, " ", wager_sum_ml, " ", open_gs, " ", game_spread, " ", pg_gap_ml, " ", dk_gap))
-        if abs(combined_gap)>=60 and (wager_sum_ml>=5000) and (abs(game_spread)>=6 or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
+        print((combined_gap, " ", total_wagered, " ", open_gs, " ", game_spread, " ", pg_gap_ml, " ", dk_gap))
+        if abs(combined_gap)>=30 and (total_wagered>=5000) and (abs(game_spread)>=6 or abs(open_gs)>=6) and (pg_gap_ml*dk_gap>=0):
             msg = msg + ":hammer: :hammer: :hammer:"
             print("hammer (big spreaad)")
             pick_me = True
         
-        if abs(combined_gap)>=80 and (wager_sum_ml>=5000) and (abs(game_spread)<=6 or abs(open_gs)<=6) and ((pg_gap_ml*dk_gap)>=0):
+        if abs(combined_gap)>=60 and (total_wagered>=5000) and (abs(game_spread)<=6 or abs(open_gs)<=6) and ((pg_gap_ml*dk_gap)>=0):
             msg = msg + ":hammer_and_pick: :hammer_and_pick: :hammer_and_pick:"
             print("hammer (small spread)!")
             pick_me = True
 
-        if abs(combined_gap2)>=80 and (wager_sum_ml>=5000) and ((pg_gap_ml*dk_gap>=0) and (dk_gap*circa_gap)>=0 and circa_gap_ml*dk_gap_ml>=0):
-            msg = msg + ":bomb: :bomb: :bomb:"
+        if abs(combined_gap2)>=60 and (total_wagered>=5000) and ((pg_gap_ml*dk_gap>=0) and (dk_gap*circa_gap)>=0 and circa_gap_ml*dk_gap_ml>=0) and (pg_gap*dk_gap>=0) and (circa_gap*dk_gap>=0):
+            msg = msg + ":star: :star: :star:"
             print("hammer (small spread)!")
             pick_me = True
 
@@ -472,31 +473,31 @@ for sports in all_sports:
                 take_team = teams[1]
                 vs_team = teams[0]
             
-            if (abs(ratio)>0.25):
-                ratio_text = " *ratio: {:.2f}*".format(ratio)
-            else:
-                ratio_text = " ratio: {:.2f}".format(ratio) 
+            # if (abs(ratio)>0.25):
+            #     ratio_text = " *ratio: {:.2f}*".format(ratio)
+            # else:
+            #     ratio_text = " ratio: {:.2f}".format(ratio) 
                 
-            try:
-                if (abs(big_bet)>=15000):
-                    ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
-                else:
-                    ratio_text = ratio_text + " max bet: " + str(big_bet)
-                if (abs(big_bet_ml)>=15000):
-                    ratio_text = ratio_text + " max bet ML: *" + str(big_bet_ml) + "*"
-                else:
-                    ratio_text = ratio_text + " max bet ML: " + str(big_bet_ml)
-            except Exception as e:
-                print(e)
+            # try:
+            #     if (abs(big_bet)>=15000):
+            #         ratio_text = ratio_text + " max bet: *" + str(big_bet) + "*"
+            #     else:
+            #         ratio_text = ratio_text + " max bet: " + str(big_bet)
+            #     if (abs(big_bet_ml)>=15000):
+            #         ratio_text = ratio_text + " max bet ML: *" + str(big_bet_ml) + "*"
+            #     else:
+            #         ratio_text = ratio_text + " max bet ML: " + str(big_bet_ml)
+            # except Exception as e:
+            #     print(e)
 
             instructions =  "Take " + take_team + " against " + vs_team
 
-            if abs(g2-g1)>=20:
-                gap_text = " *" + str(g2-g1) + "%* pg_gap, "
+            if abs(pg_gap)>=20:
+                gap_text = " *" + str(pg_gap)+ "%* pg_gap, "
             else:
-                gap_text = " " + str(g2-g1) + "% pg_gap, "
+                gap_text = " " + str(pg_gap)+ "% pg_gap, "
             #     gap_text = " %: " + str(g1) + " <https://pregame.com/game-center/" + pg_game_id + "/consensus-archive" + "|" + \
-            #       str(g2-g1) + "%> pg_gap, "
+            #       str(pg_gap)+ "%> pg_gap, "
            
             if abs(dk_gap)>=20:
                 gap_text = gap_text +  "*" + str(dk_gap) + "% dk_gap*, "
@@ -535,17 +536,17 @@ for sports in all_sports:
                 cash_text = " spread cash: " + str(cash_abv) 
 
             try:
-                if abs(wager_sum_ml)>=5000:
-                    cash_text = cash_text + " moneyline cash: *" + str(wager_sum_ml) + "*"
+                if abs(total_wagered)>=5000:
+                    cash_text = cash_text + " total cash: *" + str(total_wagered) + "*"
                 else:
-                    cash_text = cash_text + " moneyline cash: " + str(wager_sum_ml)   
+                    cash_text = cash_text + " total cash: " + str(total_wagered)   
             except Exception as e:
                 print(e)
         
 
             msg = msg + str(gametime) + " " + str(sport)[0:3] + " " + instructions + ratio_text + \
                 str(cash_text) + " rotation number: " + str(x) + " " + gap_text + \
-                "open: " + str(open_gs) + " close: " + str(game_spread) 
+                "open: " + str(open_gs) + " close: " + str(game_spread) + " average bet:" + str(avg_bet)
             
             if w_20 and not w_five:
                 total_msg = "\n".join([total_msg, msg])

@@ -439,9 +439,9 @@ for sports in all_sports:
             pmsg = pmsg + "```"
 
             if abs(p2-p1)>=20:
-                gap_text = " %: " + str(p2) + " *" + str(p1-p2) + "% gap*, "
+                gap_text = " %: " + str(p2) + " *" + strpg_gap + "% gap*, "
             else:
-                gap_text = " %: " + str(p2) + " " + str(p1-p2) + "% gap, "
+                gap_text = " %: " + str(p2) + " " + strpg_gap + "% gap, "
 
             msg = str(gametime) + " " + str(sport)[0:3] + ratio_text + p_score_text + \
                 " cover margin: " + str(cover_margin) + rank_text +  " count: " + str(count) + \

@@ -272,8 +272,8 @@ if __name__ == "__main__":
                     
                     home_handle = home_ml.get('handle', 0)
                     home_bets = home_ml.get('bets', 0)
-                    home_bet_pct = home_ml.get('bet_pct', 0)
-                    home_handle_pct = home_ml.get('handle_pct', 0)
+                    home_bet_pct = int(home_ml.get('bet_pct', 0) * 100)
+                    home_handle_pct = int(home_ml.get('handle_pct', 0) * 100)
 
                     # Home spread splits
                     spread = breakdowns.get('spread', {})
@@ -281,8 +281,8 @@ if __name__ == "__main__":
                     
                     home_spread_handle = home_spread.get('handle', 0)
                     home_spread_bets = home_spread.get('bets', 0)
-                    home_spread_bet_pct = home_spread.get('bet_pct', 0)
-                    home_spread_handle_pct = home_spread.get('handle_pct', 0)
+                    home_spread_bet_pct = int(home_spread.get('bet_pct', 0) * 100)
+                    home_spread_handle_pct = int(home_spread.get('handle_pct', 0) * 100)
 
                     # Over total splits
                     totals = breakdowns.get('total', {})
@@ -290,8 +290,8 @@ if __name__ == "__main__":
                     
                     over_total_handle = over_total.get('handle', 0)
                     over_total_bets = over_total.get('bets', 0)
-                    over_total_bet_pct = over_total.get('bet_pct', 0)
-                    over_total_handle_pct = over_total.get('handle_pct', 0)
+                    over_total_bet_pct = int(over_total.get('bet_pct', 0) * 100)
+                    over_total_handle_pct = int(over_total.get('handle_pct', 0) * 100)
                     
                     line_movement = event_data.get('line_movement') or {}
                     lm_total_change = line_movement.get('total', {}).get('change', 0)
