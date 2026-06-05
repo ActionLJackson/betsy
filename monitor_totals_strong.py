@@ -389,6 +389,8 @@ for sports in all_sports:
                 cover_margin=0
                 ratio_text = ""
                 rank=0
+                cash_t=0
+                tickts_t=0
                 cash_dk_t= 0
                 tickets_dk_t = 0
                 dk_gap_t = 0
