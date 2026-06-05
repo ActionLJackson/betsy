@@ -364,18 +364,18 @@ for sports in all_sports:
             try:
                 cash_t = int(row[0])
                 tickets_t = int(row[1])
-                picks = int(row[2])
+                picks_t = int(row[2])
                 pg_gap = tickets_t - cash_t
                 open_t = float(row[4])
                 close_t = float(row[5])
                 cover_t = float(row[6])
                 game_id = int(row[7])
                 tickets_dk = int(row[8])
-                cash_dk = int(row[9])
-                dk_gap = tickets_dk - cash_dk
-                tickets_circa = int(row[10])
+                cash_dk_t = int(row[9])
+                dk_gap_t = tickets_dk_t- cash_dk_t
+                tickets_circa_t = int(row[10])
                 cash_circa = int(row[11])
-                circa_gap = tickets_circa - cash_circa
+                circa_gap = tickets_circa_t - cash_circa_t
                 total_wagered = int(row[12])
                 raw_tix_sum = int(row[13])
                 avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
@@ -389,7 +389,7 @@ for sports in all_sports:
                 cover_margin=0
                 ratio_text = ""
                 rank=0
-                cash_dk = 0
+                cash_dk_t= 0
                 tickets_dk = 0
                 dk_gap = 0
                 tickets_circa = 0
@@ -403,7 +403,7 @@ for sports in all_sports:
             cover_margin=0
             rank=0
             ratio_text = ""
-            cash_dk = 0
+            cash_dk_t= 0
             tickets_dk = 0
             dk_gap = 0
             tickets_circa = 0   
@@ -425,18 +425,18 @@ for sports in all_sports:
 
         pick_me = False
 
-        if (abs((cash_dk-tickets_dk) + (cash - tickets))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10 or (cash_dk_t-tickets_dk_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (cash - tickets)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t)))>=30 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (cash - tickets) + (cash_circa-tickets_circa)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or ((cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa-tickets_circa)))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa)>=10 or ((cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
         if pick_me and w_30:
-            if (cash_dk-tickets_dk) < 0:
+            if (cash_dk_t-tickets_dk_t) < 0:
                 instructions = "Take UNDER " + str(total_spread) 
             else:
                 instructions = "Take OVER " + str(total_spread)
@@ -447,10 +447,10 @@ for sports in all_sports:
             #     ratio_text = " max bet: " + str(big_bet)
 
 
-            if abs(cash)>=100000:
-                cash_text = " cash: *" + str(cash_abv) + "*"
+            if abs(cash_t)>=100000:
+                cash_text = " cash: *" + str(cash_t) + "*"
             else:
-                cash_text = " cash: " + str(cash_abv) 
+                cash_text = " cash: " + str(cash_t) 
            
 
             if abs(pg_gap)>=20:
@@ -458,11 +458,11 @@ for sports in all_sports:
             else:
                 gap_text = " pg%: " + str(p2) + " " + strpg_gap + "% gap, "
 
-            if abs(cash_dk-tickets_dk)>=20:
+            if abs(cash_dk_t-tickets_dk_t)>=20:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + \
-                    " *" + str(cash_dk-tickets_dk) + "% dk_gap*, "
+                    " *" + str(cash_dk_t-tickets_dk_t) + "% dk_gap*, "
             else:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk-tickets_dk) + "% dk_gap, "
+                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk_t-tickets_dk_t) + "% dk_gap, "
         
             if abs(cash_circa-tickets_circa)>=20:
                 gap_text = gap_text + " *circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap*, "
