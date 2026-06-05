@@ -22,7 +22,7 @@ except:
 from subprocess import call
 #f = open("pregame_totals.html", "w")
 if print_all: 
-    slack_channel = "betsy"
+    slack_channel = "betsy-bb"
     call(["./test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 else:
     slack_channel = "alerts"
@@ -352,7 +352,7 @@ for sports in all_sports:
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
         query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
-            "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, wager_sum, raw_tix_sum " \
+            "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum " \
             "FROM sports.data WHERE date::date=now()::date - INTERVAL '1' DAY and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
         #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
         row = ["0"]
@@ -370,7 +370,7 @@ for sports in all_sports:
                 close_t = float(row[5])
                 cover_t = float(row[6])
                 game_id = int(row[7])
-                tickets_dk = int(row[8])
+                tickets_dk_t = int(row[8])
                 cash_dk_t = int(row[9])
                 dk_gap_t = tickets_dk_t- cash_dk_t
                 tickets_circa_t = int(row[10])
@@ -390,11 +390,11 @@ for sports in all_sports:
                 ratio_text = ""
                 rank=0
                 cash_dk_t= 0
-                tickets_dk = 0
-                dk_gap = 0
-                tickets_circa = 0
-                cash_circa = 0
-                circa_gap = 0
+                tickets_dk_t = 0
+                dk_gap_t = 0
+                tickets_circa_t = 0
+                cash_circa_t = 0
+                circa_gap_t = 0
                 total_wagered = 0
                 raw_tix_sum = 0
                 avg_bet = 0
@@ -404,11 +404,11 @@ for sports in all_sports:
             rank=0
             ratio_text = ""
             cash_dk_t= 0
-            tickets_dk = 0
-            dk_gap = 0
-            tickets_circa = 0   
-            cash_circa = 0
-            circa_gap = 0
+            tickets_dk_t = 0
+            dk_gap_t = 0
+            tickets_circa_t = 0   
+            cash_circa_t = 0
+            circa_gap_t = 0
             total_wagered = 0
             raw_tix_sum = 0
             avg_bet = 0
