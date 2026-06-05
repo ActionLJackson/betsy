@@ -431,7 +431,7 @@ for sports in all_sports:
         if (abs((cash_dk-tickets_dk) + (cash - tickets)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk-tickets_dk) + (cash - tickets) + (cash_circa-tickets_circa)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk-tickets_dk) + (cash - tickets) + (cash_circa-tickets_circa)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or ((cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
