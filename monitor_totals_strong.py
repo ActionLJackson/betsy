@@ -353,8 +353,8 @@ for sports in all_sports:
 
         query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
             "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum " \
-            "FROM sports.data WHERE date::date=now()::date - INTERVAL '1' DAY and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
-        #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
+            "FROM sports.data WHERE date::date=now()::date and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
+        cur.execute(query)
         row = ["0"]
         if gamets != "":
             cur.execute(query)
