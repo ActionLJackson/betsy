@@ -1,8 +1,9 @@
 import time
 from google import genai
+from dotenv import load_dotenv
+load_dotenv()
 
-#client = genai.Client(api_key="AIzaSyBysBQDovCZAptbxwiMp9n-VLfmkgCbvt8")
-client = genai.Client(api_key="AQ.Ab8RN6KR_2Dyx5k9kCobwANRNjjTY2lwjq0mjNNvPgxbVcj_ow")
+client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 
 prompt = """Check all of Johnathan's picks (using the jd_picks.md file that is linked in the google drivea and see which 1 unit+ picks are the best of the bunch and rank them based on corroboration from your own deep handicapping 
 as well as the nhl betting splits attached through shared files on my google drive.

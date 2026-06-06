@@ -15,16 +15,27 @@ slack_client = WebClient(token=TOKEN)
 
 # Map numeric digits to Slack emoji names
 NUMBER_EMOJI = {
-    1:  'one',
-    2:  'two',
-    3:  'three',
-    4:  'four',
-    5:  'five',
-    6:  'six',
-    7:  'seven',
-    8:  'eight',
-    9:  'nine',
-    10: 'keycap_ten',
+    0.0:  '0-0',
+    0.5:  '0-5',
+    1.0:  '1-0',
+    1.5:  '1-5',
+    2.0:  '2-0',
+    2.5:  '2-5',
+    3.0:  '3-0',
+    3.5:  '3-5',
+    4.0:  '4-0',
+    4.5:  '4-5',
+    5.0:  '5-0',
+    5.5:  '5-5',
+    6.0:  '6-0',
+    6.5:  '6-5',
+    7.0:  '7-0',
+    7.5:  '7-5',
+    8.0:  '8-0',
+    8.5:  '8-5',
+    9.0:  '9-0',
+    9.5:  '9-5',
+    10.0: '10-0',
 }
 
 CHANNEL_ID_MAP = {
@@ -42,11 +53,13 @@ parser.add_argument('channel',   nargs='?', default='ai-service-plays',
                     help='Channel name (default: ai-service-plays)')
 parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
                     help='Slack message ts (timestamp) to reply to in a thread')
-parser.add_argument('--score',   type=float, default=0,
+parser.add_argument('--score',   type=float, default=None,
                     help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
 parser.add_argument('--result', type=str, default="0",
                     help='for end of day tracking: 1 = win, -1 = loss')
 parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
+parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
+parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
 parser.add_argument('--dry-run', action='store_true', help='Print what would be posted without actually posting')
 args = parser.parse_args()
 
@@ -56,7 +69,7 @@ reply_to_ts    = args.reply_to
 reaction_score = args.score
 dry_run        = args.dry_run
 
-if not message and int(args.result) not in (1, -1) and args.score <= 0:
+if not message and int(args.result) not in (1, -1) and args.score is None:
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 
@@ -105,9 +118,9 @@ try:
                 resolved_channel = response["channel"]
 
         # Reactions on the original pick message
-        if reaction_score:
-            digit = min(10, max(1, int(reaction_score)))
-            num_emoji = NUMBER_EMOJI.get(digit)
+        if reaction_score is not None:
+            rounded_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
+            num_emoji = NUMBER_EMOJI.get(rounded_score)
             if num_emoji:
                 if dry_run:
                     print(f"[dry-run] Would add reaction :{num_emoji}: to {reply_to_ts}")
@@ -146,7 +159,7 @@ try:
                     if e.response["error"] != "already_reacted":
                         print(f"Error adding thumb reaction: {e}")
                     
-            print(f'Added reactions for score: {reaction_score} (digit {digit})')
+            print(f'Added reactions for score: {reaction_score} (mapped to {rounded_score})')
 
         # Win/loss result reaction on original pick message — independent of score
         result = int(args.result)
@@ -166,15 +179,23 @@ try:
                         print(f"Error adding result reaction: {e}")
 
         # DB update
+        db_updates = []
+        if args.update_score_db_openai:
+            db_updates.append(("score_openai", "OpenAI"))
+        if args.update_score_db_gemini:
+            db_updates.append(("score_gemini", "Gemini"))
         if args.update_score_db:
+            db_updates.append(("score", "General"))
+
+        for col, label in db_updates:
             if dry_run:
-                print(f"[dry-run] Would update temp.picks SET score = {reaction_score} WHERE slack_message_id = {reply_to_ts};")
+                print(f"[dry-run] Would update temp.picks SET {col} = {reaction_score} WHERE slack_message_id = {reply_to_ts};")
             else:
                 try:
-                    subprocess.run(["psql", "-U", "postgres", "-d", "sports", "-c", f"UPDATE temp.picks SET score = {reaction_score} WHERE slack_message_id = {reply_to_ts};"], check=True)
-                    print(f"Updated DB temp.picks with score {reaction_score} for slack_message_id {reply_to_ts}")
+                    subprocess.run(["psql", "-U", "postgres", "-d", "sports", "-c", f"UPDATE temp.picks SET {col} = {reaction_score} WHERE slack_message_id = {reply_to_ts};"], check=True)
+                    print(f"Updated DB temp.picks with {label} score {reaction_score} for slack_message_id {reply_to_ts}")
                 except subprocess.CalledProcessError as e:
-                    print(f"Error updating DB: {e}")
+                    print(f"Error updating DB ({label}): {e}")
 
     else:
         # Normal mode — post to the specified channel
@@ -199,9 +220,9 @@ try:
             print(f'Saved {ts_filename}: {channel_name}:{ts}')
 
         # Add reactions to the initial post if score is provided
-        if reaction_score:
-            digit = min(10, max(1, int(reaction_score)))
-            num_emoji = NUMBER_EMOJI.get(digit)
+        if reaction_score is not None:
+            rounded_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
+            num_emoji = NUMBER_EMOJI.get(rounded_score)
             if num_emoji:
                 if dry_run:
                     print(f"[dry-run] Would add reaction :{num_emoji}: to {ts}")
@@ -239,7 +260,7 @@ try:
                     if e.response.get("error") != "already_reacted":
                         print(f"Error adding thumb reaction: {e}")
 
-            print(f'Added reactions for score: {reaction_score} (digit {digit})')
+            print(f'Added reactions for score: {reaction_score} (mapped to {rounded_score})')
 
         # Win/loss result reaction — independent of score
         result = int(args.result)

@@ -69,7 +69,7 @@ call(["git", "pull"],                   stderr=subprocess.STDOUT)
 call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
 print("init picks...\n")
-call(["./monitor_dk_init_picks_gemma4.py", "print"])
+call(["./monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")
 
 call(["./monitor_sides.py",print_param])
@@ -80,21 +80,7 @@ call(["./monitor_sides.py",print_param])
 # print("monitor_ml\n")
 # call(["./monitor_ml.py",print_param])
 #call(["./monitor_bk_mlb.py"]
-print("get dk_all\n")
-cmd = ['./monitor_dk_all.py', 'print']
-returncode, stdout, stderr = run_with_timeout(cmd, 100)
-if returncode is None:
-    print("Process dk_all killed due to timeout.")
-else:
-    print(stdout)
 
-#call(["./monitor_dk_all.py", "print"])
-
-#call(["./monitor_dk_init_all.py", "print"])
-
-#call(["./monitor_circa_init_all_nba.py", "print"])
-print("circa get all\n")
-call(["./monitor_circa_all.py", "print"])
 # cmd = ['./monitor_circa_init_all_mlb.py', 'print']
 # returncode, stdout, stderr = run_with_timeout(cmd, 100)
 # if returncode is None:
@@ -147,13 +133,24 @@ call(["./monitor_circa_all.py", "print"])
 # #call(["./monitor_bk_ncaaf.py"])
 # #call(["./monitor_dk_init_all_convertable.py", "print"])
 # #call(["./monitor_circa_init_all_convertible.py", "print"])
-# call(["./monitor_totals_strong.py",print_param])
-# call(["./monitor_sides_strong.py",print_param])
+print("get pikkit today\n")
+call(["./pikkit_get_today.py"])
+print("get dk_all\n")
+cmd = ['./monitor_dk_all.py', 'print']
+returncode, stdout, stderr = run_with_timeout(cmd, 100)
+if returncode is None:
+    print("Process dk_all killed due to timeout.")
+else:
+    print(stdout)
+
+print("circa get all\n")
+call(["./monitor_circa_all.py", "print"])
+call(["./monitor_totals_strong.py",print_param])
+call(["./monitor_sides_strong.py",print_param])
 
 # print("get rx forum \n")
 # call(["./get_rxforum.py"])
 print("dk init picks again\n")
-call(["./monitor_dk_init_picks_gemma4.py", "print"])
 print("get dk all again\n")
 cmd = ['./monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
@@ -161,6 +158,9 @@ if returncode is None:
     print("Process dk_all killed due to timeout.")
 else:
     print(stdout)
+    
+call(["./monitor_dk_init_picks_gemma4.py", "print"])
+
 # # call(["./monitor_dk_insert_wc.py", "print"])
 # # call(["./monitor_dk_insert_wc_w.py", "print"])
 
@@ -344,4 +344,19 @@ for interest_hour, interest_minute in times_of_interest_all_data:
         # Your if block here
         print("The current time within 10 minutes of 11:45 PM.. checking all data")
         call(["./monitor_dk_other.py", "print"]) 
+        
+        # Check lock file to avoid double-posting the summary
+        lock_file = ".last_eod_summary_sent"
+        strdate = now.strftime("%Y-%m-%d")
+        already_sent = False
+        if os.path.exists(lock_file):
+            with open(lock_file, "r") as f:
+                if f.read().strip() == strdate:
+                    already_sent = True
+        
+        if not already_sent:
+            print("Running End-Of-Day Slack summary script...")
+            call(["python3", "./post_eod_summary.py"])
+            with open(lock_file, "w") as f:
+                f.write(strdate)
 

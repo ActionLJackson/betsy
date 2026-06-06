@@ -68,7 +68,7 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   export API_RESPONSE=$(cat approval.md)
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db
+      ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
   else
       ./post_slack.py "$API_RESPONSE"  
   fi
