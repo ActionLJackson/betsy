@@ -340,8 +340,8 @@ for interest_hour, interest_minute in times_of_interest_jd:
         # Your if block here
         print("The current time within 10 minutes of noon.. checking JD/Somich every 10 minutes")
         call(["./monitor_jd.py"]) 
-        if now.weekday() in [4, 5, 6]:
-            call(["./monitor_somich.py"])
+        # if now.weekday() in [4, 5, 6]:
+        #     call(["./monitor_somich.py"])
 
 for interest_hour, interest_minute in times_of_interest_all_data:
     interest_time = time_to_datetime(interest_hour, interest_minute)
