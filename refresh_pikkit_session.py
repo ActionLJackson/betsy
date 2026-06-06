@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+
+import os
+import sys
+import re
+import time
+import argparse
+import requests
+from datetime import datetime
+from selenium import webdriver
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+
+# Target files where session_id needs to be updated
+TARGET_FILES = [
+    "pikkit_get_today.py",
+    "pikkit_get_league.py",
+    "pikkit_nfl.py",
+    "pikkit_get_all.py"
+]
+
+def read_current_session_id():
+    """Reads the current session_id from pikkit_get_today.py."""
+    filename = "pikkit_get_today.py"
+    if not os.path.exists(filename):
+        return None
+    try:
+        with open(filename, "r") as f:
+            content = f.read()
+        match = re.search(r'session_id\s*=\s*["\']([a-f0-9]{24})["\']', content)
+        if match:
+            return match.group(1)
+    except Exception as e:
+        print(f"Error reading session_id from {filename}: {e}")
+    return None
+
+def verify_session_id(session_id):
+    """Sends a request to the Pikkit API to check if the session_id is valid."""
+    if not session_id:
+        return False
+    url = "https://prod-website.pikkit.app/events/all"
+    headers = {
+        "Authorization": session_id,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    }
+    params = {
+        "query_date": datetime.now().strftime("%Y-%m-%d"),
+        "league_offset": 0
+    }
+    try:
+        print(f"Verifying session ID {session_id} against Pikkit API...")
+        response = requests.get(url, headers=headers, params=params, timeout=10)
+        if response.status_code == 200:
+            print("Session ID is VALID.")
+            return True
+        else:
+            print(f"Session ID is INVALID (Status Code: {response.status_code}).")
+            return False
+    except Exception as e:
+        print(f"Error validating session ID: {e}")
+        return False
+
+def update_session_id_in_files(new_session_id):
+    """Updates the session_id string in all configured python scripts."""
+    for filename in TARGET_FILES:
+        if not os.path.exists(filename):
+            print(f"File {filename} not found, skipping.")
+            continue
+        try:
+            with open(filename, "r") as f:
+                content = f.read()
+            
+            # Pattern matching: session_id = "..."
+            pattern = r'(session_id\s*=\s*["\'])[a-f0-9]{24}(["\'])'
+            new_content, count = re.subn(pattern, f'\\g<1>{new_session_id}\\g<2>', content)
+            
+            if count > 0:
+                with open(filename, "w") as f:
+                    f.write(new_content)
+                print(f"Updated session_id to {new_session_id} in {filename} ({count} replacement(s)).")
+            else:
+                print(f"No match found to update session_id in {filename}.")
+        except Exception as e:
+            print(f"Error updating session_id in {filename}: {e}")
+
+def scan_for_session_id(driver):
+    """Scans localStorage, sessionStorage, and cookies for a 24-character hexadecimal session ID."""
+    hex_24_pattern = re.compile(r'^[a-f0-9]{24}$')
+    
+    # 1. Scan localStorage
+    try:
+        keys = driver.execute_script("return Object.keys(window.localStorage);")
+        for key in keys:
+            val = driver.execute_script(f"return window.localStorage.getItem('{key}');")
+            if val and hex_24_pattern.match(val):
+                print(f"Found session_id in localStorage key '{key}': {val}")
+                return val
+    except Exception as e:
+        print(f"Error scanning localStorage: {e}")
+
+    # 2. Scan sessionStorage
+    try:
+        keys = driver.execute_script("return Object.keys(window.sessionStorage);")
+        for key in keys:
+            val = driver.execute_script(f"return window.sessionStorage.getItem('{key}');")
+            if val and hex_24_pattern.match(val):
+                print(f"Found session_id in sessionStorage key '{key}': {val}")
+                return val
+    except Exception as e:
+        print(f"Error scanning sessionStorage: {e}")
+
+    # 3. Scan cookies
+    try:
+        cookies = driver.get_cookies()
+        for cookie in cookies:
+            val = cookie.get('value')
+            if val and hex_24_pattern.match(val):
+                print(f"Found session_id in cookie '{cookie.get('name')}': {val}")
+                return val
+    except Exception as e:
+        print(f"Error scanning cookies: {e}")
+
+    # 4. Scan nested JSON objects in localStorage
+    try:
+        keys = driver.execute_script("return Object.keys(window.localStorage);")
+        for key in keys:
+            val = driver.execute_script(f"return window.localStorage.getItem('{key}');")
+            if val and (val.startswith('{') or val.startswith('[')):
+                matches = re.findall(r'\b[a-f0-9]{24}\b', val)
+                if matches:
+                    print(f"Found nested session_id in localStorage key '{key}': {matches[0]}")
+                    return matches[0]
+    except Exception as e:
+        print(f"Error scanning nested localStorage: {e}")
+
+    return None
+
+def main():
+    parser = argparse.ArgumentParser(description="Refresh Pikkit session ID")
+    parser.add_argument('--force', action='store_true', help="Force refresh even if current session ID is valid")
+    args = parser.parse_args()
+
+    # Step 1: Read and verify current session ID
+    current_sid = read_current_session_id()
+    if current_sid and not args.force:
+        if verify_session_id(current_sid):
+            print("Pikkit session is still active and valid. No refresh needed.")
+            return
+
+    print("Refreshing Pikkit session ID...")
+
+    # Step 2: Initialize Selenium chrome options attaching to port 9222
+    chrome_options = Options()
+    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+    try:
+        driver = webdriver.Chrome(options=chrome_options)
+    except Exception as e:
+        print(f"Error connecting to Chrome on port 9222: {e}")
+        print("Please ensure Chrome is running with --remote-debugging-port=9222.")
+        sys.exit(1)
+
+    try:
+        # Step 3: Check if already logged in by navigating to events page first
+        driver.get("https://app.pikkit.com/events")
+        time.sleep(5)
+        
+        token = scan_for_session_id(driver)
+        if token:
+            print(f"Successfully extracted valid session token from active browser state: {token}")
+            update_session_id_in_files(token)
+            return
+
+        # Step 4: Automate login flow since not currently logged in
+        print("Not logged in. Initiating phone and Gmail MFA verification flow...")
+        driver.get("https://app.pikkit.com/login")
+        
+        # Find and input phone number
+        phone_input = WebDriverWait(driver, 15).until(
+            EC.presence_of_element_located((By.XPATH, "//input[@type='tel' or @placeholder='Phone Number' or contains(@class, 'phone')]"))
+        )
+        phone_input.clear()
+        phone_input.send_keys("8572711711")
+        time.sleep(2)  # Wait for React state to update
+        
+        # Click Send Code
+        send_btn = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((By.XPATH, "//button[contains(., 'Continue') or contains(., 'Send') or @type='submit']"))
+        )
+        try:
+            send_btn.click()
+        except Exception:
+            driver.execute_script("arguments[0].click();", send_btn)
+            
+        print("Waiting for MFA code screen to appear...")
+        # Verify page transitioned to the verification code screen
+        WebDriverWait(driver, 15).until(
+            EC.presence_of_element_located((By.XPATH, "//input[@placeholder='MFA Code' or contains(@placeholder, 'Code') or contains(@placeholder, 'code')]"))
+        )
+        print("MFA code screen loaded successfully. Waiting 10 seconds before checking Gmail...")
+        time.sleep(10)
+
+        # Step 5: Open Gmail in new tab to retrieve the verification code
+        original_handle = driver.current_window_handle
+        driver.switch_to.new_window('tab')
+        
+        verification_code = None
+        start_time = time.time()
+        
+        # Polling Gmail for up to 60 seconds
+        while time.time() - start_time < 60:
+            driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22")
+            time.sleep(5)
+            
+            # Check if we are redirected to a Google Account login page
+            current_url = driver.current_url
+            if "accounts.google.com" in current_url or "workspace.google.com" in current_url:
+                print("\n" + "="*80)
+                print("ERROR: Gmail is not logged in on the debug Chrome profile!")
+                print("Please follow these steps to authenticate:")
+                print("1. Open Chrome by running: bash open_chrome.sh")
+                print("   (Or open_chrome2.sh depending on your profile preferences)")
+                print("2. In the opened browser window, go to https://mail.google.com")
+                print("3. Sign in to your Gmail account (wallstsports@gmail.com)")
+                print("4. Keep the Chrome window open, and then run this script again.")
+                print("="*80 + "\n")
+                driver.close()
+                driver.switch_to.window(original_handle)
+                sys.exit(1)
+            
+            try:
+                # Wait for email rows to appear and click the first one
+                first_email = WebDriverWait(driver, 10).until(
+                    EC.element_to_be_clickable((By.XPATH, "//tr[@role='row'][1]"))
+                )
+                first_email.click()
+                time.sleep(3)
+                
+                body_text = driver.find_element(By.TAG_NAME, "body").text
+                # Match: "Your Pikkit verification code is: <1159>"
+                match = re.search(r'Your Pikkit verification code is:\s*<(\d{4})>', body_text)
+                if not match:
+                    match = re.search(r'Your Pikkit verification code is:\s*(\d{4})', body_text)
+                
+                if match:
+                    verification_code = match.group(1)
+                    print(f"Successfully retrieved MFA code: {verification_code}")
+                    break
+            except Exception as ex:
+                print("Waiting for search results or email body to load...")
+                time.sleep(3)
+        
+        # Close Gmail tab and switch back to Pikkit
+        driver.close()
+        driver.switch_to.window(original_handle)
+
+        if not verification_code:
+            print("Error: Could not retrieve verification code from Gmail within 60 seconds.")
+            sys.exit(1)
+
+        # Step 6: Enter MFA code
+        code_input = WebDriverWait(driver, 15).until(
+            EC.presence_of_element_located((By.XPATH, "//input[@placeholder='MFA Code' or contains(@placeholder, 'Code') or contains(@placeholder, 'code') or @maxlength='4' or @maxlength='6']"))
+        )
+        code_input.send_keys(verification_code)
+        
+        # Submit MFA code
+        submit_btn = driver.find_element(By.XPATH, "//button[@type='submit' or contains(., 'Submit') or contains(., 'Verify') or contains(., 'Continue')]")
+        submit_btn.click()
+        
+        # Wait for redirection to events/dashboard
+        print("MFA code submitted. Waiting for dashboard to load...")
+        time.sleep(10)
+        
+        # Step 7: Scan storage for the new session token
+        token = scan_for_session_id(driver)
+        if token:
+            print(f"Successfully retrieved new session token: {token}")
+            update_session_id_in_files(token)
+        else:
+            print("Error: Could not find valid token in browser storage after login.")
+            sys.exit(1)
+
+    finally:
+        # Do not close the driver so that the user's active Chrome remains untouched
+        print("Finished script execution.")
+
+if __name__ == "__main__":
+    main()

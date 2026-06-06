@@ -153,7 +153,7 @@ if __name__ == "__main__":
         parser.error("Either --start_date or --today must be provided.")
         
     # 1. Provide your Session ID
-    session_id = "cb2c9ff0a4931584adf82149"   # 2. Setup date range
+    session_id = "53d42b73d9f1ee43cc98b36f"   # 2. Setup date range
     if args.today:
         start_date = datetime.now().date()
         end_date = start_date
