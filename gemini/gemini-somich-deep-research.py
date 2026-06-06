@@ -8,7 +8,9 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
+location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
+client = genai.Client(vertexai=True, project=project, location=location)
 
 prompt = """Check all of Mike Somich's horse racing picks (using the somich_picks.md file) and see which picks are the best of the bunch and rank them based on corroboration from your own deep handicapping 
 as well as the betting splits files provided.
