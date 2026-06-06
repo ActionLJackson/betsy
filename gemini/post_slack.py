@@ -325,7 +325,7 @@ parser.add_argument('--update-score-db', action='store_true', help='Update the d
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
-parser.add_argument('--dry-run', action='store_true', help='Print what would be posted without actually posting')
+parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
 args = parser.parse_args()
 
 message        = args.message.strip().replace("\\n", "\n")
