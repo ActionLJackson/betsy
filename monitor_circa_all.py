@@ -28,7 +28,7 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/circa-" + strdate + ".all"
 if print_all:
-    call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?bookid=circa&view=front", filename])
+    call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?source=circa", filename])
     call(["cp", filename + ".html", "todays_splits/circa.all.html"])
 
 
