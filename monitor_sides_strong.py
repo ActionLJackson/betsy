@@ -583,15 +583,15 @@ if print_all:
 
 if (text_msg != ""):
     print("within 5.. texting!")
-    call(["./post_slack.py", ":moneybag: " + text_msg, slack_channel])
+    call(["./post_slack.py", ":moneybag: " + text_msg, slack_channel, "--alert"])
   
 if (total_msg != ""):
     print("within 20.. texting!")
-    call(["./post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel]) 
+    call(["./post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel, "--alert"]) 
   
 if (total_msg_30 != ""):
     print("within 30.. texting!")
-    call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel])   
+    call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel, "--alert"])   
 
 # if (text_msg != ""):
 #     print "within 5.. texting!"
@@ -609,7 +609,7 @@ print("review\n")
 
 if print_all:
     print(sum_msg)
-    call(["./post_slack.py", sum_msg, slack_channel])
+    call(["./post_slack.py", sum_msg, slack_channel, "--alert"])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
     #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])
