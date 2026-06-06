@@ -192,7 +192,7 @@ def main():
                         break
 
                 subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id], cwd="gemini/")
-                #subprocess.run(["bash", "gemma-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
+                subprocess.run(["python3", "gemma-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:

@@ -81,7 +81,29 @@ for sports in all_sports:
             print("no event id found")
             pg_game_id = 0
 
-        total_tix= 0
+        tickets = 0
+        picks = 0
+        pg_gap = 0
+        tickets_dk = 0
+        cash_dk = 0
+        dk_gap = 0
+        tickets_dk_ml = 0
+        cash_dk_ml = 0
+        dk_gap_ml = 0
+        tickets_pg_ml = 0
+        cash_pg_ml = 0
+        pg_gap_ml = 0
+        tickets_circa = 0
+        cash_circa = 0
+        circa_gap = 0
+        tickets_circa_ml = 0
+        cash_circa_ml = 0
+        circa_gap_ml = 0
+        total_wagered = 0
+        raw_tix_sum = 0
+        avg_bet = 0
+        ratio_text = ""
+        total_tix = 0
 
         try:
             t= total_tickets.find('a')
@@ -392,18 +414,6 @@ for sports in all_sports:
             except Exception as e:
                 print("second block fail")
                 print(e)
-                tickets_dk_ml = 0
-                cash_dk_ml = 0
-                dk_gap_ml = 0
-                tickets_pg_ml = 0
-                cash_pg_ml = 0
-                pg_gap_ml = 0
-                circa_gap_ml = 0
-                cash_circa_ml = 0
-                tickets_circa_ml = 0
-                tickets_circa = 0
-                cash_circa = 0
-                circa_gap = 0
             
             try:
                 total_wagered = int(row[10])

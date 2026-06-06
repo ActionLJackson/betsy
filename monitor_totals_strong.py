@@ -85,7 +85,25 @@ for sports in all_sports:
             print("no event id found")
             pg_game_id = 0
 
-        total_tix= 0
+        cash_t = 0
+        tickets_t = 0
+        picks_t = 0
+        pg_gap = 0
+        open_t = 0.0
+        close_t = 0.0
+        cover_t = 0.0
+        game_id = 0
+        tickets_dk_t = 0
+        cash_dk_t = 0
+        dk_gap_t = 0
+        tickets_circa_t = 0
+        cash_circa_t = 0
+        circa_gap_t = 0
+        total_wagered = 0
+        raw_tix_sum = 0
+        avg_bet = 0
+        ratio_text = ""
+        total_tix = 0
         try:
             t= total_tickets.find('a')
             total_tix = t.contents[0]
@@ -372,10 +390,10 @@ for sports in all_sports:
                 game_id = int(row[7])
                 tickets_dk_t = int(row[8])
                 cash_dk_t = int(row[9])
-                dk_gap_t = tickets_dk_t- cash_dk_t
+                dk_gap_t = tickets_dk_t - cash_dk_t
                 tickets_circa_t = int(row[10])
-                cash_circa = int(row[11])
-                circa_gap = tickets_circa_t - cash_circa_t
+                cash_circa_t = int(row[11])
+                circa_gap_t = tickets_circa_t - cash_circa_t
                 total_wagered = int(row[12])
                 raw_tix_sum = int(row[13])
                 avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
@@ -383,37 +401,18 @@ for sports in all_sports:
                 p_score=0
                 cover_margin=0
                 rank=0
-                
-            except:
+            except Exception as e:
+                print("Failed to unpack total row details:", e)
                 p_score=-1
                 cover_margin=0
                 ratio_text = ""
                 rank=0
-                cash_t=0
-                tickts_t=0
-                cash_dk_t= 0
-                tickets_dk_t = 0
-                dk_gap_t = 0
-                tickets_circa_t = 0
-                cash_circa_t = 0
-                circa_gap_t = 0
-                total_wagered = 0
-                raw_tix_sum = 0
-                avg_bet = 0
         else:
             p_score=-1
             cover_margin=0
             rank=0
             ratio_text = ""
-            cash_dk_t= 0
-            tickets_dk_t = 0
-            dk_gap_t = 0
-            tickets_circa_t = 0   
-            cash_circa_t = 0
-            circa_gap_t = 0
-            total_wagered = 0
-            raw_tix_sum = 0
-            avg_bet = 0
+
         pmsg = ""
         gap_a_text = ""
         # cur.execute(query, (x,))
@@ -433,7 +432,7 @@ for sports in all_sports:
         if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t)))>=30 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa-tickets_circa)))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa)>=10 or ((cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa_t-tickets_circa_t)))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa_t)>=10 or ((cash_circa_t-tickets_circa_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
@@ -456,9 +455,9 @@ for sports in all_sports:
            
 
             if abs(pg_gap)>=20:
-                gap_text = " pg%: " + str(p2) + " *" + strpg_gap + "% gap*, "
+                gap_text = " pg%: " + str(p2) + " *" + str(pg_gap) + "% gap*, "
             else:
-                gap_text = " pg%: " + str(p2) + " " + strpg_gap + "% gap, "
+                gap_text = " pg%: " + str(p2) + " " + str(pg_gap) + "% gap, "
 
             if abs(cash_dk_t-tickets_dk_t)>=20:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + \
@@ -466,10 +465,10 @@ for sports in all_sports:
             else:
                 gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk_t-tickets_dk_t) + "% dk_gap, "
         
-            if abs(cash_circa-tickets_circa)>=20:
-                gap_text = gap_text + " *circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap*, "
+            if abs(cash_circa_t-tickets_circa_t)>=20:
+                gap_text = gap_text + " *circa_t%: " + str(tickets_circa_t) + " " + str(cash_circa_t-tickets_circa_t) + "% circa_gap_t*, "
             else:
-                gap_text = gap_text + "circa%: " + str(tickets_circa) + " " + str(cash_circa-tickets_circa) + "% circa_gap, "
+                gap_text = gap_text + "circa_t%: " + str(tickets_circa_t) + " " + str(cash_circa_t-tickets_circa_t) + "% circa_gap_t, "
 
 
             msg = str(gametime) + " " + str(sport)[0:3] + " " + instructions + " " + str(x) + " " + \
