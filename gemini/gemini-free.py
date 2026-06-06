@@ -2,8 +2,8 @@
 import os
 import sys
 
-from google import genai
-from google.genai import types
+import vertexai
+from vertexai.generative_models import GenerativeModel, Part, Tool, Content
 
 
 def load_dotenv(path):
@@ -23,29 +23,26 @@ def generate():
     load_dotenv(os.path.join(repo_dir, ".env.local"))
     load_dotenv(os.path.join(repo_dir, ".env"))
 
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not api_key:
-        print(
-            "[gemini-free] ERROR: GEMINI_API_KEY or GOOGLE_API_KEY is not set.",
-            file=sys.stderr,
-        )
-        return 1
+    # Initialize Vertex AI. It will automatically pick up Application Default Credentials (ADC).
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
+    location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
+    vertexai.init(project=project, location=location)
 
-    client = genai.Client(api_key=api_key)
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
+    # In Vertex AI, gemini-2.5-flash is the standard default model if gemini-3.5-flash is not set/supported.
+    model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 
-    parts = [types.Part.from_text(text=sys.argv[1])]
+    parts = [Part.from_text(text=sys.argv[1])]
 
     for arg in sys.argv[2:]:
         if arg.startswith("gs://"):
-            parts.append(types.Part.from_uri(file_uri=arg, mime_type="text/markdown"))
+            parts.append(Part.from_uri(uri=arg, mime_type="text/markdown"))
             print(f"[gemini-free] Attached GCS URI: {arg}", file=sys.stderr)
         elif os.path.isfile(arg):
             with open(arg, "r", encoding="utf-8", errors="replace") as fh:
                 content = fh.read().strip()
             if content:
                 parts.append(
-                    types.Part.from_text(
+                    Part.from_text(
                         text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
                     )
                 )
@@ -59,38 +56,62 @@ def generate():
             )
 
     contents = [
-        types.Content(
+        Content(
             role="user",
             parts=parts,
         ),
     ]
+
+    # Google Search grounding tool
     tools = [
-        types.Tool(
-            googleSearch=types.GoogleSearch(),
-        ),
+        Tool.from_dict({"google_search": {}})
     ]
-    generate_content_config = types.GenerateContentConfig(
-        thinking_config=types.ThinkingConfig(
-            thinking_level="HIGH",
-        ),
-        tools=tools,
-    )
+
+    # Define generation config with thinking budget
+    generation_config = {
+        "thinking_config": {
+            "thinking_budget": 2048
+        }
+    }
+
+    model = GenerativeModel(model_name)
 
     output_parts = []
-    for chunk in client.models.generate_content_stream(
-        model=model,
-        contents=contents,
-        config=generate_content_config,
-    ):
-        if text := chunk.text:
-            print(text, end="", flush=True)
-            output_parts.append(text)
+    try:
+        response = model.generate_content(
+            contents,
+            generation_config=generation_config,
+            tools=tools,
+            stream=True
+        )
+        for chunk in response:
+            if text := chunk.text:
+                print(text, end="", flush=True)
+                output_parts.append(text)
+    except Exception as e:
+        err_msg = str(e)
+        if "thinking_config" in err_msg or "thinking_budget" in err_msg or "budget" in err_msg:
+            print(f"\n[gemini-free] WARNING: model failed with thinking_config. Retrying without thinking config...", file=sys.stderr)
+            generation_config.pop("thinking_config", None)
+            output_parts = []
+            response = model.generate_content(
+                contents,
+                generation_config=generation_config,
+                tools=tools,
+                stream=True
+            )
+            for chunk in response:
+                if text := chunk.text:
+                    print(text, end="", flush=True)
+                    output_parts.append(text)
+        else:
+            raise e
 
     full_response = "".join(output_parts)
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_approval.html")
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(full_response)
-    print(f"[gemini-free] Written to {out_path}", file=sys.stdout)
+    print(f"\n[gemini-free] Written to {out_path}", file=sys.stdout)
     return 0
 
 

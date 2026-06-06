@@ -11,4 +11,6 @@ google-auth-oauthlib
 openai
 google-cloud
 google-genai
+google-cloud-aiplatform
+vertexai
 thefuzz
