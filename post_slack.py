@@ -45,6 +45,8 @@ CHANNEL_ID_MAP = {
     "nhl": "C0A6TNRUHS8"
 }
 
+BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
+
 
 def slack_escape(value):
     return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -67,6 +69,23 @@ def block_text(text_type, text):
 
 def mrkdwn(text):
     return block_text("mrkdwn", text)
+
+
+def field_mrkdwn(text):
+    return {
+        "type": "mrkdwn",
+        "text": text[:2000],
+    }
+
+
+def describe_slack_error(error):
+    response = getattr(error, "response", {}) or {}
+    error_code = response.get("error", "unknown_error")
+    metadata = response.get("response_metadata", {}) or {}
+    messages = metadata.get("messages") or []
+    if messages:
+        return f"{error_code}: {'; '.join(messages)}"
+    return error_code
 
 
 def parse_alert_line(line):
@@ -174,7 +193,7 @@ def build_pick_fields(pick):
 
     def add_field(label, value):
         if value:
-            fields.append(mrkdwn(f"*{label}:*\n{slack_escape(value)}"))
+            fields.append(field_mrkdwn(f"*{label}:*\n{slack_escape(value)}"))
 
     add_field("Game", pick["matchup"])
     add_field("Time", pick["gametime"])
@@ -272,7 +291,14 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
         post_kwargs["blocks"] = blocks
     if thread_ts:
         post_kwargs["thread_ts"] = thread_ts
-    return slack_client.chat_postMessage(**post_kwargs)
+    try:
+        return slack_client.chat_postMessage(**post_kwargs)
+    except SlackApiError as e:
+        if blocks and e.response.get("error") in BLOCK_FALLBACK_ERRORS:
+            print(f"Block Kit post failed ({describe_slack_error(e)}); retrying as plain text.")
+            post_kwargs.pop("blocks", None)
+            return slack_client.chat_postMessage(**post_kwargs)
+        raise
 
 
 def print_dry_run_blocks(blocks):
@@ -535,5 +561,5 @@ try:
         #     print(f"Could not get permalink: {e}")
 
 except SlackApiError as e:
-    print(f"Error posting message: {e.response['error']}")
+    print(f"Error posting message: {describe_slack_error(e)}")
     sys.exit(1)
