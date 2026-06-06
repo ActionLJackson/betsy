@@ -10,7 +10,7 @@ from slack_sdk.errors import SlackApiError
 # Config
 # ---------------------------------------------------------------------------
 
-TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
+TOKEN = os.getenv("SLACK_API_KEY", "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ")
 slack_client = WebClient(token=TOKEN)
 
 # Map numeric digits to Slack emoji names

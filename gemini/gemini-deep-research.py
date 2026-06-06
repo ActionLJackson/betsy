@@ -1,3 +1,4 @@
+import os
 import time
 from google import genai
 from dotenv import load_dotenv
@@ -39,9 +40,18 @@ print(f"Research started: {interaction.id}")
 while True:
     interaction = client.interactions.get(interaction.id)
     if interaction.status == "completed":
-        print(interaction.steps[-1].content[0].text)
-        with open("gemini_output.md", "w") as f:
-            f.write(interaction.steps[-1].content[0].text.encode('utf-8'))
+        if hasattr(interaction, "steps") and interaction.steps:
+            result_text = interaction.steps[-1].content[0].text
+        elif hasattr(interaction, "output_text") and interaction.output_text:
+            result_text = interaction.output_text
+        elif hasattr(interaction, "outputs") and interaction.outputs:
+            result_text = interaction.outputs[-1].text
+        else:
+            result_text = str(interaction)
+            
+        print(result_text)
+        with open("gemini_output.md", "w", encoding="utf-8") as f:
+            f.write(result_text)
         break
     elif interaction.status == "failed":
         print(f"Research failed: {interaction.error}")

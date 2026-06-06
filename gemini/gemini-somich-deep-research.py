@@ -38,7 +38,15 @@ print(f"Research started: {interaction.id}")
 while True:
     interaction = client.interactions.get(interaction.id)
     if interaction.status == "completed":
-        result_text = interaction.steps[-1].content[0].text
+        if hasattr(interaction, "steps") and interaction.steps:
+            result_text = interaction.steps[-1].content[0].text
+        elif hasattr(interaction, "output_text") and interaction.output_text:
+            result_text = interaction.output_text
+        elif hasattr(interaction, "outputs") and interaction.outputs:
+            result_text = interaction.outputs[-1].text
+        else:
+            result_text = str(interaction)
+            
         print(result_text)
         
         # Save output
