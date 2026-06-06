@@ -341,6 +341,10 @@ if __name__ == "__main__":
                                     "OpenAI analysis failed. Stopping pick processing this cycle "
                                     "so remaining picks can retry next run."
                                 )
+                                if openai_score is None:   
+                                    openai_score_sub = -1
+                                else:
+                                    openai_score_sub = openai_score - 1
                                 if slack_msg_ts and is_new:
                                     call([
                                         "./post_slack.py",
@@ -348,7 +352,7 @@ if __name__ == "__main__":
                                         "--reply-to",
                                         str(slack_msg_ts),
                                         "--score",
-                                        float(openai_score -1),
+                                        float(openai_score_sub),
                                         "--update-score-db-openai"
                                     ])
                                     time.sleep(20)
