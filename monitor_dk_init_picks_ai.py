@@ -193,7 +193,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid, result, score_openai, score_gemini, slack_message_id, result from temp.picks where mid = %s"
+        query = "select mid, result, score_openai, score_gemini, slack_message_id from temp.picks where mid = %s"
 
         try:
             message = item['expert']
@@ -403,7 +403,7 @@ if __name__ == "__main__":
                 # If the game has now finished, update the won column
                 if row[1] != outcome:
                     print(f"recorded outcome is different than real outcome for mid={midd}, {item['expert']} {item['pick']}: {row[1]} vs {outcome}")
-                if outcome is not None:
+                if outcome is not None and row[1] is None:
                     c.execute(
                         "UPDATE temp.picks SET result = %s WHERE mid = %s returning slack_message_id",
                         (outcome, int(midd))
