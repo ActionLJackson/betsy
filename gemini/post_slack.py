@@ -2,6 +2,8 @@
 import sys
 import os
 import argparse
+import json
+import re
 import subprocess
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
@@ -43,6 +45,268 @@ CHANNEL_ID_MAP = {
     "nhl": "C0A6TNRUHS8"
 }
 
+BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
+
+
+def slack_escape(value):
+    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def strip_slack_emphasis(value):
+    return str(value).replace("*", "").strip()
+
+
+def clean_alert_value(value):
+    return strip_slack_emphasis(value).strip().rstrip(",")
+
+
+def block_text(text_type, text):
+    return {
+        "type": text_type,
+        "text": text[:3000],
+    }
+
+
+def mrkdwn(text):
+    return block_text("mrkdwn", text)
+
+
+def field_mrkdwn(text):
+    return {
+        "type": "mrkdwn",
+        "text": text[:2000],
+    }
+
+
+def describe_slack_error(error):
+    response = getattr(error, "response", {}) or {}
+    error_code = response.get("error", "unknown_error")
+    metadata = response.get("response_metadata", {}) or {}
+    messages = metadata.get("messages") or []
+    if messages:
+        return f"{error_code}: {'; '.join(messages)}"
+    return error_code
+
+
+def parse_alert_line(line):
+    parsed = {
+        "raw": line,
+        "signals": "",
+        "gametime": "",
+        "sport": "",
+        "instruction": "",
+        "rotation": "",
+        "matchup": "",
+        "cash": "",
+        "spread_cash": "",
+        "total_cash": "",
+        "pg_pct": "",
+        "pg_gap": "",
+        "dk_pct": "",
+        "dk_gap": "",
+        "circa_pct": "",
+        "circa_gap": "",
+        "pg_gap_ml": "",
+        "dk_gap_ml": "",
+        "circa_gap_ml": "",
+        "open": "",
+        "close": "",
+        "avg_bet": "",
+        "max_bet": "",
+    }
+
+    line_match = re.match(
+        r"^(?P<signals>(?::[a-z0-9_+-]+:\s*)*)"
+        r"(?P<gametime>\d{1,2}:\d{2}\s+[AP]M)\s+"
+        r"(?P<sport>\S+)\s+"
+        r"(?P<rest>.+)$",
+        line,
+        re.IGNORECASE,
+    )
+    if not line_match:
+        return parsed
+
+    parsed.update({k: line_match.group(k).strip() for k in ("signals", "gametime", "sport")})
+    rest = line_match.group("rest")
+
+    total_match = re.match(
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+\S+)\s+"
+        r"(?P<rotation>\S+)\s+"
+        r"(?P<body>.+)$",
+        rest,
+        re.IGNORECASE,
+    )
+    side_match = re.match(
+        r"(?P<instruction>Take\s+(?P<take_team>.+?)\s+against\s+(?P<vs_team>.+?))"
+        r"(?=\s+(?:spread cash:|ratio:|max bet:|rotation number:|open:|close:))\s+"
+        r"(?P<body>.+)$",
+        rest,
+        re.IGNORECASE,
+    )
+
+    if total_match:
+        parsed["instruction"] = total_match.group("instruction")
+        parsed["rotation"] = total_match.group("rotation")
+        body = total_match.group("body")
+
+        matchup = body.split(" cash:", 1)[0].strip()
+        max_bet_match = re.search(r"\s+max bet:\s+(?P<max_bet>\*?[-\d,.a-zA-Z]+\*?)$", matchup)
+        if max_bet_match:
+            parsed["max_bet"] = clean_alert_value(max_bet_match.group("max_bet"))
+            matchup = matchup[:max_bet_match.start()].strip()
+        parsed["matchup"] = matchup
+    elif side_match:
+        parsed["instruction"] = side_match.group("instruction")
+        parsed["matchup"] = f"{side_match.group('take_team')} vs {side_match.group('vs_team')}"
+        body = side_match.group("body")
+    else:
+        return parsed
+
+    patterns = {
+        "cash": r"\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
+        "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
+        "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
+        "rotation": r"\brotation number:\s+(?P<value>\S+)",
+        "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
+        "dk_pct": r"\bdk%:\s+(?P<value>-?\d+(?:\.\d+)?)",
+        "circa_pct": r"\bcirca_t%:\s+(?P<value>-?\d+(?:\.\d+)?)",
+        "pg_gap": r"(?:\bpg%:\s+-?\d+(?:\.\d+)?\s+\*?(?P<value_from_total>-?\d+(?:\.\d+)?)%\s+gap\*?|\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+pg_gap\b)",
+        "dk_gap": r"(?:\bdk%:\s+-?\d+(?:\.\d+)?\s+\*?(?P<value_from_total>-?\d+(?:\.\d+)?)%\s+dk_gap\*?|\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+dk_gap\b(?!_ml))",
+        "circa_gap": r"(?:\bcirca_t%:\s+-?\d+(?:\.\d+)?\s+\*?(?P<value_from_total>-?\d+(?:\.\d+)?)%\s+circa_gap_t\*?|\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+circa_gap\b(?!_ml))",
+        "pg_gap_ml": r"\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+pg_gap_ml\b",
+        "dk_gap_ml": r"\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+dk_gap_ml\b",
+        "circa_gap_ml": r"\*?(?P<value>-?\d+(?:\.\d+)?)%\*?\s+circa_gap_ml\b",
+        "open": r"\bopen:\s+(?P<value>\S+)",
+        "close": r"\bclose:\s+(?P<value>\S+)",
+        "avg_bet": r"\baverage bet:\s*(?P<value>[-\d,.]+)",
+    }
+    for key, pattern in patterns.items():
+        match = re.search(pattern, body)
+        if match:
+            parsed[key] = clean_alert_value(match.groupdict().get("value") or match.groupdict().get("value_from_total"))
+
+    return parsed
+
+
+def build_pick_fields(pick):
+    fields = []
+
+    def add_field(label, value):
+        if value:
+            fields.append(field_mrkdwn(f"*{label}:*\n{slack_escape(value)}"))
+
+    add_field("Game", pick["matchup"])
+    add_field("Time", pick["gametime"])
+    add_field("Spread cash" if pick["spread_cash"] else "Cash", pick["spread_cash"] or pick["cash"])
+    add_field("Total cash", pick["total_cash"])
+    add_field("PG gap", f"{pick['pg_pct']}% tickets / {pick['pg_gap']}%" if pick["pg_pct"] and pick["pg_gap"] else f"{pick['pg_gap']}%" if pick["pg_gap"] else "")
+    add_field("DK gap", f"{pick['dk_pct']}% tickets / {pick['dk_gap']}%" if pick["dk_pct"] and pick["dk_gap"] else f"{pick['dk_gap']}%" if pick["dk_gap"] else "")
+    add_field("Circa gap", f"{pick['circa_pct']}% tickets / {pick['circa_gap']}%" if pick["circa_pct"] and pick["circa_gap"] else f"{pick['circa_gap']}%" if pick["circa_gap"] else "")
+    ml_gaps = []
+    if pick["pg_gap_ml"]:
+        ml_gaps.append(f"PG {pick['pg_gap_ml']}%")
+    if pick["dk_gap_ml"]:
+        ml_gaps.append(f"DK {pick['dk_gap_ml']}%")
+    if pick["circa_gap_ml"]:
+        ml_gaps.append(f"Circa {pick['circa_gap_ml']}%")
+    add_field("ML gaps", " / ".join(ml_gaps))
+    add_field("Line move", f"{pick['open']} -> {pick['close']}" if pick["open"] and pick["close"] else "")
+    add_field("Avg bet", pick["avg_bet"])
+    add_field("Max bet", pick["max_bet"])
+
+    return fields[:10]
+
+
+def split_alert_message(message):
+    title = "Bet Alert"
+    body = message.strip()
+
+    prefixes = [
+        (":moneybag:", "Money Alert"),
+        ("20 MIN WARNING:", "20 Min Warning"),
+        ("30 MIN WARNING:", "30 Min Warning"),
+        ("MORNING REPORT:", "Morning Report"),
+    ]
+    for prefix, prefix_title in prefixes:
+        if body.startswith(prefix):
+            title = prefix_title
+            body = body[len(prefix):].strip()
+            break
+
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    return title, lines
+
+
+def build_alert_blocks(message):
+    title, lines = split_alert_message(message)
+    count = len(lines)
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f"{title} - {count} pick{'s' if count != 1 else ''}"[:150],
+                "emoji": True,
+            },
+        }
+    ]
+
+    max_lines = min(count, 16)
+    for index, line in enumerate(lines[:max_lines]):
+        pick = parse_alert_line(line)
+        if pick["instruction"]:
+            context = " - ".join(
+                part for part in [pick["sport"], f"#{pick['rotation']}" if pick["rotation"] else ""] if part
+            )
+            signal_text = f"{pick['signals']} " if pick["signals"] else ""
+            title_text = f"{slack_escape(signal_text)}*{slack_escape(pick['instruction'])}*"
+            if context:
+                title_text = f"{title_text}\n{slack_escape(context)}"
+            blocks.append({"type": "section", "text": mrkdwn(title_text)})
+
+            fields = build_pick_fields(pick)
+            if fields:
+                blocks.append({"type": "section", "fields": fields})
+        else:
+            blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
+
+        if index < max_lines - 1:
+            blocks.append({"type": "divider"})
+
+    if count > max_lines:
+        blocks.append({
+            "type": "context",
+            "elements": [mrkdwn(f"Showing first {max_lines} of {count} picks. Full text is in the message fallback.")],
+        })
+
+    return blocks[:50]
+
+
+def chat_post_message(channel, text, blocks=None, thread_ts=None):
+    post_kwargs = {
+        "channel": channel,
+        "text": text,
+    }
+    if blocks:
+        post_kwargs["blocks"] = blocks
+    if thread_ts:
+        post_kwargs["thread_ts"] = thread_ts
+    try:
+        return slack_client.chat_postMessage(**post_kwargs)
+    except SlackApiError as e:
+        if blocks and e.response.get("error") in BLOCK_FALLBACK_ERRORS:
+            print(f"Block Kit post failed ({describe_slack_error(e)}); retrying as plain text.")
+            post_kwargs.pop("blocks", None)
+            return slack_client.chat_postMessage(**post_kwargs)
+        raise
+
+
+def print_dry_run_blocks(blocks):
+    if blocks:
+        print("[dry-run] Block Kit payload:")
+        print(json.dumps(blocks, indent=2))
+
+
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
@@ -60,6 +324,7 @@ parser.add_argument('--result', type=str, default="0",
 parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
+parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', help='Print what would be posted without actually posting')
 args = parser.parse_args()
 
@@ -68,6 +333,7 @@ channel_name   = args.channel
 reply_to_ts    = args.reply_to
 reaction_score = args.score
 dry_run        = args.dry_run
+blocks         = build_alert_blocks(message) if args.alert and message else None
 
 if not message and int(args.result) not in (1, -1) and args.score is None:
     print('Error: Message is empty. Nothing to send.')
@@ -107,12 +373,14 @@ try:
         if message:
             if dry_run:
                 print(f"[dry-run] Would post thread reply under message {reply_to_ts} in channel {channel_name}:\n{message[:100]}...")
+                print_dry_run_blocks(blocks)
                 resolved_channel = "dry-run-channel"
             else:
-                response = slack_client.chat_postMessage(
+                response = chat_post_message(
                     channel=resolved_channel,
                     text=message,
-                    thread_ts=reply_to_ts
+                    blocks=blocks,
+                    thread_ts=reply_to_ts,
                 )
                 print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
                 resolved_channel = response["channel"]
@@ -186,6 +454,7 @@ try:
             db_updates.append(("score_gemini", "Gemini"))
         if args.update_score_db:
             db_updates.append(("score", "General"))
+        
 
         for col, label in db_updates:
             if dry_run:
@@ -201,12 +470,14 @@ try:
         # Normal mode — post to the specified channel
         if dry_run:
             print(f"[dry-run] Would post to {channel_name}:\n{message[:100]}...")
+            print_dry_run_blocks(blocks)
             ts = "dry-run-ts"
             resolved_channel = "dry-run-channel"
         else:
-            response = slack_client.chat_postMessage(
+            response = chat_post_message(
                 channel=f"#{channel_name}",
-                text=message
+                text=message,
+                blocks=blocks,
             )
             ts = response["ts"]
             resolved_channel = response["channel"]
@@ -294,5 +565,5 @@ try:
         #     print(f"Could not get permalink: {e}")
 
 except SlackApiError as e:
-    print(f"Error posting message: {e.response['error']}")
+    print(f"Error posting message: {describe_slack_error(e)}")
     sys.exit(1)
