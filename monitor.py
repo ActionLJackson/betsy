@@ -71,10 +71,10 @@ call(["git", "pull"],                   stderr=subprocess.STDOUT)
 call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
 print("init picks...\n")
-call([sys.executable, "./monitor_dk_init_picks_ai.py", "print"])
+call(["python3", "monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")
 
-call([sys.executable, "./monitor_sides.py", print_param])
+call(["python3", "monitor_sides.py", print_param])
 #call(["./monitor_dk_init.py",print_param])
 #call(["./monitor_dk_insert.py"])
 # print("monitor_total\n")
@@ -139,7 +139,7 @@ print("checking and refreshing pikkit session if needed...\n")
 call([sys.executable, "refresh_pikkit_session.py"])
 
 print("get pikkit today\n")
-call(["./pikkit_get_today.py"])
+call(["./pikkit_get_today.py", "--import_db"])
 print("get dk_all\n")
 cmd = ['./monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)
@@ -164,7 +164,7 @@ if returncode is None:
 else:
     print(stdout)
     
-call(["./monitor_dk_init_picks_gemma4.py", "print"])
+call(["./monitor_dk_init_picks_ai.py", "print"])
 
 # # call(["./monitor_dk_insert_wc.py", "print"])
 # # call(["./monitor_dk_insert_wc_w.py", "print"])
@@ -366,4 +366,3 @@ for interest_hour, interest_minute in times_of_interest_all_data:
             call([sys.executable, "./post_eod_summary.py"])
             with open(lock_file, "w") as f:
                 f.write(strdate)
-

@@ -8,9 +8,9 @@ import sys
 
 
 def generate():
-    client = genai.Client(
-        api_key=os.environ.get("API_KEY"),
-    )
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
+    location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
+    client = genai.Client(vertexai=True, project=project, location=location)
 
     model = "gemini-2.5-pro"
     contents = [    
