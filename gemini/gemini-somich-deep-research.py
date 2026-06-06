@@ -15,9 +15,6 @@ as well as the betting splits files provided.
 """
 
 uploaded_file1 = client.files.upload(file="somich_picks.md", config=dict(mime_type='text/markdown'))
-uploaded_file2 = client.files.upload(file="../todays_splits/dk.all.md", config=dict(mime_type='text/markdown'))
-uploaded_file3 = client.files.upload(file="../todays_splits/circa.all.md", config=dict(mime_type='text/markdown'))
-
 agent_config = {
     "type": "deep-research",
     "thinking_summaries": "none",
@@ -29,8 +26,6 @@ interaction = client.interactions.create(
     input=[
         {"type": "text", "text": prompt},
         {"type": "document", "uri": uploaded_file1.uri, "mime_type": uploaded_file1.mime_type},
-        {"type": "document", "uri": uploaded_file2.uri, "mime_type": uploaded_file2.mime_type},
-        {"type": "document", "uri": uploaded_file3.uri, "mime_type": uploaded_file3.mime_type}
     ],
     agent="deep-research-preview-04-2026",
     agent_config=agent_config,
