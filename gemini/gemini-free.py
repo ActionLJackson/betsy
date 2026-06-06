@@ -2,6 +2,20 @@
 import os
 import sys
 
+import google.api_core.exceptions
+
+# Monkeypatch google-api-core exception formatting to handle REST list payloads
+orig_format_error = google.api_core.exceptions.format_http_response_error
+def patched_format_error(response, method, url, payload=None):
+    if isinstance(payload, list):
+        print(f"\n[gemini-free] WARNING: API error payload is a list: {payload}", file=sys.stderr)
+        if payload and isinstance(payload[0], dict):
+            payload = payload[0]
+        else:
+            payload = {"error": {"message": str(payload)}}
+    return orig_format_error(response, method, url, payload)
+google.api_core.exceptions.format_http_response_error = patched_format_error
+
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part, Tool, Content
 
