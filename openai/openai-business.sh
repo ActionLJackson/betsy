@@ -20,24 +20,14 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
-Betting split data will be found in the attached local markdown splits files.
-
-Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
-    Also consider the hidden advantages of the opposite side of the bet. \
-    If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.\
-    If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. \
-    Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks! \
-    Also, if you strongly agree or disagree with a play, at the end of the analysis also rank it on a scale of 0-10, with 10 being the strongest agreement, and 1 being the strongest disagreement. \
-    You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
-    Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
-
+FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and for players props you can likely do a search in https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba for NBA " \
+"unless its VSIN JOLT pick already then it's jsut repeating that data. Another source to analyze player props is taking advantage of DFS projections such dailyfantasyfuel.com."
 rm -f answer_approval.html approval.md ../approval.md
 
-"${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
-python_exit=$?
+python3 openai-business.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
-if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
+
+if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
   perl -i -pe "print \"*== OpenAI API: $GAME ===*\n\" if $. == 1" approval.md
@@ -64,9 +54,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   unset SLACK_API_KEY
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai
+      python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai
   else
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
+      python3 /post_slack.py "$API_RESPONSE"
   fi
   cp -f approval.md ../
 else

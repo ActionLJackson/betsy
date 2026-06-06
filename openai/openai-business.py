@@ -9,7 +9,7 @@ from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "gpt-5-5"
+DEFAULT_MODEL = "gpt-5.5"
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -102,7 +102,7 @@ def build_input(prompt, context_blocks):
             "content": [
                 {
                     "type": "input_text",
-                    "text": prompt + context_text,
+                    "text": context_text + "\n\n" + prompt
                 }
             ],
         }
@@ -159,14 +159,20 @@ def generate():
     request = {
         "model": model,
         "instructions": (
-            "You are a sports betting analyst. Use the user's bet, attached markdown "
-            "context files, and web search when useful. Be direct about uncertainty. "
-            "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable, "
-            "and only choose VERY_BAD_BET when you strongly prefer the opposite side. "
-            "Return only JSON matching the schema."
+            "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket to see if it's a sharp bet or not, but takin into acount the whole picture with all data sources like pikkit, dk, and circa" 
+            "Betting split data will be found in the attached local markdown splits files."
+            "Dig deep and try to find some good hidden advantages for both sides of the bet in question" 
+            "If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text." 
+            "If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. "
+            "Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks!"
+            "Also, if you strongly agree or disagree with a play, at the end of the analysis also rank it on a scale of 0-10, with 10 being the strongest agreement, and 1 being the strongest disagreement." 
+            "You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. "
+            "Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
+            "Use the user's bet splits markdown and see if all stars align amonst sites if available in the attached markdown context files, and web search when useful for latest injuries and chatter. Be direct about uncertainty. "
+            "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable, and only choose VERY_BAD_BET when you strongly prefer the opposite side. "
         ),
         "input": build_input(prompt, context_blocks),
-        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "low")},
+        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "high")},
         "max_output_tokens": max_output_tokens,
         "text": {
             "format": {
@@ -177,11 +183,14 @@ def generate():
             }
         },
     }
+    if not model.startswith("o"):
+        request.pop("reasoning", None)
+
     if use_web_search:
         request["tools"] = [
             {
-                "type": "web_search_preview",
-                "search_context_size": os.environ.get("OPENAI_SEARCH_CONTEXT_SIZE", "medium"),
+                "type": "web_search",
+                "search_context_size": os.environ.get("OPENAI_SEARCH_CONTEXT_SIZE", "high"),
                 "user_location": {
                     "type": "approximate",
                     "country": "US",

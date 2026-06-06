@@ -348,6 +348,7 @@ if __name__ == "__main__":
 
                 if "GOLF" in gameid:
                     print("skipping GOLF")
+                    
                 else:
                     try:
                         call([sys.executable, "./mdconvert.py"], stderr=subprocess.STDOUT)
