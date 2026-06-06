@@ -203,11 +203,17 @@ if __name__ == "__main__":
             print(("data id:", midd))
             c.execute(query, (int(midd),))
             row = c.fetchone()
-            openai_score = float(row[2])
-            gemini_score = float(row[3])
-            is_new = (c.rowcount == 0)
-            is_failed_pending_openai = (not is_new and row and (openai_score <= -1.0 or (row[2] is None and openai_score >= -3)))
-            is_failed_pending_gemini = (not is_new and row and (gemini_score <= -1.0 or (row[3] is None and gemini_score >= -3)))
+            is_new = (row is None)
+            if not is_new:
+                openai_score = float(row[2]) if row[2] is not None else None
+                gemini_score = float(row[3]) if row[3] is not None else None
+                is_failed_pending_openai = (openai_score is None or openai_score <= -1.0)
+                is_failed_pending_gemini = (gemini_score is None or gemini_score <= -1.0)
+            else:
+                openai_score = None
+                gemini_score = None
+                is_failed_pending_openai = False
+                is_failed_pending_gemini = False
 
             if is_new or is_failed_pending_openai or is_failed_pending_gemini:
                 if is_new:
@@ -371,6 +377,10 @@ if __name__ == "__main__":
                                 print(
                                     "Gemini3-Flash analysis failed, waiting some time to retry"
                                 )
+                                if gemini_score is None:
+                                    gemini_score_sub = -1
+                                else:
+                                    gemini_score_sub = gemini_score - 1
                                 if slack_msg_ts and is_new:
                                     call([
                                         "./post_slack.py",
@@ -378,7 +388,7 @@ if __name__ == "__main__":
                                         "--reply-to",
                                         str(slack_msg_ts),
                                         "--score",
-                                        float(gemini_score -1),
+                                        float(gemini_score_sub),
                                         "--update-score-db-gemini"
                                     ])
                                     time.sleep(20)
