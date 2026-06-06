@@ -15,6 +15,8 @@ import hashlib
 import subprocess
 from threading import Timer
 
+os.environ.setdefault("PYTHON_BIN", sys.executable)
+
 def add_bold_encoding(text, use_gemini=False):
     t = text
     pattern = r'2 unit'
@@ -81,6 +83,15 @@ def get_slack_message_ts(channel='ai-service-plays'):
                 if len(parts) == 2:
                     return parts[1]  # just the message ts portion
     return None
+
+def clear_slack_message_ts(channel='ai-service-plays'):
+    """Remove stale post_slack.py ts files before posting a new parent message."""
+    for fname in [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']:
+        if os.path.isfile(fname):
+            try:
+                os.remove(fname)
+            except OSError as exc:
+                print(f"Error removing stale Slack ts file {fname}: {exc}")
 
 def check_and_update_ratelimit(sport_code, timeout_sec=300):
     marker_file = f".last_{sport_code}_update"
@@ -169,7 +180,7 @@ if __name__ == "__main__":
     os.makedirs("selenium", exist_ok=True)
     filename = "selenium/dk-" + strdate + ".picks"
     if print_all:
-        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         
     #time.sleep(10)
@@ -200,6 +211,7 @@ if __name__ == "__main__":
             pick = item['pick']
             gameid = item['gameid']
             recorded_result = item.get('outcome')
+            skip_ai_expert = ("Dustin Swedelson" in message) or ("Jensen Lewis" in message)
             print(("data id:", midd))
             c.execute(query, (int(midd),))
             row = c.fetchone()
@@ -218,24 +230,44 @@ if __name__ == "__main__":
             if is_new or is_failed_pending_openai or is_failed_pending_gemini:
                 if is_new:
                     message = message + " -- " + item['pick']
-                    if ("Dustin Swedelson" in message) or ("Jensen Lewis" in message):
+                    if skip_ai_expert:
                         print("skipping Dustin and Jensen")
                         message = add_bold_encoding(message, False)
                         print(f"printing to slack: {message}")
-                        call(["./post_slack.py", message, "ai-service-plays"])
-                        c.execute("insert into temp.picks (mid) values (%s)", (int(midd),))
+                        clear_slack_message_ts()
+                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
+                        slack_msg_ts = get_slack_message_ts()
+                        c.execute(
+                            "insert into temp.picks (mid, score_openai, score_gemini, slack_message_id) values (%s,%s,%s,%s)",
+                            (int(midd), float(0), float(0), slack_msg_ts)
+                        )
                         continue
                     else:
                         print(f"run gemini for {gameid}")
                         # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
                         message = add_bold_encoding(message)
                         print(f"printing to slack: {message}")
-                        call(["./post_slack.py", message, "ai-service-plays"])
+                        clear_slack_message_ts()
+                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
                         slack_msg_ts = get_slack_message_ts()
                         c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
                 else:
                     slack_msg_ts = row[4] if (row and len(row) > 4 and row[4] is not None) else None
                     print(f"Retrying failed/pending Gemini run for {gameid} using existing slack_message_id {slack_msg_ts}")
+                    if skip_ai_expert:
+                        print("Skipping AI retry for skipped expert and marking provider scores neutral")
+                        c.execute("UPDATE temp.picks SET score_openai = 0, score_gemini = 0 WHERE mid = %s", (int(midd),))
+                        continue
+                    if slack_msg_ts is None:
+                        message = add_bold_encoding(f"{message} -- {item['pick']}")
+                        print("Retry row has no Slack parent; posting a fresh parent message before AI replies")
+                        clear_slack_message_ts()
+                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
+                        slack_msg_ts = get_slack_message_ts()
+                        if slack_msg_ts:
+                            c.execute("UPDATE temp.picks SET slack_message_id = %s WHERE mid = %s", (slack_msg_ts, int(midd)))
+                        else:
+                            print("Unable to capture Slack parent ts; model analysis will run without threaded Slack/score DB update")
 
                 # Format slack_msg_ts to string with 6 decimal places if it's a float/number
                 if slack_msg_ts is not None:
@@ -246,60 +278,60 @@ if __name__ == "__main__":
 
                 # Read the message ID saved by post_slack.py or retrieved from database
                 print(f"slack message ID for AI thread: {slack_msg_ts}")
-                gemini_args = [pick, midd] + ([slack_msg_ts] if slack_msg_ts else [])
+                gemini_args = [pick, midd, slack_msg_ts or ""]
 
                 sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
                 filename = "selenium/dk-" + strdate + ".splits"
                 if "TEN" in gameid:
                     sport_code = "TEN"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./monitor_dk_tennis.py", "print"])
-                        call(["./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./monitor_dk_tennis.py", "print"])
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
                 elif "CFB" in gameid:
                     sport_code = "CFB"
                 elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
                     sport_code = "SOC"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
+                        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
                         call(["cp", filename + ".html", "todays_splits/SOC.EPL.html"])
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
+                        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename])
                         call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
+                        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
                         call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
                 elif "UFC" in gameid:
                     sport_code = "UFC"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
+                        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
                         call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
                 elif "NBA" in gameid:
                     sport_code = "nba"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "nba", "--today"],stderr=subprocess.STDOUT)
                         pass
                 elif "CBB" in gameid:
                     sport_code = "cbb"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "ncaam", "--today"],stderr=subprocess.STDOUT)
                         pass
                 elif "NFL" in gameid:
                     sport_code = "nfl"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "nfl", "--today"],stderr=subprocess.STDOUT)
                         pass
                 elif "MLB" in gameid:
                     sport_code = "mlb"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "mlb", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "mlb", "--today"],stderr=subprocess.STDOUT)
                         pass
                 elif "NHL" in gameid:
                     sport_code = "nhl"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "nhl", "--today"],stderr=subprocess.STDOUT)
                         pass
                 elif "CBASE" in gameid:
                     sport_code = "ncaabaseball"
                     if check_and_update_ratelimit(sport_code):
-                        call(["./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"],stderr=subprocess.STDOUT)
                         pass
                 else:
                     sport_code = "MAJOR"
@@ -318,7 +350,7 @@ if __name__ == "__main__":
                     print("skipping GOLF")
                 else:
                     try:
-                        call(["./mdconvert.py"], stderr=subprocess.STDOUT)
+                        call([sys.executable, "./mdconvert.py"], stderr=subprocess.STDOUT)
                         #print("Syncing splits with GCS bucket...")
                         #call(["gcloud", "storage", "rsync", "./todays_splits", "gs://betsy-gpt-data/todays_splits", "--recursive"], stderr=subprocess.STDOUT)
                     except Exception as e:
@@ -334,7 +366,7 @@ if __name__ == "__main__":
                     cmd = ["bash", "openai-business.sh"] + gemini_args
                     
                     if is_failed_pending_openai or is_new:
-                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="gemini/")
+                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="openai/")
                         if returncode is None:
                             print("Process openai-business killed due to timeout.")
                         else:
@@ -409,7 +441,7 @@ if __name__ == "__main__":
                                 "Stopping pick processing this cycle — remaining picks will retry next cycle.")
                             # Post notice in the thread of the pick that triggered the overload
                             if slack_msg_ts:
-                                call(["./post_slack.py", "Gemini3-Flash is rate-limited, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
+                                call([sys.executable, "./post_slack.py", "Gemini3-Flash is rate-limited, will retry in ~10m", "--reply-to", str(slack_msg_ts)])
                             break
             else:
                 print("already have a record and result of this message")
@@ -433,7 +465,7 @@ if __name__ == "__main__":
                     if slack_message_id > 0:
                         # Convert float to exactly 6 decimal places to ensure Slack API accepts it
                         str_ts = f"{slack_message_id:.6f}"
-                        call(["./post_slack.py", "", "ai-service-plays", "--reply-to", str_ts, "--result", str(t)])
+                        call([sys.executable, "./post_slack.py", "", "ai-service-plays", "--reply-to", str_ts, "--result", str(t)])
 
         except Exception as e:
             print(e)

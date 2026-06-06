@@ -22,6 +22,7 @@ from subprocess import call
 
 import argparse
 import os
+import sys
 from datetime import datetime, timedelta
 import time
 from threading import Timer
@@ -58,6 +59,7 @@ parser = argparse.ArgumentParser(description='Process some args.')
 parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
 parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
 args = parser.parse_args()
+os.environ.setdefault("PYTHON_BIN", sys.executable)
 print_param = ""
 #call(["./drop_data_thresh.py"])
 if args.first_run:
@@ -69,10 +71,10 @@ call(["git", "pull"],                   stderr=subprocess.STDOUT)
 call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
 print("init picks...\n")
-call(["./monitor_dk_init_picks_ai.py", "print"])
+call([sys.executable, "./monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")
 
-call(["./monitor_sides.py",print_param])
+call([sys.executable, "./monitor_sides.py", print_param])
 #call(["./monitor_dk_init.py",print_param])
 #call(["./monitor_dk_insert.py"])
 # print("monitor_total\n")
@@ -134,7 +136,7 @@ call(["./monitor_sides.py",print_param])
 # #call(["./monitor_dk_init_all_convertable.py", "print"])
 # #call(["./monitor_circa_init_all_convertible.py", "print"])
 print("checking and refreshing pikkit session if needed...\n")
-call(["python3", "refresh_pikkit_session.py"])
+call([sys.executable, "refresh_pikkit_session.py"])
 
 print("get pikkit today\n")
 call(["./pikkit_get_today.py"])
@@ -361,7 +363,7 @@ for interest_hour, interest_minute in times_of_interest_all_data:
         
         if not already_sent:
             print("Running End-Of-Day Slack summary script...")
-            call(["python3", "./post_eod_summary.py"])
+            call([sys.executable, "./post_eod_summary.py"])
             with open(lock_file, "w") as f:
                 f.write(strdate)
 

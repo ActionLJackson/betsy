@@ -37,7 +37,7 @@ $SOMICH_PICKS_CONTEXT
 Please review and analyze Mike Somich's horse racing picks, predictions, and commentary.
 Corroborate his selections using your own internal deep knowledge of horse racing handicapping (including track biases, speed figures, trip notes, class changes, trainers, and jockeys for active tracks mentioned). Provide a comprehensive evaluation of each play and check if they represent a high-value bet. At the end of your analysis, rank his plays on a scale of 0-10 based on how strongly you agree with them."
 
-python3 openai-business.py "$FULL_PROMPT"
+"${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT"
 
 cp -f answer_approval.html somich_approval.md
 export API_RESPONSE=$(cat somich_approval.md)
@@ -53,10 +53,10 @@ export API_RESPONSE=$(cat somich_approval.md)
 
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    ./post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "horse-racing"
+    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "horse-racing"
 else
-    if ! ./post_slack.py "$API_RESPONSE" "horse-racing"; then
+    if ! "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "horse-racing"; then
         echo "Failed to post to horse-racing. Falling back to ai-service-plays..."
-        ./post_slack.py "$API_RESPONSE" "ai-service-plays"
+        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
     fi
 fi

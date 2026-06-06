@@ -4,11 +4,13 @@ import sys
 
 import google.api_core.exceptions
 
+LOG_PREFIX = "gemini-vertex"
+
 # Monkeypatch google-api-core exception formatting to handle REST list payloads
 orig_format_error = google.api_core.exceptions.format_http_response_error
 def patched_format_error(response, method, url, payload=None):
     if isinstance(payload, list):
-        print(f"\n[gemini-free] WARNING: API error payload is a list: {payload}", file=sys.stderr)
+        print(f"\n[{LOG_PREFIX}] WARNING: API error payload is a list: {payload}", file=sys.stderr)
         if payload and isinstance(payload[0], dict):
             payload = payload[0]
         else:
@@ -19,14 +21,13 @@ google.api_core.exceptions.format_http_response_error = patched_format_error
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part, Tool, Content
 
+from vertex_adc import init_vertexai_with_adc
+
+
 def generate():
-    repo_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-    # Initialize Vertex AI. It will automatically pick up Application Default Credentials (ADC).
     project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
     location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
-    vertexai.init(project=project, location=location)
+    init_vertexai_with_adc(vertexai, project, location, LOG_PREFIX)
 
     # In Vertex AI, gemini-2.5-flash is the standard default model if gemini-3.5-flash is not set/supported.
     model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
@@ -36,7 +37,7 @@ def generate():
     for arg in sys.argv[2:]:
         if arg.startswith("gs://"):
             parts.append(Part.from_uri(uri=arg, mime_type="text/markdown"))
-            print(f"[gemini-free] Attached GCS URI: {arg}", file=sys.stderr)
+            print(f"[{LOG_PREFIX}] Attached GCS URI: {arg}", file=sys.stderr)
         elif os.path.isfile(arg):
             with open(arg, "r", encoding="utf-8", errors="replace") as fh:
                 content = fh.read().strip()
@@ -46,12 +47,12 @@ def generate():
                         text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
                     )
                 )
-                print(f"[gemini-free] Attached local file: {arg}", file=sys.stderr)
+                print(f"[{LOG_PREFIX}] Attached local file: {arg}", file=sys.stderr)
             else:
-                print(f"[gemini-free] WARNING: empty file, skipping: {arg}", file=sys.stderr)
+                print(f"[{LOG_PREFIX}] WARNING: empty file, skipping: {arg}", file=sys.stderr)
         else:
             print(
-                f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}",
+                f"[{LOG_PREFIX}] WARNING: not a gs:// URI or local file, skipping: {arg}",
                 file=sys.stderr,
             )
 
@@ -91,7 +92,7 @@ def generate():
     except Exception as e:
         err_msg = str(e)
         if "thinking_config" in err_msg or "thinking_budget" in err_msg or "budget" in err_msg:
-            print(f"\n[gemini-free] WARNING: model failed with thinking_config. Retrying without thinking config...", file=sys.stderr)
+            print(f"\n[{LOG_PREFIX}] WARNING: model failed with thinking_config. Retrying without thinking config...", file=sys.stderr)
             generation_config.pop("thinking_config", None)
             output_parts = []
             response = model.generate_content(
@@ -111,7 +112,7 @@ def generate():
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_approval.html")
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(full_response)
-    print(f"\n[gemini-free] Written to {out_path}", file=sys.stdout)
+    print(f"\n[{LOG_PREFIX}] Written to {out_path}", file=sys.stdout)
     return 0
 
 

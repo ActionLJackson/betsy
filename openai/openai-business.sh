@@ -34,7 +34,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 openai-business.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
@@ -64,9 +64,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   unset SLACK_API_KEY
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai
   else
-      ./post_slack.py "$API_RESPONSE"
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
   fi
   cp -f approval.md ../
 else

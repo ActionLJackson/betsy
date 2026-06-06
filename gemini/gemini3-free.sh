@@ -36,7 +36,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+"${PYTHON_BIN:-python3}" gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
@@ -69,9 +69,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
 export SLACK_API_KEY="xoxb-624891322981-11325719635088-iCypf0BcFtRtDtPoNoHAjyKj"
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
+      "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
   else
-      ./post_slack.py "$API_RESPONSE"  
+      "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE"
   fi
   cp -f approval.md ../
 else

@@ -1,0 +1,16 @@
+bs4
+selenium
+slack_sdk
+psycopg2-binary
+markdownify
+google-cloud-storage
+webdriver_manager
+google-api-python-client
+google-auth-httplib2
+google-auth-oauthlib
+openai
+google-cloud
+google-genai
+google-cloud-aiplatform
+vertexai
+thefuzz

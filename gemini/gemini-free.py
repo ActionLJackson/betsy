@@ -19,6 +19,11 @@ google.api_core.exceptions.format_http_response_error = patched_format_error
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part, Tool, Content
 
+from vertex_adc import API_KEY_ENV_VARS, init_vertexai_with_adc
+
+
+LOG_PREFIX = "gemini-free"
+
 
 def load_dotenv(path):
     if not os.path.isfile(path):
@@ -29,7 +34,14 @@ def load_dotenv(path):
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            key = key.strip()
+            if key in API_KEY_ENV_VARS:
+                print(
+                    f"[{LOG_PREFIX}] Skipping {key} from {os.path.basename(path)}; Vertex AI uses ADC.",
+                    file=sys.stderr,
+                )
+                continue
+            os.environ.setdefault(key, value.strip().strip('"').strip("'"))
 
 
 def generate():
@@ -37,10 +49,9 @@ def generate():
     load_dotenv(os.path.join(repo_dir, ".env.local"))
     load_dotenv(os.path.join(repo_dir, ".env"))
 
-    # Initialize Vertex AI. It will automatically pick up Application Default Credentials (ADC).
     project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
     location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
-    vertexai.init(project=project, location=location)
+    init_vertexai_with_adc(vertexai, project, location, LOG_PREFIX)
 
     # In Vertex AI, gemini-2.5-flash is the standard default model if gemini-3.5-flash is not set/supported.
     model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
