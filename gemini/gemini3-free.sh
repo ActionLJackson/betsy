@@ -36,13 +36,13 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 gemini-free.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+python3 gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Gemini: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Gemini 2.5-pro: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt

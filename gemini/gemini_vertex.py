@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+import os
+import sys
+
+import vertexai
+from vertexai.generative_models import GenerativeModel, Part, Tool, Content
+
+def generate():
+    repo_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+    # Initialize Vertex AI. It will automatically pick up Application Default Credentials (ADC).
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
+    location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
+    vertexai.init(project=project, location=location)
+
+    # In Vertex AI, gemini-2.5-flash is the standard default model if gemini-3.5-flash is not set/supported.
+    model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+
+    parts = [Part.from_text(text=sys.argv[1])]
+
+    for arg in sys.argv[2:]:
+        if arg.startswith("gs://"):
+            parts.append(Part.from_uri(uri=arg, mime_type="text/markdown"))
+            print(f"[gemini-free] Attached GCS URI: {arg}", file=sys.stderr)
+        elif os.path.isfile(arg):
+            with open(arg, "r", encoding="utf-8", errors="replace") as fh:
+                content = fh.read().strip()
+            if content:
+                parts.append(
+                    Part.from_text(
+                        text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
+                    )
+                )
+                print(f"[gemini-free] Attached local file: {arg}", file=sys.stderr)
+            else:
+                print(f"[gemini-free] WARNING: empty file, skipping: {arg}", file=sys.stderr)
+        else:
+            print(
+                f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}",
+                file=sys.stderr,
+            )
+
+    contents = [
+        Content(
+            role="user",
+            parts=parts,
+        ),
+    ]
+
+    # Google Search grounding tool
+    tools = [
+        Tool.from_dict({"google_search": {}})
+    ]
+
+    # Define generation config with thinking budget
+    generation_config = {
+        "thinking_config": {
+            "thinking_budget": 2048
+        }
+    }
+
+    model = GenerativeModel(model_name)
+
+    output_parts = []
+    try:
+        response = model.generate_content(
+            contents,
+            generation_config=generation_config,
+            tools=tools,
+            stream=True
+        )
+        for chunk in response:
+            if text := chunk.text:
+                print(text, end="", flush=True)
+                output_parts.append(text)
+    except Exception as e:
+        err_msg = str(e)
+        if "thinking_config" in err_msg or "thinking_budget" in err_msg or "budget" in err_msg:
+            print(f"\n[gemini-free] WARNING: model failed with thinking_config. Retrying without thinking config...", file=sys.stderr)
+            generation_config.pop("thinking_config", None)
+            output_parts = []
+            response = model.generate_content(
+                contents,
+                generation_config=generation_config,
+                tools=tools,
+                stream=True
+            )
+            for chunk in response:
+                if text := chunk.text:
+                    print(text, end="", flush=True)
+                    output_parts.append(text)
+        else:
+            raise e
+
+    full_response = "".join(output_parts)
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_approval.html")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(full_response)
+    print(f"\n[gemini-free] Written to {out_path}", file=sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(generate())
