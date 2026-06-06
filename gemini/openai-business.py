@@ -9,7 +9,7 @@ from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "gpt-5"
+DEFAULT_MODEL = "gpt-5.5"
 
 PREDICTION_SCHEMA = {
     "type": "object",
