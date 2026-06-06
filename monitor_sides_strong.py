@@ -14,14 +14,21 @@ except Exception as e:
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
-try:
-    print_all = bool(sys.argv[1] == "print")
-except:
-    print_all = False
+cli_args = sys.argv[1:]
+print_all = "print" in cli_args
+use_slack_alert = "--alert" in cli_args
 
 from subprocess import call
 
 slack_channel = "alerts"
+
+
+def post_slack(message, channel):
+    args = ["./post_slack.py", message, channel]
+    if use_slack_alert:
+        args.append("--alert")
+    call(args)
+
 
 if print_all:
     call(["./test5.py", "https://pregame.com/game-center/?t=2", "selenium/pregame_sides.html"])
@@ -583,15 +590,15 @@ if print_all:
 
 if (text_msg != ""):
     print("within 5.. texting!")
-    call(["./post_slack.py", ":moneybag: " + text_msg, slack_channel, "--alert"])
+    post_slack(":moneybag: " + text_msg, slack_channel)
   
 if (total_msg != ""):
     print("within 20.. texting!")
-    call(["./post_slack.py", "20 MIN WARNING: " + total_msg, slack_channel, "--alert"]) 
+    post_slack("20 MIN WARNING: " + total_msg, slack_channel) 
   
 if (total_msg_30 != ""):
     print("within 30.. texting!")
-    call(["./post_slack.py", "30 MIN WARNING: " + total_msg_30, slack_channel, "--alert"])   
+    post_slack("30 MIN WARNING: " + total_msg_30, slack_channel)   
 
 # if (text_msg != ""):
 #     print "within 5.. texting!"
@@ -609,7 +616,7 @@ print("review\n")
 
 if print_all:
     print(sum_msg)
-    call(["./post_slack.py", sum_msg, slack_channel, "--alert"])
+    post_slack(sum_msg, slack_channel)
     # if (sum_pmsg != ""):
     #     print "sending knn data"
     #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])
