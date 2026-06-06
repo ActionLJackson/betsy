@@ -63,7 +63,7 @@ export API_RESPONSE=$(cat jd_approval.md)
 SCORE=${SCORE:-0}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db
+    ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
 else
     ./post_slack.py "$API_RESPONSE"  
 fi
