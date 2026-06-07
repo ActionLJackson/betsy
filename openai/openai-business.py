@@ -228,7 +228,7 @@ def generate():
         request["tools"] = [
             {
                 "type": "web_search",
-                "search_context_size": os.environ.get("OPENAI_SEARCH_CONTEXT_SIZE", "high"),
+                "search_context_size": os.environ.get("OPENAI_SEARCH_CONTEXT_SIZE", "medium"),
                 "user_location": {
                     "type": "approximate",
                     "country": "US",
