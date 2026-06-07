@@ -3,6 +3,7 @@ gemini/gemini-link.txt
 slack-msg-ts.txt
 slack-msg-ts-*.txt
 .env.local
+gemini/last_model_used.txt
 gemini/slack-msg-ts.txt
 gemini/slack-msg-ts-*.txt
 *.html

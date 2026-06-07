@@ -221,6 +221,13 @@ if __name__ == "__main__":
                 gemini_score = float(row[3]) if row[3] is not None else None
                 is_failed_pending_openai = (openai_score is None or openai_score <= -1.0)
                 is_failed_pending_gemini = (gemini_score is None or gemini_score <= -1.0)
+                if recorded_result is not None or row[1] is not None:
+                    if is_failed_pending_openai or is_failed_pending_gemini:
+                        print(
+                            f"mid={midd} is already graded; skipping AI retry for missing provider scores"
+                        )
+                    is_failed_pending_openai = False
+                    is_failed_pending_gemini = False
             else:
                 openai_score = None
                 gemini_score = None

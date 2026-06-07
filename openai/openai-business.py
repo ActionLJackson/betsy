@@ -180,7 +180,8 @@ def generate():
 
     model = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL)
     timeout = float(os.environ.get("OPENAI_TIMEOUT", "900"))
-    requested_max_output_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "3000"))
+    truncation = os.environ.get("OPENAI_TRUNCATION", "auto").strip()
+    requested_max_output_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "8000"))
     max_output_tokens = requested_max_output_tokens
     output_token_cap = int(os.environ.get("OPENAI_OUTPUT_TOKEN_CAP", "20000"))
     if max_output_tokens > output_token_cap:
@@ -210,7 +211,7 @@ def generate():
             "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable, and only choose VERY_BAD_BET when you strongly prefer the opposite side. "
         ),
         "input": build_input(input_text),
-        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "high")},
+        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "medium")},
         "max_output_tokens": max_output_tokens,
         "text": {
             "format": {
@@ -221,6 +222,8 @@ def generate():
             }
         },
     }
+    if truncation:
+        request["truncation"] = truncation
     if not supports_reasoning(model):
         request.pop("reasoning", None)
 
