@@ -25,7 +25,7 @@ test.txt
 *.csv
 .last_*
 pikkit_splits/
-.DS.Store
+.DS_Store
 .env
 slack-msg-ts.txt
 drive_token.json
