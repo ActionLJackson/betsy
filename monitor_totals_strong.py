@@ -41,7 +41,7 @@ from subprocess import call
 
 
 def post_slack(message, channel):
-    args = ["./post_slack.py", message, channel]
+    args = [sys.executable, "./post_slack.py", message, channel]
     if use_slack_alert:
         args.append("--alert")
     call(args)
@@ -50,7 +50,7 @@ def post_slack(message, channel):
 #f = open("pregame_totals.html", "w")
 if print_all: 
     slack_channel = "betsy-bb"
-    call(["./test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
+    call([sys.executable, "./test5.py", "https://pregame.com/game-center/?t=2&a=2", "selenium/pregame_totals.html"])
 else:
     slack_channel = "alerts"
 #f.close()

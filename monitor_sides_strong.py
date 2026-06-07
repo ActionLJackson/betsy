@@ -43,14 +43,14 @@ slack_channel = "alerts"
 
 
 def post_slack(message, channel):
-    args = ["./post_slack.py", message, channel]
+    args = [sys.executable, "./post_slack.py", message, channel]
     if use_slack_alert:
         args.append("--alert")
     call(args)
 
 
 if print_all:
-    call(["./test5.py", "https://pregame.com/game-center/?t=2", "selenium/pregame_sides.html"])
+    call([sys.executable, "./test5.py", "https://pregame.com/game-center/?t=2", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
