@@ -42,7 +42,7 @@ python_exit=$?
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Gemini 2.5-pro: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Gemmma 31b-pro: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
@@ -66,7 +66,7 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   fi
   SCORE=${SCORE:-0}
   export API_RESPONSE=$(cat approval.md)
-  export SLACK_API_KEY="xoxb-624891322981-11325719635088-iCypf0BcFtRtDtPoNoHAjyKj"
+  export SLACK_API_KEY="xapp-1-A0B8V0T5VPW-11301426361281-df2d8ddcdf75c6dc90a426a8d1bda83a70d5a373636b5e0283408d6aaa671f30"
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
       "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini

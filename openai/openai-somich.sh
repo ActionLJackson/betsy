@@ -50,7 +50,7 @@ echo "$FULL_PROMPT" > full_prompt_somich.md
 tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_somich.md
 rm full_prompt_somich.md
 export API_RESPONSE=$(cat somich_approval.md)
-
+export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "horse-racing"

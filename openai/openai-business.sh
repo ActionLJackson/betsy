@@ -51,7 +51,7 @@ if [ -f answer_approval.html ]; then
   fi
   SCORE=${SCORE:-0}
   export API_RESPONSE=$(cat approval.md)
-  unset SLACK_API_KEY
+  export SLACK_API_TOKEN=xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
       python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai
