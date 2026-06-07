@@ -12,8 +12,11 @@ from slack_sdk.errors import SlackApiError
 # Config
 # ---------------------------------------------------------------------------
 
-TOKEN = os.getenv("SLACK_API_KEY", "xoxb-624891322981-11327940913696-04UKU7L7QyLW9V1S04emgzT4")
-slack_client = WebClient(token=TOKEN)
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+PICKALERTS_SLACK_TOKEN_ENVS = ("PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN")
+OPENAI_SLACK_TOKEN_ENVS = ("OPENAI_SLACK_TOKEN", "SLACK_OPENAI_TOKEN", "SLACK_OPENAI_API_TOKEN")
+GEMINI_SLACK_TOKEN_ENVS = ("GEMINI_SLACK_TOKEN", "SLACK_GEMINI_TOKEN", "SLACK_GEMINI_API_TOKEN")
+LEGACY_SLACK_TOKEN_ENVS = ("SLACK_API_KEY", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN")
 
 # Map rounded scores to configured custom Slack emoji names.
 NUMBER_EMOJI = {
@@ -86,6 +89,82 @@ def describe_slack_error(error):
     if messages:
         return f"{error_code}: {'; '.join(messages)}"
     return error_code
+
+
+def first_env_value(names):
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value, name
+    return None, None
+
+
+def load_dotenv(path):
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            if key:
+                os.environ.setdefault(key, value)
+
+
+def resolve_slack_token(parsed_args):
+    provider = parsed_args.slack_provider
+    if provider is None and parsed_args.update_score_db_openai:
+        provider = "openai"
+    if provider is None and parsed_args.update_score_db_gemini:
+        provider = "gemini"
+
+    if provider == "openai":
+        token, source = first_env_value(OPENAI_SLACK_TOKEN_ENVS + ("SLACK_API_TOKEN",))
+        if token:
+            return token, source
+
+    if provider == "gemini":
+        token, source = first_env_value(GEMINI_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
+        if token:
+            return token, source
+
+    if provider in ("openai", "gemini"):
+        return None, f"{provider.upper()}_SLACK_TOKEN"
+
+    token, source = first_env_value(PICKALERTS_SLACK_TOKEN_ENVS)
+    if token:
+        return token, source
+
+    token, source = first_env_value(LEGACY_SLACK_TOKEN_ENVS)
+    if token:
+        return token, source
+
+    return None, "unset"
+
+
+def add_reaction(channel, name, timestamp, label):
+    try:
+        slack_client.reactions_add(
+            channel=channel,
+            name=name,
+            timestamp=timestamp
+        )
+        print(f"Added {label} reaction :{name}: to {timestamp}.")
+        return True
+    except SlackApiError as e:
+        response = getattr(e, "response", {}) or {}
+        error_code = response.get("error")
+        if error_code == "already_reacted":
+            print(
+                f"Skipped {label} reaction :{name}: on {timestamp}; "
+                f"Slack says the {TOKEN_SOURCE} token already added that emoji."
+            )
+            return False
+        print(f"Error adding {label} reaction :{name}: {describe_slack_error(e)}")
+        return False
 
 
 def round_reaction_score(score):
@@ -315,6 +394,9 @@ def print_dry_run_blocks(blocks):
 # Argument parsing
 # ---------------------------------------------------------------------------
 
+load_dotenv(os.path.join(REPO_DIR, ".env"))
+load_dotenv(os.path.join(REPO_DIR, ".env.local"))
+
 parser = argparse.ArgumentParser(description='Post a message to Slack')
 parser.add_argument('message',   help='Message text to post')
 parser.add_argument('channel',   nargs='?', default='ai-service-plays',
@@ -328,6 +410,8 @@ parser.add_argument('--result', type=str, default="0",
 parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
+parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini'), default=None,
+                    help='Slack token identity to use for this post/reaction')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
 args = parser.parse_args()
@@ -340,6 +424,16 @@ if reaction_score is not None:
     reaction_score = round_reaction_score(reaction_score)
 dry_run        = args.dry_run
 blocks         = build_alert_blocks(message) if args.alert and message else None
+TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
+if dry_run:
+    print(f"[dry-run] Slack token source: {TOKEN_SOURCE}")
+elif not TOKEN:
+    print(
+        "Error: Slack token is not set. Add PICKALERTS_SLACK_TOKEN, "
+        "OPENAI_SLACK_TOKEN, or GEMINI_SLACK_TOKEN to .env."
+    )
+    sys.exit(1)
+slack_client = WebClient(token=TOKEN or "dry-run-token")
 
 if not message and int(args.result) not in (1, -1) and args.score is None:
     print('Error: Message is empty. Nothing to send.')
@@ -399,16 +493,7 @@ try:
                 if dry_run:
                     print(f"[dry-run] Would add reaction :{num_emoji}: to {reply_to_ts}")
                 else:
-                    try:
-                        slack_client.reactions_add(
-                            channel=resolved_channel, # actual channel ID from response or name
-                            name=num_emoji,
-                            timestamp=reply_to_ts
-                        )
-                    except SlackApiError as e:
-                        # Ignore if already reacted
-                        if e.response["error"] != "already_reacted":
-                            print(f"Error adding number reaction: {e}")
+                    add_reaction(resolved_channel, num_emoji, reply_to_ts, "number")
             else:
                 print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
 
@@ -418,24 +503,12 @@ try:
                 elif reaction_score <= 2.5:
                     print(f"[dry-run] Would add reaction :thumbsdown: to {reply_to_ts}")
             else:
-                try:
-                    if reaction_score >= 7.5:
-                        slack_client.reactions_add(
-                            channel=resolved_channel,
-                            name="thumbsup",
-                            timestamp=reply_to_ts
-                        )
-                    elif reaction_score <= 2.5:
-                        slack_client.reactions_add(
-                            channel=resolved_channel,
-                            name="thumbsdown",
-                            timestamp=reply_to_ts
-                        )
-                except SlackApiError as e:
-                    if e.response["error"] != "already_reacted":
-                        print(f"Error adding thumb reaction: {e}")
+                if reaction_score >= 7.5:
+                    add_reaction(resolved_channel, "thumbsup", reply_to_ts, "thumb")
+                elif reaction_score <= 2.5:
+                    add_reaction(resolved_channel, "thumbsdown", reply_to_ts, "thumb")
                     
-            print(f'Added reactions for score: {reaction_score} (mapped to {rounded_score})')
+            print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
 
         # Win/loss result reaction on original pick message — independent of score
         result = int(args.result)
@@ -444,15 +517,7 @@ try:
             if dry_run:
                 print(f"[dry-run] Would add result reaction :{result_emoji}: to {reply_to_ts}")
             else:
-                try:
-                    slack_client.reactions_add(
-                        channel=resolved_channel,
-                        name=result_emoji,
-                        timestamp=reply_to_ts
-                    )
-                except SlackApiError as e:
-                    if e.response["error"] != "already_reacted":
-                        print(f"Error adding result reaction: {e}")
+                add_reaction(resolved_channel, result_emoji, reply_to_ts, "result")
 
         # DB update
         db_updates = []
@@ -506,15 +571,7 @@ try:
                 if dry_run:
                     print(f"[dry-run] Would add reaction :{num_emoji}: to {ts}")
                 else:
-                    try:
-                        slack_client.reactions_add(
-                            channel=resolved_channel,
-                            name=num_emoji,
-                            timestamp=ts
-                        )
-                    except SlackApiError as e:
-                        if e.response.get("error") != "already_reacted":
-                            print(f"Error adding number reaction: {e}")
+                    add_reaction(resolved_channel, num_emoji, ts, "number")
             else:
                 print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
 
@@ -524,24 +581,12 @@ try:
                 elif reaction_score <= 2.5:
                     print(f"[dry-run] Would add reaction :thumbsdown: to {ts}")
             else:
-                try:
-                    if reaction_score >= 7.5:
-                        slack_client.reactions_add(
-                            channel=resolved_channel,
-                            name="thumbsup",
-                            timestamp=ts
-                        )
-                    elif reaction_score <= 2.5:
-                        slack_client.reactions_add(
-                            channel=resolved_channel,
-                            name="thumbsdown",
-                            timestamp=ts
-                        )
-                except SlackApiError as e:
-                    if e.response.get("error") != "already_reacted":
-                        print(f"Error adding thumb reaction: {e}")
+                if reaction_score >= 7.5:
+                    add_reaction(resolved_channel, "thumbsup", ts, "thumb")
+                elif reaction_score <= 2.5:
+                    add_reaction(resolved_channel, "thumbsdown", ts, "thumb")
 
-            print(f'Added reactions for score: {reaction_score} (mapped to {rounded_score})')
+            print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
 
         # Win/loss result reaction — independent of score
         result = int(args.result)
@@ -550,15 +595,7 @@ try:
             if dry_run:
                 print(f"[dry-run] Would add result reaction :{result_emoji}: to {ts}")
             else:
-                try:
-                    slack_client.reactions_add(
-                        channel=resolved_channel,
-                        name=result_emoji,
-                        timestamp=ts
-                    )
-                except SlackApiError as e:
-                    if e.response.get("error") != "already_reacted":
-                        print(f"Error adding result reaction: {e}")
+                add_reaction(resolved_channel, result_emoji, ts, "result")
 
         # Try to get permalink
         # try:

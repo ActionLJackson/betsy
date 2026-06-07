@@ -66,10 +66,9 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   fi
   SCORE=${SCORE:-0}
   export API_RESPONSE=$(cat approval.md)
-  export SLACK_API_KEY="xapp-1-A0B8V0T5VPW-11301426361281-df2d8ddcdf75c6dc90a426a8d1bda83a70d5a373636b5e0283408d6aaa671f30"
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
+      "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
   else
       "${PYTHON_BIN:-python3}" ./post_slack.py "$API_RESPONSE"
   fi
