@@ -253,10 +253,10 @@ def candidate_models(project, location):
     explicit = [canonical_model_name(model) for model in parse_csv_env("GEMINI_MODEL_CANDIDATES")]
     configured_default = canonical_model_name(os.environ.get("GEMINI_MODEL", "").strip())
 
-    if explicit:
-        preferred = explicit
-    elif configured_default:
+    if configured_default:
         preferred = [configured_default, *DEFAULT_MODEL_CANDIDATES]
+    elif explicit:
+        preferred = explicit
     else:
         preferred = list(DEFAULT_MODEL_CANDIDATES)
 
