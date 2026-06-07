@@ -332,6 +332,8 @@ message        = args.message.strip().replace("\\n", "\n")
 channel_name   = args.channel
 reply_to_ts    = args.reply_to
 reaction_score = args.score
+if reaction_score is not None:
+    reaction_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
 dry_run        = args.dry_run
 blocks         = build_alert_blocks(message) if args.alert and message else None
 
