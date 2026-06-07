@@ -94,19 +94,40 @@ def read_context_file(arg):
     return f"\n\n--- Attached file: {path.name} ---\n{content}"
 
 
-def build_input(prompt, context_blocks):
+def build_input_text(prompt, context_blocks):
     context_text = "".join(context_blocks)
+    return context_text + "\n\n" + prompt
+
+
+def build_input(input_text):
     return [
         {
             "role": "user",
             "content": [
                 {
                     "type": "input_text",
-                    "text": context_text + "\n\n" + prompt
+                    "text": input_text
                 }
             ],
         }
     ]
+
+
+def supports_reasoning(model):
+    return model.startswith("o") or model.startswith("gpt-5")
+
+
+def rough_token_estimate(text):
+    # A cheap preflight sanity check; the API's usage field is authoritative after a run.
+    return max(1, (len(text) + 3) // 4)
+
+
+def usage_value(usage, name):
+    if usage is None:
+        return None
+    if isinstance(usage, dict):
+        return usage.get(name)
+    return getattr(usage, name, None)
 
 
 def build_response_text(prediction):
@@ -150,9 +171,26 @@ def generate():
         if block:
             context_blocks.append(block)
 
+    input_text = build_input_text(prompt, context_blocks)
+    print(
+        "[openai-business] Input size before hosted tools: "
+        f"{len(input_text):,} chars (~{rough_token_estimate(input_text):,} tokens rough estimate)",
+        file=sys.stderr,
+    )
+
     model = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL)
     timeout = float(os.environ.get("OPENAI_TIMEOUT", "900"))
-    max_output_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "3000"))
+    requested_max_output_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "3000"))
+    max_output_tokens = requested_max_output_tokens
+    output_token_cap = int(os.environ.get("OPENAI_OUTPUT_TOKEN_CAP", "20000"))
+    if max_output_tokens > output_token_cap:
+        print(
+            "[openai-business] WARNING: "
+            f"OPENAI_MAX_OUTPUT_TOKENS={requested_max_output_tokens:,} is too high for this JSON output; "
+            f"capping to {output_token_cap:,}.",
+            file=sys.stderr,
+        )
+        max_output_tokens = output_token_cap
     use_web_search = os.environ.get("OPENAI_ENABLE_WEB_SEARCH", "1") != "0"
 
     client = OpenAI(timeout=timeout)
@@ -171,7 +209,7 @@ def generate():
             "Use the user's bet splits markdown and see if all stars align amonst sites if available in the attached markdown context files, and web search when useful for latest injuries and chatter. Be direct about uncertainty. "
             "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable, and only choose VERY_BAD_BET when you strongly prefer the opposite side. "
         ),
-        "input": build_input(prompt, context_blocks),
+        "input": build_input(input_text),
         "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "high")},
         "max_output_tokens": max_output_tokens,
         "text": {
@@ -183,7 +221,7 @@ def generate():
             }
         },
     }
-    if not model.startswith("o"):
+    if not supports_reasoning(model):
         request.pop("reasoning", None)
 
     if use_web_search:
@@ -219,6 +257,16 @@ def generate():
         return 1
 
     raw_text = (response.output_text or "").strip()
+    usage = getattr(response, "usage", None)
+    input_tokens = usage_value(usage, "input_tokens")
+    output_tokens = usage_value(usage, "output_tokens")
+    total_tokens = usage_value(usage, "total_tokens")
+    if input_tokens is not None or output_tokens is not None or total_tokens is not None:
+        print(
+            "[openai-business] Usage: "
+            f"input={input_tokens}, output={output_tokens}, total={total_tokens}",
+            file=sys.stderr,
+        )
     try:
         prediction = json.loads(raw_text)
     except json.JSONDecodeError as exc:

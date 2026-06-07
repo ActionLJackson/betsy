@@ -20,8 +20,7 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and for players props you can likely do a search in https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba for NBA " \
-"unless its VSIN JOLT pick already then it's jsut repeating that data. Another source to analyze player props is taking advantage of DFS projections such dailyfantasyfuel.com."
+FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and for players props you can likely do a search in https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba for NBA unless its VSIN JOLT pick already then it's just repeating that data. Another source to analyze player props is taking advantage of DFS projections such dailyfantasyfuel.com."
 rm -f answer_approval.html approval.md ../approval.md
 
 python3 openai-business.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
