@@ -366,7 +366,7 @@ if __name__ == "__main__":
                         ]
                         
                         row_str = [str(x) for x in row]
-                        with open(md_filename, 'a') as f:
+                        with open(md_filename, 'w') as f:
                             f.write("| " + " | ".join(row_str) + " |\n")
                             
                         csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
