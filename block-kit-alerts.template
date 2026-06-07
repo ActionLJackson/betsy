@@ -1,0 +1,159 @@
+{
+    "type": "modal",
+    "title": {
+        "type": "plain_text",
+        "text": "My App",
+        "emoji": true
+    },
+    "submit": {
+        "type": "plain_text",
+        "text": "Submit",
+        "emoji": true
+    },
+    "close": {
+        "type": "plain_text",
+        "text": "Cancel",
+        "emoji": true
+    },
+    "blocks": [
+        {
+            "type": "alert",
+            "level": "success",
+            "text": {
+                "type": "mrkdwn",
+                "text": "Your app has been approved and deployed to production.",
+                "verbatim": false
+            }
+        },
+        {
+            "type": "card",
+            "icon": {
+                "type": "image",
+                "image_url": "https://picsum.photos/36/36",
+                "alt_text": "payments-api icon"
+            },
+            "title": {
+                "type": "mrkdwn",
+                "text": "payments-api · v2.15.0",
+                "verbatim": false
+            },
+            "subtitle": {
+                "type": "mrkdwn",
+                "text": "Production · us-east-1",
+                "verbatim": false
+            },
+            "body": {
+                "type": "mrkdwn",
+                "text": "All health checks passing. All clear. ✨",
+                "verbatim": false
+            }
+        },
+        {
+            "type": "divider"
+        },
+        {
+            "type": "alert",
+            "level": "error",
+            "text": {
+                "type": "mrkdwn",
+                "text": "Deploy to staging failed — build step exited with code 1.",
+                "verbatim": false
+            }
+        },
+        {
+            "type": "card",
+            "icon": {
+                "type": "image",
+                "image_url": "https://picsum.photos/36/36",
+                "alt_text": "payments-api icon"
+            },
+            "title": {
+                "type": "mrkdwn",
+                "text": "payments-api · v2.15.1",
+                "verbatim": false
+            },
+            "subtitle": {
+                "type": "mrkdwn",
+                "text": "Staging · us-west-2",
+                "verbatim": false
+            },
+            "body": {
+                "type": "mrkdwn",
+                "text": "Failed at step 3/5: unit tests. 2 tests timed out.",
+                "verbatim": false
+            },
+            "actions": [
+                {
+                    "type": "button",
+                    "text": {
+                        "type": "plain_text",
+                        "text": "View Logs",
+                        "emoji": false
+                    },
+                    "action_id": "view_logs"
+                },
+                {
+                    "type": "button",
+                    "text": {
+                        "type": "plain_text",
+                        "text": "Retry Build",
+                        "emoji": false
+                    },
+                    "style": "primary",
+                    "action_id": "retry_build"
+                }
+            ]
+        },
+        {
+            "type": "divider"
+        },
+        {
+            "type": "alert",
+            "level": "warning",
+            "text": {
+                "type": "mrkdwn",
+                "text": "Your API token expires in 7 days. Rotate it to avoid disruption.",
+                "verbatim": false
+            }
+        },
+        {
+            "type": "card",
+            "icon": {
+                "type": "image",
+                "image_url": "https://picsum.photos/36/36",
+                "alt_text": "auth-service icon"
+            },
+            "title": {
+                "type": "mrkdwn",
+                "text": "auth-service · Token: ...-a3f8c2",
+                "verbatim": false
+            },
+            "subtitle": {
+                "type": "mrkdwn",
+                "text": "Last used 4 hours ago",
+                "verbatim": false
+            },
+            "actions": [
+                {
+                    "type": "button",
+                    "text": {
+                        "type": "plain_text",
+                        "text": "Details",
+                        "emoji": false
+                    },
+                    "action_id": "view_details"
+                },
+                {
+                    "type": "button",
+                    "text": {
+                        "type": "plain_text",
+                        "text": "Rotate Token",
+                        "emoji": false
+                    },
+                    "style": "primary",
+                    "action_id": "rotate_token"
+                }
+            ]
+        }
+    ]
+}
