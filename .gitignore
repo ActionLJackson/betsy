@@ -28,3 +28,5 @@ pikkit_splits/
 .DS.Store
 .env
 slack-msg-ts.txt
+drive_token.json
+vsin.cookies
