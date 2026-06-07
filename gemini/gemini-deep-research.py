@@ -1,8 +1,36 @@
 import os
+import sys
 import time
+from pathlib import Path
+
 from google import genai
 from dotenv import load_dotenv
+
 load_dotenv()
+
+
+def resolve_picks_path(default_name):
+    candidates = []
+    if len(sys.argv) > 1 and sys.argv[1] not in ("", "None"):
+        arg_path = Path(sys.argv[1])
+        candidates.extend(
+            [
+                arg_path,
+                Path(arg_path.name),
+                arg_path.with_suffix(".md"),
+                Path(arg_path.name).with_suffix(".md"),
+            ]
+        )
+    candidates.append(Path(default_name))
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+
+    raise FileNotFoundError(
+        f"Could not find picks markdown. Tried: {', '.join(str(p) for p in candidates)}"
+    )
+
 
 project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
 location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
@@ -12,7 +40,9 @@ prompt = """Check all of Johnathan's picks (using the jd_picks.md file that is l
 as well as the nhl betting splits attached through shared files on my google drive.
 pikkit_nhl.md, dk.all.md, and circa.all.md should have 3 sources of betting splits to use. 
 """
-uploaded_file1 = client.files.upload(file="jd_picks.md", config=dict(mime_type='text/markdown'))
+picks_path = resolve_picks_path("jd_picks.md")
+picks_text = picks_path.read_text(encoding="utf-8", errors="replace").strip()
+prompt = f"{prompt}\n\n--- Attached picks file: {picks_path.name} ---\n{picks_text}\n"
 
 agent_config = {
     "type": "deep-research",
@@ -23,7 +53,6 @@ agent_config = {
 interaction = client.interactions.create(
     input=[
         {"type": "text", "text": prompt},
-        {"type": "document", "uri": uploaded_file1.uri, "mime_type": uploaded_file1.mime_type}
     ],
     agent="deep-research-preview-04-2026",
     agent_config=agent_config,

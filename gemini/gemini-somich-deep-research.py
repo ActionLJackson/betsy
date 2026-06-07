@@ -2,11 +2,37 @@ import os
 import sys
 import time
 import subprocess
+from pathlib import Path
+
 from google import genai
 from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
+
+
+def resolve_picks_path(default_name):
+    candidates = []
+    if len(sys.argv) > 1 and sys.argv[1] not in ("", "None"):
+        arg_path = Path(sys.argv[1])
+        candidates.extend(
+            [
+                arg_path,
+                Path(arg_path.name),
+                arg_path.with_suffix(".md"),
+                Path(arg_path.name).with_suffix(".md"),
+            ]
+        )
+    candidates.append(Path(default_name))
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+
+    raise FileNotFoundError(
+        f"Could not find picks markdown. Tried: {', '.join(str(p) for p in candidates)}"
+    )
+
 
 project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
 location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
@@ -16,7 +42,10 @@ prompt = """Check all of Mike Somich's horse racing picks (using the somich_pick
 as well as the betting splits files provided.
 """
 
-uploaded_file1 = client.files.upload(file="somich_picks.md", config=dict(mime_type='text/markdown'))
+picks_path = resolve_picks_path("somich_picks.md")
+picks_text = picks_path.read_text(encoding="utf-8", errors="replace").strip()
+prompt = f"{prompt}\n\n--- Attached picks file: {picks_path.name} ---\n{picks_text}\n"
+
 agent_config = {
     "type": "deep-research",
     "thinking_summaries": "none",
@@ -27,7 +56,6 @@ agent_config = {
 interaction = client.interactions.create(
     input=[
         {"type": "text", "text": prompt},
-        {"type": "document", "uri": uploaded_file1.uri, "mime_type": uploaded_file1.mime_type},
     ],
     agent="deep-research-preview-04-2026",
     agent_config=agent_config,
