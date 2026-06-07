@@ -34,15 +34,16 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
 # Clean up any existing outputs first
-rm -f answer_approval.html approval.md ../approval.md
-
+rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
+export GEMINI_MODEL="gemma-4-31b-it"
 "${PYTHON_BIN:-python3}" gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Gemmma 31b-pro: $GAME ===*\n\" if $. == 1" approval.md
+  MODEL_LABEL=$(cat last_model_used.txt 2>/dev/null || printf '%s' "${GEMINI_MODEL:-Gemini Vertex}")
+  perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt

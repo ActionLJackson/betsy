@@ -7,6 +7,7 @@ import google.api_core.exceptions
 LOG_PREFIX = "gemini-vertex"
 
 DEFAULT_MODEL_CANDIDATES = (
+    "gemma-4-31b-it",
     "gemini-2.5-pro",
     "gemini-3-pro-preview",
     "gemini-2.5-flash",
@@ -14,11 +15,19 @@ DEFAULT_MODEL_CANDIDATES = (
     "gemini-2.0-flash",
 )
 STATIC_INPUT_LIMITS = {
+    "gemma-4-31b-it": 256_000,
     "gemini-3-pro-preview": 1_048_576,
     "gemini-2.5-pro": 1_048_576,
     "gemini-2.5-flash": 1_048_576,
     "gemini-2.5-flash-lite": 1_048_576,
     "gemini-2.0-flash": 1_048_576,
+}
+MODEL_ALIASES = {
+    "gemma31b": "gemma-4-31b-it",
+    "gemma-31b": "gemma-4-31b-it",
+    "gemma-4-31b": "gemma-4-31b-it",
+    "gemma-4-31b-it": "gemma-4-31b-it",
+    "google/gemma-4-31b-it": "gemma-4-31b-it",
 }
 CONTEXT_ERROR_MARKERS = (
     "context",
@@ -81,8 +90,23 @@ def dedupe(values):
     return result
 
 
+def canonical_model_name(model_name):
+    model_name = str(model_name).strip()
+    return MODEL_ALIASES.get(model_name.lower(), model_name)
+
+
 def normalize_model_name(model_name):
-    return str(model_name).split("/")[-1]
+    return canonical_model_name(str(model_name).split("/")[-1])
+
+
+def is_gemma_model(model_name):
+    return normalize_model_name(model_name).startswith("gemma-")
+
+
+def model_tools(model_name, tools):
+    if is_gemma_model(model_name):
+        return []
+    return tools
 
 
 def rough_token_estimate(char_count):
@@ -165,7 +189,7 @@ def list_vertex_model_limits(project, location):
         for model in client.models.list():
             name = normalize_model_name(getattr(model, "name", ""))
             input_limit = getattr(model, "input_token_limit", None)
-            if name.startswith("gemini-") and input_limit:
+            if name.startswith(("gemini-", "gemma-")) and input_limit:
                 limits[name] = int(input_limit)
         if limits:
             print(
@@ -226,8 +250,8 @@ def resolve_vertex_model_metadata(project, location, model_names):
 
 
 def candidate_models(project, location):
-    explicit = parse_csv_env("GEMINI_MODEL_CANDIDATES")
-    configured_default = os.environ.get("GEMINI_MODEL", "").strip()
+    explicit = [canonical_model_name(model) for model in parse_csv_env("GEMINI_MODEL_CANDIDATES")]
+    configured_default = canonical_model_name(os.environ.get("GEMINI_MODEL", "").strip())
 
     if explicit:
         preferred = explicit
@@ -276,7 +300,7 @@ def count_tokens(model_name, contents, tools):
 
 
 def generation_config_for(model_name):
-    if model_name.startswith("gemini-3"):
+    if model_name.startswith("gemini-3") or is_gemma_model(model_name):
         return {}
 
     thinking_budget = os.environ.get("GEMINI_THINKING_BUDGET", "2048").strip()
@@ -363,7 +387,15 @@ def generate():
     safety_margin = int(os.environ.get("GEMINI_CONTEXT_SAFETY_TOKENS", "8000"))
 
     for model_name in candidates:
-        token_count = count_tokens(model_name, contents, tools)
+        selected_tools = model_tools(model_name, tools)
+        if not selected_tools and tools:
+            print(
+                f"[{LOG_PREFIX}] {model_name} does not use Google Search grounding; "
+                "running prompt-only for this candidate.",
+                file=sys.stderr,
+            )
+
+        token_count = count_tokens(model_name, contents, selected_tools)
         input_limit = input_limits.get(model_name)
         if token_count is not None and input_limit is not None:
             if token_count + safety_margin >= input_limit:
@@ -377,7 +409,7 @@ def generate():
 
         try:
             print(f"[{LOG_PREFIX}] Trying model: {model_name}", file=sys.stderr)
-            full_response = run_candidate(model_name, contents, tools)
+            full_response = run_candidate(model_name, contents, selected_tools)
             selected_model = model_name
             break
         except Exception as exc:
