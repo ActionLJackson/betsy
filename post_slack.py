@@ -407,10 +407,9 @@ parser.add_argument('--score',   type=float, default=None,
                     help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
 parser.add_argument('--result', type=str, default="0",
                     help='for end of day tracking: 1 = win, -1 = loss')
-parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
-parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini'), default=None,
+parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini'), default='pickalerts',
                     help='Slack token identity to use for this post/reaction')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
@@ -525,8 +524,6 @@ try:
             db_updates.append(("score_openai", "OpenAI"))
         if args.update_score_db_gemini:
             db_updates.append(("score_gemini", "Gemini"))
-        if args.update_score_db:
-            db_updates.append(("score", "General"))
         
 
         for col, label in db_updates:

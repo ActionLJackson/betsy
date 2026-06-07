@@ -6,6 +6,25 @@ import datetime as dt
 import psycopg2
 import sys
 
+
+def to_int(val, default=0):
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except:
+        return default
+
+
+def to_float(val, default=0.0):
+    if val is None:
+        return default
+    try:
+        return float(val)
+    except:
+        return default
+
+
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -146,7 +165,7 @@ for sports in all_sports:
             for o_ in o:
                 try:
                     #print o_.contents[0]
-                    match = re.match(r'(\d*[.]?\d*)([\+-]?.*)',o_.contents[0].replace("½",".5"))
+                    match = re.match(r'(\d*[.]?\d*)([\+-]?.*)',o_.contents[0].replace("½",".5").replace("o","").replace("u",""))
                     if match:
                         if match.group(1):
                             if match.group(2):
@@ -174,7 +193,7 @@ for sports in all_sports:
             o = data.find_all('a', class_='pggc-col-data')
             for o_ in o:
                 try:
-                    match = re.match(r'(\d*[.]?\d*)([\+-]?.*)',o_.contents[0].replace("½",".5"))
+                    match = re.match(r'(\d*[.]?\d*)([\+-]?.*)',o_.contents[0].replace("½",".5").replace("o","").replace("u",""))
                     if match:
                         if match.group(1):
                             if match.group(2):
@@ -377,33 +396,33 @@ for sports in all_sports:
         #print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
-        query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
-            "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum " \
-            "FROM sports.data WHERE date::date=now()::date and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
-        cur.execute(query)
-        row = ["0"]
+        query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
+            " WHERE sd.pg_game_id=%s RETURNING cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum_t;"
+        row = None
         if gamets != "":
-            cur.execute(query)
-            #print p1, p2, cash, total_open, total_spread, cover_t, x, gamets
-            row = cur.fetchone()
-        if cur.rowcount > 0:
             try:
-                cash_t = int(row[0])
-                tickets_t = int(row[1])
-                picks_t = int(row[2])
+                cur.execute(query, (p1, p2, picks_t, cash, total_open, total_spread, cover_t, pg_game_id))
+                row = cur.fetchone()
+            except Exception as e:
+                print("Failed to execute query:", e)
+        if row is not None:
+            try:
+                cash_t = to_int(row[0])
+                tickets_t = to_int(row[1])
+                picks_t = to_int(row[2])
                 pg_gap = tickets_t - cash_t
-                open_t = float(row[4])
-                close_t = float(row[5])
-                cover_t = float(row[6])
-                game_id = int(row[7])
-                tickets_dk_t = int(row[8])
-                cash_dk_t = int(row[9])
+                open_t = to_float(row[4])
+                close_t = to_float(row[5])
+                cover_t = to_float(row[6])
+                game_id = to_int(row[7])
+                tickets_dk_t = to_int(row[8])
+                cash_dk_t = to_int(row[9])
                 dk_gap_t = tickets_dk_t - cash_dk_t
-                tickets_circa_t = int(row[10])
-                cash_circa_t = int(row[11])
+                tickets_circa_t = to_int(row[10])
+                cash_circa_t = to_int(row[11])
                 circa_gap_t = tickets_circa_t - cash_circa_t
-                total_wagered = int(row[12])
-                raw_tix_sum = int(row[13])
+                total_wagered = to_int(row[12])
+                raw_tix_sum = to_int(row[13])
                 avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
                 ratio_text = ""
                 p_score=0
@@ -434,17 +453,17 @@ for sports in all_sports:
 
         pick_me = False
 
-        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10 or (cash_dk_t-tickets_dk_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t))>=40 and (total_wagered>=30000) and ((cash_dk_t-tickets_dk_t)>=10 or (cash_dk_t-tickets_dk_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
-        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t)))>=30 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and (pg_gap>=10):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t)))>=30 and (total_wagered>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and (pg_gap>=10):
             pick_me = True
 
-        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa_t-tickets_circa_t)))>=40 and (cash_t>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa_t)>=10 or ((cash_circa_t-tickets_circa_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+        if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa_t-tickets_circa_t)))>=40 and (total_wagered>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa_t)>=10 or ((cash_circa_t-tickets_circa_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
 
-        if pick_me and w_30:
+        if pick_me and (w_30 or print_all):
             if (cash_dk_t-tickets_dk_t) < 0:
                 instructions = "Take UNDER " + str(total_spread) 
             else:
@@ -468,10 +487,10 @@ for sports in all_sports:
                 gap_text = " pg%: " + str(p2) + " " + str(pg_gap) + "% gap, "
 
             if abs(cash_dk_t-tickets_dk_t)>=20:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + \
+                gap_text = gap_text + " dk%: " + str(tickets_dk_t) + \
                     " *" + str(cash_dk_t-tickets_dk_t) + "% dk_gap*, "
             else:
-                gap_text = gap_text + " dk%: " + str(tickets_dk) + " " + str(cash_dk_t-tickets_dk_t) + "% dk_gap, "
+                gap_text = gap_text + " dk%: " + str(tickets_dk_t) + " " + str(cash_dk_t-tickets_dk_t) + "% dk_gap, "
         
             if abs(cash_circa_t-tickets_circa_t)>=20:
                 gap_text = gap_text + " *circa_t%: " + str(tickets_circa_t) + " " + str(cash_circa_t-tickets_circa_t) + "% circa_gap_t*, "

@@ -7,6 +7,25 @@ import psycopg2
 import sys
 import os
 
+
+def to_int(val, default=0):
+    if val is None:
+        return default
+    try:
+        return int(val)
+    except:
+        return default
+
+
+def to_float(val, default=0.0):
+    if val is None:
+        return default
+    try:
+        return float(val)
+    except:
+        return default
+
+
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -396,35 +415,35 @@ for sports in all_sports:
         cur.execute(query, (cover, cover_t, open_gs, game_spread,
             picks,pg_game_id))
         row = cur.fetchone()
-        if cur.rowcount > 0:
+        if cur.rowcount > 0 and row is not None:
             try: 
-                id   = int(row[0])
-                tickets = int(row[1])
-                cash = int(row[2])
-                picks = int(row[3])
+                id   = to_int(row[0])
+                tickets = to_int(row[1])
+                cash = to_int(row[2])
+                picks = to_int(row[3])
                 pg_gap = tickets - cash # aka pikkit for now too
-                tickets_dk = int(row[4])
-                cash_dk = int(row[5])
+                tickets_dk = to_int(row[4])
+                cash_dk = to_int(row[5])
                 dk_gap = tickets_dk-cash_dk
-                tickets_dk_ml = int(row[6])
-                cash_dk_ml = int(row[7])
+                tickets_dk_ml = to_int(row[6])
+                cash_dk_ml = to_int(row[7])
                 dk_gap_ml = tickets_dk_ml - cash_dk_ml
-                tickets_pg_ml = int(row[8])
-                cash_pg_ml = int(row[9])
+                tickets_pg_ml = to_int(row[8])
+                cash_pg_ml = to_int(row[9])
                 pg_gap_ml = tickets_pg_ml - cash_pg_ml
-                tickets_circa_ml = int(row[12])
-                cash_circa_ml = int(row[13])
-                circa_gap_ml = tickets_circa_ml - cash_circa_ml
-                tickets_circa = int(row[10])
-                cash_circa = int(row[11])
+                tickets_circa = to_int(row[12])
+                cash_circa = to_int(row[13])
                 circa_gap = tickets_circa - cash_circa
+                tickets_circa_ml = to_int(row[14])
+                cash_circa_ml = to_int(row[15])
+                circa_gap_ml = tickets_circa_ml - cash_circa_ml
             except Exception as e:
                 print("second block fail")
                 print(e)
             
             try:
-                total_wagered = int(row[10])
-                raw_tix_sum = int(row[11])
+                total_wagered = to_int(row[10])
+                raw_tix_sum = to_int(row[11])
                 #big_bet_ml = int(row[9])
             except Exception as e:
                 print("cant get wager sum")
