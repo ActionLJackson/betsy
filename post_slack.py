@@ -15,7 +15,7 @@ from slack_sdk.errors import SlackApiError
 TOKEN = os.getenv("SLACK_API_KEY", "xoxb-624891322981-11327940913696-04UKU7L7QyLW9V1S04emgzT4")
 slack_client = WebClient(token=TOKEN)
 
-# Map numeric digits to Slack emoji names
+# Map rounded scores to configured custom Slack emoji names.
 NUMBER_EMOJI = {
     0:  '0-0',
     0.5:  '0-5',
@@ -31,7 +31,7 @@ NUMBER_EMOJI = {
     5.5:  '5-5',
     6:  '6-0',
     6.5:  '6-5',
-    7.:  '7-0',
+    7:  '7-0',
     7.5:  '7-5',
     8:  '8-0',
     8.5:  '8-5',
@@ -86,6 +86,10 @@ def describe_slack_error(error):
     if messages:
         return f"{error_code}: {'; '.join(messages)}"
     return error_code
+
+
+def round_reaction_score(score):
+    return min(10.0, max(0.0, round(score * 2) / 2))
 
 
 def parse_alert_line(line):
@@ -333,7 +337,7 @@ channel_name   = args.channel
 reply_to_ts    = args.reply_to
 reaction_score = args.score
 if reaction_score is not None:
-    reaction_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
+    reaction_score = round_reaction_score(reaction_score)
 dry_run        = args.dry_run
 blocks         = build_alert_blocks(message) if args.alert and message else None
 
@@ -389,7 +393,7 @@ try:
 
         # Reactions on the original pick message
         if reaction_score is not None:
-            rounded_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
+            rounded_score = round_reaction_score(reaction_score)
             num_emoji = NUMBER_EMOJI.get(rounded_score)
             if num_emoji:
                 if dry_run:
@@ -405,6 +409,8 @@ try:
                         # Ignore if already reacted
                         if e.response["error"] != "already_reacted":
                             print(f"Error adding number reaction: {e}")
+            else:
+                print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
 
             if dry_run:
                 if reaction_score >= 7.5:
@@ -494,7 +500,7 @@ try:
 
         # Add reactions to the initial post if score is provided
         if reaction_score is not None:
-            rounded_score = min(10.0, max(0.0, round(reaction_score * 2) / 2))
+            rounded_score = round_reaction_score(reaction_score)
             num_emoji = NUMBER_EMOJI.get(rounded_score)
             if num_emoji:
                 if dry_run:
@@ -509,6 +515,8 @@ try:
                     except SlackApiError as e:
                         if e.response.get("error") != "already_reacted":
                             print(f"Error adding number reaction: {e}")
+            else:
+                print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
 
             if dry_run:
                 if reaction_score >= 7.5:
