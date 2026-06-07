@@ -15,7 +15,7 @@ from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
 # Configuration
-SLACK_TOKEN = "xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
+SLACK_TOKEN = "xoxb-624891322981-11327940913696-04UKU7L7QyLW9V1S04emgzT4"
 DEFAULT_CHANNEL = "ai-service-plays"
 
 SPORT_EMOJIS = {
