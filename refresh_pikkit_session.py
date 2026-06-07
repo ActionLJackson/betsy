@@ -14,7 +14,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
-# Target files where session_id needs to be updated
+# Target files where session_id needs to be updated (kept for fallback pattern matching if needed)
 TARGET_FILES = [
     "pikkit_get_today.py",
     "pikkit_get_league.py",
@@ -22,15 +22,41 @@ TARGET_FILES = [
     "pikkit_get_all.py"
 ]
 
+def load_dotenv():
+    """Loads environment variables from .env.local and .env files in the script directory."""
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    for filename in [".env.local", ".env"]:
+        path = os.path.join(repo_dir, filename)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+                    if key:
+                        os.environ.setdefault(key, value)
+        except Exception as e:
+            print(f"Error loading {filename}: {e}")
+
 def read_current_session_id():
-    """Reads the current session_id from pikkit_get_today.py."""
+    """Reads the current session_id from .env.local, .env, or falls back to pikkit_get_today.py."""
+    load_dotenv()
+    session_id = os.environ.get("PIKKIT_SESSION_ID")
+    if session_id:
+        return session_id
+
     filename = "pikkit_get_today.py"
     if not os.path.exists(filename):
         return None
     try:
         with open(filename, "r") as f:
             content = f.read()
-        match = re.search(r'session_id\s*=\s*["\']([a-f0-9]{24})["\']', content)
+        match = re.search(r'session_id\s*=\s*(?:os\.environ\.get\(\s*["\']PIKKIT_SESSION_ID["\']\s*,\s*)?["\']([a-f0-9]{24})["\']', content)
         if match:
             return match.group(1)
     except Exception as e:
@@ -64,28 +90,57 @@ def verify_session_id(session_id):
         print(f"Error validating session ID: {e}")
         return False
 
-def update_session_id_in_files(new_session_id):
-    """Updates the session_id string in all configured python scripts."""
-    for filename in TARGET_FILES:
-        if not os.path.exists(filename):
-            print(f"File {filename} not found, skipping.")
-            continue
-        try:
-            with open(filename, "r") as f:
-                content = f.read()
+def update_session_id_in_env(new_session_id):
+    """Updates or adds PIKKIT_SESSION_ID in .env.local or .env."""
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    local_env_path = os.path.join(repo_dir, ".env.local")
+    env_path = os.path.join(repo_dir, ".env")
+    
+    # Determine target file:
+    # 1. If PIKKIT_SESSION_ID already exists in .env.local, use that
+    # 2. If it already exists in .env, use that
+    # 3. Otherwise, if .env.local exists, use that
+    # 4. Otherwise, if .env exists, use that
+    # 5. Default to .env.local
+    target_path = None
+    if os.path.isfile(local_env_path):
+        with open(local_env_path, "r", encoding="utf-8") as f:
+            if "PIKKIT_SESSION_ID" in f.read():
+                target_path = local_env_path
+                
+    if not target_path and os.path.isfile(env_path):
+        with open(env_path, "r", encoding="utf-8") as f:
+            if "PIKKIT_SESSION_ID" in f.read():
+                target_path = env_path
+                
+    if not target_path:
+        if os.path.isfile(local_env_path):
+            target_path = local_env_path
+        elif os.path.isfile(env_path):
+            target_path = env_path
+        else:
+            target_path = local_env_path
             
-            # Pattern matching: session_id = "..."
-            pattern = r'(session_id\s*=\s*["\'])[a-f0-9]{24}(["\'])'
-            new_content, count = re.subn(pattern, f'\\g<1>{new_session_id}\\g<2>', content)
-            
-            if count > 0:
-                with open(filename, "w") as f:
-                    f.write(new_content)
-                print(f"Updated session_id to {new_session_id} in {filename} ({count} replacement(s)).")
-            else:
-                print(f"No match found to update session_id in {filename}.")
-        except Exception as e:
-            print(f"Error updating session_id in {filename}: {e}")
+    lines = []
+    updated = False
+    if os.path.isfile(target_path):
+        with open(target_path, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip().startswith("PIKKIT_SESSION_ID"):
+                    lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
+                    updated = True
+                else:
+                    lines.append(line)
+                    
+    if not updated:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines.append(f"PIKKIT_SESSION_ID={new_session_id}\n")
+        
+    with open(target_path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+        
+    print(f"Updated PIKKIT_SESSION_ID to {new_session_id} in {os.path.basename(target_path)}")
 
 def scan_for_session_id(driver):
     """Scans localStorage, sessionStorage, and cookies for a 24-character hexadecimal session ID."""
@@ -171,7 +226,7 @@ def main():
         token = scan_for_session_id(driver)
         if token:
             print(f"Successfully extracted valid session token from active browser state: {token}")
-            update_session_id_in_files(token)
+            update_session_id_in_env(token)
             return
 
         # Step 4: Automate login flow since not currently logged in
@@ -279,7 +334,7 @@ def main():
         token = scan_for_session_id(driver)
         if token:
             print(f"Successfully retrieved new session token: {token}")
-            update_session_id_in_files(token)
+            update_session_id_in_env(token)
         else:
             print("Error: Could not find valid token in browser storage after login.")
             sys.exit(1)

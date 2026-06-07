@@ -5,11 +5,34 @@ import hashlib
 import json
 import csv
 import requests
+import os
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
+
+def load_dotenv():
+    """Loads environment variables from .env.local and .env files in the script directory."""
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    for filename in [".env.local", ".env"]:
+        path = os.path.join(repo_dir, filename)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+                    if key:
+                        os.environ.setdefault(key, value)
+        except Exception as e:
+            print(f"Error loading {filename}: {e}")
+
 
 def decrypt_pikkit_payload(response_text: str) -> dict:
     """
@@ -137,7 +160,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
      
     # 1. Provide your Session ID
-    session_id = "6a13c476e4196d0e9023b741"
+    load_dotenv()
+    session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
         
     csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_nfl.csv"
     
