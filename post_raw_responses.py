@@ -34,9 +34,9 @@ TAR_PATHS = [
 
 def get_text_from_tar(mid, tar_paths=None):
     """
-    Look for raw_response_<mid>.txt (and zero-padded variants) in each
-    tar.gz archive.  Returns the decoded text string, or None if not found
-    or empty.
+    Look for raw_response_<mid>.txt (and zero-padded/provider variants) in each
+    tar.gz archive.  Returns a tuple (content, filename), or (None, None) if not
+    found or empty.
     """
     if tar_paths is None:
         tar_paths = TAR_PATHS
@@ -44,7 +44,9 @@ def get_text_from_tar(mid, tar_paths=None):
     mid_str = str(mid)
     candidates = [
         f"raw_response_{mid_str}.txt",
+        f"raw_response_{mid_str}.openai.txt",
         f"raw_response_{mid_str.zfill(7)}.txt",
+        f"raw_response_{mid_str.zfill(7)}.openai.txt",
     ]
 
     for tar_path in tar_paths:
@@ -71,15 +73,15 @@ def get_text_from_tar(mid, tar_paths=None):
                         content = f.read().decode("utf-8", errors="replace").strip()
                         if content:
                             print(f"  ✅ Found {chosen} in {tar_path} ({len(content)} chars)")
-                            return content
+                            return content, chosen
                         else:
                             print(f"  ⚠️  {chosen} exists but is empty — skipping.")
-                            return None
+                            return None, None
         except Exception as e:
             print(f"  ⚠️  Error reading {tar_path}: {e}")
 
     print(f"  ❌ No raw_response_{mid_str}.txt found in any archive.")
-    return None
+    return None, None
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +128,7 @@ def main():
         print(f"[mid={mid}] slack_message_id={slack_message_id}")
 
         # Fetch raw response text from tar archive
-        text = get_text_from_tar(mid)
+        text, filename = get_text_from_tar(mid)
         if text is None:
             continue
 
@@ -147,13 +149,25 @@ def main():
                 score = 2
             else:
                 score = 0
+
+        # Check if the response looks like an openai / openapi response
+        is_openai = False
+        if filename and "openai" in filename.lower():
+            is_openai = True
+        elif text:
+            first_line = text.splitlines()[0] if text.splitlines() else ""
+            if "openai" in first_line.lower() or "openapi" in first_line.lower():
+                is_openai = True
+
+        db_flag = "--update-score-db-openai" if is_openai else "--update-score-db-gemini"
+
         cmd = [
             "./post_slack.py",
             text,
             channel,
             "--reply-to", thread_ts,
             "--score", str(score),
-            "--update-score-db"
+            db_flag
         ]
         if dry_run:
             cmd.append("--dry-run")
