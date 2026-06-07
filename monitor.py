@@ -303,8 +303,8 @@ times_of_interest_jd = [
     
 ]
 
-times_of_interest_all_data = [
-    (23,45),
+times_of_interest_all_data = [ 
+    (7,11)
 ]
 
 # Get current datetime
@@ -349,20 +349,23 @@ for interest_hour, interest_minute in times_of_interest_all_data:
     difference = (now - interest_time).total_seconds() / 60
     if abs(difference) <= 10:
         # Your if block here
-        print("The current time within 10 minutes of 11:45 PM.. checking all data")
+        print("The current time within 10 minutes of 7:11 AM.. checking all data and posting prior-day EOD summary")
         call(["./monitor_dk_other.py", "print"]) 
         
         # Check lock file to avoid double-posting the summary
         lock_file = ".last_eod_summary_sent"
-        strdate = now.strftime("%Y-%m-%d")
+        summary_date = (now - timedelta(days=1)).strftime("%Y-%m-%d")
         already_sent = False
         if os.path.exists(lock_file):
             with open(lock_file, "r") as f:
-                if f.read().strip() == strdate:
+                if f.read().strip() == summary_date:
                     already_sent = True
         
         if not already_sent:
-            print("Running End-Of-Day Slack summary script...")
-            call([sys.executable, "./post_eod_summary.py"])
-            with open(lock_file, "w") as f:
-                f.write(strdate)
+            print(f"Running End-Of-Day Slack summary script for {summary_date}...")
+            eod_returncode = call([sys.executable, "./post_eod_summary.py", "--date", summary_date])
+            if eod_returncode == 0:
+                with open(lock_file, "w") as f:
+                    f.write(summary_date)
+            else:
+                print(f"End-Of-Day Slack summary failed with exit code {eod_returncode}; lock not written.")
