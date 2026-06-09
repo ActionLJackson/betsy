@@ -191,8 +191,8 @@ def main():
                                 message_id = parts[1]
                         break
 
-                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id], cwd="gemini/")
-                subprocess.run(["python3", "gemini-deep-research.py", jd_picks_path, message_id], cwd="gemini/")
+                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id], cwd="openai/")
+                subprocess.run(["python3", "gemini-3-free.sh", "jd_picks.md", message_id], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
