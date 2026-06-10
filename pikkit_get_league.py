@@ -353,16 +353,37 @@ if __name__ == "__main__":
                                 break
                     
                     # Define row data
-                    row = [
-                        date_str, args.sport.upper(), home_team, road_team, home_points, road_points,
-                        spread_line, total_line, moneyline_home_line,
-                        total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
-                        home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
-                        over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
-                        lm_total_change, lm_spread_change, lm_ml_change
-                    ]
-                    if not args.today:
-                        row.insert(0, extracted_event_id)
+                    row_dict = {
+                        'event_id': extracted_event_id,
+                        'date': date_str,
+                        'sport': args.sport.upper(),
+                        'home_team': home_team,
+                        'road_team': road_team,
+                        'home_points': home_points,
+                        'road_points': road_points,
+                        'spread': spread_line,
+                        'total_line': total_line,
+                        'moneyline_home_line': moneyline_home_line,
+                        'home_moneyline_close': moneyline_home_line,
+                        'total_wagered': total_wagered,
+                        'num_picks': num_bets,
+                        'home_handle': home_handle,
+                        'home_bets': home_bets,
+                        'home_bet_pct': home_bet_pct,
+                        'home_handle_pct': home_handle_pct,
+                        'home_spread_handle': home_spread_handle,
+                        'home_spread_bets': home_spread_bets,
+                        'home_spread_bet_pct': home_spread_bet_pct,
+                        'home_spread_handle_pct': home_spread_handle_pct,
+                        'over_total_handle': over_total_handle,
+                        'over_total_bets': over_total_bets,
+                        'over_total_bet_pct': over_total_bet_pct,
+                        'over_total_handle_pct': over_total_handle_pct,
+                        'lm_total_change': lm_total_change,
+                        'lm_spread_change': lm_spread_change,
+                        'lm_ml_change': lm_ml_change
+                    }
+                    row = get_row_list_for_csv(csv_filename, row_dict)
 
                     # Append to MD
                     row_str = [str(x) for x in row]
@@ -380,3 +401,10 @@ if __name__ == "__main__":
             print(f"No valid event data found for {date_str}.")
             
     print(f"\nAll done! Check {csv_filename} for your complete dataset.")
+
+    if args.import_db:
+        print("\nStarting database import...")
+        import subprocess
+        print(f"Running import_to_pgsql.py for {args.sport}...")
+        subprocess.run(["python3", "import_to_pgsql.py", "--sport", args.sport], cwd="/Users/joe/git/betsy/pikkit_splits")
+        print("Database import complete.")
