@@ -50,7 +50,7 @@ def post_slack(message, channel):
 
 
 if print_all:
-    call([sys.executable, "./test5.py", "https://pregame.com/game-center/?t=2", "selenium/pregame_sides.html"])
+    call([sys.executable, "./test5.py", "https://pregame.com/game-center/?t=2&a=1", "selenium/pregame_sides.html"])
 
 with open("selenium/pregame_sides.html") as fp:
         soup = BeautifulSoup(fp, "html.parser")
@@ -406,22 +406,28 @@ for sports in all_sports:
         # if raw_tix_sum > 0:
         #     adj_wager_sum = adj_wager_sum * (cash / total_tix)
         #     print "adjust cash: "\\\\
-        query = "UPDATE sports.data as rd SET cover =%s, cover_t=%s, open=%s, close=%s, picks=%s " \
+        set_clauses = ["cover=%s", "cover_t=%s", "open=%s", "close=%s"]
+        params = [cover, cover_t, open_gs, game_spread]
+        if picks >= 0:
+            set_clauses.append("picks=%s")
+            params.append(picks)
+        params.append(pg_game_id)
+        
+        query = f"UPDATE sports.data as rd SET {', '.join(set_clauses)} " \
             "where rd.pg_game_id = %s RETURNING id, tickets, cash, picks, tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_pg_ml, cash_pg_ml, wager_sum, raw_tix_sum, " \
             "tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml;"
         row = ["0"]
 
 
-        cur.execute(query, (cover, cover_t, open_gs, game_spread,
-            picks,pg_game_id))
+        cur.execute(query, params)
         row = cur.fetchone()
         if cur.rowcount > 0 and row is not None:
             try: 
                 id   = to_int(row[0])
                 tickets = to_int(row[1])
-                cash = to_int(row[2])
+                cash_pct = to_int(row[2])
                 picks = to_int(row[3])
-                pg_gap = tickets - cash # aka pikkit for now too
+                pg_gap = tickets - cash_pct # aka pikkit for now too
                 tickets_dk = to_int(row[4])
                 cash_dk = to_int(row[5])
                 dk_gap = tickets_dk-cash_dk

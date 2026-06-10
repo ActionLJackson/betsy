@@ -174,8 +174,15 @@ def match_team(raw_name, candidate_teams, sport):
     return raw_name
 
 def parse_perc(val, factor=1):
+    if val is None or val == "":
+        return 0
     try:
-        return int(round(float(val) * factor))
+        v = float(val)
+        if 0.0 < v < 1.0:
+            return int(round(v * 100))
+        if "." in str(val) and 0.0 < v <= 1.0:
+            return int(round(v * 100))
+        return int(round(v))
     except:
         return 0
 
@@ -321,15 +328,30 @@ def main():
                 home_match = match_team(home_team_raw, candidate_teams, args.sport)
                 away_match = match_team(away_team_raw, candidate_teams, args.sport)
                 
-                # Find matching game in candidates
+                # Find matching game in candidates, preferring the one closest in time
+                from datetime import datetime
+                csv_dt = None
+                try:
+                    csv_dt = datetime.strptime(date, "%Y-%m-%d %H:%M:%S")
+                except ValueError:
+                    try:
+                        csv_dt = datetime.strptime(date, "%Y-%m-%d")
+                    except ValueError:
+                        pass
+
                 matched_game = None
+                min_diff = None
                 for db_home, db_away, db_date in db_games:
-                    if db_home == home_match and db_away == away_match:
-                        matched_game = (db_home, db_away, db_date)
-                        break
-                    elif db_home == away_match and db_away == home_match:
-                        matched_game = (db_home, db_away, db_date)
-                        break
+                    if (db_home == home_match and db_away == away_match) or (db_home == away_match and db_away == home_match):
+                        if csv_dt and db_date:
+                            # Normalize db_date to naive datetime if csv_dt is naive
+                            db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
+                            diff = abs((db_dt_naive - csv_dt).total_seconds())
+                            if min_diff is None or diff < min_diff:
+                                min_diff = diff
+                                matched_game = (db_home, db_away, db_date)
+                        else:
+                            matched_game = (db_home, db_away, db_date)
                 
                 processed += 1
 

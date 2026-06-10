@@ -157,12 +157,38 @@ def write_md_headers_if_needed(md_filename):
             f.write("| " + " | ".join(header) + " |\n")
             f.write("|" + "|".join(["---" for _ in header]) + "|\n")
 
+def get_row_list_for_csv(csv_filename, row_dict):
+    if os.path.exists(csv_filename) and os.path.getsize(csv_filename) > 0:
+        with open(csv_filename, 'r') as f:
+            header_line = f.readline().strip()
+            headers = [h.strip() for h in header_line.split(',')]
+    else:
+        headers = [
+            'event_id', 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+            'spread', 'total_line', 'moneyline_home_line',
+            'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+            'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+            'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+            'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+        ]
+    
+    row_list = []
+    for h in headers:
+        val = row_dict.get(h)
+        if val is None:
+            if h == 'home_moneyline_close':
+                val = row_dict.get('moneyline_home_line')
+            elif h == 'moneyline_home_line':
+                val = row_dict.get('home_moneyline_close')
+        row_list.append(val if val is not None else "")
+    return row_list
+
 def write_csv_headers_if_needed(csv_filename):
     if not os.path.exists(csv_filename) or os.path.getsize(csv_filename) == 0:
         with open(csv_filename, 'w', newline='') as f:
             writer = csv.writer(f)
             header = [
-                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'event_id', 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
                 'spread', 'total_line', 'moneyline_home_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
@@ -256,14 +282,16 @@ if __name__ == "__main__":
                     if league_name in ignore_sports:
                         continue
                     event_data = None
-                    # First check the local tar cache if it exists
-                    cache_dir = "./pikkit_splits"
-                    if cache_dir and args.dry_run:
-                        cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
-                        if os.path.exists(cached_file):
-                            print(f"[{league_name.upper()}] Loading {event_id} from tar cache...")
+                    # Check local cache first
+                    cached_file = f"pikkit_splits/response_{event_id}.json"
+                    if os.path.exists(cached_file):
+                        try:
+                            print(f"[{league_name.upper()}] Loading {event_id} from local cache...")
                             with open(cached_file, 'r') as f:
                                 event_data = json.load(f)
+                        except Exception as cache_ex:
+                            print(f"Failed to load cached file for {event_id}: {cache_ex}")
+                            event_data = None
                     
                     # If not in cache, fallback to the API
                     if not event_data:
@@ -356,21 +384,45 @@ if __name__ == "__main__":
                                 moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
                                 break
                         
-                        row = [
-                            event_date_ts, league_name_from_event.upper(), home_team, road_team, home_points, road_points,
-                            spread_line, total_line, moneyline_home_line,
-                            total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
-                            home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
-                            over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
-                            lm_total_change, lm_spread_change, lm_ml_change
-                        ]
+                        csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        write_csv_headers_if_needed(csv_filename)
+                        
+                        row_dict = {
+                            'event_id': event_id,
+                            'date': event_date_ts,
+                            'sport': league_name_from_event.upper(),
+                            'home_team': home_team,
+                            'road_team': road_team,
+                            'home_points': home_points,
+                            'road_points': road_points,
+                            'spread': spread_line,
+                            'total_line': total_line,
+                            'moneyline_home_line': moneyline_home_line,
+                            'home_moneyline_close': moneyline_home_line,
+                            'total_wagered': total_wagered,
+                            'num_picks': num_bets,
+                            'home_handle': home_handle,
+                            'home_bets': home_bets,
+                            'home_bet_pct': home_bet_pct,
+                            'home_handle_pct': home_handle_pct,
+                            'home_spread_handle': home_spread_handle,
+                            'home_spread_bets': home_spread_bets,
+                            'home_spread_bet_pct': home_spread_bet_pct,
+                            'home_spread_handle_pct': home_spread_handle_pct,
+                            'over_total_handle': over_total_handle,
+                            'over_total_bets': over_total_bets,
+                            'over_total_bet_pct': over_total_bet_pct,
+                            'over_total_handle_pct': over_total_handle_pct,
+                            'lm_total_change': lm_total_change,
+                            'lm_spread_change': lm_spread_change,
+                            'lm_ml_change': lm_ml_change
+                        }
+                        row = get_row_list_for_csv(csv_filename, row_dict)
                         
                         row_str = [str(x) for x in row]
                         with open(md_filename, 'w') as f:
                             f.write("| " + " | ".join(row_str) + " |\n")
                             
-                        csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
-                        write_csv_headers_if_needed(csv_filename)
                         with open(csv_filename, 'a', newline='') as f:
                             writer = csv.writer(f)
                             writer.writerow(row)
