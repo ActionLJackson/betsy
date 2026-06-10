@@ -55,8 +55,8 @@ def generate():
 
     # In Vertex AI, gemini-2.5-flash is the standard default model if gemini-3.5-flash is not set/supported.
     model_name = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-
     parts = [Part.from_text(text=sys.argv[1])]
+    combined_prompt = sys.argv[1]
 
     for arg in sys.argv[2:]:
         if arg.startswith("gs://"):
@@ -66,11 +66,9 @@ def generate():
             with open(arg, "r", encoding="utf-8", errors="replace") as fh:
                 content = fh.read().strip()
             if content:
-                parts.append(
-                    Part.from_text(
-                        text=f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
-                    )
-                )
+                attachment_text = f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
+                parts.append(Part.from_text(text=attachment_text))
+                combined_prompt += attachment_text
                 print(f"[gemini-free] Attached local file: {arg}", file=sys.stderr)
             else:
                 print(f"[gemini-free] WARNING: empty file, skipping: {arg}", file=sys.stderr)
@@ -79,6 +77,14 @@ def generate():
                 f"[gemini-free] WARNING: not a gs:// URI or local file, skipping: {arg}",
                 file=sys.stderr,
             )
+
+    game_id = os.environ.get("GAME_ID")
+    filename = f"full_prompt_{game_id}.md" if game_id else "full_prompt.md"
+    try:
+        with open(filename, "w", encoding="utf-8") as fh:
+            fh.write(combined_prompt)
+    except Exception:
+        pass
 
     contents = [
         Content(

@@ -97,9 +97,13 @@ def read_context_file(arg):
 def build_input_text(prompt, context_blocks):
     context_text = "".join(context_blocks)
     return context_text + "\n\n" + prompt
-
-
 def build_input(input_text):
+    game_id = os.environ.get("GAME_ID")
+    filename = f"full_prompt_{game_id}.md" if game_id else "full_prompt.md"
+    try:
+        Path(filename).write_text(input_text, encoding="utf-8")
+    except Exception as exc:
+        print(f"[openai-business] WARNING: Failed to write {filename}: {exc}", file=sys.stderr)
     return [
         {
             "role": "user",

@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${SCRIPT_DIR}"
+
+
 GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
@@ -34,9 +38,11 @@ if [ -f answer_approval.html ]; then
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
   rm -f raw_response_*.txt
 
-  echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+  if [ ! -f full_prompt_$GAME_ID.md ]; then
+    echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+  fi
   tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
-  rm full_prompt_$GAME_ID.md
+  rm -f full_prompt_$GAME_ID.md
 
   SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
@@ -54,7 +60,7 @@ if [ -f answer_approval.html ]; then
   if [ -n "$MESSAGE_ID" ]; then
       python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
   else
-      python3 /post_slack.py "$API_RESPONSE"
+      python3 post_slack.py "$API_RESPONSE"
   fi
   cp -f approval.md ../
 else

@@ -29,9 +29,11 @@ cp -f approval.md raw_response_${GAME_ID}.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
 rm -f raw_response_*.txt
 
-echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+if [ ! -f full_prompt_$GAME_ID.md ]; then
+  echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+fi
 tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
-rm full_prompt_$GAME_ID.md
+rm -f full_prompt_$GAME_ID.md
 export API_RESPONSE=$(cat approval.md)
 
 # Send analysis to slack

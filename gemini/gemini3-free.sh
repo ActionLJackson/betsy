@@ -36,7 +36,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
 export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemma-4-31b-it,gemini-3-pro-preview,gemini-2.5-pro,gemini-2.5-flash,gemini-2.5-flash-lite}"
-"${PYTHON_BIN:-python3}" gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+python3 gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
@@ -49,9 +49,11 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
   rm -f raw_response_*.txt
 
-  echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+  if [ ! -f full_prompt_$GAME_ID.md ]; then
+    echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
+  fi
   tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
-  rm full_prompt_$GAME_ID.md
+  rm -f full_prompt_$GAME_ID.md
 
   # Send analysis to slack
   # Extract score from approval.md so we can add the correct reactions to the original pick

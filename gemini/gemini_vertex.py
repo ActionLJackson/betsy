@@ -121,14 +121,13 @@ def is_context_error(exc):
 def is_auth_error(exc):
     err_msg = str(exc).lower()
     return any(marker in err_msg for marker in AUTH_ERROR_MARKERS)
-
-
 def build_parts(args):
     if not args:
         raise ValueError("missing prompt")
 
     local_char_count = len(args[0])
     parts = [Part.from_text(text=args[0])]
+
 
     for arg in args[1:]:
         if arg.startswith("gs://"):
@@ -149,6 +148,14 @@ def build_parts(args):
                 f"[{LOG_PREFIX}] WARNING: not a gs:// URI or local file, skipping: {arg}",
                 file=sys.stderr,
             )
+
+    game_id = os.environ.get("GAME_ID")
+    filename = f"full_prompt_{game_id}.md" if game_id else "full_prompt.md"
+    try:
+        with open(filename, "w", encoding="utf-8") as fh:
+            fh.write(combined_prompt)
+    except Exception as exc:
+        print(f"[{LOG_PREFIX}] WARNING: Failed to write {filename}: {exc}", file=sys.stderr)
 
     print(
         f"[{LOG_PREFIX}] Local text size before Search grounding: "
