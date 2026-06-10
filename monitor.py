@@ -150,8 +150,8 @@ else:
 
 print("circa get all\n")
 call(["./monitor_circa_all.py", "print"])
-call(["./monitor_totals_strong.py",print_param])
-call(["./monitor_sides_strong.py",print_param])
+call(["./monitor_totals_strong.py",print_param, "--alert"])
+call(["./monitor_sides_strong.py",print_param, "--alert"])
 
 # print("get rx forum \n")
 # call(["./get_rxforum.py"])
@@ -329,8 +329,8 @@ for interest_hour, interest_minute in times_of_interest:
     if abs(difference) <= 10:
         # Your if block here
         print("The current time within 10m of 8:45 AM, 11:15 AM")
-        call(["./monitor_sides_strong.py", "print"])
-        call(["./monitor_totals_strong.py", "print"])
+        call(["./monitor_sides_strong.py", "print", "--alert"])
+        call(["./monitor_totals_strong.py", "print", "--alert"])
 
 for interest_hour, interest_minute in times_of_interest_jd:
     interest_time = time_to_datetime(interest_hour, interest_minute)
