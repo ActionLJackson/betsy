@@ -165,13 +165,39 @@ def write_md_headers_if_needed(md_filename):
             f.write("| " + " | ".join(header) + " |\n")
             f.write("|" + "|".join(["---" for _ in header]) + "|\n")
 
+def get_row_list_for_csv(csv_filename, row_dict):
+    if os.path.exists(csv_filename) and os.path.getsize(csv_filename) > 0:
+        with open(csv_filename, 'r') as f:
+            header_line = f.readline().strip()
+            headers = [h.strip() for h in header_line.split(',')]
+    else:
+        headers = [
+            'event_id', 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+            'spread', 'total_line', 'moneyline_home_line',
+            'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
+            'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
+            'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
+            'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+        ]
+    
+    row_list = []
+    for h in headers:
+        val = row_dict.get(h)
+        if val is None:
+            if h == 'home_moneyline_close':
+                val = row_dict.get('moneyline_home_line')
+            elif h == 'moneyline_home_line':
+                val = row_dict.get('home_moneyline_close')
+        row_list.append(val if val is not None else "")
+    return row_list
+
 def write_csv_headers_if_needed(csv_filename):
     if not os.path.exists(csv_filename) or os.path.getsize(csv_filename) == 0:
         with open(csv_filename, 'w', newline='') as f:
             writer = csv.writer(f)
             header = [
-                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
-                'spread', 'total_line',
+                'event_id', 'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
+                'spread', 'total_line', 'moneyline_home_line',
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
@@ -189,7 +215,8 @@ if __name__ == "__main__":
     parser.add_argument('--sport', type=str, required=True, help="Sport/league to fetch data for (e.g., ncaab, tennis, nba)")
     parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
-    parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
+    parser.add_argument('--today', action='store_true', help="Fetch only today's data")
+    parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
     
     if not args.start_date and not args.today:
@@ -213,20 +240,9 @@ if __name__ == "__main__":
     csv_filename = f"pikkit_splits/{args.sport}.csv"
     
     if not args.append:
-        # Open CSV in write mode once to write headers
-        with open(csv_filename, 'w', newline='') as f:
-            writer = csv.writer(f)
-            header = [
-                'date', 'sport', 'home_team', 'road_team', 'home_points', 'road_points',
-                'spread', 'total_line', 'home_moneyline_close', 
-                'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
-                'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
-                'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
-            ]
-            if not args.today:
-                header.insert(0, 'event_id')
-            writer.writerow(header)
+        if os.path.exists(csv_filename):
+            os.remove(csv_filename)
+    write_csv_headers_if_needed(csv_filename)
             
     # Generate list of dates to process
     current_date = start_date
