@@ -30,4 +30,4 @@ pikkit_splits/
 .env
 slack-msg-ts.txt
 drive_token.json
-vsin.cookies
+vsin_cookies.pkl
