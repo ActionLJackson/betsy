@@ -22,9 +22,10 @@ SLACK_TOKEN = (
     or os.getenv("SLACK_BOT_TOKEN")
     or "xoxb-624891322981-11327940913696-04UKU7L7QyLW9V1S04emgzT4"
 )
-DEFAULT_CHANNEL = "ai-service-plays"
+DEFAULT_CHANNEL = "betsy-bb"
 CHANNEL_ID_MAP = {
     "ai-service-plays": "C0AKB9QPHJ8",
+    "betsy-bb": "C02TEJGQP6H",
 }
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
 

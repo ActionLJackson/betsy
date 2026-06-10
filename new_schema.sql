@@ -1,5 +1,1 @@
-ALTER TABLE sports.data
-ADD COLUMN close_spread_pk DOUBLE PRECISION,
-ADD COLUMN close_ml_pk DOUBLE PRECISION,
-ADD COLUMN close_total_pk DOUBLE PRECISION
-
+ALTER TABLE temp.picks ADD COLUMN  vsingameid text;

@@ -294,16 +294,21 @@ if __name__ == "__main__":
                         pass
                 else:
                     sport_code = "MAJOR"
-                sport_md = sport_md_map.get(sport_code, "MAJOR.md")
-                if sport_md:
-                    gemini_args.append(sport_md)
-                if sport_code == "TEN":
-                    print("sport_code is tennis")
 
-                if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
-                    gemini_args.append(f"pikkit_{sport_code}.md")
-                
-                print(f"sport={sport_code} -> splits file={sport_md}")
+                # Try to generate game-specific splits from DB
+                from splits_helper import generate_game_splits_context
+                db_splits_file = generate_game_splits_context(c, gameid, strdate, sport_code, pick)
+                if db_splits_file:
+                    gemini_args.append(db_splits_file)
+                    print(f"Using DB-queried splits context: {db_splits_file}")
+                else:
+                    # Fallback to full file context if DB lookup fails
+                    sport_md = sport_md_map.get(sport_code, "MAJOR.md")
+                    if sport_md:
+                        gemini_args.append(sport_md)
+                    if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
+                        gemini_args.append(f"pikkit_{sport_code}.md")
+                    print(f"DB splits not found; fallback to full files. sport={sport_code} -> splits file={sport_md}")
 
                 if "GOLF" in gameid:
                     print("skipping GOLF")
@@ -344,6 +349,14 @@ if __name__ == "__main__":
                                     str(slack_msg_ts),
                                 ])
                             break
+
+                    # Clean up temporary DB splits file if created
+                    if db_splits_file:
+                        try:
+                            os.remove(f"./todays_splits/{db_splits_file}")
+                            print(f"Cleaned up temporary splits file: {db_splits_file}")
+                        except Exception as e:
+                            print(f"Error removing temporary splits file: {e}")
 
                     # Rate limit sleep to prevent hitting limits and overspending
                     time.sleep(5)
