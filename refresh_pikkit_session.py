@@ -218,6 +218,7 @@ def main():
         print("Please ensure Chrome is running with --remote-debugging-port=9222.")
         sys.exit(1)
 
+    gmail_handle = None
     try:
         # Step 3: Check if already logged in by navigating to events page first
         driver.get("https://app.pikkit.com/events")
@@ -261,6 +262,7 @@ def main():
         # Step 5: Open Gmail in new tab to retrieve the verification code
         original_handle = driver.current_window_handle
         driver.switch_to.new_window('tab')
+        gmail_handle = driver.current_window_handle
         
         verification_code = None
         start_time = time.time()
@@ -283,6 +285,7 @@ def main():
                 print("4. Keep the Chrome window open, and then run this script again.")
                 print("="*80 + "\n")
                 driver.close()
+                gmail_handle = None
                 driver.switch_to.window(original_handle)
                 sys.exit(1)
             
@@ -308,8 +311,7 @@ def main():
                 print("Waiting for search results or email body to load...")
                 time.sleep(3)
         
-        # Close Gmail tab and switch back to Pikkit
-        driver.close()
+        # Switch back to Pikkit, keeping Gmail tab open for deletion later
         driver.switch_to.window(original_handle)
 
         if not verification_code:
@@ -335,11 +337,42 @@ def main():
         if token:
             print(f"Successfully retrieved new session token: {token}")
             update_session_id_in_env(token)
+            
+            # Switch back to Gmail to delete the message
+            print("Successfully logged in. Deleting the Gmail verification message...")
+            try:
+                driver.switch_to.window(gmail_handle)
+                delete_btn = WebDriverWait(driver, 10).until(
+                    EC.element_to_be_clickable((By.XPATH, "//div[@aria-label='Delete' or @data-tooltip='Delete' or contains(@class, 'ar9')]"))
+                )
+                delete_btn.click()
+                print("Gmail message deleted.")
+                time.sleep(2)
+            except Exception as del_ex:
+                print(f"Warning: Could not delete Gmail verification email: {del_ex}")
+            finally:
+                try:
+                    driver.close()
+                    gmail_handle = None
+                except Exception:
+                    pass
+                driver.switch_to.window(original_handle)
         else:
             print("Error: Could not find valid token in browser storage after login.")
             sys.exit(1)
 
     finally:
+        if gmail_handle:
+            try:
+                if gmail_handle in driver.window_handles:
+                    driver.switch_to.window(gmail_handle)
+                    driver.close()
+            except Exception:
+                pass
+            try:
+                driver.switch_to.window(original_handle)
+            except Exception:
+                pass
         # Do not close the driver so that the user's active Chrome remains untouched
         print("Finished script execution.")
 
