@@ -56,11 +56,11 @@ if [ -z "$SCORE" ]; then
     elif grep -q "VERY_BAD_BET" jd_approval.md; then
         SCORE=2
     else
-        SCORE=0
+        SCORE=5
     fi
 fi
 export API_RESPONSE=$(cat jd_approval.md)
-SCORE=${SCORE:-0}
+SCORE=${SCORE:-5}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini

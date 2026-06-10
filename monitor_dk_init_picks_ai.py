@@ -246,7 +246,7 @@ if __name__ == "__main__":
                         slack_msg_ts = get_slack_message_ts()
                         c.execute(
                             "insert into temp.picks (mid, score_openai, score_gemini, slack_message_id) values (%s,%s,%s,%s)",
-                            (int(midd), float(0), float(0), slack_msg_ts)
+                            (int(midd), float(5), float(5), slack_msg_ts)
                         )
                         continue
                     else:
@@ -263,7 +263,7 @@ if __name__ == "__main__":
                     print(f"Retrying failed/pending Gemini run for {gameid} using existing slack_message_id {slack_msg_ts}")
                     if skip_ai_expert:
                         print("Skipping AI retry for skipped expert and marking provider scores neutral")
-                        c.execute("UPDATE temp.picks SET score_openai = 0, score_gemini = 0 WHERE mid = %s", (int(midd),))
+                        c.execute("UPDATE temp.picks SET score_openai = 5, score_gemini = 5 WHERE mid = %s", (int(midd),))
                         continue
                     if slack_msg_ts is None:
                         message = add_bold_encoding(f"{message} -- {item['pick']}")

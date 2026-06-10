@@ -42,10 +42,10 @@ if [ -z "$SCORE" ]; then
     elif grep -q "VERY_BAD_BET" approval.md; then
         SCORE=2
     else
-        SCORE=0
+        SCORE=5
     fi
 fi
-SCORE=${SCORE:-0}
+SCORE=${SCORE:-5}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"

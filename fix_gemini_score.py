@@ -14,7 +14,7 @@ fi'''
 NEW_BLOCK = '''# Send Gemini analysis to slack
 # Extract score from approval.md so we can add the correct reactions to the original pick
 SCORE=$(grep -oE '[0-9]+(\\.[0-9]+)?/10' approval.md | head -1 | cut -d'/' -f1)
-SCORE=${SCORE:-0}
+SCORE=${SCORE:-5}
 echo "printing to slack (score: $SCORE): $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE"

@@ -62,10 +62,10 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
       elif grep -q "VERY_BAD_BET" approval.md; then
           SCORE=2
       else
-          SCORE=0
+          SCORE=5
       fi
   fi
-  SCORE=${SCORE:-0}
+  SCORE=${SCORE:-5}
   export API_RESPONSE=$(cat approval.md)
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
