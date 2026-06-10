@@ -396,12 +396,29 @@ for sports in all_sports:
         #print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
-        query = "UPDATE sports.data as sd SET cash_t=%s, tickets_t=%s, picks_t=%s, ou_cash=%s, open_t=%s, close_t=%s, cover_t=%s " \
+        set_clauses = ["open_t=%s", "close_t=%s", "cover_t=%s"]
+        params = [total_open, total_spread, cover_t]
+        if p1 >= 0:
+            set_clauses.append("cash_t=%s")
+            params.append(p1)
+        if p2 >= 0:
+            set_clauses.append("tickets_t=%s")
+            params.append(p2)
+        if picks_t >= 0:
+            set_clauses.append("picks_t=%s")
+            params.append(picks_t)
+        if cash > 0:
+            set_clauses.append("ou_cash=%s")
+            params.append(cash)
+        
+        params.append(pg_game_id)
+        
+        query = f"UPDATE sports.data as sd SET {', '.join(set_clauses)} " \
             " WHERE sd.pg_game_id=%s RETURNING cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum_t;"
         row = None
         if gamets != "":
             try:
-                cur.execute(query, (p1, p2, picks_t, cash, total_open, total_spread, cover_t, pg_game_id))
+                cur.execute(query, params)
                 row = cur.fetchone()
             except Exception as e:
                 print("Failed to execute query:", e)
