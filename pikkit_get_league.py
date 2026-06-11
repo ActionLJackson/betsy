@@ -238,6 +238,9 @@ if __name__ == "__main__":
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
     csv_filename = f"pikkit_splits/{args.sport}.csv"
+    if os.path.exists(csv_filename) and not args.append:
+        os.remove(csv_filename)
+    
     
     if not args.append:
         if os.path.exists(csv_filename):
@@ -282,8 +285,10 @@ if __name__ == "__main__":
                     json.dump(event_data, f, indent=4)
                 if event_data:
                     md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
-                    if os.path.exists(md_filename):
+                    if os.path.exists(md_filename) and not args.append:
                         os.remove(md_filename)
+                    if os.path.exists(csv_filename) and not args.append:
+                        os.remove(csv_filename)
                     write_md_headers_if_needed(md_filename)
                     # Extract info
                     info = event_data.get('info', {})
@@ -387,7 +392,7 @@ if __name__ == "__main__":
 
                     # Append to MD
                     row_str = [str(x) for x in row]
-                    with open(md_filename, 'w') as f:
+                    with open(md_filename, 'a') as f:
                         f.write("| " + " | ".join(row_str) + " |\n")
 
                     # Append to CSV
