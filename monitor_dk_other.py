@@ -99,7 +99,7 @@ leagues_to_process = []
 labels = picker_soup.find_all(class_='sp-league-section-label')
 for label_tag in labels:
     label_text = label_tag.get_text(strip=True)
-    if label_text in ["Other Leagues", "Tennis"]:
+    if label_text in ["Other Leagues", "World Cup", "Tennis"]:
         picker_div = label_tag.find_next_sibling(class_='sp-league-picker')
         if picker_div:
             for card in picker_div.find_all('a', class_='sp-league-card'):
