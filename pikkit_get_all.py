@@ -169,6 +169,7 @@ if __name__ == "__main__":
     parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
     parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
+    parser.add_argument('--append', action='store_true', help="Append to splits files instead of overwriting")
     args = parser.parse_args()
     
     if not args.start_date and not args.today:
@@ -189,6 +190,7 @@ if __name__ == "__main__":
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
         
     os.makedirs("/Users/joe/git/betsy/pikkit_db/clean", exist_ok=True)
+    cleared_leagues = set()
     
     # Tarfile cache setup
     tar_path = os.path.expanduser("~/tmp/pikkit_response.tar.gz")
@@ -300,6 +302,14 @@ if __name__ == "__main__":
                                 league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                                 
                                 csv_filename = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_{league_name_from_event}.csv"
+                                if league_name_from_event not in cleared_leagues:
+                                    if not args.append:
+                                        if os.path.exists(csv_filename):
+                                            try:
+                                                os.remove(csv_filename)
+                                            except Exception as e:
+                                                print(f"Error removing {csv_filename}: {e}")
+                                    cleared_leagues.add(league_name_from_event)
                                 write_csv_headers_if_needed(csv_filename, include_event_id=not args.today)
                                 
                                 print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
