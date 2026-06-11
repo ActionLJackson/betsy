@@ -203,6 +203,7 @@ if __name__ == "__main__":
     parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
     parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
+    parser.add_argument("--append", action="store_true", help="Append to splits files instead of overwriting")
 
     args = parser.parse_args()
 
@@ -256,6 +257,7 @@ if __name__ == "__main__":
         with gzip.open(events_file, 'wt', encoding='utf-8') as f:
             json.dump(all_data, f)
 
+    cleared_leagues = set()
     for data in all_data:
         leagues = data.get("leagues", [])
         if not leagues:
@@ -329,6 +331,22 @@ if __name__ == "__main__":
                         league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                         
                         md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{league_name_from_event}.md"
+                        csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        
+                        if league_name_from_event not in cleared_leagues:
+                            if not args.append:
+                                if os.path.exists(md_filename):
+                                    try:
+                                        os.remove(md_filename)
+                                    except Exception as e:
+                                        print(f"Error removing {md_filename}: {e}")
+                                if os.path.exists(csv_filename):
+                                    try:
+                                        os.remove(csv_filename)
+                                    except Exception as e:
+                                        print(f"Error removing {csv_filename}: {e}")
+                            cleared_leagues.add(league_name_from_event)
+                        
                         write_md_headers_if_needed(md_filename)
                         
                         print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
@@ -385,6 +403,7 @@ if __name__ == "__main__":
                                 break
                         
                         csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        
                         write_csv_headers_if_needed(csv_filename)
                         
                         row_dict = {
@@ -420,7 +439,7 @@ if __name__ == "__main__":
                         row = get_row_list_for_csv(csv_filename, row_dict)
                         
                         row_str = [str(x) for x in row]
-                        with open(md_filename, 'w') as f:
+                        with open(md_filename, 'a') as f:
                             f.write("| " + " | ".join(row_str) + " |\n")
                             
                         with open(csv_filename, 'a', newline='') as f:
