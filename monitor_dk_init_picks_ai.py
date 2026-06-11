@@ -296,7 +296,7 @@ if __name__ == "__main__":
                         call([sys.executable, "./pikkit_get_league.py", "--sport", "tennis", "--today"],stderr=subprocess.STDOUT)
                 elif "CFB" in gameid:
                     sport_code = "CFB"
-                elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid:
+                elif "SOC" in gameid or "EPL" in gameid or "UCL" in gameid or "WC" in gameid:
                     sport_code = "SOC"
                     if check_and_update_ratelimit(sport_code):
                         call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename])
@@ -305,7 +305,8 @@ if __name__ == "__main__":
                         call(["cp", filename + ".html", "todays_splits/SOC.UCL.html"])
                         call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename])
                         call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
-                elif "UFC" in gameid:
+                        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=CIRCA&sport=WC", filename])
+                        call(["cp", filename + ".html", "todays_splits/SOC.WC_CIRCA.html"])
                     sport_code = "UFC"
                     if check_and_update_ratelimit(sport_code):
                         call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
