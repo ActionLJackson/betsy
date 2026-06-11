@@ -150,6 +150,8 @@ else:
 
 print("circa get all\n")
 call(["./monitor_circa_all.py", "print"])
+call(["./monitor_circa_wc2026.py", "print"])
+call(["./monitor_dk_wc2026.py", "print"])
 call(["./monitor_totals_strong.py",print_param, "--alert"])
 call(["./monitor_sides_strong.py",print_param, "--alert"])
 
