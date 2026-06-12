@@ -137,6 +137,7 @@ def extract_picks_with_experts(file_path):
         # 'box_highlight_for'.  cell-highlight4 = WIN, cell-highlight3 = LOSS.
         # If the game hasn't finished yet the div is absent — we leave outcome as None.
         outcome = None
+        game_datetime = None
         tr_row = pick_a_tag.find_parent('tr', class_='double-border')
         if tr_row:
             result_div = tr_row.find('div', class_='box_highlight_for')
@@ -147,6 +148,21 @@ def extract_picks_with_experts(file_path):
                 elif 'LOSS' in result_text:
                     outcome = False
 
+            # Extract game datetime from the card
+            date_link = tr_row.find('a', class_='txt-color-blue')
+            if date_link and date_link.has_attr('href') and 'eventdate=' in date_link['href']:
+                date_str = date_link['href'].split('eventdate=')[-1]
+                time_span = tr_row.find('span', class_='font-11')
+                if time_span:
+                    time_text = time_span.get_text(strip=True)
+                    if time_text:
+                        time_clean = re.sub(r'\s*(?:ET|EST|EDT)\s*$', '', time_text, flags=re.IGNORECASE).strip()
+                        if time_clean:
+                            try:
+                                game_datetime = datetime.strptime(f"{date_str} {time_clean}", "%Y-%m-%d %I:%M %p")
+                            except Exception as parse_err:
+                                print(f"Error parsing game datetime: {parse_err}")
+
         # Append to our list if we successfully grabbed the gameid and pick
         if gameid and pick_text:
             extracted_data.append({
@@ -154,6 +170,7 @@ def extract_picks_with_experts(file_path):
                 'gameid': gameid,
                 'pick': pick_text,
                 'outcome': outcome,
+                'game_datetime': game_datetime,
             })
 
     return extracted_data
@@ -211,6 +228,23 @@ if __name__ == "__main__":
             pick = item['pick']
             gameid = item['gameid']
             recorded_result = item.get('outcome')
+            
+            # Fetch/check game time
+            game_datetime = item.get('game_datetime')
+            if not game_datetime:
+                try:
+                    c.execute("select date from sports.data where dk_id = %s limit 1", (gameid,))
+                    row_date = c.fetchone()
+                    if row_date and row_date[0]:
+                        game_datetime = row_date[0]
+                except Exception as db_err:
+                    print(f"Error fetching game date from DB: {db_err}")
+
+            warning_text = ""
+            if game_datetime:
+                if game_datetime <= datetime.now() + dt.timedelta(minutes=30):
+                    warning_text = " *Starting within 30 min! or less!*"
+
             skip_ai_expert = ("Dustin Swedelson" in message) or ("Jensen Lewis" in message)
             print(("data id:", midd))
             c.execute(query, (int(midd),))
@@ -236,7 +270,7 @@ if __name__ == "__main__":
 
             if is_new or is_failed_pending_openai or is_failed_pending_gemini:
                 if is_new:
-                    message = message + " -- " + item['pick']
+                    message = message + " -- " + item['pick'] + warning_text
                     if skip_ai_expert:
                         print("skipping Dustin and Jensen")
                         message = add_bold_encoding(message, False)
@@ -266,7 +300,7 @@ if __name__ == "__main__":
                         c.execute("UPDATE temp.picks SET score_openai = 5, score_gemini = 5 WHERE mid = %s", (int(midd),))
                         continue
                     if slack_msg_ts is None:
-                        message = add_bold_encoding(f"{message} -- {item['pick']}")
+                        message = add_bold_encoding(f"{message} -- {item['pick']}{warning_text}")
                         print("Retry row has no Slack parent; posting a fresh parent message before AI replies")
                         clear_slack_message_ts()
                         call([sys.executable, "./post_slack.py", message, "ai-service-plays"])

@@ -269,7 +269,7 @@ def main():
         
         # Polling Gmail for up to 60 seconds
         while time.time() - start_time < 60:
-            driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22")
+            driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22+is%3Astarred")
             time.sleep(5)
             
             # Check if we are redirected to a Google Account login page
@@ -338,18 +338,34 @@ def main():
             print(f"Successfully retrieved new session token: {token}")
             update_session_id_in_env(token)
             
-            # Switch back to Gmail to delete the message
-            print("Successfully logged in. Deleting the Gmail verification message...")
+            # Switch back to Gmail to unstar and delete the message
+            print("Successfully logged in. Unstarring and deleting the Gmail verification message...")
             try:
                 driver.switch_to.window(gmail_handle)
-                delete_btn = WebDriverWait(driver, 10).until(
-                    EC.element_to_be_clickable((By.XPATH, "//div[@aria-label='Delete' or @data-tooltip='Delete' or contains(@class, 'ar9')]"))
-                )
-                delete_btn.click()
-                print("Gmail message deleted.")
-                time.sleep(2)
-            except Exception as del_ex:
-                print(f"Warning: Could not delete Gmail verification email: {del_ex}")
+                
+                # 1. Unstar the email
+                try:
+                    star_btn = WebDriverWait(driver, 5).until(
+                        EC.element_to_be_clickable((By.XPATH, "//*[(@aria-label='Starred' or @data-tooltip='Starred') and not(contains(@style, 'display: none'))]"))
+                    )
+                    star_btn.click()
+                    print("Gmail message unstarred.")
+                    time.sleep(1)
+                except Exception as star_ex:
+                    print(f"Warning: Could not unstar Gmail verification email: {star_ex}")
+
+                # 2. Delete the email
+                try:
+                    delete_btn = WebDriverWait(driver, 5).until(
+                        EC.element_to_be_clickable((By.XPATH, "//div[@aria-label='Delete' or @data-tooltip='Delete' or contains(@class, 'ar9')]"))
+                    )
+                    delete_btn.click()
+                    print("Gmail message deleted.")
+                    time.sleep(2)
+                except Exception as del_ex:
+                    print(f"Warning: Could not delete Gmail verification email: {del_ex}")
+            except Exception as outer_ex:
+                print(f"Warning: Could not perform Gmail actions: {outer_ex}")
             finally:
                 try:
                     driver.close()
