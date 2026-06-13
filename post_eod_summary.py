@@ -320,12 +320,13 @@ def build_summary_model(picks, target_date_str, html_count, db_count):
 
 def build_summary_text(summary):
     overall = summary['overall']
+    double_w, double_l, double_p, _ = get_stats_row(summary['double_good'], lambda x: True)
     strong_w, strong_l, strong_p, _ = get_stats_row(summary['strong_avg'], lambda x: True)
     lines = [
         f"*Betsy End of Day Summary: {summary['date']}*",
         f"Catalog: {summary['html_count']} HTML picks, {summary['db_count']} DB rows",
         f"Overall: {format_summary_record(overall['wins'], overall['losses'], overall['pending'])}",
-        f"AI scored: {overall['ai_scored']}/{overall['total']} | Double thumbs: {overall['double_good']} | Avg >= 7.5: {overall['strong_avg']} ({format_summary_record(strong_w, strong_l, strong_p)})",
+        f"AI scored: {overall['ai_scored']}/{overall['total']} | Double thumbs: {overall['double_good']} ({format_summary_record(double_w, double_l, double_p)}) | Avg >= 7.5: {overall['strong_avg']} ({format_summary_record(strong_w, strong_l, strong_p)})",
         "",
         "*Sports*",
     ]
@@ -346,7 +347,7 @@ def build_summary_text(summary):
         lines.append(f"{expert}: {format_summary_record(w, l, p)}")
 
     lines.append("")
-    lines.append("*Double Thumbsup Games (Both >= 5.5)*")
+    lines.append(f"*Double Thumbsup Games (Both >= 5.5)* ({format_summary_record(double_w, double_l, double_p)})")
     if summary['double_good']:
         for pick in summary['double_good'][:12]:
             lines.append(
@@ -372,6 +373,7 @@ def build_summary_text(summary):
 
 def build_summary_blocks(summary):
     overall = summary['overall']
+    double_w, double_l, double_p, _ = get_stats_row(summary['double_good'], lambda x: True)
     strong_w, strong_l, strong_p, _ = get_stats_row(summary['strong_avg'], lambda x: True)
     blocks = [
         {
@@ -395,7 +397,7 @@ def build_summary_blocks(summary):
             "fields": [
                 field_mrkdwn(f"*Overall*\n{format_summary_record(overall['wins'], overall['losses'], overall['pending'])}"),
                 field_mrkdwn(f"*AI scored*\n{overall['ai_scored']}/{overall['total']}"),
-                field_mrkdwn(f"*Double thumbs*\n{overall['double_good']}"),
+                field_mrkdwn(f"*Double thumbs*\n{overall['double_good']} ({format_summary_record(double_w, double_l, double_p)})"),
                 field_mrkdwn(f"*Avg >= 7.5*\n{overall['strong_avg']} ({format_summary_record(strong_w, strong_l, strong_p)})"),
             ],
         },
@@ -455,7 +457,7 @@ def build_summary_blocks(summary):
                 f"{slack_escape(SPORT_EMOJIS.get(pick['sport'], pick['sport']))} | "
                 f"OpenAI {score_display(pick['score_openai'])} | Gemini {score_display(pick['score_gemini'])} | Avg {score_display(pick['average_score'])}"
             )
-        blocks.append({"type": "section", "text": mrkdwn("*Double Thumbsup Games*")})
+        blocks.append({"type": "section", "text": mrkdwn(f"*Double Thumbsup Games* ({format_summary_record(double_w, double_l, double_p)})")})
         blocks.append({"type": "section", "text": mrkdwn("\n\n".join(lines))})
         if len(double_good) > 10:
             blocks.append({

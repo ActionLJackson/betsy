@@ -194,6 +194,129 @@ def scan_for_session_id(driver):
 
     return None
 
+def delete_all_matching_emails(driver):
+    """Searches for starred Pikkit verification emails, selects all, and deletes them."""
+    print("Checking for and deleting any stale Pikkit verification emails...")
+    try:
+        driver.get("https://mail.google.com/mail/u/0/#search/%22Pikkit+verification%22+is%3Astarred")
+        
+        # Wait for either rows to appear or the "no messages" container
+        start_wait = time.time()
+        has_emails = False
+        while time.time() - start_wait < 10:
+            # Check if we are redirected to a Google Account login page
+            current_url = driver.current_url
+            if "accounts.google.com" in current_url or "workspace.google.com" in current_url:
+                print("Warning: Gmail is not logged in on this profile.")
+                return
+                
+            rows = driver.find_elements(By.XPATH, "//tr[@role='row']")
+            if rows:
+                has_emails = True
+                break
+            
+            # Check if Gmail shows "No messages match your search"
+            try:
+                body_text = driver.find_element(By.TAG_NAME, "body").text
+                if "No messages match your search" in body_text or "No mail matches" in body_text:
+                    break
+            except Exception:
+                pass
+            time.sleep(1)
+            
+        if not has_emails:
+            print("No starred Pikkit verification emails found to clean up.")
+            return
+            
+        print("Found starred Pikkit verification emails. Deleting them...")
+        
+        # Click the "Select all" checkbox at the top-left of the toolbar
+        select_all_checkboxes = [
+            "//span[@role='checkbox' and @aria-label='Select']",
+            "//span[@role='checkbox' and contains(@aria-label, 'Select')]",
+            "//div[@role='button' and @aria-label='Select']//span[@role='checkbox']",
+            "//div[@aria-label='Select']",
+            "//div[@role='presentation']//div[@role='button' and @aria-label='Select']"
+        ]
+        
+        clicked_select_all = False
+        for xpath in select_all_checkboxes:
+            try:
+                checkboxes = driver.find_elements(By.XPATH, xpath)
+                for cb in checkboxes:
+                    if cb.is_displayed():
+                        cb.click()
+                        clicked_select_all = True
+                        print("Clicked 'Select all' checkbox.")
+                        break
+                if clicked_select_all:
+                    break
+            except Exception:
+                continue
+                
+        if not clicked_select_all:
+            # Fallback: try to select individual row checkboxes
+            print("Could not click 'Select all' checkbox. Trying individual checkboxes...")
+            row_checkboxes = driver.find_elements(By.XPATH, "//tr[@role='row']//div[@role='checkbox']")
+            for cb in row_checkboxes:
+                try:
+                    if cb.is_displayed():
+                        cb.click()
+                        clicked_select_all = True
+                except Exception:
+                    pass
+            if clicked_select_all:
+                print("Selected individual checkboxes.")
+            
+        time.sleep(1)
+        
+        # Click the Delete button in the toolbar
+        delete_xpaths = [
+            "//div[@act='10']",
+            "//div[@aria-label='Delete' or @data-tooltip='Delete']",
+            "//div[contains(@class, 'ar9')]"
+        ]
+        
+        clicked_delete = False
+        for xpath in delete_xpaths:
+            try:
+                delete_btns = driver.find_elements(By.XPATH, xpath)
+                for btn in delete_btns:
+                    if btn.is_displayed() and btn.is_enabled():
+                        btn.click()
+                        clicked_delete = True
+                        print("Clicked 'Delete' button.")
+                        break
+                if clicked_delete:
+                    break
+            except Exception:
+                continue
+                
+        if not clicked_delete:
+            # Try javascript click on any found delete button
+            for xpath in delete_xpaths:
+                try:
+                    delete_btns = driver.find_elements(By.XPATH, xpath)
+                    for btn in delete_btns:
+                        if btn.is_displayed():
+                            driver.execute_script("arguments[0].click();", btn)
+                            clicked_delete = True
+                            print("Clicked 'Delete' button via JS.")
+                            break
+                    if clicked_delete:
+                        break
+                except Exception:
+                    continue
+                    
+        if clicked_delete:
+            print("Successfully deleted stale Pikkit verification emails.")
+            time.sleep(2)
+        else:
+            print("Warning: Could not find or click the 'Delete' button.")
+            
+    except Exception as e:
+        print(f"Error during stale email deletion: {e}")
+
 def main():
     parser = argparse.ArgumentParser(description="Refresh Pikkit session ID")
     parser.add_argument('--force', action='store_true', help="Force refresh even if current session ID is valid")
@@ -232,6 +355,15 @@ def main():
 
         # Step 4: Automate login flow since not currently logged in
         print("Not logged in. Initiating phone and Gmail MFA verification flow...")
+        
+        # Open Gmail first to clean up any stale starred verification codes
+        original_handle = driver.current_window_handle
+        driver.switch_to.new_window('tab')
+        gmail_handle = driver.current_window_handle
+        delete_all_matching_emails(driver)
+        
+        # Switch back to Pikkit to initiate login
+        driver.switch_to.window(original_handle)
         driver.get("https://app.pikkit.com/login")
         
         # Find and input phone number
@@ -259,10 +391,8 @@ def main():
         print("MFA code screen loaded successfully. Waiting 10 seconds before checking Gmail...")
         time.sleep(10)
 
-        # Step 5: Open Gmail in new tab to retrieve the verification code
-        original_handle = driver.current_window_handle
-        driver.switch_to.new_window('tab')
-        gmail_handle = driver.current_window_handle
+        # Step 5: Switch to Gmail tab to retrieve the verification code
+        driver.switch_to.window(gmail_handle)
         
         verification_code = None
         start_time = time.time()
@@ -338,32 +468,11 @@ def main():
             print(f"Successfully retrieved new session token: {token}")
             update_session_id_in_env(token)
             
-            # Switch back to Gmail to unstar and delete the message
-            print("Successfully logged in. Unstarring and deleting the Gmail verification message...")
+            # Switch back to Gmail to delete the message
+            print("Successfully logged in. Deleting the Gmail verification message...")
             try:
                 driver.switch_to.window(gmail_handle)
-                
-                # 1. Unstar the email
-                try:
-                    star_btn = WebDriverWait(driver, 5).until(
-                        EC.element_to_be_clickable((By.XPATH, "//*[(@aria-label='Starred' or @data-tooltip='Starred') and not(contains(@style, 'display: none'))]"))
-                    )
-                    star_btn.click()
-                    print("Gmail message unstarred.")
-                    time.sleep(1)
-                except Exception as star_ex:
-                    print(f"Warning: Could not unstar Gmail verification email: {star_ex}")
-
-                # 2. Delete the email
-                try:
-                    delete_btn = WebDriverWait(driver, 5).until(
-                        EC.element_to_be_clickable((By.XPATH, "//div[@aria-label='Delete' or @data-tooltip='Delete' or contains(@class, 'ar9')]"))
-                    )
-                    delete_btn.click()
-                    print("Gmail message deleted.")
-                    time.sleep(2)
-                except Exception as del_ex:
-                    print(f"Warning: Could not delete Gmail verification email: {del_ex}")
+                delete_all_matching_emails(driver)
             except Exception as outer_ex:
                 print(f"Warning: Could not perform Gmail actions: {outer_ex}")
             finally:
