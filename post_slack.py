@@ -396,6 +396,7 @@ def print_dry_run_blocks(blocks):
 
 load_dotenv(os.path.join(REPO_DIR, ".env"))
 load_dotenv(os.path.join(REPO_DIR, ".env.local"))
+load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 
 parser = argparse.ArgumentParser(description='Post a message to Slack')
 parser.add_argument('message',   help='Message text to post')
