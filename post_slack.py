@@ -282,9 +282,18 @@ def build_pick_fields(pick):
     add_field("Time", pick["gametime"])
     add_field("Spread cash" if pick["spread_cash"] else "Cash", pick["spread_cash"] or pick["cash"])
     add_field("Total cash", pick["total_cash"])
-    add_field("PG gap", f"{pick['pg_pct']}% tickets / {pick['pg_gap']}%" if pick["pg_pct"] and pick["pg_gap"] else f"{pick['pg_gap']}%" if pick["pg_gap"] else "")
-    add_field("DK gap", f"{pick['dk_pct']}% tickets / {pick['dk_gap']}%" if pick["dk_pct"] and pick["dk_gap"] else f"{pick['dk_gap']}%" if pick["dk_gap"] else "")
-    add_field("Circa gap", f"{pick['circa_pct']}% tickets / {pick['circa_gap']}%" if pick["circa_pct"] and pick["circa_gap"] else f"{pick['circa_gap']}%" if pick["circa_gap"] else "")
+    add_field(
+        "PG gap",
+        f"{pick['pg_pct']}% tickets / {pick['pg_gap']}%" if pick["pg_pct"] and pick["pg_gap"] else f"{pick['pg_gap']}%" if pick["pg_gap"] else "",
+    )
+    add_field(
+        "DK gap",
+        f"{pick['dk_pct']}% tickets / {pick['dk_gap']}%" if pick["dk_pct"] and pick["dk_gap"] else f"{pick['dk_gap']}%" if pick["dk_gap"] else "",
+    )
+    add_field(
+        "Circa gap",
+        f"{pick['circa_pct']}% tickets / {pick['circa_gap']}%" if pick["circa_pct"] and pick["circa_gap"] else f"{pick['circa_gap']}%" if pick["circa_gap"] else "",
+    )
     ml_gaps = []
     if pick["pg_gap_ml"]:
         ml_gaps.append(f"PG {pick['pg_gap_ml']}%")
@@ -298,6 +307,56 @@ def build_pick_fields(pick):
     add_field("Max bet", pick["max_bet"])
 
     return fields[:10]
+
+
+def build_action_button(text, action_id, value, style=None, url=None):
+    button = {
+        "type": "button",
+        "text": {"type": "plain_text", "text": text, "emoji": True},
+        "action_id": action_id,
+        "value": value,
+    }
+    if style:
+        button["style"] = style
+    if url:
+        button["url"] = url
+    return button
+
+
+def build_analysis_actions(pick, index, action_url=None):
+    raw_value = json.dumps({
+        "pick": pick["raw"],
+        "index": index,
+        "sport": pick["sport"],
+        "rotation": pick["rotation"],
+        "model": "openai",
+    })
+    openai_button = build_action_button(
+        "OpenAI analysis",
+        f"openai_analysis_{index}",
+        raw_value,
+        style="primary",
+        url=action_url,
+    )
+
+    raw_value = json.dumps({
+        "pick": pick["raw"],
+        "index": index,
+        "sport": pick["sport"],
+        "rotation": pick["rotation"],
+        "model": "gemini",
+    })
+    gemini_button = build_action_button(
+        "Gemini analysis",
+        f"gemini_analysis_{index}",
+        raw_value,
+        url=action_url,
+    )
+
+    return {
+        "type": "actions",
+        "elements": [openai_button, gemini_button],
+    }
 
 
 def split_alert_message(message):
@@ -328,28 +387,43 @@ def build_alert_blocks(message):
             "type": "header",
             "text": {
                 "type": "plain_text",
-                "text": f"{title} - {count} pick{'s' if count != 1 else ''}"[:150],
+                "text": f"{title} — {count} pick{'s' if count != 1 else ''}"[:150],
                 "emoji": True,
             },
-        }
+        },
+        {
+            "type": "context",
+            "elements": [
+                mrkdwn("_Block Kit alert layout — tap a button to request deeper analysis in thread._"),
+            ],
+        },
+        {"type": "divider"},
     ]
 
-    max_lines = min(count, 16)
+    action_url = os.getenv("SLACK_ACTION_URL")
+    max_lines = min(count, 12)
     for index, line in enumerate(lines[:max_lines]):
         pick = parse_alert_line(line)
         if pick["instruction"]:
-            context = " - ".join(
+            context = " · ".join(
                 part for part in [pick["sport"], f"#{pick['rotation']}" if pick["rotation"] else ""] if part
             )
             signal_text = f"{pick['signals']} " if pick["signals"] else ""
             title_text = f"{slack_escape(signal_text)}*{slack_escape(pick['instruction'])}*"
             if context:
                 title_text = f"{title_text}\n{slack_escape(context)}"
-            blocks.append({"type": "section", "text": mrkdwn(title_text)})
 
             fields = build_pick_fields(pick)
+            card_section = {
+                "type": "section",
+                "text": mrkdwn(title_text),
+            }
             if fields:
-                blocks.append({"type": "section", "fields": fields})
+                card_section["fields"] = fields
+            blocks.append(card_section)
+
+            if action_url or index < 3:
+                blocks.append(build_analysis_actions(pick, index, action_url))
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
 
