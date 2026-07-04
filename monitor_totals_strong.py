@@ -396,6 +396,7 @@ for sports in all_sports:
         #print((g1, g2, g1-g2, (50-g1)*(50-g2), ((g2-g1)*(open_gs-game_spread))))
         #print matchup, sport, x, g1, g2, cover, p1, p2, cover_t, total_tix,  picks, picks_t
 
+<<<<<<< Updated upstream
         set_clauses = ["open_t=%s", "close_t=%s", "cover_t=%s"]
         params = [total_open, total_spread, cover_t]
         if p1 >= 0:
@@ -416,6 +417,13 @@ for sports in all_sports:
         query = f"UPDATE sports.data as sd SET {', '.join(set_clauses)} " \
             " WHERE sd.pg_game_id=%s RETURNING cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, ou_cash, raw_tix_sum_t;"
         row = None
+=======
+        query = "SELECT cash_t, tickets_t, picks_t, ou_cash, open_t, close_t, cover_t, id, " \
+            "tickets_dk_t, cash_dk_t, tickets_circa_t, cash_circa_t, wager_sum, raw_tix_sum " \
+            "FROM sports.data WHERE date::date=now()::date - INTERVAL '1' DAY and tickets_t is not null and tickets_dk_t is not null and tickets_circa_t is not null"
+        #cur.execute(query, (g1, g2, cover, p1, p2, cover_t, total_tix, cash, ou_cash, open_gs, game_spread, total_open, total_spread, picks, picks_t, str(sport), int(x), gamets))
+        row = ["0"]
+>>>>>>> Stashed changes
         if gamets != "":
             try:
                 cur.execute(query, params)
@@ -428,6 +436,7 @@ for sports in all_sports:
                 tickets_t = to_int(row[1])
                 picks_t = to_int(row[2])
                 pg_gap = tickets_t - cash_t
+<<<<<<< Updated upstream
                 open_t = to_float(row[4])
                 close_t = to_float(row[5])
                 cover_t = to_float(row[6])
@@ -440,6 +449,20 @@ for sports in all_sports:
                 circa_gap_t = tickets_circa_t - cash_circa_t
                 total_wagered = to_int(row[12])
                 raw_tix_sum = to_int(row[13])
+=======
+                open_t = float(row[4])
+                close_t = float(row[5])
+                cover_t = float(row[6])
+                game_id = int(row[7])
+                tickets_dk = int(row[8])
+                cash_dk = int(row[9])
+                dk_gap = tickets_dk - cash_dk
+                tickets_circa = int(row[10])
+                cash_circa = int(row[11])
+                circa_gap = tickets_circa - cash_circa
+                total_wagered = int(row[12])
+                raw_tix_sum = int(row[13])
+>>>>>>> Stashed changes
                 avg_bet = total_wagered / raw_tix_sum if raw_tix_sum > 0 else 0
                 ratio_text = ""
                 p_score=0
@@ -470,6 +493,7 @@ for sports in all_sports:
 
         pick_me = False
 
+<<<<<<< Updated upstream
         if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t))>=40 and (total_wagered>=30000) and ((cash_dk_t-tickets_dk_t)>=10 or (cash_dk_t-tickets_dk_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
             pick_me = True
 
@@ -477,6 +501,15 @@ for sports in all_sports:
             pick_me = True
 
         if (abs((cash_dk_t-tickets_dk_t) + (cash_t-tickets_t) + (cash_circa_t-tickets_circa_t)))>=40 and (total_wagered>=30000) and ((cash_dk_t-tickets_dk_t)>=10) and ((cash_circa_t-tickets_circa_t)>=10 or ((cash_circa_t-tickets_circa_t)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+=======
+        if (abs((cash_dk-tickets_dk) + (cash - tickets))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10 or (cash_dk-tickets_dk)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+            pick_me = True
+
+        if (abs((cash_dk-tickets_dk) + (cash - tickets)))>=30 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and (pg_gap>=10):
+            pick_me = True
+
+        if (abs((cash_dk-tickets_dk) + (cash - tickets) + (cash_circa-tickets_circa)))>=40 and (cash>=30000) and ((cash_dk-tickets_dk)>=10) and ((cash_circa-tickets_circa)>=10 or (cash_circa-tickets_circa)<=-15) and (pg_gap>=10 or pg_gap<=-15)):
+>>>>>>> Stashed changes
             pick_me = True
 
 
@@ -499,7 +532,11 @@ for sports in all_sports:
            
 
             if abs(pg_gap)>=20:
+<<<<<<< Updated upstream
                 gap_text = " pg%: " + str(p2) + " *" + str(pg_gap) + "% gap*, "
+=======
+                gap_text = " pg%: " + str(p2) + " *" + strpg_gap + "% gap*, "
+>>>>>>> Stashed changes
             else:
                 gap_text = " pg%: " + str(p2) + " " + str(pg_gap) + "% gap, "
 
@@ -558,7 +595,11 @@ if print_all:
     print(sum_msg)
     print(sum_pmsg)
    # sum_msg = "MORNING REPORT: " + sum_msg
+<<<<<<< Updated upstream
     post_slack(sum_msg, slack_channel)
+=======
+    call(["./post_slack.py", sum_msg, slack_channel])
+>>>>>>> Stashed changes
     # if (sum_pmsg != ""):
     #     print "sending knn data"
     #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])

@@ -273,8 +273,13 @@ def main():
                     close_total_pk = 0.0
                     
                 try:
+<<<<<<< Updated upstream
                     close_ml_pk = float(row[col[ml_key]]) if ml_key in col and row[col[ml_key]] else None
                 except (ValueError, IndexError, KeyError):
+=======
+                    close_ml_pk = float(row[col[ml_key]]) if row[col[ml_key]] else None
+                except (ValueError, IndexError):
+>>>>>>> Stashed changes
                     close_ml_pk = None
                 
                 # Extract % fields (multiplying by factor to store as int, matching DK style)
