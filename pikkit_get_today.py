@@ -211,7 +211,11 @@ if __name__ == "__main__":
 
     # 1. Provide your Session ID
     load_dotenv()
+<<<<<<< Updated upstream
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")   # 2. Setup date to TODAY
+=======
+    session_id = os.environ.get("PIKKIT_SESSION_ID", "53d42b73d9f1ee43cc98b36f")   # 2. Setup date to TODAY
+>>>>>>> Stashed changes
     current_date = datetime.now().date()
     date_str = current_date.strftime("%Y-%m-%d")
         

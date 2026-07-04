@@ -161,7 +161,11 @@ if __name__ == "__main__":
      
     # 1. Provide your Session ID
     load_dotenv()
+<<<<<<< Updated upstream
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
+=======
+    session_id = os.environ.get("PIKKIT_SESSION_ID", "e8a421825797c7a07894e0ca")
+>>>>>>> Stashed changes
         
     csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_nfl.csv"
     

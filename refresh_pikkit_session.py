@@ -467,6 +467,7 @@ def main():
         if token:
             print(f"Successfully retrieved new session token: {token}")
             update_session_id_in_env(token)
+<<<<<<< Updated upstream
             
             # Switch back to Gmail to delete the message
             print("Successfully logged in. Deleting the Gmail verification message...")
@@ -482,6 +483,8 @@ def main():
                 except Exception:
                     pass
                 driver.switch_to.window(original_handle)
+=======
+>>>>>>> Stashed changes
         else:
             print("Error: Could not find valid token in browser storage after login.")
             sys.exit(1)
