@@ -1,159 +1,94 @@
 {
-    "type": "modal",
-    "title": {
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
         "type": "plain_text",
-        "text": "My App",
+        "text": "Bet Alert — 3 picks",
         "emoji": true
+      }
     },
-    "submit": {
-        "type": "plain_text",
-        "text": "Submit",
-        "emoji": true
-    },
-    "close": {
-        "type": "plain_text",
-        "text": "Cancel",
-        "emoji": true
-    },
-    "blocks": [
+    {
+      "type": "context",
+      "elements": [
         {
-            "type": "alert",
-            "level": "success",
-            "text": {
-                "type": "mrkdwn",
-                "text": "Your app has been approved and deployed to production.",
-                "verbatim": false
-            }
-        },
-        {
-            "type": "card",
-            "icon": {
-                "type": "image",
-                "image_url": "https://picsum.photos/36/36",
-                "alt_text": "payments-api icon"
-            },
-            "title": {
-                "type": "mrkdwn",
-                "text": "payments-api · v2.15.0",
-                "verbatim": false
-            },
-            "subtitle": {
-                "type": "mrkdwn",
-                "text": "Production · us-east-1",
-                "verbatim": false
-            },
-            "body": {
-                "type": "mrkdwn",
-                "text": "All health checks passing. All clear. ✨",
-                "verbatim": false
-            }
-        },
-        {
-            "type": "divider"
-        },
-        {
-            "type": "alert",
-            "level": "error",
-            "text": {
-                "type": "mrkdwn",
-                "text": "Deploy to staging failed — build step exited with code 1.",
-                "verbatim": false
-            }
-        },
-        {
-            "type": "card",
-            "icon": {
-                "type": "image",
-                "image_url": "https://picsum.photos/36/36",
-                "alt_text": "payments-api icon"
-            },
-            "title": {
-                "type": "mrkdwn",
-                "text": "payments-api · v2.15.1",
-                "verbatim": false
-            },
-            "subtitle": {
-                "type": "mrkdwn",
-                "text": "Staging · us-west-2",
-                "verbatim": false
-            },
-            "body": {
-                "type": "mrkdwn",
-                "text": "Failed at step 3/5: unit tests. 2 tests timed out.",
-                "verbatim": false
-            },
-            "actions": [
-                {
-                    "type": "button",
-                    "text": {
-                        "type": "plain_text",
-                        "text": "View Logs",
-                        "emoji": false
-                    },
-                    "action_id": "view_logs"
-                },
-                {
-                    "type": "button",
-                    "text": {
-                        "type": "plain_text",
-                        "text": "Retry Build",
-                        "emoji": false
-                    },
-                    "style": "primary",
-                    "action_id": "retry_build"
-                }
-            ]
-        },
-        {
-            "type": "divider"
-        },
-        {
-            "type": "alert",
-            "level": "warning",
-            "text": {
-                "type": "mrkdwn",
-                "text": "Your API token expires in 7 days. Rotate it to avoid disruption.",
-                "verbatim": false
-            }
-        },
-        {
-            "type": "card",
-            "icon": {
-                "type": "image",
-                "image_url": "https://picsum.photos/36/36",
-                "alt_text": "auth-service icon"
-            },
-            "title": {
-                "type": "mrkdwn",
-                "text": "auth-service · Token: ...-a3f8c2",
-                "verbatim": false
-            },
-            "subtitle": {
-                "type": "mrkdwn",
-                "text": "Last used 4 hours ago",
-                "verbatim": false
-            },
-            "actions": [
-                {
-                    "type": "button",
-                    "text": {
-                        "type": "plain_text",
-                        "text": "Details",
-                        "emoji": false
-                    },
-                    "action_id": "view_details"
-                },
-                {
-                    "type": "button",
-                    "text": {
-                        "type": "plain_text",
-                        "text": "Rotate Token",
-                        "emoji": false
-                    },
-                    "style": "primary",
-                    "action_id": "rotate_token"
-                }
-            ]
+          "type": "mrkdwn",
+          "text": "_High-priority alert layout for quick analysis. Tap an AI button to request deeper context in thread._"
         }
-    ]
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Take OVER 234.5*\nNBA · #1234"
+      },
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*Game:*\nTeam A vs Team B"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Time:*\n7:00 PM"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Cash:*\n+120"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Spread cash:*\n+70"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*PG gap:*\n58.4% tickets / 4.2%"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*DK gap:*\n44.3% tickets / -1.6%"
+        }
+      ]
+    },
+    {
+      "type": "actions",
+      "elements": [
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "OpenAI analysis",
+            "emoji": true
+          },
+          "action_id": "openai_analysis",
+          "value": "openai"
+        },
+        {
+          "type": "button",
+          "text": {
+            "type": "plain_text",
+            "text": "Gemini analysis",
+            "emoji": true
+          },
+          "action_id": "gemini_analysis",
+          "value": "gemini"
+        }
+      ]
+    },
+    {
+      "type": "divider"
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "mrkdwn",
+          "text": "Showing only the first few picks in Block Kit. Full text will still be available in the plain text fallback."
+        }
+      ]
+    }
+  ]
 }
