@@ -16,6 +16,7 @@ REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 PICKALERTS_SLACK_TOKEN_ENVS = ("PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN")
 OPENAI_SLACK_TOKEN_ENVS = ("OPENAI_SLACK_TOKEN", "SLACK_OPENAI_TOKEN", "SLACK_OPENAI_API_TOKEN")
 GEMINI_SLACK_TOKEN_ENVS = ("GEMINI_SLACK_TOKEN", "SLACK_GEMINI_TOKEN", "SLACK_GEMINI_API_TOKEN")
+CLAUDE_SLACK_TOKEN_ENVS = ("CLAUDE_SLACK_TOKEN", "SLACK_CLAUDE_TOKEN", "SLACK_CLAUDE_API_TOKEN")
 LEGACY_SLACK_TOKEN_ENVS = ("SLACK_API_KEY", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN")
 
 # Map rounded scores to configured custom Slack emoji names.
@@ -120,6 +121,8 @@ def resolve_slack_token(parsed_args):
         provider = "openai"
     if provider is None and parsed_args.update_score_db_gemini:
         provider = "gemini"
+    if provider is None and parsed_args.update_score_db_claude:
+        provider = "claude"
 
     if provider == "openai":
         token, source = first_env_value(OPENAI_SLACK_TOKEN_ENVS + ("SLACK_API_TOKEN",))
@@ -131,7 +134,12 @@ def resolve_slack_token(parsed_args):
         if token:
             return token, source
 
-    if provider in ("openai", "gemini"):
+    if provider == "claude":
+        token, source = first_env_value(CLAUDE_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
+        if token:
+            return token, source
+
+    if provider in ("openai", "gemini", "claude"):
         return None, f"{provider.upper()}_SLACK_TOKEN"
 
     token, source = first_env_value(PICKALERTS_SLACK_TOKEN_ENVS)
@@ -320,6 +328,88 @@ def split_alert_message(message):
     return title, lines
 
 
+def build_action_button(text, action_id, value, style=None):
+    button = {
+        "type": "button",
+        "text": {"type": "plain_text", "text": text, "emoji": True},
+        "action_id": action_id,
+        "value": value,
+    }
+    if style:
+        button["style"] = style
+    return button
+
+
+def build_pick_actions(pick_text, mid, game_id, expert, sport):
+    openai_val = json.dumps({
+        "mid": str(mid),
+        "pick": pick_text,
+        "expert": expert,
+        "gameid": game_id,
+        "sport": sport,
+        "model": "openai"
+    })
+    gemini_val = json.dumps({
+        "mid": str(mid),
+        "pick": pick_text,
+        "expert": expert,
+        "gameid": game_id,
+        "sport": sport,
+        "model": "gemini"
+    })
+    claude_val = json.dumps({
+        "mid": str(mid),
+        "pick": pick_text,
+        "expert": expert,
+        "gameid": game_id,
+        "sport": sport,
+        "model": "claude"
+    })
+    pass_val = json.dumps({
+        "mid": str(mid),
+        "pick": pick_text,
+        "expert": expert,
+        "gameid": game_id,
+        "sport": sport
+    })
+    return {
+        "type": "actions",
+        "elements": [
+            build_action_button("OpenAI analysis", f"openai_analysis_{mid}", openai_val, style="primary"),
+            build_action_button("Gemini analysis", f"gemini_analysis_{mid}", gemini_val),
+            build_action_button("Claude analysis", f"claude_analysis_{mid}", claude_val),
+            build_action_button("Pass Game", f"pass_game_{mid}", pass_val, style="danger")
+        ]
+    }
+
+
+def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, sport):
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "Expert Pick Alert 🚨",
+                "emoji": True
+            }
+        },
+        {
+            "type": "section",
+            "text": mrkdwn(f"*Expert Selection*:\n*Expert*: {expert_name}\n*Pick*: *{pick_text}*")
+        },
+        {
+            "type": "section",
+            "fields": [
+                field_mrkdwn(f"*Time:*\n{game_time}"),
+                field_mrkdwn(f"*ID:*\n#{mid}")
+            ]
+        },
+        build_pick_actions(pick_text, mid, game_id, expert_name, sport),
+        {"type": "divider"}
+    ]
+    return blocks[:50]
+
+
 def build_alert_blocks(message):
     title, lines = split_alert_message(message)
     count = len(lines)
@@ -345,11 +435,15 @@ def build_alert_blocks(message):
             title_text = f"{slack_escape(signal_text)}*{slack_escape(pick['instruction'])}*"
             if context:
                 title_text = f"{title_text}\n{slack_escape(context)}"
-            blocks.append({"type": "section", "text": mrkdwn(title_text)})
-
+            
             fields = build_pick_fields(pick)
+            card_section = {
+                "type": "section",
+                "text": mrkdwn(title_text),
+            }
             if fields:
-                blocks.append({"type": "section", "fields": fields})
+                card_section["fields"] = fields
+            blocks.append(card_section)
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
 
@@ -363,6 +457,7 @@ def build_alert_blocks(message):
         })
 
     return blocks[:50]
+
 
 
 def chat_post_message(channel, text, blocks=None, thread_ts=None):
@@ -396,9 +491,10 @@ def print_dry_run_blocks(blocks):
 
 load_dotenv(os.path.join(REPO_DIR, ".env"))
 load_dotenv(os.path.join(REPO_DIR, ".env.local"))
+load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 
 parser = argparse.ArgumentParser(description='Post a message to Slack')
-parser.add_argument('message',   help='Message text to post')
+parser.add_argument('message',   nargs='?', default='', help='Message text to post')
 parser.add_argument('channel',   nargs='?', default='ai-service-plays',
                     help='Channel name (default: ai-service-plays)')
 parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
@@ -409,32 +505,57 @@ parser.add_argument('--result', type=str, default="0",
                     help='for end of day tracking: 1 = win, -1 = loss')
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
-parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini'), default='pickalerts',
+parser.add_argument('--update-score-db-claude', action='store_true', help='Update the database with the new score for Claude')
+parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude'), default='pickalerts',
                     help='Slack token identity to use for this post/reaction')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
+
+# Custom Expert Pick blocks arguments
+parser.add_argument('--expert-name', type=str, default=None, help='Expert name for custom Block Kit pick card')
+parser.add_argument('--pick-text', type=str, default=None, help='Pick text for custom Block Kit pick card')
+parser.add_argument('--game-time', type=str, default=None, help='Game start time for custom Block Kit pick card')
+parser.add_argument('--mid', type=str, default=None, help='Unique database ID for this pick')
+parser.add_argument('--game-id', type=str, default=None, help='Game ID from VSiN')
+parser.add_argument('--sport', type=str, default=None, help='Sport slug')
+
 args = parser.parse_args()
 
 message        = args.message.strip().replace("\\n", "\n")
 channel_name   = args.channel
+
+# Channel override for beta testing
+override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
+if override_channel:
+    print(f"SLACK_CHANNEL_OVERRIDE is active. Redirecting channel '{channel_name}' to '{override_channel}'")
+    channel_name = override_channel
+
 reply_to_ts    = args.reply_to
 reaction_score = args.score
 if reaction_score is not None:
     reaction_score = round_reaction_score(reaction_score)
 dry_run        = args.dry_run
-blocks         = build_alert_blocks(message) if args.alert and message else None
+
+# Build blocks based on args
+if args.expert_name and args.pick_text and args.game_time and args.mid:
+    blocks = build_expert_alert_blocks(
+        args.expert_name, args.pick_text, args.game_time, args.mid, args.game_id or "", args.sport or "MAJOR"
+    )
+else:
+    blocks = build_alert_blocks(message) if args.alert and message else None
+
 TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
 if dry_run:
     print(f"[dry-run] Slack token source: {TOKEN_SOURCE}")
 elif not TOKEN:
     print(
         "Error: Slack token is not set. Add PICKALERTS_SLACK_TOKEN, "
-        "OPENAI_SLACK_TOKEN, or GEMINI_SLACK_TOKEN to .env."
+        "OPENAI_SLACK_TOKEN, GEMINI_SLACK_TOKEN, or CLAUDE_SLACK_TOKEN to .env."
     )
     sys.exit(1)
 slack_client = WebClient(token=TOKEN or "dry-run-token")
 
-if not message and int(args.result) not in (1, -1) and args.score is None:
+if not message and not blocks and int(args.result) not in (1, -1) and args.score is None:
     print('Error: Message is empty. Nothing to send.')
     sys.exit(0)
 
@@ -524,6 +645,8 @@ try:
             db_updates.append(("score_openai", "OpenAI"))
         if args.update_score_db_gemini:
             db_updates.append(("score_gemini", "Gemini"))
+        if args.update_score_db_claude:
+            db_updates.append(("score_claude", "Claude"))
         
 
         for col, label in db_updates:

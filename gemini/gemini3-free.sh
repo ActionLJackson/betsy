@@ -35,14 +35,48 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-omni-flash-preview,gemini-3.5-flash,gemma-4-31b-it,gemini-3.1-pro-preview,gemini-2.5-pro,gemini-2.5-flash,gemini-2.5-flash-lite}"
-python3 gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
-python_exit=$?
+
+# Combine prompt and files into a single prompt for agentapi
+COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
+for f in "${LOCAL_FILES[@]}"; do
+  if [ -f "$f" ]; then
+    COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
+  fi
+done
+
+# Run agentapi new-conversation with model pro under subscription
+agentapi new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
+agentapi_exit=$?
+
+if [ $agentapi_exit -eq 0 ] && [ -f agentapi_resp.json ]; then
+  # Parse JSON using python to be extremely robust
+  python3 -c '
+import json, sys
+try:
+    data = json.load(open("agentapi_resp.json"))
+    resp = data.get("response", {})
+    if isinstance(resp, str):
+        content = resp
+    elif isinstance(resp, dict):
+        content = resp.get("content") or resp.get("text") or list(resp.values())[0]
+    else:
+        content = str(resp)
+    with open("answer_approval.html", "w") as f:
+        f.write(content)
+except Exception as e:
+    sys.exit(1)
+'
+  python_exit=$?
+  rm -f agentapi_resp.json
+else
+  python_exit=1
+  rm -f agentapi_resp.json
+fi
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  MODEL_LABEL=$(cat last_model_used.txt 2>/dev/null || printf '%s' "${GEMINI_MODEL:-Gemini Vertex}")
+  MODEL_LABEL="Pro (CLI)"
   perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
@@ -77,6 +111,6 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   fi
   cp -f approval.md ../
 else
-  echo "Error: gemini-free.py failed or did not generate answer_approval.html"
+  echo "Error: agentapi new-conversation failed or did not generate answer_approval.html"
   exit 1
 fi

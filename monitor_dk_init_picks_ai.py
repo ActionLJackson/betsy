@@ -106,7 +106,23 @@ def check_and_update_ratelimit(sport_code, timeout_sec=300):
     else:
         print(f"Skipping {sport_code} split updates (last update < {timeout_sec//60}m ago)")
         return False
-def extract_picks_with_experts(file_path):
+def get_time_until_start(date_str, time_str):
+    if not date_str or not time_str:
+        return None
+    try:
+        # Clean time_str: e.g. "4:10 PM ET" -> "4:10 PM"
+        time_clean = time_str.replace("ET", "").strip()
+        # Parse game datetime (assumed to be in ET, matching local system timezone)
+        game_dt = dt.datetime.strptime(f"{date_str} {time_clean}", "%Y-%m-%d %I:%M %p")
+        
+        # Current local time (naive comparison since both are ET)
+        now = dt.datetime.now()
+        
+        diff_minutes = (game_dt - now).total_seconds() / 60.0
+        return diff_minutes
+    except Exception as e:
+        print(f"Error parsing game start time ({date_str} {time_str}): {e}")
+        return None
     # Open and read the HTML file
     with gzip.open(file_path, 'rb') as fp:
         html_content = fp.read()
@@ -133,9 +149,6 @@ def extract_picks_with_experts(file_path):
         expert_name = expert_a_tag.get_text(strip=True) if expert_a_tag else "Unknown Expert"
         
         # Look for a WIN/LOSS outcome in the same <tr class="double-border"> row.
-        # The outcome div lives in the first <td> of that row and has class
-        # 'box_highlight_for'.  cell-highlight4 = WIN, cell-highlight3 = LOSS.
-        # If the game hasn't finished yet the div is absent — we leave outcome as None.
         outcome = None
         game_datetime = None
         tr_row = pick_a_tag.find_parent('tr', class_='double-border')
@@ -171,6 +184,8 @@ def extract_picks_with_experts(file_path):
                 'pick': pick_text,
                 'outcome': outcome,
                 'game_datetime': game_datetime,
+                'date': date_str,
+                'time': time_text,
             })
 
     return extracted_data
@@ -221,7 +236,7 @@ if __name__ == "__main__":
         composite = '{}{}{}'.format(item['gameid'], item['expert'], item['pick'])
         midd = hashlib.md5(composite.encode('utf-8')).hexdigest()
         midd = "".join(c for c in midd if c.isdigit())[:7]
-        query = "select mid, result, score_openai, score_gemini, slack_message_id from temp.picks where mid = %s"
+        query = "select mid, result, score_openai, score_gemini, slack_message_id, vsingameid, score_claude from temp.picks where mid = %s"
 
         try:
             message = item['expert']
@@ -246,64 +261,153 @@ if __name__ == "__main__":
                     warning_text = " *Starting within 30 min! or less!*"
 
             skip_ai_expert = ("Dustin Swedelson" in message) or ("Jensen Lewis" in message)
+            
+            # Resolve sport code
+            sport_code = "MAJOR"
+            sport_md_map = {"CFB": "CFB.md", "SOC": "SOCCER.md", "TEN": "TEN.md", "UFC": "UFC.md"}
+            for code in sport_md_map:
+                if code in gameid.upper() or code in pick.upper():
+                    sport_code = code
+                    break
+            
             print(("data id:", midd))
             c.execute(query, (int(midd),))
             row = c.fetchone()
             is_new = (row is None)
+            is_passed = False
+            
             if not is_new:
                 openai_score = float(row[2]) if row[2] is not None else None
                 gemini_score = float(row[3]) if row[3] is not None else None
-                is_failed_pending_openai = (openai_score is None or openai_score <= -1.0)
-                is_failed_pending_gemini = (gemini_score is None or gemini_score <= -1.0)
+                claude_score = float(row[6]) if (row and len(row) > 6 and row[6] is not None) else None
+                is_passed = (openai_score == -99.0 or gemini_score == -99.0 or claude_score == -99.0)
+                
+                if is_passed:
+                    print(f"mid={midd} is marked as PASS in DB; skipping retry/run.")
+                    continue
+                
+                is_failed_pending_openai = (openai_score is None or (openai_score <= -1.0 and openai_score != -99.0))
+                is_failed_pending_gemini = (gemini_score is None or (gemini_score <= -1.0 and gemini_score != -99.0))
+                is_failed_pending_claude = (claude_score is None or (claude_score <= -1.0 and claude_score != -99.0))
+                
                 if recorded_result is not None or row[1] is not None:
-                    if is_failed_pending_openai or is_failed_pending_gemini:
+                    if is_failed_pending_openai or is_failed_pending_gemini or is_failed_pending_claude:
                         print(
                             f"mid={midd} is already graded; skipping AI retry for missing provider scores"
                         )
                     is_failed_pending_openai = False
                     is_failed_pending_gemini = False
+                    is_failed_pending_claude = False
             else:
                 openai_score = None
                 gemini_score = None
+                claude_score = None
                 is_failed_pending_openai = False
                 is_failed_pending_gemini = False
+                is_failed_pending_claude = False
 
-            if is_new or is_failed_pending_openai or is_failed_pending_gemini:
+            # Check time remaining until game starts
+            time_until_start = get_time_until_start(item.get('date'), item.get('time'))
+            print(f"Game starts in: {f'{time_until_start:.1f} minutes' if time_until_start is not None else 'Unknown'}")
+
+            # Determine if analysis needs to run automatically
+            should_run_analysis = False
+            if is_new:
+                # Run automatically if within 1 hour
+                should_run_analysis = (time_until_start is not None and time_until_start <= 60.0)
+            else:
+                # Run pending automatically if within 30 minutes
+                should_run_analysis = (is_failed_pending_openai or is_failed_pending_gemini or is_failed_pending_claude) and (time_until_start is not None and time_until_start <= 30.0)
+
+            if is_new or ((is_failed_pending_openai or is_failed_pending_gemini or is_failed_pending_claude) and should_run_analysis):
                 if is_new:
                     message = message + " -- " + item['pick'] + warning_text
                     if skip_ai_expert:
                         print("skipping Dustin and Jensen")
-                        message = add_bold_encoding(message, False)
-                        print(f"printing to slack: {message}")
                         clear_slack_message_ts()
-                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
+                        call([
+                            sys.executable, "./post_slack.py",
+                            "--expert-name", item['expert'],
+                            "--pick-text", item['pick'],
+                            "--game-time", item.get('time') or "N/A",
+                            "--mid", str(midd),
+                            "--game-id", gameid,
+                            "--sport", sport_code,
+                            "ai-service-plays"
+                        ])
                         slack_msg_ts = get_slack_message_ts()
                         c.execute(
-                            "insert into temp.picks (mid, score_openai, score_gemini, slack_message_id) values (%s,%s,%s,%s)",
-                            (int(midd), float(5), float(5), slack_msg_ts)
+                            "insert into temp.picks (mid, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s)",
+                            (int(midd), float(5), float(5), float(5), slack_msg_ts, gameid)
                         )
                         continue
-                    else:
-                        print(f"run gemini for {gameid}")
-                        # Post the pick first (no score/reactions yet — Gemini will add them after analysis)
-                        message = add_bold_encoding(message)
-                        print(f"printing to slack: {message}")
+                    
+                    elif not should_run_analysis:
+                        print("Game starts in > 60 minutes. Posting card with interactive buttons but skipping auto-analysis.")
                         clear_slack_message_ts()
-                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
+                        # Call post_slack.py to post the card with buttons
+                        call([
+                            sys.executable, "./post_slack.py",
+                            "--expert-name", item['expert'],
+                            "--pick-text", item['pick'],
+                            "--game-time", item.get('time') or "N/A",
+                            "--mid", str(midd),
+                            "--game-id", gameid,
+                            "--sport", sport_code,
+                            "ai-service-plays"
+                        ])
                         slack_msg_ts = get_slack_message_ts()
-                        c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
+                        # Insert new pick record in DB with NULL scores (represented as None in Python)
+                        c.execute(
+                            "insert into temp.picks (mid, vsingameid, slack_message_id) values (%s,%s,%s)",
+                            (int(midd), gameid, slack_msg_ts)
+                        )
+                        continue
+                    
+                    else:
+                        print(f"Game starts in <= 60 minutes. Running automatic analysis for {gameid}")
+                        clear_slack_message_ts()
+                        # Post standard block card
+                        call([
+                            sys.executable, "./post_slack.py",
+                            "--expert-name", item['expert'],
+                            "--pick-text", item['pick'],
+                            "--game-time", item.get('time') or "N/A",
+                            "--mid", str(midd),
+                            "--game-id", gameid,
+                            "--sport", sport_code,
+                            "ai-service-plays"
+                        ])
+                        slack_msg_ts = get_slack_message_ts()
+                        # Insert as pending analysis (score = -1)
+                        c.execute("insert into temp.picks (mid, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s)", 
+                                  (int(midd), float(-1), float(-1), float(-1), slack_msg_ts, gameid))
                 else:
+                    # Retry flow: retrieve existing timestamp and check if we should proceed
                     slack_msg_ts = row[4] if (row and len(row) > 4 and row[4] is not None) else None
-                    print(f"Retrying failed/pending Gemini run for {gameid} using existing slack_message_id {slack_msg_ts}")
+                    if not should_run_analysis:
+                        print("Pending retry is > 30 minutes from start. Skipping retry.")
+                        continue
+                        
+                    print(f"Retrying failed/pending analysis run for {gameid} (within 30m start threshold) using existing slack_message_id {slack_msg_ts}")
                     if skip_ai_expert:
                         print("Skipping AI retry for skipped expert and marking provider scores neutral")
-                        c.execute("UPDATE temp.picks SET score_openai = 5, score_gemini = 5 WHERE mid = %s", (int(midd),))
+                        c.execute("UPDATE temp.picks SET score_openai = 5, score_gemini = 5, score_claude = 5 WHERE mid = %s", (int(midd),))
                         continue
                     if slack_msg_ts is None:
                         message = add_bold_encoding(f"{message} -- {item['pick']}{warning_text}")
                         print("Retry row has no Slack parent; posting a fresh parent message before AI replies")
                         clear_slack_message_ts()
-                        call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
+                        call([
+                            sys.executable, "./post_slack.py",
+                            "--expert-name", item['expert'],
+                            "--pick-text", item['pick'],
+                            "--game-time", item.get('time') or "N/A",
+                            "--mid", str(midd),
+                            "--game-id", gameid,
+                            "--sport", sport_code,
+                            "ai-service-plays"
+                        ])
                         slack_msg_ts = get_slack_message_ts()
                         if slack_msg_ts:
                             c.execute("UPDATE temp.picks SET slack_message_id = %s WHERE mid = %s", (slack_msg_ts, int(midd)))
@@ -407,16 +511,15 @@ if __name__ == "__main__":
                     except Exception as e:
                         print(f"Error running mdconvert.py {e}")
                     # Clean up any stale approval files before running the new cycle
-                    for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "approval.md", "answer_approval.html"]:
+                    for fpath in ["gemini/approval.md", "gemini/answer_approval.html", "claude/approval.md", "claude/answer_approval.html", "approval.md", "answer_approval.html"]:
                         if os.path.exists(fpath):
                             try:
                                 os.remove(fpath)
                             except Exception as ex:
                                 print(f"Error removing stale file {fpath}: {ex}")
 
-                    cmd = ["bash", "openai-business.sh"] + gemini_args
-                    
                     if is_failed_pending_openai or is_new:
+                        cmd = ["bash", "openai-business.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="openai/")
                         if returncode is None:
                             print("Process openai-business killed due to timeout.")
@@ -473,6 +576,36 @@ if __name__ == "__main__":
                                         "--score",
                                         float(gemini_score_sub),
                                         "--update-score-db-gemini"
+                                    ])
+                                    time.sleep(20)
+
+                    if is_failed_pending_claude or is_new:
+                        cmd = ["bash", "claude-fable.sh"] + gemini_args
+                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="claude/")
+                        if returncode is None:
+                            print("Process claude-fable killed due to timeout.")
+                        else:
+                            if stdout:
+                                print(stdout.decode(errors="replace"))
+                            if stderr:
+                                print(stderr.decode(errors="replace"))
+                            if returncode != 0:
+                                print(
+                                    "Claude-3.5-Sonnet analysis failed, waiting some time to retry"
+                                )
+                                if claude_score is None:
+                                    claude_score_sub = -1
+                                else:
+                                    claude_score_sub = claude_score - 1
+                                if slack_msg_ts and is_new:
+                                    call([
+                                        "./post_slack.py",
+                                        "Claude-3.5-Sonnet analysis failed, will retry next run pausing to avoid rate-limiting",
+                                        "--reply-to",
+                                        str(slack_msg_ts),
+                                        "--score",
+                                        float(claude_score_sub),
+                                        "--update-score-db-claude"
                                     ])
                                     time.sleep(20)
                     
