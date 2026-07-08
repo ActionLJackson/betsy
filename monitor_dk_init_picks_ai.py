@@ -123,6 +123,8 @@ def get_time_until_start(date_str, time_str):
     except Exception as e:
         print(f"Error parsing game start time ({date_str} {time_str}): {e}")
         return None
+
+def extract_picks_with_experts(file_path):
     # Open and read the HTML file
     with gzip.open(file_path, 'rb') as fp:
         html_content = fp.read()
