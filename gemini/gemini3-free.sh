@@ -52,13 +52,21 @@ if ! command -v agentapi &> /dev/null; then
   fi
 fi
 
-# Run agentapi new-conversation with model pro under subscription
-"$AGENTAPI_BIN" new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
-agentapi_exit=$?
+# Check if GEMINI_API_KEY is available in the environment/loaded configs
+if [ -n "$GEMINI_API_KEY" ]; then
+  echo "Using GEMINI_API_KEY to call Gemini API directly..."
+  python3 ./gemini_call.py "$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
+  python_exit=$?
+  MODEL_LABEL="Flash (Direct API)"
+else
+  # Run agentapi new-conversation with model pro under subscription
+  echo "Calling agentapi..."
+  "$AGENTAPI_BIN" new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
+  agentapi_exit=$?
 
-if [ $agentapi_exit -eq 0 ] && [ -f agentapi_resp.json ]; then
-  # Parse JSON using python to be extremely robust
-  python3 -c '
+  if [ $agentapi_exit -eq 0 ] && [ -f agentapi_resp.json ]; then
+    # Parse JSON using python to be extremely robust
+    python3 -c '
 import json, sys
 try:
     data = json.load(open("agentapi_resp.json"))
@@ -74,19 +82,29 @@ try:
 except Exception as e:
     sys.exit(1)
 '
-  python_exit=$?
-  rm -f agentapi_resp.json
-else
-  echo "Error: agentapi execution failed. Response output:"
-  cat agentapi_resp.json 2>/dev/null
-  python_exit=1
-  rm -f agentapi_resp.json
+    python_exit=$?
+    rm -f agentapi_resp.json
+  else
+    echo "Error: agentapi execution failed. Response output:"
+    cat agentapi_resp.json 2>/dev/null
+    echo ""
+    echo "=========================================================================="
+    echo "TIP: The Antigravity editor language server has a compiled-in gRPC bug"
+    echo "     (nil projects store panic) when called via agentapi in this workspace."
+    echo "     You can easily bypass this by creating a free Gemini API key on:"
+    echo "     https://aistudio.google.com/"
+    echo "     and adding it to your env.txt or .env file as:"
+    echo "     GEMINI_API_KEY=AIzaSy..."
+    echo "=========================================================================="
+    python_exit=1
+    rm -f agentapi_resp.json
+  fi
+  MODEL_LABEL="Pro (CLI)"
 fi
 
 if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  MODEL_LABEL="Pro (CLI)"
   perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.txt
