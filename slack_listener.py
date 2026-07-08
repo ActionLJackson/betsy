@@ -44,31 +44,33 @@ def discover_antigravity_credentials():
     csrf_match = re.search(r"--csrf_token\s+([a-zA-Z0-9-]+)", target_line)
     csrf_token = csrf_match.group(1) if csrf_match else None
 
-    # Extract port
+    # Extract port by listing open ports on the process
     grpc_port = None
-    https_port_match = re.search(r"--https_server_port\s+(\d+)", target_line)
-    if https_port_match:
-        grpc_port = int(https_port_match.group(1)) + 1
-    else:
-        # Fallback: run lsof to find listening TCP ports on the PID
-        try:
-            lsof_out = subprocess.check_output(["lsof", "-i", "-P", "-n", "-p", pid]).decode("utf-8")
-            ports = []
-            for line in lsof_out.splitlines():
-                if "LISTEN" in line:
-                    port_match = re.search(r":(\d+)\s+\(LISTEN\)", line)
-                    if port_match:
-                        ports.append(int(port_match.group(1)))
-            if ports:
+    try:
+        lsof_out = subprocess.check_output(["lsof", "-i", "-P", "-n", "-p", pid]).decode("utf-8")
+        ports = []
+        for line in lsof_out.splitlines():
+            if "LISTEN" in line:
+                port_match = re.search(r":(\d+)\s+\(LISTEN\)", line)
+                if port_match:
+                    ports.append(int(port_match.group(1)))
+        if ports:
+            ext_port_match = re.search(r"--extension_server_port\s+(\d+)", target_line)
+            https_port_match = re.search(r"--https_server_port\s+(\d+)", target_line)
+            
+            ext_port = int(ext_port_match.group(1)) if ext_port_match else None
+            https_port = int(https_port_match.group(1)) if https_port_match else None
+            
+            for p in ports:
+                if p != ext_port and p != https_port and p != 55361 and p != 55320:
+                    grpc_port = p
+                    break
+            
+            if not grpc_port:
                 ports.sort()
-                for i in range(len(ports)-1):
-                    if ports[i+1] == ports[i] + 1:
-                        grpc_port = ports[i+1]
-                        break
-                if not grpc_port:
-                    grpc_port = ports[-1]
-        except Exception as e:
-            logging.warning(f"Failed to run lsof: {e}")
+                grpc_port = ports[-1]
+    except Exception as e:
+        logging.warning(f"Failed to run lsof: {e}")
 
     return csrf_token, grpc_port
 
