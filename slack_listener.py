@@ -281,7 +281,7 @@ def remove_slack_reaction(channel, timestamp, name):
     except Exception as e:
         print(f"Error removing reaction :{name}: {e}")
 
-def process_event(client, req, resp):
+def process_event(client, req):
     print(f"DEBUG: process_event called! Type: {req.type}")
     # Acknowledge the request immediately
     acknowledgment = SocketModeResponse(envelope_id=req.envelope_id)
