@@ -14,3 +14,4 @@ google-genai
 google-cloud-aiplatform
 vertexai
 thefuzz
+anthropic

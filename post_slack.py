@@ -16,6 +16,7 @@ REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 PICKALERTS_SLACK_TOKEN_ENVS = ("PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN")
 OPENAI_SLACK_TOKEN_ENVS = ("OPENAI_SLACK_TOKEN", "SLACK_OPENAI_TOKEN", "SLACK_OPENAI_API_TOKEN")
 GEMINI_SLACK_TOKEN_ENVS = ("GEMINI_SLACK_TOKEN", "SLACK_GEMINI_TOKEN", "SLACK_GEMINI_API_TOKEN")
+CLAUDE_SLACK_TOKEN_ENVS = ("CLAUDE_SLACK_TOKEN", "SLACK_CLAUDE_TOKEN", "SLACK_CLAUDE_API_TOKEN")
 LEGACY_SLACK_TOKEN_ENVS = ("SLACK_API_KEY", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN")
 
 # Map rounded scores to configured custom Slack emoji names.
@@ -120,6 +121,8 @@ def resolve_slack_token(parsed_args):
         provider = "openai"
     if provider is None and parsed_args.update_score_db_gemini:
         provider = "gemini"
+    if provider is None and parsed_args.update_score_db_claude:
+        provider = "claude"
 
     if provider == "openai":
         token, source = first_env_value(OPENAI_SLACK_TOKEN_ENVS + ("SLACK_API_TOKEN",))
@@ -131,7 +134,12 @@ def resolve_slack_token(parsed_args):
         if token:
             return token, source
 
-    if provider in ("openai", "gemini"):
+    if provider == "claude":
+        token, source = first_env_value(CLAUDE_SLACK_TOKEN_ENVS + ("SLACK_API_KEY",))
+        if token:
+            return token, source
+
+    if provider in ("openai", "gemini", "claude"):
         return None, f"{provider.upper()}_SLACK_TOKEN"
 
     token, source = first_env_value(PICKALERTS_SLACK_TOKEN_ENVS)
@@ -349,6 +357,14 @@ def build_pick_actions(pick_text, mid, game_id, expert, sport):
         "sport": sport,
         "model": "gemini"
     })
+    claude_val = json.dumps({
+        "mid": str(mid),
+        "pick": pick_text,
+        "expert": expert,
+        "gameid": game_id,
+        "sport": sport,
+        "model": "claude"
+    })
     pass_val = json.dumps({
         "mid": str(mid),
         "pick": pick_text,
@@ -361,6 +377,7 @@ def build_pick_actions(pick_text, mid, game_id, expert, sport):
         "elements": [
             build_action_button("OpenAI analysis", f"openai_analysis_{mid}", openai_val, style="primary"),
             build_action_button("Gemini analysis", f"gemini_analysis_{mid}", gemini_val),
+            build_action_button("Claude analysis", f"claude_analysis_{mid}", claude_val),
             build_action_button("Pass Game", f"pass_game_{mid}", pass_val, style="danger")
         ]
     }
@@ -489,7 +506,8 @@ parser.add_argument('--result', type=str, default="0",
 parser.add_argument('--update-score-db', action='store_true', help='Update the database with the new score')
 parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
 parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
-parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini'), default=None,
+parser.add_argument('--update-score-db-claude', action='store_true', help='Update the database with the new score for Claude')
+parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude'), default=None,
                     help='Slack token identity to use for this post/reaction')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
@@ -533,7 +551,7 @@ if dry_run:
 elif not TOKEN:
     print(
         "Error: Slack token is not set. Add PICKALERTS_SLACK_TOKEN, "
-        "OPENAI_SLACK_TOKEN, or GEMINI_SLACK_TOKEN to .env."
+        "OPENAI_SLACK_TOKEN, GEMINI_SLACK_TOKEN, or CLAUDE_SLACK_TOKEN to .env."
     )
     sys.exit(1)
 slack_client = WebClient(token=TOKEN or "dry-run-token")
@@ -628,6 +646,8 @@ try:
             db_updates.append(("score_openai", "OpenAI"))
         if args.update_score_db_gemini:
             db_updates.append(("score_gemini", "Gemini"))
+        if args.update_score_db_claude:
+            db_updates.append(("score_claude", "Claude"))
         if args.update_score_db:
             db_updates.append(("score", "General"))
         

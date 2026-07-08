@@ -138,11 +138,19 @@ def process_event(client, req, resp):
 
     print(f"Received interactive action '{action_id}' for pick mid={mid} at ts {message_ts}")
 
-    if "openai_analysis" in action_id or "gemini_analysis" in action_id:
-        is_openai = "openai" in action_id
-        script_dir = "openai" if is_openai else "gemini"
-        script_name = "openai-business.sh" if is_openai else "gemini3-free.sh"
-        model_label = "OpenAI" if is_openai else "Gemini"
+    if "openai_analysis" in action_id or "gemini_analysis" in action_id or "claude_analysis" in action_id:
+        if "openai" in action_id:
+            script_dir = "openai"
+            script_name = "openai-business.sh"
+            model_label = "OpenAI"
+        elif "gemini" in action_id:
+            script_dir = "gemini"
+            script_name = "gemini3-free.sh"
+            model_label = "Gemini"
+        else:
+            script_dir = "claude"
+            script_name = "claude-fable.sh"
+            model_label = "Claude"
         
         args = get_analysis_args(pick, mid, message_ts, gameid, sport)
         cmd = ["bash", script_name] + args
@@ -159,14 +167,14 @@ def process_event(client, req, resp):
             print(f"Error spawning background analysis: {e}")
             remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
             add_slack_reaction(channel_id, message_ts, "warning")
-
+ 
     elif "pass_game" in action_id:
         print(f"Marking pick mid={mid} as PASS in the database.")
         try:
             conn = db_connect()
             c = conn.cursor()
             c.execute(
-                "UPDATE temp.picks SET score_openai = -99.0, score_gemini = -99.0 WHERE mid = %s",
+                "UPDATE temp.picks SET score_openai = -99.0, score_gemini = -99.0, score_claude = -99.0 WHERE mid = %s",
                 (int(mid),)
             )
             conn.commit()
