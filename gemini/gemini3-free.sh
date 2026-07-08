@@ -44,8 +44,16 @@ for f in "${LOCAL_FILES[@]}"; do
   fi
 done
 
+# Find agentapi executable
+AGENTAPI_BIN="agentapi"
+if ! command -v agentapi &> /dev/null; then
+  if [ -x "/Users/joe/.gemini/antigravity-ide/bin/agentapi" ]; then
+    AGENTAPI_BIN="/Users/joe/.gemini/antigravity-ide/bin/agentapi"
+  fi
+fi
+
 # Run agentapi new-conversation with model pro under subscription
-agentapi new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
+"$AGENTAPI_BIN" new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
 agentapi_exit=$?
 
 if [ $agentapi_exit -eq 0 ] && [ -f agentapi_resp.json ]; then
