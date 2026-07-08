@@ -524,6 +524,10 @@ args = parser.parse_args()
 message        = args.message.strip().replace("\\n", "\n")
 channel_name   = args.channel
 
+slack_channel_id = os.getenv("SLACK_CHANNEL_ID")
+if slack_channel_id:
+    channel_name = slack_channel_id
+
 # Channel override for beta testing
 override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
 if override_channel:
@@ -585,9 +589,14 @@ if reply_to_ts:
 # Main logic
 # ---------------------------------------------------------------------------
 
+# Resolve channel ID or name for Slack API
+if channel_name.startswith("C") or channel_name.startswith("D") or channel_name.startswith("G"):
+    resolved_channel = channel_name
+else:
+    resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
+
 try:
     if reply_to_ts:
-        resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
         
         # Thread mode — post Gemini analysis as a thread under the pick msg
         if message:
@@ -668,7 +677,7 @@ try:
             resolved_channel = "dry-run-channel"
         else:
             response = chat_post_message(
-                channel=f"#{channel_name}",
+                channel=resolved_channel,
                 text=message,
                 blocks=blocks,
             )

@@ -429,8 +429,12 @@ def process_event(client, req):
         add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
         
         try:
+            # Copy environment and inject SLACK_CHANNEL_ID
+            env = os.environ.copy()
+            env["SLACK_CHANNEL_ID"] = channel_id
+            
             # Spawn the shell script in the background
-            subprocess.Popen(cmd, cwd=cwd_path)
+            subprocess.Popen(cmd, cwd=cwd_path, env=env)
             print(f"Successfully launched background {model_label} analysis.")
         except Exception as e:
             print(f"Error spawning background analysis: {e}")
