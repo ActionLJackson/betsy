@@ -364,7 +364,7 @@ def process_event(client, req):
         
         try:
             # Spawn the shell script in the background
-            subprocess.Popen(cmd, cwd=cwd_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(cmd, cwd=cwd_path)
             print(f"Successfully launched background {model_label} analysis.")
         except Exception as e:
             print(f"Error spawning background analysis: {e}")

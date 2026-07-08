@@ -68,9 +68,9 @@ if [ -f answer_approval.html ]; then
   export API_RESPONSE=$(cat approval.md)
   echo "printing to slack (score: $SCORE): $API_RESPONSE"
   if [ -n "$MESSAGE_ID" ]; then
-      python3 post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
+      python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
   else
-      python3 post_slack.py "$API_RESPONSE"
+      python3 ../post_slack.py "$API_RESPONSE"
   fi
   cp -f approval.md ../
 else
