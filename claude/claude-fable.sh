@@ -23,12 +23,22 @@ fi
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Provide handicapping analysis."
 rm -f answer_approval.html approval.md ../approval.md
 
-python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
+# Combine prompt and files into a single prompt for claude CLI
+COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
+for f in "${LOCAL_FILES[@]}"; do
+  if [ -f "$f" ]; then
+    COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
+  fi
+done
+
+# Run claude CLI with claude-fable-5 under subscription
+# Save to answer_approval.html
+echo "$COMBINED_PROMPT" | /Users/joe/.local/bin/claude --print --tools "" --no-session-persistence --model claude-fable-5 > answer_approval.html
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Claude 3.5 Sonnet: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Claude 5 Fable: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
@@ -58,6 +68,6 @@ if [ -f answer_approval.html ]; then
   fi
   cp -f approval.md ../
 else
-  echo "Error: claude-fable.py failed or did not generate answer_approval.html"
+  echo "Error: claude CLI failed or did not generate answer_approval.html"
   exit 1
 fi
