@@ -7,6 +7,10 @@ import psycopg2
 from slack_sdk.web import WebClient
 from slack_sdk.socket_mode.builtin import SocketModeClient
 from slack_sdk.socket_mode.response import SocketModeResponse
+import time
+import glob
+import re
+import datetime
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 
@@ -46,7 +50,9 @@ socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client)
 def db_connect():
     return psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 
-def get_analysis_args(pick, mid, slack_msg_ts, gameid, sport_name):
+def get_analysis_args(pick, mid, slack_msg_ts, gameid, sport_name, minimal_file=None):
+    if minimal_file:
+        return [pick, str(mid), str(slack_msg_ts), minimal_file]
     sport_upper = str(sport_name).upper()
     gameid_upper = str(gameid).upper()
     
@@ -76,6 +82,175 @@ def get_analysis_args(pick, mid, slack_msg_ts, gameid, sport_name):
     if os.path.exists(pikkit_path):
         args.append(pikkit_md)
     return args
+
+def check_and_update_ratelimit(sport_code, timeout_sec=300):
+    marker_file = os.path.join(REPO_DIR, f".last_{sport_code}_update")
+    current_time = time.time()
+    last_update = 0
+    if os.path.exists(marker_file):
+        last_update = os.path.getmtime(marker_file)
+    if (current_time - last_update) > timeout_sec:
+        with open(marker_file, "w") as f:
+            f.write(str(current_time))
+        return True
+    return False
+
+def refresh_splits_for_game(gameid, sport_name):
+    gameid_upper = str(gameid).upper()
+    sport_upper = str(sport_name).upper()
+    sport_code = None
+    if "TEN" in gameid_upper or "TENNIS" in sport_upper:
+        sport_code = "TEN"
+    elif "CFB" in gameid_upper or "CFB" in sport_upper:
+        sport_code = "CFB"
+    elif "SOC" in gameid_upper or "SOC" in sport_upper or "EPL" in gameid_upper or "UCL" in gameid_upper:
+        sport_code = "SOC"
+    elif "UFC" in gameid_upper or "UFC" in sport_upper:
+        sport_code = "UFC"
+    elif "NBA" in gameid_upper or "NBA" in sport_upper:
+        sport_code = "nba"
+    elif "CBB" in gameid_upper or "CBB" in sport_upper or "NCAAM" in sport_upper:
+        sport_code = "cbb"
+    elif "NFL" in gameid_upper or "NFL" in sport_upper:
+        sport_code = "nfl"
+    elif "MLB" in gameid_upper or "MLB" in sport_upper:
+        sport_code = "mlb"
+    elif "NHL" in gameid_upper or "NHL" in sport_upper:
+        sport_code = "nhl"
+    elif "CBASE" in gameid_upper or "NCAABASEBALL" in sport_upper:
+        sport_code = "ncaabaseball"
+        
+    if not sport_code:
+        sport_code = "MAJOR"
+        
+    print(f"Resolving refresh for sport_code={sport_code}")
+    strdate = datetime.datetime.now().strftime("%Y%m%d")
+    filename = os.path.join(REPO_DIR, "selenium", f"dk-{strdate}.splits")
+    did_refresh = False
+    
+    if sport_code == "TEN":
+        if check_and_update_ratelimit("TEN"):
+            subprocess.run([sys.executable, "./monitor_dk_tennis.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "tennis", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "CFB":
+        pass
+    elif sport_code == "SOC":
+        if check_and_update_ratelimit("SOC"):
+            subprocess.run([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40253", filename], cwd=REPO_DIR)
+            subprocess.run(["cp", filename + ".html", os.path.join(REPO_DIR, "todays_splits/SOC.EPL.html")], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=40817", filename], cwd=REPO_DIR)
+            subprocess.run(["cp", filename + ".html", os.path.join(REPO_DIR, "todays_splits/SOC.UCL.html")], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=SOC&league=209533", filename], cwd=REPO_DIR)
+            subprocess.run(["cp", filename + ".html", os.path.join(REPO_DIR, "todays_splits/SOC.WC.html")], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "UFC":
+        if check_and_update_ratelimit("UFC"):
+            subprocess.run([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename], cwd=REPO_DIR)
+            subprocess.run(["cp", filename + ".html", os.path.join(REPO_DIR, "todays_splits/UFC.splits.html")], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "nba":
+        if check_and_update_ratelimit("nba"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nba", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "cbb":
+        if check_and_update_ratelimit("cbb"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "ncaam", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "nfl":
+        if check_and_update_ratelimit("nfl"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nfl", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "mlb":
+        if check_and_update_ratelimit("mlb"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "mlb", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "nhl":
+        if check_and_update_ratelimit("nhl"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nhl", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "ncaabaseball":
+        if check_and_update_ratelimit("ncaabaseball"):
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+            
+    if did_refresh:
+        try:
+            subprocess.run([sys.executable, "./mdconvert.py"], cwd=REPO_DIR)
+            print("Successfully refreshed splits and ran mdconvert.")
+        except Exception as e:
+            print(f"Error running mdconvert.py: {e}")
+
+def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
+    cleaned = re.sub(r'[-+]\d+(\.\d+)?', '', pick_text)
+    cleaned = re.sub(r'\b(Over|Under|O/U)\b.*', '', cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\b(vs|at|@)\b', ' ', cleaned, flags=re.IGNORECASE)
+    words = [w.strip() for w in cleaned.split() if w.strip()]
+    
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    md_files = glob.glob(os.path.join(splits_dir, "*.md"))
+    minimal_blocks = []
+    
+    for fpath in md_files:
+        if "game_splits_" in fpath:
+            continue
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+            
+        for i, line in enumerate(lines):
+            if not line.strip().startswith("|"):
+                continue
+            matched = False
+            for w in words:
+                if len(w) > 2 and w.lower() in line.lower():
+                    matched = True
+                    break
+            if matched:
+                header_line = None
+                sep_line = None
+                for j in range(i - 1, -1, -1):
+                    l = lines[j].strip()
+                    if not l.startswith("|"):
+                        break
+                    if "---" in l:
+                        sep_line = l
+                    elif "Handle" in l or "Spread" in l or "Money" in l or "Tickets" in l:
+                        header_line = l
+                        break
+                        
+                other_line = None
+                if "↺" in line:
+                    if i + 1 < len(lines) and lines[i+1].strip().startswith("|"):
+                        other_line = lines[i+1].strip()
+                else:
+                    if i - 1 >= 0 and lines[i-1].strip().startswith("|") and "---" not in lines[i-1] and "Handle" not in lines[i-1]:
+                        other_line = lines[i-1].strip()
+                        
+                if header_line and sep_line:
+                    block = f"### Splits from {os.path.basename(fpath)}\n\n"
+                    block += f"{header_line}\n"
+                    block += f"{sep_line}\n"
+                    if other_line and "↺" not in line:
+                        block += f"{other_line}\n"
+                    block += f"{line.strip()}\n"
+                    if other_line and "↺" in line:
+                        block += f"{other_line}\n"
+                    block += "\n"
+                    minimal_blocks.append(block)
+                    break
+                    
+    if minimal_blocks:
+        output_content = f"## Betting Splits for Matchup\n**Pick:** {pick_text} | **Game ID:** {gameid}\n\n" + "\n".join(minimal_blocks)
+        minimal_filename = f"game_splits_{mid}.md"
+        minimal_path = os.path.join(splits_dir, minimal_filename)
+        with open(minimal_path, "w", encoding="utf-8") as f:
+            f.write(output_content)
+        print(f"Created minimal markdown splits file for game {mid}: {minimal_path}")
+        return minimal_filename
+    return None
 
 def add_slack_reaction(channel, timestamp, name):
     try:
@@ -152,7 +327,19 @@ def process_event(client, req, resp):
             script_name = "claude-fable.sh"
             model_label = "Claude"
         
-        args = get_analysis_args(pick, mid, message_ts, gameid, sport)
+        # Refresh splits and create minimal MD file before launching the analysis
+        try:
+            refresh_splits_for_game(gameid, sport)
+        except Exception as e:
+            print(f"Error refreshing splits: {e}")
+            
+        minimal_file = None
+        try:
+            minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
+        except Exception as e:
+            print(f"Error creating minimal MD splits file: {e}")
+
+        args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
         cmd = ["bash", script_name] + args
         cwd_path = os.path.join(REPO_DIR, script_dir)
         
