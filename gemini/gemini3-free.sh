@@ -77,6 +77,8 @@ except Exception as e:
   python_exit=$?
   rm -f agentapi_resp.json
 else
+  echo "Error: agentapi execution failed. Response output:"
+  cat agentapi_resp.json 2>/dev/null
   python_exit=1
   rm -f agentapi_resp.json
 fi
