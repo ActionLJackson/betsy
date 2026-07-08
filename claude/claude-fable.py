@@ -7,7 +7,7 @@ import anthropic
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
+DEFAULT_MODEL = "claude-fable-5"
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -159,7 +159,12 @@ def generate():
                     "input_schema": PREDICTION_SCHEMA
                 }
             ],
-            tool_choice={"type": "tool", "name": "submit_bet_prediction"}
+            tool_choice={"type": "tool", "name": "submit_bet_prediction"},
+            extra_body={
+                "output_config": {
+                    "effort": "max"
+                }
+            }
         )
     except Exception as exc:
         print(f"[claude-fable] ERROR: Anthropic request failed: {exc}", file=sys.stderr)
