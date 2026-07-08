@@ -152,6 +152,8 @@ def refresh_splits_for_game(gameid, sport_name):
     elif sport_code == "nba":
         if check_and_update_ratelimit("nba"):
             subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nba", "--today"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "cbb":
         if check_and_update_ratelimit("cbb"):
@@ -160,18 +162,29 @@ def refresh_splits_for_game(gameid, sport_name):
     elif sport_code == "nfl":
         if check_and_update_ratelimit("nfl"):
             subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nfl", "--today"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "mlb":
         if check_and_update_ratelimit("mlb"):
             subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "mlb", "--today"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "nhl":
         if check_and_update_ratelimit("nhl"):
             subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "nhl", "--today"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "ncaabaseball":
         if check_and_update_ratelimit("ncaabaseball"):
             subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "ncaabaseball", "--today"], cwd=REPO_DIR)
+            did_refresh = True
+    elif sport_code == "MAJOR":
+        if check_and_update_ratelimit("MAJOR"):
+            subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
             did_refresh = True
             
     if did_refresh:
