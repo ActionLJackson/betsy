@@ -7,15 +7,15 @@ import google.api_core.exceptions
 LOG_PREFIX = "gemini-vertex"
 
 DEFAULT_MODEL_CANDIDATES = (
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
     "gemma-4-31b-it",
     "gemini-2.5-pro",
-    "gemini-3-pro-preview",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
 )
 STATIC_INPUT_LIMITS = {
     "gemma-4-31b-it": 256_000,
+    "gemini-3.1-pro-preview": 1_048_576,
+    "gemini-3.5-flash": 1_048_576,
     "gemini-3-pro-preview": 1_048_576,
     "gemini-2.5-pro": 1_048_576,
     "gemini-2.5-flash": 1_048_576,
@@ -125,8 +125,9 @@ def build_parts(args):
     if not args:
         raise ValueError("missing prompt")
 
-    local_char_count = len(args[0])
-    parts = [Part.from_text(text=args[0])]
+    combined_prompt = args[0]
+    local_char_count = len(combined_prompt)
+    parts = [Part.from_text(text=combined_prompt)]
 
 
     for arg in args[1:]:
@@ -138,6 +139,7 @@ def build_parts(args):
                 content = fh.read().strip()
             if content:
                 attachment_text = f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
+                combined_prompt += attachment_text
                 local_char_count += len(attachment_text)
                 parts.append(Part.from_text(text=attachment_text))
                 print(f"[{LOG_PREFIX}] Attached local file: {arg}", file=sys.stderr)

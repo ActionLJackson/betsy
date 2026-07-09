@@ -13,6 +13,8 @@ import time
 import glob
 import re
 import datetime
+import shutil
+from threading import Thread
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 
@@ -114,6 +116,31 @@ if not BOT_TOKEN:
 # Initialize Slack Clients
 web_client = WebClient(token=BOT_TOKEN)
 socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client)
+
+ANALYSIS_JOBS = {
+    "openai": {
+        "script_dir": "openai",
+        "script_name": "openai-business.sh",
+        "label": "OpenAI",
+        "timeout_env": "OPENAI_ANALYSIS_TIMEOUT",
+        "timeout": 900,
+    },
+    "gemini": {
+        "script_dir": "gemini",
+        "script_name": "gemini3-free.sh",
+        "label": "Gemini",
+        "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
+        "timeout": 900,
+    },
+    "claude": {
+        "script_dir": "claude",
+        "script_name": "claude-fable.sh",
+        "label": "Claude",
+        "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
+        "timeout": 1800,
+    },
+}
+RUNNING_BATCHES = set()
 
 def db_connect():
     return psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -333,6 +360,81 @@ def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
         return minimal_filename
     return None
 
+def safe_snapshot_name(value):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
+
+def snapshot_context_file(filename, mid, suffix):
+    if not filename:
+        return filename, []
+
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    source_path = os.path.join(splits_dir, filename)
+    if not os.path.isfile(source_path):
+        print(f"Context snapshot skipped; file not found: {source_path}")
+        return filename, []
+
+    timestamp = int(time.time())
+    safe_file = safe_snapshot_name(os.path.basename(filename))
+    snapshot_name = f"analysis_context_{mid}_{timestamp}_{suffix}_{safe_file}"
+    snapshot_path = os.path.join(splits_dir, snapshot_name)
+    shutil.copyfile(source_path, snapshot_path)
+    print(f"Created context snapshot: {snapshot_path}")
+    return snapshot_name, [snapshot_path]
+
+def snapshot_major_context(mid):
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    sources = ["dk.all.md", "circa.all.md"]
+    existing_sources = [
+        (name, os.path.join(splits_dir, name))
+        for name in sources
+        if os.path.isfile(os.path.join(splits_dir, name))
+    ]
+    if not existing_sources:
+        print("Major context snapshot skipped; dk.all.md and circa.all.md were not found.")
+        return "MAJOR.md", []
+
+    timestamp = int(time.time())
+    snapshot_name = f"analysis_context_{mid}_{timestamp}_major.md"
+    snapshot_path = os.path.join(splits_dir, snapshot_name)
+    with open(snapshot_path, "w", encoding="utf-8") as out_fh:
+        for source_name, source_path in existing_sources:
+            with open(source_path, "r", encoding="utf-8", errors="replace") as in_fh:
+                out_fh.write(f"\n\n--- {source_name} ---\n")
+                out_fh.write(in_fh.read())
+                out_fh.write("\n")
+    print(f"Created major context snapshot: {snapshot_path}")
+    return snapshot_name, [snapshot_path]
+
+def snapshot_analysis_args(args, mid):
+    snapshot_args = list(args)
+    snapshot_files = []
+
+    if len(snapshot_args) < 4:
+        return snapshot_args, snapshot_files
+
+    sport_file = snapshot_args[3]
+    if sport_file == "MAJOR.md":
+        snapshot_args[3], created_files = snapshot_major_context(mid)
+    else:
+        snapshot_args[3], created_files = snapshot_context_file(sport_file, mid, "sport")
+    snapshot_files.extend(created_files)
+
+    if len(snapshot_args) >= 5 and snapshot_args[4]:
+        snapshot_args[4], created_files = snapshot_context_file(snapshot_args[4], mid, "pikkit")
+        snapshot_files.extend(created_files)
+
+    return snapshot_args, snapshot_files
+
+def cleanup_snapshot_files(paths):
+    for path in paths:
+        try:
+            os.remove(path)
+            print(f"Removed context snapshot: {path}")
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            print(f"Error removing context snapshot {path}: {e}")
+
 def add_slack_reaction(channel, timestamp, name):
     try:
         web_client.reactions_add(channel=channel, name=name, timestamp=timestamp)
@@ -346,6 +448,88 @@ def remove_slack_reaction(channel, timestamp, name):
         print(f"Removed reaction :{name}: from message {timestamp}")
     except Exception as e:
         print(f"Error removing reaction :{name}: {e}")
+
+def env_timeout(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+def analysis_jobs_for_action(action_id):
+    if "all_models_analysis" in action_id:
+        return [ANALYSIS_JOBS[key] for key in ("openai", "gemini", "claude")]
+    if "openai_analysis" in action_id:
+        return [ANALYSIS_JOBS["openai"]]
+    if "gemini_analysis" in action_id:
+        return [ANALYSIS_JOBS["gemini"]]
+    if "claude_analysis" in action_id:
+        return [ANALYSIS_JOBS["claude"]]
+    return []
+
+def run_analysis_job(job, args, env):
+    cmd = ["bash", job["script_name"]] + args
+    cwd_path = os.path.join(REPO_DIR, job["script_dir"])
+    timeout_sec = env_timeout(job["timeout_env"], job["timeout"])
+    print(f"Starting {job['label']} analysis: {cmd} in {cwd_path}")
+    try:
+        result = subprocess.run(cmd, cwd=cwd_path, env=env, timeout=timeout_sec)
+        if result.returncode == 0:
+            print(f"{job['label']} analysis finished successfully.")
+        else:
+            print(f"{job['label']} analysis exited with code {result.returncode}.")
+        return result.returncode
+    except subprocess.TimeoutExpired:
+        print(f"{job['label']} analysis timed out after {timeout_sec} seconds.")
+        return 124
+    except Exception as e:
+        print(f"Error running {job['label']} analysis: {e}")
+        return 1
+
+def run_analysis_batch(batch_key, jobs, args, env, channel_id, message_ts, snapshot_files):
+    try:
+        for job in jobs:
+            run_analysis_job(job, args, env)
+    finally:
+        RUNNING_BATCHES.discard(batch_key)
+        remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
+        cleanup_snapshot_files(snapshot_files)
+
+def launch_analysis_jobs(jobs, args, channel_id, message_ts, mid):
+    env = os.environ.copy()
+    env["SLACK_CHANNEL_ID"] = channel_id
+    model_keys = ",".join(job["label"].lower() for job in jobs)
+    batch_key = f"{message_ts}:{model_keys}"
+
+    if batch_key in RUNNING_BATCHES:
+        print(f"Analysis batch already running for {batch_key}; ignoring duplicate click.")
+        add_slack_reaction(channel_id, message_ts, "warning")
+        return
+
+    add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
+
+    if len(jobs) == 1:
+        job = jobs[0]
+        cmd = ["bash", job["script_name"]] + args
+        cwd_path = os.path.join(REPO_DIR, job["script_dir"])
+        print(f"Spawning background job: {cmd} in {cwd_path}")
+        try:
+            subprocess.Popen(cmd, cwd=cwd_path, env=env)
+            print(f"Successfully launched background {job['label']} analysis.")
+        except Exception as e:
+            print(f"Error spawning background analysis: {e}")
+            remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
+            add_slack_reaction(channel_id, message_ts, "warning")
+        return
+
+    RUNNING_BATCHES.add(batch_key)
+    args, snapshot_files = snapshot_analysis_args(args, mid)
+    labels = ", ".join(job["label"] for job in jobs)
+    print(f"Launching sequential all-model batch for {labels}.")
+    Thread(
+        target=run_analysis_batch,
+        args=(batch_key, jobs, args, env, channel_id, message_ts, snapshot_files),
+        daemon=True,
+    ).start()
 
 def process_event(client, req):
     print(f"DEBUG: process_event called! Type: {req.type}")
@@ -395,20 +579,8 @@ def process_event(client, req):
 
     print(f"Received interactive action '{action_id}' for pick mid={mid} at ts {message_ts}")
 
-    if "openai_analysis" in action_id or "gemini_analysis" in action_id or "claude_analysis" in action_id:
-        if "openai" in action_id:
-            script_dir = "openai"
-            script_name = "openai-business.sh"
-            model_label = "OpenAI"
-        elif "gemini" in action_id:
-            script_dir = "gemini"
-            script_name = "gemini3-free.sh"
-            model_label = "Gemini"
-        else:
-            script_dir = "claude"
-            script_name = "claude-fable.sh"
-            model_label = "Claude"
-        
+    analysis_jobs = analysis_jobs_for_action(action_id)
+    if analysis_jobs:
         # Refresh splits and create minimal MD file before launching the analysis
         try:
             refresh_splits_for_game(gameid, sport)
@@ -422,24 +594,7 @@ def process_event(client, req):
             print(f"Error creating minimal MD splits file: {e}")
 
         args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
-        cmd = ["bash", script_name] + args
-        cwd_path = os.path.join(REPO_DIR, script_dir)
-        
-        print(f"Spawning background job: {cmd} in {cwd_path}")
-        add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
-        
-        try:
-            # Copy environment and inject SLACK_CHANNEL_ID
-            env = os.environ.copy()
-            env["SLACK_CHANNEL_ID"] = channel_id
-            
-            # Spawn the shell script in the background
-            subprocess.Popen(cmd, cwd=cwd_path, env=env)
-            print(f"Successfully launched background {model_label} analysis.")
-        except Exception as e:
-            print(f"Error spawning background analysis: {e}")
-            remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
-            add_slack_reaction(channel_id, message_ts, "warning")
+        launch_analysis_jobs(analysis_jobs, args, channel_id, message_ts, mid)
  
     elif "pass_game" in action_id:
         print(f"Marking pick mid={mid} as PASS in the database.")

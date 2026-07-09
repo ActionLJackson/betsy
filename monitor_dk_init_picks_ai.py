@@ -17,6 +17,16 @@ from threading import Timer
 
 os.environ.setdefault("PYTHON_BIN", sys.executable)
 
+def env_timeout(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+OPENAI_ANALYSIS_TIMEOUT = env_timeout("OPENAI_ANALYSIS_TIMEOUT", 900)
+GEMINI_ANALYSIS_TIMEOUT = env_timeout("GEMINI_ANALYSIS_TIMEOUT", 900)
+CLAUDE_ANALYSIS_TIMEOUT = env_timeout("CLAUDE_ANALYSIS_TIMEOUT", 1800)
+
 def add_bold_encoding(text, use_gemini=False):
     t = text
     pattern = r'2 unit'
@@ -522,7 +532,7 @@ if __name__ == "__main__":
 
                     if is_failed_pending_openai or is_new:
                         cmd = ["bash", "openai-business.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="openai/")
+                        returncode, stdout, stderr = run_with_timeout(cmd, OPENAI_ANALYSIS_TIMEOUT, cwd="openai/")
                         if returncode is None:
                             print("Process openai-business killed due to timeout.")
                         else:
@@ -553,7 +563,7 @@ if __name__ == "__main__":
 
                     if is_failed_pending_gemini or is_new:
                         cmd = ["bash", "gemini3-free.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="gemini/")
+                        returncode, stdout, stderr = run_with_timeout(cmd, GEMINI_ANALYSIS_TIMEOUT, cwd="gemini/")
                         if returncode is None:
                             print("Process gemini3-free killed due to timeout.")
                         else:
@@ -583,7 +593,7 @@ if __name__ == "__main__":
 
                     if is_failed_pending_claude or is_new:
                         cmd = ["bash", "claude-fable.sh"] + gemini_args
-                        returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="claude/")
+                        returncode, stdout, stderr = run_with_timeout(cmd, CLAUDE_ANALYSIS_TIMEOUT, cwd="claude/")
                         if returncode is None:
                             print("Process claude-fable killed due to timeout.")
                         else:

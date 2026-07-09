@@ -5,6 +5,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.1-pro-preview,gemini-3.5-flash,gemma-4-31b-it,gemini-2.5-pro}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -45,10 +46,12 @@ for f in "${LOCAL_FILES[@]}"; do
 done
 
 # Find agentapi executable
-AGENTAPI_BIN="agentapi"
-if ! command -v agentapi &> /dev/null; then
+AGENTAPI_BIN="${AGENTAPI_BIN:-agentapi}"
+if ! command -v "$AGENTAPI_BIN" >/dev/null 2>&1; then
   if [ -x "/Users/joe/.gemini/antigravity-ide/bin/agentapi" ]; then
     AGENTAPI_BIN="/Users/joe/.gemini/antigravity-ide/bin/agentapi"
+  elif [ -x "/Users/joe/.gemini/antigravity/bin/agentapi" ]; then
+    AGENTAPI_BIN="/Users/joe/.gemini/antigravity/bin/agentapi"
   fi
 fi
 
@@ -57,11 +60,12 @@ if [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini API directly..."
   python3 ./gemini_call.py "$FULL_PROMPT" "${LOCAL_FILES[@]}" > answer_approval.html
   python_exit=$?
-  MODEL_LABEL="Flash (Direct API)"
+  MODEL_USED=$(cat last_model_used.txt 2>/dev/null || true)
+  MODEL_LABEL="${MODEL_USED:-Direct API}"
 else
   # Run agentapi new-conversation with model pro under subscription
   echo "Calling agentapi..."
-  "$AGENTAPI_BIN" new-conversation --model=pro "$COMBINED_PROMPT" > agentapi_resp.json
+  "$AGENTAPI_BIN" new-conversation --model="${ANTIGRAVITY_MODEL:-pro}" "$COMBINED_PROMPT" > agentapi_resp.json
   agentapi_exit=$?
 
   if [ $agentapi_exit -eq 0 ] && [ -f agentapi_resp.json ]; then

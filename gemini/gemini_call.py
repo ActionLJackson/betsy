@@ -3,6 +3,35 @@ import sys
 import os
 from google import genai
 
+DEFAULT_MODEL_CANDIDATES = (
+    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
+    "gemma-4-31b-it",
+    "gemini-2.5-pro",
+)
+
+def parse_csv_env(name):
+    value = os.getenv(name, "")
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+def dedupe(values):
+    seen = set()
+    result = []
+    for value in values:
+        if value and value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
+
+def candidate_models():
+    explicit = parse_csv_env("GEMINI_MODEL_CANDIDATES")
+    configured_default = os.getenv("GEMINI_MODEL", "").strip()
+    if explicit:
+        return dedupe([configured_default, *explicit])
+    if configured_default:
+        return dedupe([configured_default, *DEFAULT_MODEL_CANDIDATES])
+    return list(DEFAULT_MODEL_CANDIDATES)
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: gemini_call.py <prompt> [files...]", file=sys.stderr)
@@ -22,18 +51,31 @@ def main():
             if content:
                 combined_prompt += f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
 
-    try:
-        client = genai.Client(api_key=api_key)
-        # Use gemini-2.5-flash as default model, or override via environment variable
-        model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        response = client.models.generate_content(
-            model=model_name,
-            contents=combined_prompt
-        )
-        print(response.text)
-    except Exception as e:
-        print(f"Error calling Gemini API: {e}", file=sys.stderr)
-        sys.exit(1)
+    client = genai.Client(api_key=api_key)
+    errors = []
+
+    for model_name in candidate_models():
+        try:
+            print(f"[gemini_call] Trying model: {model_name}", file=sys.stderr)
+            response = client.models.generate_content(
+                model=model_name,
+                contents=combined_prompt
+            )
+            text = getattr(response, "text", "") or ""
+            if not text.strip():
+                raise RuntimeError("empty response text")
+            with open("last_model_used.txt", "w", encoding="utf-8") as fh:
+                fh.write(model_name + "\n")
+            print(text)
+            return
+        except Exception as e:
+            errors.append(f"{model_name}: {e}")
+            print(f"[gemini_call] {model_name} failed: {e}", file=sys.stderr)
+
+    print("Error calling Gemini API: all candidate models failed.", file=sys.stderr)
+    for error in errors:
+        print(f"  - {error}", file=sys.stderr)
+    sys.exit(1)
 
 if __name__ == "__main__":
     main()

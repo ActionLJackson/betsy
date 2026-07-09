@@ -341,29 +341,14 @@ def build_action_button(text, action_id, value, style=None):
 
 
 def build_pick_actions(pick_text, mid, game_id, expert, sport):
-    openai_val = json.dumps({
+    run_all_val = json.dumps({
         "mid": str(mid),
         "pick": pick_text,
         "expert": expert,
         "gameid": game_id,
         "sport": sport,
-        "model": "openai"
-    })
-    gemini_val = json.dumps({
-        "mid": str(mid),
-        "pick": pick_text,
-        "expert": expert,
-        "gameid": game_id,
-        "sport": sport,
-        "model": "gemini"
-    })
-    claude_val = json.dumps({
-        "mid": str(mid),
-        "pick": pick_text,
-        "expert": expert,
-        "gameid": game_id,
-        "sport": sport,
-        "model": "claude"
+        "model": "all",
+        "models": ["openai", "gemini", "claude"]
     })
     pass_val = json.dumps({
         "mid": str(mid),
@@ -375,9 +360,7 @@ def build_pick_actions(pick_text, mid, game_id, expert, sport):
     return {
         "type": "actions",
         "elements": [
-            build_action_button("OpenAI analysis", f"openai_analysis_{mid}", openai_val, style="primary"),
-            build_action_button("Gemini analysis", f"gemini_analysis_{mid}", gemini_val),
-            build_action_button("Claude analysis", f"claude_analysis_{mid}", claude_val),
+            build_action_button("Run all models", f"all_models_analysis_{mid}", run_all_val, style="primary"),
             build_action_button("Pass Game", f"pass_game_{mid}", pass_val, style="danger")
         ]
     }
