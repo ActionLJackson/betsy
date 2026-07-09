@@ -35,7 +35,7 @@ Dig deep and try to find some good hidden advantages in the following bet: $GAME
 
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-omni-flash-preview,gemini-3.5-flash,gemma-4-31b-it,gemini-3.1-pro-preview,gemini-2.5-pro,gemini-2.5-flash,gemini-2.5-flash-lite}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-2.5-pro,gemini-2.5-flash,gemini-2.5-flash-lite}"
 python3 gemini_vertex.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 python_exit=$?
 

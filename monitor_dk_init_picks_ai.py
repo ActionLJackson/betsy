@@ -253,7 +253,7 @@ if __name__ == "__main__":
             if not is_new:
                 openai_score = float(row[2]) if row[2] is not None else None
                 gemini_score = float(row[3]) if row[3] is not None else None
-                is_failed_pending_openai = (openai_score is None or openai_score <= -1.0)
+                is_failed_pending_openai = False # OpenAI analysis disabled
                 is_failed_pending_gemini = (gemini_score is None or gemini_score <= -1.0)
                 if recorded_result is not None or row[1] is not None:
                     if is_failed_pending_openai or is_failed_pending_gemini:
@@ -291,7 +291,7 @@ if __name__ == "__main__":
                         clear_slack_message_ts()
                         call([sys.executable, "./post_slack.py", message, "ai-service-plays"])
                         slack_msg_ts = get_slack_message_ts()
-                        c.execute("insert into temp.picks (mid,score,slack_message_id) values (%s,%s,%s)", (int(midd), float(-1), slack_msg_ts))
+                        c.execute("insert into temp.picks (mid,score,score_openai,slack_message_id) values (%s,%s,%s,%s)", (int(midd), float(-1), float(5), slack_msg_ts))
                 else:
                     slack_msg_ts = row[4] if (row and len(row) > 4 and row[4] is not None) else None
                     print(f"Retrying failed/pending Gemini run for {gameid} using existing slack_message_id {slack_msg_ts}")
@@ -415,8 +415,7 @@ if __name__ == "__main__":
                                 print(f"Error removing stale file {fpath}: {ex}")
 
                     cmd = ["bash", "openai-business.sh"] + gemini_args
-                    
-                    if is_failed_pending_openai or is_new:
+                    if False:  # is_failed_pending_openai or is_new (OpenAI analysis disabled)
                         returncode, stdout, stderr = run_with_timeout(cmd, 900, cwd="openai/")
                         if returncode is None:
                             print("Process openai-business killed due to timeout.")
