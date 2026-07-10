@@ -13,7 +13,7 @@
       "elements": [
         {
           "type": "mrkdwn",
-          "text": "_High-priority alert layout for quick analysis. Tap an AI button to request deeper context in thread._"
+          "text": "_High-priority alert layout for quick analysis. Tap Run all models to request deeper context in thread._"
         }
       ]
     },
@@ -60,21 +60,12 @@
           "type": "button",
           "text": {
             "type": "plain_text",
-            "text": "OpenAI analysis",
+            "text": "Run all models",
             "emoji": true
           },
-          "action_id": "openai_analysis",
-          "value": "openai"
-        },
-        {
-          "type": "button",
-          "text": {
-            "type": "plain_text",
-            "text": "Gemini analysis",
-            "emoji": true
-          },
-          "action_id": "gemini_analysis",
-          "value": "gemini"
+          "action_id": "all_models_analysis",
+          "value": "all",
+          "style": "primary"
         }
       ]
     },
