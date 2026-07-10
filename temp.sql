@@ -45,10 +45,50 @@ CREATE TABLE IF NOT EXISTS temp.picks (
     --score real,
     score_openai real,
     score_gemini real,
-    --score_ai real,
+    score_claude real,
+    score_ai real,
     average_score real,
-    slack_message_id double precision
+    slack_message_id double precision,
+    pick_text text,
+    prediction_openai_text text,
+    prediction_gemini_text text,
+    prediction_claude_text text
 );
+
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS mid integer;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS vsingameid text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sport varchar(3);
+ALTER TABLE temp.picks ALTER COLUMN sport TYPE varchar(3) USING LEFT(sport::text, 3);
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS expert_name text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS result boolean;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS modified_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_ai real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_openai real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_gemini real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_claude real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS average_score real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS slack_message_id double precision;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_openai_text text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gemini_text text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_claude_text text;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'temp'
+          AND table_name = 'picks'
+          AND column_name = 'score_average_ai'
+    ) THEN
+        UPDATE temp.picks
+        SET average_score = score_average_ai
+        WHERE average_score IS NULL;
+    END IF;
+END $$;
 
 
 ALTER TABLE temp.picks OWNER TO postgres;
@@ -115,6 +155,14 @@ ALTER TABLE ONLY temp.rd
 --
 
 DROP TRIGGER IF EXISTS update_picks_modtime ON temp.picks;
+CREATE OR REPLACE FUNCTION public.update_modified_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.modified_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 CREATE TRIGGER update_picks_modtime BEFORE UPDATE ON temp.picks FOR EACH ROW EXECUTE FUNCTION public.update_modified_column();
 
 -- Negative values (e.g. -1 = failed/pending) are treated as null.
@@ -123,17 +171,33 @@ RETURNS TRIGGER AS $$
 DECLARE
     openai  real;
     gemini  real;
+    claude  real;
+    score_total real := 0;
+    score_count integer := 0;
 BEGIN
-    -- Prefer score_openai, fallback to score_ai. Treat negative scores as null.
-    openai := CASE WHEN NEW.score_openai IS NOT NULL AND NEW.score_openai >= 0 THEN NEW.score_openai ELSE NULL END;
+    -- Treat negative scores as null. -1 is pending/failed and -99 is pass.
+    openai := COALESCE(
+        CASE WHEN NEW.score_openai IS NOT NULL AND NEW.score_openai >= 0 THEN NEW.score_openai ELSE NULL END,
+        CASE WHEN NEW.score_ai IS NOT NULL AND NEW.score_ai >= 0 THEN NEW.score_ai ELSE NULL END
+    );
     gemini := CASE WHEN NEW.score_gemini  IS NOT NULL AND NEW.score_gemini  >= 0 THEN NEW.score_gemini  ELSE NULL END;
+    claude := CASE WHEN NEW.score_claude  IS NOT NULL AND NEW.score_claude  >= 0 THEN NEW.score_claude  ELSE NULL END;
 
-    IF openai IS NOT NULL AND gemini IS NOT NULL THEN
-        NEW.average_score := (openai + gemini) / 2.0;
-    ELSIF openai IS NOT NULL THEN
-        NEW.average_score := openai;
-    ELSIF gemini IS NOT NULL THEN
-        NEW.average_score := gemini;
+    IF openai IS NOT NULL THEN
+        score_total := score_total + openai;
+        score_count := score_count + 1;
+    END IF;
+    IF gemini IS NOT NULL THEN
+        score_total := score_total + gemini;
+        score_count := score_count + 1;
+    END IF;
+    IF claude IS NOT NULL THEN
+        score_total := score_total + claude;
+        score_count := score_count + 1;
+    END IF;
+
+    IF score_count > 0 THEN
+        NEW.average_score := score_total / score_count;
     ELSE
         NEW.average_score := NULL;
     END IF;
@@ -144,7 +208,7 @@ $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS compute_avg_score ON temp.picks;
 CREATE TRIGGER compute_avg_score
-BEFORE INSERT OR UPDATE OF score_openai, score_gemini
+BEFORE INSERT OR UPDATE OF score_openai, score_ai, score_gemini, score_claude
 ON temp.picks
 FOR EACH ROW
 EXECUTE FUNCTION temp.compute_average_score();
@@ -171,4 +235,3 @@ EXECUTE FUNCTION temp.extract_sport_from_vsingameid();
 --
 -- PostgreSQL database dump complete
 --
-

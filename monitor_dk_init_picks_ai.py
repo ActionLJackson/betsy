@@ -95,10 +95,21 @@ def score_game_gemini(text, use_gemini=True):
     
     
 
+def slack_ts_file_candidates(channel='ai-service-plays'):
+    candidates = [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']
+    override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
+    if override_channel:
+        candidates.append(f'slack-msg-ts-{override_channel}.txt')
+        stripped_override = override_channel.lstrip('#')
+        if stripped_override != override_channel:
+            candidates.append(f'slack-msg-ts-{stripped_override}.txt')
+    return list(dict.fromkeys(candidates))
+
+
 def get_slack_message_ts(channel='ai-service-plays'):
     """Read the slack message ts saved by post_slack.py after a pick was posted."""
-    # Try channel-specific file first, then fall back to generic
-    for fname in [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']:
+    # Try channel-specific files first, then fall back to generic/override files.
+    for fname in slack_ts_file_candidates(channel):
         if os.path.isfile(fname):
             with open(fname) as f:
                 parts = f.read().strip().split(':')
@@ -108,7 +119,7 @@ def get_slack_message_ts(channel='ai-service-plays'):
 
 def clear_slack_message_ts(channel='ai-service-plays'):
     """Remove stale post_slack.py ts files before posting a new parent message."""
-    for fname in [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']:
+    for fname in slack_ts_file_candidates(channel):
         if os.path.isfile(fname):
             try:
                 os.remove(fname)

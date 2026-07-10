@@ -4,7 +4,6 @@ import os
 import argparse
 import json
 import re
-import subprocess
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
@@ -177,6 +176,33 @@ def add_reaction(channel, name, timestamp, label):
 
 def round_reaction_score(score):
     return min(10.0, max(0.0, round(score * 2) / 2))
+
+
+def update_pick_analysis_db(score_column, text_column, score, analysis_text, slack_message_id):
+    try:
+        import psycopg2
+    except ImportError as exc:
+        print(f"Error updating DB: psycopg2 unavailable: {exc}")
+        return
+
+    try:
+        slack_message_id = float(slack_message_id)
+    except (TypeError, ValueError) as exc:
+        print(f"Error updating DB: invalid slack_message_id {slack_message_id!r}: {exc}")
+        return
+
+    sql = (
+        f"UPDATE temp.picks "
+        f"SET {score_column} = %s, {text_column} = %s "
+        f"WHERE slack_message_id = %s"
+    )
+    try:
+        with psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'") as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(sql, (score, analysis_text, slack_message_id))
+                print(f"Updated DB temp.picks row count: {cursor.rowcount}")
+    except Exception as exc:
+        print(f"Error updating DB ({score_column}, {text_column}): {exc}")
 
 
 def parse_alert_line(line):
@@ -506,6 +532,7 @@ args = parser.parse_args()
 
 message        = args.message.strip().replace("\\n", "\n")
 channel_name   = args.channel
+reply_to_ts    = args.reply_to
 
 slack_channel_id = os.getenv("SLACK_CHANNEL_ID")
 if slack_channel_id:
@@ -513,11 +540,12 @@ if slack_channel_id:
 
 # Channel override for beta testing
 override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
-if override_channel:
+if override_channel and not (reply_to_ts and slack_channel_id):
     print(f"SLACK_CHANNEL_OVERRIDE is active. Redirecting channel '{channel_name}' to '{override_channel}'")
     channel_name = override_channel
+elif override_channel and reply_to_ts:
+    print(f"SLACK_CHANNEL_OVERRIDE is active, but preserving Slack event channel '{channel_name}' for threaded reply.")
 
-reply_to_ts    = args.reply_to
 reaction_score = args.score
 if reaction_score is not None:
     reaction_score = round_reaction_score(reaction_score)
@@ -634,22 +662,24 @@ try:
         # DB update
         db_updates = []
         if args.update_score_db_openai:
-            db_updates.append(("score_openai", "OpenAI"))
+            db_updates.append(("score_openai", "prediction_openai_text", "OpenAI"))
         if args.update_score_db_gemini:
-            db_updates.append(("score_gemini", "Gemini"))
+            db_updates.append(("score_gemini", "prediction_gemini_text", "Gemini"))
         if args.update_score_db_claude:
-            db_updates.append(("score_claude", "Claude"))
+            db_updates.append(("score_claude", "prediction_claude_text", "Claude"))
         
 
-        for col, label in db_updates:
+        for score_col, text_col, label in db_updates:
             if dry_run:
-                print(f"[dry-run] Would update temp.picks SET {col} = {reaction_score} WHERE slack_message_id = {reply_to_ts};")
+                print(
+                    f"[dry-run] Would update temp.picks SET {score_col} = {reaction_score}, "
+                    f"{text_col} = <{len(message)} chars> WHERE slack_message_id = {reply_to_ts};"
+                )
             else:
-                try:
-                    subprocess.run(["psql", "-U", "postgres", "-d", "sports", "-c", f"UPDATE temp.picks SET {col} = {reaction_score} WHERE slack_message_id = {reply_to_ts};"], check=True)
-                    print(f"Updated DB temp.picks with {label} score {reaction_score} for slack_message_id {reply_to_ts}")
-                except subprocess.CalledProcessError as e:
-                    print(f"Error updating DB ({label}): {e}")
+                update_pick_analysis_db(score_col, text_col, reaction_score, message, reply_to_ts)
+                print(
+                    f"Updated DB temp.picks with {label} score/text for slack_message_id {reply_to_ts}"
+                )
 
     else:
         # Normal mode — post to the specified channel
@@ -674,6 +704,9 @@ try:
             with open(ts_filename, 'w') as f:
                 f.write(f'{channel_name}:{ts}')
             print(f'Saved {ts_filename}: {channel_name}:{ts}')
+            with open('slack-msg-ts.txt', 'w') as f:
+                f.write(f'{channel_name}:{ts}')
+            print(f'Saved slack-msg-ts.txt: {channel_name}:{ts}')
 
         # Add reactions to the initial post if score is provided
         if reaction_score is not None:
