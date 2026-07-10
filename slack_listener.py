@@ -466,6 +466,10 @@ def analysis_jobs_for_action(action_id):
         return [ANALYSIS_JOBS["claude"]]
     return []
 
+def analysis_batch_key(jobs, message_ts):
+    model_keys = ",".join(job["label"].lower() for job in jobs)
+    return f"{message_ts}:{model_keys}"
+
 def run_analysis_job(job, args, env):
     cmd = ["bash", job["script_name"]] + args
     cwd_path = os.path.join(REPO_DIR, job["script_dir"])
@@ -494,18 +498,20 @@ def run_analysis_batch(batch_key, jobs, args, env, channel_id, message_ts, snaps
         remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
         cleanup_snapshot_files(snapshot_files)
 
-def launch_analysis_jobs(jobs, args, channel_id, message_ts, mid):
+def launch_analysis_jobs(jobs, args, channel_id, message_ts, mid, reaction_added=False):
     env = os.environ.copy()
     env["SLACK_CHANNEL_ID"] = channel_id
-    model_keys = ",".join(job["label"].lower() for job in jobs)
-    batch_key = f"{message_ts}:{model_keys}"
+    batch_key = analysis_batch_key(jobs, message_ts)
 
     if batch_key in RUNNING_BATCHES:
         print(f"Analysis batch already running for {batch_key}; ignoring duplicate click.")
+        if reaction_added:
+            remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
         add_slack_reaction(channel_id, message_ts, "warning")
         return
 
-    add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
+    if not reaction_added:
+        add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
 
     if len(jobs) == 1:
         job = jobs[0]
@@ -581,6 +587,9 @@ def process_event(client, req):
 
     analysis_jobs = analysis_jobs_for_action(action_id)
     if analysis_jobs:
+        add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
+        reaction_added = True
+
         # Refresh splits and create minimal MD file before launching the analysis
         try:
             refresh_splits_for_game(gameid, sport)
@@ -594,7 +603,7 @@ def process_event(client, req):
             print(f"Error creating minimal MD splits file: {e}")
 
         args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
-        launch_analysis_jobs(analysis_jobs, args, channel_id, message_ts, mid)
+        launch_analysis_jobs(analysis_jobs, args, channel_id, message_ts, mid, reaction_added=reaction_added)
  
     elif "pass_game" in action_id:
         print(f"Marking pick mid={mid} as PASS in the database.")

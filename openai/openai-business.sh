@@ -27,6 +27,22 @@ fi
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and for players props you can likely do a search in https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba for NBA unless its VSIN JOLT pick already then it's just repeating that data. Another source to analyze player props is taking advantage of DFS projections such dailyfantasyfuel.com."
 rm -f answer_approval.html approval.md ../approval.md
 
+# Find the local Codex CLI. The app bundle path changed from Codex.app to
+# ChatGPT.app on this machine, so prefer PATH and keep bundle fallbacks.
+CODEX_BIN="${CODEX_BIN:-codex}"
+if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
+  if [ -x "/Applications/ChatGPT.app/Contents/Resources/codex" ]; then
+    CODEX_BIN="/Applications/ChatGPT.app/Contents/Resources/codex"
+  elif [ -x "/Applications/Codex.app/Contents/Resources/codex" ]; then
+    CODEX_BIN="/Applications/Codex.app/Contents/Resources/codex"
+  fi
+fi
+
+if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
+  echo "Error: codex CLI not found. Set CODEX_BIN to the installed codex executable."
+  exit 1
+fi
+
 # Combine prompt and files into a single prompt for codex
 COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
 for f in "${LOCAL_FILES[@]}"; do
@@ -37,7 +53,7 @@ done
 
 # Run codex exec with gpt-5.5 under subscription
 # Output is saved to answer_approval.html
-echo "$COMBINED_PROMPT" | /Applications/Codex.app/Contents/Resources/codex exec -m gpt-5.5 --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html
+echo "$COMBINED_PROMPT" | "$CODEX_BIN" exec -m "${OPENAI_MODEL:-gpt-5.5}" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html
 
 
 if [ -f answer_approval.html ]; then

@@ -1,5 +1,46 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${SCRIPT_DIR}"
+
+load_env_file() {
+  local file="$1"
+  [ -f "$file" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [ -z "$line" ] && continue
+    [[ "$line" == \#* ]] && continue
+    [[ "$line" != *=* ]] && continue
+
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    value="${value%\"}"
+    value="${value#\"}"
+    value="${value%\'}"
+    value="${value#\'}"
+
+    case "$key" in
+      GEMINI_API_KEY|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
+        if [ -z "${!key:-}" ]; then
+          export "$key=$value"
+        fi
+        ;;
+    esac
+  done < "$file"
+}
+
+load_env_file "${REPO_DIR}/.env.local"
+load_env_file "${REPO_DIR}/.env"
+load_env_file "${REPO_DIR}/env.txt"
+load_env_file "${SCRIPT_DIR}/.env"
+
 GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
@@ -63,6 +104,13 @@ if [ -n "$GEMINI_API_KEY" ]; then
   MODEL_USED=$(cat last_model_used.txt 2>/dev/null || true)
   MODEL_LABEL="${MODEL_USED:-Direct API}"
 else
+  if [ -z "${ANTIGRAVITY_LS_ADDRESS:-}" ] || [ -z "${ANTIGRAVITY_CSRF_TOKEN:-}" ]; then
+    echo "Error: GEMINI_API_KEY is not set and Antigravity agentapi is not connected."
+    echo "       Found no ANTIGRAVITY_LS_ADDRESS/ANTIGRAVITY_CSRF_TOKEN in the environment."
+    echo "       Add GEMINI_API_KEY to .env.local, .env, env.txt, or the shell environment to use direct Gemini."
+    exit 1
+  fi
+
   # Run agentapi new-conversation with model pro under subscription
   echo "Calling agentapi..."
   "$AGENTAPI_BIN" new-conversation --model="${ANTIGRAVITY_MODEL:-pro}" "$COMBINED_PROMPT" > agentapi_resp.json

@@ -66,7 +66,7 @@ if args.first_run:
     print_param = "print"
 
 call(["git", "stash"],                  stderr=subprocess.STDOUT)
-call(["git", "checkout", "master"],     stderr=subprocess.STDOUT)
+call(["git", "checkout", "master2"],     stderr=subprocess.STDOUT)
 call(["git", "pull"],                   stderr=subprocess.STDOUT)
 call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
