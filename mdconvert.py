@@ -82,8 +82,10 @@ else:
             tennis_list.append(markdown_content)
         elif "CBASE" in destination_name:
             cbase_list.append(markdown_content)
-        elif "SOC" in destination_name:
+        elif "SOC" in destination_name or "WC" in destination_name:
             soccer_list.append(markdown_content)
+        elif "UFC" in destination_name:
+            ufc_list.append(markdown_content)
         else:
             with open(destination_name, 'w', encoding='utf-8') as f:
                 f.write(markdown_content)
@@ -97,3 +99,5 @@ combine_markdown_files(cbase_list, "todays_splits/CBASE.md")
 print("Saved CBASE.md")
 combine_markdown_files(soccer_list, "todays_splits/SOCCER.md")
 print("Saved SOCCER.md")
+combine_markdown_files(ufc_list, "todays_splits/UFC.md")
+print("Save UFC.md")

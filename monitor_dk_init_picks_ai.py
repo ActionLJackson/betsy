@@ -27,6 +27,18 @@ OPENAI_ANALYSIS_TIMEOUT = env_timeout("OPENAI_ANALYSIS_TIMEOUT", 900)
 GEMINI_ANALYSIS_TIMEOUT = env_timeout("GEMINI_ANALYSIS_TIMEOUT", 900)
 CLAUDE_ANALYSIS_TIMEOUT = env_timeout("CLAUDE_ANALYSIS_TIMEOUT", 1800)
 
+
+def ensure_pick_storage_columns(cursor):
+    statements = [
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_claude real",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_openai_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gemini_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_claude_text text",
+    ]
+    for statement in statements:
+        cursor.execute(statement)
+
 def add_bold_encoding(text, use_gemini=False):
     t = text
     pattern = r'2 unit'
@@ -211,6 +223,7 @@ if __name__ == "__main__":
         exit(1)
     conn.autocommit = True
     c = conn.cursor()
+    ensure_pick_storage_columns(c)
     try:
         print_all = bool(sys.argv[1] == "print")
     except:
@@ -287,6 +300,11 @@ if __name__ == "__main__":
             row = c.fetchone()
             is_new = (row is None)
             is_passed = False
+            if not is_new:
+                c.execute(
+                    "UPDATE temp.picks SET expert_name = %s, pick_text = %s, vsingameid = %s WHERE mid = %s",
+                    (item['expert'], item['pick'], gameid, int(midd)),
+                )
             
             if not is_new:
                 openai_score = float(row[2]) if row[2] is not None else None
@@ -349,8 +367,8 @@ if __name__ == "__main__":
                         ])
                         slack_msg_ts = get_slack_message_ts()
                         c.execute(
-                            "insert into temp.picks (mid, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s)",
-                            (int(midd), float(5), float(5), float(5), slack_msg_ts, gameid)
+                            "insert into temp.picks (mid, expert_name, pick_text, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s,%s,%s)",
+                            (int(midd), item['expert'], item['pick'], float(5), float(5), float(5), slack_msg_ts, gameid)
                         )
                         continue
                     
@@ -371,8 +389,8 @@ if __name__ == "__main__":
                         slack_msg_ts = get_slack_message_ts()
                         # Insert new pick record in DB with NULL scores (represented as None in Python)
                         c.execute(
-                            "insert into temp.picks (mid, vsingameid, slack_message_id) values (%s,%s,%s)",
-                            (int(midd), gameid, slack_msg_ts)
+                            "insert into temp.picks (mid, expert_name, pick_text, vsingameid, slack_message_id) values (%s,%s,%s,%s,%s)",
+                            (int(midd), item['expert'], item['pick'], gameid, slack_msg_ts)
                         )
                         continue
                     
@@ -392,8 +410,8 @@ if __name__ == "__main__":
                         ])
                         slack_msg_ts = get_slack_message_ts()
                         # Insert as pending analysis (score = -1)
-                        c.execute("insert into temp.picks (mid, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s)", 
-                                  (int(midd), float(-1), float(-1), float(-1), slack_msg_ts, gameid))
+                        c.execute("insert into temp.picks (mid, expert_name, pick_text, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s,%s,%s)", 
+                                  (int(midd), item['expert'], item['pick'], float(-1), float(-1), float(-1), slack_msg_ts, gameid))
                 else:
                     # Retry flow: retrieve existing timestamp and check if we should proceed
                     slack_msg_ts = row[4] if (row and len(row) > 4 and row[4] is not None) else None
