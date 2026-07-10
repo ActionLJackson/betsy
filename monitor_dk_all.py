@@ -9,6 +9,8 @@ import sys
 import os
 import gzip
 
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
+
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -16,6 +18,7 @@ except Exception as e:
    exit(1)
 conn.autocommit = True
 cur = conn.cursor()
+ensure_dk_line_columns(cur)
 try:
     print_all = bool(sys.argv[1] == "print")
 except:
@@ -43,6 +46,16 @@ def parse_perc(text):
     except:
         d = -1
     return d
+
+
+def parse_line(text):
+    cleaned = text.replace('\u2212', '-').replace(',', '').strip().upper()
+    if cleaned in {'', '-', 'N/A'}:
+        return None
+    if cleaned in {'PK', 'PICK', 'PICKEM', "PICK'EM", 'EVEN'}:
+        return 0.0
+    match = re.search(r'[+-]?\d+(?:\.\d+)?', cleaned)
+    return float(match.group(0)) if match else None
 
 def parse_dkid(row):
     # New method: find the data-gamecode attribute in the action cell
@@ -167,20 +180,12 @@ for container in all_sports_containers:
     sport_id = ""
     try:
         # Parsing "NBA - Sunday, Mar 29"
-        info = headers[0].split("-")
-        sport_id = info[0].strip()
-        date_str = info[1].strip()
-        
-        # Strip the day name to parse the date
-        # "Sunday, Mar 29" -> "Mar 29"
-        clean_date = info.find('span', class_='sp-short').text.strip()
-        date = dt.datetime.strptime(clean_date + " 2026", "%b %d %Y")
+        sport_id = headers[0].split("-", 1)[0].strip()
+        date = parse_vsin_section_date(thead.find("th"))
         print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
     except Exception as e:
         print("Date parsing error:", e)
         date = dt.datetime.now().date()
-
-    query = "UPDATE sports.data SET tickets_dk=%s, tickets_dk_t=%s, tickets_dk_ml=%s, cash_dk=%s, cash_dk_t=%s, cash_dk_ml=%s, dk_id=%s WHERE left(sport, 3)=%s AND (date::date=%s::date AND (away_team=%s OR home_team=%s)) RETURNING id"
 
     # 2. Iterate through rows in pairs (Away row, then Home row)
     all_rows = tbody.find_all('tr', class_='sp-row')
@@ -196,6 +201,8 @@ for container in all_sports_containers:
 
             # 3. Get Game ID and Team Names
             gameid = parse_dkid(away_row)
+            if gameid == "n/a":
+                gameid = None
             
             # Find team links using the new class
             away_team_link = away_row.find('a', class_='sp-team-link')
@@ -233,20 +240,34 @@ for container in all_sports_containers:
             # Moneyline: Handle (9), Bets (10)
             handle_ml = parse_perc(away_data[9].text)
             tickets_ml = parse_perc(away_data[10].text)
+            line_spread = parse_line(away_data[2].text)
+            line_total = parse_line(away_data[5].text)
+            line_moneyline = parse_line(away_data[8].text)
 
             print(("\nGame: {} @ {}".format(away_team, home_team)))
             print(("ID: {} | Date: {}".format(gameid, date.strftime('%Y-%m-%d'))))
             print(("Spread: H:{}% B:{}% | Total: H:{}% B:{}% | ML: H:{}% B:{}%".format(
                 handle_rl, tickets_rl, handle_total, tickets_total, handle_ml, tickets_ml)))
 
-            # Execute Update
-            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
-            
-            if cur.rowcount > 0:
-                res = cur.fetchone()
-                print(("DK Update Successful! DB ID:", res[0]))
-            else:
-                print("No record found in DB to update.")
+            result = upsert_dk_game(
+                cur,
+                tickets_spread=tickets_rl,
+                tickets_total=tickets_total,
+                tickets_moneyline=tickets_ml,
+                cash_spread=handle_rl,
+                cash_total=handle_total,
+                cash_moneyline=handle_ml,
+                line_spread=line_spread,
+                line_total=line_total,
+                line_moneyline=line_moneyline,
+                dk_id=gameid,
+                sport=sport_id,
+                game_date=date,
+                away_team=away_team,
+                home_team=home_team,
+            )
+            if result:
+                print(f"DK {result[1]} successful! DB ID: {result[0]}")
 
         except Exception as e:
             print(("Error processing row pair:", e))

@@ -528,18 +528,22 @@ if __name__ == "__main__":
 
                 # Try to generate game-specific splits from DB
                 from splits_helper import generate_game_splits_context
-                db_splits_file = generate_game_splits_context(c, gameid, strdate, sport_code, pick)
+                db_splits_file = generate_game_splits_context(
+                    c,
+                    gameid,
+                    strdate,
+                    sport_code,
+                    pick,
+                    write_missing_context=True,
+                )
                 if db_splits_file:
                     gemini_args.append(db_splits_file)
                     print(f"Using DB-queried splits context: {db_splits_file}")
                 else:
-                    # Fallback to full file context if DB lookup fails
-                    sport_md = sport_md_map.get(sport_code, "MAJOR.md")
-                    if sport_md:
-                        gemini_args.append(sport_md)
-                    if os.path.exists(f"./todays_splits/pikkit_{sport_code}.md"):
-                        gemini_args.append(f"pikkit_{sport_code}.md")
-                    print(f"DB splits not found; fallback to full files. sport={sport_code} -> splits file={sport_md}")
+                    # An explicit non-MAJOR filename prevents provider wrappers
+                    # from silently attaching the full-board files.
+                    gemini_args.append("NO_DB_CONTEXT.md")
+                    print(f"DB context generation failed for {gameid}; broad split files were not attached.")
 
                 if "GOLF" in gameid:
                     print("skipping GOLF")

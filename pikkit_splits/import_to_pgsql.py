@@ -316,13 +316,18 @@ def main():
                 # Fetch all active candidate games from DB on this calendar date for this sport
                 sport_key = args.sport.upper()[:3]
                 cur.execute("""
-                    SELECT DISTINCT home_team, away_team, date
+                    SELECT id, home_team, away_team, date
                     FROM sports.data 
                     WHERE date::date = %s::date AND left(sport,3) = %s
                 """, (date, sport_key))
                 db_games = cur.fetchall()
                 
-                candidate_teams = list(set([g[0] for g in db_games] + [g[1] for g in db_games]))
+                candidate_teams = list({
+                    team
+                    for game in db_games
+                    for team in game[1:3]
+                    if team
+                })
                 
                 # Fuzzy match names against candidate teams
                 home_match = match_team(home_team_raw, candidate_teams, args.sport)
@@ -341,7 +346,7 @@ def main():
 
                 matched_game = None
                 min_diff = None
-                for db_home, db_away, db_date in db_games:
+                for db_id, db_home, db_away, db_date in db_games:
                     if (db_home == home_match and db_away == away_match) or (db_home == away_match and db_away == home_match):
                         if csv_dt and db_date:
                             # Normalize db_date to naive datetime if csv_dt is naive
@@ -349,17 +354,28 @@ def main():
                             diff = abs((db_dt_naive - csv_dt).total_seconds())
                             if min_diff is None or diff < min_diff:
                                 min_diff = diff
-                                matched_game = (db_home, db_away, db_date)
+                                matched_game = (db_id, db_home, db_away, db_date)
                         else:
-                            matched_game = (db_home, db_away, db_date)
+                            matched_game = (db_id, db_home, db_away, db_date)
                 
                 processed += 1
 
                 if matched_game:
-                    db_home, db_away, db_date = matched_game
+                    db_id, db_home, db_away, db_date = matched_game
                     
                     query = """
-                        UPDATE sports.data SET
+                        UPDATE sports.data AS target SET
+                            date = CASE
+                                WHEN %s IS NULL OR EXISTS (
+                                    SELECT 1
+                                    FROM sports.data AS duplicate
+                                    WHERE duplicate.id <> target.id
+                                      AND duplicate.home_team = target.home_team
+                                      AND duplicate.away_team = target.away_team
+                                      AND duplicate.date = %s
+                                ) THEN target.date
+                                ELSE %s
+                            END,
                             tickets_pk = %s, tickets_pk_t = %s, tickets_pk_ml = %s,
                             cash_pk = %s, cash_pk_t = %s, cash_pk_ml = %s, pk_id = %s,
                             total_wagered_pk = %s, num_bets_pk = %s,
@@ -379,10 +395,11 @@ def main():
                             ou_cash = ROUND(%s, 0)::int,
                             cover_t = %s,
                             cover = %s
-                        WHERE home_team = %s AND away_team = %s AND date = %s
+                        WHERE target.id = %s
                     """
                     
                     cur.execute(query, (
+                        csv_dt, csv_dt, csv_dt,
                         tickets_pk, tickets_pk_t, tickets_pk_ml,
                         cash_pk, cash_pk_t, cash_pk_ml, event_id,
                         total_wagered_pk, num_bets_pk,
@@ -393,7 +410,7 @@ def main():
                         close_spread_pk, close_total_pk, close_ml_pk,
                         total_wagered_pk, num_bets_pk,
                         over_total_handle, cover_t, cover,
-                        db_home, db_away, db_date
+                        db_id,
                     ))
                     if cur.rowcount > 0:
                         print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {db_date}")

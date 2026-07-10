@@ -56,7 +56,14 @@ except:
 #     print "False"
 
 parser = argparse.ArgumentParser(description='Process some args.')
-parser.add_argument('--first_run', action='store_true', help='switch for turning off getting detail', default=first_run_env)
+parser.add_argument(
+    '--first-run',
+    '--first_run',
+    dest='first_run',
+    action='store_true',
+    help='seed all games before the first analysis pass',
+    default=first_run_env,
+)
 parser.add_argument('--refresh', action='store_true', help='switch for turning off getting detail', default=refresh_env)
 args = parser.parse_args()
 os.environ.setdefault("PYTHON_BIN", sys.executable)
@@ -70,8 +77,20 @@ call(["git", "checkout", "master2"],     stderr=subprocess.STDOUT)
 call(["git", "pull"],                   stderr=subprocess.STDOUT)
 call(["git", "stash", "pop"],           stderr=subprocess.STDOUT)
 call(["./update_main_view.sh"])
+
+if args.first_run:
+    print("seeding all DraftKings games before pick analysis...\n")
+    call([sys.executable, "monitor_dk_all.py", "print"])
+    call([sys.executable, "monitor_dk_other.py", "print"])
+
+print("checking and refreshing pikkit session if needed...\n")
+call([sys.executable, "refresh_pikkit_session.py"])
+
+print("get pikkit today\n")
+call([sys.executable, "pikkit_get_today.py", "--import_db"])
+
 print("init picks...\n")
-call(["python3", "monitor_dk_init_picks_ai.py", "print"])
+call([sys.executable, "monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")
 
 call(["python3", "monitor_sides.py", print_param])
@@ -135,11 +154,6 @@ call(["python3", "monitor_sides.py", print_param])
 # #call(["./monitor_bk_ncaaf.py"])
 # #call(["./monitor_dk_init_all_convertable.py", "print"])
 # #call(["./monitor_circa_init_all_convertible.py", "print"])
-print("checking and refreshing pikkit session if needed...\n")
-call([sys.executable, "refresh_pikkit_session.py"])
-
-print("get pikkit today\n")
-call(["./pikkit_get_today.py", "--import_db"])
 print("get dk_all\n")
 cmd = ['./monitor_dk_all.py', 'print']
 returncode, stdout, stderr = run_with_timeout(cmd, 100)

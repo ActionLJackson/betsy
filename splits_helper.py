@@ -1,7 +1,8 @@
-import psycopg2
 import os
 import re
 from thefuzz import fuzz
+
+from dk_splits_db import ensure_dk_line_columns
 
 TEAM_MAPPINGS = {
     "MLB": {
@@ -151,20 +152,27 @@ def get_team_aliases(team_name, sport_prefix):
                     aliases.append(key.lower())
     return list(set(aliases))
 
+CONTEXT_COLUMNS = (
+    "id", "date", "sport", "home_team", "away_team", "dk_id",
+    "tickets_dk", "cash_dk", "tickets_dk_ml", "cash_dk_ml", "tickets_dk_t", "cash_dk_t",
+    "tickets_circa", "cash_circa", "tickets_circa_ml", "cash_circa_ml", "tickets_circa_t", "cash_circa_t",
+    "tickets_pk", "cash_pk", "tickets_pk_ml", "cash_pk_ml", "tickets_pk_t", "cash_pk_t",
+    "total_wagered_pk", "num_bets_pk", "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
+    "close_spread_pk", "close_total_pk", "close_ml_pk",
+    "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+)
+
+
 def count_non_nulls(row):
     return sum(1 for val in row if val is not None)
 
+
+def row_to_context(row):
+    return dict(zip(CONTEXT_COLUMNS, row))
+
 def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
-    query_cols = """
-        id, date, sport, home_team, away_team,
-        tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_dk_t, cash_dk_t,
-        tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml, tickets_circa_t, cash_circa_t,
-        tickets_pk, cash_pk, tickets_pk_ml, cash_pk_ml, tickets_pk_t, cash_pk_t,
-        total_wagered_pk, num_bets_pk, lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
-        close_spread_pk, close_total_pk, close_ml_pk,
-        tickets, cash, tickets_t, cash_t, tickets_pg_ml, cash_pg_ml,
-        open, close, total, open_t, close_t, open_ml, close_ml
-    """
+    ensure_dk_line_columns(c)
+    query_cols = ", ".join(CONTEXT_COLUMNS)
     
     # 1. Try exact query on dk_id
     c.execute(f"SELECT {query_cols} FROM sports.data WHERE dk_id = %s", (gameid,))
@@ -172,7 +180,7 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
     if rows:
         # Sort by maximum non-null values to handle duplicate records in sports.data
         rows.sort(key=count_non_nulls, reverse=True)
-        return rows[0]
+        return row_to_context(rows[0])
         
     # 2. Extract date from gameid
     game_date = None
@@ -184,8 +192,11 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
     sport_prefix = sport_code[:3].upper()
     
     # Query candidate games on same date/sport
-    c.execute(f"SELECT {query_cols} FROM sports.data WHERE date::date = %s::date AND (left(sport, 3) = %s OR left(sport, 4) = %s)", 
-              (game_date, sport_prefix, sport_prefix))
+    c.execute(
+        f"SELECT {query_cols} FROM sports.data "
+        "WHERE date::date = %s::date AND left(upper(sport), 3) = %s",
+        (game_date, sport_prefix),
+    )
     candidates = c.fetchall()
     
     if not candidates:
@@ -198,6 +209,8 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
     for cand in candidates:
         home = cand[3]
         away = cand[4]
+        if not home or not away:
+            continue
         
         home_aliases = get_team_aliases(home, sport_prefix)
         away_aliases = get_team_aliases(away, sport_prefix)
@@ -211,12 +224,12 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
             best_cand = cand
             
     if best_score >= 120:
-        return best_cand
+        return row_to_context(best_cand)
         
     return None
 
 def format_percentage(val):
-    if val is None:
+    if val is None or val < 0:
         return "N/A"
     return f"{int(val)}%"
 
@@ -227,77 +240,142 @@ def format_value(val, fmt=""):
         return f"${val:,.2f}"
     return str(val)
 
-def generate_markdown(row):
-    if not row:
-        return "No splits data found."
-        
-    (
-        id, date, sport, home_team, away_team,
-        tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_dk_t, cash_dk_t,
-        tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml, tickets_circa_t, cash_circa_t,
-        tickets_pk, cash_pk, tickets_pk_ml, cash_pk_ml, tickets_pk_t, cash_pk_t,
-        total_wagered_pk, num_bets_pk, lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
-        close_spread_pk, close_total_pk, close_ml_pk,
-        tickets, cash, tickets_t, cash_t, tickets_pg_ml, cash_pg_ml,
-        open_spread, close_spread, total_line, open_total, close_total, open_ml, close_ml
-    ) = row
 
-    md = []
-    md.append(f"## Betting Splits for {away_team} @ {home_team}")
-    md.append(f"**Date/Time:** {date} | **Sport:** {sport}\n")
-    
-    # Table header
-    md.append("| Source | Spread Tickets | Spread Cash | Moneyline Tickets | Moneyline Cash | Total Tickets | Total Cash |")
-    md.append("|---|---|---|---|---|---|---|")
-    
-    # Add DraftKings
-    md.append(f"| DraftKings | {format_percentage(tickets_dk)} | {format_percentage(cash_dk)} | {format_percentage(tickets_dk_ml)} | {format_percentage(cash_dk_ml)} | {format_percentage(tickets_dk_t)} | {format_percentage(cash_dk_t)} |")
-    
-    # Add Circa
-    md.append(f"| Circa | {format_percentage(tickets_circa)} | {format_percentage(cash_circa)} | {format_percentage(tickets_circa_ml)} | {format_percentage(cash_circa_ml)} | {format_percentage(tickets_circa_t)} | {format_percentage(cash_circa_t)} |")
-    
-    # Add Pikkit
-    md.append(f"| Pikkit | {format_percentage(tickets_pk)} | {format_percentage(cash_pk)} | {format_percentage(tickets_pk_ml)} | {format_percentage(cash_pk_ml)} | {format_percentage(tickets_pk_t)} | {format_percentage(cash_pk_t)} |")
-    
-    # # Add Pregame
-    # md.append(f"| Pregame | {format_percentage(tickets)} | {format_percentage(cash)} | {format_percentage(tickets_pg_ml)} | {format_percentage(cash_pg_ml)} | {format_percentage(tickets_t)} | {format_percentage(cash_t)} |")
-    
-    md.append("\n### Line & Market Context")
-    md.append(f"- **Opening Spread:** {format_value(open_spread)} | **Closing Spread:** {format_value(close_spread)}")
-    md.append(f"- **Opening Total:** {format_value(open_total)} | **Closing Total:** {format_value(close_total)}")
-    md.append(f"- **Opening Moneyline:** {format_value(open_ml)} | **Closing Moneyline:** {format_value(close_ml)}")
-    
-    # Pikkit specifics
-    md.append("\n### Pikkit Community Action Details")
-    md.append(f"- **Total Wagered:** {format_value(total_wagered_pk, '$')} | **Total Number of Bets:** {format_value(num_bets_pk)}")
-    md.append(f"- **Line Movement (Pikkit):** Spread: {format_percentage(lm_spread_change_pk)} | Total: {format_percentage(lm_total_change_pk)} | ML: {format_percentage(lm_ml_change_pk)}")
-    
+def inverse_percentage(value):
+    if value is None or value < 0:
+        return None
+    return 100 - value
+
+
+def split_values(tickets, cash):
+    if tickets is None or cash is None or tickets < 0 or cash < 0:
+        return None
+    return tickets, cash, cash - tickets
+
+
+def format_split_cell(values):
+    if values is None:
+        return "N/A"
+    tickets, cash, gap = values
+    return f"{int(tickets)}/{int(cash)}/{int(gap):+d}"
+
+
+def combined_gap(values):
+    gaps = [value[2] for value in values if value is not None]
+    if not gaps:
+        return "N/A"
+    return f"{int(sum(gaps)):+d}"
+
+
+def format_line(value):
+    if value is None:
+        return "N/A"
+    number = float(value)
+    if number == 0:
+        return "PK"
+    if number.is_integer():
+        return f"{int(number):+d}"
+    return f"{number:+g}"
+
+
+def format_movement(value):
+    if value is None:
+        return "N/A"
+    return f"{float(value):+g}%"
+
+
+def generate_markdown(context):
+    if not context:
+        return "No splits data found."
+
+    dk_spread = split_values(context["tickets_dk"], context["cash_dk"])
+    dk_total = split_values(context["tickets_dk_t"], context["cash_dk_t"])
+    dk_ml = split_values(context["tickets_dk_ml"], context["cash_dk_ml"])
+    circa_spread = split_values(context["tickets_circa"], context["cash_circa"])
+    circa_total = split_values(context["tickets_circa_t"], context["cash_circa_t"])
+    circa_ml = split_values(context["tickets_circa_ml"], context["cash_circa_ml"])
+
+    # Pikkit stores home-side spread/ML percentages. Invert them so every row
+    # below represents away spread, over total, and away moneyline.
+    pikkit_spread = split_values(
+        inverse_percentage(context["tickets_pk"]),
+        inverse_percentage(context["cash_pk"]),
+    )
+    pikkit_total = split_values(context["tickets_pk_t"], context["cash_pk_t"])
+    pikkit_ml = split_values(
+        inverse_percentage(context["tickets_pk_ml"]),
+        inverse_percentage(context["cash_pk_ml"]),
+    )
+
+    md = [
+        f"## {context['away_team']} @ {context['home_team']}",
+        f"Date/time: {context['date']} | Sport: {context['sport']} | DK ID: {context['dk_id']}",
+        "",
+        "Percent cells are tickets/cash/gap, where gap = cash - tickets.",
+        "| Source | Away spread T/C/G | Over total T/C/G | Away ML T/C/G |",
+        "|---|---:|---:|---:|",
+        f"| DraftKings | {format_split_cell(dk_spread)} | {format_split_cell(dk_total)} | {format_split_cell(dk_ml)} |",
+        f"| Circa | {format_split_cell(circa_spread)} | {format_split_cell(circa_total)} | {format_split_cell(circa_ml)} |",
+        f"| Pikkit | {format_split_cell(pikkit_spread)} | {format_split_cell(pikkit_total)} | {format_split_cell(pikkit_ml)} |",
+        f"| Combined gap | {combined_gap((dk_spread, circa_spread, pikkit_spread))} | {combined_gap((dk_total, circa_total, pikkit_total))} | {combined_gap((dk_ml, circa_ml, pikkit_ml))} |",
+        "",
+        f"DK away lines: spread {format_line(context['line_spread_dk'])}, total {format_line(context['line_total_dk'])}, ML {format_line(context['line_moneyline_dk'])}.",
+        f"Pikkit home/current lines: spread {format_line(context['close_spread_pk'])}, total {format_line(context['close_total_pk'])}, ML {format_line(context['close_ml_pk'])}.",
+        f"Pikkit movement: spread {format_movement(context['lm_spread_change_pk'])}, total {format_movement(context['lm_total_change_pk'])}, ML {format_movement(context['lm_ml_change_pk'])}.",
+        f"Pikkit volume: {format_value(context['total_wagered_pk'], '$')} across {format_value(context['num_bets_pk'])} bets.",
+    ]
     return "\n".join(md)
 
-def generate_game_splits_context(c, gameid, date_str, sport_code, pick_text):
+
+def write_context_markdown(content, context_id):
+    os.makedirs("todays_splits", exist_ok=True)
+    safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(context_id))
+    filename = f"game_splits_{safe_id}.md"
+    filepath = os.path.join("todays_splits", filename)
+    with open(filepath, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"[splits_helper] Wrote database game splits context to {filepath}")
+    return filename
+
+
+def generate_game_splits_context(
+    c,
+    gameid,
+    date_str,
+    sport_code,
+    pick_text,
+    context_id=None,
+    write_missing_context=False,
+):
     """
     Looks up a game in the database, formats its splits, writes to todays_splits/game_splits_{gameid}.md,
     and returns the filename (e.g. 'game_splits_{gameid}.md') or None if not found/error.
     """
     try:
-        row = find_game_in_db(c, gameid, date_str, sport_code, pick_text)
-        if not row:
+        context = find_game_in_db(c, gameid, date_str, sport_code, pick_text)
+        if not context:
             print(f"[splits_helper] No database splits match found for {gameid} ({pick_text})")
-            return None
-            
-        markdown_content = generate_markdown(row)
+            if not write_missing_context:
+                return None
+            markdown_content = (
+                "## Betting splits unavailable\n"
+                f"Pick: {pick_text}\nDK ID: {gameid}\n"
+                "No matching sports.data row was found; no broad markdown files were substituted.\n"
+            )
+        else:
+            markdown_content = generate_markdown(context)
         
-        # Ensure todays_splits exists
-        os.makedirs("todays_splits", exist_ok=True)
-        
-        filename = f"game_splits_{gameid}.md"
-        filepath = os.path.join("todays_splits", filename)
-        
-        with open(filepath, "w", encoding="utf-8") as f:
-            f.write(markdown_content)
-            
-        print(f"[splits_helper] Wrote database game splits context to {filepath}")
-        return filename
+        return write_context_markdown(markdown_content, context_id or gameid)
     except Exception as e:
         print(f"[splits_helper] Error generating game splits context: {e}")
+        if write_missing_context:
+            try:
+                return write_context_markdown(
+                    "## Betting splits unavailable\n"
+                    f"Pick: {pick_text}\nDK ID: {gameid}\n"
+                    f"Database context generation failed: {type(e).__name__}.\n",
+                    context_id or gameid,
+                )
+            except Exception as write_error:
+                print(f"[splits_helper] Error writing missing-data context: {write_error}")
         return None

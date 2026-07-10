@@ -9,11 +9,14 @@ import psycopg2
 from bs4 import BeautifulSoup
 from subprocess import call
 
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
+
 #--- Configuration & DB Connection ---
 try:
     conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
     conn.autocommit = True
     cur = conn.cursor()
+    ensure_dk_line_columns(cur)
 except Exception as e:
     print(f"I am unable to connect to the database: {e}")
     sys.exit(1)
@@ -71,6 +74,16 @@ def parse_perc(text):
     except:
         return -1
 
+
+def parse_line(text):
+    cleaned = text.replace('\u2212', '-').replace(',', '').strip().upper()
+    if cleaned in {'', '-', 'N/A'}:
+        return None
+    if cleaned in {'PK', 'PICK', 'PICKEM', "PICK'EM", 'EVEN'}:
+        return 0.0
+    match = re.search(r'[+-]?\d+(?:\.\d+)?', cleaned)
+    return float(match.group(0)) if match else None
+
 def parse_dkid(row):
     btn = row.find('button', class_='sp-act-history')
     if btn and btn.has_attr('data-gamecode'):
@@ -126,8 +139,6 @@ leagues_to_process.sort(key=lambda x: x['games'], reverse=True)
 
 
 # 3. Iterate through leagues
-query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date, away_team, home_team) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, dk_id=EXCLUDED.dk_id, sport=EXCLUDED.sport RETURNING id"
-
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
     league_id = league_info['league']
@@ -160,11 +171,7 @@ for league_info in leagues_to_process:
         
         try:
             sport_id = sport_name
-            clean_date_tag = header_th.find('span', class_='sp-short')
-            if clean_date_tag:
-                date_val = dt.datetime.strptime(clean_date_tag.text.strip() + " 2026", "%b %d %Y")
-            else:
-                date_val = dt.datetime.now()
+            date_val = parse_vsin_section_date(header_th)
         except Exception as e:
             print(f"Date parsing error: {e}")
             date_val = dt.datetime.now()
@@ -178,6 +185,8 @@ for league_info in leagues_to_process:
                 if len(away_data) < 11: continue
 
                 gameid = parse_dkid(away_row)
+                if gameid == "n/a":
+                    gameid = None
                 away_link = away_row.find('td', class_='sp-cell-team')
                 home_link = home_row.find('td', class_='sp-cell-team')
                 if not away_link or not home_link: continue
@@ -192,15 +201,32 @@ for league_info in leagues_to_process:
                 h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
                 h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
                 h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
+                line_spread = parse_line(away_data[2].text)
+                line_total = parse_line(away_data[5].text)
+                line_moneyline = parse_line(away_data[8].text)
 
                 if print_all:
                     print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
 
-                cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
-                if cur.rowcount > 0:
-                    print(f"DB Update Success: {gameid}")
-                else:
-                    if print_all: print("No matching DB record.")
+                result = upsert_dk_game(
+                    cur,
+                    tickets_spread=t_rl,
+                    tickets_total=t_tot,
+                    tickets_moneyline=t_ml,
+                    cash_spread=h_rl,
+                    cash_total=h_tot,
+                    cash_moneyline=h_ml,
+                    line_spread=line_spread,
+                    line_total=line_total,
+                    line_moneyline=line_moneyline,
+                    dk_id=gameid,
+                    sport=sport_id[:3],
+                    game_date=date_val,
+                    away_team=away_team,
+                    home_team=home_team,
+                )
+                if result:
+                    print(f"DB {result[1]} success: {gameid} (row {result[0]})")
 
             except Exception as e:
                 print(f"Error processing row pair: {e}")

@@ -10,7 +10,6 @@ from slack_sdk.web import WebClient
 from slack_sdk.socket_mode.builtin import SocketModeClient
 from slack_sdk.socket_mode.response import SocketModeResponse
 import time
-import glob
 import re
 import datetime
 import shutil
@@ -290,75 +289,29 @@ def refresh_splits_for_game(gameid, sport_name):
             print(f"Error running mdconvert.py: {e}")
 
 def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
-    cleaned = re.sub(r'[-+]\d+(\.\d+)?', '', pick_text)
-    cleaned = re.sub(r'\b(Over|Under|O/U)\b.*', '', cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r'\b(vs|at|@)\b', ' ', cleaned, flags=re.IGNORECASE)
-    words = [w.strip() for w in cleaned.split() if w.strip()]
-    
-    splits_dir = os.path.join(REPO_DIR, "todays_splits")
-    md_files = glob.glob(os.path.join(splits_dir, "*.md"))
-    minimal_blocks = []
-    
-    for fpath in md_files:
-        if "game_splits_" in fpath:
-            continue
-        try:
-            with open(fpath, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-        except Exception:
-            continue
-            
-        for i, line in enumerate(lines):
-            if not line.strip().startswith("|"):
-                continue
-            matched = False
-            for w in words:
-                if len(w) > 2 and w.lower() in line.lower():
-                    matched = True
-                    break
-            if matched:
-                header_line = None
-                sep_line = None
-                for j in range(i - 1, -1, -1):
-                    l = lines[j].strip()
-                    if not l.startswith("|"):
-                        break
-                    if "---" in l:
-                        sep_line = l
-                    elif "Handle" in l or "Spread" in l or "Money" in l or "Tickets" in l:
-                        header_line = l
-                        break
-                        
-                other_line = None
-                if "↺" in line:
-                    if i + 1 < len(lines) and lines[i+1].strip().startswith("|"):
-                        other_line = lines[i+1].strip()
-                else:
-                    if i - 1 >= 0 and lines[i-1].strip().startswith("|") and "---" not in lines[i-1] and "Handle" not in lines[i-1]:
-                        other_line = lines[i-1].strip()
-                        
-                if header_line and sep_line:
-                    block = f"### Splits from {os.path.basename(fpath)}\n\n"
-                    block += f"{header_line}\n"
-                    block += f"{sep_line}\n"
-                    if other_line and "↺" not in line:
-                        block += f"{other_line}\n"
-                    block += f"{line.strip()}\n"
-                    if other_line and "↺" in line:
-                        block += f"{other_line}\n"
-                    block += "\n"
-                    minimal_blocks.append(block)
-                    break
-                    
-    if minimal_blocks:
-        output_content = f"## Betting Splits for Matchup\n**Pick:** {pick_text} | **Game ID:** {gameid}\n\n" + "\n".join(minimal_blocks)
-        minimal_filename = f"game_splits_{mid}.md"
-        minimal_path = os.path.join(splits_dir, minimal_filename)
-        with open(minimal_path, "w", encoding="utf-8") as f:
-            f.write(output_content)
-        print(f"Created minimal markdown splits file for game {mid}: {minimal_path}")
-        return minimal_filename
-    return None
+    from splits_helper import generate_game_splits_context
+
+    gameid_text = str(gameid or "")
+    if len(gameid_text) >= 8 and gameid_text[:8].isdigit():
+        date_str = f"{gameid_text[:4]}-{gameid_text[4:6]}-{gameid_text[6:8]}"
+    else:
+        date_str = datetime.datetime.now().strftime("%Y-%m-%d")
+
+    conn = db_connect()
+    conn.autocommit = True
+    try:
+        cursor = conn.cursor()
+        return generate_game_splits_context(
+            cursor,
+            gameid_text,
+            date_str,
+            sport_name,
+            pick_text,
+            context_id=mid,
+            write_missing_context=True,
+        )
+    finally:
+        conn.close()
 
 def create_displayed_splits_md_for_game(pick_text, gameid, sport_name, mid, displayed_splits):
     if not displayed_splits:
@@ -628,6 +581,9 @@ def process_event(client, req):
                 minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
         except Exception as e:
             print(f"Error creating minimal MD splits file: {e}")
+
+        if not minimal_file:
+            minimal_file = "NO_DB_CONTEXT.md"
 
         args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
         launch_analysis_jobs(analysis_jobs, args, channel_id, message_ts, mid, reaction_added=reaction_added)

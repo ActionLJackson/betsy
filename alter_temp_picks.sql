@@ -2,6 +2,11 @@
 -- Run after importing an older sports DB:
 --   psql -U postgres sports -f alter_temp_picks.sql
 
+-- DraftKings lines are stored separately from legacy Pregame/Pikkit line fields.
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_spread_dk double precision;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_total_dk double precision;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_moneyline_dk double precision;
+
 CREATE SCHEMA IF NOT EXISTS temp;
 
 CREATE TABLE IF NOT EXISTS temp.picks (
