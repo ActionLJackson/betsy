@@ -52,6 +52,7 @@ os.makedirs(folder_path, exist_ok=True)
 tennis_list = []
 cbase_list = []
 soccer_list = []
+ufc_list = []
 
 
 def combine_markdown_files(markdown_list, output_name):
