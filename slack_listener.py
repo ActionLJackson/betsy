@@ -360,6 +360,29 @@ def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
         return minimal_filename
     return None
 
+def create_displayed_splits_md_for_game(pick_text, gameid, sport_name, mid, displayed_splits):
+    if not displayed_splits:
+        return None
+
+    safe_mid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(mid or "alert"))
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    os.makedirs(splits_dir, exist_ok=True)
+    minimal_filename = f"game_splits_{safe_mid}_displayed.md"
+    minimal_path = os.path.join(splits_dir, minimal_filename)
+    content = (
+        "## Displayed Betting Splits for Alert\n\n"
+        f"**Pick:** {pick_text}\n"
+        f"**Game ID:** {gameid}\n"
+        f"**Sport:** {sport_name}\n\n"
+        "```text\n"
+        f"{displayed_splits.strip()}\n"
+        "```\n"
+    )
+    with open(minimal_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"Created displayed markdown splits file for game {mid}: {minimal_path}")
+    return minimal_filename
+
 def safe_snapshot_name(value):
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_")
 
@@ -590,6 +613,8 @@ def process_event(client, req):
         add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
         reaction_added = True
 
+        displayed_splits = value_data.get("displayed_splits")
+
         # Refresh splits and create minimal MD file before launching the analysis
         try:
             refresh_splits_for_game(gameid, sport)
@@ -598,7 +623,9 @@ def process_event(client, req):
             
         minimal_file = None
         try:
-            minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
+            minimal_file = create_displayed_splits_md_for_game(pick, gameid, sport, mid, displayed_splits)
+            if not minimal_file:
+                minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
         except Exception as e:
             print(f"Error creating minimal MD splits file: {e}")
 
