@@ -9,6 +9,16 @@ DK_LINE_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_moneyline_dk double precision",
 )
 
+SBD_SPLIT_SCHEMA_STATEMENTS = (
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd_t numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd_t numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd_ml numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd_ml numeric",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS modified_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP",
+)
+
 
 UPSERT_DK_GAME_SQL = """
 WITH candidate AS (
@@ -78,6 +88,11 @@ LIMIT 1
 
 def ensure_dk_line_columns(cursor):
     for statement in DK_LINE_SCHEMA_STATEMENTS:
+        cursor.execute(statement)
+
+
+def ensure_sbd_split_columns(cursor):
+    for statement in SBD_SPLIT_SCHEMA_STATEMENTS:
         cursor.execute(statement)
 
 

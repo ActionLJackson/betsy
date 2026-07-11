@@ -1,8 +1,9 @@
 import os
 import re
+from datetime import date as date_type, datetime
 from thefuzz import fuzz
 
-from dk_splits_db import ensure_dk_line_columns
+from dk_splits_db import ensure_dk_line_columns, ensure_sbd_split_columns
 
 TEAM_MAPPINGS = {
     "MLB": {
@@ -160,6 +161,7 @@ CONTEXT_COLUMNS = (
     "total_wagered_pk", "num_bets_pk", "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
     "close_spread_pk", "close_total_pk", "close_ml_pk",
     "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+    "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
 )
 
 
@@ -170,16 +172,36 @@ def count_non_nulls(row):
 def row_to_context(row):
     return dict(zip(CONTEXT_COLUMNS, row))
 
+
+def row_date_matches(row, date_str):
+    row_date = row[1]
+    if isinstance(row_date, datetime):
+        row_date = row_date.date()
+    elif not isinstance(row_date, date_type):
+        try:
+            row_date = datetime.fromisoformat(str(row_date)).date()
+        except (TypeError, ValueError):
+            return False
+    try:
+        requested_date = datetime.fromisoformat(str(date_str)).date()
+    except (TypeError, ValueError):
+        return False
+    return row_date == requested_date
+
 def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
     ensure_dk_line_columns(c)
+    ensure_sbd_split_columns(c)
     query_cols = ", ".join(CONTEXT_COLUMNS)
     
     # 1. Try exact query on dk_id
     c.execute(f"SELECT {query_cols} FROM sports.data WHERE dk_id = %s", (gameid,))
     rows = c.fetchall()
     if rows:
-        # Sort by maximum non-null values to handle duplicate records in sports.data
-        rows.sort(key=count_non_nulls, reverse=True)
+        # Prefer the requested date when stale rows share a reused/mistyped DK ID.
+        rows.sort(
+            key=lambda row: (row_date_matches(row, date_str), count_non_nulls(row)),
+            reverse=True,
+        )
         return row_to_context(rows[0])
         
     # 2. Extract date from gameid
@@ -257,14 +279,25 @@ def format_split_cell(values):
     if values is None:
         return "N/A"
     tickets, cash, gap = values
-    return f"{int(tickets)}/{int(cash)}/{int(gap):+d}"
+    return f"{format_number(tickets)}/{format_number(cash)}/{format_number(gap, signed=True)}"
 
 
 def combined_gap(values):
     gaps = [value[2] for value in values if value is not None]
     if not gaps:
         return "N/A"
-    return f"{int(sum(gaps)):+d}"
+    return format_number(sum(gaps), signed=True)
+
+
+def format_number(value, signed=False):
+    number = float(value)
+    if number.is_integer():
+        text = str(int(number))
+    else:
+        text = f"{number:.2f}".rstrip("0").rstrip(".")
+    if signed and number >= 0:
+        return "+" + text
+    return text
 
 
 def format_line(value):
@@ -294,6 +327,9 @@ def generate_markdown(context):
     circa_spread = split_values(context["tickets_circa"], context["cash_circa"])
     circa_total = split_values(context["tickets_circa_t"], context["cash_circa_t"])
     circa_ml = split_values(context["tickets_circa_ml"], context["cash_circa_ml"])
+    sbd_spread = split_values(context["tickets_sbd"], context["cash_sbd"])
+    sbd_total = split_values(context["tickets_sbd_t"], context["cash_sbd_t"])
+    sbd_ml = split_values(context["tickets_sbd_ml"], context["cash_sbd_ml"])
 
     # Pikkit stores home-side spread/ML percentages. Invert them so every row
     # below represents away spread, over total, and away moneyline.
@@ -317,7 +353,8 @@ def generate_markdown(context):
         f"| DraftKings | {format_split_cell(dk_spread)} | {format_split_cell(dk_total)} | {format_split_cell(dk_ml)} |",
         f"| Circa | {format_split_cell(circa_spread)} | {format_split_cell(circa_total)} | {format_split_cell(circa_ml)} |",
         f"| Pikkit | {format_split_cell(pikkit_spread)} | {format_split_cell(pikkit_total)} | {format_split_cell(pikkit_ml)} |",
-        f"| Combined gap | {combined_gap((dk_spread, circa_spread, pikkit_spread))} | {combined_gap((dk_total, circa_total, pikkit_total))} | {combined_gap((dk_ml, circa_ml, pikkit_ml))} |",
+        f"| SportsBettingDime | {format_split_cell(sbd_spread)} | {format_split_cell(sbd_total)} | {format_split_cell(sbd_ml)} |",
+        f"| Combined gap | {combined_gap((dk_spread, circa_spread, pikkit_spread, sbd_spread))} | {combined_gap((dk_total, circa_total, pikkit_total, sbd_total))} | {combined_gap((dk_ml, circa_ml, pikkit_ml, sbd_ml))} |",
         "",
         f"DK away lines: spread {format_line(context['line_spread_dk'])}, total {format_line(context['line_total_dk'])}, ML {format_line(context['line_moneyline_dk'])}.",
         f"Pikkit home/current lines: spread {format_line(context['close_spread_pk'])}, total {format_line(context['close_total_pk'])}, ML {format_line(context['close_ml_pk'])}.",

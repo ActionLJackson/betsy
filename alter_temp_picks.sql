@@ -7,6 +7,15 @@ ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_spread_dk double precision
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_total_dk double precision;
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_moneyline_dk double precision;
 
+-- SportsBettingDime percentages use the same away/over orientation as DK.
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd_t numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd_t numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd_ml numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd_ml numeric;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS modified_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP;
+
 CREATE SCHEMA IF NOT EXISTS temp;
 
 CREATE TABLE IF NOT EXISTS temp.picks (
@@ -55,6 +64,12 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS update_sports_data_modtime ON sports.data;
+CREATE TRIGGER update_sports_data_modtime
+BEFORE UPDATE ON sports.data
+FOR EACH ROW
+EXECUTE FUNCTION public.update_modified_column();
 
 DROP TRIGGER IF EXISTS update_picks_modtime ON temp.picks;
 CREATE TRIGGER update_picks_modtime

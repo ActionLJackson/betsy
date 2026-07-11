@@ -89,6 +89,9 @@ call([sys.executable, "refresh_pikkit_session.py"])
 print("get pikkit today\n")
 call([sys.executable, "pikkit_get_today.py", "--import_db"])
 
+print("get SportsBettingDime MLB splits\n")
+call([sys.executable, "monitor_sbd_all.py"])
+
 print("init picks...\n")
 call([sys.executable, "monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")

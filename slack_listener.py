@@ -261,9 +261,10 @@ def refresh_splits_for_game(gameid, sport_name):
             did_refresh = True
     elif sport_code == "mlb":
         if check_and_update_ratelimit("mlb"):
-            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "mlb", "--today"], cwd=REPO_DIR)
             subprocess.run([sys.executable, "./monitor_dk_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "mlb", "--today", "--import_db"], cwd=REPO_DIR)
             subprocess.run([sys.executable, "./monitor_circa_all.py", "print"], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./monitor_sbd_all.py"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "nhl":
         if check_and_update_ratelimit("nhl"):
