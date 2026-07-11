@@ -51,15 +51,38 @@ for f in "${LOCAL_FILES[@]}"; do
   fi
 done
 
-# Run codex exec with gpt-5.5 under subscription
-# Output is saved to answer_approval.html
-echo "$COMBINED_PROMPT" | "$CODEX_BIN" exec -m "${OPENAI_MODEL:-gpt-5.5}" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html
+# Use the exact lowercase slugs exposed by the local Codex model catalog.
+DEFAULT_MODEL_CANDIDATES="gpt-5.6-sol,gpt-5.6-luna,gpt-5.6-terra"
+if [ -n "${OPENAI_MODEL_CANDIDATES:-}" ]; then
+  MODEL_LIST="$OPENAI_MODEL_CANDIDATES"
+elif [ -n "${OPENAI_MODEL:-}" ]; then
+  MODEL_LIST="$OPENAI_MODEL,$DEFAULT_MODEL_CANDIDATES"
+else
+  MODEL_LIST="$DEFAULT_MODEL_CANDIDATES"
+fi
 
+IFS=',' read -r -a MODEL_CANDIDATES <<< "$MODEL_LIST"
+MODEL_USED=""
+for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
+  MODEL="${RAW_MODEL#"${RAW_MODEL%%[![:space:]]*}"}"
+  MODEL="${MODEL%"${MODEL##*[![:space:]]}"}"
+  [ -n "$MODEL" ] || continue
 
-if [ -f answer_approval.html ]; then
+  echo "Trying OpenAI Codex model: $MODEL"
+  rm -f answer_approval.html
+  if echo "$COMBINED_PROMPT" | "$CODEX_BIN" --search exec -m "$MODEL" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
+    if [ -s answer_approval.html ]; then
+      MODEL_USED="$MODEL"
+      break
+    fi
+  fi
+  echo "Model $MODEL failed; trying the next candidate."
+done
+
+if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== OpenAI API GPT-5.5: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== OpenAI Codex $MODEL_USED: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.openai.txt
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
   rm -f raw_response_*.txt
@@ -90,6 +113,6 @@ if [ -f answer_approval.html ]; then
   fi
   cp -f approval.md ../
 else
-  echo "Error: codex exec failed or did not generate answer_approval.html"
+  echo "Error: all OpenAI Codex model candidates failed or did not generate answer_approval.html"
   exit 1
 fi

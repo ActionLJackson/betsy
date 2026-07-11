@@ -9,7 +9,7 @@ from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "gpt-5.6-Sol"
+DEFAULT_MODELS = ("gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -121,6 +121,20 @@ def supports_reasoning(model):
     return model.startswith("o") or model.startswith("gpt-5")
 
 
+def model_candidates():
+    configured_candidates = os.environ.get("OPENAI_MODEL_CANDIDATES", "")
+    if configured_candidates.strip():
+        return [
+            model.strip()
+            for model in configured_candidates.split(",")
+            if model.strip()
+        ]
+
+    configured_model = os.environ.get("OPENAI_MODEL", "").strip()
+    candidates = ([configured_model] if configured_model else []) + list(DEFAULT_MODELS)
+    return list(dict.fromkeys(candidates))
+
+
 def rough_token_estimate(text):
     # A cheap preflight sanity check; the API's usage field is authoritative after a run.
     return max(1, (len(text) + 3) // 4)
@@ -182,7 +196,6 @@ def generate():
         file=sys.stderr,
     )
 
-    model = os.environ.get("OPENAI_MODEL", DEFAULT_MODEL)
     timeout = float(os.environ.get("OPENAI_TIMEOUT", "900"))
     truncation = os.environ.get("OPENAI_TRUNCATION", "auto").strip()
     requested_max_output_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "8000"))
@@ -200,7 +213,6 @@ def generate():
 
     client = OpenAI(timeout=timeout)
     request = {
-        "model": model,
         "instructions": (
             "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket to see if it's a sharp bet or not, but takin into acount the whole picture with all data sources like pikkit, dk, and circa" 
             "Betting split data will be found in the attached local markdown splits files."
@@ -228,9 +240,6 @@ def generate():
     }
     if truncation:
         request["truncation"] = truncation
-    if not supports_reasoning(model):
-        request.pop("reasoning", None)
-
     if use_web_search:
         request["tools"] = [
             {
@@ -245,23 +254,46 @@ def generate():
         ]
         request["tool_choice"] = "auto"
 
-    try:
+    response = None
+    model_used = None
+    last_error = None
+    for model in model_candidates():
+        model_request = dict(request)
+        model_request["model"] = model
+        if not supports_reasoning(model):
+            model_request.pop("reasoning", None)
+
+        print(f"[openai-business] Trying model: {model}", file=sys.stderr)
         try:
-            response = client.responses.create(**request)
+            response = client.responses.create(**model_request)
         except Exception as exc:
             if use_web_search:
                 print(
-                    f"[openai-business] WARNING: web-search request failed, retrying without web search: {exc}",
+                    f"[openai-business] WARNING: {model} web-search request failed; "
+                    f"retrying without web search: {exc}",
                     file=sys.stderr,
                 )
-                request.pop("tools", None)
-                request.pop("tool_choice", None)
-                response = client.responses.create(**request)
+                model_request.pop("tools", None)
+                model_request.pop("tool_choice", None)
+                try:
+                    response = client.responses.create(**model_request)
+                except Exception as retry_exc:
+                    last_error = retry_exc
+                    response = None
             else:
-                raise
-    except Exception as exc:
-        print(f"[openai-business] ERROR: OpenAI request failed: {exc}", file=sys.stderr)
+                last_error = exc
+
+        if response is not None:
+            model_used = model
+            break
+
+        print(f"[openai-business] WARNING: {model} failed; trying next model.", file=sys.stderr)
+
+    if response is None or model_used is None:
+        print(f"[openai-business] ERROR: all model candidates failed: {last_error}", file=sys.stderr)
         return 1
+
+    print(f"[openai-business] Model used: {model_used}", file=sys.stderr)
 
     raw_text = (response.output_text or "").strip()
     usage = getattr(response, "usage", None)
