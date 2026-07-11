@@ -28,16 +28,6 @@ GEMINI_ANALYSIS_TIMEOUT = env_timeout("GEMINI_ANALYSIS_TIMEOUT", 900)
 CLAUDE_ANALYSIS_TIMEOUT = env_timeout("CLAUDE_ANALYSIS_TIMEOUT", 1800)
 
 
-def ensure_pick_storage_columns(cursor):
-    statements = [
-        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_claude real",
-        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text",
-        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_openai_text text",
-        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gemini_text text",
-        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_claude_text text",
-    ]
-    for statement in statements:
-        cursor.execute(statement)
 
 def add_bold_encoding(text, use_gemini=False):
     t = text
@@ -234,7 +224,6 @@ if __name__ == "__main__":
         exit(1)
     conn.autocommit = True
     c = conn.cursor()
-    ensure_pick_storage_columns(c)
     try:
         print_all = bool(sys.argv[1] == "print")
     except:

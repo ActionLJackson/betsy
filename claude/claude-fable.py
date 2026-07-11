@@ -3,7 +3,8 @@ import json
 import os
 import sys
 from pathlib import Path
-import anthropic
+import subprocess
+import shutil
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
@@ -117,10 +118,6 @@ def generate():
     load_dotenv(REPO_DIR / ".env")
     load_dotenv(REPO_DIR / "env.txt")
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("[claude-fable] ERROR: ANTHROPIC_API_KEY is not set. Add it to env.txt or .env.local", file=sys.stderr)
-        return 1
-
     prompt = sys.argv[1]
     context_blocks = []
     for arg in sys.argv[2:]:
@@ -130,52 +127,86 @@ def generate():
 
     input_text = build_input_text(prompt, context_blocks)
     model = os.environ.get("CLAUDE_MODEL", DEFAULT_MODEL)
-    max_output_tokens = int(os.environ.get("CLAUDE_MAX_OUTPUT_TOKENS", "4000"))
 
-    print(f"[claude-fable] Sending request to {model}...", file=sys.stderr)
+    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
+    print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
 
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
-    
     system_instructions = (
-        "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame."
-        "Betting split data is in the attached split files."
-        "Dig deep and try to find some good hidden advantages for both sides of the bet."
-        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5)."
-        "Otherwise, do not emit these keywords."
+        "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n"
+        "Betting split data is in the attached split files.\n"
+        "Dig deep and try to find some good hidden advantages for both sides of the bet.\n"
+        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
+        "Otherwise, do not emit these keywords.\n"
+        "You MUST respond ONLY with a valid JSON object matching the JSON schema below. Do not wrap the JSON in markdown code blocks or backticks, and do not include any other text.\n"
+        f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 
+    cmd = [
+        claude_bin,
+        "--print",
+        "--safe-mode",
+        "--output-format", "json",
+        "--allowedTools", "WebSearch",
+        "--permission-mode", "dontAsk",
+        "--model", model,
+        "--no-session-persistence",
+        "--effort", "max",
+        "--system-prompt", system_instructions
+    ]
+
+    print(f"[claude-fable] Sending request via Claude CLI to {model}...", file=sys.stderr)
+
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=max_output_tokens,
-            system=system_instructions,
-            messages=[
-                {"role": "user", "content": input_text}
-            ],
-            tools=[
-                {
-                    "name": "submit_bet_prediction",
-                    "description": "Submit structured handicapping prediction and analysis.",
-                    "input_schema": PREDICTION_SCHEMA
-                }
-            ],
-            tool_choice={"type": "tool", "name": "submit_bet_prediction"},
-            extra_body={
-                "output_config": {
-                    "effort": "max"
-                }
-            }
+        proc = subprocess.run(
+            cmd,
+            input=input_text,
+            text=True,
+            capture_output=True,
+            check=True
         )
-    except Exception as exc:
-        print(f"[claude-fable] ERROR: Anthropic request failed: {exc}", file=sys.stderr)
+        stdout = proc.stdout
+        stderr = proc.stderr
+    except subprocess.CalledProcessError as exc:
+        print(f"[claude-fable] ERROR: Claude CLI failed: {exc}", file=sys.stderr)
+        print(f"Stdout: {exc.stdout}", file=sys.stderr)
+        print(f"Stderr: {exc.stderr}", file=sys.stderr)
         return 1
 
-    # Extract parsed response from tool call arguments
+    # Extract parsed response from JSON output
     try:
-        tool_use_block = next(block for block in response.content if block.type == "tool_use")
-        prediction = tool_use_block.input
+        data = json.loads(stdout.strip())
+        result_text = data.get("result", "")
     except Exception as exc:
-        print(f"[claude-fable] ERROR: Failed to extract prediction schema from tool: {exc}", file=sys.stderr)
+        result_text = None
+        for line in stdout.splitlines():
+            line_str = line.strip()
+            if line_str.startswith("{") and line_str.endswith("}"):
+                try:
+                    data = json.loads(line_str)
+                    result_text = data.get("result", "")
+                    break
+                except:
+                    pass
+        if result_text is None:
+            print(f"[claude-fable] ERROR: Could not parse JSON from Claude CLI: {exc}", file=sys.stderr)
+            print(f"Stdout was: {stdout}", file=sys.stderr)
+            return 1
+
+    # Strip markdown block formatting if present
+    cleaned_result = result_text.strip()
+    if cleaned_result.startswith("```"):
+        lines = cleaned_result.splitlines()
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        cleaned_result = "\n".join(lines).strip()
+
+    try:
+        prediction = json.loads(cleaned_result)
+    except json.JSONDecodeError as exc:
+        print(f"[claude-fable] ERROR: Model returned non-JSON output: {exc}", file=sys.stderr)
+        print(result_text, file=sys.stderr)
         return 1
 
     full_response = build_response_text(prediction)

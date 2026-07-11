@@ -24,17 +24,8 @@ FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or t
 CLAUDE_SYSTEM_PROMPT="You are running inside Slack automation. Produce the final handicapping analysis in one response. Do not defer, promise future work, or ask the user to wait. If external information is unavailable, use the attached context and clearly state the assumption."
 rm -f answer_approval.html approval.md ../approval.md
 
-# Combine prompt and files into a single prompt for claude CLI
-COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
-for f in "${LOCAL_FILES[@]}"; do
-  if [ -f "$f" ]; then
-    COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
-  fi
-done
-
-# Run claude CLI with claude-fable-5 under subscription
-# Save to answer_approval.html
-echo "$COMBINED_PROMPT" | /Users/joe/.local/bin/claude --print --tools "" --no-session-persistence --model claude-fable-5 --effort max --append-system-prompt "$CLAUDE_SYSTEM_PROMPT" > answer_approval.html
+# Run the python wrapper script which handles the Claude CLI invocation and robust parsing
+python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md

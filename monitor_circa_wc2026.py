@@ -26,7 +26,7 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
-filename = "selenium/circa-" + strdate + ".all"
+filename = "selenium/circa.wc2026-" + strdate + ".all"
 if print_all:
     call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?source=CIRCA&sport=WC", filename])
     call(["cp", filename + ".html", "todays_splits/circa.wc2026.html"])
