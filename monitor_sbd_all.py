@@ -21,7 +21,7 @@ EASTERN = ZoneInfo("America/New_York")
 TEAM_CODE_MAPPING = {
     "ATH": "OAK",
     "AZ": "ARI",
-    "CHC": "CUB",
+    "CUB": "CHC",
     "KC": "KAN",
     "SD": "SDG",
     "SF": "SFO",

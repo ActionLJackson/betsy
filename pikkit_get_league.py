@@ -7,6 +7,8 @@ import csv
 import requests
 import os
 import gzip
+import subprocess
+import sys
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 
@@ -205,6 +207,22 @@ def write_csv_headers_if_needed(csv_filename):
             ]
             writer.writerow(header)
 
+
+def event_timestamp(info, fallback_date):
+    start_time = info.get('start_time')
+    if not start_time:
+        return fallback_date
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        start_utc = datetime.fromisoformat(start_time.replace('Z', '+00:00'))
+        start_eastern = start_utc.astimezone(ZoneInfo('America/New_York'))
+        return start_eastern.strftime('%Y-%m-%d %H:%M:00')
+    except (TypeError, ValueError) as exc:
+        print(f"Error parsing start_time {start_time}: {exc}")
+        return fallback_date
+
 if __name__ == "__main__":
     from datetime import datetime, timedelta
     import time
@@ -238,14 +256,15 @@ if __name__ == "__main__":
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
     csv_filename = f"pikkit_splits/{args.sport}.csv"
-    if os.path.exists(csv_filename) and not args.append:
-        os.remove(csv_filename)
-    
-    
+    md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
+    os.makedirs(os.path.dirname(csv_filename), exist_ok=True)
     if not args.append:
         if os.path.exists(csv_filename):
             os.remove(csv_filename)
+        if os.path.exists(md_filename):
+            os.remove(md_filename)
     write_csv_headers_if_needed(csv_filename)
+    write_md_headers_if_needed(md_filename)
             
     # Generate list of dates to process
     current_date = start_date
@@ -284,12 +303,6 @@ if __name__ == "__main__":
                 with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
                     json.dump(event_data, f, indent=4)
                 if event_data:
-                    md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
-                    if os.path.exists(md_filename) and not args.append:
-                        os.remove(md_filename)
-                    if os.path.exists(csv_filename) and not args.append:
-                        os.remove(csv_filename)
-                    write_md_headers_if_needed(md_filename)
                     # Extract info
                     info = event_data.get('info', {})
                     event_info = info.get('event_info', {})
@@ -360,7 +373,7 @@ if __name__ == "__main__":
                     # Define row data
                     row_dict = {
                         'event_id': extracted_event_id,
-                        'date': date_str,
+                        'date': event_timestamp(info, date_str),
                         'sport': args.sport.upper(),
                         'home_team': home_team,
                         'road_team': road_team,
@@ -409,7 +422,10 @@ if __name__ == "__main__":
 
     if args.import_db:
         print("\nStarting database import...")
-        import subprocess
         print(f"Running import_to_pgsql.py for {args.sport}...")
-        subprocess.run(["python3", "import_to_pgsql.py", "--sport", args.sport], cwd="/Users/joe/git/betsy/pikkit_splits")
+        subprocess.run(
+            [sys.executable, "import_to_pgsql.py", "--sport", args.sport],
+            cwd=os.path.join(os.path.dirname(os.path.realpath(__file__)), "pikkit_splits"),
+            check=True,
+        )
         print("Database import complete.")

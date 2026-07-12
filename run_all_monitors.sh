@@ -1,0 +1,15 @@
+#!/bin/bash
+# A quick bash script to run the major monitor scripts locally
+
+set -e
+
+echo "=== Running DraftKings Monitor ==="
+python3 monitor_dk_all.py print
+
+echo "=== Running Circa Monitor ==="
+python3 monitor_circa_all.py print
+
+# Note: monitor_sbd_all.py does not accept a positional "print" argument,
+# so we run it directly (which prints update status by default).
+echo "=== Running SportsBettingDime Monitor ==="
+python3 monitor_sbd_all.py
