@@ -12,12 +12,13 @@ from django.views.decorators.http import require_POST
 
 from .board import (
     MARKET_PICK_OPTIONS,
+    SORT_CHOICES,
     SPORT_CHOICES,
     attach_consensus,
     consensus_label,
     fetch_board_rows,
     parse_board_date,
-    latest_board_date,
+    sort_board_rows,
     summarize_rows,
 )
 from .models import ConsensusPrediction, MyView, MyViewTennis, MyViewTotal, VsinPick
@@ -30,18 +31,19 @@ strdate = today_.strftime("%Y-%m-%d")
 @login_required
 def board(request):
     selected_date = parse_board_date(request.GET.get("date"))
-    requested_date = request.GET.get("date")
     selected_sport = (request.GET.get("sport") or "ALL").upper()
     if selected_sport not in SPORT_CHOICES:
         selected_sport = "ALL"
+    selected_sort = (request.GET.get("sort") or "time").lower()
+    if selected_sort not in dict(SORT_CHOICES):
+        selected_sort = "time"
 
     rows = []
     db_error = ""
     consensus_warning = ""
     try:
-        if not requested_date:
-            selected_date = latest_board_date()
         rows = fetch_board_rows(selected_date, selected_sport)
+        rows = sort_board_rows(rows, selected_sort)
         user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
         attach_consensus(rows, user_predictions, count_lookup)
     except DatabaseError as exc:
@@ -53,6 +55,8 @@ def board(request):
         "selected_date": selected_date.isoformat(),
         "selected_sport": selected_sport,
         "sport_choices": SPORT_CHOICES,
+        "selected_sort": selected_sort,
+        "sort_choices": SORT_CHOICES,
         "db_error": db_error,
         "consensus_warning": consensus_warning,
     }

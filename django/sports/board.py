@@ -19,6 +19,13 @@ SPORT_CHOICES = [
     "WOR",
 ]
 
+SORT_CHOICES = [
+    ("time", "Game time"),
+    ("spread", "Largest spread gap"),
+    ("moneyline", "Largest moneyline gap"),
+    ("total", "Largest total gap"),
+]
+
 MARKET_PICK_OPTIONS = {
     "spread": ("away", "home", "pass"),
     "moneyline": ("away", "home", "pass"),
@@ -39,9 +46,10 @@ MARKET_SPECS = [
         "label": "Spread",
         "line_fields": ("close_spread_pk", "close"),
         "sources": [
-            ("dk", "DK", "tickets_dk", "cash_dk"),
-            ("circa", "Circa", "tickets_circa", "cash_circa"),
-            ("pikkit", "Pikkit", "tickets_pk", "cash_pk"),
+            ("dk", "DK", "tickets_dk", "cash_dk", False),
+            ("circa", "Circa", "tickets_circa", "cash_circa", False),
+            ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
+            ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
         ],
     },
     {
@@ -49,9 +57,10 @@ MARKET_SPECS = [
         "label": "Moneyline",
         "line_fields": ("close_ml_pk", "close_ml"),
         "sources": [
-            ("dk", "DK", "tickets_dk_ml", "cash_dk_ml"),
-            ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml"),
-            ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml"),
+            ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
+            ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
+            ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
+            ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
         ],
     },
     {
@@ -59,9 +68,10 @@ MARKET_SPECS = [
         "label": "Total",
         "line_fields": ("close_total_pk", "close_t", "total"),
         "sources": [
-            ("dk", "DK", "tickets_dk_t", "cash_dk_t"),
-            ("circa", "Circa", "tickets_circa_t", "cash_circa_t"),
-            ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t"),
+            ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
+            ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
+            ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
+            ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
         ],
     },
 ]
@@ -107,6 +117,12 @@ BOARD_SQL = """
         d.cash_pk_ml,
         d.tickets_pk_t,
         d.cash_pk_t,
+        d.tickets_sbd,
+        d.cash_sbd,
+        d.tickets_sbd_ml,
+        d.cash_sbd_ml,
+        d.tickets_sbd_t,
+        d.cash_sbd_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -135,20 +151,6 @@ def parse_board_date(value):
         return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
         return date.today()
-
-
-def latest_board_date():
-    sql = """
-        SELECT max(date::date)
-        FROM sports.data
-        WHERE dk_id IS NOT NULL
-           OR tickets_dk IS NOT NULL
-           OR tickets_dk_t IS NOT NULL
-           OR tickets_dk_ml IS NOT NULL
-    """
-    with connection.cursor() as cursor:
-        cursor.execute(sql)
-        return cursor.fetchone()[0] or date.today()
 
 
 def fetch_board_rows(board_date=None, sport="ALL"):
@@ -206,9 +208,9 @@ def normalize_board_row(raw):
 def build_market(raw, spec):
     sources = []
     gaps = []
-    for key, label, tickets_field, cash_field in spec["sources"]:
-        tickets = _to_int(raw.get(tickets_field))
-        cash = _to_int(raw.get(cash_field))
+    for key, label, tickets_field, cash_field, invert in spec["sources"]:
+        tickets = normalize_percentage(raw.get(tickets_field), invert)
+        cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
             continue
         gap = compute_gap(tickets, cash)
@@ -230,9 +232,10 @@ def build_market(raw, spec):
             }
         )
 
-    combined_gap = sum(gaps) if gaps else None
+    combined_gap = _clean_number(sum(gaps)) if gaps else None
     avg_gap = round(combined_gap / len(gaps), 1) if gaps else None
     line_value = first_present(raw, spec["line_fields"])
+    sharp_pick = sharp_pick_for_market(spec["key"], combined_gap)
 
     return {
         "key": spec["key"],
@@ -245,6 +248,9 @@ def build_market(raw, spec):
         "avg_gap_label": _format_gap(avg_gap),
         "level": signal_level(combined_gap),
         "pressure_label": pressure_label(combined_gap),
+        "sharp_pick": sharp_pick,
+        "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
+        "sharp_reason": sharp_reason(spec["key"], combined_gap),
         "line": line_value,
         "line_label": _format_line(line_value),
         "prediction": "",
@@ -256,7 +262,51 @@ def build_market(raw, spec):
 def compute_gap(tickets, cash):
     if tickets is None or cash is None:
         return None
-    return int(round(tickets - cash))
+    return _clean_number(tickets - cash)
+
+
+def normalize_percentage(value, invert=False):
+    value = _to_number(value)
+    if value is None:
+        return None
+    return _clean_number(100 - value) if invert else value
+
+
+def sharp_pick_for_market(market, gap):
+    if gap is None or gap == 0:
+        return ""
+    if market == "total":
+        return "over" if gap < 0 else "under"
+    return "away" if gap < 0 else "home"
+
+
+def sharp_pick_label(pick, row):
+    if pick == "away":
+        return row.get("away_team") or "Away"
+    if pick == "home":
+        return row.get("home_team") or "Home"
+    return PICK_LABELS.get(pick, "")
+
+
+def sharp_reason(market, gap):
+    if gap is None or gap == 0:
+        return "No directional lean"
+    if market == "total":
+        return "Negative favors Over" if gap < 0 else "Positive favors Under"
+    return "Negative favors road" if gap < 0 else "Positive favors home"
+
+
+def sort_board_rows(rows, sort_key):
+    market_indexes = {"spread": 0, "moneyline": 1, "total": 2}
+    market_index = market_indexes.get(sort_key)
+    if market_index is None:
+        return rows
+
+    def sort_value(row):
+        gap = row["markets"][market_index]["combined_gap"]
+        return (gap is None, -abs(float(gap or 0)))
+
+    return sorted(rows, key=sort_value)
 
 
 def signal_level(gap):
@@ -351,11 +401,13 @@ def attach_consensus(rows, user_predictions, count_lookup):
             counts = count_lookup.get(key, Counter())
             market["prediction"] = prediction.pick if prediction else ""
             market["consensus_label"] = consensus_label(counts)
-            market["pick_options"] = pick_options_for_market(market["key"], row)
+            market["pick_options"] = pick_options_for_market(
+                market["key"], row, market["sharp_pick"]
+            )
     return rows
 
 
-def pick_options_for_market(market, row):
+def pick_options_for_market(market, row, sharp_pick=""):
     labels = {
         "away": row["away_team"],
         "home": row["home_team"],
@@ -363,7 +415,10 @@ def pick_options_for_market(market, row):
         "under": "Under",
         "pass": "Pass",
     }
-    return [{"value": pick, "label": labels[pick]} for pick in MARKET_PICK_OPTIONS[market]]
+    return [
+        {"value": pick, "label": labels[pick], "is_sharp": pick == sharp_pick}
+        for pick in MARKET_PICK_OPTIONS[market]
+    ]
 
 
 def consensus_label(counts):
@@ -375,21 +430,26 @@ def consensus_label(counts):
     return f"{PICK_LABELS.get(pick, pick.title())} {count}/{total}"
 
 
-def _to_int(value):
+def _to_number(value):
     if value is None:
         return None
     if isinstance(value, Decimal):
         value = float(value)
     try:
-        return int(round(value))
+        return _clean_number(float(value))
     except (TypeError, ValueError):
         return None
+
+
+def _clean_number(value):
+    value = round(float(value), 2)
+    return int(value) if value.is_integer() else value
 
 
 def _format_percent(value):
     if value is None:
         return "-"
-    return f"{value}%"
+    return f"{value:g}%" if isinstance(value, float) else f"{value}%"
 
 
 def _format_gap(value):

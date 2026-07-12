@@ -186,7 +186,7 @@ for container in all_sports_containers:
     except Exception as e:
         print("Error parsing header:", e)
 
-    query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s, dk_id=%s where left(sport, 3)=%s and (date::date=%s::date and (away_team=%s or home_team=%s)) returning id"
+    query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s where dk_id=%s returning id"
 
     # Iterate through rows in pairs (Away row, then Home row)
     all_rows = tbody.find_all('tr', class_='sp-row')
@@ -247,7 +247,7 @@ for container in all_sports_containers:
 
             
             # Execute Update
-            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid, sport_id, date, away_team, home_team))
+            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid))
             
             if cur.rowcount > 0:
                 res = cur.fetchone()

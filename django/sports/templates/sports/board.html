@@ -1,0 +1,186 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Market Board | Betsy{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <p class="eyebrow">Live Market Board</p>
+        <h1>Consensus Gaps</h1>
+        <p class="hero-copy">
+            Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+        </p>
+    </div>
+    <form class="filters" method="get">
+        <label>
+            Date
+            <input type="date" name="date" value="{{ selected_date }}">
+        </label>
+        <label>
+            Sport
+            <select name="sport">
+                {% for sport in sport_choices %}
+                    <option value="{{ sport }}" {% if sport == selected_sport %}selected{% endif %}>{{ sport }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Sort
+            <select name="sort">
+                {% for value, label in sort_choices %}
+                    <option value="{{ value }}" {% if value == selected_sort %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary-button" type="submit">Refresh</button>
+    </form>
+</section>
+
+<section class="metric-grid" aria-label="Board summary">
+    <div class="metric">
+        <div class="metric-label">Games</div>
+        <div class="metric-value">{{ summary.game_count }}</div>
+        <div class="metric-detail">{{ summary.market_count }} priced markets</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Strong Gaps</div>
+        <div class="metric-value">{{ summary.strong_count }}</div>
+        <div class="metric-detail">{{ summary.watch_count }} watch gaps</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Avg Sources</div>
+        <div class="metric-value">{{ summary.avg_sources }}</div>
+        <div class="metric-detail">per populated market</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Top Signal</div>
+        {% if summary.top_signal %}
+            <div class="metric-value">{{ summary.top_signal.combined_gap_label }}</div>
+            <div class="metric-detail">{{ summary.top_signal.label }}: {{ summary.top_signal.game }}</div>
+        {% else %}
+            <div class="metric-value">-</div>
+            <div class="metric-detail">No populated gaps</div>
+        {% endif %}
+    </div>
+</section>
+
+{% if db_error %}
+    <div class="notice">{{ db_error }}</div>
+{% endif %}
+
+{% if consensus_warning %}
+    <div class="notice">{{ consensus_warning }}</div>
+{% endif %}
+
+<section class="board-panel">
+    <div class="table-scroll">
+        <table class="board-table">
+            <thead>
+                <tr>
+                    <th>Game</th>
+                    <th>Matched Sources</th>
+                    <th>Spread Gap</th>
+                    <th>Moneyline Gap</th>
+                    <th>Total Gap</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td class="game-cell">
+                            <div class="game-meta">
+                                <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                                <span class="pill">{{ row.date_label }}</span>
+                                {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                                {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
+                            </div>
+                            <div class="teams">
+                                <div class="team">
+                                    <span>{{ row.away_team }}</span>
+                                    <span class="muted">Away</span>
+                                </div>
+                                <div class="team team-home">
+                                    <span>{{ row.home_team }}</span>
+                                    <span class="muted">Home</span>
+                                </div>
+                            </div>
+                            {% if row.dk_id %}
+                                <div class="metric-detail">DK {{ row.dk_id }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="sources">
+                                {% for source in row.source_badges %}
+                                    <span class="pill">{{ source }}</span>
+                                {% empty %}
+                                    <span class="muted">None</span>
+                                {% endfor %}
+                            </div>
+                            {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
+                                <div class="metric-detail">Pikkit {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets</div>
+                            {% endif %}
+                        </td>
+                        {% for market in row.markets %}
+                            <td>
+                                <div class="market-card {{ market.level }}">
+                                    <div class="market-top">
+                                        <div>
+                                            <div class="market-title">{{ market.label }}</div>
+                                            <div class="line-row">
+                                                <span>Line</span>
+                                                <strong>{{ market.line_label }}</strong>
+                                            </div>
+                                        </div>
+                                        <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                            {{ market.combined_gap_label }}
+                                        </div>
+                                    </div>
+                                    <div class="line-row">
+                                        <span>{{ market.pressure_label }}</span>
+                                        <span>{{ market.source_count }} sources</span>
+                                    </div>
+                                    {% if market.sharp_pick %}
+                                        <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">
+                                            <span>Sharp lean</span>
+                                            <strong>{{ market.sharp_pick_label }}</strong>
+                                            <small>{{ market.sharp_reason }}</small>
+                                        </div>
+                                    {% endif %}
+                                    <div class="source-list">
+                                        {% for source in market.sources %}
+                                            <div class="source-row">
+                                                <span>{{ source.label }}</span>
+                                                <span class="source-bar">
+                                                    <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
+                                                </span>
+                                                <strong>{{ source.gap_label }}</strong>
+                                            </div>
+                                        {% empty %}
+                                            <div class="muted">No matched splits</div>
+                                        {% endfor %}
+                                    </div>
+                                    <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                                        {% for option in market.pick_options %}
+                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">{{ option.label }}</button>
+                                        {% endfor %}
+                                        <div class="consensus-summary" data-consensus-summary>{{ market.consensus_label }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                        {% endfor %}
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td class="empty-state" colspan="5">No board rows for {{ selected_date }}.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'sports/board.js' %}"></script>
+{% endblock %}

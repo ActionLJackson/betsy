@@ -1,0 +1,109 @@
+{% extends "sports/base.html" %}
+
+{% block title %}VSiN Picks | Betsy{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <p class="eyebrow">VSiN Pick Stream</p>
+        <h1>Expert Picks</h1>
+        <p class="hero-copy">
+            Live VSiN pick feed with stored model scores and analysis text from OpenAI, Gemini, and Claude.
+        </p>
+    </div>
+    <form class="filters" method="get">
+        <label>
+            Rows
+            <select name="limit">
+                {% for option in limit_options %}
+                    <option value="{{ option }}" {% if option == limit %}selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary-button" type="submit">Refresh</button>
+    </form>
+</section>
+
+<section class="metric-grid" aria-label="VSiN summary">
+    <div class="metric">
+        <div class="metric-label">Picks</div>
+        <div class="metric-value">{{ summary.pick_count }}</div>
+        <div class="metric-detail">{{ summary.db_backed_count }} with DB records</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Analyzed</div>
+        <div class="metric-value">{{ summary.analyzed_count }}</div>
+        <div class="metric-detail">{{ summary.pending_count }} pending model text</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Avg Score</div>
+        <div class="metric-value">{{ summary.avg_score_label }}</div>
+        <div class="metric-detail">across stored model scores</div>
+    </div>
+    <div class="metric">
+        <div class="metric-label">Source</div>
+        <div class="metric-value">{{ summary.source_label }}</div>
+        <div class="metric-detail">{{ vsin_source_path }}</div>
+    </div>
+</section>
+
+{% if db_warning %}
+    <div class="notice">{{ db_warning }}</div>
+{% endif %}
+
+{% if file_warning %}
+    <div class="notice">{{ file_warning }}</div>
+{% endif %}
+
+<section class="pick-stream" aria-label="VSiN picks">
+    {% for row in rows %}
+        <article class="pick-row">
+            <div class="pick-row-head">
+                <div>
+                    <div class="game-meta">
+                        {% if row.sport %}<span class="pill pill-green">{{ row.sport }}</span>{% endif %}
+                        {% if row.book %}<span class="pill">{{ row.book }}</span>{% endif %}
+                        {% if row.is_prop %}<span class="pill">Prop</span>{% endif %}
+                        {% if row.result_label %}<span class="pill {{ row.result_class }}">{{ row.result_label }}</span>{% endif %}
+                        {% if row.db_backed %}<span class="pill">DB</span>{% else %}<span class="pill">Markdown</span>{% endif %}
+                    </div>
+                    <h2>{{ row.expert_name|default:"Unknown Expert" }}</h2>
+                    {% if row.show_name %}<div class="metric-detail">{{ row.show_name }}</div>{% endif %}
+                </div>
+                <div class="pick-score">
+                    <span>Avg</span>
+                    <strong>{{ row.average_score_label }}</strong>
+                </div>
+            </div>
+
+            <div class="pick-body">
+                <div class="pick-text">{{ row.pick_text|default:"No pick text captured yet." }}</div>
+                <div class="pick-meta">
+                    {% if row.event_date %}<span>{{ row.event_date }}</span>{% endif %}
+                    {% if row.event_time %}<span>{{ row.event_time }}</span>{% endif %}
+                    {% if row.vsingameid %}<span>{{ row.vsingameid }}</span>{% endif %}
+                    {% if row.mid %}<span>mid {{ row.mid }}</span>{% endif %}
+                </div>
+            </div>
+
+            <div class="model-grid">
+                {% for provider in row.providers %}
+                    <details class="model-panel {{ provider.score_class }}">
+                        <summary>
+                            <span>{{ provider.label }}</span>
+                            <strong>{{ provider.score_label }}</strong>
+                        </summary>
+                        {% if provider.text %}
+                            <div class="model-text">{{ provider.text|linebreaksbr }}</div>
+                        {% else %}
+                            <div class="muted model-empty">No model text stored yet.</div>
+                        {% endif %}
+                    </details>
+                {% endfor %}
+            </div>
+        </article>
+    {% empty %}
+        <div class="empty-state">No VSiN picks found.</div>
+    {% endfor %}
+</section>
+{% endblock %}

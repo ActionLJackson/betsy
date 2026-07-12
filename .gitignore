@@ -7,6 +7,7 @@ gemini/last_model_used.txt
 gemini/slack-msg-ts.txt
 gemini/slack-msg-ts-*.txt
 *.html
+!django/sports/templates/**/*.html
 *.html2
 *.html.gz
 *.html2.gz

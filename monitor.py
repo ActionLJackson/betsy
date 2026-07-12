@@ -83,8 +83,8 @@ if args.first_run:
     call([sys.executable, "monitor_dk_all.py", "print"])
     call([sys.executable, "monitor_dk_other.py", "print"])
 
-print("checking and refreshing pikkit session if needed...\n")
-call([sys.executable, "refresh_pikkit_session.py"])
+# print("checking and refreshing pikkit session if needed...\n")
+# call([sys.executable, "refresh_pikkit_session.py"])
 
 print("get pikkit today\n")
 call([sys.executable, "pikkit_get_today.py", "--import_db"])

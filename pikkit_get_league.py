@@ -401,7 +401,7 @@ if __name__ == "__main__":
                         writer.writerow(row)
                 
                     # Sleep briefly to avoid getting rate limited by their API
-                    time.sleep(3)
+                    time.sleep(10)
         else:
             print(f"No valid event data found for {date_str}.")
             
