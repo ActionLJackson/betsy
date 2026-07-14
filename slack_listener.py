@@ -15,6 +15,23 @@ import re
 import datetime
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+ANALYSIS_PROVIDERS = {
+    "openai": {
+        "script_dir": "openai",
+        "script_name": "openai-business.sh",
+        "label": "OpenAI",
+    },
+    "gemini": {
+        "script_dir": "gemini",
+        "script_name": "gemini3-free.sh",
+        "label": "Gemini",
+    },
+    "claude": {
+        "script_dir": "claude",
+        "script_name": "claude-fable.sh",
+        "label": "Claude",
+    },
+}
 
 def discover_antigravity_credentials():
     # Attempt to locate active language server process and extract its port/token.
@@ -333,6 +350,52 @@ def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
         return minimal_filename
     return None
 
+def create_displayed_splits_md_for_game(pick_text, gameid, sport_name, mid, displayed_splits):
+    if not displayed_splits:
+        return None
+
+    safe_mid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(mid or "alert"))
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    os.makedirs(splits_dir, exist_ok=True)
+    minimal_filename = f"game_splits_{safe_mid}_displayed.md"
+    minimal_path = os.path.join(splits_dir, minimal_filename)
+    content = (
+        "## Displayed Betting Splits for Alert\n\n"
+        f"**Pick:** {pick_text}\n"
+        f"**Game ID:** {gameid}\n"
+        f"**Sport:** {sport_name}\n\n"
+        "```text\n"
+        f"{displayed_splits.strip()}\n"
+        "```\n"
+    )
+    with open(minimal_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"Created displayed markdown splits file for game {mid}: {minimal_path}")
+    return minimal_filename
+
+def selected_analysis_providers(action_id, value_data):
+    if "all_models_analysis" in action_id or value_data.get("model") == "all":
+        return ["openai", "gemini", "claude"]
+    if "openai_analysis" in action_id:
+        return ["openai"]
+    if "gemini_analysis" in action_id:
+        return ["gemini"]
+    if "claude_analysis" in action_id:
+        return ["claude"]
+    return []
+
+def launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport, minimal_file, channel_id):
+    provider = ANALYSIS_PROVIDERS[provider_key]
+    args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
+    cmd = ["bash", provider["script_name"]] + args
+    cwd_path = os.path.join(REPO_DIR, provider["script_dir"])
+
+    print(f"Spawning background job: {cmd} in {cwd_path}")
+    env = os.environ.copy()
+    env["SLACK_CHANNEL_ID"] = channel_id
+    subprocess.Popen(cmd, cwd=cwd_path, env=env)
+    print(f"Successfully launched background {provider['label']} analysis.")
+
 def add_slack_reaction(channel, timestamp, name):
     try:
         web_client.reactions_add(channel=channel, name=name, timestamp=timestamp)
@@ -395,21 +458,11 @@ def process_event(client, req):
 
     print(f"Received interactive action '{action_id}' for pick mid={mid} at ts {message_ts}")
 
-    if "openai_analysis" in action_id or "gemini_analysis" in action_id or "claude_analysis" in action_id:
-        if "openai" in action_id:
-            script_dir = "openai"
-            script_name = "openai-business.sh"
-            model_label = "OpenAI"
-        elif "gemini" in action_id:
-            script_dir = "gemini"
-            script_name = "gemini3-free.sh"
-            model_label = "Gemini"
-        else:
-            script_dir = "claude"
-            script_name = "claude-fable.sh"
-            model_label = "Claude"
-        
-        # Refresh splits and create minimal MD file before launching the analysis
+    analysis_providers = selected_analysis_providers(action_id, value_data)
+    if analysis_providers:
+        displayed_splits = value_data.get("displayed_splits")
+
+        # Refresh splits and create one minimal MD file before launching analysis.
         try:
             refresh_splits_for_game(gameid, sport)
         except Exception as e:
@@ -417,25 +470,17 @@ def process_event(client, req):
             
         minimal_file = None
         try:
-            minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
+            minimal_file = create_displayed_splits_md_for_game(pick, gameid, sport, mid, displayed_splits)
+            if not minimal_file:
+                minimal_file = create_minimal_md_for_game(pick, gameid, sport, mid)
         except Exception as e:
             print(f"Error creating minimal MD splits file: {e}")
 
-        args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
-        cmd = ["bash", script_name] + args
-        cwd_path = os.path.join(REPO_DIR, script_dir)
-        
-        print(f"Spawning background job: {cmd} in {cwd_path}")
         add_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")
-        
+
         try:
-            # Copy environment and inject SLACK_CHANNEL_ID
-            env = os.environ.copy()
-            env["SLACK_CHANNEL_ID"] = channel_id
-            
-            # Spawn the shell script in the background
-            subprocess.Popen(cmd, cwd=cwd_path, env=env)
-            print(f"Successfully launched background {model_label} analysis.")
+            for provider_key in analysis_providers:
+                launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport, minimal_file, channel_id)
         except Exception as e:
             print(f"Error spawning background analysis: {e}")
             remove_slack_reaction(channel_id, message_ts, "hourglass_flowing_sand")

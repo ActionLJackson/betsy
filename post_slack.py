@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import subprocess
+import hashlib
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
@@ -254,7 +255,7 @@ def parse_alert_line(line):
         return parsed
 
     patterns = {
-        "cash": r"\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
+        "cash": r"(?<!spread )(?<!total )\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "rotation": r"\brotation number:\s+(?P<value>\S+)",
@@ -383,6 +384,74 @@ def build_pick_actions(pick_text, mid, game_id, expert, sport):
     }
 
 
+def build_displayed_splits_context(pick):
+    lines = [
+        f"Pick: {pick['instruction']}",
+        f"Sport: {pick['sport']}",
+        f"Rotation: {pick['rotation']}",
+        f"Game: {pick['matchup']}",
+        f"Game time: {pick['gametime']}",
+    ]
+    metric_labels = [
+        ("Spread cash", "spread_cash"),
+        ("Cash", "cash"),
+        ("Total cash", "total_cash"),
+        ("PG tickets", "pg_pct"),
+        ("PG gap", "pg_gap"),
+        ("DK tickets", "dk_pct"),
+        ("DK gap", "dk_gap"),
+        ("Circa tickets", "circa_pct"),
+        ("Circa gap", "circa_gap"),
+        ("PG ML gap", "pg_gap_ml"),
+        ("DK ML gap", "dk_gap_ml"),
+        ("Circa ML gap", "circa_gap_ml"),
+        ("Open", "open"),
+        ("Close", "close"),
+        ("Avg bet", "avg_bet"),
+        ("Max bet", "max_bet"),
+    ]
+    for label, key in metric_labels:
+        if pick[key]:
+            lines.append(f"{label}: {pick[key]}")
+    return "\n".join(lines)
+
+
+def stable_alert_mid(pick, line):
+    source = "|".join([
+        pick.get("sport", ""),
+        pick.get("rotation", ""),
+        pick.get("instruction", ""),
+        pick.get("matchup", ""),
+        pick.get("gametime", ""),
+        line,
+    ])
+    digest = hashlib.md5(source.encode("utf-8")).hexdigest()
+    digits = "".join(ch for ch in digest if ch.isdigit())
+    return (digits or "0")[:7]
+
+
+def build_alert_analysis_actions(pick, line):
+    mid = stable_alert_mid(pick, line)
+    displayed_splits = build_displayed_splits_context(pick)
+    if len(displayed_splits) > 1200:
+        displayed_splits = displayed_splits[:1197] + "..."
+    value = json.dumps({
+        "mid": mid,
+        "pick": pick["instruction"],
+        "expert": "strong-monitor",
+        "gameid": pick["rotation"] or mid,
+        "sport": pick["sport"] or "MAJOR",
+        "model": "all",
+        "displayed_splits": displayed_splits,
+    }, separators=(",", ":"))
+    return {
+        "type": "actions",
+        "elements": [
+            build_action_button("Run all models", f"all_models_analysis_{mid}", value, style="primary"),
+        ],
+    }
+
+
 def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, sport):
     blocks = [
         {
@@ -444,6 +513,7 @@ def build_alert_blocks(message):
             if fields:
                 card_section["fields"] = fields
             blocks.append(card_section)
+            blocks.append(build_alert_analysis_actions(pick, line))
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
 

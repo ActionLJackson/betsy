@@ -163,7 +163,8 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
         total_wagered_pk, num_bets_pk, lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
         close_spread_pk, close_total_pk, close_ml_pk,
         tickets, cash, tickets_t, cash_t, tickets_pg_ml, cash_pg_ml,
-        open, close, total, open_t, close_t, open_ml, close_ml
+        open, close, total, open_t, close_t, open_ml, close_ml,
+        tickets_sbd, cash_sbd, tickets_sbd_ml, cash_sbd_ml, tickets_sbd_t, cash_sbd_t
     """
     
     # 1. Try exact query on dk_id
@@ -218,7 +219,16 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
 def format_percentage(val):
     if val is None:
         return "N/A"
-    return f"{int(val)}%"
+    val_float = float(val)
+    if val_float.is_integer():
+        return f"{int(val_float)}%"
+    else:
+        formatted = f"{val_float:.2f}"
+        if formatted.endswith('.00'):
+            return f"{int(val_float)}%"
+        elif formatted.endswith('0'):
+            return f"{val_float:.1f}%"
+        return f"{formatted}%"
 
 def format_value(val, fmt=""):
     if val is None:
@@ -239,7 +249,8 @@ def generate_markdown(row):
         total_wagered_pk, num_bets_pk, lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
         close_spread_pk, close_total_pk, close_ml_pk,
         tickets, cash, tickets_t, cash_t, tickets_pg_ml, cash_pg_ml,
-        open_spread, close_spread, total_line, open_total, close_total, open_ml, close_ml
+        open_spread, close_spread, total_line, open_total, close_total, open_ml, close_ml,
+        tickets_sbd, cash_sbd, tickets_sbd_ml, cash_sbd_ml, tickets_sbd_t, cash_sbd_t
     ) = row
 
     md = []
@@ -258,6 +269,9 @@ def generate_markdown(row):
     
     # Add Pikkit
     md.append(f"| Pikkit | {format_percentage(tickets_pk)} | {format_percentage(cash_pk)} | {format_percentage(tickets_pk_ml)} | {format_percentage(cash_pk_ml)} | {format_percentage(tickets_pk_t)} | {format_percentage(cash_pk_t)} |")
+    
+    # Add SportsBettingDime
+    md.append(f"| SportsBettingDime | {format_percentage(tickets_sbd)} | {format_percentage(cash_sbd)} | {format_percentage(tickets_sbd_ml)} | {format_percentage(cash_sbd_ml)} | {format_percentage(tickets_sbd_t)} | {format_percentage(cash_sbd_t)} |")
     
     # # Add Pregame
     # md.append(f"| Pregame | {format_percentage(tickets)} | {format_percentage(cash)} | {format_percentage(tickets_pg_ml)} | {format_percentage(cash_pg_ml)} | {format_percentage(tickets_t)} | {format_percentage(cash_t)} |")
