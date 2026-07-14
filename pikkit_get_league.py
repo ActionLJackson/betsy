@@ -234,6 +234,7 @@ if __name__ == "__main__":
     parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
     parser.add_argument('--today', action='store_true', help="Fetch only today's data")
+    parser.add_argument('--cached', action='store_true', help="Use cached response if it exists rather than pulling from the website")
     parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
     
@@ -299,9 +300,24 @@ if __name__ == "__main__":
                     continue
                     
                 # 4. Fetch the specific event data
-                event_data = fetch_event_foryou(event_id, session_id)
-                with open(f"pikkit_splits/response_{event_id}.json", "w") as f:
-                    json.dump(event_data, f, indent=4)
+                cache_file = f"pikkit_splits/response_{event_id}.json"
+                fetched = False
+                if args.cached and os.path.exists(cache_file):
+                    print(f"Loading cached response for event: {event_id}...")
+                    try:
+                        with open(cache_file, "r") as f:
+                            event_data = json.load(f)
+                    except Exception as e:
+                        print(f"Error reading cache for event {event_id}: {e}. Fetching from API...")
+                        event_data = fetch_event_foryou(event_id, session_id)
+                        fetched = True
+                        with open(cache_file, "w") as f:
+                            json.dump(event_data, f, indent=4)
+                else:
+                    event_data = fetch_event_foryou(event_id, session_id)
+                    fetched = True
+                    with open(cache_file, "w") as f:
+                        json.dump(event_data, f, indent=4)
                 if event_data:
                     # Extract info
                     info = event_data.get('info', {})
@@ -414,7 +430,8 @@ if __name__ == "__main__":
                         writer.writerow(row)
                 
                     # Sleep briefly to avoid getting rate limited by their API
-                    time.sleep(10)
+                    if fetched:
+                        time.sleep(10)
         else:
             print(f"No valid event data found for {date_str}.")
             
