@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import uuid
+
 from django.conf import settings
 from django.db import models
 
@@ -100,12 +102,212 @@ class ConsensusPrediction(models.Model):
             )
         ]
         indexes = [
-            models.Index(fields=["sports_data_id", "market"]),
-            models.Index(fields=["created_by", "updated_at"]),
+            models.Index(
+                fields=["sports_data_id", "market"],
+                name="sports_cons_sports__1f71e0_idx",
+            ),
+            models.Index(
+                fields=["created_by", "updated_at"],
+                name="sports_cons_created_785dd1_idx",
+            ),
         ]
 
     def __str__(self):
         return f"{self.sports_data_id} {self.market}: {self.pick}"
+
+
+class GameAnalysisSnapshot(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    sports_data_id = models.IntegerField(db_index=True)
+    market = models.CharField(max_length=16, choices=ConsensusPrediction.MARKET_CHOICES)
+    pick = models.CharField(max_length=16, choices=ConsensusPrediction.PICK_CHOICES)
+    selection_text = models.TextField()
+    context_hash = models.CharField(max_length=64, db_index=True)
+    context_markdown = models.TextField()
+    raw_data = models.JSONField(default=dict)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_game_analysis_snapshots",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["sports_data_id", "market", "pick", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.sports_data_id} {self.market} {self.pick} @ {self.created_at}"
+
+
+class ModelAnalysisAttempt(models.Model):
+    PROVIDER_OPENAI = "openai"
+    PROVIDER_GEMINI = "gemini"
+    PROVIDER_CLAUDE = "claude"
+    PROVIDER_CHOICES = [
+        (PROVIDER_OPENAI, "OpenAI"),
+        (PROVIDER_GEMINI, "Gemini"),
+        (PROVIDER_CLAUDE, "Claude"),
+    ]
+
+    STATUS_PENDING = "pending"
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETE = "complete"
+    STATUS_FAILED = "failed"
+    STATUS_TIMED_OUT = "timed_out"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_COMPLETE, "Complete"),
+        (STATUS_FAILED, "Failed"),
+        (STATUS_TIMED_OUT, "Timed out"),
+    ]
+
+    snapshot = models.ForeignKey(
+        GameAnalysisSnapshot,
+        on_delete=models.CASCADE,
+        related_name="attempts",
+    )
+    provider = models.CharField(max_length=16, choices=PROVIDER_CHOICES)
+    attempt_number = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    score = models.FloatField(null=True, blank=True)
+    analysis_text = models.TextField(blank=True)
+    error_message = models.TextField(blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_model_analysis_attempts",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["snapshot", "provider", "attempt_number"],
+                name="unique_model_attempt_per_snapshot_provider",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["snapshot", "provider", "-attempt_number"]),
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.provider} attempt {self.attempt_number}: {self.status}"
+
+
+class GameDataRefresh(models.Model):
+    STATUS_PENDING = "pending"
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETE = "complete"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_COMPLETE, "Complete"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    sports_data_id = models.IntegerField(db_index=True)
+    market = models.CharField(max_length=16, choices=ConsensusPrediction.MARKET_CHOICES)
+    pick = models.CharField(max_length=16, choices=ConsensusPrediction.PICK_CHOICES)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    error_message = models.TextField(blank=True)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_game_data_refreshes",
+    )
+    result_snapshot = models.ForeignKey(
+        GameAnalysisSnapshot,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="source_refreshes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["sports_data_id", "market", "pick", "-created_at"]),
+            models.Index(fields=["status", "created_at"]),
+        ]
+
+    def __str__(self):
+        return f"Refresh {self.sports_data_id}: {self.status}"
+
+
+class AutomatedPickAlert(models.Model):
+    STATUS_REFRESHING = "refreshing"
+    STATUS_ANALYZING = "analyzing"
+    STATUS_NO_LONGER_QUALIFIES = "no_longer_qualifies"
+    STATUS_BELOW_THRESHOLD = "below_threshold"
+    STATUS_POSTED = "posted"
+    STATUS_FAILED = "failed"
+    STATUS_CHOICES = [
+        (STATUS_REFRESHING, "Refreshing sources"),
+        (STATUS_ANALYZING, "Analyzing"),
+        (STATUS_NO_LONGER_QUALIFIES, "No longer qualifies"),
+        (STATUS_BELOW_THRESHOLD, "Below score threshold"),
+        (STATUS_POSTED, "Posted"),
+        (STATUS_FAILED, "Failed"),
+    ]
+
+    sports_data_id = models.IntegerField(db_index=True)
+    market = models.CharField(max_length=16, choices=ConsensusPrediction.MARKET_CHOICES)
+    pick = models.CharField(max_length=16, choices=ConsensusPrediction.PICK_CHOICES)
+    game_start = models.DateTimeField()
+    detected_combined_gap = models.FloatField(null=True, blank=True)
+    combined_gap = models.FloatField()
+    source_count = models.PositiveSmallIntegerField()
+    status = models.CharField(
+        max_length=24,
+        choices=STATUS_CHOICES,
+        default=STATUS_REFRESHING,
+    )
+    snapshot = models.ForeignKey(
+        GameAnalysisSnapshot,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="automated_alerts",
+    )
+    average_score = models.FloatField(null=True, blank=True)
+    successful_models = models.PositiveSmallIntegerField(default=0)
+    slack_channel = models.CharField(max_length=80, default="betsy")
+    slack_message_ts = models.CharField(max_length=40, blank=True)
+    detail_url = models.URLField(max_length=500, blank=True)
+    refresh_log = models.TextField(blank=True)
+    error_message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sports_data_id", "market"],
+                name="unique_automated_alert_per_game_market",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["status", "game_start"]),
+        ]
+
+    def __str__(self):
+        return f"Auto alert {self.sports_data_id} {self.market}: {self.status}"
 
 
 class VsinPick(models.Model):

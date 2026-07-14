@@ -4,6 +4,15 @@ import argparse
 import os
 from thefuzz import fuzz
 
+
+REQUIRED_COLUMNS = {
+    'date', 'home_team', 'road_team', 'home_points', 'road_points',
+    'spread', 'total_line', 'total_wagered', 'num_picks',
+    'home_bet_pct', 'home_handle_pct',
+    'home_spread_bet_pct', 'home_spread_handle_pct',
+    'over_total_handle', 'over_total_bet_pct', 'over_total_handle_pct',
+}
+
 TEAM_MAPPINGS = {
     "MLB": {
         "BAL": ["baltimore", "orioles", "bal"],
@@ -25,6 +34,7 @@ TEAM_MAPPINGS = {
         "LAD": ["los angeles dodgers", "dodgers", "la dodgers", "lad"],
         "COL": ["colorado", "rockies", "col"],
         "CUB": ["chicago cubs", "cubs", "cub", "chc"],
+        "CHC": ["chicago cubs", "cubs", "cub", "chc"],
         "NYM": ["new york mets", "mets", "nym"],
         "NYY": ["new york yankees", "yankees", "nyy", "ny yankees"],
         "TOR": ["toronto", "blue jays", "tor"],
@@ -186,6 +196,14 @@ def parse_perc(val, factor=1):
     except:
         return 0
 
+
+def select_csv_file(sport):
+    candidates = [f"pikkit_{sport.lower()}.csv", f"{sport.lower()}.csv"]
+    existing = [path for path in candidates if os.path.exists(path)]
+    if not existing:
+        return candidates[-1]
+    return max(existing, key=os.path.getmtime)
+
 def main():
     parser = argparse.ArgumentParser(description="Import Pikkit CSV to PostgreSQL")
     parser.add_argument("--sport", required=True, help="Sport abbreviation (e.g. mlb, nba, nhl)")
@@ -196,18 +214,10 @@ def main():
         cur = conn.cursor()
     except Exception as e:
         print("I am unable to connect to the database:", e)
-        return
+        return 1
 
-    # Select the freshest CSV file
-    csv_file1 = f"pikkit_{args.sport.lower()}.csv"
-    csv_file2 = f"{args.sport.lower()}.csv"
-    
-    if os.path.exists(csv_file1) and os.path.exists(csv_file2):
-        csv_file = csv_file1 if os.path.getmtime(csv_file1) else csv_file2 # > os.path.getmtime(csv_file2) else csv_file2
-    elif os.path.exists(csv_file1):
-        csv_file = csv_file1
-    else:
-        csv_file = csv_file2
+    csv_file = select_csv_file(args.sport)
+    print(f"Importing Pikkit splits from {csv_file}")
     
     processed = 0
     updated = 0
@@ -218,12 +228,16 @@ def main():
             header = next(reader, None)
             if not header:
                 print("Empty CSV file")
-                return
+                return 1
             
             # Strip whitespace and build a name->index map from the header row
             header = [h.strip() for h in header]
             col = {name: idx for idx, name in enumerate(header)}
             print(f"CSV columns: {header}")
+            missing_columns = sorted(REQUIRED_COLUMNS - set(col))
+            if missing_columns:
+                print(f"Invalid CSV header; missing columns: {', '.join(missing_columns)}")
+                return 1
 
             # Normalise the moneyline header (some files use different names)
             ml_key = 'moneyline_home_line' if 'moneyline_home_line' in col else 'home_moneyline_close'
@@ -336,8 +350,10 @@ def main():
                 # Find matching game in candidates, preferring the one closest in time
                 from datetime import datetime
                 csv_dt = None
+                csv_has_time = False
                 try:
                     csv_dt = datetime.strptime(date, "%Y-%m-%d %H:%M:%S")
+                    csv_has_time = True
                 except ValueError:
                     try:
                         csv_dt = datetime.strptime(date, "%Y-%m-%d")
@@ -347,7 +363,7 @@ def main():
                 matched_game = None
                 min_diff = None
                 for db_id, db_home, db_away, db_date in db_games:
-                    if (db_home == home_match and db_away == away_match) or (db_home == away_match and db_away == home_match):
+                    if db_home == home_match and db_away == away_match:
                         if csv_dt and db_date:
                             # Normalize db_date to naive datetime if csv_dt is naive
                             db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
@@ -398,8 +414,9 @@ def main():
                         WHERE target.id = %s
                     """
                     
+                    imported_game_time = csv_dt if csv_has_time else None
                     cur.execute(query, (
-                        csv_dt, csv_dt, csv_dt,
+                        imported_game_time, imported_game_time, imported_game_time,
                         tickets_pk, tickets_pk_t, tickets_pk_ml,
                         cash_pk, cash_pk_t, cash_pk_ml, event_id,
                         total_wagered_pk, num_bets_pk,
@@ -420,8 +437,12 @@ def main():
                     
     except FileNotFoundError:
         print(f"CSV file not found at {csv_file}")
+        return 1
         
     print(f"\nFinished processing. Updated {updated} out of {processed} rows.")
+    cur.close()
+    conn.close()
+    return 0 if processed else 1
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,0 +1,176 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}{{ snapshot.selection_text }} | Betsy{% endblock %}
+
+{% block content %}
+<div
+    class="analysis-detail"
+    data-analysis-detail
+    data-snapshot-id="{{ snapshot.id }}"
+    data-follow-latest="{{ follow_latest|yesno:'true,false' }}"
+    data-status-url="{% url 'analysis_status' snapshot.id %}"
+    data-run-all-url="{% url 'run_all_analysis' snapshot.id %}"
+    data-refresh-url="{% url 'refresh_game_data' snapshot.id %}"
+>
+    <div class="detail-breadcrumb"><a href="{% url 'board' %}">Market Board</a><span>/</span><span>Shared Analysis</span></div>
+
+    <header class="detail-header">
+        <div>
+            <div class="game-meta">
+                <span class="pill pill-green">{{ game.sport_prefix }}</span>
+                <span class="pill">{{ game.date_label }}</span>
+                {% if game.time_label %}<span class="pill">{{ game.time_label }}</span>{% endif %}
+                <span class="pill">{{ snapshot.get_market_display }}</span>
+            </div>
+            <h1>{{ game.away_team }} <span>@</span> {{ game.home_team }}</h1>
+            <div class="selection-line">
+                <span>Selected play</span>
+                <strong>{{ snapshot.selection_text }}</strong>
+                {% if selected_market.combined_gap_label %}
+                    <span class="gap-value detail-gap {% if selected_market.combined_gap > 0 %}gap-positive{% elif selected_market.combined_gap < 0 %}gap-negative{% endif %}">
+                        {{ selected_market.combined_gap_label }}
+                    </span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="detail-actions">
+            <button class="link-button" type="button" data-refresh-data>Refresh market data</button>
+            <button class="primary-button" type="button" data-run-all>Run all models</button>
+        </div>
+    </header>
+
+    <div class="snapshot-strip">
+        <span>Data snapshot <strong>{{ snapshot.created_at|date:"M j, Y g:i:s A" }}</strong></span>
+        <span>Requested by <strong>{{ snapshot.requested_by.get_username|default:"Shared system" }}</strong></span>
+        <span>Context <strong>{{ snapshot.context_hash|slice:":10" }}</strong></span>
+        <span data-refresh-state>
+            {% if refresh %}Refresh: {{ refresh.status_label }}{% else %}Market data ready{% endif %}
+        </span>
+    </div>
+    {% if not follow_latest %}
+        <div class="archived-snapshot">
+            <span>Viewing an archived snapshot.</span>
+            <a href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open latest shared analysis</a>
+        </div>
+    {% endif %}
+    <div class="analysis-notice" data-page-message hidden></div>
+
+    <section class="detail-section" aria-labelledby="raw-data-heading">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Frozen Input</p>
+                <h2 id="raw-data-heading">Market data</h2>
+            </div>
+            {% if game.total_wagered_pk != "-" or game.num_bets_pk != "-" %}
+                <div class="section-meta">Pikkit {{ game.total_wagered_pk }} across {{ game.num_bets_pk }} bets</div>
+            {% endif %}
+        </div>
+
+        <div class="raw-market-grid">
+            {% for market in game.markets %}
+                <article class="raw-market {% if market.key == snapshot.market %}is-selected-market{% endif %}">
+                    <div class="raw-market-head">
+                        <div>
+                            <span>{{ market.label }}</span>
+                            <small>Line {{ market.line_label }}</small>
+                        </div>
+                        <strong class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                            {{ market.combined_gap_label }}
+                        </strong>
+                    </div>
+                    <table class="raw-source-table">
+                        <thead>
+                            <tr><th>Source</th><th>Tickets</th><th>Cash</th><th>Gap</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for source in market.sources %}
+                                <tr>
+                                    <td>{{ source.label }}</td>
+                                    <td>{{ source.tickets_label }}</td>
+                                    <td>{{ source.cash_label }}</td>
+                                    <td class="{% if source.gap > 0 %}gap-positive{% elif source.gap < 0 %}gap-negative{% endif %}">{{ source.gap_label }}</td>
+                                </tr>
+                            {% empty %}
+                                <tr><td colspan="4" class="muted">No matched source data</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    {% if market.sharp_pick %}
+                        <div class="raw-sharp"><span>Sharp lean</span><strong>{{ market.sharp_pick_label }}</strong><small>{{ market.sharp_reason }}</small></div>
+                    {% endif %}
+                </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="detail-section" aria-labelledby="model-analysis-heading">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Shared Results</p>
+                <h2 id="model-analysis-heading">Model analysis</h2>
+            </div>
+            <div class="average-score">Average <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+        </div>
+
+        <div class="model-analysis-grid">
+            {% for provider in provider_cards %}
+                <article class="model-analysis-card status-{{ provider.status }}" data-provider-card="{{ provider.provider }}" data-status="{{ provider.status }}">
+                    <header>
+                        <div>
+                            <h3>{{ provider.label }}</h3>
+                            <span class="model-status" data-provider-status>{{ provider.status_label }}</span>
+                        </div>
+                        <div class="model-score" data-provider-score>{% if provider.score != None %}{{ provider.score }}/10{% else %}-{% endif %}</div>
+                    </header>
+                    <div class="model-progress" data-provider-spinner {% if provider.status != "pending" and provider.status != "running" %}hidden{% endif %}>
+                        <span class="spinner" aria-hidden="true"></span>
+                        <span>Analysis in progress</span>
+                    </div>
+                    <div class="model-error" data-provider-error {% if not provider.error_message %}hidden{% endif %}>{{ provider.error_message }}</div>
+                    <pre class="model-analysis-text" data-provider-text>{% if provider.analysis_text %}{{ provider.analysis_text }}{% else %}No completed analysis for this snapshot.{% endif %}</pre>
+                    <footer>
+                        <span data-provider-time>{% if provider.completed_at %}Completed {{ provider.completed_at }}{% endif %}</span>
+                        <button
+                            class="link-button model-retry"
+                            type="button"
+                            data-retry-provider
+                            data-retry-url="{% url 'retry_provider_analysis' snapshot.id provider.provider %}"
+                            {% if provider.status == "pending" or provider.status == "running" %}disabled{% endif %}
+                        >{% if provider.status == "failed" or provider.status == "timed_out" %}Retry{% else %}Refresh{% endif %}</button>
+                    </footer>
+                </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="detail-section" aria-labelledby="history-heading">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Audit Trail</p>
+                <h2 id="history-heading">Snapshot history</h2>
+            </div>
+        </div>
+        <div class="history-table-wrap">
+            <table class="history-table">
+                <thead><tr><th>Snapshot</th><th>Context</th><th>Models</th><th>Average</th><th>Requested by</th></tr></thead>
+                <tbody>
+                    {% for item in history %}
+                        <tr {% if item.is_current %}class="is-current"{% endif %}>
+                            <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{ item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
+                            <td>{{ item.snapshot.context_hash|slice:":10" }}</td>
+                            <td>{{ item.completed }}/3 complete</td>
+                            <td>{% if item.average_score != None %}{{ item.average_score }}/10{% else %}-{% endif %}</td>
+                            <td>{{ item.snapshot.requested_by.get_username|default:"Shared system" }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'sports/analysis.js' %}?v=20260712-shared-analysis-3"></script>
+{% endblock %}

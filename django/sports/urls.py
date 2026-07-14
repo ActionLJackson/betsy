@@ -8,5 +8,35 @@ urlpatterns = [
     path('sides/', views.my_view_list, name='my_view_list'),
     path('total/', views.my_view_list_total, name='my_view_list_total'),
     path('ten/', views.my_view_tennis, name='my_view_tennis'),
+    path(
+        'games/<int:sports_data_id>/<str:market>/<str:pick>/',
+        views.game_analysis_detail,
+        name='game_analysis_detail',
+    ),
+    path(
+        'analysis/<uuid:snapshot_id>/',
+        views.analysis_snapshot_detail,
+        name='analysis_snapshot_detail',
+    ),
     path('api/consensus/', views.update_consensus, name='consensus_update'),
+    path(
+        'api/analysis/<uuid:snapshot_id>/status/',
+        views.analysis_status,
+        name='analysis_status',
+    ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/run/',
+        views.run_all_analysis,
+        name='run_all_analysis',
+    ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/providers/<str:provider>/retry/',
+        views.retry_provider_analysis,
+        name='retry_provider_analysis',
+    ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/refresh-data/',
+        views.refresh_game_data,
+        name='refresh_game_data',
+    ),
 ]

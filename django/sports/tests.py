@@ -1,7 +1,20 @@
 #!/usr/bin/env python3
+from datetime import datetime
+from types import SimpleNamespace
+
 from django.test import SimpleTestCase
 
+from .analysis import score_from_text, selection_text
+from .auto_alerts import (
+    market_uses_pikkit,
+    market_source_keys,
+    qualifying_candidates,
+    refresh_group,
+    revalidated_candidate,
+    successful_scores,
+)
 from .board import consensus_label, normalize_board_row, sort_board_rows, summarize_rows
+from .slack_alerts import build_auto_alert_blocks
 from .vsin import parse_vsin_picks_markdown
 
 
@@ -53,6 +66,23 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(moneyline["sharp_pick"], "away")
         self.assertEqual(moneyline["sharp_pick_label"], "Road Club")
 
+    def test_total_gap_uses_cash_minus_tickets(self):
+        positive = normalize_board_row(
+            {"tickets_sbd_t": 35, "cash_sbd_t": 65}
+        )["markets"][2]
+        negative = normalize_board_row(
+            {"tickets_sbd_t": 65, "cash_sbd_t": 35}
+        )["markets"][2]
+
+        self.assertEqual(positive["combined_gap"], 30)
+        self.assertEqual(positive["pressure_label"], "Cash")
+        self.assertEqual(positive["sharp_pick"], "under")
+        self.assertEqual(positive["sharp_reason"], "Positive favors Under")
+        self.assertEqual(negative["combined_gap"], -30)
+        self.assertEqual(negative["pressure_label"], "Tickets")
+        self.assertEqual(negative["sharp_pick"], "over")
+        self.assertEqual(negative["sharp_reason"], "Negative favors Over")
+
     def test_sort_uses_absolute_market_gap_and_places_missing_last(self):
         rows = [
             normalize_board_row({"id": 1, "tickets_dk_ml": 55, "cash_dk_ml": 45}),
@@ -63,6 +93,36 @@ class BoardGapTests(SimpleTestCase):
         sorted_rows = sort_board_rows(rows, "moneyline")
 
         self.assertEqual([row["id"] for row in sorted_rows], [2, 1, 3])
+
+    def test_combined_side_sort_sums_before_taking_absolute_value(self):
+        rows = [
+            normalize_board_row(
+                {
+                    "id": 1,
+                    "tickets_dk": 70,
+                    "cash_dk": 30,
+                    "tickets_dk_ml": 30,
+                    "cash_dk_ml": 65,
+                }
+            ),
+            normalize_board_row(
+                {
+                    "id": 2,
+                    "tickets_dk": 60,
+                    "cash_dk": 40,
+                    "tickets_dk_ml": 65,
+                    "cash_dk_ml": 35,
+                }
+            ),
+            normalize_board_row({"id": 3, "tickets_dk": 10, "cash_dk": 50}),
+            normalize_board_row({"id": 4}),
+        ]
+
+        sorted_rows = sort_board_rows(rows, "sides")
+
+        # Game 2: abs(20 + 30) = 50; game 3: abs(-40) = 40;
+        # game 1: abs(40 - 35) = 5; game 4 has no side gaps.
+        self.assertEqual([row["id"] for row in sorted_rows], [2, 3, 1, 4])
 
     def test_summary_counts_strong_and_watch_markets(self):
         strong = normalize_board_row(
@@ -95,6 +155,156 @@ class BoardGapTests(SimpleTestCase):
 
     def test_consensus_label_returns_leading_pick(self):
         self.assertEqual(consensus_label({"home": 2, "away": 1}), "Home 2/3")
+
+    def test_analysis_selection_text_uses_team_and_market(self):
+        game = {"away_team": "MIL", "home_team": "PIT"}
+
+        self.assertEqual(selection_text(game, "spread", "away"), "MIL @ PIT - MIL Spread")
+        self.assertEqual(selection_text(game, "total", "under"), "MIL @ PIT - Under Total")
+
+    def test_analysis_score_parsing(self):
+        self.assertEqual(score_from_text("Confidence 7.5/10"), 7.5)
+        self.assertEqual(score_from_text("MAD_GOOD_BET"), 8.0)
+        self.assertEqual(score_from_text("VERY_BAD_BET"), 2.0)
+
+
+class AutomatedAlertTests(SimpleTestCase):
+    def test_qualifies_unanimous_side_and_total_markets(self):
+        candidates = qualifying_candidates(
+            {
+                "id": 101,
+                "date": datetime(2026, 7, 13, 21, 30),
+                "sport": "MLB",
+                "away_team": "Away",
+                "home_team": "Home",
+                "tickets_dk": 90,
+                "cash_dk": 10,
+                "tickets_circa": 70,
+                "cash_circa": 30,
+                "tickets_dk_t": 20,
+                "cash_dk_t": 80,
+                "tickets_circa_t": 30,
+                "cash_circa_t": 70,
+            }
+        )
+
+        self.assertEqual(
+            [(item.market, item.pick, item.combined_gap) for item in candidates],
+            [("spread", "home", 120.0), ("total", "under", 100.0)],
+        )
+
+    def test_rejects_market_when_any_directional_source_disagrees(self):
+        candidates = qualifying_candidates(
+            {
+                "id": 102,
+                "date": datetime(2026, 7, 13, 21, 30),
+                "tickets_dk": 100,
+                "cash_dk": 0,
+                "tickets_circa": 40,
+                "cash_circa": 60,
+            }
+        )
+
+        self.assertEqual(candidates, [])
+
+    def test_requires_two_sources_and_strictly_more_than_threshold(self):
+        one_source = qualifying_candidates(
+            {"id": 103, "date": datetime(2026, 7, 13), "tickets_dk": 90, "cash_dk": 10}
+        )
+        exactly_fifty = qualifying_candidates(
+            {
+                "id": 104,
+                "date": datetime(2026, 7, 13),
+                "tickets_dk": 65,
+                "cash_dk": 35,
+                "tickets_circa": 60,
+                "cash_circa": 40,
+            }
+        )
+
+        self.assertEqual(one_source, [])
+        self.assertEqual(exactly_fifty, [])
+
+    def test_ignores_negative_missing_value_sentinels(self):
+        candidates = qualifying_candidates(
+            {
+                "id": 105,
+                "date": datetime(2026, 7, 13),
+                "tickets_dk": 90,
+                "cash_dk": 10,
+                "tickets_circa": -1,
+                "cash_circa": 20,
+            }
+        )
+
+        self.assertEqual(candidates, [])
+
+    def test_successful_scores_ignore_failed_models(self):
+        results = [
+            {"status": "complete", "score": 6.0},
+            {"status": "failed", "score": None},
+            {"status": "complete", "score": 7.0},
+        ]
+
+        self.assertEqual(successful_scores(results), [6.0, 7.0])
+
+    def test_refresh_gate_requires_same_market_pick_to_still_qualify(self):
+        alert = SimpleNamespace(market="spread", pick="home")
+        still_qualifies = {
+            "id": 106,
+            "date": datetime(2026, 7, 13, 21, 30),
+            "tickets_dk": 90,
+            "cash_dk": 10,
+            "tickets_circa": 70,
+            "cash_circa": 30,
+        }
+        now_disagrees = {
+            **still_qualifies,
+            "tickets_circa": 30,
+            "cash_circa": 70,
+        }
+
+        candidate = revalidated_candidate(alert, still_qualifies)
+
+        self.assertEqual(candidate.pick, "home")
+        self.assertIsNone(revalidated_candidate(alert, now_disagrees))
+
+    def test_refresh_plan_uses_major_board_and_detects_pikkit_dependency(self):
+        context = {
+            "sport": "MLB",
+            "tickets_pk": 80,
+            "cash_pk": 20,
+        }
+
+        self.assertEqual(refresh_group(context), "major")
+        self.assertTrue(market_uses_pikkit(context, "spread"))
+        self.assertEqual(market_source_keys(context, "spread"), {"pikkit"})
+        self.assertEqual(refresh_group({"sport": "SOC"}), "other")
+
+    def test_slack_alert_contains_shared_detail_link(self):
+        alert = SimpleNamespace(
+            pk=12,
+            game_start=datetime(2026, 7, 13, 21, 30),
+            combined_gap=72.5,
+            average_score=6.25,
+            source_count=3,
+            detail_url="https://betsy.example.com/betsy/games/101/spread/home/",
+        )
+        snapshot = SimpleNamespace(
+            selection_text="Away @ Home - Home Spread",
+            raw_data={"game": {"away_team": "Away", "home_team": "Home", "sport": "MLB"}},
+        )
+        results = [
+            {"label": "OpenAI", "status": "complete"},
+            {"label": "Gemini", "status": "complete"},
+            {"label": "Claude", "status": "failed"},
+        ]
+
+        blocks = build_auto_alert_blocks(alert, snapshot, results)
+        button = blocks[-1]["elements"][0]
+
+        self.assertEqual(button["url"], alert.detail_url)
+        self.assertEqual(button["text"]["text"], "View analysis")
 
 
 class VsinPickParserTests(SimpleTestCase):

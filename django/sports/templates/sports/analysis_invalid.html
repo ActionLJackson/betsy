@@ -1,0 +1,12 @@
+{% extends "sports/base.html" %}
+
+{% block title %}Analysis unavailable | Betsy{% endblock %}
+
+{% block content %}
+<div class="empty-detail">
+    <p class="eyebrow">Shared Analysis</p>
+    <h1>Analysis unavailable</h1>
+    <p>{{ analysis_error|default:"That game or selection could not be loaded." }}</p>
+    <a class="primary-button" href="{% url 'board' %}">Return to board</a>
+</div>
+{% endblock %}

@@ -7,8 +7,24 @@ from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, connection
 from django.db.models import Count
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
+
+from .analysis import (
+    PROVIDERS,
+    average_latest_score,
+    create_snapshot,
+    get_or_create_shared_snapshot,
+    latest_attempts,
+    latest_refresh,
+    latest_snapshot,
+    provider_payloads,
+    queue_all_providers,
+    queue_data_refresh,
+    queue_provider,
+    refresh_payload,
+)
 
 from .board import (
     MARKET_PICK_OPTIONS,
@@ -21,7 +37,14 @@ from .board import (
     sort_board_rows,
     summarize_rows,
 )
-from .models import ConsensusPrediction, MyView, MyViewTennis, MyViewTotal, VsinPick
+from .models import (
+    ConsensusPrediction,
+    GameAnalysisSnapshot,
+    MyView,
+    MyViewTennis,
+    MyViewTotal,
+    VsinPick,
+)
 from .vsin import load_vsin_markdown_stream, merge_vsin_picks, summarize_vsin_rows
 
 today_ = datetime.now()
@@ -170,16 +193,139 @@ def update_consensus(request):
     except DatabaseError as exc:
         return JsonResponse({"ok": False, "error": f"Consensus unavailable: {exc}"}, status=503)
 
+    response = {
+        "ok": True,
+        "sports_data_id": sports_data_id,
+        "market": market,
+        "pick": prediction.pick,
+        "summary": consensus_label(counts),
+        "counts": dict(counts),
+    }
+    if pick != "pass":
+        try:
+            get_or_create_shared_snapshot(sports_data_id, market, pick, request.user)
+            response["detail_url"] = reverse(
+                "game_analysis_detail",
+                args=[sports_data_id, market, pick],
+            )
+        except (DatabaseError, ValueError) as exc:
+            response["analysis_error"] = str(exc)
+    return JsonResponse(response)
+
+
+def validate_analysis_selection(market, pick):
+    return market in MARKET_PICK_OPTIONS and pick in MARKET_PICK_OPTIONS[market] and pick != "pass"
+
+
+def analysis_history(snapshot, limit=8):
+    history = []
+    snapshots = GameAnalysisSnapshot.objects.filter(
+        sports_data_id=snapshot.sports_data_id,
+        market=snapshot.market,
+        pick=snapshot.pick,
+    ).order_by("-created_at")[:limit]
+    for item in snapshots:
+        attempts = latest_attempts(item)
+        completed = sum(
+            1 for attempt in attempts.values() if attempt.status == attempt.STATUS_COMPLETE
+        )
+        history.append(
+            {
+                "snapshot": item,
+                "completed": completed,
+                "average_score": average_latest_score(item),
+                "is_current": item.pk == snapshot.pk,
+            }
+        )
+    return history
+
+
+@login_required
+def game_analysis_detail(request, sports_data_id, market, pick):
+    if not validate_analysis_selection(market, pick):
+        return render(request, "sports/analysis_invalid.html", status=404)
+    try:
+        snapshot = latest_snapshot(sports_data_id, market, pick)
+        if not snapshot:
+            snapshot = create_snapshot(sports_data_id, market, pick, request.user)
+    except (DatabaseError, ValueError) as exc:
+        return render(
+            request,
+            "sports/analysis_invalid.html",
+            {"analysis_error": str(exc)},
+            status=404,
+        )
+
+    return render_analysis_snapshot(request, snapshot, follow_latest=True)
+
+
+@login_required
+def analysis_snapshot_detail(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    return render_analysis_snapshot(request, snapshot, follow_latest=False)
+
+
+def render_analysis_snapshot(request, snapshot, follow_latest):
+    payloads = provider_payloads(snapshot)
+    provider_cards = [payloads[provider] for provider in PROVIDERS]
+    game = snapshot.raw_data.get("game") or {}
+    selected_market = next(
+        (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
+        {},
+    )
+    context = {
+        "snapshot": snapshot,
+        "game": game,
+        "selected_market": selected_market,
+        "provider_cards": provider_cards,
+        "average_score": average_latest_score(snapshot),
+        "history": analysis_history(snapshot),
+        "refresh": refresh_payload(latest_refresh(snapshot)),
+        "follow_latest": follow_latest,
+    }
+    return render(request, "sports/game_analysis.html", context)
+
+
+@login_required
+def analysis_status(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    current = latest_snapshot(snapshot.sports_data_id, snapshot.market, snapshot.pick)
     return JsonResponse(
         {
             "ok": True,
-            "sports_data_id": sports_data_id,
-            "market": market,
-            "pick": prediction.pick,
-            "summary": consensus_label(counts),
-            "counts": dict(counts),
+            "snapshot_id": str(snapshot.pk),
+            "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
+            "providers": provider_payloads(snapshot),
+            "average_score": average_latest_score(snapshot),
+            "refresh": refresh_payload(latest_refresh(snapshot)),
         }
     )
+
+
+@login_required
+@require_POST
+def run_all_analysis(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    attempt_ids = queue_all_providers(snapshot, request.user)
+    return JsonResponse({"ok": True, "queued": len(attempt_ids)})
+
+
+@login_required
+@require_POST
+def retry_provider_analysis(request, snapshot_id, provider):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    if provider not in PROVIDERS:
+        return JsonResponse({"ok": False, "error": "Unknown provider."}, status=400)
+    attempt, created = queue_provider(snapshot, provider, request.user)
+    return JsonResponse({"ok": True, "queued": created, "attempt_id": attempt.pk})
+
+
+@login_required
+@require_POST
+def refresh_game_data(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    refresh, created = queue_data_refresh(snapshot, request.user)
+    return JsonResponse({"ok": True, "queued": created, "refresh_id": refresh.pk})
 
 
 def sports_data_exists(sports_data_id):

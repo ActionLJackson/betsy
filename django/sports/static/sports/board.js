@@ -52,6 +52,11 @@ async function updateConsensus(button) {
             throw new Error(data.error || "Consensus update failed");
         }
         setGroupState(button, data.pick, data.summary);
+        if (data.detail_url) {
+            window.location.assign(data.detail_url);
+        } else if (data.analysis_error) {
+            throw new Error(data.analysis_error);
+        }
     } catch (error) {
         const summaryNode = group.querySelector("[data-consensus-summary]");
         if (summaryNode) {

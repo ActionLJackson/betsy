@@ -105,11 +105,13 @@ if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then
   fi
   SCORE=${SCORE:-5}
   export API_RESPONSE=$(cat approval.md)
-  echo "printing to slack (score: $SCORE): $API_RESPONSE"
-  if [ -n "$MESSAGE_ID" ]; then
-      python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
-  else
-      python3 ../post_slack.py "$API_RESPONSE"
+  if [ "${SKIP_SLACK:-0}" != "1" ]; then
+    echo "printing to slack (score: $SCORE): $API_RESPONSE"
+    if [ -n "$MESSAGE_ID" ]; then
+        python3 ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-openai --slack-provider openai
+    else
+        python3 ../post_slack.py "$API_RESPONSE"
+    fi
   fi
   cp -f approval.md ../
 else

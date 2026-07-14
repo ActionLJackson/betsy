@@ -7,6 +7,9 @@ ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_spread_dk double precision
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_total_dk double precision;
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_moneyline_dk double precision;
 
+-- Stable Pikkit event ID used for exact single-game refreshes.
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS pk_id text;
+
 -- SportsBettingDime percentages use the same away/over orientation as DK.
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd numeric;
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd numeric;

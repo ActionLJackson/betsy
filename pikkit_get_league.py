@@ -126,7 +126,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
         print(f"Failed to fetch event list: HTTP {response.status_code}")
         return None
 
-def fetch_event_foryou(event_id: str, session_id: str):
+def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30):
     """
     Fetches the specific event data, including % bets and % tickets.
     """
@@ -139,7 +139,7 @@ def fetch_event_foryou(event_id: str, session_id: str):
     }
     
     print(f"Fetching data for event: {event_id}...")
-    response = requests.get(url, headers=headers)
+    response = requests.get(url, headers=headers, timeout=timeout)
     
     if response.status_code == 200:
         encrypted_response = response.text.strip('\"')

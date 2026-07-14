@@ -27,7 +27,7 @@ load_env_file() {
     value="${value#\'}"
 
     case "$key" in
-      GEMINI_API_KEY|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
+      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
         if [ -z "${!key:-}" ]; then
           export "$key=$value"
         fi
@@ -183,11 +183,13 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   fi
   SCORE=${SCORE:-5}
   export API_RESPONSE=$(cat approval.md)
-  echo "printing to slack (score: $SCORE): $API_RESPONSE"
-  if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
-  else
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
+  if [ "${SKIP_SLACK:-0}" != "1" ]; then
+    echo "printing to slack (score: $SCORE): $API_RESPONSE"
+    if [ -n "$MESSAGE_ID" ]; then
+        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini
+    else
+        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE"
+    fi
   fi
   cp -f approval.md ../
 else

@@ -39,6 +39,7 @@ def main():
         
     prompt = sys.argv[1]
     api_key = os.getenv("GEMINI_API_KEY")
+    backup_key = os.getenv("GEMINI_API_KEY2")
     if not api_key:
         print("Error: GEMINI_API_KEY is not set.", file=sys.stderr)
         sys.exit(1)
@@ -51,16 +52,36 @@ def main():
             if content:
                 combined_prompt += f"\n\n--- Attached: {os.path.basename(arg)} ---\n{content}"
 
-    client = genai.Client(api_key=api_key)
+    current_key = api_key
+    client = genai.Client(api_key=current_key)
     errors = []
 
     for model_name in candidate_models():
         try:
             print(f"[gemini_call] Trying model: {model_name}", file=sys.stderr)
-            response = client.models.generate_content(
-                model=model_name,
-                contents=combined_prompt
-            )
+            
+            def make_call():
+                return client.models.generate_content(
+                    model=model_name,
+                    contents=combined_prompt
+                )
+                
+            try:
+                response = make_call()
+            except Exception as e:
+                # Check for 429 (Rate Limit) or 500 (Internal Server Error)
+                is_retryable = (
+                    getattr(e, 'code', None) in (429, 500) or
+                    any(err_code in str(e) for err_code in ["429", "500"])
+                )
+                if is_retryable and backup_key and current_key == api_key:
+                    print(f"[gemini_call] Request failed with {e}. Retrying with backup GEMINI_API_KEY2...", file=sys.stderr)
+                    current_key = backup_key
+                    client = genai.Client(api_key=current_key)
+                    response = make_call()
+                else:
+                    raise e
+                    
             text = getattr(response, "text", "") or ""
             if not text.strip():
                 raise RuntimeError("empty response text")

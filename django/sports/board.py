@@ -21,6 +21,7 @@ SPORT_CHOICES = [
 
 SORT_CHOICES = [
     ("time", "Game time"),
+    ("sides", "Largest combined side gap"),
     ("spread", "Largest spread gap"),
     ("moneyline", "Largest moneyline gap"),
     ("total", "Largest total gap"),
@@ -66,6 +67,7 @@ MARKET_SPECS = [
     {
         "key": "total",
         "label": "Total",
+        "cash_minus_tickets": True,
         "line_fields": ("close_total_pk", "close_t", "total"),
         "sources": [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
@@ -213,7 +215,11 @@ def build_market(raw, spec):
         cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
             continue
-        gap = compute_gap(tickets, cash)
+        gap = compute_gap(
+            tickets,
+            cash,
+            cash_minus_tickets=spec.get("cash_minus_tickets", False),
+        )
         if gap is not None:
             gaps.append(gap)
         sources.append(
@@ -247,7 +253,10 @@ def build_market(raw, spec):
         "avg_gap": avg_gap,
         "avg_gap_label": _format_gap(avg_gap),
         "level": signal_level(combined_gap),
-        "pressure_label": pressure_label(combined_gap),
+        "pressure_label": pressure_label(
+            combined_gap,
+            cash_minus_tickets=spec.get("cash_minus_tickets", False),
+        ),
         "sharp_pick": sharp_pick,
         "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
@@ -259,15 +268,16 @@ def build_market(raw, spec):
     }
 
 
-def compute_gap(tickets, cash):
+def compute_gap(tickets, cash, cash_minus_tickets=False):
     if tickets is None or cash is None:
         return None
-    return _clean_number(tickets - cash)
+    gap = cash - tickets if cash_minus_tickets else tickets - cash
+    return _clean_number(gap)
 
 
 def normalize_percentage(value, invert=False):
     value = _to_number(value)
-    if value is None:
+    if value is None or value < 0 or value > 100:
         return None
     return _clean_number(100 - value) if invert else value
 
@@ -297,6 +307,15 @@ def sharp_reason(market, gap):
 
 
 def sort_board_rows(rows, sort_key):
+    if sort_key == "sides":
+        def combined_side_sort_value(row):
+            gaps = [row["markets"][index]["combined_gap"] for index in (0, 1)]
+            populated = [gap for gap in gaps if gap is not None]
+            combined_gap = sum(populated) if populated else 0
+            return (not populated, -abs(float(combined_gap)))
+
+        return sorted(rows, key=combined_side_sort_value)
+
     market_indexes = {"spread": 0, "moneyline": 1, "total": 2}
     market_index = market_indexes.get(sort_key)
     if market_index is None:
@@ -320,13 +339,13 @@ def signal_level(gap):
     return "quiet"
 
 
-def pressure_label(gap):
+def pressure_label(gap, cash_minus_tickets=False):
     if gap is None:
         return "No split"
     if gap > 0:
-        return "Tickets"
+        return "Cash" if cash_minus_tickets else "Tickets"
     if gap < 0:
-        return "Cash"
+        return "Tickets" if cash_minus_tickets else "Cash"
     return "Even"
 
 
