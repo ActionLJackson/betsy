@@ -103,7 +103,21 @@ def parse_vsin_section_date(header_cell, now=None):
     if not short_date:
         return now
 
-    parsed = dt.datetime.strptime(short_date.get_text(strip=True), "%b %d").replace(year=now.year)
+    clean_text = short_date.get_text(strip=True)
+    if "," in clean_text:
+        clean_text = clean_text.split(",")[-1].strip()
+
+    parsed = None
+    for fmt in ("%b %d", "%B %d"):
+        try:
+            parsed = dt.datetime.strptime(clean_text, fmt).replace(year=now.year)
+            break
+        except ValueError:
+            continue
+
+    if not parsed:
+        return now
+
     if parsed.date() < (now.date() - dt.timedelta(days=180)):
         parsed = parsed.replace(year=now.year + 1)
     elif parsed.date() > (now.date() + dt.timedelta(days=180)):

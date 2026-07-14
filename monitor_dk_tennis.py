@@ -8,6 +8,7 @@ import datetime as dt
 import psycopg2
 from bs4 import BeautifulSoup
 from subprocess import call
+from dk_splits_db import parse_vsin_section_date
 
 #--- Configuration & DB Connection ---
 try:
@@ -162,11 +163,7 @@ for league_info in leagues_to_process:
         
         try:
             sport_id = sport_name
-            clean_date_tag = header_th.find('span', class_='sp-short')
-            if clean_date_tag:
-                date_val = dt.datetime.strptime(clean_date_tag.text.strip() + " 2026", "%b %d %Y")
-            else:
-                date_val = dt.datetime.now()
+            date_val = parse_vsin_section_date(header_th)
         except Exception as e:
             print(f"Date parsing error: {e}")
             date_val = dt.datetime.now()
