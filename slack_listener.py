@@ -16,6 +16,23 @@ import shutil
 from threading import Thread
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+ANALYSIS_PROVIDERS = {
+    "openai": {
+        "script_dir": "openai",
+        "script_name": "openai-business.sh",
+        "label": "OpenAI",
+    },
+    "gemini": {
+        "script_dir": "gemini",
+        "script_name": "gemini3-free.sh",
+        "label": "Gemini",
+    },
+    "claude": {
+        "script_dir": "claude",
+        "script_name": "claude-fable.sh",
+        "label": "Claude",
+    },
+}
 
 def discover_antigravity_credentials():
     # Attempt to locate active language server process and extract its port/token.
@@ -411,6 +428,52 @@ def cleanup_snapshot_files(paths):
             pass
         except Exception as e:
             print(f"Error removing context snapshot {path}: {e}")
+
+def create_displayed_splits_md_for_game(pick_text, gameid, sport_name, mid, displayed_splits):
+    if not displayed_splits:
+        return None
+
+    safe_mid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(mid or "alert"))
+    splits_dir = os.path.join(REPO_DIR, "todays_splits")
+    os.makedirs(splits_dir, exist_ok=True)
+    minimal_filename = f"game_splits_{safe_mid}_displayed.md"
+    minimal_path = os.path.join(splits_dir, minimal_filename)
+    content = (
+        "## Displayed Betting Splits for Alert\n\n"
+        f"**Pick:** {pick_text}\n"
+        f"**Game ID:** {gameid}\n"
+        f"**Sport:** {sport_name}\n\n"
+        "```text\n"
+        f"{displayed_splits.strip()}\n"
+        "```\n"
+    )
+    with open(minimal_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    print(f"Created displayed markdown splits file for game {mid}: {minimal_path}")
+    return minimal_filename
+
+def selected_analysis_providers(action_id, value_data):
+    if "all_models_analysis" in action_id or value_data.get("model") == "all":
+        return ["openai", "gemini", "claude"]
+    if "openai_analysis" in action_id:
+        return ["openai"]
+    if "gemini_analysis" in action_id:
+        return ["gemini"]
+    if "claude_analysis" in action_id:
+        return ["claude"]
+    return []
+
+def launch_analysis_provider(provider_key, pick, mid, message_ts, gameid, sport, minimal_file, channel_id):
+    provider = ANALYSIS_PROVIDERS[provider_key]
+    args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
+    cmd = ["bash", provider["script_name"]] + args
+    cwd_path = os.path.join(REPO_DIR, provider["script_dir"])
+
+    print(f"Spawning background job: {cmd} in {cwd_path}")
+    env = os.environ.copy()
+    env["SLACK_CHANNEL_ID"] = channel_id
+    subprocess.Popen(cmd, cwd=cwd_path, env=env)
+    print(f"Successfully launched background {provider['label']} analysis.")
 
 def add_slack_reaction(channel, timestamp, name):
     try:

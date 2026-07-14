@@ -253,7 +253,16 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
 def format_percentage(val):
     if val is None or val < 0:
         return "N/A"
-    return f"{int(val)}%"
+    val_float = float(val)
+    if val_float.is_integer():
+        return f"{int(val_float)}%"
+    else:
+        formatted = f"{val_float:.2f}"
+        if formatted.endswith('.00'):
+            return f"{int(val_float)}%"
+        elif formatted.endswith('0'):
+            return f"{val_float:.1f}%"
+        return f"{formatted}%"
 
 def format_value(val, fmt=""):
     if val is None:
