@@ -158,133 +158,130 @@ for league_info in leagues_to_process:
 
     with gzip.open(filename + ".html.gz", "rb") as fp:
         soup = BeautifulSoup(fp, "html.parser")
-
-    for container in soup.find_all(class_='sp-table-wrap'):
-        table = container.find('table', class_='sp-table')
-        if not table: continue
+        for container in soup.find_all(class_='sp-table-wrap'):
+            table = container.find('table', class_='sp-table')
+            if not table: continue
             
-        thead = table.find('thead')
-        tbody = table.find('tbody')
-        if not thead or not tbody: continue
-
-        # Parse Sport and Date safely
-        header_th = thead.find('th')
-        if not header_th: continue
-        
-        try:
-            sport_id = header_th.text.split("-")[0].strip()
-            date_val = parse_vsin_section_date(header_th)
-        except Exception as e:
-            print(f"Date parsing error: {e}")
-            date_val = dt.datetime.now()
-
-        all_rows = tbody.find_all('tr', class_='sp-row')
-        for i in range(0, len(all_rows), 2):
-            try:
-                away_row = all_rows[i]
-                home_row = all_rows[i+1]
-                away_data = away_row.find_all('td')
-                if len(away_data) < 11: continue
-
-                gameid = parse_dkid(away_row)
-                away_link = away_row.find('td', class_='sp-cell-team')
-                home_link = home_row.find('td', class_='sp-cell-team')
-                if not away_link or not home_link: continue
-                    
-                away_team = away_link.text.strip()
-                home_team = home_link.text.strip()
+            for thead in table.find_all('thead'):
+                tbody = thead.find_next_sibling('tbody')
+                if not tbody: continue
+                header_th = thead.find('th')
+                if not header_th: continue
                 
-                # Standardize team names
-                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
-
-                # Extraction
-                rl_badge = away_data[2].find('span', class_='sp-badge sp-badge-line')
-                spread_rl = rl_badge.text.strip() if rl_badge else "n/a"
-                tot_badge = away_data[5].find('span', class_='sp-badge sp-badge-line')
-                spread_t = tot_badge.text.strip() if tot_badge else "n/a"
-                ml_badge = away_data[8].find('span', class_='sp-badge sp-badge-line')
-                spread_ml = ml_badge.text.strip() if ml_badge else "n/a"
-                h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
-                h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
-                h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
-                dk_gap = t_rl - h_rl
-                dk_gap_t = t_tot - h_tot
-                dk_gap_ml = t_ml - h_ml
-
-                if print_all:
-                    print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
-
                 try:
-                    cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
+                    sport_id = header_th.text.split("-")[0].strip()
+                    date_val = parse_vsin_section_date(header_th)
                 except Exception as e:
-                    print(f"Error executing query: {e}")
-                    continue
+                    print(f"Date parsing error: {e}")
+                    date_val = dt.datetime.now()
 
-                if cur.rowcount > 0:
-                    print(f"DB Update Success: {gameid}")
+                all_rows = tbody.find_all('tr', class_='sp-row')
+                for i in range(0, len(all_rows), 2):
+                    try:
+                        away_row = all_rows[i]
+                        home_row = all_rows[i+1]
+                        away_data = away_row.find_all('td')
+                        if len(away_data) < 11: continue
 
-                    pick_me = False
-                    if date_val.strftime("%Y-%m-%d") == strdate:
-                        print("date is today! ")
-                        pick_me = True
-                        msg = ""
-                    
+                        gameid = parse_dkid(away_row)
+                        away_link = away_row.find('td', class_='sp-cell-team')
+                        home_link = home_row.find('td', class_='sp-cell-team')
+                        if not away_link or not home_link: continue
+                            
+                        away_team = away_link.text.strip()
+                        home_team = home_link.text.strip()
+                        
+                        # Standardize team names
+                        away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                        home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
 
-                    if (sport_id in ['TEN', 'UFC', 'CBASE']) and pick_me:
-                        if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
-                            if (dk_gap) <= 0 and dk_gap_ml <= 0:
-                                take_team = away_team
-                                vs_team = home_team
-                                # try: 
-                                #     spread_ml = -int(spread_ml)
-                                # except:
-                                #     spread_ml = spread_ml
-                                # try:
-                                #     spread_rl = -float(spread_rl)
-                                # except:
-                                #     spread_rl = spread_rl
+                        # Extraction
+                        rl_badge = away_data[2].find('span', class_='sp-badge sp-badge-line')
+                        spread_rl = rl_badge.text.strip() if rl_badge else "n/a"
+                        tot_badge = away_data[5].find('span', class_='sp-badge sp-badge-line')
+                        spread_t = tot_badge.text.strip() if tot_badge else "n/a"
+                        ml_badge = away_data[8].find('span', class_='sp-badge sp-badge-line')
+                        spread_ml = ml_badge.text.strip() if ml_badge else "n/a"
+                        h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
+                        h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
+                        h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
+                        dk_gap = t_rl - h_rl
+                        dk_gap_t = t_tot - h_tot
+                        dk_gap_ml = t_ml - h_ml
 
-                            elif (dk_gap) >= 0 and dk_gap_ml >= 0:
-                                take_team = home_team
-                                vs_team = away_team
+                        if print_all:
+                            print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
 
-                            instructions =  "Take " + take_team + " against " + vs_team 
+                        try:
+                            cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
+                        except Exception as e:
+                            print(f"Error executing query: {e}")
+                            continue
 
-                            gap_text = ""
-                            combined = abs(dk_gap)+abs(dk_gap_ml)
-                            if combined>=40:    
-                                if abs(dk_gap)>=20:
-                                    gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
-                                elif(dk_gap>0):
-                                    gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
+                        if cur.rowcount > 0:
+                            print(f"DB Update Success: {gameid}")
 
-                                msg = msg + instructions + " " + gap_text + "\n"
-                                    
-                                if abs(dk_gap_ml)>=20:
-                                    gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
-                                else:
-                                    gap_text = gap_text + " moneyline: " + str(spread_ml) + " " + str(dk_gap_ml) + "% dk_gap_ml, "
+                            pick_me = False
+                            if date_val.strftime("%Y-%m-%d") == strdate:
+                                print("date is today! ")
+                                pick_me = True
+                                msg = ""
+                            
 
-                                msg = msg + instructions + " " + gap_text + "\n"
-                                
-                            if abs(dk_gap_t)>=30:
-                                if (dk_gap_t) < 0:
-                                    instructions = "Take UNDER " + spread_t + " " + away_team + " against " + home_team
-                                else:
-                                    instructions = "Take OVER "  + spread_t + " " + away_team + " against " + home_team
-                                
-                                gap_text = "*" + str(dk_gap_t) + "% dk_gap_t*"
-                                msg = msg + instructions + " " + gap_text + "\n"
+                            if (sport_id in ['TEN', 'UFC', 'CBASE']) and pick_me:
+                                if abs(dk_gap)>=20 or abs(dk_gap_ml)>=20:
+                                    if (dk_gap) <= 0 and dk_gap_ml <= 0:
+                                        take_team = away_team
+                                        vs_team = home_team
+                                        # try: 
+                                        #     spread_ml = -int(spread_ml)
+                                        # except:
+                                        #     spread_ml = spread_ml
+                                        # try:
+                                        #     spread_rl = -float(spread_rl)
+                                        # except:
+                                        #     spread_rl = spread_rl
 
-                            if (msg != ""):
-                                print("sending alert: ")
-                                if print_all:
-                                    print(msg)
-                                    call(["./post_slack.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
-                else:
-                    print("No matching DB record.")
+                                    elif (dk_gap) >= 0 and dk_gap_ml >= 0:
+                                        take_team = home_team
+                                        vs_team = away_team
 
-            except Exception as e:
-                print(f"Error processing row pair: {e}")
-                continue
+                                    instructions =  "Take " + take_team + " against " + vs_team 
+
+                                    gap_text = ""
+                                    combined = abs(dk_gap)+abs(dk_gap_ml)
+                                    if combined>=40:    
+                                        if abs(dk_gap)>=20:
+                                            gap_text = " spread: " + str(spread_rl) + " *" + str(dk_gap) + "% dk_gap*, "
+                                        elif(dk_gap>0):
+                                            gap_text = " spread: " + str(spread_rl) + str(dk_gap) + "% dk_gap, "
+
+                                        msg = msg + instructions + " " + gap_text + "\n"
+                                            
+                                        if abs(dk_gap_ml)>=20:
+                                            gap_text = gap_text + " moneyline: " + str(spread_ml) + " *" + str(dk_gap_ml) + "% dk_gap_ml*, "
+                                        else:
+                                            gap_text = gap_text + " moneyline: " + str(spread_ml) + " " + str(dk_gap_ml) + "% dk_gap_ml, "
+
+                                        msg = msg + instructions + " " + gap_text + "\n"
+                                        
+                                    if abs(dk_gap_t)>=30:
+                                        if (dk_gap_t) < 0:
+                                            instructions = "Take UNDER " + spread_t + " " + away_team + " against " + home_team
+                                        else:
+                                            instructions = "Take OVER "  + spread_t + " " + away_team + " against " + home_team
+                                        
+                                        gap_text = "*" + str(dk_gap_t) + "% dk_gap_t*"
+                                        msg = msg + instructions + " " + gap_text + "\n"
+
+                                    if (msg != ""):
+                                        print("sending alert: ")
+                                        if print_all:
+                                            print(msg)
+                                            call(["./post_slack.py", ":moneybag: " + msg, slack_channel_for_sport(sport_id)])
+                        else:
+                            print("No matching DB record.")
+
+                    except Exception as e:
+                        print(f"Error processing row pair: {e}")
+                        continue

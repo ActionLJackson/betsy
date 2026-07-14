@@ -156,51 +156,52 @@ for league_info in leagues_to_process:
         table = container.find('table', class_='sp-table')
         if not table: continue
             
-        thead = table.find('thead')
-        tbody = table.find('tbody')
-        header_th = thead.find('th')
-        if not thead or not tbody: continue
-        
-        try:
-            sport_id = sport_name
-            date_val = parse_vsin_section_date(header_th)
-        except Exception as e:
-            print(f"Date parsing error: {e}")
-            date_val = dt.datetime.now()
-
-        all_rows = tbody.find_all('tr', class_='sp-row')
-        for i in range(0, len(all_rows), 2):
+        for thead in table.find_all('thead'):
+            tbody = thead.find_next_sibling('tbody')
+            if not tbody: continue
+            header_th = thead.find('th')
+            if not header_th: continue
+            
             try:
-                away_row = all_rows[i]
-                home_row = all_rows[i+1]
-                away_data = away_row.find_all('td')
-                if len(away_data) < 11: continue
-
-                gameid = parse_dkid(away_row)
-                away_link = away_row.find('td', class_='sp-cell-team')
-                home_link = home_row.find('td', class_='sp-cell-team')
-                if not away_link or not home_link: continue
-                    
-                away_team = away_link.text.strip()
-                home_team = home_link.text.strip()
-                
-                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
-
-                # Extraction
-                h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
-                h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
-                h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
-
-                if print_all:
-                    print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
-
-                cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
-                if cur.rowcount > 0:
-                    print(f"DB Update Success: {gameid}")
-                else:
-                    if print_all: print("No matching DB record.")
-
+                sport_id = sport_name
+                date_val = parse_vsin_section_date(header_th)
             except Exception as e:
-                print(f"Error processing row pair: {e}")
-                continue
+                print(f"Date parsing error: {e}")
+                date_val = dt.datetime.now()
+
+            all_rows = tbody.find_all('tr', class_='sp-row')
+            for i in range(0, len(all_rows), 2):
+                try:
+                    away_row = all_rows[i]
+                    home_row = all_rows[i+1]
+                    away_data = away_row.find_all('td')
+                    if len(away_data) < 11: continue
+
+                    gameid = parse_dkid(away_row)
+                    away_link = away_row.find('td', class_='sp-cell-team')
+                    home_link = home_row.find('td', class_='sp-cell-team')
+                    if not away_link or not home_link: continue
+                        
+                    away_team = away_link.text.strip()
+                    home_team = home_link.text.strip()
+                    
+                    away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                    home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+
+                    # Extraction
+                    h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
+                    h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
+                    h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
+
+                    if print_all:
+                        print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")
+
+                    cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, gameid, sport_id[:3], date_val, away_team, home_team))
+                    if cur.rowcount > 0:
+                        print(f"DB Update Success: {gameid}")
+                    else:
+                        if print_all: print("No matching DB record.")
+
+                except Exception as e:
+                    print(f"Error processing row pair: {e}")
+                    continue
