@@ -41,51 +41,68 @@ def is_logged_out(page_src):
     lower_src = page_src.lower()
     return ("mike jones" not in lower_src)
 
-print(f"[vsin-cookie] Connecting and navigating to: {target_url}")
-driver.get(target_url)
-time.sleep(4)
+# Capture initial window handle
+original_window = driver.current_window_handle
 
-# 1. Attempt to load cookies if logged out
-if is_logged_out(driver.page_source):
-    print("[vsin-cookie] Detected logged out state. Attempting to load cookies from vsin_cookies.pkl...")
-    cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
-    if os.path.exists(cookie_path):
-        try:
-            with open(cookie_path, "rb") as f:
-                cookies = pickle.load(f)
-            for cookie in cookies:
-                try:
-                    driver.add_cookie(cookie)
-                except Exception:
-                    pass
-            print("[vsin-cookie] Cookies loaded and injected. Refreshing page...")
-            driver.refresh()
-            time.sleep(4)
-        except Exception as e:
-            print(f"[vsin-cookie] Error injecting cookies: {e}")
-    else:
-        print("[vsin-cookie] No saved cookies file found.")
+# Open a new tab and switch to it
+print("[vsin-cookie] Opening a new tab for isolation...")
+driver.switch_to.new_window('tab')
 
-# 2. Re-check state and save cookies if we are now successfully logged in
-page_src = driver.page_source
-if not is_logged_out(page_src):
-    print("[vsin-cookie] Successfully logged in! Saving/updating cookies to vsin_cookies.pkl...")
-    try:
+try:
+    print(f"[vsin-cookie] Connecting and navigating to: {target_url}")
+    driver.get(target_url)
+    time.sleep(4)
+
+    # 1. Attempt to load cookies if logged out
+    if is_logged_out(driver.page_source):
+        print("[vsin-cookie] Detected logged out state. Attempting to load cookies from vsin_cookies.pkl...")
         cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
-        with open(cookie_path, "wb") as f:
-            pickle.dump(driver.get_cookies(), f)
+        if os.path.exists(cookie_path):
+            try:
+                with open(cookie_path, "rb") as f:
+                    cookies = pickle.load(f)
+                for cookie in cookies:
+                    try:
+                        driver.add_cookie(cookie)
+                    except Exception:
+                        pass
+                print("[vsin-cookie] Cookies loaded and injected. Refreshing page...")
+                driver.refresh()
+                time.sleep(4)
+            except Exception as e:
+                print(f"[vsin-cookie] Error injecting cookies: {e}")
+        else:
+            print("[vsin-cookie] No saved cookies file found.")
+
+    # 2. Re-check state and save cookies if we are now successfully logged in
+    page_src = driver.page_source
+    if not is_logged_out(page_src):
+        print("[vsin-cookie] Successfully logged in! Saving/updating cookies to vsin_cookies.pkl...")
+        try:
+            cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
+            with open(cookie_path, "wb") as f:
+                pickle.dump(driver.get_cookies(), f)
+        except Exception as e:
+            print(f"[vsin-cookie] Error saving cookies: {e}")
+    else:
+        print("[vsin-cookie] WARNING: Still logged out. Please log in manually in your Chrome browser window.")
+
+    # Writing to Gzip
+    # We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
+    with gzip.open(output_file + ".html.gz", 'wb') as f:
+        f.write(driver.page_source.encode('utf-8'))
+
+    with open(output_file + ".html", 'wb') as f:
+        f.write(driver.page_source.encode('utf-8'))
+finally:
+    try:
+        print("[vsin-cookie] Closing isolation tab...")
+        driver.close()
+        # Switch back to the original handle if it still exists
+        if original_window in driver.window_handles:
+            driver.switch_to.window(original_window)
     except Exception as e:
-        print(f"[vsin-cookie] Error saving cookies: {e}")
-else:
-    print("[vsin-cookie] WARNING: Still logged out. Please log in manually in your Chrome browser window.")
-
-# Writing to Gzip
-# We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
-with gzip.open(output_file + ".html.gz", 'wb') as f:
-    f.write(driver.page_source.encode('utf-8'))
-
-with open(output_file + ".html", 'wb') as f:
-    f.write(driver.page_source.encode('utf-8'))
+        print(f"[vsin-cookie] Error during cleanup: {e}")
 
 #print(f"Page source saved to {output_file}")
 # No need for f.close() when using the 'with' statement
