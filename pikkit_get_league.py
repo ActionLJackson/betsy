@@ -431,7 +431,7 @@ if __name__ == "__main__":
                 
                     # Sleep briefly to avoid getting rate limited by their API
                     if fetched:
-                        time.sleep(10)
+                        time.sleep(7)
         else:
             print(f"No valid event data found for {date_str}.")
             

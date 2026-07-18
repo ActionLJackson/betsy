@@ -76,12 +76,33 @@ class BoardGapTests(SimpleTestCase):
 
         self.assertEqual(positive["combined_gap"], 30)
         self.assertEqual(positive["pressure_label"], "Cash")
-        self.assertEqual(positive["sharp_pick"], "under")
-        self.assertEqual(positive["sharp_reason"], "Positive favors Under")
+        self.assertEqual(positive["sharp_pick"], "over")
+        self.assertEqual(positive["sharp_reason"], "Positive favors Over")
         self.assertEqual(negative["combined_gap"], -30)
         self.assertEqual(negative["pressure_label"], "Tickets")
-        self.assertEqual(negative["sharp_pick"], "over")
-        self.assertEqual(negative["sharp_reason"], "Negative favors Over")
+        self.assertEqual(negative["sharp_pick"], "under")
+        self.assertEqual(negative["sharp_reason"], "Negative favors Under")
+
+    def test_side_gap_ignored_if_tickets_or_cash_is_0_or_100(self):
+        row_tickets_100 = normalize_board_row(
+            {
+                "id": 1,
+                "tickets_dk": 100,
+                "cash_dk": 50,
+            }
+        )
+        spread_t100 = row_tickets_100["markets"][0]
+        self.assertIsNone(spread_t100["combined_gap"])
+
+        row_cash_0 = normalize_board_row(
+            {
+                "id": 2,
+                "tickets_dk": 40,
+                "cash_dk": 0,
+            }
+        )
+        spread_c0 = row_cash_0["markets"][0]
+        self.assertIsNone(spread_c0["combined_gap"])
 
     def test_sort_uses_absolute_market_gap_and_places_missing_last(self):
         rows = [
@@ -190,7 +211,7 @@ class AutomatedAlertTests(SimpleTestCase):
 
         self.assertEqual(
             [(item.market, item.pick, item.combined_gap) for item in candidates],
-            [("spread", "home", 120.0), ("total", "under", 100.0)],
+            [("spread", "home", 120.0), ("total", "over", 100.0)],
         )
 
     def test_rejects_market_when_any_directional_source_disagrees(self):
@@ -286,6 +307,7 @@ class AutomatedAlertTests(SimpleTestCase):
             pk=12,
             game_start=datetime(2026, 7, 13, 21, 30),
             combined_gap=72.5,
+            detected_combined_gap=72.5,
             average_score=6.25,
             source_count=3,
             detail_url="https://betsy.example.com/betsy/games/101/spread/home/",

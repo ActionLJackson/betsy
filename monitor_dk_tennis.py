@@ -123,7 +123,7 @@ for label_tag in labels:
                         'games': games
                     })
 
-leagues_to_process = [l for l in leagues_to_process if ("TEN" in l['sport']) or ("CBASE" in l['sport']) or ("UFC" in l['sport'])] # or (("SOC" in l['sport'] and "209533" in l['url'])]
+leagues_to_process = [l for l in leagues_to_process if ("TEN" in l['sport'])] # or ("CBASE" in l['sport']) or ("UFC" in l['sport'])] # or (("SOC" in l['sport'] and "209533" in l['url'])]
 
 # 3. Iterate through leagues
 query = "INSERT INTO sports.data (tickets_dk, tickets_dk_t, tickets_dk_ml, cash_dk, cash_dk_t, cash_dk_ml, dk_id, sport, date, away_team, home_team) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (date, away_team, home_team) DO UPDATE SET tickets_dk=EXCLUDED.tickets_dk, tickets_dk_t=EXCLUDED.tickets_dk_t, tickets_dk_ml=EXCLUDED.tickets_dk_ml, cash_dk=EXCLUDED.cash_dk, cash_dk_t=EXCLUDED.cash_dk_t, cash_dk_ml=EXCLUDED.cash_dk_ml, dk_id=EXCLUDED.dk_id, sport=EXCLUDED.sport RETURNING id"

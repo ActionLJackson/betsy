@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.1-pro-preview,gemini-3.5-flash,gemma-4-31b-it,gemini-2.5-pro}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -66,7 +66,7 @@ fi
 FULL_PROMPT="If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: match the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket %s to see if it's a sharp bet or not.
 Betting split data will be found in the attached local markdown splits files.
 
-Dig deep and try to find some good hidden advantages in the following bet: $GAME. \
+Search the internet to find any hidden advantages in the following bet based on the combination of the splits (if applicable) and fundamental analysis of: $GAME. \
     Also consider the hidden advantages of the opposite side of the bet. \
     If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.\
     If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. \

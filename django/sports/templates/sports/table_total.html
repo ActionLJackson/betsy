@@ -37,6 +37,7 @@
                 <th>Date</th>
                 <th>Away Team</th>
                 <th>Home Team</th>
+                <th>Line</th>
                 <th>Cash</th>
                 <th>Tickets</th>
                 <th>Diff</th>
@@ -55,6 +56,7 @@
                 <td>{{ row.date }}</td>
                 <td>{{ row.away_team }}</td>
                 <td>{{ row.home_team }}</td>
+                <td>{{ row.line|default:"-" }}</td>
                 <td>{{ row.cash_t }}</td>
                 <td>{{ row.tickets_t }}</td>
                 <td>{{ row.diff_t }}</td>

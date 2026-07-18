@@ -27,12 +27,15 @@ from .analysis import (
 )
 
 from .board import (
+    DEFAULT_MIN_SOURCES,
     MARKET_PICK_OPTIONS,
+    MIN_SOURCE_CHOICES,
     SORT_CHOICES,
     SPORT_CHOICES,
     attach_consensus,
     consensus_label,
     fetch_board_rows,
+    filter_rows_by_min_sources,
     parse_board_date,
     sort_board_rows,
     summarize_rows,
@@ -60,12 +63,19 @@ def board(request):
     selected_sort = (request.GET.get("sort") or "time").lower()
     if selected_sort not in dict(SORT_CHOICES):
         selected_sort = "time"
+    try:
+        selected_min_sources = int(request.GET.get("min_sources", DEFAULT_MIN_SOURCES))
+    except (TypeError, ValueError):
+        selected_min_sources = DEFAULT_MIN_SOURCES
+    if selected_min_sources not in MIN_SOURCE_CHOICES:
+        selected_min_sources = DEFAULT_MIN_SOURCES
 
     rows = []
     db_error = ""
     consensus_warning = ""
     try:
         rows = fetch_board_rows(selected_date, selected_sport)
+        rows = filter_rows_by_min_sources(rows, selected_min_sources)
         rows = sort_board_rows(rows, selected_sort)
         user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
         attach_consensus(rows, user_predictions, count_lookup)
@@ -80,6 +90,8 @@ def board(request):
         "sport_choices": SPORT_CHOICES,
         "selected_sort": selected_sort,
         "sort_choices": SORT_CHOICES,
+        "selected_min_sources": selected_min_sources,
+        "min_source_choices": MIN_SOURCE_CHOICES,
         "db_error": db_error,
         "consensus_warning": consensus_warning,
     }

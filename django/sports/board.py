@@ -27,6 +27,9 @@ SORT_CHOICES = [
     ("total", "Largest total gap"),
 ]
 
+MIN_SOURCE_CHOICES = [1, 2, 3, 4]
+DEFAULT_MIN_SOURCES = 2
+
 MARKET_PICK_OPTIONS = {
     "spread": ("away", "home", "pass"),
     "moneyline": ("away", "home", "pass"),
@@ -45,7 +48,7 @@ MARKET_SPECS = [
     {
         "key": "spread",
         "label": "Spread",
-        "line_fields": ("close_spread_pk", "close"),
+        "line_fields": ("close_spread_pk", "line_spread_dk", "close"),
         "sources": [
             ("dk", "DK", "tickets_dk", "cash_dk", False),
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
@@ -56,7 +59,7 @@ MARKET_SPECS = [
     {
         "key": "moneyline",
         "label": "Moneyline",
-        "line_fields": ("close_ml_pk", "close_ml"),
+        "line_fields": ("close_ml_pk", "line_moneyline_dk", "close_ml"),
         "sources": [
             ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
@@ -68,7 +71,7 @@ MARKET_SPECS = [
         "key": "total",
         "label": "Total",
         "cash_minus_tickets": True,
-        "line_fields": ("close_total_pk", "close_t", "total"),
+        "line_fields": ("close_total_pk", "line_total_dk", "close_t", "total"),
         "sources": [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
@@ -132,7 +135,10 @@ BOARD_SQL = """
         d.lm_ml_change_pk,
         d.close_spread_pk,
         d.close_total_pk,
-        d.close_ml_pk
+        d.close_ml_pk,
+        d.line_spread_dk,
+        d.line_total_dk,
+        d.line_moneyline_dk
     FROM sports.data d
     WHERE d.date::date = %s::date
       AND (
@@ -215,11 +221,14 @@ def build_market(raw, spec):
         cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
             continue
-        gap = compute_gap(
-            tickets,
-            cash,
-            cash_minus_tickets=spec.get("cash_minus_tickets", False),
-        )
+        if (tickets in (0, 100) or cash in (0, 100)) and spec["key"] in ("spread", "moneyline"):
+            gap = None
+        else:
+            gap = compute_gap(
+                tickets,
+                cash,
+                cash_minus_tickets=spec.get("cash_minus_tickets", False),
+            )
         if gap is not None:
             gaps.append(gap)
         sources.append(
@@ -286,7 +295,7 @@ def sharp_pick_for_market(market, gap):
     if gap is None or gap == 0:
         return ""
     if market == "total":
-        return "over" if gap < 0 else "under"
+        return "under" if gap < 0 else "over"
     return "away" if gap < 0 else "home"
 
 
@@ -302,8 +311,12 @@ def sharp_reason(market, gap):
     if gap is None or gap == 0:
         return "No directional lean"
     if market == "total":
-        return "Negative favors Over" if gap < 0 else "Positive favors Under"
+        return "Negative favors Under" if gap < 0 else "Positive favors Over"
     return "Negative favors road" if gap < 0 else "Positive favors home"
+
+
+def filter_rows_by_min_sources(rows, min_sources):
+    return [row for row in rows if len(row["source_badges"]) >= min_sources]
 
 
 def sort_board_rows(rows, sort_key):
