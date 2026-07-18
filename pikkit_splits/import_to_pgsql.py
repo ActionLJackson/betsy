@@ -331,8 +331,9 @@ def main():
                 sport_key = args.sport.upper()[:3]
                 cur.execute("""
                     SELECT id, home_team, away_team, date
-                    FROM sports.data 
+                    FROM sports.data
                     WHERE date::date = %s::date AND left(sport,3) = %s
+                      AND dk_id IS NOT NULL AND dk_id <> ''
                 """, (date, sport_key))
                 db_games = cur.fetchall()
                 
