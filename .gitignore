@@ -7,7 +7,6 @@ gemini/last_model_used.txt
 gemini/slack-msg-ts.txt
 gemini/slack-msg-ts-*.txt
 *.html
-!django/sports/templates/**/*.html
 *.html2
 *.html.gz
 *.html2.gz
@@ -38,3 +37,4 @@ auto-pick-watcher.log
 cloudflared.log
 .analysis-execution.lock
 .auto-pick-watcher.lock
+*.pyc
