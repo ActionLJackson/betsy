@@ -302,7 +302,7 @@ if __name__ == "__main__":
                             continue
                         event_data = fetch_event_foryou(event_id, session_id)
                         # Only sleep if we actually hit the API
-                        time.sleep(10)
+                        time.sleep(3)
                         
                         
                     if event_data:

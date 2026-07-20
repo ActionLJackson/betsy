@@ -89,11 +89,17 @@ try:
 
     # Writing to Gzip
     # We use 'wb' (write binary) because driver.page_source.encode('utf-8') returns bytes
-    with gzip.open(output_file + ".html.gz", 'wb') as f:
+    if output_file.endswith(".gz"):
+        gzip_file = output_file
+    else:
+        gzip_file = output_file + ".html.gz"
+
+    with gzip.open(gzip_file, 'wb') as f:
         f.write(driver.page_source.encode('utf-8'))
 
-    with open(output_file + ".html", 'wb') as f:
-        f.write(driver.page_source.encode('utf-8'))
+    if ".gz" not in output_file:
+        with open(output_file + ".html", 'wb') as f:
+            f.write(driver.page_source.encode('utf-8'))
 finally:
     try:
         print("[vsin-cookie] Closing isolation tab...")

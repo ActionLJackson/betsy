@@ -272,7 +272,7 @@ if __name__ == "__main__":
                         if not event_data:
                             event_data = fetch_event_foryou(event_id, session_id)
                             # Only sleep if we actually hit the API
-                            time.sleep(2)
+                            time.sleep(4)
                             with open(f"pikkit_db/clean/response_{event_id}.json", "w") as f:
                                 json.dump(event_data, f, indent=4)
                             

@@ -17,6 +17,7 @@ SPORT_CHOICES = [
     "UFC",
     "WNBA",
     "WOR",
+    "SNB",
 ]
 
 SORT_CHOICES = [

@@ -13,3 +13,4 @@ python3 monitor_circa_all.py print
 # so we run it directly (which prints update status by default).
 echo "=== Running SportsBettingDime Monitor ==="
 python3 monitor_sbd_all.py
+./mdconvert.py
