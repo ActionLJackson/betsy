@@ -13,6 +13,7 @@ SPORT_CHOICES = [
     "NFL",
     "CFB",
     "CBB",
+    "SOC",
     "TEN",
     "UFC",
     "WNBA",
@@ -26,6 +27,8 @@ SORT_CHOICES = [
     ("spread", "Largest spread gap"),
     ("moneyline", "Largest moneyline gap"),
     ("total", "Largest total gap"),
+    ("cash_majority", "Combined cash majority vs 50%"),
+    ("total_combined", "Team total combined gap"),
 ]
 
 MIN_SOURCE_CHOICES = [1, 2, 3, 4]
@@ -222,14 +225,11 @@ def build_market(raw, spec):
         cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
             continue
-        if (tickets in (0, 100) or cash in (0, 100)) and spec["key"] in ("spread", "moneyline"):
-            gap = None
-        else:
-            gap = compute_gap(
-                tickets,
-                cash,
-                cash_minus_tickets=spec.get("cash_minus_tickets", False),
-            )
+        gap = compute_gap(
+            tickets,
+            cash,
+            cash_minus_tickets=spec.get("cash_minus_tickets", False),
+        )
         if gap is not None:
             gaps.append(gap)
         sources.append(
@@ -271,7 +271,7 @@ def build_market(raw, spec):
         "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
         "line": line_value,
-        "line_label": _format_line(line_value),
+        "line_label": _format_line(line_value, market_key=spec["key"]),
         "prediction": "",
         "consensus_label": "No picks",
         "pick_options": [],
@@ -329,6 +329,46 @@ def sort_board_rows(rows, sort_key):
             return (not populated, -abs(float(combined_gap)))
 
         return sorted(rows, key=combined_side_sort_value)
+
+    if sort_key == "cash_majority":
+        def cash_majority_sort_value(row):
+            raw_diffs = []
+            moneyline_market = row["markets"][1]
+            for source in moneyline_market["sources"]:
+                cash_val = source.get("cash")
+                if cash_val is not None:
+                    raw_diffs.append(float(cash_val) - 50.0)
+            if not raw_diffs:
+                return (True, 0.0)
+            combined_diff_sum = sum(raw_diffs)
+            return (False, -abs(combined_diff_sum))
+
+        return sorted(rows, key=cash_majority_sort_value)
+
+    if sort_key == "total_combined":
+        def total_combined_sort_value(row):
+            side_raw_gaps = [
+                source["gap"]
+                for market in row["markets"][:2]
+                for source in market["sources"]
+                if source.get("gap") is not None
+            ]
+            side_sum = sum(side_raw_gaps) if side_raw_gaps else None
+
+            total_raw_gaps = [
+                source["gap"]
+                for source in row["markets"][2]["sources"]
+                if source.get("gap") is not None
+            ]
+            total_sum = sum(total_raw_gaps) if total_raw_gaps else None
+
+            if side_sum is None and total_sum is None:
+                return (True, 0.0)
+
+            total_combined_gap = abs(float(side_sum or 0.0)) + abs(float(total_sum or 0.0))
+            return (False, -total_combined_gap)
+
+        return sorted(rows, key=total_combined_sort_value)
 
     market_indexes = {"spread": 0, "moneyline": 1, "total": 2}
     market_index = market_indexes.get(sort_key)
@@ -493,14 +533,37 @@ def _format_gap(value):
     return f"{int(value):+d}"
 
 
-def _format_line(value):
+def _format_line(value, market_key=None):
     if value is None:
         return "-"
     if isinstance(value, Decimal):
         value = float(value)
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return str(value)
+
+    if market_key == "moneyline":
+        try:
+            ival = int(round(float(value)))
+            return f"{ival:+d}" if ival != 0 else "0"
+        except (ValueError, TypeError):
+            return str(value)
+    elif market_key == "spread":
+        try:
+            fval = float(value)
+            if fval.is_integer():
+                ival = int(fval)
+                return f"{ival:+d}" if ival != 0 else "0"
+            return f"{fval:+.1f}"
+        except (ValueError, TypeError):
+            return str(value)
+    elif market_key == "total":
+        try:
+            fval = float(value)
+            return f"{fval:.1f}"
+        except (ValueError, TypeError):
+            return str(value)
+    else:
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
 
 
 def _format_money(value):

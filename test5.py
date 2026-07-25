@@ -31,6 +31,7 @@ if len(sys.argv) < 3:
 
 target_url = sys.argv[1]
 output_file = sys.argv[2]
+sleep_time = sys.argv[4] if len(sys.argv) > 3 else 5
 
 # Capture initial window handle
 original_window = driver.current_window_handle
@@ -45,7 +46,7 @@ try:
     driver.get(target_url)
 
     # Wait for page load (using sleep as per your original script)
-    time.sleep(30)
+    time.sleep(sleep_time)
 
     # FIX: Writing page source to file
     # driver.page_source returns a STRING. 

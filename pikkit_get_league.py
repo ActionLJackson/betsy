@@ -37,6 +37,27 @@ def load_dotenv():
             print(f"Error loading {filename}: {e}")
 
 
+def normalize_dict_or_list(data):
+    """
+    Ensures data is a dictionary. If data is a list (e.g. F1 or non-standard sports market arrays),
+    it converts it into a key-indexed dictionary where possible; otherwise returns an empty dictionary.
+    """
+    if isinstance(data, dict):
+        return data
+    if isinstance(data, list):
+        converted = {}
+        for item in data:
+            if isinstance(item, dict):
+                for k in ("spread", "total", "moneyline"):
+                    if k in item:
+                        converted[k] = item[k]
+                m_key = item.get("key") or item.get("name") or item.get("type") or item.get("market")
+                if m_key in ("spread", "total", "moneyline"):
+                    converted[m_key] = item
+        return converted
+    return {}
+
+
 def decrypt_pikkit_payload(response_text: str) -> dict:
     """
     Decrypts a payload returned by the Pikkit API.
@@ -323,6 +344,18 @@ if __name__ == "__main__":
                     info = event_data.get('info', {})
                     event_info = info.get('event_info', {})
                     event_context = info.get('event_context', {}) or {}
+                    
+                    league_short = (event_info.get('league', {}).get('short') or '').lower()
+                    sport_obj = event_info.get('sport') or {}
+                    if isinstance(sport_obj, dict):
+                        sport_name = (sport_obj.get('short') or sport_obj.get('key') or sport_obj.get('name') or '').lower()
+                    else:
+                        sport_name = str(sport_obj).lower()
+                    
+                    skip_sports = {'f1', 'formula1', 'formula 1', 'motorsport', 'auto_racing', 'racing', 'golf', 'pga', 'liv'}
+                    if league_short in skip_sports or sport_name in skip_sports:
+                        print(f"Skipping {league_short.upper() or sport_name.upper()} event: {event_id}")
+                        continue
                     
                     # Teams and ID
                     extracted_event_id = info.get('_id', event_id)

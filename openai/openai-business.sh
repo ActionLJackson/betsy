@@ -24,7 +24,7 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and for players props you can likely do a search in https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba for NBA unless its VSIN JOLT pick already then it's just repeating that data. Another source to analyze player props is taking advantage of DFS projections such dailyfantasyfuel.com."
+FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com."
 rm -f answer_approval.html approval.md ../approval.md
 
 # Find the local Codex CLI. The app bundle path changed from Codex.app to

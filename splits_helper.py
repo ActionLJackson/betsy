@@ -326,6 +326,34 @@ def format_movement(value):
     return f"{float(value):+g}%"
 
 
+def calculate_implied_team_totals(context):
+    total = None
+    for field in ("line_total_dk", "close_total_pk", "close_t", "total"):
+        val = context.get(field)
+        if val is not None and str(val).strip() not in ("", "N/A", "None"):
+            try:
+                total = float(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    spread = None
+    for field in ("line_spread_dk", "close_spread_pk", "close"):
+        val = context.get(field)
+        if val is not None and str(val).strip() not in ("", "N/A", "None"):
+            try:
+                spread = float(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    if total is not None and spread is not None and total > 0:
+        implied_away = round((total - spread) / 2.0, 1)
+        implied_home = round((total + spread) / 2.0, 1)
+        return implied_away, implied_home
+    return None, None
+
+
 def generate_markdown(context):
     if not context:
         return "No splits data found."
@@ -370,6 +398,30 @@ def generate_markdown(context):
         f"Pikkit movement: spread {format_movement(context['lm_spread_change_pk'])}, total {format_movement(context['lm_total_change_pk'])}, ML {format_movement(context['lm_ml_change_pk'])}.",
         f"Pikkit volume: {format_value(context['total_wagered_pk'], '$')} across {format_value(context['num_bets_pk'])} bets.",
     ]
+
+    implied_away_tt, implied_home_tt = calculate_implied_team_totals(context)
+    if implied_away_tt is not None and implied_home_tt is not None:
+        md.append(
+            f"Market-implied team totals: {context['away_team']} {implied_away_tt:.1f} | {context['home_team']} {implied_home_tt:.1f}."
+        )
+
+    sport = (context.get("sport") or "").upper()
+    is_tennis = any(t in sport for t in ("TEN", "TENNIS"))
+
+    md.append("")
+    md.append("### Derivative & Alternative Market Evaluation Instructions:")
+    if is_tennis:
+        md.append(
+            "- **Tennis Set Spread Analysis**: Analyze whether the Set Spread (+1.5 set spread for heavy underdogs or -1.5 set spread for large favorites) offers superior betting value or risk protection compared to the full match moneyline or game spread, based on player matchup fundamentals, surface performance, and market split data."
+        )
+    else:
+        md.append(
+            "- **Implied Team Totals Analysis**: Evaluate whether the implied team total (Over or Under on a specific team's implied scoring line) provides better betting value than the full-game side or game total, based on the market split data (ticket/cash gaps) combined with team offensive/defensive fundamentals."
+        )
+        md.append(
+            "- **1H / First 5 Innings vs. Full Game**: Evaluate whether there is a stronger edge in 1H (or First 5 Innings for MLB) vs. full game (e.g. starting pitcher vs. bullpen differential in MLB, fast-starting teams, or early-game script advantages in NBA/WNBA/NFL/CFB)."
+        )
+
     return "\n".join(md)
 
 

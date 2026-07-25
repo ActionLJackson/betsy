@@ -417,6 +417,8 @@ select {
 .line-row {
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
     margin: 0.25rem 0 0.55rem;
     color: var(--muted);
     font-size: 0.77rem;
@@ -991,8 +993,8 @@ select {
     border-color: rgba(228, 103, 103, 0.4);
 }
 
-.model-analysis-card > header,
-.model-analysis-card > footer {
+.model-analysis-card>header,
+.model-analysis-card>footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1005,7 +1007,7 @@ select {
 }
 
 .model-status,
-.model-analysis-card > footer {
+.model-analysis-card>footer {
     color: var(--muted);
     font-size: 0.72rem;
 }
@@ -1034,7 +1036,9 @@ select {
 }
 
 @keyframes analysis-spin {
-    to { transform: rotate(360deg); }
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .model-error {
@@ -1091,6 +1095,7 @@ select {
 }
 
 @media (max-width: 1050px) {
+
     .raw-market-grid,
     .model-analysis-grid {
         grid-template-columns: 1fr;
@@ -1102,6 +1107,7 @@ select {
 }
 
 @media (max-width: 700px) {
+
     .detail-header,
     .section-heading {
         align-items: flex-start;

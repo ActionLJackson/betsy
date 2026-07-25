@@ -36,10 +36,9 @@ output_file = sys.argv[2]
 if os.path.dirname(output_file):
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
 
-# Function to check if the page has a paywall/login prompt
 def is_logged_out(page_src):
     lower_src = page_src.lower()
-    return ("mike jones" not in lower_src)
+    return False#return ("mike jones" not in lower_src)
 
 # Capture initial window handle
 original_window = driver.current_window_handle

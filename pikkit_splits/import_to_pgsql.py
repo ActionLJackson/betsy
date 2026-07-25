@@ -198,10 +198,16 @@ def parse_perc(val, factor=1):
 
 
 def select_csv_file(sport):
-    candidates = [f"pikkit_{sport.lower()}.csv", f"{sport.lower()}.csv"]
+    script_dir = os.path.dirname(os.path.realpath(__file__))
+    candidates = [
+        f"pikkit_{sport.lower()}.csv",
+        f"{sport.lower()}.csv",
+        os.path.join(script_dir, f"pikkit_{sport.lower()}.csv"),
+        os.path.join(script_dir, f"{sport.lower()}.csv"),
+    ]
     existing = [path for path in candidates if os.path.exists(path)]
     if not existing:
-        return candidates[-1]
+        return f"pikkit_{sport.lower()}.csv"
     return max(existing, key=os.path.getmtime)
 
 def main():
@@ -271,6 +277,18 @@ def main():
                 home_team_raw = row[col['home_team']]
                 away_team_raw = row[col['road_team']]
                 
+                def parse_line_val(v):
+                    if v is None or str(v).strip() in ("", "None", "null"):
+                        return None
+                    try:
+                        return float(v)
+                    except (ValueError, TypeError):
+                        return None
+
+                close_spread_pk = parse_line_val(row[col['spread']])
+                close_total_pk = parse_line_val(row[col['total_line']])
+                close_ml_pk = parse_line_val(row[col[ml_key]]) if ml_key in col else None
+
                 cover = 0
                 cover_t = 0
                 try:
@@ -278,18 +296,12 @@ def main():
                     away_team_points = int(row[col['road_points']])
                     diff_pts = home_team_points - away_team_points
                     total_pts = home_team_points + away_team_points
-                    close_total_pk = float(row[col['total_line']])
-                    cover_t = total_pts - close_total_pk
-                    close_spread_pk = float(row[col['spread']])
-                    cover = diff_pts - close_spread_pk
-                except ValueError:
-                    close_spread_pk = 0.0
-                    close_total_pk = 0.0
-                    
-                try:
-                    close_ml_pk = float(row[col[ml_key]]) if ml_key in col and row[col[ml_key]] else None
-                except (ValueError, IndexError, KeyError):
-                    close_ml_pk = None
+                    if close_total_pk is not None:
+                        cover_t = total_pts - close_total_pk
+                    if close_spread_pk is not None:
+                        cover = diff_pts - close_spread_pk
+                except (ValueError, TypeError):
+                    pass
                 
                 # Extract % fields (multiplying by factor to store as int, matching DK style)
                 tickets_pk_ml = parse_perc(row[col['home_bet_pct']], factor)
@@ -328,13 +340,24 @@ def main():
                     lm_ml_change_pk = 0.0
                 
                 # Fetch all active candidate games from DB on this calendar date for this sport
-                sport_key = args.sport.upper()[:3]
-                cur.execute("""
-                    SELECT id, home_team, away_team, date
-                    FROM sports.data
-                    WHERE date::date = %s::date AND left(sport,3) = %s
-                      AND dk_id IS NOT NULL AND dk_id <> ''
-                """, (date, sport_key))
+                sport_upper = args.sport.upper()
+                if sport_upper in ("MLS", "UCL", "SOC", "SOCCER", "EPL", "WC"):
+                    dk_pattern = f"%{sport_upper}%"
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date
+                        FROM sports.data
+                        WHERE date::date = %s::date
+                          AND (left(sport,3) = 'SOC' OR dk_id ILIKE %s)
+                          AND dk_id IS NOT NULL AND dk_id <> ''
+                    """, (date, dk_pattern))
+                else:
+                    sport_key = sport_upper[:3]
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date
+                        FROM sports.data
+                        WHERE date::date = %s::date AND left(sport,3) = %s
+                          AND dk_id IS NOT NULL AND dk_id <> ''
+                    """, (date, sport_key))
                 db_games = cur.fetchall()
                 
                 candidate_teams = list({

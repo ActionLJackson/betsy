@@ -5,6 +5,7 @@ import argparse
 import os
 import sys
 import re
+import time
 import gzip
 import psycopg2
 from subprocess import call
@@ -76,9 +77,22 @@ def scrape_latest_split(html_filepath):
         if not table:
             return None
         
-        tbody = table.find("tbody")
-        if not tbody:
+        theads = table.find_all("thead")
+        tbodies = table.find_all("tbody")
+        if not tbodies:
             return None
+            
+        target_index = -1
+        for idx, thead in enumerate(theads):
+            header_text = thead.text.lower()
+            if "changes" in header_text or "last" in header_text:
+                target_index = idx
+                break
+                
+        if target_index != -1 and target_index < len(tbodies):
+            tbody = tbodies[target_index]
+        else:
+            tbody = tbodies[1] if len(tbodies) > 1 else tbodies[0]
         
         rows = tbody.find_all("tr")
         if len(rows) < 2:
@@ -154,6 +168,7 @@ def main():
     parser = argparse.ArgumentParser(description="Download and analyze betting splits line history pages from VSiN.")
     parser.add_argument("--days", type=int, default=7, help="Query games from the last N days (default: 7).")
     parser.add_argument("--port", type=str, default="9222", help="Chrome remote debugging port (default: 9222).")
+    parser.add_argument("--sleep_time", type=int, default=5, help="Time to sleep between downloads (default: 5).")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be downloaded without actually downloading.")
     parser.add_argument("--limit", type=int, default=None, help="Limit the number of games to download/process.")
     parser.add_argument("--dk-only", action="store_true", help="Only download/process DraftKings (DK) splits history.")
@@ -161,6 +176,7 @@ def main():
     parser.add_argument("--import-db", "--import_db", action="store_true", dest="import_db", help="UPSERT latest scraped record into sports.data table.")
     parser.add_argument("--check-stale", "--check_stale", action="store_true", dest="check_stale", help="Select current DB values, compare them with scraped data, and print discrepancies.")
     parser.add_argument("--no-download", "--no_download", action="store_true", dest="no_download", help="Skip downloading files and parse existing files directly.")
+    parser.add_argument("--sport", type=str, default="%WNBA%", help="Sport to query (default: WNBA).")
     
     args = parser.parse_args()
 
@@ -182,14 +198,12 @@ def main():
         SELECT id, sport, date, dk_id, away_team, home_team
         FROM sports.data
         WHERE date >= CURRENT_DATE - %s * INTERVAL '1 day'
-          AND dk_id IS NOT NULL
-          AND dk_id != ''
-          AND dk_id != 'n/a'
+          AND dk_id LIKE %s
         ORDER BY date DESC, id DESC
     """
     
     try:
-        cur.execute(query, (args.days,))
+        cur.execute(query, (args.days,args.sport))
         rows = cur.fetchall()
     except Exception as e:
         print(f"Error executing database query: {e}", file=sys.stderr)
@@ -247,22 +261,25 @@ def main():
                     print(f"[DRY-RUN] Target output: {output_file}")
                     continue
                 
-                print(f"Downloading {source} history split from {url}...")
-                print(f"Saving to: {output_file}")
-                
-                # Construct script call
-                cmd = ["./test_dk_gz_cookie.py", url, output_file, args.port]
-                exit_code = call(cmd)
-                if exit_code != 0:
-                    print(f"Error: test_dk_gz_cookie.py failed with exit code {exit_code} for {source} download.")
-                    failure_count += 1
-                    if failure_count >= 2:
-                        print("\nMultiple consecutive failures detected.")
-                        print("Please ensure Google Chrome is running with remote debugging enabled on port 9222.")
-                        print("You can run './open_chrome_debug.sh' to launch Chrome correctly.")
-                    continue
+                if file_exists:
+                    print(f"File already exists locally: {output_file}. Skipping download.")
                 else:
-                    print(f"Successfully downloaded {source} for dk_id: {dk_id}")
+                    print(f"Downloading {source} history split from {url}...")
+                    print(f"Saving to: {output_file}")
+                    
+                    cmd = ["./test_dk_gz_cookie.py", url, output_file, str(args.port), str(args.sleep_time)]
+
+                    exit_code = call(cmd)
+                    if exit_code != 0:
+                        print(f"Error: test_dk_gz_cookie.py failed with exit code {exit_code} for {source} download.")
+                        failure_count += 1
+                        if failure_count >= 2:
+                            print("\nMultiple consecutive failures detected.")
+                            print("Please ensure Google Chrome is running with remote debugging enabled on port 9222.")
+                            print("You can run './open_chrome_debug.sh' to launch Chrome correctly.")
+                        continue
+                    else:
+                        print(f"Successfully downloaded {source} for dk_id: {dk_id}")
 
             # Scrape latest split row (first row of history table)
             split_data = scrape_latest_split(output_file)

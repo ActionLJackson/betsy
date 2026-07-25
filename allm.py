@@ -99,7 +99,7 @@ def build_prompt(match_name: str, context_block: str) -> str:
 {ctx_section}
 
 **INSTRUCTIONS FOR ANALYSIS:**
-1.  **Fundamental Analysis:** Based on the provided context, synthesize the core fundamental handicaps.
+1.  **Fundamental & Derivative Analysis:** Based on the provided context, synthesize the core fundamental handicaps. Evaluate whether an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5).
 2.  **Prediction/Pick:** State a clear prediction (e.g., "Home Team Win," "Over 2.5 Goals," or "Draw").
 3.  **Evidence Scoring:** Assign a score from 1 (Weak/Speculative) to 10 (Overwhelming Evidence).
 4.  **Justification:** Write a detailed, objective justification for the score and the pick, citing specific evidence from the provided context.

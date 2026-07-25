@@ -5,7 +5,7 @@ from datetime import datetime
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, connection
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -43,6 +43,7 @@ from .board import (
 from .models import (
     ConsensusPrediction,
     GameAnalysisSnapshot,
+    ModelAnalysisAttempt,
     MyView,
     MyViewTennis,
     MyViewTotal,
@@ -121,6 +122,75 @@ def vsin_picks(request):
         "db_warning": db_warning,
     }
     return render(request, "sports/vsin_picks.html", context)
+
+
+@login_required
+def analysis_queue(request):
+    snapshots = GameAnalysisSnapshot.objects.prefetch_related(
+        Prefetch(
+            'attempts',
+            queryset=ModelAnalysisAttempt.objects.order_by('provider', '-attempt_number')
+        )
+    ).order_by('-created_at')[:50]
+    
+    queue_rows = []
+    has_active = False
+    
+    for snapshot in snapshots:
+        # Group attempts by provider to find the latest attempt status
+        attempts_by_provider = {}
+        for attempt in snapshot.attempts.all():
+            if attempt.provider not in attempts_by_provider:
+                attempts_by_provider[attempt.provider] = attempt
+        
+        # Determine status of each model
+        providers_status = {}
+        completed_count = 0
+        total_score = 0.0
+        scored_count = 0
+        
+        for provider in ['openai', 'gemini', 'claude']:
+            attempt = attempts_by_provider.get(provider)
+            if attempt:
+                status = attempt.status
+                score = attempt.score
+                if status in ['pending', 'running']:
+                    has_active = True
+                if status == 'complete':
+                    completed_count += 1
+                    if score is not None:
+                        total_score += score
+                        scored_count += 1
+            else:
+                status = 'not_started'
+            
+            providers_status[provider] = {
+                'status': status,
+                'status_label': status.replace('_', ' ').title() if status != 'not_started' else 'Not Started',
+                'score': score,
+            }
+            
+        avg_score = round(total_score / scored_count, 1) if scored_count > 0 else None
+        
+        # Extract readable sport prefix and matchup from snapshot.raw_data
+        game = snapshot.raw_data.get('game') or {}
+        sport_prefix = game.get('sport_prefix') or 'MAJ'
+        date_label = game.get('date_label') or ''
+        
+        queue_rows.append({
+            'snapshot': snapshot,
+            'sport_prefix': sport_prefix,
+            'date_label': date_label,
+            'providers': providers_status,
+            'completed_count': completed_count,
+            'avg_score': avg_score,
+        })
+        
+    context = {
+        'rows': queue_rows,
+        'has_active': has_active,
+    }
+    return render(request, 'sports/analysis_queue.html', context)
 
 
 @login_required

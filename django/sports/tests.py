@@ -83,7 +83,7 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(negative["sharp_pick"], "under")
         self.assertEqual(negative["sharp_reason"], "Negative favors Under")
 
-    def test_side_gap_ignored_if_tickets_or_cash_is_0_or_100(self):
+    def test_side_gap_calculated_when_tickets_or_cash_is_0_or_100(self):
         row_tickets_100 = normalize_board_row(
             {
                 "id": 1,
@@ -92,7 +92,7 @@ class BoardGapTests(SimpleTestCase):
             }
         )
         spread_t100 = row_tickets_100["markets"][0]
-        self.assertIsNone(spread_t100["combined_gap"])
+        self.assertEqual(spread_t100["combined_gap"], 50)
 
         row_cash_0 = normalize_board_row(
             {
@@ -102,7 +102,74 @@ class BoardGapTests(SimpleTestCase):
             }
         )
         spread_c0 = row_cash_0["markets"][0]
-        self.assertIsNone(spread_c0["combined_gap"])
+        self.assertEqual(spread_c0["combined_gap"], 40)
+
+    def test_cash_majority_sort_ranks_by_cash_deviation_from_50(self):
+        rows = [
+            normalize_board_row(
+                {
+                    "id": 1,
+                    "tickets_dk_ml": 0,
+                    "cash_dk_ml": 0,  # normalized cash = 0 (-50)
+                    "tickets_pk_ml": 100,
+                    "cash_pk_ml": 100,  # normalized cash (invert=True) = 0 (-50) -> sum = -100, abs = 100
+                }
+            ),
+            normalize_board_row(
+                {
+                    "id": 2,
+                    "tickets_dk_ml": 100,
+                    "cash_dk_ml": 100, # normalized cash = 100 (+50)
+                    "tickets_pk_ml": 100,
+                    "cash_pk_ml": 100,   # normalized cash (invert=True) = 0 (-50) -> sum = 0, abs = 0
+                }
+            ),
+            normalize_board_row(
+                {
+                    "id": 3,
+                    "tickets_dk": 0,
+                    "cash_dk": 0,      # high spread cash diff (excluded)
+                    "tickets_dk_ml": 50,
+                    "cash_dk_ml": 50,   # moneyline cash = 50 (diff = 0)
+                }
+            ),
+            normalize_board_row({"id": 4}), # no moneyline cash
+        ]
+        sorted_rows = sort_board_rows(rows, "cash_majority")
+        self.assertEqual([row["id"] for row in sorted_rows], [1, 2, 3, 4])
+
+    def test_total_combined_sort_adds_abs_side_and_abs_total_gaps(self):
+        rows = [
+            normalize_board_row(
+                {
+                    "id": 1,
+                    "tickets_dk": 70,
+                    "cash_dk": 50,  # gap = 20
+                    "tickets_circa": 65,
+                    "cash_circa": 50, # gap = 15
+                    "tickets_dk_ml": 60,
+                    "cash_dk_ml": 30, # gap = 30 -> side_sum = 20 + 15 + 30 = 65 -> abs = 65
+                    "tickets_dk_t": 80,
+                    "cash_dk_t": 40,  # gap = -40
+                    "tickets_circa_t": 70,
+                    "cash_circa_t": 60, # gap = -10 -> total_sum = -50 -> abs = 50. Combined = 115
+                }
+            ),
+            normalize_board_row(
+                {
+                    "id": 2,
+                    "tickets_dk": 70,
+                    "cash_dk": 50,   # gap = +20
+                    "tickets_dk_ml": 40,
+                    "cash_dk_ml": 60,  # gap = -20 (conflicts -> side_sum = 0)
+                    "tickets_dk_t": 70,
+                    "cash_dk_t": 50,   # gap = -20 -> total_sum = -20 -> abs = 20. Combined = 20
+                }
+            ),
+            normalize_board_row({"id": 3}),
+        ]
+        sorted_rows = sort_board_rows(rows, "total_combined")
+        self.assertEqual([row["id"] for row in sorted_rows], [1, 2, 3])
 
     def test_sort_uses_absolute_market_gap_and_places_missing_last(self):
         rows = [
