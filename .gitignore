@@ -31,10 +31,7 @@ pikkit_splits/
 slack-msg-ts.txt
 drive_token.json
 vsin_cookies.pkl
-listener.log
-django-server.log
-auto-pick-watcher.log
-cloudflared.log
 .analysis-execution.lock
 .auto-pick-watcher.lock
 *.pyc
+*.log
