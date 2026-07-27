@@ -133,14 +133,44 @@ def candidate_vsin_pick_paths():
 
 
 def load_vsin_markdown_stream(limit=500):
+    repo_dir = Path(settings.BASE_DIR).resolve().parent
+    todays_splits = repo_dir / "todays_splits"
+
+    # Self-healing decompress & convert if md is empty or missing
+    gz_path = todays_splits / "vsin.picks.html.gz"
+    html_path = todays_splits / "vsin.picks.html"
+    md_path = todays_splits / "vsin.picks.md"
+
+    if gz_path.exists():
+        if not html_path.exists() or html_path.stat().st_size == 0:
+            try:
+                import gzip
+                with gzip.open(gz_path, "rb") as f_in, open(html_path, "wb") as f_out:
+                    f_out.write(f_in.read())
+                print(f"[vsin] Decompressed {gz_path} -> {html_path}")
+            except Exception as exc:
+                print(f"[vsin] Error decompressing gz: {exc}")
+
+    if html_path.exists() and html_path.stat().st_size > 0:
+        if not md_path.exists() or md_path.stat().st_size == 0:
+            try:
+                import subprocess
+                import sys
+                subprocess.run([sys.executable, str(repo_dir / "mdconvert.py")], cwd=repo_dir, check=False)
+                print(f"[vsin] Converted {html_path} -> {md_path}")
+            except Exception as exc:
+                print(f"[vsin] Error converting html to md: {exc}")
+
     paths = list(candidate_vsin_pick_paths())
     for path in paths:
         if path.exists():
             try:
-                return parse_vsin_picks_markdown(path.read_text(encoding="utf-8"), limit), str(path), ""
+                rows = parse_vsin_picks_markdown(path.read_text(encoding="utf-8"), limit)
+                if rows:
+                    return rows, str(path), ""
             except OSError as exc:
                 return [], str(path), f"Unable to read VSiN pick stream: {exc}"
-    return [], "", "No vsin.picks.md file found in todays_splits."
+    return [], "", "No valid vsin.picks.md file found in todays_splits."
 
 
 def result_class(label):
@@ -215,6 +245,174 @@ def result_from_db(value):
     return ""
 
 
+def parse_match_datetime(event_date, event_time):
+    from datetime import datetime
+    if not event_date:
+        return None
+    try:
+        if event_time:
+            time_clean = re.sub(r"\s+ET$", "", str(event_time).strip(), flags=re.IGNORECASE)
+            full_str = f"{event_date} {time_clean}"
+            return datetime.strptime(full_str, "%Y-%m-%d %I:%M %p")
+        return datetime.strptime(event_date, "%Y-%m-%d")
+    except Exception:
+        return None
+
+
+LAST_REFRESHED_FILE = Path(settings.BASE_DIR).resolve().parent / "todays_splits" / "vsin_last_refreshed.json"
+
+
+def get_last_refreshed_info():
+    from datetime import datetime
+    if LAST_REFRESHED_FILE.exists():
+        try:
+            import json
+            data = json.loads(LAST_REFRESHED_FILE.read_text(encoding="utf-8"))
+            iso_str = data.get("last_refreshed_at")
+            if iso_str:
+                dt = datetime.fromisoformat(iso_str)
+                now = datetime.now()
+                # strip tzinfo for simple comparison if needed
+                dt_naive = dt.replace(tzinfo=None)
+                diff = int((now - dt_naive).total_seconds() // 60)
+                if diff < 1:
+                    label = "Just now"
+                elif diff == 1:
+                    label = "1 minute ago"
+                elif diff < 60:
+                    label = f"{diff} minutes ago"
+                else:
+                    hours = diff // 60
+                    label = f"{hours} hour{'s' if hours > 1 else ''} ago"
+                return {"iso": iso_str, "label": label, "dt": dt}
+        except Exception as exc:
+            print(f"[vsin] Error reading last refreshed info: {exc}")
+    return {"iso": None, "label": "Never", "dt": None}
+
+
+def update_last_refreshed_info():
+    from datetime import datetime
+    try:
+        import json
+        os.makedirs(LAST_REFRESHED_FILE.parent, exist_ok=True)
+        data = {"last_refreshed_at": datetime.now().isoformat()}
+        LAST_REFRESHED_FILE.write_text(json.dumps(data), encoding="utf-8")
+    except Exception as exc:
+        print(f"[vsin] Error updating last refreshed info: {exc}")
+
+
+_SCHEDULER_STARTED = False
+_SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
+
+
+def start_background_vsin_scheduler():
+    import sys
+    # Prevent duplicate thread in Django dev server reloader process
+    if "runserver" in sys.argv and os.environ.get("RUN_MAIN") != "true":
+        return
+
+    from threading import Lock, Thread
+    global _SCHEDULER_STARTED, _SCHEDULER_LOCK
+    if _SCHEDULER_LOCK is None:
+        _SCHEDULER_LOCK = Lock()
+
+    with _SCHEDULER_LOCK:
+        if _SCHEDULER_STARTED:
+            return
+        _SCHEDULER_STARTED = True
+
+    def _worker():
+        import time
+        print("[vsin-cron] Background 15-minute VSiN refresh scheduler started.")
+        while True:
+            try:
+                print("[vsin-cron] Running scheduled 15-minute VSiN picks refresh...")
+                refresh_vsin_picks_no_slack()
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled refresh error: {exc}")
+            time.sleep(900)
+
+    thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
+    thread.start()
+
+
+def build_vsin_historical_analysis(rows):
+    thresholds = {
+        "strong_pick": {"label": "Strong Picks (Score ≥ 7.5)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "neutral": {"label": "Neutral (2.5 – 7.4)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "strong_fade": {"label": "Strong Fades (Score < 2.5)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+    }
+
+    experts_map = {}
+    models_map = {
+        "openai": {"label": "OpenAI", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "gemini": {"label": "Gemini", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "claude": {"label": "Claude", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+    }
+
+    for row in rows:
+        result = (row.get("result_label") or "").upper()
+        if not result or result not in {"WIN", "LOSS", "PUSH"}:
+            continue
+
+        avg_score = row.get("average_score")
+        if avg_score is not None:
+            if avg_score >= 7.5:
+                group = thresholds["strong_pick"]
+            elif avg_score < 2.5:
+                group = thresholds["strong_fade"]
+            else:
+                group = thresholds["neutral"]
+
+            group["total"] += 1
+            if result == "WIN":
+                group["wins"] += 1
+            elif result == "LOSS":
+                group["losses"] += 1
+            else:
+                group["pushes"] += 1
+
+        expert = row.get("expert_name") or "Unknown Expert"
+        if expert not in experts_map:
+            experts_map[expert] = {"name": expert, "total": 0, "wins": 0, "losses": 0, "pushes": 0}
+        exp_group = experts_map[expert]
+        exp_group["total"] += 1
+        if result == "WIN":
+            exp_group["wins"] += 1
+        elif result == "LOSS":
+            exp_group["losses"] += 1
+        else:
+            exp_group["pushes"] += 1
+
+        for provider in row.get("providers", []):
+            label = (provider.get("label") or "").lower()
+            score = valid_score(provider.get("score"))
+            if score is not None and label in models_map:
+                mod_group = models_map[label]
+                mod_group["total"] += 1
+                if result == "WIN":
+                    mod_group["wins"] += 1
+                elif result == "LOSS":
+                    mod_group["losses"] += 1
+                else:
+                    mod_group["pushes"] += 1
+
+    def calc_win_pct(item):
+        decided = item["wins"] + item["losses"]
+        item["win_pct"] = f"{(item['wins'] / decided * 100):.1f}%" if decided > 0 else "-"
+        return item
+
+    threshold_list = [calc_win_pct(v) for v in thresholds.values()]
+    expert_list = sorted([calc_win_pct(v) for v in experts_map.values()], key=lambda x: x["total"], reverse=True)
+    model_list = [calc_win_pct(v) for v in models_map.values()]
+
+    return {
+        "thresholds": threshold_list,
+        "experts": expert_list,
+        "models": model_list,
+    }
+
+
 def build_row(markdown_row, db_pick=None):
     db_result = result_from_db(getattr(db_pick, "result", None)) if db_pick else ""
     result_label_value = markdown_row.get("result_label") or db_result
@@ -224,20 +422,36 @@ def build_row(markdown_row, db_pick=None):
         "source": "DB + Markdown" if db_pick and markdown_row else ("DB" if db_pick else "Markdown"),
         "providers": provider_rows(db_pick),
         "average_score": getattr(db_pick, "average_score", None) if db_pick else None,
+        "created_at": getattr(db_pick, "created_at", None) if db_pick else None,
     }
     if db_pick:
-        row["mid"] = getattr(db_pick, "mid", None) or row.get("mid")
-        row["vsingameid"] = getattr(db_pick, "vsingameid", None) or row.get("vsingameid", "")
-        row["sport"] = (getattr(db_pick, "sport", None) or row.get("sport", "") or "").upper()
-        row["expert_name"] = getattr(db_pick, "expert_name", None) or row.get("expert_name", "")
-        row["pick_text"] = getattr(db_pick, "pick_text", None) or row.get("pick_text", "")
+        db_mid = getattr(db_pick, "mid", None)
+        db_gameid = getattr(db_pick, "vsingameid", None)
+        db_sport = getattr(db_pick, "sport", None)
+        db_expert = getattr(db_pick, "expert_name", None)
+        db_pick_text = getattr(db_pick, "pick_text", None)
+
+        if db_mid:
+            row["mid"] = db_mid
+        if db_gameid:
+            row["vsingameid"] = db_gameid
+        if db_sport:
+            row["sport"] = db_sport.upper()
+        if db_expert:
+            row["expert_name"] = db_expert
+        if db_pick_text:
+            row["pick_text"] = db_pick_text
+
     row["result_label"] = result_label_value
     row["result_class"] = result_class(result_label_value)
     row["average_score_label"] = score_label(row.get("average_score"))
+    row["match_datetime"] = parse_match_datetime(row.get("event_date"), row.get("event_time"))
     return row
 
 
 def merge_vsin_picks(markdown_rows, db_rows):
+    from datetime import datetime
+    now_dt = datetime.now()
     db_by_mid = {pick.mid: pick for pick in db_rows if getattr(pick, "mid", None) is not None}
     rows = []
     seen = set()
@@ -247,12 +461,18 @@ def merge_vsin_picks(markdown_rows, db_rows):
         db_pick = db_by_mid.get(mid)
         if mid is not None:
             seen.add(mid)
-        rows.append(build_row(markdown_row, db_pick))
+        built = build_row(markdown_row, db_pick)
+        if not built.get("created_at"):
+            built["created_at"] = now_dt
+        rows.append(built)
 
     for db_pick in db_rows:
         if db_pick.mid in seen:
             continue
-        rows.append(build_row({}, db_pick))
+        built = build_row({}, db_pick)
+        # Skip historical dummy DB rows that have no pick text or expert name
+        if built.get("pick_text") or built.get("expert_name"):
+            rows.append(built)
 
     return rows
 
@@ -288,3 +508,236 @@ def summarize_vsin_rows(rows, source_path):
         "avg_score_label": score_label(avg_score),
         "source_label": "File" if source_path else "DB",
     }
+
+
+def refresh_vsin_picks_no_slack():
+    """
+    Refreshes VSiN picks by downloading latest active picks, converting to markdown,
+    and storing/updating new picks in temp.picks database table WITHOUT posting to Slack.
+    """
+    import subprocess
+    import sys
+    from datetime import datetime
+    import psycopg2
+
+    repo_dir = Path(settings.BASE_DIR).resolve().parent
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    picks_filename = f"selenium/vsin.picks"
+    os.makedirs(repo_dir / "selenium", exist_ok=True)
+
+    # 1. Fetch active VSiN picks using scraper
+    fetch_cmd = [
+        sys.executable,
+        str(repo_dir / "test_dk_gz_cookie.py"),
+        "https://data.vsin.com/propicks/active/?",
+        picks_filename,
+    ]
+    try:
+        subprocess.run(fetch_cmd, cwd=repo_dir, timeout=120, check=False)
+    except Exception as exc:
+        print(f"[vsin] Fetch scraper warning: {exc}")
+
+    # 2. Copy html to todays_splits/vsin.picks.html
+    html_src = repo_dir / f"{picks_filename}.html"
+    gz_src = repo_dir / f"{picks_filename}.html.gz"
+    html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
+    gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
+
+    os.makedirs(repo_dir / "todays_splits", exist_ok=True)
+    raw_html = None
+    if gz_src.exists():
+        try:
+            import gzip
+            with gzip.open(gz_src, "rb") as f_in:
+                raw_html = f_in.read()
+        except Exception as exc:
+            print(f"[vsin] GZ read warning: {exc}")
+    elif html_src.exists():
+        try:
+            raw_html = html_src.read_bytes()
+        except Exception as exc:
+            print(f"[vsin] HTML read warning: {exc}")
+
+    if raw_html:
+        # Verify if raw_html has table content
+        has_tables = b"<table" in raw_html.lower() or b"vsinexpertid=" in raw_html.lower()
+        if has_tables:
+            html_dest.write_bytes(raw_html)
+            if gz_src.exists():
+                gz_dest.write_bytes(gz_src.read_bytes())
+            print(f"[vsin] Copied valid HTML to todays_splits ({len(raw_html)} bytes)")
+        else:
+            print("[vsin] Warning: Scraped HTML has no pick tables. Preserving existing todays_splits HTML.")
+
+    # 3. Convert HTML to markdown via mdconvert.py
+    md_cmd = [sys.executable, str(repo_dir / "mdconvert.py")]
+    try:
+        subprocess.run(md_cmd, cwd=repo_dir, timeout=120, check=False)
+    except Exception as exc:
+        print(f"[vsin] mdconvert warning: {exc}")
+
+    # 4. Load parsed markdown picks
+    markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
+
+    # 5. Connect to DB and update/insert picks into temp.picks WITHOUT posting to Slack
+    updated_count = 0
+    new_count = 0
+    try:
+        db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(db_dsn)
+        conn.autocommit = True
+        c = conn.cursor()
+
+        # Ensure temp.picks columns exist
+        for col_stmt in (
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS vsingameid text",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS expert_name text",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sport text",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS result boolean",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now()",
+        ):
+            try:
+                c.execute(col_stmt)
+            except Exception:
+                pass
+
+        for row in markdown_rows:
+            mid = row.get("mid")
+            if not mid:
+                continue
+            gameid = row.get("vsingameid", "")
+            expert = row.get("expert_name", "Unknown Expert")
+            pick_text = row.get("pick_text", "")
+            sport = row.get("sport", "")
+            is_prop = row.get("is_prop", False)
+            result_label = row.get("result_label", "")
+
+            outcome = None
+            if result_label == "WIN":
+                outcome = True
+            elif result_label == "LOSS":
+                outcome = False
+
+            c.execute("SELECT mid, result FROM temp.picks WHERE mid = %s", (mid,))
+            db_row = c.fetchone()
+            if not db_row:
+                c.execute(
+                    """
+                    INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, result, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                    """,
+                    (mid, gameid, expert, pick_text, sport, is_prop, outcome),
+                )
+                new_count += 1
+            else:
+                c.execute(
+                    "UPDATE temp.picks SET sport = COALESCE(%s, sport), result = COALESCE(%s, result) WHERE mid = %s",
+                    (sport, outcome, mid),
+                )
+                updated_count += 1
+        conn.close()
+    except Exception as db_exc:
+        print(f"[vsin] Database sync error: {db_exc}")
+
+    update_last_refreshed_info()
+    return {"new_count": new_count, "updated_count": updated_count, "total_markdown": len(markdown_rows)}
+
+
+def analyze_vsin_pick(mid):
+    """
+    Runs model analysis for a single VSiN pick by mid:
+    - Matches to sports.data DB entry for DK ID (including prop bet player team resolution).
+    - Generates splits and line movement summary context.
+    - If no DB entry exists, instructs model to lean on web search tool and highest reasoning.
+    - Runs model and updates score & text in temp.picks table.
+    """
+    import subprocess
+    import sys
+    from datetime import datetime
+    from .models import VsinPick
+
+    repo_dir = Path(settings.BASE_DIR).resolve().parent
+
+    # Load pick details from DB or markdown
+    try:
+        db_pick = VsinPick.objects.get(mid=mid)
+        game_id = db_pick.vsingameid or ""
+        pick_text = db_pick.pick_text or ""
+        expert_name = db_pick.expert_name or "Unknown Expert"
+        sport = db_pick.sport or ""
+    except Exception:
+        markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
+        matched_row = next((r for r in markdown_rows if r.get("mid") == mid), None)
+        if not matched_row:
+            return {"error": f"Pick mid {mid} not found"}
+        game_id = matched_row.get("vsingameid", "")
+        pick_text = matched_row.get("pick_text", "")
+        expert_name = matched_row.get("expert_name", "Unknown Expert")
+        sport = matched_row.get("sport", "")
+
+    today_date = datetime.now().strftime("%Y-%m-%d")
+
+    # Look up modified_at timestamp from sports.data
+    modified_at_iso = None
+    try:
+        import psycopg2
+        from splits_helper import find_game_in_db
+        db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(db_dsn)
+        conn.autocommit = True
+        c = conn.cursor()
+        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text)
+        if game_ctx and game_ctx.get("id"):
+            c.execute("SELECT modified_at FROM sports.data WHERE id = %s", (game_ctx["id"],))
+            db_mod_row = c.fetchone()
+            if db_mod_row and db_mod_row[0]:
+                modified_at_iso = db_mod_row[0].isoformat()
+        conn.close()
+    except Exception as mod_err:
+        print(f"[vsin] Error checking modified_at: {mod_err}")
+
+    cmd = [
+        sys.executable,
+        str(repo_dir / "run_pick_pipeline.py"),
+        "--pick", pick_text,
+        "--expert", expert_name,
+        "--game-id", game_id or str(mid),
+        "--date", today_date,
+        "--max-age", "3600",
+    ]
+    if sport:
+        cmd.extend(["--sport", sport])
+
+    try:
+        res = subprocess.run(cmd, cwd=repo_dir, timeout=1800, check=False)
+        print(f"[vsin] run_pick_pipeline exit code: {res.returncode}")
+    except Exception as exc:
+        print(f"[vsin] run_pick_pipeline error: {exc}")
+
+    # Re-fetch modified_at after pipeline run in case splits were refreshed
+    try:
+        import psycopg2
+        from splits_helper import find_game_in_db
+        db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(db_dsn)
+        conn.autocommit = True
+        c = conn.cursor()
+        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text)
+        if game_ctx and game_ctx.get("id"):
+            c.execute("SELECT modified_at FROM sports.data WHERE id = %s", (game_ctx["id"],))
+            db_mod_row = c.fetchone()
+            if db_mod_row and db_mod_row[0]:
+                modified_at_iso = db_mod_row[0].isoformat()
+        conn.close()
+    except Exception:
+        pass
+
+    db_rows = list(VsinPick.objects.filter(mid=mid))
+    if db_rows:
+        row = build_row({}, db_rows[0])
+        row["modified_at"] = modified_at_iso
+        return {"success": True, "pick": row, "modified_at": modified_at_iso}
+    return {"success": True, "modified_at": modified_at_iso}
+

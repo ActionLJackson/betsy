@@ -38,7 +38,9 @@ if os.path.dirname(output_file):
 
 def is_logged_out(page_src):
     lower_src = page_src.lower()
-    return False#return ("mike jones" not in lower_src)
+    if "vsinexpertid=" in lower_src or "logout" in lower_src or "propicks/analysis" in lower_src:
+        return False
+    return True
 
 # Capture initial window handle
 original_window = driver.current_window_handle

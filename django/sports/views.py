@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import json
 from collections import Counter
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.db import DatabaseError, connection
@@ -49,27 +49,53 @@ from .models import (
     MyViewTotal,
     VsinPick,
 )
-from .vsin import load_vsin_markdown_stream, merge_vsin_picks, summarize_vsin_rows
+from .vsin import (
+    analyze_vsin_pick,
+    build_vsin_historical_analysis,
+    get_last_refreshed_info,
+    load_vsin_markdown_stream,
+    merge_vsin_picks,
+    refresh_vsin_picks_no_slack,
+    summarize_vsin_rows,
+)
 
 today_ = datetime.now()
-strdate = today_.strftime("%Y-%m-%d")
+
+
+def clamp_int(value, default, min_val=None, max_val=None):
+    if max_val is None and min_val is not None:
+        min_val, max_val = default, min_val
+        default = min_val
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    if min_val is not None and max_val is not None:
+        return max(min_val, min(parsed, max_val))
+    return parsed
 
 
 @login_required
 def board(request):
     selected_date = parse_board_date(request.GET.get("date"))
-    selected_sport = (request.GET.get("sport") or "ALL").upper()
-    if selected_sport not in SPORT_CHOICES:
-        selected_sport = "ALL"
-    selected_sort = (request.GET.get("sort") or "time").lower()
-    if selected_sort not in dict(SORT_CHOICES):
-        selected_sort = "time"
-    try:
-        selected_min_sources = int(request.GET.get("min_sources", DEFAULT_MIN_SOURCES))
-    except (TypeError, ValueError):
-        selected_min_sources = DEFAULT_MIN_SOURCES
-    if selected_min_sources not in MIN_SOURCE_CHOICES:
-        selected_min_sources = DEFAULT_MIN_SOURCES
+    selected_sport = request.GET.get("sport") or "ALL"
+    selected_sort = request.GET.get("sort") or "gap_desc"
+    selected_min_sources = clamp_int(
+        request.GET.get("min_sources"),
+        DEFAULT_MIN_SOURCES,
+        1,
+        max(MIN_SOURCE_CHOICES),
+    )
+
+    today_dt = date.today()
+    yesterday_dt = today_dt - timedelta(days=1)
+    tomorrow_dt = today_dt + timedelta(days=1)
+
+    date_choices = [
+        (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
+        (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
+        (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
+    ]
 
     rows = []
     db_error = ""
@@ -87,6 +113,7 @@ def board(request):
         "rows": rows,
         "summary": summarize_rows(rows),
         "selected_date": selected_date.isoformat(),
+        "date_choices": date_choices,
         "selected_sport": selected_sport,
         "sport_choices": SPORT_CHOICES,
         "selected_sort": selected_sort,
@@ -102,26 +129,118 @@ def board(request):
 @login_required
 def vsin_picks(request):
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
-    markdown_rows, source_path, file_warning = load_vsin_markdown_stream(limit=limit)
+    selected_tab = (request.GET.get("tab") or "active").lower()
+    selected_sport = (request.GET.get("sport") or "ALL").upper()
+    selected_sort = request.GET.get("sort") or "date_desc"
+    selected_date = request.GET.get("date") or "ALL"
+
+    today_dt = date.today()
+    vsin_date_choices = [("ALL", "All Match Dates")]
+    for offset in range(-2, 3):
+        dt = today_dt + timedelta(days=offset)
+        iso = dt.isoformat()
+        if offset == 0:
+            label = f"{iso} (Today)"
+        elif offset == -1:
+            label = f"{iso} (Yesterday)"
+        elif offset == 1:
+            label = f"{iso} (Tomorrow)"
+        else:
+            label = iso
+        vsin_date_choices.append((iso, label))
+
+    markdown_rows, source_path, file_warning = load_vsin_markdown_stream(limit=500)
     db_rows = []
     db_warning = ""
 
     try:
-        db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:limit])
+        db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:500])
     except DatabaseError as exc:
         db_warning = f"VSiN pick table unavailable: {exc}"
 
-    rows = merge_vsin_picks(markdown_rows, db_rows)
+    all_rows = merge_vsin_picks(markdown_rows, db_rows)
+
+    # Collect available sport choices dynamically
+    available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
+    sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+
+    # Build historical matrix from all merged rows
+    historical_analysis = build_vsin_historical_analysis(all_rows)
+
+    rows = list(all_rows)
+
+    # Filter by sport if selected
+    if selected_sport != "ALL":
+        rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
+
+    # Filter by match date if selected
+    if selected_date != "ALL":
+        rows = [r for r in rows if r.get("event_date") == selected_date]
+
+    # Filter by Tab (active vs completed)
+    if selected_tab == "active":
+        rows = [r for r in rows if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
+    elif selected_tab == "completed":
+        rows = [r for r in rows if (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}]
+
+    # Sort rows
+    if selected_sort == "date_asc":
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0))
+    elif selected_sort == "match_time_asc":
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or 0))
+    elif selected_sort == "match_time_desc":
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.min, r.get("mid") or 0), reverse=True)
+    elif selected_sort == "sport_asc":
+        rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or 0))
+    elif selected_sort == "score_desc":
+        rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
+    else:  # date_desc default
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or 0), reverse=True)
+
+    sort_choices = [
+        ("date_desc", "Date Added (Newest)"),
+        ("date_asc", "Date Added (Oldest)"),
+        ("match_time_asc", "Match Time (Earliest First)"),
+        ("match_time_desc", "Match Time (Latest First)"),
+        ("sport_asc", "Sport (A-Z)"),
+        ("score_desc", "Avg Score (High to Low)"),
+    ]
+
+    last_refreshed_info = get_last_refreshed_info()
+
     context = {
         "rows": rows[:limit],
         "summary": summarize_vsin_rows(rows[:limit], source_path),
         "limit": limit,
         "limit_options": [50, 100, 200, 500],
+        "selected_tab": selected_tab,
+        "selected_sport": selected_sport,
+        "sport_choices": sport_choices,
+        "selected_date": selected_date,
+        "vsin_date_choices": vsin_date_choices,
+        "selected_sort": selected_sort,
+        "sort_choices": sort_choices,
+        "historical_analysis": historical_analysis,
+        "last_refreshed_info": last_refreshed_info,
         "vsin_source_path": source_path,
         "file_warning": file_warning,
         "db_warning": db_warning,
     }
     return render(request, "sports/vsin_picks.html", context)
+
+
+@login_required
+@require_POST
+def vsin_refresh_picks(request):
+    res = refresh_vsin_picks_no_slack()
+    return JsonResponse({"status": "ok", "details": res})
+
+
+@login_required
+@require_POST
+def vsin_run_model(request, mid):
+    res = analyze_vsin_pick(mid)
+    return JsonResponse(res)
 
 
 @login_required
@@ -426,11 +545,3 @@ def consensus_counts(sports_data_id, market):
     for row in rows:
         counts[row["pick"]] = row["total"]
     return counts
-
-
-def clamp_int(value, minimum, maximum):
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        value = minimum
-    return max(minimum, min(maximum, value))

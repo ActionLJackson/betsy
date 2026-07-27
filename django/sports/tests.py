@@ -2,7 +2,9 @@
 from datetime import datetime
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.contrib.auth.models import User
+from django.test import Client, SimpleTestCase, TestCase
+from django.urls import reverse
 
 from .analysis import score_from_text, selection_text
 from .auto_alerts import (
@@ -413,3 +415,33 @@ class VsinPickParserTests(SimpleTestCase):
         self.assertEqual(rows[0]["result_label"], "LOSS")
         self.assertEqual(rows[0]["vsingameid"], "20260709MLB00029")
         self.assertEqual(rows[0]["pick_text"], "Rockies at Giants - UNDER (9) (-109)")
+
+
+class VsinViewsAndPropMatchingTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.user = User.objects.create_user(username="testvsinuser", password="password")
+        self.client.force_login(self.user)
+
+    def test_vsin_refresh_picks_endpoint(self):
+        url = reverse("vsin_refresh_picks")
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data.get("status"), "ok")
+
+    def test_vsin_run_model_endpoint(self):
+        url = reverse("vsin_run_model", kwargs={"mid": 1234567})
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue("success" in data or "error" in data)
+
+    def test_prop_player_team_matching(self):
+        from splits_helper import resolve_prop_player_team_game
+        candidates = [
+            (1, "2026-07-25", "MLB", "New York Yankees", "Boston Red Sox", "20260725MLB00001"),
+        ]
+        matched = resolve_prop_player_team_game(candidates, "MLB", "Aaron Judge Over 0.5 HRs")
+        self.assertIsNotNone(matched)
+        self.assertEqual(matched[3], "New York Yankees")

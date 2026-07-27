@@ -315,7 +315,7 @@ class AutomatedPickAlert(models.Model):
 class VsinPick(models.Model):
     mid = models.IntegerField(primary_key=True)
     vsingameid = models.TextField(null=True, blank=True)
-    sport = models.CharField(max_length=3, null=True, blank=True)
+    sport = models.TextField(null=True, blank=True)
     expert_name = models.TextField(null=True, blank=True)
     prop = models.BooleanField(null=True, blank=True)
     result = models.BooleanField(null=True, blank=True)

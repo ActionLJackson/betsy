@@ -4,7 +4,8 @@ import os
 from google import genai
 
 DEFAULT_MODEL_CANDIDATES = (
-    "gemini-3.1-pro-preview",
+    "gemini-3.6-flash",
+    "gemini-3.1-pro",
     "gemini-3.5-flash",
     "gemma-4-31b-it",
     "gemini-2.5-pro",

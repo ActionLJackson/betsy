@@ -137,12 +137,47 @@ TEAM_MAPPINGS = {
         "TB": ["tampa", "buccaneers", "tb"],
         "TEN": ["tennessee", "titans", "ten"],
         "WAS": ["washington", "commanders", "was"]
+    },
+    "SOC": {
+        "ATL": ["atlanta united", "atlanta utd", "atlanta united fc", "atlanta", "atl"],
+        "ATX": ["austin fc", "austin", "atx"],
+        "CLT": ["charlotte fc", "charlotte", "clt"],
+        "CHI": ["chicago fire", "chi fire", "chicago fire fc", "fire", "chi"],
+        "CIN": ["fc cincinnati", "cincinnati", "cincinatti", "cin", "fcc"],
+        "COL": ["colorado rapids", "col rapids", "colorado", "col"],
+        "CLB": ["columbus crew", "columbus", "crew", "clb"],
+        "DCU": ["dc united", "d.c. united", "loudoun united fc", "loudoun united", "loudoun", "dcu", "dc"],
+        "DAL": ["fc dallas", "dallas", "dal", "fcd"],
+        "HOU": ["houston dynamo", "hou dynamo", "houston dynamo fc", "houston", "hou"],
+        "MIA": ["inter miami", "inter miami cf", "miami", "mia"],
+        "LAG": ["la galaxy", "los angeles galaxy", "galaxy", "lag"],
+        "LAF": ["los angeles fc", "lafc", "la fc", "los angeles", "laf"],
+        "MIN": ["minnesota united", "minnesota utd", "minnesota united fc", "minnesota", "min"],
+        "MTL": ["cf montreal", "cf montréal", "montreal impact", "montreal", "mtl"],
+        "NSH": ["nashville sc", "nashville", "nsh"],
+        "NER": ["new england revolution", "ne revolution", "revolution", "revs", "ne", "ner"],
+        "NYC": ["new york city fc", "new york city", "nycfc", "nyc fc", "nyc"],
+        "NYR": ["new york red bulls", "ny red bulls", "red bulls", "nyrb", "nyr"],
+        "ORL": ["orlando city", "orlando city sc", "orlando", "orl"],
+        "PHI": ["philadelphia union", "phi union", "philadelphia", "phi"],
+        "POR": ["portland timbers", "por timbers", "portland", "por"],
+        "RSL": ["real salt lake", "salt lake", "rsl"],
+        "SAN": ["san diego fc", "san diego", "san", "sdfc"],
+        "SJE": ["san jose earthquakes", "sj earthquakes", "san jose", "quakes", "sje", "sj"],
+        "SEA": ["seattle sounders", "seattle sounders fc", "seattle", "sea"],
+        "SKC": ["sporting kansas city", "sporting kc", "kansas city", "skc"],
+        "STL": ["st louis city sc", "st. louis city sc", "st. louis city", "st louis city", "stl"],
+        "TOR": ["toronto fc", "toronto", "tor", "tfc"],
+        "VAN": ["vancouver whitecaps", "vancouver whitecaps fc", "vancouver", "van"]
     }
 }
 
 def get_team_aliases(team_name, sport_prefix):
     aliases = [team_name.lower()]
-    sport_mappings = TEAM_MAPPINGS.get(sport_prefix.upper())
+    sport_key = sport_prefix.upper()
+    if sport_key in ("SOC", "MLS", "WCE", "WCS", "WOC"):
+        sport_key = "SOC"
+    sport_mappings = TEAM_MAPPINGS.get(sport_key)
     if sport_mappings:
         if team_name.upper() in sport_mappings:
             aliases.extend(sport_mappings[team_name.upper()])
@@ -247,7 +282,60 @@ def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
             
     if best_score >= 120:
         return row_to_context(best_cand)
-        
+
+    # 3. Prop bet fallback: try resolving player's team if pick_text is a prop bet or missing explicit team
+    try:
+        player_match_cand = resolve_prop_player_team_game(candidates, sport_prefix, pick_text)
+        if player_match_cand:
+            return row_to_context(player_match_cand)
+    except Exception as prop_err:
+        print(f"[splits_helper] Prop player team lookup error: {prop_err}")
+
+    return None
+
+def resolve_prop_player_team_game(candidates, sport_prefix, pick_text):
+    if not candidates or not pick_text:
+        return None
+    # Extract player name (text before prop terms like Over/Under/To Record/etc.)
+    clean_player = re.sub(r'\b(over|under|to record|over/under|anytime|first)\b.*$', '', pick_text, flags=re.IGNORECASE).strip()
+    clean_player = re.sub(r'[\+\-\d\.\,\(\)\[\]].*$', '', clean_player).strip()
+    if len(clean_player) < 3:
+        clean_player = pick_text.strip()
+
+    sport_key = sport_prefix.upper()
+    if sport_key in ("SOC", "MLS", "WCE", "WCS", "WOC"):
+        sport_key = "SOC"
+    sport_mappings = TEAM_MAPPINGS.get(sport_key, {})
+
+    # Check if any team alias in TEAM_MAPPINGS appears in pick_text or search snippets
+    snippets = ""
+    try:
+        import urllib.request
+        import urllib.parse
+        import json
+        query_str = urllib.parse.quote(f"{clean_player} team")
+        url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={query_str}&format=json"
+        req = urllib.request.Request(url, headers={"User-Agent": "BetsyBot/1.0"})
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            snippets = " ".join([item.get("snippet", "") + " " + item.get("title", "") for item in data.get("query", {}).get("search", [])[:5]])
+    except Exception:
+        snippets = ""
+
+    searchable = f"{pick_text} {snippets}".lower()
+
+    for cand in candidates:
+        home = cand[3]
+        away = cand[4]
+        if not home or not away:
+            continue
+        home_aliases = get_team_aliases(home, sport_prefix)
+        away_aliases = get_team_aliases(away, sport_prefix)
+
+        for alias in home_aliases + away_aliases:
+            if len(alias) >= 3 and alias.lower() in searchable:
+                return cand
+
     return None
 
 def format_percentage(val):
@@ -456,9 +544,11 @@ def generate_game_splits_context(
             if not write_missing_context:
                 return None
             markdown_content = (
-                "## Betting splits unavailable\n"
-                f"Pick: {pick_text}\nDK ID: {gameid}\n"
-                "No matching sports.data row was found; no broad markdown files were substituted.\n"
+                "## Betting splits unavailable in sports.data database\n"
+                f"Pick: {pick_text}\nDK ID: {gameid}\n\n"
+                "INSTRUCTIONS FOR MODEL:\n"
+                "Betting splits and line movement history are not present in the local database for this play/prop.\n"
+                "Please lean heavily on your web search tool and highest level of reasoning to analyze this matchup, evaluate current betting lines and line movement across sportsbooks, analyze recent team and player performance/trends, and evaluate all value angles for this bet.\n"
             )
         else:
             markdown_content = generate_markdown(context)
@@ -469,9 +559,11 @@ def generate_game_splits_context(
         if write_missing_context:
             try:
                 return write_context_markdown(
-                    "## Betting splits unavailable\n"
+                    "## Betting splits unavailable in sports.data database\n"
                     f"Pick: {pick_text}\nDK ID: {gameid}\n"
-                    f"Database context generation failed: {type(e).__name__}.\n",
+                    f"Database context generation failed: {type(e).__name__}.\n\n"
+                    "INSTRUCTIONS FOR MODEL:\n"
+                    "Please lean heavily on your web search tool and highest level of reasoning to analyze this matchup.\n",
                     context_id or gameid,
                 )
             except Exception as write_error:

@@ -15,7 +15,11 @@
     <form class="filters" method="get">
         <label>
             Date
-            <input type="date" name="date" value="{{ selected_date }}">
+            <select name="date" onchange="this.form.submit()">
+                {% for iso_val, label_val in date_choices %}
+                    <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
+                {% endfor %}
+            </select>
         </label>
         <label>
             Sport

@@ -126,15 +126,38 @@ def score_from_file(path):
     if not path.is_file():
         return None, None
     content = path.read_text(encoding="utf-8", errors="replace").strip()
-    match = re.search(r"(\d+(?:\.\d+)?)\s*/\s*10", content)
-    if match:
-        score = float(match.group(1))
-    elif "MAD_GOOD_BET" in content:
-        score = 8.0
-    elif "VERY_BAD_BET" in content:
-        score = 2.0
-    else:
-        score = 5.0
+    score = None
+    
+    # 1. Match confidence_score / score / rating label explicitly
+    m = re.search(r'(?:confidence_score|confidence|score|rating):\s*([0-9]+(?:\.[0-9]+)?)', content, re.IGNORECASE)
+    if m:
+        try:
+            val = float(m.group(1))
+            if 0 <= val <= 10:
+                score = val
+        except ValueError:
+            pass
+
+    # 2. Match X/10 ratio format bounded between 0 and 10
+    if score is None:
+        m2 = re.search(r'\b([0-9]+(?:\.[0-9]+)?)\s*/\s*10\b', content)
+        if m2:
+            try:
+                val = float(m2.group(1))
+                if 0 <= val <= 10:
+                    score = val
+            except ValueError:
+                pass
+
+    # 3. Keyword fallbacks
+    if score is None:
+        if "MAD_GOOD_BET" in content:
+            score = 8.0
+        elif "VERY_BAD_BET" in content:
+            score = 2.0
+        else:
+            score = 5.0
+
     return score, content
 
 
@@ -208,6 +231,8 @@ def main():
     parser.add_argument("--sport")
     parser.add_argument("--force-refresh", action="store_true")
     parser.add_argument("--slack-message-id", default="")
+    parser.add_argument("--max-age", type=int, default=3600, help="Max data age in seconds before refreshing splits (default: 3600 = 1h)")
+    parser.add_argument("--skip-models", action="store_true", help="Skip running model analysis and only refresh splits/context")
     args = parser.parse_args()
 
     sport = infer_sport(args.game_id, args.pick, args.sport)
@@ -258,7 +283,7 @@ def main():
             if modified_at:
                 now = datetime.now(modified_at.tzinfo)
                 age_seconds = (now - modified_at).total_seconds()
-                should_refresh = age_seconds >= 600
+                should_refresh = age_seconds >= args.max_age
                 print(f"Matched sports.data row {game['id']}; age {age_seconds / 60:.1f} minutes.")
 
         if should_refresh:
@@ -273,6 +298,10 @@ def main():
             context_id=mid,
             write_missing_context=True,
         ) or "NO_DB_CONTEXT.md"
+
+        if args.skip_models:
+            print("Skipping model analysis as requested (--skip-models).")
+            return 0
 
         clear_provider_outputs()
         return_codes = {}
