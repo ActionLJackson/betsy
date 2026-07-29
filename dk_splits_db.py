@@ -10,6 +10,7 @@ DK_LINE_SCHEMA_STATEMENTS = (
 )
 
 SBD_SPLIT_SCHEMA_STATEMENTS = (
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS sbd_id text",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd numeric",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_sbd numeric",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_sbd_t numeric",

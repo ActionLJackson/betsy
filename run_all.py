@@ -22,24 +22,19 @@ def main():
     
     tasks = [
         {
-            "name": "DraftKings Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_all.py"), "print"],
-            "log": "monitor_dk_all.log",
+            "name": "Targeted DraftKings & Circa Splits Update",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "300"],
+            "log": "update_dk_circa_splits.log",
         },
         {
-            "name": "Circa Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_circa_all.py"), "print"],
-            "log": "monitor_circa_all.log",
+            "name": "Pikkit Targeted Event Refresh",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "300"],
+            "log": "pikkit_refresh_event.log",
         },
         {
-            "name": "SportsBettingDime Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py")],
+            "name": "SportsBettingDime Targeted Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "300"],
             "log": "monitor_sbd_all.log",
-        },
-        {
-            "name": "Pikkit Get Today",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--import_db", "--no-cache"],
-            "log": "pikkit_get_today.log",
         },
         {
             "name": "DK Other Monitor",

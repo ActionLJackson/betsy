@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Refresh one sports.data row from its stored Pikkit event ID."""
+"""Refresh sports.data rows from stored Pikkit event IDs."""
 
 import argparse
+import gzip
 import json
 import os
 import sys
+import time
 
 import psycopg2
 import requests
@@ -19,6 +21,12 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 UPDATE_SQL = """
     UPDATE sports.data
     SET pk_id = %(event_id)s,
+        is_final = %(is_final)s,
+        is_overtime = %(is_overtime)s,
+        home_score = COALESCE(%(home_score)s, home_score),
+        away_score = COALESCE(%(away_score)s, away_score),
+        home_reg_score = COALESCE(%(home_reg_score)s, home_reg_score),
+        away_reg_score = COALESCE(%(away_reg_score)s, away_reg_score),
         tickets_pk = COALESCE(%(tickets_spread)s, tickets_pk),
         cash_pk = COALESCE(%(cash_spread)s, cash_pk),
         tickets_pk_ml = COALESCE(%(tickets_moneyline)s, tickets_pk_ml),
@@ -34,7 +42,7 @@ UPDATE_SQL = """
         close_total_pk = COALESCE(%(line_total)s, close_total_pk),
         close_ml_pk = COALESCE(%(line_moneyline)s, close_ml_pk)
     WHERE id = %(sports_data_id)s
-    RETURNING id, away_team, home_team, pk_id, modified_at
+    RETURNING id, away_team, home_team, pk_id, modified_at, is_final, is_overtime, home_score, away_score
 """
 
 
@@ -60,7 +68,84 @@ def closing_lines(event_data):
     return {"line_spread": None, "line_total": None, "line_moneyline": None}
 
 
-def extract_event_values(event_data):
+def extract_scores_and_status(event_data, sport_code=""):
+    info = event_data.get("info") or {}
+    status = info.get("status")
+    is_final = (status == "closed")
+
+    ctx = info.get("event_context") or {}
+    home_ctx = ctx.get("home") or {}
+    away_ctx = ctx.get("away") or {}
+
+    raw_home_score = home_ctx.get("score")
+    raw_away_score = away_ctx.get("score")
+
+    home_score, away_score = None, None
+    try:
+        if raw_home_score not in (None, "", "N/A"):
+            home_score = int(raw_home_score)
+        if raw_away_score not in (None, "", "N/A"):
+            away_score = int(raw_away_score)
+    except (ValueError, TypeError):
+        pass
+
+    home_scoring = home_ctx.get("scoring") or []
+    away_scoring = away_ctx.get("scoring") or []
+
+    sport_upper = (sport_code or "").upper()
+    if sport_upper in ("MLB",):
+        reg_periods = 9
+    elif sport_upper in ("NBA", "WNBA", "NFL", "NCAAF", "NCAAB", "CFB", "CBB"):
+        reg_periods = 4
+    elif sport_upper in ("NHL",):
+        reg_periods = 3
+    elif sport_upper in ("MLS", "SOCCER", "UCL", "UEL", "WORLDCUP"):
+        reg_periods = 2
+    else:
+        reg_periods = None
+
+    is_ot = False
+    home_reg_score = None
+    away_reg_score = None
+
+    if reg_periods and isinstance(home_scoring, list) and isinstance(away_scoring, list) and home_scoring:
+        h_reg, a_reg = 0, 0
+        max_p = 0
+        for p in home_scoring:
+            if isinstance(p, dict):
+                p_num = p.get("number", 0)
+                p_val = p.get("score", 0)
+                max_p = max(max_p, p_num)
+                if p_num <= reg_periods:
+                    h_reg += p_val
+        for p in away_scoring:
+            if isinstance(p, dict):
+                p_num = p.get("number", 0)
+                p_val = p.get("score", 0)
+                max_p = max(max_p, p_num)
+                if p_num <= reg_periods:
+                    a_reg += p_val
+
+        if max_p > reg_periods or len(home_scoring) > reg_periods:
+            is_ot = True
+
+        home_reg_score = h_reg
+        away_reg_score = a_reg
+    else:
+        home_reg_score = home_score
+        away_reg_score = away_score
+
+    return {
+        "is_final": is_final,
+        "is_overtime": is_ot,
+        "home_score": home_score,
+        "away_score": away_score,
+        "home_reg_score": home_reg_score,
+        "away_reg_score": away_reg_score,
+    }
+
+
+def extract_event_values(event_data, sport_code=""):
     info = event_data.get("info") or {}
     event_info = info.get("event_info") or {}
     community = event_data.get("community") or {}
@@ -87,6 +172,7 @@ def extract_event_values(event_data):
         "movement_moneyline": percentage((movement.get("moneyline") or {}).get("change")),
     }
     values.update(closing_lines(event_data))
+    values.update(extract_scores_and_status(event_data, sport_code))
     return values
 
 
@@ -103,13 +189,95 @@ def validate_matchup(row, values):
         )
 
 
+def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False):
+    event_id = event_id_override or row["pk_id"]
+    if not event_id:
+        print(f"Row {row['id']}: No Pikkit event ID is stored.", file=sys.stderr)
+        return False
+
+    cache_gz = os.path.join("pikkit_splits", f"response_{event_id}.json.gz")
+    cache_json = os.path.join("pikkit_splits", f"response_{event_id}.json")
+    os.makedirs("pikkit_splits", exist_ok=True)
+
+    event_data = None
+    if dry_run and (os.path.exists(cache_gz) or os.path.exists(cache_json)):
+        try:
+            if os.path.exists(cache_gz):
+                with gzip.open(cache_gz, "rt", encoding="utf-8") as f:
+                    event_data = json.load(f)
+            else:
+                with open(cache_json, "r", encoding="utf-8") as f:
+                    event_data = json.load(f)
+        except Exception:
+            event_data = None
+
+    if not event_data:
+        try:
+            event_data = fetch_event_foryou(event_id, session_id, timeout=timeout)
+        except requests.RequestException as exc:
+            print(f"Row {row['id']}: Pikkit request failed: {exc}", file=sys.stderr)
+            return False
+
+        if event_data and not dry_run:
+            try:
+                with gzip.open(cache_gz, "wt", encoding="utf-8") as f:
+                    json.dump(event_data, f, indent=2)
+            except Exception as exc:
+                print(f"Warning: Failed to write gzipped cache for {event_id}: {exc}", file=sys.stderr)
+
+    if not event_data:
+        print(f"Row {row['id']}: Pikkit returned no data for event {event_id}.", file=sys.stderr)
+        return False
+
+    values = extract_event_values(event_data, row.get("sport") or "")
+    if values["event_id"] and values["event_id"] != event_id:
+        print(f"Row {row['id']}: Pikkit returned a different event ID.", file=sys.stderr)
+        return False
+
+    validate_matchup(row, values)
+    values.update({"event_id": event_id, "sports_data_id": row["id"]})
+
+    if dry_run:
+        print(json.dumps(values, indent=2, default=str, sort_keys=True))
+        return True
+
+    cursor.execute(UPDATE_SQL, values)
+    updated = cursor.fetchone()
+    if not updated:
+        print(f"Row {row['id']}: Pikkit update did not modify a row.", file=sys.stderr)
+        return False
+
+    is_final = updated[5]
+    is_ot = updated[6]
+    h_score = updated[7]
+    a_score = updated[8]
+
+    # If final and scores present, grade the game
+    if is_final and h_score is not None and a_score is not None:
+        cursor.execute("SELECT grade_sports_data_game(%s)", (updated[0],))
+
+    ot_str = " (OT)" if is_ot else ""
+    final_str = f" [FINAL {h_score}-{a_score}{ot_str}]" if is_final else " [IN PROGRESS/NOT STARTED]"
+    print(
+        f"Updated Pikkit event {updated[3]} for {updated[1]} @ {updated[2]} "
+        f"(id {updated[0]}){final_str}."
+    )
+    return True
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Refresh one game from its exact Pikkit event")
-    parser.add_argument("--sports-data-id", required=True, type=int)
+    parser = argparse.ArgumentParser(description="Refresh sports.data rows from Pikkit event IDs")
+    parser.add_argument("--sports-data-id", type=int, help="ID of single row to refresh")
+    parser.add_argument("--all-open", action="store_true", help="Refresh all non-final rows that have a pk_id")
+    parser.add_argument("--within-minutes", type=int, default=300, help="Only fetch open games starting within N minutes of start time or already started (default: 300)")
+    parser.add_argument("--ignore-window", "--all-time", dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+
+    if not args.sports_data_id and not args.all_open:
+        parser.error("Must specify either --sports-data-id or --all-open.")
 
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
@@ -127,62 +295,49 @@ def main():
         conn.autocommit = True
         with conn.cursor() as cursor:
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS pk_id text")
-            cursor.execute(
-                "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE id = %s",
-                (args.sports_data_id,),
-            )
-            result = cursor.fetchone()
-            if not result:
-                print(f"sports.data row {args.sports_data_id} was not found.", file=sys.stderr)
-                return 1
-            row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), result))
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_final boolean DEFAULT false")
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_overtime boolean DEFAULT false")
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_reg_score integer")
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_reg_score integer")
 
-            event_id = args.event_id or row["pk_id"]
-            if not event_id:
-                print(
-                    "No Pikkit event ID is stored for this row; run the full Pikkit import "
-                    "or provide --event-id.",
-                    file=sys.stderr,
+            if args.sports_data_id:
+                cursor.execute(
+                    "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE id = %s",
+                    (args.sports_data_id,),
                 )
-                return 1
+                result = cursor.fetchone()
+                if not result:
+                    print(f"sports.data row {args.sports_data_id} was not found.", file=sys.stderr)
+                    return 1
+                row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), result))
+                success = refresh_single_row(
+                    cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run
+                )
+                return 0 if success else 1
+            else:
+                # Refresh non-final rows with pk_id within start window
+                if args.ignore_window or (args.within_minutes is not None and args.within_minutes <= 0):
+                    cursor.execute(
+                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) ORDER BY date DESC"
+                    )
+                    window_msg = "all-time"
+                else:
+                    cursor.execute(
+                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
+                        (args.within_minutes,),
+                    )
+                    window_msg = f"within {args.within_minutes}m of start time"
 
-            try:
-                event_data = fetch_event_foryou(event_id, session_id, timeout=args.timeout)
-            except requests.RequestException as exc:
-                print(f"Pikkit request failed: {exc}", file=sys.stderr)
-                return 1
-            if not event_data:
-                print(f"Pikkit returned no data for event {event_id}.", file=sys.stderr)
-                return 1
-
-            values = extract_event_values(event_data)
-            if values["event_id"] and values["event_id"] != event_id:
-                print("Pikkit returned a different event ID than requested.", file=sys.stderr)
-                return 1
-            if not any(
-                values[key] is not None
-                for key in ("tickets_spread", "tickets_moneyline", "tickets_total")
-            ):
-                print("Pikkit event contains no supported split percentages.", file=sys.stderr)
-                return 1
-
-            validate_matchup(row, values)
-            values.update({"event_id": event_id, "sports_data_id": row["id"]})
-
-            if args.dry_run:
-                print(json.dumps(values, indent=2, default=str, sort_keys=True))
+                rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), r)) for r in cursor.fetchall()]
+                print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
+                count = 0
+                for r in rows:
+                    if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run):
+                        count += 1
+                    time.sleep(2)  # pause between API requests
+                print(f"Finished refreshing {count}/{len(rows)} games.")
                 return 0
 
-            cursor.execute(UPDATE_SQL, values)
-            updated = cursor.fetchone()
-            if not updated:
-                print("Pikkit update did not modify a row.", file=sys.stderr)
-                return 1
-            print(
-                f"Updated Pikkit event {updated[3]} for {updated[1]} @ {updated[2]} "
-                f"(sports.data id {updated[0]}) at {updated[4]}."
-            )
-            return 0
     except (ValueError, TypeError) as exc:
         print(f"Pikkit refresh failed: {exc}", file=sys.stderr)
         return 1
@@ -192,3 +347,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

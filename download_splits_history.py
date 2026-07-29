@@ -195,7 +195,7 @@ def main():
     cur = conn.cursor()
 
     query = """
-        SELECT id, sport, date, dk_id, away_team, home_team
+        SELECT id, sport, date, dk_id, away_team, home_team, is_final
         FROM sports.data
         WHERE date >= CURRENT_DATE - %s * INTERVAL '1 day'
           AND dk_id LIKE %s
@@ -221,7 +221,7 @@ def main():
     processed_count = 0
     failure_count = 0
 
-    for game_id, sport, game_date, dk_id, away_team, home_team in rows:
+    for game_id, sport, game_date, dk_id, away_team, home_team, is_final in rows:
         if args.limit is not None and processed_count >= args.limit:
             print(f"Limit of {args.limit} reached. Stopping.")
             break
@@ -261,8 +261,8 @@ def main():
                     print(f"[DRY-RUN] Target output: {output_file}")
                     continue
                 
-                if file_exists:
-                    print(f"File already exists locally: {output_file}. Skipping download.")
+                if file_exists and is_final:
+                    print(f"File already exists locally and game is final: {output_file}. Skipping download.")
                 else:
                     print(f"Downloading {source} history split from {url}...")
                     print(f"Saving to: {output_file}")
@@ -359,49 +359,49 @@ def main():
                 if source == "DK":
                     import_query = """
                         UPDATE sports.data
-                        SET tickets_dk = %s,
-                            tickets_dk_t = %s,
-                            tickets_dk_ml = %s,
-                            cash_dk = %s,
-                            cash_dk_t = %s,
+                        SET cash_dk = %s,
                             cash_dk_ml = %s,
+                            cash_dk_t = %s,
+                            tickets_dk = %s,
+                            tickets_dk_ml = %s,
+                            tickets_dk_t = %s,
                             line_spread_dk = %s,
-                            line_total_dk = %s,
                             line_moneyline_dk = %s,
+                            line_total_dk = %s,
                             modified_at = CURRENT_TIMESTAMP
                         WHERE dk_id = %s
                     """
                     params = (
-                        split_data["spread_bets"],
-                        split_data["total_bets"],
-                        split_data["ml_bets"],
                         split_data["spread_handle"],
-                        split_data["total_handle"],
                         split_data["ml_handle"],
+                        split_data["total_handle"],
+                        split_data["spread_bets"],
+                        split_data["ml_bets"],
+                        split_data["total_bets"],
                         split_data["spread_line"],
-                        split_data["total_line"],
                         split_data["ml_line"],
+                        split_data["total_line"],
                         dk_id
                     )
                 else:  # CIRCA
                     import_query = """
                         UPDATE sports.data
-                        SET tickets_circa = %s,
-                            tickets_circa_t = %s,
-                            tickets_circa_ml = %s,
-                            cash_circa = %s,
-                            cash_circa_t = %s,
+                        SET cash_circa = %s,
                             cash_circa_ml = %s,
+                            cash_circa_t = %s,
+                            tickets_circa = %s,
+                            tickets_circa_ml = %s,
+                            tickets_circa_t = %s,
                             modified_at = CURRENT_TIMESTAMP
                         WHERE dk_id = %s
                     """
                     params = (
-                        split_data["spread_bets"],
-                        split_data["total_bets"],
-                        split_data["ml_bets"],
                         split_data["spread_handle"],
-                        split_data["total_handle"],
                         split_data["ml_handle"],
+                        split_data["total_handle"],
+                        split_data["spread_bets"],
+                        split_data["ml_bets"],
+                        split_data["total_bets"],
                         dk_id
                     )
                 

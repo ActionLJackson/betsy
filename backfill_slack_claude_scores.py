@@ -1,11 +1,9 @@
-#!/usr/bin/env python3
-"""
-Fast backfill script that scans recent Slack channel messages and thread replies,
-extracting Claude scores & prediction text, and updating temp.picks in database.
-"""
 import os
 import sys
 import re
+import hashlib
+import gzip
+import json
 import psycopg2
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
@@ -49,11 +47,53 @@ def extract_score_from_text(text):
                 return val
         except ValueError:
             pass
+    else:
+        m2 = re.search(r'MAD_GOOD_BET[:\s\*]*([0-9]+(?:\.[0-9]+)?)', text, re.IGNORECASE)
+        if m2:
+            try:
+                val = float(m2.group(1))
+                if 0 <= val <= 10:
+                    return val
+            except ValueError:
+                pass
+        if "MAD_GOOD_BET" in text:
+            return 8.0
     return None
 
 
-def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100):
-    client = get_slack_client()
+def extract_expert_and_pick(text):
+    """Extract expert_name and pick_text from Slack message text."""
+    if not text:
+        return "Unknown Expert", ""
+    cleaned = re.sub(r'^:[a-zA-Z0-9_+\-]+:\s*', '', text.strip())
+    if " -- " in cleaned:
+        parts = cleaned.split(" -- ", 1)
+        expert = parts[0].strip().strip('*_')
+        pick = parts[1].strip()
+        return expert, pick
+    elif " - " in cleaned:
+        parts = cleaned.split(" - ", 1)
+        expert = parts[0].strip().strip('*_')
+        pick = parts[1].strip()
+        return expert, pick
+    else:
+        return "Unknown Expert", cleaned
+
+
+def generate_mid(expert_name, pick_text, vsingameid=""):
+    """Generate 7-digit numeric mid hash as done across betsy codebase."""
+    composite = f"{vsingameid or ''}{expert_name or ''}{pick_text or ''}"
+    digest = hashlib.md5(composite.encode("utf-8")).hexdigest()
+    digits = "".join(c for c in digest if c.isdigit())[:7]
+    if digits:
+        return int(digits)
+    return int(str(int(digest[:7], 16))[:7])
+
+
+def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, oldest_first=False, use_cache=False, cache_file=None, debug=False):
+    if not cache_file:
+        cache_file = f"slack_cache_{channel_id}.json.gz"
+
     db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
     
     try:
@@ -64,76 +104,265 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100):
         print(f"[backfill] Failed to connect to DB: {exc}")
         return
 
-    print(f"[backfill] Fetching recent messages from channel {channel_id}...")
-    try:
-        history = client.conversations_history(channel=channel_id, limit=limit)
-        messages = history.get("messages", [])
-    except SlackApiError as err:
-        print(f"[backfill] Slack API error: {err}")
-        return
+    cached_items = []
+    loaded_from_cache = False
 
-    print(f"[backfill] Scanned {len(messages)} channel messages.")
+    if use_cache:
+        if os.path.exists(cache_file):
+            print(f"[backfill] Loading Slack history from cache file {cache_file}...")
+            try:
+                with gzip.open(cache_file, "rt", encoding="utf-8") as gf:
+                    cached_items = json.load(gf)
+                loaded_from_cache = True
+                print(f"[backfill] Successfully loaded {len(cached_items)} cached message items.")
+            except Exception as exc:
+                print(f"[backfill] Failed to read cache file {cache_file}: {exc}. Fetching live from Slack API...")
+        else:
+            print(f"[backfill] --use-cache specified but {cache_file} does not exist. Fetching live from Slack API...")
+
+    if not loaded_from_cache:
+        client = get_slack_client()
+        print(f"[backfill] Fetching messages from channel {channel_id} (limit={limit if limit else 'all'})...")
+        raw_messages = []
+        cursor = None
+        page_size = 200 if (not limit or limit > 200) else limit
+
+        while True:
+            try:
+                kwargs = {"channel": channel_id, "limit": page_size}
+                if cursor:
+                    kwargs["cursor"] = cursor
+                
+                history = client.conversations_history(**kwargs)
+                batch = history.get("messages", [])
+                raw_messages.extend(batch)
+                print(f"[backfill] Fetched {len(batch)} messages (Total accumulated: {len(raw_messages)})...")
+
+                if limit and len(raw_messages) >= limit:
+                    raw_messages = raw_messages[:limit]
+                    break
+
+                cursor = history.get("response_metadata", {}).get("next_cursor")
+                if not cursor or not history.get("has_more", False):
+                    break
+            except SlackApiError as err:
+                print(f"[backfill] Slack API error: {err}")
+                break
+
+        print(f"[backfill] Scanned {len(raw_messages)} channel messages total. Fetching thread replies for cache...")
+        cached_items = []
+        for msg in raw_messages:
+            ts_str = msg.get("ts")
+            reply_count = msg.get("reply_count", 0)
+            replies = []
+            if ts_str and reply_count > 0:
+                try:
+                    replies = client.conversations_replies(channel=channel_id, ts=ts_str).get("messages", [])
+                except SlackApiError:
+                    pass
+            cached_items.append({"msg": msg, "replies": replies})
+
+        try:
+            with gzip.open(cache_file, "wt", encoding="utf-8") as gf:
+                json.dump(cached_items, gf, indent=2)
+            print(f"[backfill] Saved {len(cached_items)} message items to cache file {cache_file}")
+        except Exception as exc:
+            print(f"[backfill] Failed to write cache file {cache_file}: {exc}")
+
+    if limit and len(cached_items) > limit:
+        cached_items = cached_items[:limit]
+
+    print(f"[backfill] Processing {len(cached_items)} message items...")
+    if oldest_first:
+        print("[backfill] Reversing message processing order (oldest first)...")
+        cached_items.reverse()
+
     updated_count = 0
 
-    for msg in messages:
+    for item in cached_items:
+        msg = item.get("msg", {})
+        replies = item.get("replies", [])
         ts_str = msg.get("ts")
         if not ts_str:
             continue
         
-        reply_count = msg.get("reply_count", 0)
-        found_score = None
-        found_text = None
+        parent_text = (msg.get("text") or "").strip()
+        if debug and replies:
+            print("\n" + "=" * 70)
+            print(f"[debug] Message ts={ts_str}")
+            print(f"[debug] Text: {parent_text[:120]!r}")
+            print(f"[debug] Total thread replies: {len(replies)}")
 
-        if reply_count > 0:
-            try:
-                replies = client.conversations_replies(channel=channel_id, ts=ts_str).get("messages", [])
-                for reply in replies:
-                    user = reply.get("user", "")
-                    text = reply.get("text", "")
-                    bot_name = (reply.get("bot_profile", {}).get("name") or "").lower()
-                    
-                    if "claude" in bot_name or "fable" in bot_name or "claude" in text.lower() or "confidence_score" in text:
-                        found_text = text
-                        score = extract_score_from_text(text)
-                        if score is not None:
-                            found_score = score
-                            break
-            except SlackApiError:
-                pass
+        scores = {"claude": None, "openai": None, "gemini": None}
+        texts = {"claude": [], "openai": [], "gemini": []}
 
-        if found_score is None:
-            reactions = msg.get("reactions", [])
-            for r in reactions:
-                r_name = r.get("name", "")
-                if r_name in EMOJI_TO_SCORE:
-                    found_score = EMOJI_TO_SCORE[r_name]
-                    break
+        if replies:
+            for idx, reply in enumerate(replies, 1):
+                text = (reply.get("text") or "").strip()
+                if not text:
+                    continue
 
-        if found_score is not None or found_text is not None:
+                is_parent = (reply.get("ts") == ts_str and len(replies) > 1)
+                if is_parent:
+                    if debug:
+                        print(f"  [reply #{idx}] Skipped (is parent prompt message in thread)")
+                    continue
+
+                bot_name = (reply.get("bot_profile", {}).get("name") or "").lower()
+                text_lower = text.lower()
+
+                is_gemini=False
+                is_openai=False
+                is_claude=False
+
+                is_gemini = any(k in bot_name for k in ["gemini"]) or any(k in text_lower for k in ["gemini", "gemma", "gemme"])
+                if not is_gemini:
+                    is_openai = any(k in bot_name for k in ["openai", "gpt", "chatgpt"]) or any(k in text_lower for k in ["openai","gpt-4", "gpt-5.5", "gpt-4o", "chatgpt"])
+                if not is_openai:
+                    is_claude = any(k in bot_name for k in ["claude", "fable", "anthropic","joe"]) or "claude" in text_lower
+
+                fallback_claude = False
+                if not (is_gemini or is_openai or is_claude):
+                    if any(k in text_lower for k in ["confidence", "rating:", "prediction:", "score:"]):
+                        is_claude = True
+                        fallback_claude = True
+
+                provider_keys = []
+                if is_claude:
+                    provider_keys.append("claude")
+                if is_openai:
+                    provider_keys.append("openai")
+                if is_gemini:
+                    provider_keys.append("gemini")
+
+                extracted_score = extract_score_from_text(text)
+                if debug:
+                    snippet = text.replace('\n', ' ')[:100]
+                    print(f"  [reply #{idx}] bot={bot_name!r} | text={snippet!r}")
+                    print(f"            -> Categorized as: {provider_keys} {'(via keyword fallback)' if fallback_claude else ''}")
+                    print(f"            -> Extracted Score: {extracted_score}")
+
+                for pkey in provider_keys:
+                    if text not in texts[pkey]:
+                        texts[pkey].append(text)
+                    if extracted_score is not None and scores[pkey] is None:
+                        scores[pkey] = extracted_score
+
+        # Handle emoji reactions on parent message if no thread score found for Claude
+        reactions = msg.get("reactions", [])
+        react_names = [f":{r.get('name')}:" for r in reactions if r.get("name")]
+        react_score = None
+        for r in reactions:
+            r_name = r.get("name", "")
+            if r_name in EMOJI_TO_SCORE:
+                react_score = EMOJI_TO_SCORE[r_name]
+                break
+
+        if react_score is not None and scores["claude"] is None:
+            gemini_rounded = round(scores["gemini"] * 2) / 2 if scores["gemini"] is not None else None
+            if gemini_rounded is None or react_score != gemini_rounded:
+                scores["claude"] = react_score
+                if not texts["claude"]:
+                    texts["claude"].append(f"Slack Reaction: {' '.join(react_names)} (Score: {react_score}/10)")
+                if debug and replies:
+                    print(f"  [reaction] Settled Claude score from reaction: {react_score} ({' '.join(react_names)})")
+
+        if debug and replies:
+            print(f"[debug] Aggregated Scores: Claude={scores['claude']}, OpenAI={scores['openai']}, Gemini={scores['gemini']}")
+            print(f"[debug] Text counts: Claude={len(texts['claude'])}, OpenAI={len(texts['openai'])}, Gemini={len(texts['gemini'])}")
+
+        prediction_texts = {
+            pkey: "\n\n---\n\n".join(texts[pkey]) if texts[pkey] else None
+            for pkey in ("claude", "openai", "gemini")
+        }
+
+        has_any_data = any([
+            scores["claude"] is not None or prediction_texts["claude"] is not None,
+            scores["openai"] is not None or prediction_texts["openai"] is not None,
+            scores["gemini"] is not None or prediction_texts["gemini"] is not None
+        ])
+
+        if has_any_data:
             try:
                 slack_ts_float = float(ts_str)
             except ValueError:
                 continue
 
             c.execute("""
-                SELECT mid, score_claude FROM temp.picks
+                SELECT mid FROM temp.picks
                 WHERE ABS(slack_message_id - %s) < 0.001
             """, (slack_ts_float,))
             db_row = c.fetchone()
+
+            expert_name, pick_text = extract_expert_and_pick(msg.get("text", ""))
+            generated_mid = generate_mid(expert_name, pick_text)
             
             if db_row:
-                mid, curr_score = db_row
-                print(f"[backfill] Matched ts={ts_str} to mid={mid} -> score_claude={found_score}")
+                mid = db_row[0]
+                print(f"[backfill] Matched ts={ts_str} to mid={mid} -> Claude={scores['claude']}, OpenAI={scores['openai']}, Gemini={scores['gemini']}")
                 if not dry_run:
                     c.execute("""
                         UPDATE temp.picks
                         SET score_claude = COALESCE(%s, score_claude),
-                            prediction_claude_text = COALESCE(%s, prediction_claude_text)
+                            prediction_claude_text = COALESCE(%s, prediction_claude_text),
+                            score_openai = COALESCE(%s, score_openai),
+                            prediction_openai_text = COALESCE(%s, prediction_openai_text),
+                            score_gemini = COALESCE(%s, score_gemini),
+                            prediction_gemini_text = COALESCE(%s, prediction_gemini_text),
+                            expert_name = COALESCE(expert_name, %s),
+                            pick_text = COALESCE(pick_text, %s)
                         WHERE mid = %s
-                    """, (found_score, found_text, mid))
+                    """, (
+                        scores["claude"], prediction_texts["claude"],
+                        scores["openai"], prediction_texts["openai"],
+                        scores["gemini"], prediction_texts["gemini"],
+                        expert_name, pick_text, mid
+                    ))
                     updated_count += 1
             else:
-                print(f"[backfill] Found Claude reply on ts={ts_str} (score={found_score}) but no matching mid in DB.")
+                print(f"[backfill] Found AI reply on ts={ts_str} but no matching slack_message_id in DB. Upserting with generated mid={generated_mid}...")
+                if not dry_run:
+                    c.execute("""
+                        SELECT mid FROM temp.picks WHERE mid = %s
+                    """, (generated_mid,))
+                    existing = c.fetchone()
+                    if existing:
+                        c.execute("""
+                            UPDATE temp.picks
+                            SET slack_message_id = COALESCE(slack_message_id, %s),
+                                score_claude = COALESCE(%s, score_claude),
+                                prediction_claude_text = COALESCE(%s, prediction_claude_text),
+                                score_openai = COALESCE(%s, score_openai),
+                                prediction_openai_text = COALESCE(%s, prediction_openai_text),
+                                score_gemini = COALESCE(%s, score_gemini),
+                                prediction_gemini_text = COALESCE(%s, prediction_gemini_text),
+                                expert_name = COALESCE(expert_name, %s),
+                                pick_text = COALESCE(pick_text, %s)
+                            WHERE mid = %s
+                        """, (
+                            slack_ts_float,
+                            scores["claude"], prediction_texts["claude"],
+                            scores["openai"], prediction_texts["openai"],
+                            scores["gemini"], prediction_texts["gemini"],
+                            expert_name, pick_text, generated_mid
+                        ))
+                    else:
+                        c.execute("""
+                            INSERT INTO temp.picks (
+                                mid, expert_name, pick_text, slack_message_id,
+                                score_claude, prediction_claude_text,
+                                score_openai, prediction_openai_text,
+                                score_gemini, prediction_gemini_text,
+                                created_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                        """, (
+                            generated_mid, expert_name, pick_text, slack_ts_float,
+                            scores["claude"], prediction_texts["claude"],
+                            scores["openai"], prediction_texts["openai"],
+                            scores["gemini"], prediction_texts["gemini"]
+                        ))
+                    updated_count += 1
 
     print(f"[backfill] Complete! Updated {updated_count} rows in temp.picks.")
     conn.close()
@@ -141,10 +370,24 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100):
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Fast backfill Claude scores from Slack into DB")
+    parser = argparse.ArgumentParser(description="Fast backfill AI scores from Slack into DB")
     parser.add_argument("--dry-run", action="store_true", help="Print updates without modifying DB")
     parser.add_argument("--channel", default="C0AKB9QPHJ8", help="Slack channel ID")
-    parser.add_argument("--limit", type=int, default=100, help="Number of channel messages to scan")
+    parser.add_argument("--limit", type=int, default=100, help="Max number of channel messages to scan (0 for all)")
+    parser.add_argument("--all", action="store_true", help="Scan entire channel history without limit")
+    parser.add_argument("--oldest-first", action="store_true", help="Process messages from oldest to newest")
+    parser.add_argument("--use-cache", action="store_true", help="Use cached gzip file if available instead of fetching live from Slack")
+    parser.add_argument("--cache-file", default=None, help="Custom gzip cache filepath (defaults to slack_cache_<channel_id>.json.gz)")
+    parser.add_argument("--debug", action="store_true", help="Print debug information on message categorization & scores")
     args = parser.parse_args()
     
-    backfill_claude_scores(channel_id=args.channel, dry_run=args.dry_run, limit=args.limit)
+    limit = 0 if args.all else args.limit
+    backfill_claude_scores(
+        channel_id=args.channel,
+        dry_run=args.dry_run,
+        limit=limit,
+        oldest_first=args.oldest_first,
+        use_cache=args.use_cache,
+        cache_file=args.cache_file,
+        debug=args.debug
+    )

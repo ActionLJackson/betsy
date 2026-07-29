@@ -36,11 +36,29 @@ output_file = sys.argv[2]
 if os.path.dirname(output_file):
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
 
-def is_logged_out(page_src):
-    lower_src = page_src.lower()
-    if "vsinexpertid=" in lower_src or "logout" in lower_src or "propicks/analysis" in lower_src:
-        return False
-    return True
+def is_logged_in(driver):
+    """
+    Checks if the user is logged in anywhere on VSiN (vsin.com or data.vsin.com).
+    1. Checks 'vsin_auth' cookie ('premium') on data.vsin.com / global domain.
+    2. Checks Piano ID identity (tp.pianoId.isUserValid()) on vsin.com main site pages.
+    """
+    try:
+        cookie = driver.get_cookie("vsin_auth")
+        if cookie and str(cookie.get("value", "")).lower() in ("premium", "pro"):
+            return True
+    except Exception:
+        pass
+
+    try:
+        is_valid = driver.execute_script(
+            "return (typeof tp !== 'undefined' && tp.pianoId && typeof tp.pianoId.isUserValid === 'function' && tp.pianoId.isUserValid());"
+        )
+        if is_valid:
+            return True
+    except Exception:
+        pass
+
+    return False
 
 # Capture initial window handle
 original_window = driver.current_window_handle
@@ -55,8 +73,8 @@ try:
     time.sleep(4)
 
     # 1. Attempt to load cookies if logged out
-    if is_logged_out(driver.page_source):
-        print("[vsin-cookie] Detected logged out state. Attempting to load cookies from vsin_cookies.pkl...")
+    if not is_logged_in(driver):
+        print("[vsin-cookie] Detected logged out state (missing 'vsin_auth' cookie). Attempting to load cookies from vsin_cookies.pkl...")
         cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")
         if os.path.exists(cookie_path):
             try:
@@ -76,8 +94,7 @@ try:
             print("[vsin-cookie] No saved cookies file found.")
 
     # 2. Re-check state and save cookies if we are now successfully logged in
-    page_src = driver.page_source
-    if not is_logged_out(page_src):
+    if is_logged_in(driver):
         print("[vsin-cookie] Successfully logged in! Saving/updating cookies to vsin_cookies.pkl...")
         try:
             cookie_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsin_cookies.pkl")

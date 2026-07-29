@@ -255,12 +255,13 @@ if __name__ == "__main__":
     parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
     parser.add_argument('--today', action='store_true', help="Fetch only today's data")
+    parser.add_argument('--tom', '--tomorrow', dest='tom', action='store_true', help="Fetch only tomorrow's data")
     parser.add_argument('--cached', action='store_true', help="Use cached response if it exists rather than pulling from the website")
     parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
     
-    if not args.start_date and not args.today:
-        parser.error("Either --start_date or --today must be provided.")
+    if not args.start_date and not args.today and not args.tom:
+        parser.error("Either --start_date, --today, or --tom must be provided.")
         
     # 1. Provide your Session ID
     load_dotenv()
@@ -268,6 +269,9 @@ if __name__ == "__main__":
     # 2. Setup date range
     if args.today:
         start_date = datetime.now().date()
+        end_date = start_date
+    elif args.tom:
+        start_date = datetime.now().date() + timedelta(days=1)
         end_date = start_date
     else:
         if args.end_date:

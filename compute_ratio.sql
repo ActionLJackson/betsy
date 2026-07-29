@@ -1,3 +1,7 @@
+-- Disabled compute_ratio trigger for now
+DROP TRIGGER IF EXISTS computed_ratio ON sports.data;
+
+/*
 CREATE OR REPLACE FUNCTION compute_ratio()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -15,10 +19,6 @@ BEGIN
     RETURN NEW;
 END
 $BODY$;
+*/
 
-CREATE TRIGGER computed_ratio
-BEFORE INSERT OR UPDATE
-ON sports.data
-FOR EACH ROW
-EXECUTE PROCEDURE compute_ratio();
 

@@ -311,6 +311,14 @@ def start_background_vsin_scheduler():
     if "runserver" in sys.argv and os.environ.get("RUN_MAIN") != "true":
         return
 
+    # Check CLI args and environment variable for toggling run_all.py execution
+    argv_str = " ".join(sys.argv).lower()
+    skip_run_all_flag = "--skip-run-all" in argv_str or "--no-run-all" in argv_str or os.environ.get("RUN_ALL_CRON") in ("0", "false", "no")
+    enable_run_all_flag = "--run-all" in argv_str or "--enable-run-all" in argv_str or os.environ.get("RUN_ALL_CRON") in ("1", "true", "yes")
+
+    # Enable run_all if explicitly enabled or if skip flag is not passed (defaulting to enabled, togglable via --skip-run-all or --run-all)
+    should_run_all = enable_run_all_flag or (not skip_run_all_flag)
+
     from threading import Lock, Thread
     global _SCHEDULER_STARTED, _SCHEDULER_LOCK
     if _SCHEDULER_LOCK is None:
@@ -323,13 +331,26 @@ def start_background_vsin_scheduler():
 
     def _worker():
         import time
-        print("[vsin-cron] Background 15-minute VSiN refresh scheduler started.")
+        import subprocess
+        status_str = "ENABLED" if should_run_all else "DISABLED"
+        print(f"[vsin-cron] Background 15-minute refresh scheduler started (run_all.py: {status_str}).")
+        repo_dir = Path(settings.BASE_DIR).resolve().parent
+        run_all_script = repo_dir / "run_all.py"
+
         while True:
             try:
                 print("[vsin-cron] Running scheduled 15-minute VSiN picks refresh...")
                 refresh_vsin_picks_no_slack()
             except Exception as exc:
-                print(f"[vsin-cron] Scheduled refresh error: {exc}")
+                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
+
+            if should_run_all and run_all_script.exists():
+                try:
+                    print("[vsin-cron] Running scheduled 15-minute run_all.py market monitors...")
+                    subprocess.run([sys.executable, str(run_all_script)], cwd=str(repo_dir), check=False)
+                except Exception as exc:
+                    print(f"[vsin-cron] Scheduled run_all.py error: {exc}")
+
             time.sleep(900)
 
     thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
@@ -588,12 +609,13 @@ def refresh_vsin_picks_no_slack():
         conn.autocommit = True
         c = conn.cursor()
 
-        # Ensure temp.picks columns exist
+        # Ensure temp.picks columns exist and sport is text type
         for col_stmt in (
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS vsingameid text",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS expert_name text",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sport text",
+            "ALTER TABLE temp.picks ALTER COLUMN sport TYPE text",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS result boolean",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now()",
