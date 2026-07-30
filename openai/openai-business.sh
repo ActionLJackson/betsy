@@ -24,7 +24,7 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com."
+FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com.\n\nAt the end of your analysis, state your overall stance (e.g. 'Prediction: strong_agree' or 'Prediction: lean_agree') and rank your confidence on a 0-10 scale formatted as 'Confidence: X/10' (e.g. 'Confidence: 8.5/10'). If you strongly agree the play is valuable (confidence >= 7.5), emit MAD_GOOD_BET at the end. If you strongly disagree (confidence <= 2.5), emit VERY_BAD_BET."
 rm -f answer_approval.html approval.md ../approval.md
 
 # Find the local Codex CLI. The app bundle path changed from Codex.app to

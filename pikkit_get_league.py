@@ -9,6 +9,7 @@ import os
 import gzip
 import subprocess
 import sys
+import time
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 
@@ -116,10 +117,10 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
         return {}
 
 
-def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset: int = -4):
+def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset: int = -4, retries: int = 5, retry_delay: float = 5.0):
     """
     Fetches the list of events (games) for a given date.
-    Returns the decrypted JSON containing eventIDs.
+    Returns the decrypted JSON containing eventIDs. Handles HTTP 429 rate limits with retries.
     """
     url = "https://prod-website.pikkit.app/league/events"
     
@@ -135,21 +136,33 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
         "utc_hour_offset": utc_hour_offset,
         "offset": 0
     }
-
     
     print(f"Fetching event list for {date_str}...")
-    response = requests.get(url, headers=headers, params=params)
-    
-    if response.status_code == 200:
-        encrypted_response = response.text.strip('\"')
-        return decrypt_pikkit_payload(encrypted_response)
-    else:
-        print(f"Failed to fetch event list: HTTP {response.status_code}")
-        return None
+    for attempt in range(retries):
+        try:
+            response = requests.get(url, headers=headers, params=params)
+            if response.status_code == 200:
+                encrypted_response = response.text.strip('\"')
+                return decrypt_pikkit_payload(encrypted_response)
+            elif response.status_code == 429:
+                wait_time = retry_delay * (2 ** attempt)
+                print(f"Rate limited (HTTP 429) fetching event list for {date_str}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
+                time.sleep(wait_time)
+            else:
+                print(f"Failed to fetch event list: HTTP {response.status_code}", file=sys.stderr)
+                return None
+        except requests.RequestException as exc:
+            if attempt == retries - 1:
+                print(f"Request error fetching event list: {exc}", file=sys.stderr)
+                return None
+            time.sleep(retry_delay)
+    return None
 
-def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30):
+
+def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retries: int = 5, retry_delay: float = 5.0, delay: float = 2.0):
     """
-    Fetches the specific event data, including % bets and % tickets.
+    Fetches the specific event data, including % bets and % tickets. Handles HTTP 429 rate limits with retries.
+    Always sleeps `delay` seconds (default 2.0s) after each request to prevent rate limiting.
     """
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
     
@@ -160,14 +173,30 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30):
     }
     
     print(f"Fetching data for event: {event_id}...")
-    response = requests.get(url, headers=headers, timeout=timeout)
-    
-    if response.status_code == 200:
-        encrypted_response = response.text.strip('\"')
-        return decrypt_pikkit_payload(encrypted_response)
-    else:
-        print(f"Failed to fetch event data: HTTP {response.status_code}")
-        return None
+    result = None
+    for attempt in range(retries):
+        try:
+            response = requests.get(url, headers=headers, timeout=timeout)
+            if response.status_code == 200:
+                encrypted_response = response.text.strip('\"')
+                result = decrypt_pikkit_payload(encrypted_response)
+                break
+            elif response.status_code == 429:
+                wait_time = retry_delay * (2 ** attempt)
+                print(f"Rate limited (HTTP 429) for event {event_id}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
+                time.sleep(wait_time)
+            else:
+                print(f"Failed to fetch event data: HTTP {response.status_code}", file=sys.stderr)
+                break
+        except requests.RequestException as exc:
+            if attempt == retries - 1:
+                print(f"Request error fetching event {event_id}: {exc}", file=sys.stderr)
+                break
+            time.sleep(retry_delay)
+
+    if delay > 0:
+        time.sleep(delay)
+    return result
 
 def write_md_headers_if_needed(md_filename):
     if not os.path.exists(md_filename) or os.path.getsize(md_filename) == 0:

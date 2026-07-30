@@ -72,6 +72,15 @@ async function pollAnalysis() {
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
 
+        const hasActiveModel = Object.values(data.providers).some(
+            (p) => p.status === "pending" || p.status === "running"
+        );
+        const cancelButton = document.querySelector("[data-cancel-all]");
+        if (cancelButton) {
+            cancelButton.hidden = !hasActiveModel;
+            cancelButton.disabled = false;
+        }
+
         const refreshState = document.querySelector("[data-refresh-state]");
         const refreshButton = document.querySelector("[data-refresh-data]");
         if (data.refresh) {
@@ -89,22 +98,65 @@ async function pollAnalysis() {
     }
 }
 
+const POLL_INTERVAL_MS = 60000; // Poll once every 60 seconds (1 minute)
+const MAX_POLL_COUNT = 10;       // Stop auto-polling after 10 minutes (10 cycles)
+
+let pollTimer = null;
+let pollCount = 0;
+
+function startPolling() {
+    stopPolling();
+    pollCount = 0;
+    pollTimer = window.setInterval(handlePollTick, POLL_INTERVAL_MS);
+}
+
+function stopPolling() {
+    if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+    }
+}
+
+async function handlePollTick() {
+    pollCount++;
+    if (pollCount >= MAX_POLL_COUNT) {
+        stopPolling();
+        showPageMessage("Auto-update paused after 10 minutes. Click 'Refresh status' to check for updates.", false);
+    }
+    await pollAnalysis();
+}
+
 document.addEventListener("click", async (event) => {
     const root = document.querySelector("[data-analysis-detail]");
     if (!root) return;
     const retry = event.target.closest("[data-retry-provider]");
     const runAll = event.target.closest("[data-run-all]");
     const refresh = event.target.closest("[data-refresh-data]");
-    const button = retry || runAll || refresh;
+    const cancelAll = event.target.closest("[data-cancel-all]");
+    const refreshStatus = event.target.closest("[data-refresh-status]");
+    const button = retry || runAll || refresh || cancelAll || refreshStatus;
     if (!button) return;
 
     event.preventDefault();
     button.disabled = true;
     showPageMessage("");
     try {
-        const url = retry ? retry.dataset.retryUrl : (runAll ? root.dataset.runAllUrl : root.dataset.refreshUrl);
+        if (refreshStatus) {
+            await pollAnalysis();
+            startPolling();
+            button.disabled = false;
+            return;
+        }
+        const url = retry
+            ? retry.dataset.retryUrl
+            : runAll
+            ? root.dataset.runAllUrl
+            : refresh
+            ? root.dataset.refreshUrl
+            : cancelAll.dataset.cancelUrl;
         await postAnalysisAction(url);
         await pollAnalysis();
+        startPolling();
     } catch (error) {
         button.disabled = false;
         showPageMessage(error.message, true);
@@ -112,4 +164,4 @@ document.addEventListener("click", async (event) => {
 });
 
 pollAnalysis();
-window.setInterval(pollAnalysis, 3000);
+startPolling();

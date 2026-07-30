@@ -408,12 +408,24 @@ def build_vsin_historical_analysis(rows):
         for provider in row.get("providers", []):
             label = (provider.get("label") or "").lower()
             score = valid_score(provider.get("score"))
-            if score is not None and label in models_map:
+            if score is None or label not in models_map:
+                continue
+
+            if score >= 7.5:  # Strong Agree -> Play recommendation
                 mod_group = models_map[label]
                 mod_group["total"] += 1
                 if result == "WIN":
                     mod_group["wins"] += 1
                 elif result == "LOSS":
+                    mod_group["losses"] += 1
+                else:
+                    mod_group["pushes"] += 1
+            elif score <= 2.5:  # Strong Disagree -> Fade recommendation
+                mod_group = models_map[label]
+                mod_group["total"] += 1
+                if result == "LOSS":  # Fade wins when expert pick loses
+                    mod_group["wins"] += 1
+                elif result == "WIN":  # Fade loses when expert pick wins
                     mod_group["losses"] += 1
                 else:
                     mod_group["pushes"] += 1

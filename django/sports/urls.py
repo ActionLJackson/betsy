@@ -42,4 +42,9 @@ urlpatterns = [
         views.refresh_game_data,
         name='refresh_game_data',
     ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/cancel/',
+        views.cancel_all_analysis,
+        name='cancel_all_analysis',
+    ),
 ]

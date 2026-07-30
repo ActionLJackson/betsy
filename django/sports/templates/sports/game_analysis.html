@@ -35,8 +35,10 @@
             </div>
         </div>
         <div class="detail-actions">
+            <button class="link-button" type="button" data-refresh-status>Refresh status</button>
             <button class="link-button" type="button" data-refresh-data>Refresh market data</button>
             <button class="primary-button" type="button" data-run-all>Run all models</button>
+            <button class="danger-button" type="button" data-cancel-all data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}" hidden>Cancel running models</button>
         </div>
     </header>
 
@@ -158,7 +160,7 @@
                     {% for item in history %}
                         <tr {% if item.is_current %}class="is-current"{% endif %}>
                             <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{ item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
-                            <td>{{ item.snapshot.context_hash|slice:":10" }}</td>
+                            <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}"><code>{{ item.snapshot.context_hash|slice:":10" }}</code></a></td>
                             <td>{{ item.completed }}/3 complete</td>
                             <td>{% if item.average_score != None %}{{ item.average_score }}/10{% else %}-{% endif %}</td>
                             <td>{{ item.snapshot.requested_by.get_username|default:"Shared system" }}</td>

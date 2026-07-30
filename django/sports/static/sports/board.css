@@ -815,6 +815,33 @@ select {
     gap: 0.55rem;
 }
 
+.danger-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.25rem;
+    border: 1px solid rgba(228, 103, 103, 0.4);
+    border-radius: 0.45rem;
+    background: rgba(228, 103, 103, 0.16);
+    color: #ffc9c9;
+    padding: 0 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.danger-button:hover:not(:disabled) {
+    border-color: rgba(228, 103, 103, 0.7);
+    background: rgba(228, 103, 103, 0.3);
+    color: #ffffff;
+}
+
+.danger-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .snapshot-strip {
     display: flex;
     flex-wrap: wrap;
@@ -1078,6 +1105,15 @@ select {
 
 .history-table tr.is-current td {
     background: rgba(96, 165, 250, 0.08);
+}
+
+.history-table a {
+    color: var(--blue);
+    font-weight: 700;
+}
+
+.history-table a:hover {
+    text-decoration: underline;
 }
 
 .empty-detail {

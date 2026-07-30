@@ -111,20 +111,49 @@ def extract_scores_and_status(event_data, sport_code=""):
     if reg_periods and isinstance(home_scoring, list) and isinstance(away_scoring, list) and home_scoring:
         h_reg, a_reg = 0, 0
         max_p = 0
-        for p in home_scoring:
+        for idx, p in enumerate(home_scoring, start=1):
             if isinstance(p, dict):
-                p_num = p.get("number", 0)
-                p_val = p.get("score", 0)
-                max_p = max(max_p, p_num)
-                if p_num <= reg_periods:
-                    h_reg += p_val
-        for p in away_scoring:
+                p_num_raw = p.get("number", idx)
+                p_val_raw = p.get("score", 0)
+            else:
+                p_num_raw = idx
+                p_val_raw = p
+
+            try:
+                p_num = int(p_num_raw)
+            except (ValueError, TypeError):
+                p_num = idx
+
+            try:
+                p_val = int(p_val_raw)
+            except (ValueError, TypeError):
+                p_val = 0
+
+            max_p = max(max_p, p_num)
+            if p_num <= reg_periods:
+                h_reg += p_val
+
+        for idx, p in enumerate(away_scoring, start=1):
             if isinstance(p, dict):
-                p_num = p.get("number", 0)
-                p_val = p.get("score", 0)
-                max_p = max(max_p, p_num)
-                if p_num <= reg_periods:
-                    a_reg += p_val
+                p_num_raw = p.get("number", idx)
+                p_val_raw = p.get("score", 0)
+            else:
+                p_num_raw = idx
+                p_val_raw = p
+
+            try:
+                p_num = int(p_num_raw)
+            except (ValueError, TypeError):
+                p_num = idx
+
+            try:
+                p_val = int(p_val_raw)
+            except (ValueError, TypeError):
+                p_val = 0
+
+            max_p = max(max_p, p_num)
+            if p_num <= reg_periods:
+                a_reg += p_val
 
         if max_p > reg_periods or len(home_scoring) > reg_periods:
             is_ot = True
@@ -189,7 +218,7 @@ def validate_matchup(row, values):
         )
 
 
-def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False):
+def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False, delay=2.0):
     event_id = event_id_override or row["pk_id"]
     if not event_id:
         print(f"Row {row['id']}: No Pikkit event ID is stored.", file=sys.stderr)
@@ -213,7 +242,7 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
 
     if not event_data:
         try:
-            event_data = fetch_event_foryou(event_id, session_id, timeout=timeout)
+            event_data = fetch_event_foryou(event_id, session_id, timeout=timeout, delay=delay)
         except requests.RequestException as exc:
             print(f"Row {row['id']}: Pikkit request failed: {exc}", file=sys.stderr)
             return False
@@ -270,8 +299,9 @@ def main():
     parser.add_argument("--sports-data-id", type=int, help="ID of single row to refresh")
     parser.add_argument("--all-open", action="store_true", help="Refresh all non-final rows that have a pk_id")
     parser.add_argument("--within-minutes", type=int, default=300, help="Only fetch open games starting within N minutes of start time or already started (default: 300)")
-    parser.add_argument("--ignore-window", "--all-time", dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
+    parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
+    parser.add_argument("--sleep", "--delay", type=float, default=2.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -311,19 +341,19 @@ def main():
                     return 1
                 row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), result))
                 success = refresh_single_row(
-                    cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run
+                    cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay
                 )
                 return 0 if success else 1
             else:
                 # Refresh non-final rows with pk_id within start window
-                if args.ignore_window or (args.within_minutes is not None and args.within_minutes <= 0):
+                if args.ignore_window or (args.within_minutes is not None and args.within_minutes < 0):
                     cursor.execute(
                         "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) ORDER BY date DESC"
                     )
                     window_msg = "all-time"
                 else:
                     cursor.execute(
-                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
+                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date >= (NOW() - INTERVAL '1 day') AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
                         (args.within_minutes,),
                     )
                     window_msg = f"within {args.within_minutes}m of start time"
@@ -332,9 +362,8 @@ def main():
                 print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
                 count = 0
                 for r in rows:
-                    if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run):
+                    if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
                         count += 1
-                    time.sleep(2)  # pause between API requests
                 print(f"Finished refreshing {count}/{len(rows)} games.")
                 return 0
 

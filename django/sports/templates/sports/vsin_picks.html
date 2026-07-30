@@ -17,17 +17,17 @@
 <!-- Browser Style Subtabs & Refresh Header -->
 <div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
     <div class="browser-tabs" style="display: flex; gap: 4px;">
-        <a href="?tab=active&sport={{ selected_sport }}&date={{ selected_date }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=active&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
            class="browser-tab {% if selected_tab == 'active' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            ⚡ Active Picks
         </a>
-        <a href="?tab=completed&sport={{ selected_sport }}&date={{ selected_date }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=completed&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
            class="browser-tab {% if selected_tab == 'completed' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            🏆 Completed Picks
         </a>
-        <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
            class="browser-tab {% if selected_tab == 'historical' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'historical' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'historical' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            📊 Historical Analysis
@@ -44,6 +44,16 @@
 
 <form class="filters" method="get" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px;">
     <input type="hidden" name="tab" value="{{ selected_tab }}" />
+    {% if selected_tab == 'historical' %}
+    <label>
+        Lookback
+        <select name="days" onchange="this.form.submit()">
+            {% for code, label in vsin_days_choices %}
+                <option value="{{ code }}" {% if code == selected_days %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% else %}
     <label>
         Match Date
         <select name="date" onchange="this.form.submit()">
@@ -52,6 +62,7 @@
             {% endfor %}
         </select>
     </label>
+    {% endif %}
     <label>
         Sport
         <select name="sport" onchange="this.form.submit()">
@@ -60,6 +71,7 @@
             {% endfor %}
         </select>
     </label>
+    {% if selected_tab != 'historical' %}
     <label>
         Sort By
         <select name="sort" onchange="this.form.submit()">
@@ -76,12 +88,13 @@
             {% endfor %}
         </select>
     </label>
+    {% endif %}
     <button class="primary-button" type="submit">Apply</button>
 </form>
 
 {% if selected_tab == 'historical' %}
 <section class="historical-matrix" style="margin-bottom: 30px;">
-    <h2 style="margin-bottom: 16px; font-size: 20px;">📊 Historical Performance Matrix</h2>
+    <h2 style="margin-bottom: 16px; font-size: 20px;">📊 Historical Performance Matrix ({% if selected_days == 'ALL' %}All Time{% else %}Last {{ selected_days }} Days{% endif %})</h2>
     
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 24px;">
         <!-- Threshold Performance Card -->
@@ -162,6 +175,7 @@
 
 <div id="refresh-notice" class="notice" style="display: none; margin-bottom: 16px;"></div>
 
+{% if selected_tab != 'historical' %}
 <section class="metric-grid" aria-label="VSiN summary">
     <div class="metric">
         <div class="metric-label">Picks</div>
@@ -252,6 +266,7 @@
         <div class="empty-state">No VSiN picks found.</div>
     {% endfor %}
 </section>
+{% endif %}
 
 <script>
 function getCsrfToken() {

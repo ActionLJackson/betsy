@@ -9,7 +9,7 @@ from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODELS = ("gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra")
+DEFAULT_MODELS = ("gpt-5.6-luna","gpt-5.6-sol", "gpt-5.6-terra")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -214,20 +214,19 @@ def generate():
     client = OpenAI(timeout=timeout)
     request = {
         "instructions": (
-            "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches the tournament name with the tournament section and look to the rightmost column to compare the handle and ticket to see if it's a sharp bet or not, but takin into acount the whole picture with all data sources like pikkit, dk, and circa" 
-            "Betting split data will be found in the attached local markdown splits files."
-            "Dig deep and try to find some good hidden advantages for both sides of the bet in question" 
-            "If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text." 
-            "If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. "
-            "Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks!"
-            "Also, if you strongly agree or disagree with a play, at the end of the analysis also rank it on a scale of 0-10, with 10 being the strongest agreement, and 1 being the strongest disagreement." 
-            "You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. "
-            "Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
-            "Use the user's bet splits markdown and see if all stars align amonst sites if available in the attached markdown context files, and web search when useful for latest injuries and chatter. Be direct about uncertainty. "
-            "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable, and only choose VERY_BAD_BET when you strongly prefer the opposite side. "
+            "You are an expert sports handicapper and sharp betting analyst. "
+            "Evaluate the user's bet using the attached markdown context files (Pikkit, DraftKings, Circa, SBD betting splits) and web search for latest injuries and chatter.\n\n"
+            "Respond strictly according to the required JSON schema:\n"
+            "- 'analysis': Concise handicap analysis with reasons for and against the bet. Do not include prediction labels or keywords inside the analysis text itself.\n"
+            "- 'prediction': Overall stance on the bet. Choose from 'strong_agree', 'lean_agree', 'neutral', 'lean_disagree', 'strong_disagree'.\n"
+            "- 'confidence_score': A 0-10 rating, where 10 is strongest agreement and 0 is strongest disagreement. Strong agreement plays rank at 7.5 or higher; strong disagreement plays rank at 2.5 or lower.\n"
+            "- 'keyword': Set to 'MAD_GOOD_BET' if you strongly agree (confidence >= 7.5), 'VERY_BAD_BET' if you strongly disagree (confidence <= 2.5), or '' for any other stance.\n"
+            "- 'supporting_factors': A list of key supporting evidence bullet points.\n\n"
+            "If the play is within 8 hours of start time, compare handle and ticket percentages in the split files to identify sharp play. "
+            "Also consider revenge narratives or exact-day birthdays for starters as supporting factors. If scoring the game <2.5 this is an implied bet recommendation on the opposite side."
         ),
         "input": build_input(input_text),
-        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "medium")},
+        "reasoning": {"effort": os.environ.get("OPENAI_REASONING_EFFORT", "high")},
         "max_output_tokens": max_output_tokens,
         "text": {
             "format": {

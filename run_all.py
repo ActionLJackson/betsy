@@ -36,11 +36,11 @@ def main():
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "300"],
             "log": "monitor_sbd_all.log",
         },
-        {
-            "name": "DK Other Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
-            "log": "monitor_dk_other.log",
-        },
+        # {
+        #     "name": "DK Other Monitor",
+        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
+        #     "log": "monitor_dk_other.log",
+        # },
     ]
 
     processes = []
@@ -82,15 +82,15 @@ def main():
     print("All parallel monitor tasks completed.")
 
     # Execute mdconvert at the very end after all monitor tasks have finished
-    print("\nRunning mdconvert.py at the end of all monitor runs...")
-    mdconvert_py = os.path.join(repo_dir, "mdconvert.py")
-    try:
-        res = subprocess.run([sys.executable, "-u", mdconvert_py], cwd=repo_dir, env=env)
-        print(f"Finished mdconvert.py (Exit Code: {res.returncode})")
-    except Exception as e:
-        print(f"Failed to execute mdconvert.py: {e}")
+    # print("\nRunning mdconvert.py at the end of all monitor runs...")
+    # mdconvert_py = os.path.join(repo_dir, "mdconvert.py")
+    # try:
+    #     res = subprocess.run([sys.executable, "-u", mdconvert_py], cwd=repo_dir, env=env)
+    #     print(f"Finished mdconvert.py (Exit Code: {res.returncode})")
+    # except Exception as e:
+    #     print(f"Failed to execute mdconvert.py: {e}")
 
-    print("All steps completed successfully.")
+    # print("All steps completed successfully.")
 
 if __name__ == "__main__":
     main()

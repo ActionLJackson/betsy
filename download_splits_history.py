@@ -7,6 +7,7 @@ import sys
 import re
 import time
 import gzip
+from datetime import datetime
 import psycopg2
 from subprocess import call
 from bs4 import BeautifulSoup
@@ -261,8 +262,22 @@ def main():
                     print(f"[DRY-RUN] Target output: {output_file}")
                     continue
                 
+                file_mtime_after_start = False
+                if file_exists and game_date:
+                    try:
+                        file_mtime_ts = os.path.getmtime(output_file)
+                        game_start_ts = game_date.timestamp()
+                        if file_mtime_ts >= game_start_ts:
+                            file_mtime_after_start = True
+                    except Exception:
+                        pass
+
                 if file_exists and is_final:
                     print(f"File already exists locally and game is final: {output_file}. Skipping download.")
+                elif file_exists and file_mtime_after_start:
+                    mtime_str = datetime.fromtimestamp(os.path.getmtime(output_file)).strftime("%Y-%m-%d %H:%M")
+                    gdate_str = game_date.strftime("%Y-%m-%d %H:%M") if game_date else str(game_date)
+                    print(f"File {output_file} modified ({mtime_str}) is >= match start time ({gdate_str}). Skipping download.")
                 else:
                     print(f"Downloading {source} history split from {url}...")
                     print(f"Saving to: {output_file}")
@@ -297,6 +312,7 @@ def main():
             print(f"    Moneyline:   {split_data['ml_line']} | Handle: {split_data['ml_handle']}% | Bets: {split_data['ml_bets']}%")
 
             # Check Stale
+            has_discrepancy = False
             if args.check_stale:
                 if source == "DK":
                     check_query = """
@@ -318,6 +334,7 @@ def main():
                     cur.execute(check_query, (dk_id,))
                     db_row = cur.fetchone()
                     if not db_row:
+                        has_discrepancy = True
                         print(f"[STALE CHECK] Game with dk_id {dk_id} not found in database.")
                     else:
                         discrepancies = []
@@ -346,6 +363,7 @@ def main():
                                 if d: discrepancies.append(d)
                                 
                         if discrepancies:
+                            has_discrepancy = True
                             print(f"[STALE CHECK] Discrepancies found for {away_team} @ {home_team} ({source}, dk_id: {dk_id}):")
                             for disc in discrepancies:
                                 print(f"  - {disc}")
@@ -356,60 +374,63 @@ def main():
 
             # Import/UPSERT DB
             if args.import_db:
-                if source == "DK":
-                    import_query = """
-                        UPDATE sports.data
-                        SET cash_dk = %s,
-                            cash_dk_ml = %s,
-                            cash_dk_t = %s,
-                            tickets_dk = %s,
-                            tickets_dk_ml = %s,
-                            tickets_dk_t = %s,
-                            line_spread_dk = %s,
-                            line_moneyline_dk = %s,
-                            line_total_dk = %s,
-                            modified_at = CURRENT_TIMESTAMP
-                        WHERE dk_id = %s
-                    """
-                    params = (
-                        split_data["spread_handle"],
-                        split_data["ml_handle"],
-                        split_data["total_handle"],
-                        split_data["spread_bets"],
-                        split_data["ml_bets"],
-                        split_data["total_bets"],
-                        split_data["spread_line"],
-                        split_data["ml_line"],
-                        split_data["total_line"],
-                        dk_id
-                    )
-                else:  # CIRCA
-                    import_query = """
-                        UPDATE sports.data
-                        SET cash_circa = %s,
-                            cash_circa_ml = %s,
-                            cash_circa_t = %s,
-                            tickets_circa = %s,
-                            tickets_circa_ml = %s,
-                            tickets_circa_t = %s,
-                            modified_at = CURRENT_TIMESTAMP
-                        WHERE dk_id = %s
-                    """
-                    params = (
-                        split_data["spread_handle"],
-                        split_data["ml_handle"],
-                        split_data["total_handle"],
-                        split_data["spread_bets"],
-                        split_data["ml_bets"],
-                        split_data["total_bets"],
-                        dk_id
-                    )
-                
-                try:
-                    cur.execute(import_query, params)
-                    print(f"[IMPORT DB] Successfully updated database for {away_team} @ {home_team} ({source}, dk_id: {dk_id}).")
-                except Exception as e:
-                    print(f"Error importing record to database: {e}")
+                if args.check_stale and not has_discrepancy:
+                    print(f"[IMPORT DB] Skipping DB update for {away_team} @ {home_team} ({source}) - no discrepancies found.")
+                else:
+                    if source == "DK":
+                        import_query = """
+                            UPDATE sports.data
+                            SET cash_dk = %s,
+                                cash_dk_ml = %s,
+                                cash_dk_t = %s,
+                                tickets_dk = %s,
+                                tickets_dk_ml = %s,
+                                tickets_dk_t = %s,
+                                line_spread_dk = %s,
+                                line_moneyline_dk = %s,
+                                line_total_dk = %s,
+                                modified_at = CURRENT_TIMESTAMP
+                            WHERE dk_id = %s
+                        """
+                        params = (
+                            split_data["spread_handle"],
+                            split_data["ml_handle"],
+                            split_data["total_handle"],
+                            split_data["spread_bets"],
+                            split_data["ml_bets"],
+                            split_data["total_bets"],
+                            split_data["spread_line"],
+                            split_data["ml_line"],
+                            split_data["total_line"],
+                            dk_id
+                        )
+                    else:  # CIRCA
+                        import_query = """
+                            UPDATE sports.data
+                            SET cash_circa = %s,
+                                cash_circa_ml = %s,
+                                cash_circa_t = %s,
+                                tickets_circa = %s,
+                                tickets_circa_ml = %s,
+                                tickets_circa_t = %s,
+                                modified_at = CURRENT_TIMESTAMP
+                            WHERE dk_id = %s
+                        """
+                        params = (
+                            split_data["spread_handle"],
+                            split_data["ml_handle"],
+                            split_data["total_handle"],
+                            split_data["spread_bets"],
+                            split_data["ml_bets"],
+                            split_data["total_bets"],
+                            dk_id
+                        )
+                    
+                    try:
+                        cur.execute(import_query, params)
+                        print(f"[IMPORT DB] Successfully updated database for {away_team} @ {home_team} ({source}, dk_id: {dk_id}).")
+                    except Exception as e:
+                        print(f"Error importing record to database: {e}")
 
         processed_count += 1
 

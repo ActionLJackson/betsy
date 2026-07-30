@@ -9,11 +9,13 @@ from django.db.models import Count, Prefetch
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .analysis import (
     PROVIDERS,
     average_latest_score,
+    cancel_snapshot_analysis,
     create_snapshot,
     get_or_create_shared_snapshot,
     latest_attempts,
@@ -131,10 +133,30 @@ def vsin_picks(request):
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
     selected_tab = (request.GET.get("tab") or "active").lower()
     selected_sport = (request.GET.get("sport") or "ALL").upper()
-    selected_sort = request.GET.get("sort") or "date_desc"
-    selected_date = request.GET.get("date") or "ALL"
-
     today_dt = date.today()
+    selected_sort = request.GET.get("sort") or "match_time_asc"
+    selected_date = request.GET.get("date") or today_dt.isoformat()
+    raw_days = (request.GET.get("days") or "30").upper().strip()
+    vsin_days_choices = [
+        ("7", "Last 7 Days"),
+        ("14", "Last 14 Days"),
+        ("30", "Last 30 Days"),
+        ("60", "Last 60 Days"),
+        ("90", "Last 90 Days"),
+        ("ALL", "All Time"),
+    ]
+    valid_days = {c[0] for c in vsin_days_choices}
+    selected_days = raw_days if raw_days in valid_days else "30"
+
+    days_int = 30
+    if selected_days == "ALL":
+        days_int = 0
+    else:
+        try:
+            days_int = int(selected_days)
+        except ValueError:
+            days_int = 30
+
     vsin_date_choices = [("ALL", "All Match Dates")]
     for offset in range(-2, 3):
         dt = today_dt + timedelta(days=offset)
@@ -149,12 +171,19 @@ def vsin_picks(request):
             label = iso
         vsin_date_choices.append((iso, label))
 
-    markdown_rows, source_path, file_warning = load_vsin_markdown_stream(limit=500)
+    markdown_rows, source_path, file_warning = load_vsin_markdown_stream(limit=1000)
     db_rows = []
     db_warning = ""
 
     try:
-        db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:500])
+        if selected_tab == "historical":
+            if days_int > 0:
+                cutoff_dt = timezone.now() - timedelta(days=days_int)
+                db_rows = list(VsinPick.objects.filter(created_at__gte=cutoff_dt).order_by("-created_at", "-mid"))
+            else:
+                db_rows = list(VsinPick.objects.all().order_by("-created_at", "-mid"))
+        else:
+            db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:500])
     except DatabaseError as exc:
         db_warning = f"VSiN pick table unavailable: {exc}"
 
@@ -164,8 +193,30 @@ def vsin_picks(request):
     available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
     sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
 
-    # Build historical matrix from all merged rows
-    historical_analysis = build_vsin_historical_analysis(all_rows)
+    # Build historical matrix for selected lookback range
+    if days_int > 0:
+        cutoff_dt = timezone.now() - timedelta(days=days_int)
+        cutoff_date_str = (date.today() - timedelta(days=days_int)).isoformat()
+
+        def is_within_lookback(r):
+            cat = r.get("created_at")
+            if isinstance(cat, datetime):
+                cat_cmp = cat.replace(tzinfo=None) if cat.tzinfo else cat
+                target_cmp = cutoff_dt.replace(tzinfo=None) if cutoff_dt.tzinfo else cutoff_dt
+                return cat_cmp >= target_cmp
+            ev_date = r.get("event_date")
+            if ev_date:
+                return ev_date >= cutoff_date_str
+            return True
+
+        historical_rows = [r for r in all_rows if is_within_lookback(r)]
+    else:
+        historical_rows = list(all_rows)
+
+    if selected_sport != "ALL":
+        historical_rows = [r for r in historical_rows if (r.get("sport") or "").upper() == selected_sport]
+
+    historical_analysis = build_vsin_historical_analysis(historical_rows)
 
     rows = list(all_rows)
 
@@ -218,6 +269,8 @@ def vsin_picks(request):
         "sport_choices": sport_choices,
         "selected_date": selected_date,
         "vsin_date_choices": vsin_date_choices,
+        "selected_days": selected_days,
+        "vsin_days_choices": vsin_days_choices,
         "selected_sort": selected_sort,
         "sort_choices": sort_choices,
         "historical_analysis": historical_analysis,
@@ -527,6 +580,14 @@ def refresh_game_data(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     refresh, created = queue_data_refresh(snapshot, request.user)
     return JsonResponse({"ok": True, "queued": created, "refresh_id": refresh.pk})
+
+
+@login_required
+@require_POST
+def cancel_all_analysis(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    canceled = cancel_snapshot_analysis(snapshot)
+    return JsonResponse({"ok": True, "canceled": canceled})
 
 
 def sports_data_exists(sports_data_id):
