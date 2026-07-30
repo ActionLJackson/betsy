@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""
+Script to fetch exact game start times for sports matches (e.g. low-volume sports, Tennis, Soccer, etc.)
+from Sofascore (via API impersonation) or Gemini 2.5 Flash Search, and update sports.data timestamps.
+Defaults to TODAY's date.
+"""
+
+import argparse
+import datetime
+import os
+import re
+import sys
+import time
+import unicodedata
+from zoneinfo import ZoneInfo
+
+import psycopg2
+from dotenv import load_dotenv
+
+# Try importing curl_cffi for Sofascore bypass
+try:
+    from curl_cffi import requests as cffi_requests
+    HAS_CURL_CFFI = True
+except ImportError:
+    HAS_CURL_CFFI = False
+    import requests as cffi_requests
+
+# Try importing google genai for fallback web search
+try:
+    from google import genai
+    from google.genai import types
+    HAS_GENAI = True
+except ImportError:
+    HAS_GENAI = False
+
+DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'MIA': 'Miami Marlins', 'CHC': 'Chicago Cubs',
+    'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals', 'CIN': 'Cincinnati Reds',
+    'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers', 'SD': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies',
+    'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox',
+    'TB': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'KC': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+}
+
+
+def remove_accents(input_str):
+    if not input_str:
+        return ''
+    nfkd = unicodedata.normalize('NFKD', input_str)
+    return ''.join([c for c in nfkd if not unicodedata.combining(c)])
+
+
+def clean_team_name(name, sport=''):
+    if not name:
+        return ''
+    if (sport or '').upper() == 'MLB' and name in MLB_MAP:
+        return MLB_MAP[name]
+    name = re.sub(r'\[.*?\]', '', name).strip()
+    return remove_accents(name)
+
+
+def get_sofascore_session():
+    if HAS_CURL_CFFI:
+        return cffi_requests.Session(impersonate='chrome')
+    return cffi_requests.Session()
+
+
+def search_sofascore(session, home, away, sport, target_date):
+    clean_h = clean_team_name(home, sport)
+    clean_a = clean_team_name(away, sport)
+
+    candidate_queries = []
+    
+    # 1. Full cleaned names
+    candidate_queries.append(f"{clean_h} {clean_a}")
+
+    # 2. Main words
+    h_words = clean_h.split()
+    a_words = clean_a.split()
+    if len(h_words) > 0 and len(a_words) > 0:
+        candidate_queries.append(f"{h_words[0]} {a_words[0]}")
+    if len(h_words) > 1 and len(a_words) > 1:
+        candidate_queries.append(f"{h_words[-1]} {a_words[-1]}")
+
+    # 3. Individual team searches as fallback
+    candidate_queries.append(clean_h)
+    candidate_queries.append(clean_a)
+
+    seen_queries = set()
+
+    for q in candidate_queries:
+        if not q or q in seen_queries:
+            continue
+        seen_queries.add(q)
+
+        url = f"https://api.sofascore.com/api/v1/search/all?q={cffi_requests.utils.quote(q)}"
+        try:
+            r = session.get(url, timeout=6)
+            if r.status_code == 200:
+                results = r.json().get('results', [])
+                for item in results:
+                    if item.get('type') == 'event':
+                        entity = item.get('entity', {})
+                        ts = entity.get('startTimestamp')
+                        if not ts:
+                            continue
+                        dt_utc = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
+                        dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
+                        
+                        # Match if EST date matches target date
+                        if dt_est.date() == target_date:
+                            ev_h = entity.get('homeTeam', {}).get('name', '')
+                            ev_a = entity.get('awayTeam', {}).get('name', '')
+                            return {
+                                'source': 'sofascore',
+                                'event_id': entity.get('id'),
+                                'home': ev_h,
+                                'away': ev_a,
+                                'dt_est': dt_est,
+                                'query': q
+                            }
+        except Exception as e:
+            pass
+        time.sleep(0.05)
+
+    return None
+
+
+def search_gemini_fallback(genai_client, home, away, sport, target_date):
+    if not genai_client or not HAS_GENAI:
+        return None
+
+    prompt = (
+        f"What exact time (with timezone) was/is the {sport} match between '{home}' and '{away}' "
+        f"played on {target_date.strftime('%B %d, %Y')}? "
+        f"Reply in format: YYYY-MM-DD HH:MM EST"
+    )
+
+    try:
+        time.sleep(2.0)  # Rate limiting sleep for free tier quota
+        response = genai_client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                tools=[{'google_search': {}}]
+            )
+        )
+        text = response.text or ''
+        # Look for pattern YYYY-MM-DD HH:MM
+        match = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', text)
+        if match:
+            date_str, time_str = match.groups()
+            dt_naive = datetime.datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
+            dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
+            return {
+                'source': 'gemini_search',
+                'home': home,
+                'away': away,
+                'dt_est': dt_est,
+                'raw_response': text
+            }
+    except Exception as e:
+        print(f"   [Gemini Error] {e}")
+
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Update start times of games in sports.data")
+    parser.add_argument("--date", type=str, help="Target date YYYY-MM-DD (defaults to TODAY)")
+    parser.add_argument("--today", action="store_true", help="Set target date to today")
+    parser.add_argument("--yesterday", action="store_true", help="Set target date to yesterday")
+    parser.add_argument("--days-ago", type=int, default=0, help="Days ago if --date not specified (default 0 for today)")
+    parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
+    parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
+    args = parser.parse_args()
+
+    load_dotenv('.env.local')
+    load_dotenv('.env')
+
+    now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
+
+    if args.date:
+        target_date = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
+    elif args.yesterday:
+        target_date = (now_est - datetime.timedelta(days=1)).date()
+    elif args.today:
+        target_date = now_est.date()
+    else:
+        target_date = (now_est - datetime.timedelta(days=args.days_ago)).date()
+
+    print(f"=== Game Start Time Fetcher & Updater ===")
+    print(f"Target Date: {target_date}")
+    print(f"Dry Run: {args.dry_run}")
+    print(f"Force Update: {args.force}\n")
+
+    conn = psycopg2.connect(DB_DSN)
+    cur = conn.cursor()
+
+    if args.force:
+        query = "SELECT id, sport, home_team, away_team, date FROM sports.data WHERE date::date = %s ORDER BY id ASC;"
+    else:
+        query = "SELECT id, sport, home_team, away_team, date FROM sports.data WHERE date::date = %s AND date::time = '00:00:00' ORDER BY id ASC;"
+
+    cur.execute(query, (target_date,))
+    games = cur.fetchall()
+
+    print(f"Found {len(games)} games to check for {target_date}.\n")
+
+    if not games:
+        print("No matching games found.")
+        sys.exit(0)
+
+    session = get_sofascore_session()
+
+    genai_client = None
+    gemini_key = os.environ.get('GEMINI_API_KEY')
+    if HAS_GENAI and gemini_key:
+        try:
+            genai_client = genai.Client(api_key=gemini_key)
+        except Exception as e:
+            print(f"Notice: Failed to initialize Gemini Client: {e}")
+
+    matched_count = 0
+    updated_count = 0
+
+    update_sql = "UPDATE sports.data SET date = %s, modified_at = NOW() WHERE id = %s;"
+
+    for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
+        print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}...")
+
+        # 1. Sofascore Search
+        result = search_sofascore(session, home, away, sport, target_date)
+
+        # 2. Gemini Fallback if Sofascore returns no match
+        if not result and genai_client:
+            print(f"   Searching Gemini Web Search fallback...")
+            result = search_gemini_fallback(genai_client, home, away, sport, target_date)
+
+        if result:
+            matched_count += 1
+            dt_est = result['dt_est']
+            new_date_naive = dt_est.replace(tzinfo=None)
+            print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST")
+
+            if not args.dry_run:
+                try:
+                    cur.execute(update_sql, (new_date_naive, gid))
+                    conn.commit()
+                    updated_count += 1
+                except psycopg2.Error as db_err:
+                    conn.rollback()
+                    print(f"   -> DB UPDATE SKIPPED: Duplicate constraint ({db_err})")
+        else:
+            print(f"   -> NO MATCH FOUND")
+
+    print("\n" + "=" * 50)
+    print(f"Summary for {target_date}:")
+    print(f"  Total Games Checked: {len(games)}")
+    print(f"  Total Matched:       {matched_count}")
+    print(f"  Total DB Updated:    {updated_count if not args.dry_run else 0} (Dry Run = {args.dry_run})")
+    print("=" * 50)
+
+    cur.close()
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()

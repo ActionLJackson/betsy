@@ -201,6 +201,7 @@ def normalize_board_row(raw):
     return {
         "id": raw.get("id"),
         "date": date_value,
+        "raw_date": row_date,
         "date_label": date_value.strftime("%b %-d") if hasattr(date_value, "strftime") else date_value,
         "time_label": row_date.strftime("%-I:%M %p") if hasattr(row_date, "strftime") else "",
         "sport": raw.get("sport") or "",
@@ -321,6 +322,23 @@ def filter_rows_by_min_sources(rows, min_sources):
 
 
 def sort_board_rows(rows, sort_key):
+    if sort_key == "time":
+        def time_sort_value(row):
+            raw_dt = row.get("raw_date") or row.get("date")
+            if raw_dt is None:
+                dt_obj = datetime.max
+            elif isinstance(raw_dt, datetime):
+                dt_obj = raw_dt
+            elif isinstance(raw_dt, date):
+                dt_obj = datetime.combine(raw_dt, datetime.min.time())
+            else:
+                dt_obj = datetime.max
+
+            is_missing = (dt_obj == datetime.max or dt_obj.time() == datetime.min.time())
+            return (is_missing, dt_obj, row.get("sport") or "", row.get("away_team") or "")
+
+        return sorted(rows, key=time_sort_value)
+
     if sort_key == "sides":
         def combined_side_sort_value(row):
             gaps = [row["markets"][index]["combined_gap"] for index in (0, 1)]
