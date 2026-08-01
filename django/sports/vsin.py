@@ -521,7 +521,13 @@ def valid_score(value):
 def summarize_vsin_rows(rows, source_path):
     scores = []
     analyzed_count = 0
+    sport_counts = {}
+
     for row in rows:
+        sport = (row.get("sport") or "OTHER").strip().upper()
+        if sport:
+            sport_counts[sport] = sport_counts.get(sport, 0) + 1
+
         has_text = False
         for provider in row["providers"]:
             score = valid_score(provider["score"])
@@ -533,6 +539,10 @@ def summarize_vsin_rows(rows, source_path):
             analyzed_count += 1
 
     avg_score = sum(scores) / len(scores) if scores else None
+    sorted_sports = sorted(sport_counts.items(), key=lambda x: x[1], reverse=True)
+    sport_breakdown_parts = [f"{count} {sport}" for sport, count in sorted_sports]
+    sport_breakdown_label = ", ".join(sport_breakdown_parts[:4]) if sport_breakdown_parts else "None"
+
     return {
         "pick_count": len(rows),
         "db_backed_count": sum(1 for row in rows if row["db_backed"]),
@@ -540,6 +550,8 @@ def summarize_vsin_rows(rows, source_path):
         "pending_count": max(0, len(rows) - analyzed_count),
         "avg_score_label": score_label(avg_score),
         "source_label": "File" if source_path else "DB",
+        "sport_counts": sport_counts,
+        "sport_breakdown_label": sport_breakdown_label,
     }
 
 

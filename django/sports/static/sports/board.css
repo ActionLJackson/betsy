@@ -395,6 +395,11 @@ select {
 .vsin-expert {
     font-weight: 700;
     color: #c084fc;
+    display: none;
+}
+
+.vsin-pick-item:hover .vsin-expert {
+    display: inline;
 }
 
 .prediction-button.is-vsin-consensus {

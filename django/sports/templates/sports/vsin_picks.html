@@ -194,11 +194,19 @@
         <div class="metric-value">{{ summary.avg_score_label }}</div>
         <div class="metric-detail">across stored model scores</div>
     </div>
+    {% if is_admin %}
     <div class="metric">
         <div class="metric-label">Source</div>
         <div class="metric-value">{{ summary.source_label }}</div>
-        <div class="metric-detail">{{ vsin_source_path }}</div>
+        <div class="metric-detail" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ vsin_source_path }}</div>
     </div>
+    {% else %}
+    <div class="metric" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
+        <div class="metric-label">🏆 Sport Breakdown</div>
+        <div class="metric-value" style="font-size: 1.1rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ summary.sport_breakdown_label }}">{{ summary.sport_breakdown_label }}</div>
+        <div class="metric-detail">Active picks by sport</div>
+    </div>
+    {% endif %}
 </section>
 
 {% if db_warning %}

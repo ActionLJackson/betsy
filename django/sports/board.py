@@ -628,6 +628,60 @@ def best_signal(markets):
     }
 
 
+def format_top_signal_display(row, market):
+    away = row.get("away_team") or "Away"
+    home = row.get("home_team") or "Home"
+    key = market.get("key")
+    gap = market.get("combined_gap") or 0
+    line_raw = market.get("line")
+
+    if key == "total":
+        line_str = str(line_raw) if line_raw is not None else ""
+        side = "OVER" if gap > 0 else "UNDER"
+        display_game = f"{away} @ {home} {side} {line_str}".strip()
+        display_market = f"Total {side} {line_str}".strip()
+
+    elif key == "spread":
+        try:
+            line_val = float(line_raw) if line_raw is not None else 0.0
+        except (ValueError, TypeError):
+            line_val = 0.0
+
+        if gap > 0:
+            # Home lean
+            spread_str = f"+{line_val:g}" if line_val > 0 else f"{line_val:g}"
+            display_game = f"{away} @ {home} {spread_str}".strip()
+            display_market = f"Spread {home} {spread_str}".strip()
+        else:
+            # Away lean
+            away_line = -line_val
+            spread_str = f"+{away_line:g}" if away_line > 0 else f"{away_line:g}"
+            display_game = f"{away} {spread_str} @ {home}".strip()
+            display_market = f"Spread {away} {spread_str}".strip()
+
+    elif key == "moneyline":
+        try:
+            line_val = float(line_raw) if line_raw is not None else 0.0
+        except (ValueError, TypeError):
+            line_val = 0.0
+
+        ml_str = f"+{int(line_val)} ML" if line_val > 0 else f"{int(line_val)} ML" if line_val < 0 else "ML"
+
+        if gap > 0:
+            # Home lean
+            display_game = f"{away} @ {home} {ml_str}".strip()
+            display_market = f"Moneyline {home} {ml_str}".strip()
+        else:
+            # Away lean
+            display_game = f"{away} {ml_str} @ {home}".strip()
+            display_market = f"Moneyline {away} {ml_str}".strip()
+    else:
+        display_game = f"{away} @ {home}"
+        display_market = market.get("label", "")
+
+    return display_game, display_market
+
+
 def summarize_rows(rows):
     market_count = 0
     source_count = 0
@@ -636,7 +690,13 @@ def summarize_rows(rows):
     top_signal = None
 
     actionable_games = set()
+    actionable_games_list = []
+    seen_actionable = set()
+
     ai_graded_games = set()
+    ai_graded_games_list = []
+    seen_ai_graded = set()
+
     ai_picks_gt7_count = 0
 
     for row in rows:
@@ -667,24 +727,43 @@ def summarize_rows(rows):
             elif market["level"] == "watch":
                 watch_count += 1
             if top_signal is None or abs(market["combined_gap"]) > abs(top_signal["combined_gap"]):
-                top_signal = {**market, "game": f"{row['away_team']} @ {row['home_team']}"}
+                display_game, display_market = format_top_signal_display(row, market)
+                top_signal = {
+                    **market,
+                    "game": display_game,
+                    "display_market": display_market,
+                }
 
             # Check actionable games: VSiN consensus side + Betsy sharp lean >= 30
             has_vsin_consensus = any(opt.get("is_vsin_consensus") for opt in market.get("pick_options", []))
             gap_val = abs(market.get("combined_gap") or 0)
             if (has_vsin_consensus or market.get("vsin_consensus_side")) and gap_val >= 30:
                 actionable_games.add(game_id)
+                disp_g, _ = format_top_signal_display(row, market)
+                if disp_g not in seen_actionable:
+                    seen_actionable.add(disp_g)
+                    actionable_games_list.append(disp_g)
 
             if market.get("vsin_ai_score") is not None:
                 has_ai_grade = True
                 try:
                     if float(market["vsin_ai_score"]) > 7.0:
                         ai_picks_gt7_count += 1
+                        disp_g, _ = format_top_signal_display(row, market)
+                        if disp_g not in seen_ai_graded:
+                            seen_ai_graded.add(disp_g)
+                            ai_graded_games_list.append(disp_g)
                 except (ValueError, TypeError):
                     pass
 
         if has_ai_grade:
             ai_graded_games.add(game_id)
+            if not ai_graded_games_list and row.get("markets"):
+                m0 = row["markets"][0]
+                disp_g, _ = format_top_signal_display(row, m0)
+                if disp_g not in seen_ai_graded:
+                    seen_ai_graded.add(disp_g)
+                    ai_graded_games_list.append(disp_g)
 
     return {
         "game_count": len(rows),
@@ -694,7 +773,9 @@ def summarize_rows(rows):
         "avg_sources": round(source_count / market_count, 1) if market_count else 0,
         "top_signal": top_signal,
         "actionable_game_count": len(actionable_games),
+        "actionable_games_list": actionable_games_list,
         "ai_graded_game_count": len(ai_graded_games),
+        "ai_graded_games_list": ai_graded_games_list,
         "ai_high_consensus_count": ai_picks_gt7_count,
     }
 

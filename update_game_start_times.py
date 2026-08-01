@@ -9,6 +9,8 @@ import argparse
 import datetime
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import unicodedata
@@ -24,14 +26,6 @@ try:
 except ImportError:
     HAS_CURL_CFFI = False
     import requests as cffi_requests
-
-# Try importing google genai for fallback web search
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except ImportError:
-    HAS_GENAI = False
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
@@ -132,51 +126,45 @@ def search_sofascore(session, home, away, sport, target_date):
     return None
 
 
-def search_gemini_fallback(genai_client, home, away, sport, target_date):
-    if not genai_client or not HAS_GENAI:
-        return None
-
+def search_agy_fallback(home, away, sport, target_date):
     prompt = (
         f"What exact time (with timezone) was/is the {sport} match between '{home}' and '{away}' "
         f"played on {target_date.strftime('%B %d, %Y')}? "
         f"Reply in format: YYYY-MM-DD HH:MM EST"
     )
 
+    agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    if not os.path.exists(agy_path):
+        return None
+
     try:
-        time.sleep(2.0)  # Rate limiting sleep for free tier quota
-        response = genai_client.models.generate_content(
-            model='gemini-2.5-flash',
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                tools=[{'google_search': {}}]
-            )
-        )
-        text = response.text or ''
-        # Look for pattern YYYY-MM-DD HH:MM
+        res = subprocess.run([agy_path, prompt], capture_output=True, text=True, timeout=60)
+        text = res.stdout or ""
         match = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', text)
         if match:
             date_str, time_str = match.groups()
             dt_naive = datetime.datetime.strptime(f"{date_str} {time_str}", "%Y-%m-%d %H:%M")
             dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
             return {
-                'source': 'gemini_search',
+                'source': 'agy_cli',
                 'home': home,
                 'away': away,
                 'dt_est': dt_est,
                 'raw_response': text
             }
     except Exception as e:
-        print(f"   [Gemini Error] {e}")
+        print(f"   [agy CLI Error] {e}")
 
     return None
 
 
 def main():
     parser = argparse.ArgumentParser(description="Update start times of games in sports.data")
-    parser.add_argument("--date", type=str, help="Target date YYYY-MM-DD (defaults to TODAY)")
-    parser.add_argument("--today", action="store_true", help="Set target date to today")
-    parser.add_argument("--yesterday", action="store_true", help="Set target date to yesterday")
-    parser.add_argument("--days-ago", type=int, default=0, help="Days ago if --date not specified (default 0 for today)")
+    parser.add_argument("--date", type=str, help="Target date YYYY-MM-DD")
+    parser.add_argument("--sport", "-s", type=str, help="Filter by sport (e.g. CFL, TEN, SOC, MLB)")
+    parser.add_argument("--today", action="store_true", help="Set target date to today only")
+    parser.add_argument("--yesterday", action="store_true", help="Set target date to yesterday only")
+    parser.add_argument("--days-ago", type=int, help="Days ago if --date not specified")
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
     args = parser.parse_args()
@@ -185,87 +173,96 @@ def main():
     load_dotenv('.env')
 
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
+    today_est = now_est.date()
 
     if args.date:
-        target_date = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
+        target_dates = [datetime.datetime.strptime(args.date, "%Y-%m-%d").date()]
     elif args.yesterday:
-        target_date = (now_est - datetime.timedelta(days=1)).date()
+        target_dates = [(today_est - datetime.timedelta(days=1))]
     elif args.today:
-        target_date = now_est.date()
+        target_dates = [today_est]
+    elif args.days_ago is not None:
+        target_dates = [(today_est - datetime.timedelta(days=args.days_ago))]
     else:
-        target_date = (now_est - datetime.timedelta(days=args.days_ago)).date()
+        # Default: TODAY and TOMORROW
+        target_dates = [today_est, today_est + datetime.timedelta(days=1)]
+
+    sport_filter = args.sport.strip().upper() if args.sport else None
 
     print(f"=== Game Start Time Fetcher & Updater ===")
-    print(f"Target Date: {target_date}")
+    print(f"Target Dates: {', '.join(str(d) for d in target_dates)}")
+    if sport_filter:
+        print(f"Sport Filter: {sport_filter}")
     print(f"Dry Run: {args.dry_run}")
     print(f"Force Update: {args.force}\n")
 
     conn = psycopg2.connect(DB_DSN)
     cur = conn.cursor()
 
-    if args.force:
-        query = "SELECT id, sport, home_team, away_team, date FROM sports.data WHERE date::date = %s ORDER BY id ASC;"
-    else:
-        query = "SELECT id, sport, home_team, away_team, date FROM sports.data WHERE date::date = %s AND date::time = '00:00:00' ORDER BY id ASC;"
-
-    cur.execute(query, (target_date,))
-    games = cur.fetchall()
-
-    print(f"Found {len(games)} games to check for {target_date}.\n")
-
-    if not games:
-        print("No matching games found.")
-        sys.exit(0)
-
     session = get_sofascore_session()
-
-    genai_client = None
-    gemini_key = os.environ.get('GEMINI_API_KEY')
-    if HAS_GENAI and gemini_key:
-        try:
-            genai_client = genai.Client(api_key=gemini_key)
-        except Exception as e:
-            print(f"Notice: Failed to initialize Gemini Client: {e}")
-
-    matched_count = 0
-    updated_count = 0
 
     update_sql = "UPDATE sports.data SET date = %s, modified_at = NOW() WHERE id = %s;"
 
-    for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
-        print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}...")
+    for target_date in target_dates:
+        print(f"\n--- Checking games for target date: {target_date} ---")
 
-        # 1. Sofascore Search
-        result = search_sofascore(session, home, away, sport, target_date)
+        params = [target_date]
+        sql_conditions = ["date::date = %s"]
+        if not args.force:
+            sql_conditions.append("date::time = '00:00:00'")
+        if sport_filter:
+            sql_conditions.append("UPPER(sport) = %s")
+            params.append(sport_filter)
 
-        # 2. Gemini Fallback if Sofascore returns no match
-        if not result and genai_client:
-            print(f"   Searching Gemini Web Search fallback...")
-            result = search_gemini_fallback(genai_client, home, away, sport, target_date)
+        query = f"SELECT id, sport, home_team, away_team, date FROM sports.data WHERE {' AND '.join(sql_conditions)} ORDER BY id ASC;"
 
-        if result:
-            matched_count += 1
-            dt_est = result['dt_est']
-            new_date_naive = dt_est.replace(tzinfo=None)
-            print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST")
+        cur.execute(query, tuple(params))
+        games = cur.fetchall()
 
-            if not args.dry_run:
-                try:
-                    cur.execute(update_sql, (new_date_naive, gid))
-                    conn.commit()
-                    updated_count += 1
-                except psycopg2.Error as db_err:
-                    conn.rollback()
-                    print(f"   -> DB UPDATE SKIPPED: Duplicate constraint ({db_err})")
-        else:
-            print(f"   -> NO MATCH FOUND")
+        print(f"Found {len(games)} games to check for {target_date}.\n")
 
-    print("\n" + "=" * 50)
-    print(f"Summary for {target_date}:")
-    print(f"  Total Games Checked: {len(games)}")
-    print(f"  Total Matched:       {matched_count}")
-    print(f"  Total DB Updated:    {updated_count if not args.dry_run else 0} (Dry Run = {args.dry_run})")
-    print("=" * 50)
+        if not games:
+            print(f"No 00:00:00 start time games found for {target_date}.")
+            continue
+
+        matched_count = 0
+        updated_count = 0
+
+        for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
+            print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}...")
+
+            # 1. Sofascore Search ALWAYS FIRST
+            print(f"   [1/2] Searching Sofascore API...")
+            result = search_sofascore(session, home, away, sport, target_date)
+
+            # 2. agy CLI Fallback if Sofascore returns no match
+            if not result:
+                print(f"   [2/2] Sofascore found no match -> Falling back to agy CLI...")
+                result = search_agy_fallback(home, away, sport, target_date)
+
+            if result:
+                matched_count += 1
+                dt_est = result['dt_est']
+                new_date_naive = dt_est.replace(tzinfo=None)
+                print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST")
+
+                if not args.dry_run:
+                    try:
+                        cur.execute(update_sql, (new_date_naive, gid))
+                        conn.commit()
+                        updated_count += 1
+                    except psycopg2.Error as db_err:
+                        conn.rollback()
+                        print(f"   -> DB UPDATE SKIPPED: Duplicate constraint ({db_err})")
+            else:
+                print(f"   -> NO MATCH FOUND")
+
+        print("\n" + "=" * 50)
+        print(f"Summary for {target_date}:")
+        print(f"  Total Games Checked: {len(games)}")
+        print(f"  Total Matched:       {matched_count}")
+        print(f"  Total DB Updated:    {updated_count if not args.dry_run else 0} (Dry Run = {args.dry_run})")
+        print("=" * 50)
 
     cur.close()
     conn.close()
