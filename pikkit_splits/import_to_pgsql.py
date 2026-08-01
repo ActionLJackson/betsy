@@ -2,7 +2,77 @@ import csv
 import psycopg2
 import argparse
 import os
+import re
+import json
 from thefuzz import fuzz
+from dotenv import load_dotenv
+
+# Load env files to find GEMINI_API_KEY
+script_dir = os.path.dirname(os.path.realpath(__file__))
+parent_dir = os.path.dirname(script_dir)
+load_dotenv(os.path.join(parent_dir, '.env.local'))
+load_dotenv(os.path.join(parent_dir, '.env'))
+load_dotenv(os.path.join(parent_dir, 'env.txt'))
+load_dotenv('.env.local')
+load_dotenv('.env')
+
+import time
+
+GEMINI_CLIENT = None
+if os.environ.get('GEMINI_API_KEY'):
+    try:
+        from google import genai
+        GEMINI_CLIENT = genai.Client(api_key=os.environ.get('GEMINI_API_KEY'))
+    except Exception as gem_err:
+        print(f"[import_to_pgsql] Gemini client init warning: {gem_err}")
+
+
+def gemini_match_game(client, away_raw, home_raw, db_games, sport, date_str):
+    if not db_games:
+        return None
+
+    api_key = os.environ.get('GEMINI_API_KEY')
+    if not api_key:
+        return None
+
+    cand_str = "\n".join([f"ID: {c[0]} | Away: '{c[2]}' | Home: '{c[1]}'" for c in db_games[:40]])
+    prompt = (
+        f"Match the following {sport} event from Pikkit CSV to candidate game ID in sports.data on {date_str}:\n"
+        f"Away Team/Player: '{away_raw}'\n"
+        f"Home Team/Player: '{home_raw}'\n\n"
+        f"Candidate games in sports.data on this date:\n"
+        f"{cand_str}\n\n"
+        f"Find the matching game ID where both teams/players match (account for 'Lastname, Firstname' vs 'Firstname Lastname', spelling, accents, or abbreviations).\n"
+        f"Return ONLY valid JSON format: {{\"matched_game_id\": <int or null>}}"
+    )
+
+    from google import genai
+    active_client = genai.Client(api_key=api_key)
+
+    for attempt in range(3):
+        try:
+            response = active_client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt
+            )
+            text = response.text or ""
+            m = re.search(r'"matched_game_id":\s*(\d+)', text)
+            if m:
+                matched_id = int(m.group(1))
+                for g in db_games:
+                    if g[0] == matched_id:
+                        print(f"   [Gemini Match] Linked '{away_raw} @ {home_raw}' -> DB ID {g[0]} ({g[2]} @ {g[1]})")
+                        return g
+            return None
+        except Exception as exc:
+            err_str = str(exc)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                print(f"   [Gemini Match] Rate limited (429). Retrying in 12s (attempt {attempt+1}/3)...")
+                time.sleep(12)
+            else:
+                print(f"   [Gemini Match] Error: {exc}")
+                break
+    return None
 
 
 REQUIRED_COLUMNS = {
@@ -152,7 +222,13 @@ TEAM_MAPPINGS = {
 def match_team(raw_name, candidate_teams, sport):
     if not raw_name or not candidate_teams:
         return raw_name
-        
+
+    # Invert "Lastname, Firstname" -> "Firstname Lastname" for Tennis/individual sports
+    if "," in raw_name:
+        parts = [p.strip() for p in raw_name.split(",", 1)]
+        if len(parts) == 2 and parts[0] and parts[1]:
+            raw_name = f"{parts[1]} {parts[0]}"
+
     raw_name_lower = raw_name.lower().strip()
     
     # 1. If the sport is defined in TEAM_MAPPINGS, match using aliases
@@ -198,16 +274,21 @@ def parse_perc(val, factor=1):
 
 
 def select_csv_file(sport):
+    sport_clean = sport.lower()
+    if sport_clean in ("ten", "tennis"):
+        names = ["tennis.csv", "pikkit_tennis.csv", "ten.csv", "pikkit_ten.csv"]
+    else:
+        names = [f"pikkit_{sport_clean}.csv", f"{sport_clean}.csv"]
+
     script_dir = os.path.dirname(os.path.realpath(__file__))
-    candidates = [
-        f"pikkit_{sport.lower()}.csv",
-        f"{sport.lower()}.csv",
-        os.path.join(script_dir, f"pikkit_{sport.lower()}.csv"),
-        os.path.join(script_dir, f"{sport.lower()}.csv"),
-    ]
+    candidates = []
+    for name in names:
+        candidates.append(name)
+        candidates.append(os.path.join(script_dir, name))
+
     existing = [path for path in candidates if os.path.exists(path)]
     if not existing:
-        return f"pikkit_{sport.lower()}.csv"
+        return f"pikkit_{sport_clean}.csv"
     return max(existing, key=os.path.getmtime)
 
 def main():
@@ -395,9 +476,9 @@ def main():
                             if min_diff is None or diff < min_diff:
                                 min_diff = diff
                                 matched_game = (db_id, db_home, db_away, db_date)
-                        else:
-                            matched_game = (db_id, db_home, db_away, db_date)
-                
+                if matched_game is None and GEMINI_CLIENT and db_games:
+                    matched_game = gemini_match_game(GEMINI_CLIENT, away_team_raw, home_team_raw, db_games, args.sport, date)
+
                 processed += 1
 
                 if matched_game:
