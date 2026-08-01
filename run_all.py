@@ -28,7 +28,7 @@ def main():
         },
         {
             "name": "Pikkit Targeted Event Refresh",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "300"],
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "120"],
             "log": "pikkit_refresh_event.log",
         },
         {

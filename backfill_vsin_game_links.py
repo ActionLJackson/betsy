@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""
+Script to link VSiN picks (temp.picks) with games in sports.data table.
+Uses DraftKings gamecodes from selenium HTML split files, direct vsingameid matches,
+pick text team extraction, and optional Gemini 2.5 Flash intelligent matching fallback.
+"""
+
+import argparse
+import glob
+import gzip
+import json
+import os
+import re
+import sys
+import time
+import unicodedata
+from datetime import datetime, timedelta
+
+import psycopg2
+from bs4 import BeautifulSoup
+from dotenv import load_dotenv
+
+# Try importing google genai for intelligent LLM fallback
+try:
+    from google import genai
+    from google.genai import types
+    HAS_GENAI = True
+except ImportError:
+    HAS_GENAI = False
+
+DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'MIA': 'Miami Marlins', 'CHC': 'Chicago Cubs',
+    'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals', 'CIN': 'Cincinnati Reds',
+    'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers', 'SD': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies',
+    'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox',
+    'TB': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'KC': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+}
+
+
+def remove_accents(input_str):
+    if not input_str:
+        return ''
+    nfkd = unicodedata.normalize('NFKD', input_str)
+    return ''.join([c for c in nfkd if not unicodedata.combining(c)])
+
+
+def norm_team(t):
+    if not t:
+        return ''
+    if t.upper() in MLB_MAP:
+        t = MLB_MAP[t.upper()]
+    t = re.sub(r'\[.*?\]', '', t)
+    return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
+
+
+def ensure_columns(cur):
+    cur.execute("ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sports_data_id integer;")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_temp_picks_sports_data_id ON temp.picks(sports_data_id);")
+
+
+def extract_gamecodes_from_selenium():
+    """
+    Parses all selenium/dk-*.all.html.gz files and maps:
+    (date_str, norm_away, norm_home) -> gamecode
+    """
+    gamecode_map = {}
+    files = sorted(glob.glob('selenium/dk-*.all.html.gz') + glob.glob('todays_splits/dk*.html*'))
+
+    for fpath in files:
+        m_date = re.search(r'(\d{4}-\d{2}-\d{2})', fpath)
+        date_str = m_date.group(1) if m_date else None
+        if not date_str:
+            continue
+
+        try:
+            if fpath.endswith('.gz'):
+                with gzip.open(fpath, 'rb') as f:
+                    content = f.read()
+            else:
+                with open(fpath, 'rb') as f:
+                    content = f.read()
+            soup = BeautifulSoup(content, 'html.parser')
+        except Exception:
+            continue
+
+        rows = soup.find_all('tr')
+        i = 0
+        while i < len(rows):
+            tr1 = rows[i]
+            team_link1 = tr1.find('a', class_='sp-team-link')
+            if team_link1 and i + 1 < len(rows):
+                tr2 = rows[i + 1]
+                team_link2 = tr2.find('a', class_='sp-team-link')
+                if team_link2:
+                    away = team_link1.text.strip()
+                    home = team_link2.text.strip()
+                    btn = tr1.find('button', class_='sp-act-count') or tr2.find('button', class_='sp-act-count')
+                    btn_hist = tr1.find('button', class_='sp-act-history') or tr2.find('button', class_='sp-act-history')
+
+                    gcode = None
+                    if btn and btn.get('data-gamecode'):
+                        gcode = btn.get('data-gamecode')
+                    elif btn_hist and btn_hist.get('data-gamecode'):
+                        gcode = btn_hist.get('data-gamecode')
+
+                    if gcode:
+                        key = (date_str, norm_team(away), norm_team(home))
+                        gamecode_map[key] = gcode
+                    i += 2
+                    continue
+            i += 1
+
+    return gamecode_map
+
+
+def norm_person_name(name):
+    if not name: return ''
+    nfkd = unicodedata.normalize('NFKD', re.sub(r'\[.*?\]|\(.*?\)', '', name))
+    clean = ''.join([c for c in nfkd if not unicodedata.combining(c)])
+    words = [w.lower() for w in re.findall(r'[A-Za-z]+', clean) if len(w) >= 2]
+    return ' '.join(words)
+
+
+def match_person_names(n1, n2):
+    norm1, norm2 = norm_person_name(n1), norm_person_name(n2)
+    if not norm1 or not norm2: return False
+    if norm1 == norm2: return True
+    w1, w2 = set(norm1.split()), set(norm2.split())
+    if len(w1) >= 1 and len(w2) >= 1:
+        if list(w1)[-1] == list(w2)[-1]:
+            if len(w1) == 1 or len(w2) == 1: return True
+            if list(w1)[0][0] == list(w2)[0][0]: return True
+    return False
+
+
+def match_picks(use_llm=False, days=30):
+    load_dotenv('.env.local')
+    load_dotenv('.env')
+
+    conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
+    cur = conn.cursor()
+
+    ensure_columns(cur)
+
+    print("Step 1: Extracting gamecodes from selenium HTML split files...")
+    selenium_map = extract_gamecodes_from_selenium()
+    print(f"Extracted {len(selenium_map)} gamecode mappings from selenium split files.")
+
+    print("\nStep 2: Indexing games from sports.data...")
+    cur.execute("SELECT id, date::date, sport, away_team, home_team, dk_id FROM sports.data ORDER BY date DESC;")
+    sports_rows = cur.fetchall()
+
+    gamecode_to_sports_id = {}
+    sports_by_date_teams = {}
+    sports_teams_only = {}
+    sports_by_date_list = {}
+
+    for r in sports_rows:
+        gid, gdate, sport, away, home, dkid = r
+        d_str = str(gdate)
+        if dkid:
+            gamecode_to_sports_id[dkid] = gid
+
+        na, nh = norm_team(away), norm_team(home)
+        sports_by_date_teams[(d_str, na, nh)] = gid
+        if (na, nh) not in sports_teams_only:
+            sports_teams_only[(na, nh)] = []
+        sports_teams_only[(na, nh)].append((gid, d_str, away, home))
+
+        if d_str not in sports_by_date_list:
+            sports_by_date_list[d_str] = []
+        sports_by_date_list[d_str].append(r)
+
+    # Map selenium gamecodes to sports.data IDs
+    for (d_str, na, nh), gcode in selenium_map.items():
+        gid = None
+        if (d_str, na, nh) in sports_by_date_teams:
+            gid = sports_by_date_teams[(d_str, na, nh)]
+        elif (na, nh) in sports_teams_only:
+            for candidate_gid, candidate_date, _, _ in sports_teams_only[(na, nh)]:
+                if abs((datetime.strptime(candidate_date, '%Y-%m-%d') - datetime.strptime(d_str, '%Y-%m-%d')).days) <= 1:
+                    gid = candidate_gid
+                    break
+        if gid:
+            gamecode_to_sports_id[gcode] = gid
+            # Also update sports.data.dk_id if null
+            cur.execute("UPDATE sports.data SET dk_id = %s WHERE id = %s AND (dk_id IS NULL OR dk_id = '');", (gcode, gid))
+
+    print(f"Mapped {len(gamecode_to_sports_id)} VSiN gamecodes to sports.data IDs.")
+
+    print(f"\nStep 3: Matching temp.picks to sports.data for the last {days} days...")
+    cur.execute("""
+        SELECT mid, vsingameid, sport, expert_name, pick_text, created_at, sports_data_id
+        FROM temp.picks
+        WHERE created_at >= CURRENT_DATE - %s * INTERVAL '1 day'
+          AND (sports_data_id IS NULL OR sports_data_id = 0)
+        ORDER BY created_at DESC;
+    """, (days,))
+    unlinked_picks = cur.fetchall()
+    print(f"Found {len(unlinked_picks)} unlinked picks in temp.picks.")
+
+    linked_gamecode_count = 0
+    linked_team_count = 0
+    remaining_unlinked = []
+
+    for pick in unlinked_picks:
+        mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
+        pdate_str = str(created_at.date()) if created_at else ""
+
+        # Extract gamecode
+        gcode = None
+        if vsingameid:
+            m = re.search(r'([A-Za-z0-9]+)', vsingameid)
+            if m:
+                gcode = m.group(1)
+        if not gcode and pick_text:
+            m = re.search(r'gameid=([A-Za-z0-9]+)', pick_text)
+            if m:
+                gcode = m.group(1)
+
+        matched_gid = None
+
+        # 1. Direct gamecode match
+        if gcode and gcode in gamecode_to_sports_id:
+            matched_gid = gamecode_to_sports_id[gcode]
+            linked_gamecode_count += 1
+
+        # 2. Text team extraction match
+        if not matched_gid and pick_text:
+            # Pattern A: "Team A vs/at Team B"
+            m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', pick_text, re.IGNORECASE)
+            if m_vs:
+                t1, t2 = norm_team(m_vs.group(1)), norm_team(m_vs.group(2))
+                if (pdate_str, t1, t2) in sports_by_date_teams:
+                    matched_gid = sports_by_date_teams[(pdate_str, t1, t2)]
+                elif (pdate_str, t2, t1) in sports_by_date_teams:
+                    matched_gid = sports_by_date_teams[(pdate_str, t2, t1)]
+                elif (t1, t2) in sports_teams_only:
+                    for c_gid, c_date, _, _ in sports_teams_only[(t1, t2)]:
+                        if abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                            matched_gid = c_gid
+                            break
+                elif (t2, t1) in sports_teams_only:
+                    for c_gid, c_date, _, _ in sports_teams_only[(t2, t1)]:
+                        if abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                            matched_gid = c_gid
+                            break
+
+            # Pattern B: "Player (Team Name)"
+            if not matched_gid:
+                m_team = re.search(r'\(([^)]+)\)', pick_text)
+                if m_team:
+                    t_norm = norm_team(m_team.group(1))
+                    for (na, nh), c_list in sports_teams_only.items():
+                        if t_norm in (na, nh):
+                            for c_gid, c_date, _, _ in c_list:
+                                if c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                                    matched_gid = c_gid
+                                    break
+                        if matched_gid:
+                            break
+
+            # Pattern C: Tennis / UFC / MMA / CBASE Player Name Matching
+            if not matched_gid and sport:
+                sport_upper = sport.upper()
+                is_tennis = any(s in sport_upper for s in ["TEN", "TENNIS"])
+                is_target = is_tennis or any(s in sport_upper for s in ["UFC", "MMA", "CBASE"])
+                if is_target:
+                    max_days = 0 if is_tennis else 1
+                    if m_vs:
+                        p1_raw = re.sub(r'.*?-\s*', '', m_vs.group(1)).strip()
+                        p2_raw = re.sub(r'\s*\[.*', '', m_vs.group(2)).strip()
+                        for (na, nh), c_list in sports_teams_only.items():
+                            for c_gid, c_date, c_away, c_home in c_list:
+                                day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days)
+                                if day_diff <= max_days:
+                                    if (match_person_names(p1_raw, c_away) and match_person_names(p2_raw, c_home)) or \
+                                       (match_person_names(p1_raw, c_home) and match_person_names(p2_raw, c_away)):
+                                        matched_gid = c_gid
+                                        break
+                            if matched_gid: break
+
+                    # Single player fallback ONLY for non-tennis individual sports on exact date
+                    if not matched_gid and not is_tennis:
+                        players = re.findall(r'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)', pick_text)
+                        for pl in players:
+                            if pl.lower() in ('money line', 'run line', 'game total', 'team total', 'units', 'vsin jolt'):
+                                continue
+                            for (na, nh), c_list in sports_teams_only.items():
+                                for c_gid, c_date, c_away, c_home in c_list:
+                                    if c_date == pdate_str:
+                                        if match_person_names(pl, c_away) or match_person_names(pl, c_home):
+                                            matched_gid = c_gid
+                                            break
+                                if matched_gid: break
+                            if matched_gid: break
+
+            if matched_gid:
+                linked_team_count += 1
+
+        if matched_gid:
+            cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (matched_gid, mid))
+        else:
+            remaining_unlinked.append(pick)
+
+    # 3. Optional LLM Matching Fallback with Gemini 2.5 Flash
+    llm_matched_count = 0
+    if use_llm and HAS_GENAI and remaining_unlinked:
+        gemini_key = os.environ.get("GEMINI_API_KEY")
+        if gemini_key:
+            genai_client = genai.Client(api_key=gemini_key)
+            print(f"\nStep 4: Running Gemini 2.5 Flash intelligent matching on {len(remaining_unlinked)} unmatched picks...")
+            for pick in remaining_unlinked[:50]: # limit batch size
+                mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
+                if not pick_text:
+                    continue
+                pdate_str = str(created_at.date()) if created_at else ""
+                candidates = sports_by_date_list.get(pdate_str, [])
+                if not candidates:
+                    continue
+
+                c_fmt = [f"ID: {c[0]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
+                prompt = (
+                    f"Match the VSiN pick to the correct Game ID from candidate games.\n"
+                    f"Pick: '{pick_text}'\n"
+                    f"Candidates:\n{json.dumps(c_fmt, indent=2)}\n"
+                    f"Return ONLY JSON: {{\"matched_game_id\": <int or null>}}"
+                )
+                try:
+                    time.sleep(1.5)
+                    resp = genai_client.models.generate_content(
+                        model='gemini-2.5-flash',
+                        contents=prompt
+                    )
+                    txt = resp.text or ""
+                    m_id = re.search(r'"matched_game_id":\s*(\d+)', txt)
+                    if m_id:
+                        mgid = int(m_id.group(1))
+                        cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
+                        llm_matched_count += 1
+                        print(f"   [Gemini Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
+                except Exception as exc:
+                    print(f"   [Gemini Exception] {exc}")
+
+    print("\n" + "=" * 50)
+    print("Backfill Summary:")
+    print(f"  Picks Linked via Gamecode:   {linked_gamecode_count}")
+    print(f"  Picks Linked via Team Match: {linked_team_count}")
+    print(f"  Picks Linked via Gemini:     {llm_matched_count}")
+    print(f"  Total Newly Linked:          {linked_gamecode_count + linked_team_count + llm_matched_count}")
+    print(f"  Remaining Unlinked:          {len(remaining_unlinked) - llm_matched_count}")
+    print("=" * 50)
+
+    cur.close()
+    conn.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Link temp.picks to sports.data games.")
+    parser.add_argument("--llm", action="store_true", help="Use Gemini 2.5 Flash for remaining unmatched picks")
+    parser.add_argument("--days", type=int, default=30, help="Days ago to backfill (default 30)")
+    args = parser.parse_args()
+    match_picks(use_llm=args.llm, days=args.days)

@@ -55,15 +55,41 @@ def percentage(value):
     return int(round(number))
 
 
+def decimal_to_american(dec):
+    if dec is None:
+        return None
+    try:
+        dec = float(dec)
+        if dec <= 1.0:
+            return None
+        if dec >= 2.0:
+            return int(round((dec - 1.0) * 100))
+        else:
+            return int(round(-100.0 / (dec - 1.0)))
+    except (ValueError, TypeError):
+        return None
+
+
 def closing_lines(event_data):
-    for line in event_data.get("closing_line") or []:
+    lines_source = event_data.get("closing_line") or event_data.get("odds") or []
+    for line in lines_source:
         if line.get("key") != "full":
             continue
         odds = line.get("odds") or {}
+        
+        spread_val = ((odds.get("spread") or {}).get("home") or {}).get("value")
+        total_val = ((odds.get("total") or {}).get("over") or {}).get("value")
+        
+        ml_home_dict = (odds.get("moneyline") or {}).get("home") or {}
+        ml_val = ml_home_dict.get("value")
+        if ml_val is None:
+            dec_odds = ml_home_dict.get("odds")
+            ml_val = decimal_to_american(dec_odds)
+
         return {
-            "line_spread": ((odds.get("spread") or {}).get("home") or {}).get("value"),
-            "line_total": ((odds.get("total") or {}).get("over") or {}).get("value"),
-            "line_moneyline": ((odds.get("moneyline") or {}).get("home") or {}).get("value"),
+            "line_spread": spread_val,
+            "line_total": total_val,
+            "line_moneyline": ml_val,
         }
     return {"line_spread": None, "line_total": None, "line_moneyline": None}
 
@@ -298,10 +324,10 @@ def main():
     parser = argparse.ArgumentParser(description="Refresh sports.data rows from Pikkit event IDs")
     parser.add_argument("--sports-data-id", type=int, help="ID of single row to refresh")
     parser.add_argument("--all-open", action="store_true", help="Refresh all non-final rows that have a pk_id")
-    parser.add_argument("--within-minutes", type=int, default=300, help="Only fetch open games starting within N minutes of start time or already started (default: 300)")
+    parser.add_argument("--within-minutes", type=int, default=120, help="Only fetch open games starting within N minutes of start time or already started (default: 300)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
-    parser.add_argument("--sleep", "--delay", type=float, default=2.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
+    parser.add_argument("--sleep", "--delay", type=float, default=7.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

@@ -671,12 +671,85 @@ def refresh_vsin_picks_no_slack():
                     (sport, outcome, mid),
                 )
                 updated_count += 1
+
+        deduplicate_temp_picks(c)
         conn.close()
     except Exception as db_exc:
         print(f"[vsin] Database sync error: {db_exc}")
 
     update_last_refreshed_info()
     return {"new_count": new_count, "updated_count": updated_count, "total_markdown": len(markdown_rows)}
+
+
+def deduplicate_temp_picks(cursor):
+    """
+    Purges duplicate pick rows from temp.picks, prioritizing rows with AI predictions / sports_data_id,
+    and merges/saves all AI prediction scores & texts into the kept row before purging.
+    """
+    try:
+        cursor.execute("""
+            SELECT mid, sports_data_id, vsingameid, expert_name, pick_text, created_at,
+                   average_score, score, score_openai, score_gemini, score_claude, score_ai,
+                   prediction_openai_text, prediction_gemini_text, prediction_claude_text,
+                   slack_message_id, result, prop
+            FROM temp.picks
+            WHERE pick_text IS NOT NULL AND pick_text != ''
+            ORDER BY created_at ASC;
+        """)
+        rows = cursor.fetchall()
+        grouped = {}
+        for row in rows:
+            mid, sd_id, vs_id, expert, raw_text, created_at, avg_s, s_val, s_oai, s_gem, s_cla, s_ai, p_oai, p_gem, p_cla, slack_id, res, is_prop = row
+            clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
+            clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt).strip().lower()
+            exp_clean = (expert or "").strip().lower()
+            dt_str = str(created_at.date()) if created_at else ""
+            key = (dt_str, exp_clean, clean_txt)
+            if key not in grouped:
+                grouped[key] = []
+            grouped[key].append(row)
+
+        col_names = [
+            "mid", "sports_data_id", "vsingameid", "expert_name", "pick_text", "created_at",
+            "average_score", "score", "score_openai", "score_gemini", "score_claude", "score_ai",
+            "prediction_openai_text", "prediction_gemini_text", "prediction_claude_text",
+            "slack_message_id", "result", "prop"
+        ]
+
+        mids_to_delete = []
+        for key, group in grouped.items():
+            if len(group) > 1:
+                # Rank rows by number of populated AI prediction fields and sports_data_id
+                def score_row(r):
+                    ai_field_count = sum(1 for val in r[6:17] if val is not None)
+                    has_sd = 1 if r[1] is not None else 0
+                    return (-ai_field_count, -has_sd, r[0])
+
+                group.sort(key=score_row)
+                best_row = list(group[0])
+                best_mid = best_row[0]
+
+                fields_to_update = {}
+                for dup in group[1:]:
+                    mids_to_delete.append(dup[0])
+                    for idx in range(len(col_names)):
+                        col_name = col_names[idx]
+                        # Merge field if kept row is missing it and duplicate has it
+                        if col_name and idx not in (0, 3, 4, 5) and best_row[idx] is None and dup[idx] is not None:
+                            best_row[idx] = dup[idx]
+                            fields_to_update[col_name] = dup[idx]
+
+                if fields_to_update:
+                    set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
+                    params = list(fields_to_update.values()) + [best_mid]
+                    cursor.execute(f"UPDATE temp.picks SET {', '.join(set_clauses)} WHERE mid = %s;", params)
+                    print(f"[vsin] Merged AI predictions into kept pick mid={best_mid}: {list(fields_to_update.keys())}")
+
+        if mids_to_delete:
+            cursor.execute("DELETE FROM temp.picks WHERE mid IN %s;", [tuple(mids_to_delete)])
+            print(f"[vsin] Cleaned out {cursor.rowcount} duplicate rows from temp.picks.")
+    except Exception as exc:
+        print(f"[vsin] Deduplication error: {exc}")
 
 
 def analyze_vsin_pick(mid):

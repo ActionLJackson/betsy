@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
@@ -142,7 +144,13 @@ BOARD_SQL = """
         d.close_ml_pk,
         d.line_spread_dk,
         d.line_total_dk,
-        d.line_moneyline_dk
+        d.line_moneyline_dk,
+        d.is_final,
+        d.away_score,
+        d.home_score,
+        d.cover,
+        d.cover_ml,
+        d.cover_t
     FROM sports.data d
     WHERE d.date::date = %s::date
       AND (
@@ -179,7 +187,89 @@ def fetch_board_rows(board_date=None, sport="ALL"):
         cursor.execute(sql, params)
         columns = [col[0] for col in cursor.description]
         rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
-    return [normalize_board_row(row) for row in rows]
+    board_rows = [normalize_board_row(row) for row in rows]
+    attach_vsin_picks(board_rows)
+    apply_vsin_consensus(board_rows)
+    return board_rows
+
+
+def clean_vsin_pick_text(text):
+    if not text:
+        return ""
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    text = re.sub(r'\(/propicks/game/\?[^)]+\)', '', text)
+    return text.strip()
+
+
+def attach_vsin_picks(rows):
+    if not rows:
+        return
+    game_ids = [r["id"] for r in rows if r.get("id")]
+    dk_ids = [r["dk_id"] for r in rows if r.get("dk_id")]
+
+    if not game_ids:
+        return
+
+    sql = """
+        SELECT d.id AS game_id,
+               p.expert_name, p.pick_text, p.average_score, p.prop, p.mid, p.vsingameid
+        FROM temp.picks p
+        JOIN sports.data d ON (
+            p.sports_data_id = d.id
+            OR (
+                p.sports_data_id IS NULL
+                AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND p.vsingameid = d.dk_id
+            )
+        )
+        WHERE d.id IN %s;
+    """
+    picks_by_game = {}
+    with connection.cursor() as cursor:
+        try:
+            cursor.execute(sql, [tuple(game_ids)])
+            seen_keys = set()
+            for gid, expert, pick_text, avg_score, is_prop, mid, vsingameid in cursor.fetchall():
+                if not gid:
+                    continue
+                if gid not in picks_by_game:
+                    picks_by_game[gid] = []
+
+                clean_text = clean_vsin_pick_text(pick_text)
+                expert_clean = (expert or "VSiN Expert").strip()
+                dedup_key = (gid, expert_clean.lower(), clean_text.lower())
+                if dedup_key in seen_keys:
+                    continue
+                seen_keys.add(dedup_key)
+
+                is_prop_flag = bool(is_prop) or is_derivative_or_prop(clean_text, is_prop)
+
+                picks_by_game[gid].append({
+                    "mid": mid,
+                    "expert": expert_clean,
+                    "text": clean_text or "",
+                    "raw_text": pick_text or "",
+                    "score": avg_score,
+                    "is_prop": is_prop_flag,
+                    "vsingameid": vsingameid or "",
+                })
+        except Exception:
+            pass
+
+    for r in rows:
+        gid = r.get("id")
+        picks = picks_by_game.get(gid, [])
+        r["vsin_count"] = len(picks)
+        r["vsin_picks"] = picks
+        r["vsin_has_overlap"] = bool(picks)
+        if picks:
+            tooltip_lines = [f"{len(picks)} VSiN Expert Pick{'s' if len(picks) > 1 else ''}:"]
+            for p in picks:
+                score_str = f" [AI: {int(round(p['score']))}]" if p.get("score") is not None else ""
+                prop_tag = " (Prop/1H)" if p.get("is_prop") else ""
+                tooltip_lines.append(f"• {p['expert']}: {p['text']}{score_str}{prop_tag}")
+            r["vsin_tooltip"] = "\n".join(tooltip_lines)
+        else:
+            r["vsin_tooltip"] = ""
 
 
 def normalize_board_row(raw):
@@ -251,8 +341,9 @@ def build_market(raw, spec):
 
     combined_gap = _clean_number(sum(gaps)) if gaps else None
     avg_gap = round(combined_gap / len(gaps), 1) if gaps else None
-    line_value = first_present(raw, spec["line_fields"])
+    line_value = first_present(raw, spec["line_fields"], spec.get("key"))
     sharp_pick = sharp_pick_for_market(spec["key"], combined_gap)
+    winning_side = grade_market_outcome(raw, spec["key"], line_value)
 
     return {
         "key": spec["key"],
@@ -273,10 +364,78 @@ def build_market(raw, spec):
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
         "line": line_value,
         "line_label": _format_line(line_value, market_key=spec["key"]),
+        "winning_side": winning_side,
         "prediction": "",
         "consensus_label": "No picks",
         "pick_options": [],
     }
+
+
+def grade_market_outcome(raw, market_key, line_val):
+    is_final = bool(raw.get("is_final"))
+    away_score = raw.get("away_score")
+    home_score = raw.get("home_score")
+
+    if not is_final and (away_score is None or home_score is None):
+        return None
+
+    try:
+        away_score = float(away_score)
+        home_score = float(home_score)
+    except (ValueError, TypeError):
+        return None
+
+    if market_key == "moneyline":
+        cover_ml = raw.get("cover_ml")
+        if cover_ml is not None:
+            if cover_ml > 0:
+                return "home"
+            elif cover_ml < 0:
+                return "away"
+        if home_score > away_score:
+            return "home"
+        elif away_score > home_score:
+            return "away"
+        return None
+
+    elif market_key == "total":
+        cover_t = raw.get("cover_t")
+        if cover_t is not None:
+            if cover_t > 0:
+                return "over"
+            elif cover_t < 0:
+                return "under"
+        total_pts = away_score + home_score
+        try:
+            line_total = float(line_val) if line_val is not None else None
+        except (ValueError, TypeError):
+            line_total = None
+        if line_total is not None:
+            if total_pts > line_total:
+                return "over"
+            elif total_pts < line_total:
+                return "under"
+        return None
+
+    elif market_key == "spread":
+        cover = raw.get("cover")
+        if cover is not None:
+            if cover > 0:
+                return "home"
+            elif cover < 0:
+                return "away"
+        try:
+            spread_line = float(line_val) if line_val is not None else 0.0
+        except (ValueError, TypeError):
+            spread_line = 0.0
+
+        if (home_score + spread_line) > away_score:
+            return "home"
+        elif (away_score - spread_line) > home_score:
+            return "away"
+        return None
+
+    return None
 
 
 def compute_gap(tickets, cash, cash_minus_tickets=False):
@@ -433,11 +592,26 @@ def bar_color(gap):
     return "var(--amber)" if gap > 0 else "var(--green)"
 
 
-def first_present(raw, fields):
+def first_present(raw, fields, market_key=None):
+    # First pass: look for valid non-zero line values
     for field in fields:
         value = raw.get(field)
-        if value is not None:
+        if value is None or value == "":
+            continue
+        try:
+            num = float(value)
+            if num != 0.0:
+                return value
+        except (ValueError, TypeError):
             return value
+
+    # Second pass: if market is spread and all non-zero checks failed, allow 0.0 (Pick'em) if present
+    if market_key == "spread":
+        for field in fields:
+            value = raw.get(field)
+            if value is not None and value != "":
+                return value
+
     return None
 
 
@@ -495,6 +669,11 @@ def attach_consensus(rows, user_predictions, count_lookup):
             market["pick_options"] = pick_options_for_market(
                 market["key"], row, market["sharp_pick"]
             )
+            if market.get("vsin_consensus_side"):
+                side = market["vsin_consensus_side"]
+                for opt in market["pick_options"]:
+                    if opt["value"] == side:
+                        opt["is_vsin_consensus"] = True
     return rows
 
 
@@ -594,3 +773,322 @@ def _format_count(value):
     if value is None:
         return "-"
     return f"{int(value):,}"
+
+
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
+    'SD': 'San Diego Padres', 'SDP': 'San Diego Padres', 'SF': 'San Francisco Giants',
+    'SFG': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'AZ': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays',
+    'TBR': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'CHW': 'Chicago White Sox', 'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals',
+    'HOU': 'Houston Astros', 'TEX': 'Texas Rangers', 'SEA': 'Seattle Mariners',
+    'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+}
+
+
+def remove_accents(s):
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFKD', s or '') if not unicodedata.combining(c))
+
+
+def norm_team(t):
+    if not t:
+        return ''
+    if t.upper() in MLB_MAP:
+        t = MLB_MAP[t.upper()]
+    t = re.sub(r'\[.*?\]', '', t)
+    return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
+
+
+def get_team_keywords(t_name):
+    if not t_name:
+        return []
+    full_name = MLB_MAP.get(t_name.upper(), t_name)
+    words = [w.lower() for w in re.findall(r'[A-Za-z0-9]+', full_name) if len(w) > 2 and w.lower() not in ('the', 'and', 'for', 'city', 'state', 'st')]
+    keywords = [full_name.lower()]
+    if len(words) >= 2:
+        keywords.append(' '.join(words[-2:]))
+    for w in words:
+        if w not in ('new', 'york', 'los', 'angeles', 'san', 'diego', 'francisco', 'bay', 'kansas', 'st', 'louis'):
+            keywords.append(w)
+    return list(set(keywords))
+
+
+def team_matches_text(team_name, text):
+    txt_lower = (text or "").lower()
+    for kw in get_team_keywords(team_name):
+        if kw in txt_lower:
+            return True
+    return False
+
+
+def is_derivative_or_prop(text, is_prop_db=False):
+    if is_prop_db:
+        return True
+    if not text:
+        return False
+    txt = text.upper()
+    prop_keywords = [
+        "TEAM TOTAL", "TEAM TT", "TT", "F5", "FIRST 5", "FIRST FIVE", "1ST 5", "1ST FIVE",
+        "1H", "1ST HALF", "FIRST HALF", "HALF", "1Q", "2Q", "3Q", "4Q", "1P", "2P", "3P",
+        "STRIKEOUTS", "REBOUNDS", "ASSISTS", "POINTS", "OUTS", "H+R+RBI", "TOTAL BASES",
+        "EARNED RUNS", "HOME RUNS", "ANYTIME TOUCHDOWN", "PASSING YARDS", "RUSHING YARDS"
+    ]
+    for kw in prop_keywords:
+        if re.search(r'\b' + re.escape(kw) + r'\b', txt) or f"[{kw}]" in txt:
+            return True
+    return False
+
+
+def categorize_vsin_pick(pick_text, away_team, home_team):
+    if not pick_text:
+        return None, None
+    if is_derivative_or_prop(pick_text):
+        return None, None
+    txt = pick_text.upper()
+
+    # 1. Total Market
+    if 'OVER' in txt or 'UNDER' in txt or 'TOTAL' in txt:
+        if 'OVER' in txt:
+            return 'total', 'over'
+        elif 'UNDER' in txt:
+            return 'total', 'under'
+
+    away_match = team_matches_text(away_team, pick_text)
+    home_match = team_matches_text(home_team, pick_text)
+
+    side = None
+    if away_match and not home_match:
+        side = 'away'
+    elif home_match and not away_match:
+        side = 'home'
+    elif away_match and home_match:
+        m_team = re.search(r'(?:Run Line|Money Line|ML|Line)\s*-\s*([A-Za-z0-9\s]+?)(?:\(|\d|\+|-|vs|at)', pick_text, re.IGNORECASE)
+        if m_team:
+            target_str = m_team.group(1)
+            if team_matches_text(away_team, target_str):
+                side = 'away'
+            elif team_matches_text(home_team, target_str):
+                side = 'home'
+        if not side:
+            m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', pick_text, re.IGNORECASE)
+            if m_vs:
+                t1 = m_vs.group(1)
+                if team_matches_text(away_team, t1):
+                    side = 'away'
+                elif team_matches_text(home_team, t1):
+                    side = 'home'
+
+    if not side:
+        return None, None
+
+    if 'RUN LINE' in txt or 'SPREAD' in txt or 'RL' in txt or re.search(r'\([+-](?:[0-2]?\d(?:\.\d+)?|30(?:\.0)?)\)', txt):
+        return 'spread', side
+
+    return 'moneyline', side
+
+
+def get_opposite_side(side):
+    opposites = {
+        "away": "home",
+        "home": "away",
+        "over": "under",
+        "under": "over",
+    }
+    return opposites.get(side, side)
+
+
+def fetch_betsy_ai_scores(rows):
+    if not rows:
+        return
+    game_ids = [r["id"] for r in rows if r.get("id")]
+    if not game_ids:
+        return
+
+    from sports.models import GameAnalysisSnapshot
+
+    snapshots = (
+        GameAnalysisSnapshot.objects.filter(sports_data_id__in=game_ids)
+        .prefetch_related("attempts")
+        .order_by("sports_data_id", "market", "-created_at")
+    )
+
+    latest_by_key = {}
+    for snap in snapshots:
+        key = (snap.sports_data_id, snap.market)
+        if key not in latest_by_key:
+            attempts = [a for a in snap.attempts.all() if a.status == "complete" and a.score is not None]
+            if attempts:
+                scores = [a.score for a in attempts]
+                avg_score = round(sum(scores) / len(scores), 1)
+                latest_by_key[key] = {
+                    "pick": snap.pick,
+                    "score": avg_score,
+                }
+
+    for r in rows:
+        gid = r.get("id")
+        for m in r.get("markets", []):
+            mkey = m.get("key")
+            betsy_data = latest_by_key.get((gid, mkey))
+            if betsy_data:
+                score = betsy_data["score"]
+                orig_pick = betsy_data["pick"]
+                m["betsy_ai_score"] = score
+
+                if score >= 7.5:
+                    m["betsy_side"] = orig_pick
+                elif score <= 2.5:
+                    m["betsy_side"] = get_opposite_side(orig_pick)
+
+
+def apply_vsin_consensus(rows):
+    """
+    Computes VSiN consensus for non-prop picks for each market and attaches
+    consensus highlighting data to row['markets'].
+    """
+    for r in rows:
+        picks = r.get("vsin_picks", [])
+        non_prop_picks = [p for p in picks if not p.get("is_prop")]
+
+        away_team = r.get("away_team", "")
+        home_team = r.get("home_team", "")
+
+        market_sides = {
+            "spread": [],
+            "moneyline": [],
+            "total": []
+        }
+
+        for p in non_prop_picks:
+            mkey, side = categorize_vsin_pick(p.get("text") or p.get("raw_text"), away_team, home_team)
+            if mkey in market_sides and side:
+                market_sides[mkey].append((side, p.get("expert"), p.get("score")))
+
+        for m in r.get("markets", []):
+            mkey = m.get("key")
+            picks_list = market_sides.get(mkey, [])
+            if not picks_list:
+                continue
+
+            sides = [s[0] for s in picks_list]
+            unique_sides = set(sides)
+
+            # Compute average VSiN score if available
+            scores = [s[2] for s in picks_list if s[2] is not None]
+            if scores:
+                m["vsin_ai_score"] = round(sum(scores) / len(scores), 1)
+
+            if len(unique_sides) == 1:
+                side = sides[0]
+                count = len(picks_list)
+
+                side_label = ""
+                if side == "away":
+                    side_label = f"{away_team} (Away)"
+                elif side == "home":
+                    side_label = f"{home_team} (Home)"
+                elif side == "over":
+                    side_label = "OVER"
+                elif side == "under":
+                    side_label = "UNDER"
+
+                vsin_cons = {
+                    "side": side,
+                    "count": count,
+                    "label": f"VSiN Consensus ({count}): {side_label}",
+                    "agrees": True,
+                }
+                m["vsin_consensus"] = vsin_cons
+                m["vsin_consensus_side"] = side
+                m["vsin_consensus_label"] = vsin_cons["label"]
+            else:
+                count = len(picks_list)
+                m["vsin_disagreement"] = True
+                m["vsin_consensus_label"] = f"VSiN Disagreement ({count} picks)"
+
+
+def attach_consensus(rows, user_predictions, count_lookup):
+    fetch_betsy_ai_scores(rows)
+
+    for row in rows:
+        for market in row["markets"]:
+            key = (row["id"], market["key"])
+            prediction = user_predictions.get(key)
+            counts = count_lookup.get(key, Counter())
+            market["prediction"] = prediction.pick if prediction else ""
+            market["consensus_label"] = consensus_label(counts)
+            market["pick_options"] = pick_options_for_market(
+                market["key"], row, market["sharp_pick"]
+            )
+
+            vsin_side = market.get("vsin_consensus_side")
+            betsy_side = market.get("betsy_side")
+            winning_side = market.get("winning_side")
+            gap = market.get("combined_gap")
+            sharp_pick = market.get("sharp_pick")
+
+            eval_side = None
+            if betsy_side and vsin_side:
+                eval_side = betsy_side  # Betsy breaks the tie if opposite!
+            elif betsy_side:
+                eval_side = betsy_side
+            elif vsin_side:
+                eval_side = vsin_side
+
+            if winning_side:
+                # 1. VSiN Tally Status
+                if vsin_side:
+                    if vsin_side == winning_side:
+                        market["is_vsin_win"] = True
+                    else:
+                        market["is_vsin_loss"] = True
+
+                # 2. Betsy AI Tally Status
+                if betsy_side:
+                    if betsy_side == winning_side:
+                        market["is_betsy_win"] = True
+                    else:
+                        market["is_betsy_loss"] = True
+
+                # 3. Gap 75+ Tally Status
+                if gap is not None and abs(float(gap)) >= 75 and sharp_pick:
+                    if sharp_pick == winning_side:
+                        market["is_gap75_win"] = True
+                    else:
+                        market["is_gap75_loss"] = True
+
+                # Overall Card Highlighting
+                if eval_side:
+                    if eval_side == winning_side:
+                        market["is_win"] = True
+                    else:
+                        market["is_loss"] = True
+                else:
+                    # No picks exist -> highlight winning prediction button in Gold!
+                    for opt in market["pick_options"]:
+                        if opt["value"] == winning_side:
+                            opt["is_winning_option"] = True
+
+            for opt in market["pick_options"]:
+                val = opt["value"]
+                is_vsin = (val == vsin_side)
+                is_betsy = (val == betsy_side)
+
+                if is_vsin and is_betsy:
+                    opt["is_combined_pick"] = True
+                    opt["icon_type"] = "combined"
+                elif is_betsy:
+                    opt["is_betsy_pick"] = True
+                    opt["icon_type"] = "betsy"
+                elif is_vsin:
+                    opt["is_vsin_consensus"] = True
+                    opt["icon_type"] = "vsin"
+
+    return rows

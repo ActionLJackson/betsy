@@ -18,20 +18,205 @@ Features:
 import argparse
 import datetime as dt
 import gzip
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.request
 from bs4 import BeautifulSoup
 import psycopg2
+from dotenv import load_dotenv
 
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
 from download_splits_history import is_circa_sport, scrape_latest_split
 
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
+    'SD': 'San Diego Padres', 'SDP': 'San Diego Padres', 'SF': 'San Francisco Giants',
+    'SFG': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'AZ': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays',
+    'TBR': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'CHW': 'Chicago White Sox', 'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals',
+    'HOU': 'Houston Astros', 'TEX': 'Texas Rangers', 'SEA': 'Seattle Mariners',
+    'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+}
+
+
+def remove_accents(s):
+    return ''.join(c for c in unicodedata.normalize('NFKD', s or '') if not unicodedata.combining(c))
+
+
+def norm_team(t):
+    if not t:
+        return ''
+    if t.upper() in MLB_MAP:
+        t = MLB_MAP[t.upper()]
+    t = re.sub(r'\[.*?\]', '', t)
+    return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
+
+
+def resolve_sports_data_id(cur, dk_id=None, away_team=None, home_team=None, game_date=None, sport=None, pick_text=None, use_llm=True):
+    # Tier 1: Direct dk_id match
+    if dk_id:
+        cur.execute("SELECT id FROM sports.data WHERE dk_id = %s LIMIT 1;", (dk_id,))
+        r = cur.fetchone()
+        if r:
+            return r[0]
+
+    g_date = game_date or dt.date.today()
+    d_str = str(g_date)
+
+    # Tier 2: Team name match
+    na, nh = norm_team(away_team), norm_team(home_team)
+    if na and nh:
+        cur.execute("""
+            SELECT id, away_team, home_team, date::date
+            FROM sports.data
+            WHERE date >= %s::date - INTERVAL '2 days' AND date <= %s::date + INTERVAL '2 days';
+        """, (d_str, d_str))
+        for gid, away, home, rdate in cur.fetchall():
+            if norm_team(away) == na and norm_team(home) == nh:
+                return gid
+            if norm_team(away) == nh and norm_team(home) == na:
+                return gid
+
+    # Tier 3: LLM Fallback if pick_text available
+    if use_llm and pick_text:
+        load_dotenv('.env.local')
+        load_dotenv('.env')
+        api_key = os.environ.get('GEMINI_API_KEY')
+        if api_key:
+            try:
+                from google import genai
+                client = genai.Client(api_key=api_key)
+                cur.execute("""
+                    SELECT id, date::date, sport, away_team, home_team
+                    FROM sports.data
+                    WHERE date >= %s::date - INTERVAL '2 days' AND date <= %s::date + INTERVAL '2 days';
+                """, (d_str, d_str))
+                c_fmt = [f"ID: {c[0]} | Date: {c[1]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in cur.fetchall()[:30]]
+                if c_fmt:
+                    prompt = (
+                        f"Match pick text '{pick_text}' to candidate game ID:\n"
+                        f"{json.dumps(c_fmt, indent=2)}\n"
+                        f"Return ONLY JSON: {{\"matched_game_id\": <int or null>}}"
+                    )
+                    resp = client.models.generate_content(model='gemini-2.5-flash', contents=prompt)
+                    m = re.search(r'"matched_game_id":\s*(\d+)', resp.text or '')
+                    if m:
+                        return int(m.group(1))
+            except Exception:
+                pass
+
+    return None
+
+
+def parse_splits_picks_html(html, dk_id):
+    soup = BeautifulSoup(html, 'html.parser')
+    picks = []
+    for group in soup.find_all(class_='sp-expert-group'):
+        expert_name_el = group.find(class_='sp-expert-name')
+        expert_name = expert_name_el.text.strip() if expert_name_el else 'Unknown Expert'
+        for card in group.find_all(class_='sp-pick-card'):
+            sport_el = card.find(class_='sp-pick-sport')
+            sport = sport_el.text.strip() if sport_el else ''
+            sel_el = card.find(class_='sp-pick-selection')
+            pick_text = sel_el.text.strip() if sel_el else ''
+            res_el = card.find(class_='sp-pick-result')
+            result_label = res_el.text.strip() if res_el else ''
+            is_prop = bool('OVER' in pick_text.upper() or 'UNDER' in pick_text.upper() or '[' in pick_text)
+            mid_raw = f"{dk_id}_{expert_name}_{pick_text}"
+            mid = int(hashlib.md5(mid_raw.encode('utf-8')).hexdigest()[:7], 16) % 2000000000
+            picks.append({
+                'mid': mid,
+                'vsingameid': dk_id,
+                'expert_name': expert_name,
+                'pick_text': pick_text,
+                'sport': sport,
+                'is_prop': is_prop,
+                'result_label': result_label
+            })
+    return picks
+
+
+def fetch_and_store_vsin_picks(cur, dk_id, away_team=None, home_team=None, game_date=None, sport=None, use_llm=True):
+    if not dk_id:
+        return 0
+
+    url = f"https://data.vsin.com/betting-splits/splits_picks.php?gamecode={dk_id}"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+    }
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            html = resp.read().decode('utf-8')
+    except Exception as exc:
+        print(f"Error fetching VSiN picks for {dk_id}: {exc}")
+        return 0
+
+    picks = parse_splits_picks_html(html, dk_id)
+    if not picks:
+        return 0
+
+    cur.execute("ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sports_data_id integer;")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_temp_picks_sports_data_id ON temp.picks(sports_data_id);")
+
+    saved_count = 0
+    for p in picks:
+        sd_id = resolve_sports_data_id(
+            cur,
+            dk_id=dk_id,
+            away_team=away_team,
+            home_team=home_team,
+            game_date=game_date,
+            sport=p.get('sport') or sport,
+            pick_text=p.get('pick_text'),
+            use_llm=use_llm
+        )
+        outcome = True if p['result_label'] == 'WIN' else (False if p['result_label'] == 'LOSS' else None)
+        query = """
+            INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, result, sports_data_id, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON CONFLICT (mid) DO UPDATE SET
+                vsingameid = EXCLUDED.vsingameid,
+                expert_name = EXCLUDED.expert_name,
+                pick_text = EXCLUDED.pick_text,
+                sport = EXCLUDED.sport,
+                prop = EXCLUDED.prop,
+                result = COALESCE(EXCLUDED.result, temp.picks.result),
+                sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id);
+        """
+        cur.execute(
+            query,
+            (
+                p['mid'],
+                p['vsingameid'],
+                p['expert_name'],
+                p['pick_text'],
+                p['sport'] or sport,
+                p['is_prop'],
+                outcome,
+                sd_id
+            )
+        )
+        saved_count += 1
+    return saved_count
 
 TEAM_NAME_MAPPING = {
     'Ball ST': 'Ball State', 'Ohio ST': 'Ohio State', 'Mississippi ST': 'Mississippi State',
@@ -89,6 +274,9 @@ def parse_dkid(row):
     btn = row.find('button', class_='sp-act-history')
     if btn and btn.has_attr('data-gamecode'):
         return btn['data-gamecode']
+    btn2 = row.find('button', class_='sp-act-count')
+    if btn2 and btn2.has_attr('data-gamecode'):
+        return btn2['data-gamecode']
     return "n/a"
 
 
@@ -139,6 +327,7 @@ def scrape_and_insert_all_splits(cur, dry_run=False):
                 if len(away_data) < 11: continue
 
                 gameid = parse_dkid(away_row)
+                if gameid == "n/a": gameid = parse_dkid(home_row)
                 if gameid == "n/a": gameid = None
 
                 away_team_link = away_row.find('a', class_='sp-team-link')
@@ -192,6 +381,26 @@ def scrape_and_insert_all_splits(cur, dry_run=False):
                     if result and result[1] == 'insert':
                         inserted_count += 1
                         print(f"Inserted new DK game: {away_team} @ {home_team} (ID: {result[0]})")
+
+                # Check sp-act-count button for VSiN picks
+                btn_count = away_row.find('button', class_='sp-act-count') or home_row.find('button', class_='sp-act-count')
+                if btn_count and btn_count.has_attr('data-gamecode'):
+                    gcode = btn_count['data-gamecode']
+                    count_txt = btn_count.text.strip()
+                    m_cnt = re.search(r'(\d+)', count_txt)
+                    cnt_val = int(m_cnt.group(1)) if m_cnt else 0
+                    if cnt_val > 0 and not dry_run:
+                        p_saved = fetch_and_store_vsin_picks(
+                            cur,
+                            gcode,
+                            away_team=away_team,
+                            home_team=home_team,
+                            game_date=date,
+                            sport=sport_id
+                        )
+                        if p_saved > 0:
+                            print(f"  [VSiN Picks] Saved {p_saved} expert picks for {away_team} @ {home_team} (dk_id: {gcode})")
+
             except Exception as e:
                 continue
 
@@ -383,6 +592,18 @@ def main():
                     updated_count += 1
                 else:
                     print(f"Warning: Could not parse splits from {output_path}")
+
+        if not args.dry_run and dk_id:
+            p_saved = fetch_and_store_vsin_picks(
+                cur,
+                dk_id,
+                away_team=away_team,
+                home_team=home_team,
+                game_date=game_date,
+                sport=sport
+            )
+            if p_saved > 0:
+                print(f"  [VSiN Picks] Updated {p_saved} expert picks for {away_team} @ {home_team} (dk_id: {dk_id})")
 
         processed += 1
 

@@ -337,6 +337,168 @@ select {
     color: #8ff0bd;
 }
 
+.pill-vsin {
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(124, 58, 237, 0.35));
+    color: #e9d5ff;
+    border: 1px solid rgba(192, 132, 252, 0.4);
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.2);
+}
+
+.pill-vsin:hover {
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.45), rgba(124, 58, 237, 0.6));
+    color: #ffffff;
+    border-color: rgba(216, 180, 254, 0.8);
+    transform: translateY(-1px);
+    box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
+}
+
+.vsin-pick-list {
+    margin-top: 0.35rem;
+    padding-top: 0.3rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.vsin-pick-item {
+    position: relative;
+    font-size: 0.72rem;
+    line-height: 1.25;
+    color: #e2e8f0;
+    background: rgba(147, 51, 234, 0.12);
+    border-left: 2px solid #a855f7;
+    padding: 0.2rem 0.45rem;
+    border-radius: 0 4px 4px 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.vsin-pick-item:hover {
+    white-space: normal;
+    word-break: break-word;
+    overflow: visible;
+    max-width: none;
+    background: rgba(147, 51, 234, 0.32);
+    border-left-color: #d8b4fe;
+    box-shadow: 0 4px 14px rgba(147, 51, 234, 0.45);
+    z-index: 50;
+}
+
+.vsin-expert {
+    font-weight: 700;
+    color: #c084fc;
+}
+
+.prediction-button.is-vsin-consensus {
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.45), rgba(147, 51, 234, 0.65)) !important;
+    color: #ffffff !important;
+    border: 1px solid #c084fc !important;
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.55) !important;
+    font-weight: 850 !important;
+}
+
+.prediction-button.is-betsy-pick {
+    background: linear-gradient(135deg, rgba(47, 191, 113, 0.45), rgba(59, 130, 246, 0.65)) !important;
+    color: #ffffff !important;
+    border: 1px solid #38bdf8 !important;
+    box-shadow: 0 0 10px rgba(47, 191, 113, 0.5) !important;
+    font-weight: 850 !important;
+}
+
+.prediction-button.is-combined-pick {
+    background: linear-gradient(135deg, rgba(168, 85, 247, 0.55), rgba(47, 191, 113, 0.65)) !important;
+    color: #ffffff !important;
+    border: 1px solid #e879f9 !important;
+    box-shadow: 0 0 14px rgba(168, 85, 247, 0.6) !important;
+    font-weight: 900 !important;
+}
+
+.betsy-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    font-size: 0.68rem;
+    font-weight: 900;
+    line-height: 1;
+    color: #08110d;
+    background: linear-gradient(145deg, #2fbf71, #60a5fa);
+    border: 1px solid rgba(47, 191, 113, 0.6);
+    border-radius: 3px;
+    margin-right: 0.25rem;
+    box-shadow: 0 0 6px rgba(47, 191, 113, 0.4);
+    vertical-align: middle;
+}
+
+.vsin-flash {
+    display: inline-block;
+    margin-right: 0.25rem;
+    font-size: 0.8rem;
+}
+
+.ai-score-line {
+    font-size: 0.66rem;
+    margin-top: 0.15rem;
+    letter-spacing: 0.02em;
+}
+
+.vsin-ai-line {
+    color: #d8b4fe;
+}
+
+.betsy-ai-line {
+    color: #6ee7b7;
+}
+
+/* Outcome Card Highlights for Final Games */
+.market-card.is-win {
+    border: 1px solid #f59e0b !important;
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.38)) !important;
+    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.25) !important;
+}
+
+.market-card.is-win.is-vsin-win {
+    border: 2px solid #c084fc !important;
+    box-shadow: 0 0 18px rgba(168, 85, 247, 0.55), inset 0 0 10px rgba(168, 85, 247, 0.3) !important;
+}
+
+.market-card.is-loss {
+    border: 1px solid #ef4444 !important;
+    background: linear-gradient(180deg, rgba(239, 68, 68, 0.22), rgba(153, 27, 27, 0.38)) !important;
+    box-shadow: 0 4px 16px rgba(239, 68, 68, 0.25) !important;
+}
+
+.prediction-button.is-winning-option {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.45), rgba(217, 119, 6, 0.65)) !important;
+    color: #ffffff !important;
+    border: 1px solid #fcd34d !important;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.5) !important;
+    font-weight: 850 !important;
+}
+
+.metric-vsin-record {
+    border-color: rgba(168, 85, 247, 0.45) !important;
+    background: rgba(45, 20, 75, 0.42) !important;
+}
+
+.metric-betsy-record {
+    border-color: rgba(47, 191, 113, 0.45) !important;
+    background: rgba(15, 45, 30, 0.42) !important;
+}
+
+.metric-gap-record {
+    border-color: rgba(245, 158, 11, 0.45) !important;
+    background: rgba(58, 43, 19, 0.42) !important;
+}
+
 .teams {
     display: grid;
     gap: 0.2rem;

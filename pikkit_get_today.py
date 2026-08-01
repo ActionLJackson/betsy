@@ -324,7 +324,7 @@ if __name__ == "__main__":
                             continue
                         event_data = fetch_event_foryou(event_id, session_id)
                         # Only sleep if we actually hit the API
-                        time.sleep(3)
+                        time.sleep(7)
                         
                         
                     if event_data:
@@ -524,8 +524,8 @@ if __name__ == "__main__":
                             
                         extracted_leagues.add(league_name_from_event)
                             
-                    # Sleep to avoid rate limiting
-                    # time.sleep(2)
+                    # #Sleep to avoid rate limiting
+                    # time.sleep(7)
     print(f"\\nAll done! Extracted today's sports to todays_splits/ and pikkit_splits/ directories.")
 
     if args.import_db:

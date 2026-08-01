@@ -55,25 +55,20 @@
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
-    <div class="metric">
-        <div class="metric-label">Strong Gaps</div>
-        <div class="metric-value">{{ summary.strong_count }}</div>
-        <div class="metric-detail">{{ summary.watch_count }} watch gaps</div>
+    <div class="metric metric-vsin-record">
+        <div class="metric-label">⚡ VSiN Record</div>
+        <div class="metric-value"><span id="vsin-wins">0</span>W - <span id="vsin-losses">0</span>L</div>
+        <div class="metric-detail">Win Rate: <strong id="vsin-pct">0.0%</strong></div>
     </div>
-    <div class="metric">
-        <div class="metric-label">Avg Sources</div>
-        <div class="metric-value">{{ summary.avg_sources }}</div>
-        <div class="metric-detail">per populated market</div>
+    <div class="metric metric-betsy-record">
+        <div class="metric-label"><span class="betsy-icon">B</span> Betsy AI Record</div>
+        <div class="metric-value"><span id="betsy-wins">0</span>W - <span id="betsy-losses">0</span>L</div>
+        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong></div>
     </div>
-    <div class="metric">
-        <div class="metric-label">Top Signal</div>
-        {% if summary.top_signal %}
-            <div class="metric-value">{{ summary.top_signal.combined_gap_label }}</div>
-            <div class="metric-detail">{{ summary.top_signal.label }}: {{ summary.top_signal.game }}</div>
-        {% else %}
-            <div class="metric-value">-</div>
-            <div class="metric-detail">No populated gaps</div>
-        {% endif %}
+    <div class="metric metric-gap-record">
+        <div class="metric-label">🔥 Gap 75+ Record</div>
+        <div class="metric-value"><span id="gap-wins">0</span>W - <span id="gap-losses">0</span>L</div>
+        <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong></div>
     </div>
 </section>
 
@@ -106,6 +101,11 @@
                                 <span class="pill">{{ row.date_label }}</span>
                                 {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                                 {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
+                                {% if row.vsin_count %}
+                                    <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
+                                        ⚡ VSiN ({{ row.vsin_count }})
+                                    </a>
+                                {% endif %}
                             </div>
                             <div class="teams">
                                 <div class="team">
@@ -132,10 +132,22 @@
                             {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
                                 <div class="metric-detail">Pikkit {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets</div>
                             {% endif %}
+                            {% if row.vsin_picks %}
+                                <div class="vsin-pick-list">
+                                    {% for pick in row.vsin_picks %}
+                                        <div class="vsin-pick-item" title="{{ pick.text }}">
+                                            <span class="vsin-expert">{{ pick.expert }}:</span> {{ pick.text }}
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                         </td>
                         {% for market in row.markets %}
                             <td>
-                                <div class="market-card {{ market.level }}">
+                                <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %}"
+                                     data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
+                                     data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
+                                     data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
                                     <div class="market-top">
                                         <div>
                                             <div class="market-title">{{ market.label }}</div>
@@ -174,9 +186,19 @@
                                     </div>
                                     <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
-                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">{{ option.label }}</button>
+                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
+                                                {% if option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
+                                            </button>
                                         {% endfor %}
-                                        <div class="consensus-summary" data-consensus-summary>{{ market.consensus_label }}</div>
+                                        <div class="consensus-summary" data-consensus-summary>
+                                            <div>{{ market.consensus_label }}</div>
+                                            {% if market.vsin_ai_score %}
+                                                <div class="ai-score-line vsin-ai-line">vsin-ai-score: <strong>{{ market.vsin_ai_score }}</strong></div>
+                                            {% endif %}
+                                            {% if market.betsy_ai_score %}
+                                                <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                            {% endif %}
+                                        </div>
                                     </div>
                                 </div>
                             </td>
@@ -195,4 +217,32 @@
 
 {% block scripts %}
 <script src="{% static 'sports/board.js' %}?v=20260712-shared-analysis-3"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    function updateRecordTally() {
+        function calcTally(attr, wId, lId, pctId) {
+            let wins = 0, losses = 0;
+            document.querySelectorAll(`.market-card[${attr}]`).forEach(card => {
+                const val = card.getAttribute(attr);
+                if (val === "1") wins++;
+                else if (val === "0") losses++;
+            });
+            const total = wins + losses;
+            const pct = total > 0 ? (wins / total * 100).toFixed(1) + "%" : "0.0%";
+            const wElem = document.getElementById(wId);
+            const lElem = document.getElementById(lId);
+            const pctElem = document.getElementById(pctId);
+            if (wElem) wElem.textContent = wins;
+            if (lElem) lElem.textContent = losses;
+            if (pctElem) pctElem.textContent = pct;
+        }
+
+        calcTally("data-vsin-win", "vsin-wins", "vsin-losses", "vsin-pct");
+        calcTally("data-betsy-win", "betsy-wins", "betsy-losses", "betsy-pct");
+        calcTally("data-gap75-win", "gap-wins", "gap-losses", "gap-pct");
+    }
+
+    updateRecordTally();
+});
+</script>
 {% endblock %}
