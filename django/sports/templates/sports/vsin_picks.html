@@ -27,11 +27,13 @@
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            🏆 Completed Picks
         </a>
+        {% if is_admin %}
         <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
            class="browser-tab {% if selected_tab == 'historical' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'historical' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'historical' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            📊 Historical Analysis
         </a>
+        {% endif %}
     </div>
 
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding-bottom: 6px;">

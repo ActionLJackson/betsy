@@ -635,7 +635,28 @@ def summarize_rows(rows):
     watch_count = 0
     top_signal = None
 
+    actionable_games = set()
+    ai_graded_games = set()
+    ai_picks_gt7_count = 0
+
     for row in rows:
+        game_id = row.get("id")
+        has_ai_grade = False
+
+        # Check vsin_picks on row if attached
+        if row.get("vsin_picks"):
+            for p in row["vsin_picks"]:
+                score = p.get("score")
+                if score is not None and score != "-":
+                    try:
+                        f_score = float(score)
+                        if f_score > 0:
+                            has_ai_grade = True
+                        if f_score > 7.0:
+                            ai_picks_gt7_count += 1
+                    except (ValueError, TypeError):
+                        pass
+
         for market in row["markets"]:
             if market["combined_gap"] is None:
                 continue
@@ -648,6 +669,23 @@ def summarize_rows(rows):
             if top_signal is None or abs(market["combined_gap"]) > abs(top_signal["combined_gap"]):
                 top_signal = {**market, "game": f"{row['away_team']} @ {row['home_team']}"}
 
+            # Check actionable games: VSiN consensus side + Betsy sharp lean >= 30
+            has_vsin_consensus = any(opt.get("is_vsin_consensus") for opt in market.get("pick_options", []))
+            gap_val = abs(market.get("combined_gap") or 0)
+            if (has_vsin_consensus or market.get("vsin_consensus_side")) and gap_val >= 30:
+                actionable_games.add(game_id)
+
+            if market.get("vsin_ai_score") is not None:
+                has_ai_grade = True
+                try:
+                    if float(market["vsin_ai_score"]) > 7.0:
+                        ai_picks_gt7_count += 1
+                except (ValueError, TypeError):
+                    pass
+
+        if has_ai_grade:
+            ai_graded_games.add(game_id)
+
     return {
         "game_count": len(rows),
         "market_count": market_count,
@@ -655,6 +693,9 @@ def summarize_rows(rows):
         "watch_count": watch_count,
         "avg_sources": round(source_count / market_count, 1) if market_count else 0,
         "top_signal": top_signal,
+        "actionable_game_count": len(actionable_games),
+        "ai_graded_game_count": len(ai_graded_games),
+        "ai_high_consensus_count": ai_picks_gt7_count,
     }
 
 

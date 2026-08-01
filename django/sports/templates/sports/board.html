@@ -55,6 +55,7 @@
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
+    {% if is_admin %}
     <div class="metric metric-vsin-record">
         <div class="metric-label">⚡ VSiN Record</div>
         <div class="metric-value"><span id="vsin-wins">0</span>W - <span id="vsin-losses">0</span>L</div>
@@ -70,6 +71,28 @@
         <div class="metric-value"><span id="gap-wins">0</span>W - <span id="gap-losses">0</span>L</div>
         <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong></div>
     </div>
+    {% else %}
+    <div class="metric" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
+        <div class="metric-label">⚡ Actionable Games</div>
+        <div class="metric-value">{{ summary.actionable_game_count }}</div>
+        <div class="metric-detail">VSiN Consensus + Sharp Lean &ge;30</div>
+    </div>
+    <div class="metric" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42);">
+        <div class="metric-label">🤖 AI Graded Games</div>
+        <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
+        <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.0</div>
+    </div>
+    <div class="metric" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
+        <div class="metric-label">🔥 Top Signal</div>
+        {% if summary.top_signal %}
+            <div class="metric-value" style="font-size: 1.15rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ summary.top_signal.game }}</div>
+            <div class="metric-detail">{{ summary.top_signal.label }}: <strong>{{ summary.top_signal.combined_gap_label }}</strong></div>
+        {% else %}
+            <div class="metric-value">-</div>
+            <div class="metric-detail">No active market signals</div>
+        {% endif %}
+    </div>
+    {% endif %}
 </section>
 
 {% if db_error %}

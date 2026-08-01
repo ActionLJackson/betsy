@@ -132,6 +132,15 @@ def board(request):
 def vsin_picks(request):
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
     selected_tab = (request.GET.get("tab") or "active").lower()
+    is_admin = request.user.is_superuser or request.user.is_staff or request.user.username.lower() == 'joe'
+    if not is_admin:
+        try:
+            profile = UserProfile.objects.get(user=request.user)
+            is_admin = profile.role == 'ADMIN'
+        except Exception:
+            pass
+    if selected_tab == "historical" and not is_admin:
+        selected_tab = "active"
     selected_sport = (request.GET.get("sport") or "ALL").upper()
     today_dt = date.today()
     selected_sort = request.GET.get("sort") or "match_time_asc"

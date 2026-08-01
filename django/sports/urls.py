@@ -4,7 +4,9 @@ from . import views
 
 urlpatterns = [
     path('', views.board, name='board'),
+    path('vip/', views.board, name='board_vip'),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
+    path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
     path('vsin/refresh/', views.vsin_refresh_picks, name='vsin_refresh_picks'),
     path('vsin/<int:mid>/run-model/', views.vsin_run_model, name='vsin_run_model'),
     path('queue/', views.analysis_queue, name='analysis_queue'),

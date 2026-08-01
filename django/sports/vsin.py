@@ -683,28 +683,45 @@ def refresh_vsin_picks_no_slack():
 
 def deduplicate_temp_picks(cursor):
     """
-    Purges duplicate pick rows from temp.picks, prioritizing rows with AI predictions / sports_data_id,
-    and merges/saves all AI prediction scores & texts into the kept row before purging.
+    Purges duplicate pick rows from temp.picks based on MATCH DATE (from vsingameid YYYYMMDD or sports.data.date),
+    prioritizing rows with AI predictions / sports_data_id, and merges all AI scores & texts into the kept row.
     """
     try:
         cursor.execute("""
-            SELECT mid, sports_data_id, vsingameid, expert_name, pick_text, created_at,
-                   average_score, score, score_openai, score_gemini, score_claude, score_ai,
-                   prediction_openai_text, prediction_gemini_text, prediction_claude_text,
-                   slack_message_id, result, prop
-            FROM temp.picks
-            WHERE pick_text IS NOT NULL AND pick_text != ''
-            ORDER BY created_at ASC;
+            SELECT p.mid, p.sports_data_id, p.vsingameid, p.expert_name, p.pick_text, p.created_at,
+                   p.average_score, p.score, p.score_openai, p.score_gemini, p.score_claude, p.score_ai,
+                   p.prediction_openai_text, p.prediction_gemini_text, p.prediction_claude_text,
+                   p.slack_message_id, p.result, p.prop, d.date::date AS match_date
+            FROM temp.picks p
+            LEFT JOIN sports.data d ON p.sports_data_id = d.id
+            WHERE p.pick_text IS NOT NULL AND p.pick_text != ''
+            ORDER BY p.created_at ASC;
         """)
         rows = cursor.fetchall()
         grouped = {}
         for row in rows:
-            mid, sd_id, vs_id, expert, raw_text, created_at, avg_s, s_val, s_oai, s_gem, s_cla, s_ai, p_oai, p_gem, p_cla, slack_id, res, is_prop = row
+            mid, sd_id, vs_id, expert, raw_text, created_at, avg_s, s_val, s_oai, s_gem, s_cla, s_ai, p_oai, p_gem, p_cla, slack_id, res, is_prop, sd_match_date = row
             clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
             clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt).strip().lower()
             exp_clean = (expert or "").strip().lower()
-            dt_str = str(created_at.date()) if created_at else ""
-            key = (dt_str, exp_clean, clean_txt)
+            vs_clean = (vs_id or "").strip().lower()
+            
+            # Determine match date:
+            # 1. sports.data.date if linked
+            # 2. vsingameid YYYYMMDD prefix (e.g. 20260731WNBA06113 -> 2026-07-31)
+            # 3. fallback to created_at.date()
+            match_date_str = ""
+            if sd_match_date:
+                match_date_str = str(sd_match_date)
+            elif vs_clean:
+                m_dt = re.search(r'^(\d{4})(\d{2})(\d{2})', vs_clean)
+                if m_dt:
+                    match_date_str = f"{m_dt.group(1)}-{m_dt.group(2)}-{m_dt.group(3)}"
+            
+            if not match_date_str and created_at:
+                match_date_str = str(created_at.date())
+
+            key = (match_date_str, exp_clean, clean_txt)
             if key not in grouped:
                 grouped[key] = []
             grouped[key].append(row)
@@ -717,13 +734,15 @@ def deduplicate_temp_picks(cursor):
         ]
 
         mids_to_delete = []
+        merged_count = 0
         for key, group in grouped.items():
             if len(group) > 1:
-                # Rank rows by number of populated AI prediction fields and sports_data_id
+                # Rank rows by number of populated AI prediction fields, result, sports_data_id
                 def score_row(r):
-                    ai_field_count = sum(1 for val in r[6:17] if val is not None)
+                    ai_field_count = sum(1 for val in r[6:15] if val is not None)
+                    has_result = 1 if r[16] is not None else 0
                     has_sd = 1 if r[1] is not None else 0
-                    return (-ai_field_count, -has_sd, r[0])
+                    return (-ai_field_count, -has_result, -has_sd, r[0])
 
                 group.sort(key=score_row)
                 best_row = list(group[0])
@@ -743,11 +762,11 @@ def deduplicate_temp_picks(cursor):
                     set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
                     params = list(fields_to_update.values()) + [best_mid]
                     cursor.execute(f"UPDATE temp.picks SET {', '.join(set_clauses)} WHERE mid = %s;", params)
-                    print(f"[vsin] Merged AI predictions into kept pick mid={best_mid}: {list(fields_to_update.keys())}")
+                    merged_count += 1
 
         if mids_to_delete:
             cursor.execute("DELETE FROM temp.picks WHERE mid IN %s;", [tuple(mids_to_delete)])
-            print(f"[vsin] Cleaned out {cursor.rowcount} duplicate rows from temp.picks.")
+            print(f"[vsin] Cleaned out {cursor.rowcount} duplicate rows from temp.picks based on match date (merged AI predictions on {merged_count} rows).")
     except Exception as exc:
         print(f"[vsin] Deduplication error: {exc}")
 

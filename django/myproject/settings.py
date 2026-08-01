@@ -32,13 +32,25 @@ SECRET_KEY = (
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = not PUBLIC_PREVIEW
-ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'testserver']
-if PUBLIC_PREVIEW:
-    ALLOWED_HOSTS.append('.trycloudflare.com')
-    CSRF_TRUSTED_ORIGINS = ['https://*.trycloudflare.com']
-    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+ALLOWED_HOSTS = [
+    'localhost',
+    '127.0.0.1',
+    'testserver',
+    'betsy.gpt-bet.com',
+    '.gpt-bet.com',
+    '.trycloudflare.com',
+    '*',
+]
+
+CSRF_TRUSTED_ORIGINS = [
+    'https://betsy.gpt-bet.com',
+    'https://*.gpt-bet.com',
+    'https://*.trycloudflare.com',
+]
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+USE_X_FORWARDED_HOST = True
+USE_X_FORWARDED_PORT = True
 
 ALLOWED_CIDR_NETS = ['192.168.0.0/16']
 
@@ -52,6 +64,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles', 
     'sports',
+    'axes',
 ]
 
 MIDDLEWARE = [
@@ -63,6 +76,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'axes.middleware.AxesMiddleware',
 ]
 
 ROOT_URLCONF = 'myproject.urls'
@@ -77,6 +91,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'sports.context_processors.user_role',
             ],
         },
     },
@@ -141,5 +156,20 @@ LOGOUT_REDIRECT_URL = 'login'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
+
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# Brute-force Login Protection (django-axes)
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesStandaloneBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+
+AXES_FAILURE_LIMIT = 5                      # Lock out after 5 failed login attempts
+AXES_COOLOFF_TIME = 0.5                     # Lockout duration: 30 minutes (0.5 hours)
+AXES_RESET_ON_SUCCESS = True                # Reset failure count on successful login
+AXES_LOCKOUT_PARAMETERS = ["username", "ip_address"]
+AXES_BEHIND_REVERSE_PROXY = True
+AXES_NUM_PROXIES = 1
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

@@ -460,20 +460,46 @@ select {
 
 /* Outcome Card Highlights for Final Games */
 .market-card.is-win {
-    border: 1px solid #f59e0b !important;
-    background: linear-gradient(180deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.38)) !important;
-    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.25) !important;
+    border: 2px solid #f59e0b !important;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.3) !important;
+}
+
+.market-card.is-win::after {
+    content: "🏆";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 6.5rem;
+    opacity: 0.22;
+    pointer-events: none;
+    z-index: 0;
+    user-select: none;
+    filter: drop-shadow(0 0 10px rgba(245, 158, 11, 0.5));
 }
 
 .market-card.is-win.is-vsin-win {
-    border: 2px solid #c084fc !important;
-    box-shadow: 0 0 18px rgba(168, 85, 247, 0.55), inset 0 0 10px rgba(168, 85, 247, 0.3) !important;
+    border: 2px solid #f59e0b !important;
+    box-shadow: 0 0 18px rgba(168, 85, 247, 0.65), inset 0 0 10px rgba(168, 85, 247, 0.25) !important;
 }
 
 .market-card.is-loss {
-    border: 1px solid #ef4444 !important;
-    background: linear-gradient(180deg, rgba(239, 68, 68, 0.22), rgba(153, 27, 27, 0.38)) !important;
-    box-shadow: 0 4px 16px rgba(239, 68, 68, 0.25) !important;
+    border: 2px solid #ef4444 !important;
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.3) !important;
+}
+
+.market-card.is-loss::after {
+    content: "❌";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 6.5rem;
+    opacity: 0.18;
+    pointer-events: none;
+    z-index: 0;
+    user-select: none;
+    filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.5));
 }
 
 .prediction-button.is-winning-option {
@@ -527,11 +553,18 @@ select {
 }
 
 .market-card {
+    position: relative;
+    overflow: hidden;
     min-width: 15.5rem;
     border: 1px solid rgba(214, 221, 231, 0.11);
     border-radius: 0.5rem;
     background: rgba(13, 16, 23, 0.42);
     padding: 0.7rem;
+}
+
+.market-card > * {
+    position: relative;
+    z-index: 1;
 }
 
 .market-card.strong {
