@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Betsy Board{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260712-shared-analysis-3">
+    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260801-vsin-hover-1">
     {% block extra_head %}{% endblock %}
 </head>
 <body data-consensus-url="{% url 'consensus_update' %}">
@@ -22,6 +22,9 @@
                 <a class="nav-link {% if request.resolver_match.url_name == 'board' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
                 <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>
                 <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
+                {% if raw_is_admin %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
+                {% endif %}
             </nav>
             <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
                 {% if user.is_authenticated %}
@@ -38,6 +41,7 @@
                         <button class="link-button" type="submit">Sign Out</button>
                     </form>
                 {% else %}
+                    <a class="link-button" href="{% url 'signup' %}" style="margin-right: 4px;">Sign Up</a>
                     <a class="link-button" href="{% url 'login' %}">Sign In</a>
                 {% endif %}
             </div>

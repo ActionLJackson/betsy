@@ -33,7 +33,7 @@ def main():
         },
         {
             "name": "SportsBettingDime Targeted Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "300"],
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
             "log": "monitor_sbd_all.log",
         },
         # {

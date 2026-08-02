@@ -98,8 +98,14 @@ async function pollAnalysis() {
     }
 }
 
-const POLL_INTERVAL_MS = 60000; // Poll once every 60 seconds (1 minute)
-const MAX_POLL_COUNT = 10;       // Stop auto-polling after 10 minutes (10 cycles)
+function getPollInterval() {
+    const root = document.querySelector("[data-analysis-detail]");
+    if (root && root.dataset.pollInterval) {
+        const val = parseInt(root.dataset.pollInterval, 10);
+        if (!isNaN(val) && val > 0) return val;
+    }
+    return 300000; // Default 5 minutes for VIP
+}
 
 let pollTimer = null;
 let pollCount = 0;
@@ -107,7 +113,8 @@ let pollCount = 0;
 function startPolling() {
     stopPolling();
     pollCount = 0;
-    pollTimer = window.setInterval(handlePollTick, POLL_INTERVAL_MS);
+    const intervalMs = getPollInterval();
+    pollTimer = window.setInterval(handlePollTick, intervalMs);
 }
 
 function stopPolling() {
@@ -154,7 +161,11 @@ document.addEventListener("click", async (event) => {
             : refresh
             ? root.dataset.refreshUrl
             : cancelAll.dataset.cancelUrl;
-        await postAnalysisAction(url);
+        const data = await postAnalysisAction(url);
+        if (runAll && data && data.redirect_url) {
+            window.location.assign(data.redirect_url);
+            return;
+        }
         await pollAnalysis();
         startPolling();
     } catch (error) {

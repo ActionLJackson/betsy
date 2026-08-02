@@ -7,13 +7,13 @@
     <div class="login-card">
         <p class="eyebrow">Private Market Board</p>
         <h1>Betsy Board</h1>
-        <p>Sign in to view board gaps and consensus picks.</p>
+        <p>Enter your username and pw to access Betsy GPT</p>
 
         {% if form.errors %}
             <div class="login-error">Invalid username or password.</div>
         {% endif %}
 
-        <form method="post" action="{% url 'login' %}">
+        <form method="post" action="{% url 'login' %}" id="login-form">
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ next }}">
             <div class="form-field">
@@ -24,8 +24,31 @@
                 <label for="{{ form.password.id_for_label }}">Password</label>
                 {{ form.password }}
             </div>
-            <button class="primary-button" type="submit">Sign In</button>
+            <button class="primary-button" type="submit" style="width: 100%; margin-top: 0.5rem;">Sign In</button>
         </form>
+        <p style="margin-top: 1.2rem; margin-bottom: 0; font-size: 0.85rem; text-align: center; color: var(--muted);">
+            Don't have an account? <a href="{% url 'signup' %}" style="color: var(--blue); font-weight: 700;">Sign Up</a>
+        </p>
     </div>
 </div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const loginForm = document.getElementById("login-form");
+    if (loginForm) {
+        loginForm.querySelectorAll("input").forEach(function (input) {
+            input.addEventListener("keydown", function (e) {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (typeof loginForm.requestSubmit === "function") {
+                        loginForm.requestSubmit();
+                    } else {
+                        loginForm.submit();
+                    }
+                }
+            });
+        });
+    }
+});
+</script>
 {% endblock %}

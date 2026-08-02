@@ -59,34 +59,51 @@ def heuristic_is_prop(pick_text):
         return True
     if any(marker in text for marker in game_markers):
         return False
+    if re.search(r'\b(over|under)\s*\(\d+(?:\.\d+)?\)', text):
+        return False
     return "[" in pick_text and "]" in pick_text and (" over " in f" {text} " or " under " in f" {text} ")
 
 
 def classify_bet_type(pick_text):
+    prompt = (
+        "Classify this sports bet as either a player prop or a standard game side/total. "
+        "Return only JSON in the form {\"type\": \"prop\"} or "
+        "{\"type\": \"side_total\"}.\nPick: " + pick_text
+    )
+    # 1. Try AnythingLLM (allm/agy) local API
+    try:
+        from openai import OpenAI
+        allm_host = os.environ.get("ALLM_HOST", "http://localhost:3001")
+        allm_key = os.environ.get("ALLM_API_KEY", "ZH09DE4-V8CM8CX-MPXBFCY-HZQSJE1")
+        client = OpenAI(base_url=f"{allm_host}/api/v1/openai", api_key=allm_key)
+        resp = client.chat.completions.create(
+            model="my-workspace",
+            messages=[{"role": "user", "content": prompt}],
+            timeout=5,
+        )
+        if resp.choices and resp.choices[0].message.content:
+            txt = resp.choices[0].message.content.strip()
+            txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt)
+            return json.loads(txt).get("type") == "prop"
+    except Exception:
+        pass
+
+    # 2. Vertex AI Gemini fallback
     try:
         import google.auth
         import vertexai
         from vertexai.generative_models import GenerativeModel
-    except ImportError:
-        return heuristic_is_prop(pick_text)
-
-    try:
         credentials, adc_project = google.auth.default(
             scopes=["https://www.googleapis.com/auth/cloud-platform"]
         )
         project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT") or adc_project
         location = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")
         vertexai.init(project=project, location=location, credentials=credentials)
-        prompt = (
-            "Classify this sports bet as either a player prop or a standard game side/total. "
-            "Return only JSON in the form {\"type\": \"prop\"} or "
-            "{\"type\": \"side_total\"}.\nPick: " + pick_text
-        )
         response_text = GenerativeModel("gemini-2.5-flash").generate_content(prompt).text.strip()
         response_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", response_text)
         return json.loads(response_text).get("type") == "prop"
     except Exception as exc:
-        print(f"Vertex classification failed; using heuristic: {exc}")
+        print(f"LLM classification failed; using heuristic: {exc}")
         return heuristic_is_prop(pick_text)
 
 

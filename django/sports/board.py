@@ -215,10 +215,16 @@ def attach_vsin_picks(rows):
                p.expert_name, p.pick_text, p.average_score, p.prop, p.mid, p.vsingameid
         FROM temp.picks p
         JOIN sports.data d ON (
-            p.sports_data_id = d.id
-            OR (
-                p.sports_data_id IS NULL
-                AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND p.vsingameid = d.dk_id
+            (
+                p.sports_data_id = d.id
+                OR (
+                    p.sports_data_id IS NULL
+                    AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND p.vsingameid = d.dk_id
+                )
+            )
+            AND (
+                p.vsingameid IS NULL OR p.vsingameid !~ '^[0-9]{8}'
+                OR d.date::date = to_date(substring(p.vsingameid from 1 for 8), 'YYYYMMDD')
             )
         )
         WHERE d.id IN %s;
@@ -241,7 +247,7 @@ def attach_vsin_picks(rows):
                     continue
                 seen_keys.add(dedup_key)
 
-                is_prop_flag = bool(is_prop) or is_derivative_or_prop(clean_text, is_prop)
+                is_prop_flag = is_derivative_or_prop(clean_text, is_prop)
 
                 picks_by_game[gid].append({
                     "mid": mid,
@@ -628,18 +634,28 @@ def best_signal(markets):
     }
 
 
-def format_top_signal_display(row, market):
+def format_top_signal_display(row, market, pick_override=None):
     away = row.get("away_team") or "Away"
     home = row.get("home_team") or "Home"
     key = market.get("key")
-    gap = market.get("combined_gap") or 0
+    gap = market.get("combined_gap")
     line_raw = market.get("line")
+
+    side = pick_override
+    if not side:
+        if gap is not None and gap != 0:
+            if key == "total":
+                side = "over" if gap > 0 else "under"
+            else:
+                side = "home" if gap > 0 else "away"
+        else:
+            side = market.get("sharp_pick") or market.get("betsy_side") or market.get("vsin_consensus_side") or "home"
 
     if key == "total":
         line_str = str(line_raw) if line_raw is not None else ""
-        side = "OVER" if gap > 0 else "UNDER"
-        display_game = f"{away} @ {home} {side} {line_str}".strip()
-        display_market = f"Total {side} {line_str}".strip()
+        side_upper = (side or "over").upper()
+        display_game = f"{away} @ {home} {side_upper} {line_str}".strip()
+        display_market = f"Total {side_upper} {line_str}".strip()
 
     elif key == "spread":
         try:
@@ -647,13 +663,11 @@ def format_top_signal_display(row, market):
         except (ValueError, TypeError):
             line_val = 0.0
 
-        if gap > 0:
-            # Home lean
+        if side == "home":
             spread_str = f"+{line_val:g}" if line_val > 0 else f"{line_val:g}"
             display_game = f"{away} @ {home} {spread_str}".strip()
             display_market = f"Spread {home} {spread_str}".strip()
         else:
-            # Away lean
             away_line = -line_val
             spread_str = f"+{away_line:g}" if away_line > 0 else f"{away_line:g}"
             display_game = f"{away} {spread_str} @ {home}".strip()
@@ -665,16 +679,14 @@ def format_top_signal_display(row, market):
         except (ValueError, TypeError):
             line_val = 0.0
 
-        ml_str = f"+{int(line_val)} ML" if line_val > 0 else f"{int(line_val)} ML" if line_val < 0 else "ML"
+        ml_str = f"+{int(line_val)}" if line_val > 0 else f"{int(line_val)}" if line_val < 0 else "ML"
 
-        if gap > 0:
-            # Home lean
-            display_game = f"{away} @ {home} {ml_str}".strip()
-            display_market = f"Moneyline {home} {ml_str}".strip()
-        else:
-            # Away lean
-            display_game = f"{away} {ml_str} @ {home}".strip()
+        if side == "away":
+            display_game = f"{away} ML {ml_str} @ {home}".strip()
             display_market = f"Moneyline {away} {ml_str}".strip()
+        else:
+            display_game = f"{away} @ {home} ML {ml_str}".strip()
+            display_market = f"Moneyline {home} {ml_str}".strip()
     else:
         display_game = f"{away} @ {home}"
         display_market = market.get("label", "")
@@ -718,6 +730,25 @@ def summarize_rows(rows):
                         pass
 
         for market in row["markets"]:
+            betsy_score = market.get("betsy_ai_score")
+            vsin_score = market.get("vsin_ai_score")
+            ai_score = betsy_score if betsy_score is not None else vsin_score
+
+            if ai_score is not None:
+                has_ai_grade = True
+                try:
+                    score_val = float(ai_score)
+                    if score_val >= 7.0:
+                        ai_picks_gt7_count += 1
+                        side_override = market.get("betsy_side") or market.get("vsin_consensus_side")
+                        disp_g, _ = format_top_signal_display(row, market, pick_override=side_override)
+                        display_str = f"{disp_g} [AI: {score_val}]"
+                        if display_str not in seen_ai_graded:
+                            seen_ai_graded.add(display_str)
+                            ai_graded_games_list.append(display_str)
+                except (ValueError, TypeError):
+                    pass
+
             if market["combined_gap"] is None:
                 continue
             market_count += 1
@@ -743,18 +774,6 @@ def summarize_rows(rows):
                 if disp_g not in seen_actionable:
                     seen_actionable.add(disp_g)
                     actionable_games_list.append(disp_g)
-
-            if market.get("vsin_ai_score") is not None:
-                has_ai_grade = True
-                try:
-                    if float(market["vsin_ai_score"]) > 7.0:
-                        ai_picks_gt7_count += 1
-                        disp_g, _ = format_top_signal_display(row, market)
-                        if disp_g not in seen_ai_graded:
-                            seen_ai_graded.add(disp_g)
-                            ai_graded_games_list.append(disp_g)
-                except (ValueError, TypeError):
-                    pass
 
         if has_ai_grade:
             ai_graded_games.add(game_id)
@@ -951,8 +970,6 @@ def team_matches_text(team_name, text):
 
 
 def is_derivative_or_prop(text, is_prop_db=False):
-    if is_prop_db:
-        return True
     if not text:
         return False
     txt = text.upper()
@@ -965,7 +982,12 @@ def is_derivative_or_prop(text, is_prop_db=False):
     for kw in prop_keywords:
         if re.search(r'\b' + re.escape(kw) + r'\b', txt) or f"[{kw}]" in txt:
             return True
-    return False
+
+    # Standard game total or game side (e.g. "Yankees at Cubs - UNDER (6.5) (-115)")
+    if re.search(r'\b(OVER|UNDER)\s*\(\d+(?:\.\d+)?\)', txt) or re.search(r'MONEY\s*LINE|RUN\s*LINE', txt):
+        return False
+
+    return bool(is_prop_db)
 
 
 def categorize_vsin_pick(pick_text, away_team, home_team):

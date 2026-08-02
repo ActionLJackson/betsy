@@ -686,6 +686,13 @@ def refresh_vsin_picks_no_slack():
 
         deduplicate_temp_picks(c)
         conn.close()
+
+        # Automatically link any new/unlinked VSiN picks to games in sports.data
+        try:
+            from backfill_vsin_game_links import match_picks
+            match_picks(use_llm=False, days=7)
+        except Exception as link_exc:
+            print(f"[vsin] Game link backfill warning: {link_exc}")
     except Exception as db_exc:
         print(f"[vsin] Database sync error: {db_exc}")
 
@@ -719,17 +726,16 @@ def deduplicate_temp_picks(cursor):
             vs_clean = (vs_id or "").strip().lower()
             
             # Determine match date:
-            # 1. sports.data.date if linked
-            # 2. vsingameid YYYYMMDD prefix (e.g. 20260731WNBA06113 -> 2026-07-31)
+            # 1. vsingameid YYYYMMDD prefix (e.g. 20260731WNBA06113 -> 2026-07-31)
+            # 2. sports.data.date if linked
             # 3. fallback to created_at.date()
             match_date_str = ""
-            if sd_match_date:
-                match_date_str = str(sd_match_date)
-            elif vs_clean:
+            if vs_clean:
                 m_dt = re.search(r'^(\d{4})(\d{2})(\d{2})', vs_clean)
                 if m_dt:
                     match_date_str = f"{m_dt.group(1)}-{m_dt.group(2)}-{m_dt.group(3)}"
-            
+            if not match_date_str and sd_match_date:
+                match_date_str = str(sd_match_date)
             if not match_date_str and created_at:
                 match_date_str = str(created_at.date())
 

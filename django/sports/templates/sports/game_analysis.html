@@ -12,6 +12,7 @@
     data-status-url="{% url 'analysis_status' snapshot.id %}"
     data-run-all-url="{% url 'run_all_analysis' snapshot.id %}"
     data-refresh-url="{% url 'refresh_game_data' snapshot.id %}"
+    data-poll-interval="{% if is_admin %}30000{% else %}300000{% endif %}"
 >
     <div class="detail-breadcrumb"><a href="{% url 'board' %}">Market Board</a><span>/</span><span>Shared Analysis</span></div>
 
@@ -174,5 +175,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/analysis.js' %}?v=20260712-shared-analysis-3"></script>
+<script src="{% static 'sports/analysis.js' %}?v=20260801-vsin-hover-1"></script>
 {% endblock %}

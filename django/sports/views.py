@@ -3,11 +3,15 @@ import json
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from django.contrib import messages
+from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.models import User
 from django.db import DatabaseError, connection
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -49,6 +53,7 @@ from .models import (
     MyView,
     MyViewTennis,
     MyViewTotal,
+    UserProfile,
     VsinPick,
 )
 from .vsin import (
@@ -75,6 +80,20 @@ def clamp_int(value, default, min_val=None, max_val=None):
     if min_val is not None and max_val is not None:
         return max(min_val, min(parsed, max_val))
     return parsed
+
+
+def signup(request):
+    if request.user.is_authenticated:
+        return redirect("board")
+    if request.method == "POST":
+        form = UserCreationForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            return redirect("board")
+    else:
+        form = UserCreationForm()
+    return render(request, "registration/signup.html", {"form": form})
 
 
 @login_required
@@ -332,6 +351,8 @@ def analysis_queue(request):
         
         for provider in ['openai', 'gemini', 'claude']:
             attempt = attempts_by_provider.get(provider)
+            status = 'not_started'
+            score = None
             if attempt:
                 status = attempt.status
                 score = attempt.score
@@ -342,8 +363,6 @@ def analysis_queue(request):
                     if score is not None:
                         total_score += score
                         scored_count += 1
-            else:
-                status = 'not_started'
             
             providers_status[provider] = {
                 'status': status,
@@ -389,6 +408,7 @@ def my_view_list_total(request):
 @login_required
 def my_view_tennis(request):
     data = MyViewTennis.objects.all()
+    strdate = date.today().strftime("%Y-%m-%d")
     return render(request, "sports/tennis-" + strdate + ".html", {'data': data})
 
 
@@ -569,8 +589,25 @@ def analysis_status(request, snapshot_id):
 @require_POST
 def run_all_analysis(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
-    attempt_ids = queue_all_providers(snapshot, request.user)
-    return JsonResponse({"ok": True, "queued": len(attempt_ids)})
+    new_snapshot = create_snapshot(
+        snapshot.sports_data_id,
+        snapshot.market,
+        snapshot.pick,
+        requested_by=request.user,
+    )
+    attempt_ids = queue_all_providers(new_snapshot, request.user)
+    redirect_url = reverse(
+        "game_analysis_detail",
+        args=[snapshot.sports_data_id, snapshot.market, snapshot.pick],
+    )
+    return JsonResponse(
+        {
+            "ok": True,
+            "queued": len(attempt_ids),
+            "new_snapshot_id": str(new_snapshot.pk),
+            "redirect_url": redirect_url,
+        }
+    )
 
 
 @login_required
@@ -615,3 +652,115 @@ def consensus_counts(sports_data_id, market):
     for row in rows:
         counts[row["pick"]] = row["total"]
     return counts
+
+
+@login_required
+def user_management(request):
+    user = request.user
+    is_joe = user.username.lower() == 'joe'
+    profile = getattr(user, 'profile', None)
+    is_admin_user = user.is_superuser or user.is_staff or is_joe or (profile and profile.role == 'ADMIN')
+
+    if not is_admin_user:
+        messages.error(request, "Access denied. Admin privileges required.")
+        return redirect('board')
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        target_user_id = request.POST.get("user_id")
+        target_user = get_object_or_404(User, id=target_user_id)
+
+        is_target_protected = target_user.username.lower() == 'joe' or target_user.is_superuser
+
+        if action == "change_role":
+            new_role = request.POST.get("role")
+            if new_role in ['FREE', 'VIP', 'ADMIN']:
+                if is_target_protected and new_role != 'ADMIN':
+                    messages.error(request, f"Cannot downgrade superadmin '{target_user.username}'.")
+                else:
+                    user_prof, _ = UserProfile.objects.get_or_create(user=target_user)
+                    user_prof.role = new_role
+                    user_prof.save()
+
+                    if new_role == 'ADMIN':
+                        target_user.is_staff = True
+                    elif not is_target_protected:
+                        target_user.is_staff = False
+                    target_user.save()
+
+                    messages.success(request, f"Role for user '{target_user.username}' successfully updated to {new_role}.")
+
+        elif action == "toggle_active":
+            if is_target_protected and target_user.is_active:
+                messages.error(request, f"Cannot disable superadmin '{target_user.username}'.")
+            else:
+                target_user.is_active = not target_user.is_active
+                target_user.save()
+                status_str = "activated" if target_user.is_active else "disabled"
+                messages.success(request, f"User account '{target_user.username}' has been {status_str}.")
+
+        return redirect('user_management')
+
+    # GET params: Search & Filters
+    q = (request.GET.get('q') or '').strip()
+    role_filter = (request.GET.get('role') or 'ALL').upper()
+    status_filter = (request.GET.get('status') or 'ALL').lower()
+
+    users_qs = User.objects.all().select_related('profile').order_by('-date_joined')
+
+    if q:
+        users_qs = users_qs.filter(Q(username__icontains=q) | Q(email__icontains=q))
+
+    if status_filter == 'active':
+        users_qs = users_qs.filter(is_active=True)
+    elif status_filter == 'disabled':
+        users_qs = users_qs.filter(is_active=False)
+
+    users = list(users_qs)
+
+    total_users_count = User.objects.count()
+    disabled_count = User.objects.filter(is_active=False).count()
+    admin_count = 0
+    vip_count = 0
+    free_count = 0
+
+    all_profiles = {p.user_id: p for p in UserProfile.objects.all()}
+
+    for u in User.objects.all():
+        p = all_profiles.get(u.id)
+        r = p.role if p else ('ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'VIP')
+        if r == 'ADMIN':
+            admin_count += 1
+        elif r == 'VIP':
+            vip_count += 1
+        elif r == 'FREE':
+            free_count += 1
+
+    filtered_users = []
+    for u in users:
+        p = all_profiles.get(u.id)
+        if not p:
+            default_r = 'ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'VIP'
+            p, _ = UserProfile.objects.get_or_create(user=u, defaults={'role': default_r})
+        u.role_val = p.role
+
+        if role_filter != 'ALL' and p.role != role_filter:
+            continue
+        filtered_users.append(u)
+
+    context = {
+        'users_list': filtered_users,
+        'q': q,
+        'selected_role': role_filter,
+        'selected_status': status_filter,
+        'role_choices': [('ALL', 'All Roles'), ('FREE', 'Free'), ('VIP', 'VIP'), ('ADMIN', 'Admin')],
+        'status_choices': [('ALL', 'All Statuses'), ('active', 'Active'), ('disabled', 'Disabled')],
+        'stats': {
+            'total': total_users_count,
+            'admin': admin_count,
+            'vip': vip_count,
+            'free': free_count,
+            'disabled': disabled_count,
+        }
+    }
+    return render(request, 'sports/user_management.html', context)

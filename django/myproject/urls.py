@@ -20,10 +20,14 @@ from django.urls import path, include
 from django.views.generic import RedirectView
 from django.http import HttpResponse
 
+from sports import views as sports_views
+
 urlpatterns = [
     path('', RedirectView.as_view(pattern_name='board', permanent=False)),
+    path('signup/', sports_views.signup, name='signup'),
     path('favicon.ico', lambda request: HttpResponse(status=204)),
     path('admin/', admin.site.urls),
+    path('accounts/signup/', sports_views.signup),
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
 ]

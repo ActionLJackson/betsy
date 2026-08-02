@@ -163,7 +163,6 @@ def get_or_create_shared_snapshot(sports_data_id, market, pick, requested_by=Non
     if snapshot:
         return snapshot, False
     snapshot = create_snapshot(sports_data_id, market, pick, requested_by)
-    queue_all_providers(snapshot, requested_by)
     return snapshot, True
 
 

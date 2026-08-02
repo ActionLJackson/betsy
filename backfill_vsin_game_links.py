@@ -11,6 +11,8 @@ import gzip
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import unicodedata
@@ -236,7 +238,8 @@ def match_picks(use_llm=False, days=30):
         # 2. Text team extraction match
         if not matched_gid and pick_text:
             # Pattern A: "Team A vs/at Team B"
-            m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', pick_text, re.IGNORECASE)
+            clean_text = re.sub(r'\([^)]*\)', '', pick_text)
+            m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', clean_text, re.IGNORECASE)
             if m_vs:
                 t1, t2 = norm_team(m_vs.group(1)), norm_team(m_vs.group(2))
                 if (pdate_str, t1, t2) in sports_by_date_teams:
@@ -274,7 +277,7 @@ def match_picks(use_llm=False, days=30):
                 is_tennis = any(s in sport_upper for s in ["TEN", "TENNIS"])
                 is_target = is_tennis or any(s in sport_upper for s in ["UFC", "MMA", "CBASE"])
                 if is_target:
-                    max_days = 0 if is_tennis else 1
+                    max_days = 1
                     if m_vs:
                         p1_raw = re.sub(r'.*?-\s*', '', m_vs.group(1)).strip()
                         p2_raw = re.sub(r'\s*\[.*', '', m_vs.group(2)).strip()
@@ -288,15 +291,15 @@ def match_picks(use_llm=False, days=30):
                                         break
                             if matched_gid: break
 
-                    # Single player fallback ONLY for non-tennis individual sports on exact date
-                    if not matched_gid and not is_tennis:
+                    # Single player fallback for individual sports
+                    if not matched_gid:
                         players = re.findall(r'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)', pick_text)
                         for pl in players:
                             if pl.lower() in ('money line', 'run line', 'game total', 'team total', 'units', 'vsin jolt'):
                                 continue
                             for (na, nh), c_list in sports_teams_only.items():
                                 for c_gid, c_date, c_away, c_home in c_list:
-                                    if c_date == pdate_str:
+                                    if c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
                                         if match_person_names(pl, c_away) or match_person_names(pl, c_home):
                                             matched_gid = c_gid
                                             break
@@ -311,50 +314,71 @@ def match_picks(use_llm=False, days=30):
         else:
             remaining_unlinked.append(pick)
 
-    # 3. Optional LLM Matching Fallback with Gemini 2.5 Flash
+    # 3. Intelligent LLM Matching Fallback with agy CLI (or Gemini fallback)
     llm_matched_count = 0
-    if use_llm and HAS_GENAI and remaining_unlinked:
-        gemini_key = os.environ.get("GEMINI_API_KEY")
-        if gemini_key:
-            genai_client = genai.Client(api_key=gemini_key)
-            print(f"\nStep 4: Running Gemini 2.5 Flash intelligent matching on {len(remaining_unlinked)} unmatched picks...")
-            for pick in remaining_unlinked[:50]: # limit batch size
-                mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
-                if not pick_text:
-                    continue
-                pdate_str = str(created_at.date()) if created_at else ""
-                candidates = sports_by_date_list.get(pdate_str, [])
-                if not candidates:
-                    continue
+    if use_llm and remaining_unlinked:
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI on {len(remaining_unlinked)} unmatched picks...")
+        agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
 
-                c_fmt = [f"ID: {c[0]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
-                prompt = (
-                    f"Match the VSiN pick to the correct Game ID from candidate games.\n"
-                    f"Pick: '{pick_text}'\n"
-                    f"Candidates:\n{json.dumps(c_fmt, indent=2)}\n"
-                    f"Return ONLY JSON: {{\"matched_game_id\": <int or null>}}"
-                )
+        for pick in remaining_unlinked[:50]:  # limit batch size
+            mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
+            if not pick_text:
+                continue
+            pdate_str = str(created_at.date()) if created_at else ""
+            candidates = sports_by_date_list.get(pdate_str, [])
+            if not candidates:
+                continue
+
+            c_fmt = [f"ID: {c[0]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
+            prompt = (
+                f"Match the VSiN pick to the correct Game ID from candidate games.\n"
+                f"Pick: '{pick_text}'\n"
+                f"Candidates:\n{json.dumps(c_fmt, indent=2)}\n"
+                f"Return ONLY JSON: {{\"matched_game_id\": <int or null>}}"
+            )
+            txt = None
+            llm_source = None
+
+            # 1) agy CLI method
+            if os.path.exists(agy_path):
                 try:
-                    time.sleep(1.5)
-                    resp = genai_client.models.generate_content(
-                        model='gemini-2.5-flash',
-                        contents=prompt
-                    )
-                    txt = resp.text or ""
-                    m_id = re.search(r'"matched_game_id":\s*(\d+)', txt)
-                    if m_id:
-                        mgid = int(m_id.group(1))
-                        cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
-                        llm_matched_count += 1
-                        print(f"   [Gemini Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
-                except Exception as exc:
-                    print(f"   [Gemini Exception] {exc}")
+                    res = subprocess.run([agy_path, prompt], capture_output=True, text=True, timeout=60)
+                    text = res.stdout or ""
+                    if text:
+                        txt = text
+                        llm_source = "agy_cli"
+                except Exception as e:
+                    print(f"   [agy CLI Error] {e}")
+
+            # 2) Gemini 2.5 Flash fallback if agy CLI not available or returns empty
+            if not txt and HAS_GENAI:
+                gemini_key = os.environ.get("GEMINI_API_KEY")
+                if gemini_key:
+                    try:
+                        genai_client = genai.Client(api_key=gemini_key)
+                        resp = genai_client.models.generate_content(
+                            model='gemini-2.5-flash',
+                            contents=prompt
+                        )
+                        if resp.text:
+                            txt = resp.text
+                            llm_source = "Gemini"
+                    except Exception as exc:
+                        print(f"   [Gemini Exception] {exc}")
+
+            if txt:
+                m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                if m_id:
+                    mgid = int(m_id.group(1))
+                    cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
+                    llm_matched_count += 1
+                    print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
 
     print("\n" + "=" * 50)
     print("Backfill Summary:")
     print(f"  Picks Linked via Gamecode:   {linked_gamecode_count}")
     print(f"  Picks Linked via Team Match: {linked_team_count}")
-    print(f"  Picks Linked via Gemini:     {llm_matched_count}")
+    print(f"  Picks Linked via LLM:        {llm_matched_count}")
     print(f"  Total Newly Linked:          {linked_gamecode_count + linked_team_count + llm_matched_count}")
     print(f"  Remaining Unlinked:          {len(remaining_unlinked) - llm_matched_count}")
     print("=" * 50)

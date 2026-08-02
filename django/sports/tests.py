@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from .analysis import score_from_text, selection_text
+from .models import GameAnalysisSnapshot, ModelAnalysisAttempt
+from .analysis import get_or_create_shared_snapshot, score_from_text, selection_text
 from .auto_alerts import (
     market_uses_pikkit,
     market_source_keys,
@@ -445,3 +447,125 @@ class VsinViewsAndPropMatchingTests(TestCase):
         matched = resolve_prop_player_team_game(candidates, "MLB", "Aaron Judge Over 0.5 HRs")
         self.assertIsNotNone(matched)
         self.assertEqual(matched[3], "New York Yankees")
+
+    def test_signup_get(self):
+        client = Client()
+        response = client.get(reverse("signup"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Create Account")
+
+    def test_signup_post_creates_user(self):
+        client = Client()
+        response = client.post(
+            reverse("signup"),
+            {
+                "username": "newsignupuser",
+                "password1": "ComplexPassword123!",
+                "password2": "ComplexPassword123!",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(User.objects.filter(username="newsignupuser").exists())
+
+    def test_analysis_queue_view_handles_missing_attempts(self):
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=101,
+            market="money_line",
+            pick="Yankees ML",
+            selection_text="Yankees ML",
+            context_hash="testhash123",
+            requested_by=self.user,
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="gemini",
+            status="pending",
+        )
+        response = self.client.get(reverse("analysis_queue"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Yankees ML")
+
+    @patch("sports.views.queue_all_providers")
+    @patch("sports.views.create_snapshot")
+    def test_run_all_analysis_creates_new_snapshot(self, mock_create_snapshot, mock_queue_all):
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=1,
+            market="spread",
+            pick="home",
+            selection_text="Home Spread",
+            context_hash="hash1",
+            raw_data={"game": {"away_team": "Away", "home_team": "Home"}},
+            requested_by=self.user,
+        )
+        new_snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=1,
+            market="spread",
+            pick="home",
+            selection_text="Home Spread",
+            context_hash="hash2",
+            raw_data={"game": {"away_team": "Away", "home_team": "Home"}},
+            requested_by=self.user,
+        )
+        mock_create_snapshot.return_value = new_snapshot
+        mock_queue_all.return_value = [10, 11, 12]
+
+        url = reverse("run_all_analysis", args=[snapshot.id])
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data.get("ok"))
+        self.assertIn("redirect_url", data)
+        self.assertEqual(data.get("new_snapshot_id"), str(new_snapshot.id))
+        mock_create_snapshot.assert_called_once_with(1, "spread", "home", requested_by=self.user)
+        mock_queue_all.assert_called_once_with(new_snapshot, self.user)
+
+    @patch("sports.analysis.queue_all_providers")
+    @patch("sports.analysis.create_snapshot")
+    @patch("sports.analysis.latest_snapshot")
+    def test_get_or_create_shared_snapshot_does_not_queue_models(self, mock_latest, mock_create, mock_queue):
+        mock_latest.return_value = None
+        fake_snapshot = SimpleNamespace(id="snap-123")
+        mock_create.return_value = fake_snapshot
+
+        snapshot, created = get_or_create_shared_snapshot(10, "spread", "home", requested_by=self.user)
+
+        self.assertTrue(created)
+        self.assertEqual(snapshot, fake_snapshot)
+        mock_queue.assert_not_called()
+
+    def test_user_management_access_control(self):
+        regular_user = User.objects.create_user(username="reg_user", password="password")
+        admin_user = User.objects.create_user(username="adm_user", password="password", is_staff=True)
+
+        self.client.force_login(regular_user)
+        res_denied = self.client.get(reverse("user_management"))
+        self.assertEqual(res_denied.status_code, 302)
+
+        self.client.force_login(admin_user)
+        res_ok = self.client.get(reverse("user_management"))
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertContains(res_ok, "User Administration")
+
+    def test_user_management_change_role_and_toggle_active(self):
+        admin_user = User.objects.create_user(username="joe", password="password", is_superuser=True)
+        target_user = User.objects.create_user(username="target_user", password="password")
+        self.client.force_login(admin_user)
+
+        response = self.client.post(reverse("user_management"), {
+            "action": "change_role",
+            "user_id": target_user.id,
+            "role": "VIP",
+        })
+        self.assertEqual(response.status_code, 302)
+        target_user.refresh_from_db()
+        self.assertEqual(target_user.profile.role, "VIP")
+
+        response = self.client.post(reverse("user_management"), {
+            "action": "toggle_active",
+            "user_id": target_user.id,
+        })
+        self.assertEqual(response.status_code, 302)
+        target_user.refresh_from_db()
+        self.assertFalse(target_user.is_active)
+
+

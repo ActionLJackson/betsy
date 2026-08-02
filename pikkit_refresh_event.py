@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Refresh sports.data rows from stored Pikkit event IDs."""
 
+from datetime import datetime
 import argparse
 import gzip
 import json
@@ -250,6 +251,12 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
         print(f"Row {row['id']}: No Pikkit event ID is stored.", file=sys.stderr)
         return False
 
+    # Check if game start time has already passed according to sports.data row.date
+    game_date = row.get("date")
+    if game_date and isinstance(game_date, datetime) and game_date <= datetime.now():
+        print(f"Row {row['id']}: Game start time ({game_date}) has already passed (started/in progress). Skipping update.", file=sys.stderr)
+        return False
+
     cache_gz = os.path.join("pikkit_splits", f"response_{event_id}.json.gz")
     cache_json = os.path.join("pikkit_splits", f"response_{event_id}.json")
     os.makedirs("pikkit_splits", exist_ok=True)
@@ -282,6 +289,12 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
 
     if not event_data:
         print(f"Row {row['id']}: Pikkit returned no data for event {event_id}.", file=sys.stderr)
+        return False
+
+    info = event_data.get("info") or {}
+    status = (info.get("status") or "").lower()
+    if status in ("live", "in_progress", "closed") or (status and status not in ("not_started", "delayed")):
+        print(f"Row {row['id']}: Pikkit event status is '{status}' (game in progress/started). Skipping update.", file=sys.stderr)
         return False
 
     values = extract_event_values(event_data, row.get("sport") or "")
@@ -324,10 +337,10 @@ def main():
     parser = argparse.ArgumentParser(description="Refresh sports.data rows from Pikkit event IDs")
     parser.add_argument("--sports-data-id", type=int, help="ID of single row to refresh")
     parser.add_argument("--all-open", action="store_true", help="Refresh all non-final rows that have a pk_id")
-    parser.add_argument("--within-minutes", type=int, default=120, help="Only fetch open games starting within N minutes of start time or already started (default: 300)")
+    parser.add_argument("--within-minutes", type=int, default=30, help="Only fetch unstarted games starting within N minutes of start time (default: 30)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
-    parser.add_argument("--sleep", "--delay", type=float, default=7.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
+    parser.add_argument("--sleep", "--delay", type=float, default=10.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -358,33 +371,33 @@ def main():
 
             if args.sports_data_id:
                 cursor.execute(
-                    "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE id = %s",
+                    "SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE id = %s",
                     (args.sports_data_id,),
                 )
                 result = cursor.fetchone()
                 if not result:
                     print(f"sports.data row {args.sports_data_id} was not found.", file=sys.stderr)
                     return 1
-                row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), result))
+                row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), result))
                 success = refresh_single_row(
                     cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay
                 )
                 return 0 if success else 1
             else:
-                # Refresh non-final rows with pk_id within start window
+                # Refresh unstarted rows with pk_id within start window
                 if args.ignore_window or (args.within_minutes is not None and args.within_minutes < 0):
                     cursor.execute(
-                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) ORDER BY date DESC"
+                        "SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date > NOW() ORDER BY date DESC"
                     )
-                    window_msg = "all-time"
+                    window_msg = "all-time unstarted"
                 else:
                     cursor.execute(
-                        "SELECT id, pk_id, sport, away_team, home_team FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date >= (NOW() - INTERVAL '1 day') AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
+                        "SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date > NOW() AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
                         (args.within_minutes,),
                     )
-                    window_msg = f"within {args.within_minutes}m of start time"
+                    window_msg = f"starting within {args.within_minutes}m (unstarted)"
 
-                rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team"), r)) for r in cursor.fetchall()]
+                rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
                 print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
                 count = 0
                 for r in rows:

@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('', views.board, name='board'),
+    path('signup/', views.signup, name='signup'),
     path('vip/', views.board, name='board_vip'),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
@@ -44,6 +45,7 @@ urlpatterns = [
         views.refresh_game_data,
         name='refresh_game_data',
     ),
+    path('admin/users/', views.user_management, name='user_management'),
     path(
         'api/analysis/<uuid:snapshot_id>/cancel/',
         views.cancel_all_analysis,
