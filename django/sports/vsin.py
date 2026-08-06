@@ -221,7 +221,7 @@ def provider_rows(db_pick):
     for label, score_attr, text_attr in (
         ("OpenAI", "score_openai", "prediction_openai_text"),
         ("Gemini", "score_gemini", "prediction_gemini_text"),
-        ("DeepSeek R1", "score_claude", "prediction_claude_text"),
+        ("Claude Sonnet", "score_claude", "prediction_claude_text"),
         ("Grok", "score_grok", "prediction_grok_text"),
         ("Kimi", "score_kimi", "prediction_kimi_text"),
     ):

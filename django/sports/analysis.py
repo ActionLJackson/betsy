@@ -42,10 +42,10 @@ PROVIDERS = {
         "default_timeout": 900,
     },
     "claude": {
-        "label": "DeepSeek R1",
-        "directory": "deepseek",
-        "script": "deepseek-r1.sh",
-        "timeout_env": "DEEPSEEK_ANALYSIS_TIMEOUT",
+        "label": "Claude Sonnet",
+        "directory": "claude",
+        "script": "claude-fable.sh",
+        "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
 }

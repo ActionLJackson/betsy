@@ -51,7 +51,7 @@ python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Kimi 3: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Claude Sonnet 4.6: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
