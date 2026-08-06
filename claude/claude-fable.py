@@ -286,7 +286,7 @@ def generate():
             context_blocks.append(block)
 
     input_text = build_input_text(prompt, context_blocks)
-    model = os.environ.get("CLAUDE_MODEL", "Claude Sonnet 4.6 (Thinking)")
+    model = os.environ.get("CLAUDE_MODEL", "Claude Opus 4.6 (Thinking)")
     prediction = run_claude_sonnet_agy(input_text, model=model)
 
     if not prediction:

@@ -42,7 +42,7 @@ PROVIDERS = {
         "default_timeout": 900,
     },
     "claude": {
-        "label": "Claude Sonnet",
+        "label": "Claude Opus",
         "directory": "claude",
         "script": "claude-fable.sh",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
