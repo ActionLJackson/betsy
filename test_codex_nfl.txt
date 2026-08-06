@@ -1,0 +1,15 @@
+{
+  "analysis": "DraftKings lists Carolina -1.5 (-105), Arizona +1.5 (-115), Panthers moneyline -120, Cardinals +100, and a 34.5 total. Arizona +1.5 is the preferred side, but only for a small stake. DK splits favor Arizona beneath the surface: Carolina has 43% of spread tickets but only 32% of spread handle, while its moneyline has 56% of tickets but just 25% of handle. That suggests larger wagers backing Arizona. The game is a neutral-site preseason exhibition in Canton, and extensive lineup rotation makes the outcome unusually volatile.",
+  "prediction": "lean_agree",
+  "confidence_score": 6.4,
+  "supporting_factors": [
+    "Recommended selection: Arizona Cardinals +1.5 (-115).",
+    "Current DraftKings market: Carolina -1.5 (-105), Arizona +1.5 (-115), Carolina ML -120, Arizona ML +100, total 34.5 (-110 both ways), as shown in the [August 6 odds table](https://cleatz.com/nfl/lines/panthers-vs-cardinals-odds-august-6-2026/).",
+    "DK spread splits imply Arizona holds 57% of tickets and 68% of handle, an 11-point positive cash gap.",
+    "DK moneyline splits imply Arizona holds only 44% of tickets but 75% of handle, a strong larger-wager signal.",
+    "Arizona's new coaching staff has additional incentive to evaluate rookie quarterback Carson Beck and install its system.",
+    "Carolina's greater quarterback experience is the main counterargument, while the neutral venue eliminates meaningful Arizona home-field advantage.",
+    "Hall of Fame Game rotations, limited game-planning, and heavy use of reserves keep confidence below strong-bet territory."
+  ],
+  "keyword": ""
+}

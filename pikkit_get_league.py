@@ -229,7 +229,7 @@ def get_row_list_for_csv(csv_filename, row_dict):
             'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
             'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
             'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-            'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            'lm_total_change', 'lm_spread_change', 'lm_ml_change', 'is_final'
         ]
     
     row_list = []
@@ -253,7 +253,7 @@ def write_csv_headers_if_needed(csv_filename):
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change', 'is_final'
             ]
             writer.writerow(header)
 
@@ -398,8 +398,10 @@ if __name__ == "__main__":
                     print(f"Extracting Data: {road_team} @ {home_team}")
                     
                     # Scores
-                    home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
-                    road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                    home_score_raw = (event_context.get('home') or {}).get('score')
+                    road_score_raw = (event_context.get('away') or {}).get('score')
+                    home_points = home_score_raw if home_score_raw is not None else ""
+                    road_points = road_score_raw if road_score_raw is not None else ""
                     
                     # Community overall stats
                     community = event_data.get('community') or {}
@@ -452,6 +454,9 @@ if __name__ == "__main__":
                                 moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
                                 break
                     
+                    event_status = (info.get('status') or '').lower()
+                    is_final_game = (event_status in ('closed', 'final'))
+
                     # Define row data
                     row_dict = {
                         'event_id': extracted_event_id,
@@ -481,7 +486,8 @@ if __name__ == "__main__":
                         'over_total_handle_pct': over_total_handle_pct,
                         'lm_total_change': lm_total_change,
                         'lm_spread_change': lm_spread_change,
-                        'lm_ml_change': lm_ml_change
+                        'lm_ml_change': lm_ml_change,
+                        'is_final': 'true' if is_final_game else 'false'
                     }
                     row = get_row_list_for_csv(csv_filename, row_dict)
 

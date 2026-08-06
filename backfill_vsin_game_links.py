@@ -33,16 +33,36 @@ except ImportError:
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 MLB_MAP = {
-    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
-    'WSH': 'Washington Nationals', 'MIA': 'Miami Marlins', 'CHC': 'Chicago Cubs',
-    'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals', 'CIN': 'Cincinnati Reds',
-    'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers', 'SD': 'San Diego Padres',
-    'SF': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies',
-    'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox',
-    'TB': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
-    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
-    'KC': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
-    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+    'NYM': 'New York Mets', 'METS': 'New York Mets',
+    'ATL': 'Atlanta Braves', 'BRAVES': 'Atlanta Braves',
+    'PHI': 'Philadelphia Phillies', 'PHILLIES': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'NATIONALS': 'Washington Nationals', 'NATS': 'Washington Nationals',
+    'MIA': 'Miami Marlins', 'MARLINS': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'CUBS': 'Chicago Cubs',
+    'MIL': 'Milwaukee Brewers', 'BREWERS': 'Milwaukee Brewers',
+    'STL': 'St. Louis Cardinals', 'CARDINALS': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'REDS': 'Cincinnati Reds',
+    'PIT': 'Pittsburgh Pirates', 'PIRATES': 'Pittsburgh Pirates',
+    'LAD': 'Los Angeles Dodgers', 'LA': 'Los Angeles Dodgers', 'DODGERS': 'Los Angeles Dodgers',
+    'SD': 'San Diego Padres', 'SDG': 'San Diego Padres', 'PADRES': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'SFO': 'San Francisco Giants', 'GIANTS': 'San Francisco Giants',
+    'ARI': 'Arizona Diamondbacks', 'DIAMONDBACKS': 'Arizona Diamondbacks', 'DBACKS': 'Arizona Diamondbacks', 'D-BACKS': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'ROCKIES': 'Colorado Rockies',
+    'NYY': 'New York Yankees', 'YANKEES': 'New York Yankees',
+    'BAL': 'Baltimore Orioles', 'ORIOLES': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'RED SOX': 'Boston Red Sox',
+    'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays', 'RAYS': 'Tampa Bay Rays',
+    'TOR': 'Toronto Blue Jays', 'BLUE JAYS': 'Toronto Blue Jays', 'JAYS': 'Toronto Blue Jays',
+    'CLE': 'Cleveland Guardians', 'GUARDIANS': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'TWINS': 'Minnesota Twins',
+    'DET': 'Detroit Tigers', 'TIGERS': 'Detroit Tigers',
+    'CWS': 'Chicago White Sox', 'CHW': 'Chicago White Sox', 'WHITE SOX': 'Chicago White Sox',
+    'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals', 'ROYALS': 'Kansas City Royals',
+    'HOU': 'Houston Astros', 'ASTROS': 'Houston Astros',
+    'TEX': 'Texas Rangers', 'RANGERS': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'MARINERS': 'Seattle Mariners',
+    'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics', 'ATHLETICS': 'Oakland Athletics',
+    'LAA': 'Los Angeles Angels', 'ANGELS': 'Los Angeles Angels'
 }
 
 
@@ -56,9 +76,9 @@ def remove_accents(input_str):
 def norm_team(t):
     if not t:
         return ''
-    if t.upper() in MLB_MAP:
-        t = MLB_MAP[t.upper()]
-    t = re.sub(r'\[.*?\]', '', t)
+    t_clean = re.sub(r'\[.*?\]', '', t).strip()
+    if t_clean.upper() in MLB_MAP:
+        t = MLB_MAP[t_clean.upper()]
     return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
 
 
@@ -142,7 +162,38 @@ def match_person_names(n1, n2):
     return False
 
 
-def match_picks(use_llm=False, days=30):
+def fast_text_date_extract(pick_text, created_at):
+    if not pick_text or not created_at:
+        return None
+    m = re.search(r'\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})\b', pick_text, re.I)
+    if m:
+        try:
+            m_str, d_str = m.group(1), m.group(2)
+            dt = datetime.strptime(f"{m_str} {d_str} {created_at.year}", "%b %d %Y")
+            return dt.strftime("%Y-%m-%d")
+        except Exception:
+            pass
+    return None
+
+
+def extract_match_date(vsingameid, pick_text, created_at):
+    if vsingameid:
+        m = re.search(r'^(\d{4})(\d{2})(\d{2})', vsingameid)
+        if m:
+            return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    if pick_text:
+        m = re.search(r'eventdate=(\d{4}-\d{2}-\d{2})', pick_text)
+        if m:
+            return m.group(1)
+        fast_dt = fast_text_date_extract(pick_text, created_at)
+        if fast_dt:
+            return fast_dt
+    if created_at:
+        return str(created_at.date())
+    return ""
+
+
+def match_picks(use_llm=True, days=1):
     load_dotenv('.env.local')
     load_dotenv('.env')
 
@@ -198,6 +249,14 @@ def match_picks(use_llm=False, days=30):
 
     print(f"Mapped {len(gamecode_to_sports_id)} VSiN gamecodes to sports.data IDs.")
 
+    # Mark non-team sports as evaluated (-1) so they aren't repeatedly processed
+    cur.execute("""
+        UPDATE temp.picks 
+        SET sports_data_id = -1 
+        WHERE (sports_data_id IS NULL OR sports_data_id = 0)
+          AND UPPER(sport) IN ('GOLF', 'HORSE', 'NASCAR');
+    """)
+
     print(f"\nStep 3: Matching temp.picks to sports.data for the last {days} days...")
     cur.execute("""
         SELECT mid, vsingameid, sport, expert_name, pick_text, created_at, sports_data_id
@@ -215,7 +274,7 @@ def match_picks(use_llm=False, days=30):
 
     for pick in unlinked_picks:
         mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
-        pdate_str = str(created_at.date()) if created_at else ""
+        pdate_str = extract_match_date(vsingameid, pick_text, created_at)
 
         # Extract gamecode
         gcode = None
@@ -235,9 +294,8 @@ def match_picks(use_llm=False, days=30):
             matched_gid = gamecode_to_sports_id[gcode]
             linked_gamecode_count += 1
 
-        # 2. Text team extraction match
+        # 2. Text team extraction match (MUST match both opponents or teams)
         if not matched_gid and pick_text:
-            # Pattern A: "Team A vs/at Team B"
             clean_text = re.sub(r'\([^)]*\)', '', pick_text)
             m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', clean_text, re.IGNORECASE)
             if m_vs:
@@ -248,12 +306,12 @@ def match_picks(use_llm=False, days=30):
                     matched_gid = sports_by_date_teams[(pdate_str, t2, t1)]
                 elif (t1, t2) in sports_teams_only:
                     for c_gid, c_date, _, _ in sports_teams_only[(t1, t2)]:
-                        if abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                        if pdate_str and abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
                             matched_gid = c_gid
                             break
                 elif (t2, t1) in sports_teams_only:
                     for c_gid, c_date, _, _ in sports_teams_only[(t2, t1)]:
-                        if abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                        if pdate_str and abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
                             matched_gid = c_gid
                             break
 
@@ -265,17 +323,18 @@ def match_picks(use_llm=False, days=30):
                     for (na, nh), c_list in sports_teams_only.items():
                         if t_norm in (na, nh):
                             for c_gid, c_date, _, _ in c_list:
-                                if c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                                if pdate_str and (c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1):
                                     matched_gid = c_gid
                                     break
                         if matched_gid:
                             break
 
-            # Pattern C: Tennis / UFC / MMA / CBASE Player Name Matching
+            # Pattern C: Tennis / UFC / MMA / CBASE Both Players Matching
             if not matched_gid and sport:
                 sport_upper = sport.upper()
                 is_tennis = any(s in sport_upper for s in ["TEN", "TENNIS"])
-                is_target = is_tennis or any(s in sport_upper for s in ["UFC", "MMA", "CBASE"])
+                is_baseball = any(s in sport_upper for s in ["MLB", "CBASE", "BASEBALL"])
+                is_target = is_tennis or is_baseball or any(s in sport_upper for s in ["UFC", "MMA"])
                 if is_target:
                     max_days = 1
                     if m_vs:
@@ -283,7 +342,7 @@ def match_picks(use_llm=False, days=30):
                         p2_raw = re.sub(r'\s*\[.*', '', m_vs.group(2)).strip()
                         for (na, nh), c_list in sports_teams_only.items():
                             for c_gid, c_date, c_away, c_home in c_list:
-                                day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days)
+                                day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) if pdate_str else 0
                                 if day_diff <= max_days:
                                     if (match_person_names(p1_raw, c_away) and match_person_names(p2_raw, c_home)) or \
                                        (match_person_names(p1_raw, c_home) and match_person_names(p2_raw, c_away)):
@@ -291,15 +350,15 @@ def match_picks(use_llm=False, days=30):
                                         break
                             if matched_gid: break
 
-                    # Single player fallback for individual sports
-                    if not matched_gid:
+                    # Single player fallback ONLY for non-tennis, non-baseball sports
+                    if not matched_gid and not is_tennis and not is_baseball:
                         players = re.findall(r'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)', pick_text)
                         for pl in players:
                             if pl.lower() in ('money line', 'run line', 'game total', 'team total', 'units', 'vsin jolt'):
                                 continue
                             for (na, nh), c_list in sports_teams_only.items():
                                 for c_gid, c_date, c_away, c_home in c_list:
-                                    if c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                                    if pdate_str and c_date == pdate_str:
                                         if match_person_names(pl, c_away) or match_person_names(pl, c_home):
                                             matched_gid = c_gid
                                             break
@@ -320,16 +379,31 @@ def match_picks(use_llm=False, days=30):
         print(f"\nStep 4: Running intelligent LLM matching via agy CLI on {len(remaining_unlinked)} unmatched picks...")
         agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
 
-        for pick in remaining_unlinked[:50]:  # limit batch size
+        for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
             if not pick_text:
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
                 continue
-            pdate_str = str(created_at.date()) if created_at else ""
-            candidates = sports_by_date_list.get(pdate_str, [])
+            pdate_str = extract_match_date(vsingameid, pick_text, created_at)
+            
+            candidates = []
+            if pdate_str:
+                try:
+                    d_dt = datetime.strptime(pdate_str, '%Y-%m-%d')
+                    d_prev = (d_dt - timedelta(days=1)).strftime('%Y-%m-%d')
+                    d_next = (d_dt + timedelta(days=1)).strftime('%Y-%m-%d')
+                    candidates = (
+                        sports_by_date_list.get(pdate_str, []) +
+                        sports_by_date_list.get(d_next, []) +
+                        sports_by_date_list.get(d_prev, [])
+                    )
+                except Exception:
+                    candidates = sports_by_date_list.get(pdate_str, [])
             if not candidates:
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
                 continue
 
-            c_fmt = [f"ID: {c[0]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
+            c_fmt = [f"ID: {c[0]} | Date: {c[1]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
             prompt = (
                 f"Match the VSiN pick to the correct Game ID from candidate games.\n"
                 f"Pick: '{pick_text}'\n"
@@ -342,7 +416,10 @@ def match_picks(use_llm=False, days=30):
             # 1) agy CLI method
             if os.path.exists(agy_path):
                 try:
-                    res = subprocess.run([agy_path, prompt], capture_output=True, text=True, timeout=60)
+                    res = subprocess.run(
+                        [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--dangerously-skip-permissions", "--effort=low"],
+                        capture_output=True, text=True, timeout=20
+                    )
                     text = res.stdout or ""
                     if text:
                         txt = text
@@ -357,7 +434,7 @@ def match_picks(use_llm=False, days=30):
                     try:
                         genai_client = genai.Client(api_key=gemini_key)
                         resp = genai_client.models.generate_content(
-                            model='gemini-2.5-flash',
+                            model='gemini-3.5-flash-lite',
                             contents=prompt
                         )
                         if resp.text:
@@ -373,6 +450,10 @@ def match_picks(use_llm=False, days=30):
                     cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
                     llm_matched_count += 1
                     print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
+                else:
+                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+            else:
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
 
     print("\n" + "=" * 50)
     print("Backfill Summary:")
@@ -389,7 +470,7 @@ def match_picks(use_llm=False, days=30):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Link temp.picks to sports.data games.")
-    parser.add_argument("--llm", action="store_true", help="Use Gemini 2.5 Flash for remaining unmatched picks")
-    parser.add_argument("--days", type=int, default=30, help="Days ago to backfill (default 30)")
+    parser.add_argument("--llm", action="store_true", default=True, help="Use agy CLI LLM for unmatched picks (default: True)")
+    parser.add_argument("--days", type=int, default=1, help="Days ago to backfill (default 1)")
     args = parser.parse_args()
     match_picks(use_llm=args.llm, days=args.days)

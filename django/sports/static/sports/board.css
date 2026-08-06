@@ -1358,3 +1358,377 @@ select {
         flex: 1;
     }
 }
+
+/* ==========================================================================
+   Mobile-Friendly Board & Interactive Metric Links System
+   ========================================================================== */
+
+/* HTML Smooth Scroll Behavior & Target Anchor Highlight */
+html {
+    scroll-behavior: smooth;
+}
+
+tr:target,
+.mobile-game-card:target {
+    animation: anchorPulse 2s ease-out;
+    outline: 2px solid var(--accent, #f59e0b);
+    outline-offset: -2px;
+}
+
+@keyframes anchorPulse {
+    0% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+        background-color: rgba(245, 158, 11, 0.2);
+    }
+    70% {
+        box-shadow: 0 0 0 10px rgba(245, 158, 11, 0);
+    }
+    100% {
+        background-color: transparent;
+    }
+}
+
+/* Metric Card Links & Desktop Hover Popovers */
+.metric-interactive {
+    position: relative;
+}
+
+.metric-games-preview {
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-align: right;
+    max-width: 65%;
+    line-height: 1.3;
+}
+
+.metric-anchor-link {
+    color: inherit;
+    text-decoration: none;
+    transition: color 0.15s ease, text-decoration 0.15s ease;
+}
+
+.metric-anchor-link:hover {
+    color: #fff;
+    text-decoration: underline;
+}
+
+.metric-see-more-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--muted, #94a3b8);
+    cursor: pointer;
+    text-decoration: underline;
+    display: inline-block;
+    margin-top: 2px;
+}
+
+.metric-see-more-btn:hover {
+    color: #fff;
+}
+
+/* Desktop Hover Popover */
+.metric-popover {
+    display: none;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 6px;
+    width: 280px;
+    max-height: 260px;
+    overflow-y: auto;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 10px;
+    padding: 10px 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    z-index: 100;
+}
+
+@media (min-width: 768px) {
+    .metric-interactive:hover .metric-popover {
+        display: block;
+    }
+}
+
+.metric-popover-title {
+    font-size: 0.75rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted, #94a3b8);
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.metric-popover-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.popover-game-item {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #e2e8f0;
+    text-decoration: none;
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.popover-game-item:hover {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fff;
+}
+
+/* Responsive View Switcher (< 768px) */
+@media (min-width: 768px) {
+    .mobile-only-cards {
+        display: none !important;
+    }
+    .desktop-only-table {
+        display: block !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .desktop-only-table {
+        display: none !important;
+    }
+    .mobile-only-cards {
+        display: flex !important;
+        flex-direction: column;
+        gap: 16px;
+    }
+}
+
+/* Mobile Game Card Design */
+.mobile-game-card {
+    background: rgba(18, 24, 38, 0.85);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.mobile-card-header {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mobile-teams {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 4px 0;
+}
+
+.mobile-teams .team-name {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.mobile-card-submeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.font-xs {
+    font-size: 0.72rem;
+}
+
+/* Mobile Segmented Market Tabs Switcher */
+.mobile-market-tabs {
+    display: flex;
+    background: rgba(0, 0, 0, 0.35);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 4px;
+    margin-bottom: 12px;
+}
+
+.mobile-tab-btn {
+    flex: 1;
+    min-height: 44px;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--muted, #94a3b8);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+}
+
+.mobile-tab-btn.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.mobile-market-panes .mobile-market-pane {
+    display: none;
+}
+
+.mobile-market-panes .mobile-market-pane.active {
+    display: block;
+}
+
+/* Touch Target Minimum Heights (44px) */
+.prediction-button.touch-target,
+.prediction-button {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: manipulation;
+}
+
+/* Mobile Pop-up Modal */
+.game-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.game-modal.is-open {
+    display: flex;
+}
+
+.game-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(4px);
+}
+
+.game-modal-content {
+    position: relative;
+    width: min(92vw, 440px);
+    max-height: 80vh;
+    background: #0f172a;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);
+    z-index: 1001;
+    overflow: hidden;
+}
+
+.game-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.game-modal-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+.game-modal-close {
+    background: none;
+    border: none;
+    color: var(--muted, #94a3b8);
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+    min-width: 44px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.game-modal-close:hover {
+    color: #fff;
+}
+
+.game-modal-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.modal-game-item {
+    display: block;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    color: #f1f5f9;
+    text-decoration: none;
+    font-size: 0.88rem;
+    font-weight: 600;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    transition: background 0.15s ease;
+}
+
+.modal-game-item:active,
+.modal-game-item:hover {
+    background: rgba(245, 158, 11, 0.25);
+    color: #fff;
+}
+
+/* Mobile Responsiveness Utility & Scroll Target Animations */
+tr.game-row-target,
+.mobile-game-card {
+    scroll-margin-top: 90px;
+    scroll-margin-bottom: 90px;
+}
+
+@keyframes targetPulseGlow {
+    0% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.85);
+        border-color: #f59e0b;
+        background: rgba(245, 158, 11, 0.25);
+    }
+    50% {
+        box-shadow: 0 0 25px 6px rgba(245, 158, 11, 0.6);
+        border-color: #fcd34d;
+        background: rgba(245, 158, 11, 0.35);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+    }
+}
+
+.target-pulse-highlight {
+    animation: targetPulseGlow 2.5s ease-in-out 1 !important;
+    border-color: #f59e0b !important;
+}
+
+@media (max-width: 767.98px) {
+    .hide-mobile {
+        display: none !important;
+    }
+}

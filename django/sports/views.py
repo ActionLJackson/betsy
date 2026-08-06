@@ -8,7 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
-from django.db import DatabaseError, connection
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -34,6 +34,7 @@ from .analysis import (
 
 from .board import (
     DEFAULT_MIN_SOURCES,
+    MAJOR_SPORTS,
     MARKET_PICK_OPTIONS,
     MIN_SOURCE_CHOICES,
     SORT_CHOICES,
@@ -96,17 +97,48 @@ def signup(request):
     return render(request, "registration/signup.html", {"form": form})
 
 
+TOP_THRESHOLD_CHOICES = [
+    ("100_150", "Top Signals: Side ≥100 / TT ≥150"),
+    ("125_175", "Top Signals: Side ≥125 / TT ≥175"),
+    ("150_200", "Top Signals: Side ≥150 / TT ≥200"),
+    ("75_125", "Top Signals: Side ≥75 / TT ≥125"),
+    ("50_100", "Top Signals: Side ≥50 / TT ≥100"),
+]
+
+
 @login_required
 def board(request):
     selected_date = parse_board_date(request.GET.get("date"))
     selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
-    selected_min_sources = clamp_int(
-        request.GET.get("min_sources"),
-        DEFAULT_MIN_SOURCES,
-        1,
-        max(MIN_SOURCE_CHOICES),
-    )
+
+    default_min = DEFAULT_MIN_SOURCES
+    if selected_sport.upper() != "ALL" and selected_sport.upper() not in MAJOR_SPORTS:
+        default_min = 1
+
+    raw_min_sources = request.GET.get("min_sources")
+    if raw_min_sources is None:
+        selected_min_sources = default_min
+    else:
+        selected_min_sources = clamp_int(
+            raw_min_sources,
+            default_min,
+            1,
+            max(MIN_SOURCE_CHOICES),
+        )
+
+    selected_top_threshold = request.GET.get("top_threshold") or "100_150"
+    valid_thresholds = {c[0] for c in TOP_THRESHOLD_CHOICES}
+    if selected_top_threshold not in valid_thresholds:
+        selected_top_threshold = "100_150"
+
+    parts = selected_top_threshold.split("_")
+    try:
+        min_side_gap = int(parts[0])
+        min_tt_gap = int(parts[1])
+    except (IndexError, ValueError):
+        min_side_gap = 100
+        min_tt_gap = 150
 
     today_dt = date.today()
     yesterday_dt = today_dt - timedelta(days=1)
@@ -122,17 +154,18 @@ def board(request):
     db_error = ""
     consensus_warning = ""
     try:
-        rows = fetch_board_rows(selected_date, selected_sport)
-        rows = filter_rows_by_min_sources(rows, selected_min_sources)
-        rows = sort_board_rows(rows, selected_sort)
-        user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
-        attach_consensus(rows, user_predictions, count_lookup)
+        with transaction.atomic():
+            rows = fetch_board_rows(selected_date, selected_sport)
+            rows = filter_rows_by_min_sources(rows, selected_min_sources)
+            rows = sort_board_rows(rows, selected_sort)
+            user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
+            attach_consensus(rows, user_predictions, count_lookup)
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
 
     context = {
         "rows": rows,
-        "summary": summarize_rows(rows),
+        "summary": summarize_rows(rows, min_side_gap=min_side_gap, min_tt_gap=min_tt_gap),
         "selected_date": selected_date.isoformat(),
         "date_choices": date_choices,
         "selected_sport": selected_sport,
@@ -141,6 +174,8 @@ def board(request):
         "sort_choices": SORT_CHOICES,
         "selected_min_sources": selected_min_sources,
         "min_source_choices": MIN_SOURCE_CHOICES,
+        "selected_top_threshold": selected_top_threshold,
+        "top_threshold_choices": TOP_THRESHOLD_CHOICES,
         "db_error": db_error,
         "consensus_warning": consensus_warning,
     }
@@ -326,30 +361,76 @@ def vsin_run_model(request, mid):
 
 @login_required
 def analysis_queue(request):
-    snapshots = GameAnalysisSnapshot.objects.prefetch_related(
-        Prefetch(
-            'attempts',
-            queryset=ModelAnalysisAttempt.objects.order_by('provider', '-attempt_number')
+    selected_scope = request.GET.get("scope") or "unstarted"
+    selected_sort = request.GET.get("sort") or "score_desc"
+
+    scope_choices = [
+        ("unstarted", "Unstarted Games Only"),
+        ("all", "All Snapshots"),
+    ]
+
+    sort_choices = [
+        ("score_desc", "Highest AI Score"),
+        ("analysis_time_desc", "Time of Analysis"),
+        ("game_start_desc", "Game Start Time (Most Recent)"),
+    ]
+
+    snapshots = (
+        GameAnalysisSnapshot.objects.annotate(num_attempts=Count('attempts'))
+        .filter(num_attempts__gt=0)
+        .prefetch_related(
+            Prefetch(
+                'attempts',
+                queryset=ModelAnalysisAttempt.objects.order_by('provider', '-attempt_number')
+            )
         )
-    ).order_by('-created_at')[:50]
-    
+        .order_by('-created_at')
+    )
+
+    today_iso = date.today().isoformat()
+    now_dt = timezone.now()
+
+    seen_keys = set()
     queue_rows = []
     has_active = False
-    
+
     for snapshot in snapshots:
-        # Group attempts by provider to find the latest attempt status
+        dedup_key = (snapshot.sports_data_id, snapshot.market, snapshot.pick)
+        if dedup_key in seen_keys:
+            continue
+
+        raw_data = snapshot.raw_data or {}
+        game = raw_data.get('game') or {}
+        db = raw_data.get('database') or {}
+
+        # Filter by unstarted scope if selected
+        if selected_scope == "unstarted":
+            dt_raw = game.get('match_datetime') or db.get('match_datetime') or db.get('date') or game.get('date')
+            if dt_raw:
+                if isinstance(dt_raw, datetime):
+                    cmp_dt = dt_raw if timezone.is_aware(dt_raw) else timezone.make_aware(dt_raw, timezone.get_current_timezone())
+                    if cmp_dt < now_dt:
+                        continue
+                elif isinstance(dt_raw, date):
+                    if dt_raw < date.today():
+                        continue
+                elif isinstance(dt_raw, str) and len(dt_raw) >= 10:
+                    if dt_raw[:10] < today_iso:
+                        continue
+
+        seen_keys.add(dedup_key)
+
         attempts_by_provider = {}
         for attempt in snapshot.attempts.all():
             if attempt.provider not in attempts_by_provider:
                 attempts_by_provider[attempt.provider] = attempt
-        
-        # Determine status of each model
+
         providers_status = {}
         completed_count = 0
         total_score = 0.0
         scored_count = 0
-        
-        for provider in ['openai', 'gemini', 'claude']:
+
+        for provider in ['openai', 'gemini', 'claude', 'grok', 'kimi']:
             attempt = attempts_by_provider.get(provider)
             status = 'not_started'
             score = None
@@ -363,20 +444,18 @@ def analysis_queue(request):
                     if score is not None:
                         total_score += score
                         scored_count += 1
-            
+
             providers_status[provider] = {
                 'status': status,
                 'status_label': status.replace('_', ' ').title() if status != 'not_started' else 'Not Started',
                 'score': score,
             }
-            
+
         avg_score = round(total_score / scored_count, 1) if scored_count > 0 else None
-        
-        # Extract readable sport prefix and matchup from snapshot.raw_data
-        game = snapshot.raw_data.get('game') or {}
+
         sport_prefix = game.get('sport_prefix') or 'MAJ'
         date_label = game.get('date_label') or ''
-        
+
         queue_rows.append({
             'snapshot': snapshot,
             'sport_prefix': sport_prefix,
@@ -384,11 +463,33 @@ def analysis_queue(request):
             'providers': providers_status,
             'completed_count': completed_count,
             'avg_score': avg_score,
+            'game': game,
+            'database': db,
         })
-        
+        if len(queue_rows) >= 150:
+            break
+
+    # Sort queue_rows
+    if selected_sort == "analysis_time_desc":
+        queue_rows.sort(key=lambda r: r['snapshot'].created_at or datetime.min, reverse=True)
+    elif selected_sort in ("game_start_desc", "game_start_asc"):
+        def get_game_start(r):
+            g = r.get('game') or {}
+            d = r.get('database') or {}
+            val = g.get('match_datetime') or d.get('match_datetime') or g.get('date') or d.get('date') or ''
+            return str(val)
+        rev = selected_sort != "game_start_asc"
+        queue_rows.sort(key=get_game_start, reverse=rev)
+    else:  # score_desc (default)
+        queue_rows.sort(key=lambda r: (r['avg_score'] if r['avg_score'] is not None else -1.0, r['snapshot'].created_at or datetime.min), reverse=True)
+
     context = {
-        'rows': queue_rows,
+        'rows': queue_rows[:50],
         'has_active': has_active,
+        'selected_scope': selected_scope,
+        'scope_choices': scope_choices,
+        'selected_sort': selected_sort,
+        'sort_choices': sort_choices,
     }
     return render(request, 'sports/analysis_queue.html', context)
 
@@ -485,14 +586,10 @@ def update_consensus(request):
         "counts": dict(counts),
     }
     if pick != "pass":
-        try:
-            get_or_create_shared_snapshot(sports_data_id, market, pick, request.user)
-            response["detail_url"] = reverse(
-                "game_analysis_detail",
-                args=[sports_data_id, market, pick],
-            )
-        except (DatabaseError, ValueError) as exc:
-            response["analysis_error"] = str(exc)
+        response["detail_url"] = reverse(
+            "game_analysis_detail",
+            args=[sports_data_id, market, pick],
+        )
     return JsonResponse(response)
 
 
@@ -501,6 +598,8 @@ def validate_analysis_selection(market, pick):
 
 
 def analysis_history(snapshot, limit=8):
+    if not hasattr(snapshot, 'sports_data_id'):
+        return []
     history = []
     snapshots = GameAnalysisSnapshot.objects.filter(
         sports_data_id=snapshot.sports_data_id,
@@ -529,8 +628,6 @@ def game_analysis_detail(request, sports_data_id, market, pick):
         return render(request, "sports/analysis_invalid.html", status=404)
     try:
         snapshot = latest_snapshot(sports_data_id, market, pick)
-        if not snapshot:
-            snapshot = create_snapshot(sports_data_id, market, pick, request.user)
     except (DatabaseError, ValueError) as exc:
         return render(
             request,
@@ -539,7 +636,66 @@ def game_analysis_detail(request, sports_data_id, market, pick):
             status=404,
         )
 
-    return render_analysis_snapshot(request, snapshot, follow_latest=True)
+    if snapshot:
+        return render_analysis_snapshot(request, snapshot, follow_latest=True)
+    return render_preview_analysis(request, sports_data_id, market, pick)
+
+
+def render_preview_analysis(request, sports_data_id, market, pick):
+    from .analysis import fetch_game_context, json_safe, selection_text
+    from .board import normalize_board_row
+    context_data = fetch_game_context(sports_data_id)
+    if not context_data:
+        return render(request, "sports/analysis_invalid.html", status=404)
+
+    normalized = normalize_board_row(context_data)
+    pick_text = selection_text(context_data, market, pick)
+    game = json_safe(normalized)
+    selected_market = next(
+        (item for item in game.get("markets", []) if item.get("key") == market),
+        {},
+    )
+    provider_cards = [
+        {
+            "provider": provider,
+            "label": PROVIDERS[provider]["label"],
+            "status": "not_started",
+            "status_label": "Not Started",
+            "score": None,
+            "analysis_text": "No analysis runs yet for this pick. Click 'Run all models' below to start.",
+            "error_message": "",
+            "completed_at": "",
+        }
+        for provider in PROVIDERS
+    ]
+
+    market_labels = {"spread": "Spread", "moneyline": "Moneyline", "total": "Total"}
+    dummy_snapshot = {
+        "id": "",
+        "sports_data_id": sports_data_id,
+        "market": market,
+        "pick": pick,
+        "selection_text": pick_text,
+        "get_market_display": market_labels.get(market, market.title()),
+        "created_at": None,
+        "requested_by": None,
+        "context_hash": "Unsaved",
+        "is_preview": True,
+    }
+
+    context = {
+        "snapshot": dummy_snapshot,
+        "game": game,
+        "selected_market": selected_market,
+        "provider_cards": provider_cards,
+        "average_score": None,
+        "history": [],
+        "refresh": None,
+        "follow_latest": True,
+        "is_preview": True,
+        "run_all_url": reverse("create_and_run_analysis", args=[sports_data_id, market, pick]),
+    }
+    return render(request, "sports/game_analysis.html", context)
 
 
 @login_required
@@ -565,6 +721,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
+        "run_all_url": reverse("run_all_analysis", args=[snapshot.id]),
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -587,6 +744,43 @@ def analysis_status(request, snapshot_id):
 
 @login_required
 @require_POST
+def create_and_run_analysis(request, sports_data_id, market, pick):
+    if not validate_analysis_selection(market, pick):
+        return JsonResponse({"ok": False, "error": "Invalid market or pick."}, status=400)
+    try:
+        new_snapshot = create_snapshot(
+            sports_data_id,
+            market,
+            pick,
+            requested_by=request.user,
+        )
+        attempt_ids = queue_all_providers(new_snapshot, request.user)
+        redirect_url = reverse(
+            "game_analysis_detail",
+            args=[sports_data_id, market, pick],
+        )
+        status_url = reverse("analysis_status", args=[new_snapshot.pk])
+        cancel_url = reverse("cancel_all_analysis", args=[new_snapshot.pk])
+        run_all_url = reverse("run_all_analysis", args=[new_snapshot.pk])
+        refresh_url = reverse("refresh_game_data", args=[new_snapshot.pk])
+        return JsonResponse(
+            {
+                "ok": True,
+                "queued": len(attempt_ids),
+                "new_snapshot_id": str(new_snapshot.pk),
+                "redirect_url": redirect_url,
+                "status_url": status_url,
+                "cancel_url": cancel_url,
+                "run_all_url": run_all_url,
+                "refresh_url": refresh_url,
+            }
+        )
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
 def run_all_analysis(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     new_snapshot = create_snapshot(
@@ -600,12 +794,20 @@ def run_all_analysis(request, snapshot_id):
         "game_analysis_detail",
         args=[snapshot.sports_data_id, snapshot.market, snapshot.pick],
     )
+    status_url = reverse("analysis_status", args=[new_snapshot.pk])
+    cancel_url = reverse("cancel_all_analysis", args=[new_snapshot.pk])
+    run_all_url = reverse("run_all_analysis", args=[new_snapshot.pk])
+    refresh_url = reverse("refresh_game_data", args=[new_snapshot.pk])
     return JsonResponse(
         {
             "ok": True,
             "queued": len(attempt_ids),
             "new_snapshot_id": str(new_snapshot.pk),
             "redirect_url": redirect_url,
+            "status_url": status_url,
+            "cancel_url": cancel_url,
+            "run_all_url": run_all_url,
+            "refresh_url": refresh_url,
         }
     )
 

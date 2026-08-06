@@ -128,98 +128,47 @@ def generate():
     input_text = build_input_text(prompt, context_blocks)
     model = os.environ.get("CLAUDE_MODEL", DEFAULT_MODEL)
 
-    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
-    print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
-
     system_instructions = (
         "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n"
         "Betting split data is in the attached split files.\n"
         "Dig deep and try to find some good hidden advantages for both sides of the bet.\n"
         "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
         "Otherwise, do not emit these keywords.\n"
-        "You MUST respond ONLY with a valid JSON object matching the JSON schema below. Do not wrap the JSON in markdown code blocks or backticks, and do not include any other text.\n"
+        "You MUST respond ONLY with a valid JSON object matching the JSON schema below.\n"
         f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 
-    cmd = [
-        claude_bin,
-        "--print",
-        "--safe-mode",
-        "--output-format", "json",
-        "--allowedTools", "WebSearch",
-        "--permission-mode", "dontAsk",
-        "--model", model,
-        "--no-session-persistence",
-        "--effort", "max",
-        "--system-prompt", system_instructions
-    ]
+    # ORIGINAL CLAUDE CLI INVOCATION (COMMENTED OUT)
+    # claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
+    # print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
+    # cmd = [
+    #     claude_bin,
+    #     "--print",
+    #     "--safe-mode",
+    #     "--output-format", "json",
+    #     "--allowedTools", "WebSearch",
+    #     "--permission-mode", "dontAsk",
+    #     "--model", model,
+    #     "--no-session-persistence",
+    #     "--effort", "max",
+    #     "--system-prompt", system_instructions
+    # ]
+    # proc = subprocess.run(cmd, input=input_text, text=True, capture_output=True, check=True)
 
-    print(f"[claude-fable] Sending request via Claude CLI to {model}...", file=sys.stderr)
+    # REPLACED WITH GROK CLI INVOCATION (COMMENTED OUT)
+    # grok_bin = os.environ.get("GROK_BIN") or shutil.which("grok") or "/Users/joe/.local/bin/grok"
+    # print(f"[grok-fable] Using Grok CLI (replacing Claude): {grok_bin}", file=sys.stderr)
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            input=input_text,
-            text=True,
-            capture_output=True,
-            check=True
-        )
-        stdout = proc.stdout
-        stderr = proc.stderr
-    except subprocess.CalledProcessError as exc:
-        print(f"[claude-fable] ERROR: Claude CLI failed: {exc}", file=sys.stderr)
-        print(f"Stdout: {exc.stdout}", file=sys.stderr)
-        print(f"Stderr: {exc.stderr}", file=sys.stderr)
+    # REPLACED WITH KIMI 3 INVOCATION
+    print(f"[kimi-fable] Executing Kimi 3 script (replacing Claude/Grok)...", file=sys.stderr)
+    kimi_script = REPO_DIR / "kimi" / "kimi-3.py"
+    if kimi_script.is_file():
+        cmd = [sys.executable, str(kimi_script), prompt] + sys.argv[2:]
+        proc = subprocess.run(cmd)
+        return proc.returncode
+    else:
+        print(f"[kimi-fable] ERROR: Kimi script not found at {kimi_script}", file=sys.stderr)
         return 1
-
-    # Extract parsed response from JSON output
-    try:
-        data = json.loads(stdout.strip())
-        result_text = data.get("result", "")
-    except Exception as exc:
-        result_text = None
-        for line in stdout.splitlines():
-            line_str = line.strip()
-            if line_str.startswith("{") and line_str.endswith("}"):
-                try:
-                    data = json.loads(line_str)
-                    result_text = data.get("result", "")
-                    break
-                except:
-                    pass
-        if result_text is None:
-            print(f"[claude-fable] ERROR: Could not parse JSON from Claude CLI: {exc}", file=sys.stderr)
-            print(f"Stdout was: {stdout}", file=sys.stderr)
-            return 1
-
-    # Strip markdown block formatting if present
-    cleaned_result = result_text.strip()
-    if cleaned_result.startswith("```"):
-        lines = cleaned_result.splitlines()
-        if lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        cleaned_result = "\n".join(lines).strip()
-
-    try:
-        prediction = json.loads(cleaned_result)
-    except json.JSONDecodeError as exc:
-        print(f"[claude-fable] ERROR: Model returned non-JSON output: {exc}", file=sys.stderr)
-        print(result_text, file=sys.stderr)
-        return 1
-
-    full_response = build_response_text(prediction)
-    print(full_response, end="", flush=True)
-
-    out_path = BASE_DIR / "answer_approval.html"
-    try:
-        out_path.write_text(full_response, encoding="utf-8")
-        print(f"[claude-fable] Written to {out_path}", file=sys.stdout)
-    except Exception as exc:
-        print(f"[claude-fable] WARNING: Failed to write output file: {exc}", file=sys.stderr)
-
-    return 0
 
 if __name__ == "__main__":
     sys.exit(generate())

@@ -40,15 +40,31 @@ function setProviderState(provider, data) {
     text.textContent = data.analysis_text || (active ? "Waiting for model output..." : "No completed analysis for this snapshot.");
     card.querySelector("[data-provider-time]").textContent = formatAnalysisTime(data.completed_at);
     const retry = card.querySelector("[data-retry-provider]");
-    retry.disabled = active;
-    retry.textContent = data.status === "failed" || data.status === "timed_out" ? "Retry" : "Refresh";
+    if (retry) {
+        retry.disabled = active || !retry.dataset.retryUrl;
+        retry.textContent = data.status === "failed" || data.status === "timed_out" ? "Retry" : "Refresh";
+    }
 }
 
 async function postAnalysisAction(url) {
+    if (!url) {
+        throw new Error("Action URL unavailable.");
+    }
     const response = await fetch(url, {
         method: "POST",
-        headers: {"X-CSRFToken": analysisCookie("csrftoken")},
+        headers: {
+            "Accept": "application/json",
+            "X-CSRFToken": analysisCookie("csrftoken")
+        },
     });
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+        if (response.redirected || response.status === 401 || response.status === 403) {
+            window.location.reload();
+            return { ok: false };
+        }
+        throw new Error(`Server error (${response.status})`);
+    }
     const data = await response.json();
     if (!response.ok || !data.ok) {
         throw new Error(data.error || "Request failed");
@@ -58,16 +74,25 @@ async function postAnalysisAction(url) {
 
 async function pollAnalysis() {
     const root = document.querySelector("[data-analysis-detail]");
-    if (!root) return;
+    if (!root || !root.dataset.statusUrl) return;
     try {
         const response = await fetch(root.dataset.statusUrl, {headers: {"Accept": "application/json"}});
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+            if (response.redirected || response.status === 401 || response.status === 403) {
+                stopPolling();
+                window.location.reload();
+                return;
+            }
+            throw new Error(`Server error (${response.status})`);
+        }
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.error || "Status request failed");
 
-        if (root.dataset.followLatest === "true" && data.latest_snapshot_id !== root.dataset.snapshotId) {
-            window.location.reload();
-            return;
+        if (data.latest_snapshot_id && root.dataset.snapshotId && data.latest_snapshot_id !== root.dataset.snapshotId) {
+            root.dataset.snapshotId = data.latest_snapshot_id;
         }
+
         Object.entries(data.providers).forEach(([provider, state]) => setProviderState(provider, state));
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
@@ -93,6 +118,10 @@ async function pollAnalysis() {
             refreshState.textContent = "Market data ready";
             refreshButton.disabled = false;
         }
+
+        if (!hasActiveModel) {
+            stopPolling();
+        }
     } catch (error) {
         showPageMessage(error.message, true);
     }
@@ -104,15 +133,13 @@ function getPollInterval() {
         const val = parseInt(root.dataset.pollInterval, 10);
         if (!isNaN(val) && val > 0) return val;
     }
-    return 300000; // Default 5 minutes for VIP
+    return 2500;
 }
 
 let pollTimer = null;
-let pollCount = 0;
 
 function startPolling() {
     stopPolling();
-    pollCount = 0;
     const intervalMs = getPollInterval();
     pollTimer = window.setInterval(handlePollTick, intervalMs);
 }
@@ -125,11 +152,6 @@ function stopPolling() {
 }
 
 async function handlePollTick() {
-    pollCount++;
-    if (pollCount >= MAX_POLL_COUNT) {
-        stopPolling();
-        showPageMessage("Auto-update paused after 10 minutes. Click 'Refresh status' to check for updates.", false);
-    }
     await pollAnalysis();
 }
 
@@ -162,17 +184,41 @@ document.addEventListener("click", async (event) => {
             ? root.dataset.refreshUrl
             : cancelAll.dataset.cancelUrl;
         const data = await postAnalysisAction(url);
-        if (runAll && data && data.redirect_url) {
-            window.location.assign(data.redirect_url);
-            return;
+        
+        if (runAll && data && data.status_url) {
+            root.dataset.snapshotId = data.new_snapshot_id;
+            root.dataset.statusUrl = data.status_url;
+            if (data.run_all_url) root.dataset.runAllUrl = data.run_all_url;
+            if (data.refresh_url) root.dataset.refreshUrl = data.refresh_url;
+            if (data.cancel_url) {
+                const cancelBtn = document.querySelector("[data-cancel-all]");
+                if (cancelBtn) cancelBtn.dataset.cancelUrl = data.cancel_url;
+            }
+
+            document.querySelectorAll("[data-provider-card]").forEach((card) => {
+                const provider = card.dataset.providerCard;
+                const retryBtn = card.querySelector("[data-retry-provider]");
+                if (retryBtn && provider && data.new_snapshot_id) {
+                    retryBtn.dataset.retryUrl = `/betsy/api/analysis/${data.new_snapshot_id}/providers/${provider}/retry/`;
+                }
+            });
+            
+            const statusBtn = document.querySelector("[data-refresh-status]");
+            if (statusBtn) statusBtn.hidden = false;
+            const refreshDataBtn = document.querySelector("[data-refresh-data]");
+            if (refreshDataBtn) refreshDataBtn.hidden = false;
         }
+
         await pollAnalysis();
         startPolling();
+        button.disabled = false;
     } catch (error) {
         button.disabled = false;
         showPageMessage(error.message, true);
     }
 });
 
-pollAnalysis();
-startPolling();
+if (document.querySelector("[data-analysis-detail]")) {
+    pollAnalysis();
+    startPolling();
+}

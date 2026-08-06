@@ -221,7 +221,9 @@ def provider_rows(db_pick):
     for label, score_attr, text_attr in (
         ("OpenAI", "score_openai", "prediction_openai_text"),
         ("Gemini", "score_gemini", "prediction_gemini_text"),
-        ("Claude", "score_claude", "prediction_claude_text"),
+        ("DeepSeek R1", "score_claude", "prediction_claude_text"),
+        ("Grok", "score_grok", "prediction_grok_text"),
+        ("Kimi", "score_kimi", "prediction_kimi_text"),
     ):
         score = getattr(db_pick, score_attr, None) if db_pick else None
         text = getattr(db_pick, text_attr, "") if db_pick else ""
@@ -307,8 +309,10 @@ _SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
 
 def start_background_vsin_scheduler():
     import sys
-    # Prevent duplicate thread in Django dev server reloader process
-    if "runserver" in sys.argv and os.environ.get("RUN_MAIN") != "true":
+    # Only run scheduler when running dev server (runserver) or if explicitly enabled via environment variable
+    is_runserver = "runserver" in sys.argv and os.environ.get("RUN_MAIN") == "true"
+    is_explicit = os.environ.get("VSIN_CRON_ENABLED") in ("1", "true", "yes")
+    if not (is_runserver or is_explicit):
         return
 
     # Check CLI args and environment variable for toggling run_all.py execution
@@ -338,6 +342,7 @@ def start_background_vsin_scheduler():
         run_all_script = repo_dir / "run_all.py"
 
         while True:
+            time.sleep(900)
             try:
                 print("[vsin-cron] Running scheduled 15-minute VSiN picks refresh...")
                 refresh_vsin_picks_no_slack()
@@ -369,6 +374,8 @@ def build_vsin_historical_analysis(rows):
         "openai": {"label": "OpenAI", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
         "gemini": {"label": "Gemini", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
         "claude": {"label": "Claude", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "grok": {"label": "Grok", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "kimi": {"label": "Kimi", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
     }
 
     for row in rows:
@@ -690,7 +697,7 @@ def refresh_vsin_picks_no_slack():
         # Automatically link any new/unlinked VSiN picks to games in sports.data
         try:
             from backfill_vsin_game_links import match_picks
-            match_picks(use_llm=False, days=7)
+            match_picks(use_llm=True, days=1)
         except Exception as link_exc:
             print(f"[vsin] Game link backfill warning: {link_exc}")
     except Exception as db_exc:

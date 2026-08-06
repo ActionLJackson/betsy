@@ -218,8 +218,10 @@ if __name__ == "__main__":
                     print(f"Extracting Data: {road_team} @ {home_team}")
                     
                     # Scores
-                    home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
-                    road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                    home_score_raw = (event_context.get('home') or {}).get('score')
+                    road_score_raw = (event_context.get('away') or {}).get('score')
+                    home_points = home_score_raw if home_score_raw is not None else ""
+                    road_points = road_score_raw if road_score_raw is not None else ""
                     
                     # Community overall stats
                     community = event_data.get('community') or {}

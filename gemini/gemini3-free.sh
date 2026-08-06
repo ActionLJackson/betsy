@@ -51,12 +51,35 @@ export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-flash-lite-lat
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
 
-if [ "$SPORT_MD" = "MAJOR.md" ]; then
-  # MAJOR.md: attach the 2 combined source files
-  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/dk.all.md" "${LOCAL_SPLITS_DIR}/circa.all.md")
-else
-  # Normal case: attach the single local splits file
+if [ -n "$SPORT_MD" ] && [ "$SPORT_MD" != "MAJOR.md" ] && [ -f "${LOCAL_SPLITS_DIR}/${SPORT_MD}" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
+elif [ -f "${SPORT_MD}" ]; then
+  LOCAL_FILES+=("${SPORT_MD}")
+else
+  # Find or generate single-game snapshot context file for GAME_ID
+  SNAPSHOT_FILE=$(ls -t ${LOCAL_SPLITS_DIR}/analysis_snapshot_*${GAME_ID}*.md ${LOCAL_SPLITS_DIR}/game_splits_*${GAME_ID}*.md 2>/dev/null | head -n 1)
+  if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
+    LOCAL_FILES+=("$SNAPSHOT_FILE")
+  else
+    # Generate database single-game context on the fly
+    python3 -c "
+import psycopg2, os
+from splits_helper import generate_game_splits_context
+try:
+    conn = psycopg2.connect('dbname=sports user=postgres host=localhost port=5432')
+    conn.autocommit = True
+    fn = generate_game_splits_context(conn.cursor(), '${GAME_ID}', '', '', '${GAME}', context_id='${GAME_ID}', write_missing_context=True)
+    if fn:
+        print(fn)
+except Exception as e:
+    pass
+" > tmp_ctx_${GAME_ID}.txt 2>/dev/null
+    GEN_FN=$(cat tmp_ctx_${GAME_ID}.txt 2>/dev/null | tr -d ' \n\r')
+    rm -f tmp_ctx_${GAME_ID}.txt
+    if [ -n "$GEN_FN" ] && [ -f "${LOCAL_SPLITS_DIR}/${GEN_FN}" ]; then
+      LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${GEN_FN}")
+    fi
+  fi
 fi
 
 if [ -n "$PIKKIT_FILE" ]; then

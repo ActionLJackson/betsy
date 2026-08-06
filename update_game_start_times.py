@@ -31,15 +31,18 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
-    'WSH': 'Washington Nationals', 'MIA': 'Miami Marlins', 'CHC': 'Chicago Cubs',
-    'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals', 'CIN': 'Cincinnati Reds',
-    'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers', 'SD': 'San Diego Padres',
-    'SF': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies',
-    'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox',
-    'TB': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
-    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
-    'KC': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
-    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
+    'LA': 'Los Angeles Dodgers', 'SD': 'San Diego Padres', 'SDG': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'SFO': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays',
+    'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians', 'MIN': 'Minnesota Twins',
+    'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox', 'CHW': 'Chicago White Sox',
+    'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals', 'HOU': 'Houston Astros',
+    'TEX': 'Texas Rangers', 'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics',
+    'ATH': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
 }
 
 
@@ -56,7 +59,11 @@ def clean_team_name(name, sport=''):
     if (sport or '').upper() == 'MLB' and name in MLB_MAP:
         return MLB_MAP[name]
     name = re.sub(r'\[.*?\]', '', name).strip()
-    return remove_accents(name)
+    name = remove_accents(name)
+    name = re.sub(r'\bSaint\b', 'St.', name, flags=re.IGNORECASE)
+    name = re.sub(r'\bSankt\b', 'St.', name, flags=re.IGNORECASE)
+    name = re.sub(r'\bCape Verde\b', 'Cabo Verde', name, flags=re.IGNORECASE)
+    return name
 
 
 def get_sofascore_session():
@@ -74,15 +81,25 @@ def search_sofascore(session, home, away, sport, target_date):
     # 1. Full cleaned names
     candidate_queries.append(f"{clean_h} {clean_a}")
 
-    # 2. Main words
+    # 2. First 2 words of names (e.g. for "Daniel Merida Aguilar" -> "Daniel Merida")
     h_words = clean_h.split()
     a_words = clean_a.split()
+    if len(h_words) >= 2 and len(a_words) >= 2:
+        candidate_queries.append(f"{' '.join(h_words[:2])} {' '.join(a_words[:2])}")
+
+    # 3. Main words
     if len(h_words) > 0 and len(a_words) > 0:
         candidate_queries.append(f"{h_words[0]} {a_words[0]}")
     if len(h_words) > 1 and len(a_words) > 1:
         candidate_queries.append(f"{h_words[-1]} {a_words[-1]}")
 
-    # 3. Individual team searches as fallback
+    # 4. Trailing 's' fallback (e.g. FK Liepajas -> FK Liepaja)
+    h_nos = re.sub(r's$', '', clean_h)
+    a_nos = re.sub(r's$', '', clean_a)
+    if h_nos != clean_h or a_nos != clean_a:
+        candidate_queries.append(f"{h_nos} {a_nos}")
+
+    # 5. Individual team searches as fallback
     candidate_queries.append(clean_h)
     candidate_queries.append(clean_a)
 
@@ -107,8 +124,8 @@ def search_sofascore(session, home, away, sport, target_date):
                         dt_utc = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
                         dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
                         
-                        # Match if EST date matches target date
-                        if dt_est.date() == target_date:
+                        # Match if EST date is within 1 day of target date
+                        if abs((dt_est.date() - target_date).days) <= 1:
                             ev_h = entity.get('homeTeam', {}).get('name', '')
                             ev_a = entity.get('awayTeam', {}).get('name', '')
                             return {
@@ -138,7 +155,10 @@ def search_agy_fallback(home, away, sport, target_date):
         return None
 
     try:
-        res = subprocess.run([agy_path, prompt], capture_output=True, text=True, timeout=60)
+        res = subprocess.run(
+            [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--effort=low", "--dangerously-skip-permissions"],
+            capture_output=True, text=True, timeout=20
+        )
         text = res.stdout or ""
         match = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', text)
         if match:
@@ -253,7 +273,21 @@ def main():
                         updated_count += 1
                     except psycopg2.Error as db_err:
                         conn.rollback()
-                        print(f"   -> DB UPDATE SKIPPED: Duplicate constraint ({db_err})")
+                        cur.execute(
+                            "SELECT id FROM sports.data WHERE home_team = %s AND away_team = %s AND date = %s LIMIT 1;",
+                            (home, away, new_date_naive)
+                        )
+                        existing = cur.fetchone()
+                        if existing:
+                            target_id = existing[0]
+                            cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = %s;", (target_id, gid))
+                            relinked = cur.rowcount
+                            cur.execute("DELETE FROM sports.data WHERE id = %s;", (gid,))
+                            conn.commit()
+                            updated_count += 1
+                            print(f"   -> MERGED: Re-linked {relinked} picks from duplicate ID {gid} to ID {target_id} and deleted duplicate row.")
+                        else:
+                            print(f"   -> DB UPDATE SKIPPED: ({db_err})")
             else:
                 print(f"   -> NO MATCH FOUND")
 

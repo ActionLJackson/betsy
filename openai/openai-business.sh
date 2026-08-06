@@ -14,14 +14,35 @@ PIKKIT_FILE=${5:-}
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
 
-if [ "$SPORT_MD" = "MAJOR.md" ]; then
-  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/dk.all.md" "${LOCAL_SPLITS_DIR}/circa.all.md")
-else
+if [ -n "$SPORT_MD" ] && [ "$SPORT_MD" != "MAJOR.md" ] && [ -f "${LOCAL_SPLITS_DIR}/${SPORT_MD}" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
-fi
-
-if [ -n "$PIKKIT_FILE" ]; then
-  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
+elif [ -f "${SPORT_MD}" ]; then
+  LOCAL_FILES+=("${SPORT_MD}")
+else
+  # Find or generate single-game snapshot context file for GAME_ID
+  SNAPSHOT_FILE=$(ls -t ${LOCAL_SPLITS_DIR}/analysis_snapshot_*${GAME_ID}*.md ${LOCAL_SPLITS_DIR}/game_splits_*${GAME_ID}*.md 2>/dev/null | head -n 1)
+  if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
+    LOCAL_FILES+=("$SNAPSHOT_FILE")
+  else
+    # Generate database single-game context on the fly
+    python3 -c "
+import psycopg2, os
+from splits_helper import generate_game_splits_context
+try:
+    conn = psycopg2.connect('dbname=sports user=postgres host=localhost port=5432')
+    conn.autocommit = True
+    fn = generate_game_splits_context(conn.cursor(), '${GAME_ID}', '', '', '${GAME}', context_id='${GAME_ID}', write_missing_context=True)
+    if fn:
+        print(fn)
+except Exception as e:
+    pass
+" > tmp_ctx_${GAME_ID}.txt 2>/dev/null
+    GEN_FN=$(cat tmp_ctx_${GAME_ID}.txt 2>/dev/null | tr -d ' \n\r')
+    rm -f tmp_ctx_${GAME_ID}.txt
+    if [ -n "$GEN_FN" ] && [ -f "${LOCAL_SPLITS_DIR}/${GEN_FN}" ]; then
+      LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${GEN_FN}")
+    fi
+  fi
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com.\n\nAt the end of your analysis, state your overall stance (e.g. 'Prediction: strong_agree' or 'Prediction: lean_agree') and rank your confidence on a 0-10 scale formatted as 'Confidence: X/10' (e.g. 'Confidence: 8.5/10'). If you strongly agree the play is valuable (confidence >= 7.5), emit MAD_GOOD_BET at the end. If you strongly disagree (confidence <= 2.5), emit VERY_BAD_BET."

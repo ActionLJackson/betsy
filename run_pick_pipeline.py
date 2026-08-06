@@ -22,6 +22,8 @@ PROVIDERS = (
     ("openai", "openai-business.sh", "OPENAI_ANALYSIS_TIMEOUT", 900),
     ("gemini", "gemini3-free.sh", "GEMINI_ANALYSIS_TIMEOUT", 900),
     ("claude", "claude-fable.sh", "CLAUDE_ANALYSIS_TIMEOUT", 1800),
+    ("grok", "grok-4.5.sh", "GROK_ANALYSIS_TIMEOUT", 1800),
+    ("kimi", "kimi-3.sh", "KIMI_ANALYSIS_TIMEOUT", 1800),
 )
 
 

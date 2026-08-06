@@ -41,6 +41,11 @@ urlpatterns = [
         name='retry_provider_analysis',
     ),
     path(
+        'api/games/<int:sports_data_id>/<str:market>/<str:pick>/run/',
+        views.create_and_run_analysis,
+        name='create_and_run_analysis',
+    ),
+    path(
         'api/analysis/<uuid:snapshot_id>/refresh-data/',
         views.refresh_game_data,
         name='refresh_game_data',

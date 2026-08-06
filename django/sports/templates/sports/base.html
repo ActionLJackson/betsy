@@ -30,9 +30,9 @@
                 {% if user.is_authenticated %}
                     {% if raw_is_admin %}
                         {% if is_vip_preview %}
-                            <a href="?preview=admin" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit VIP Preview (Admin View)</a>
+                            <a href="{{ exit_vip_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit VIP Preview (Admin View)</a>
                         {% else %}
-                            <a href="?preview=vip" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(245, 158, 11, 0.25); color: #fef08a; border: 1px solid #f59e0b; border-radius: 6px;">👁️ Preview VIP View</a>
+                            <a href="{{ vip_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(245, 158, 11, 0.25); color: #fef08a; border: 1px solid #f59e0b; border-radius: 6px;">👁️ Preview VIP View</a>
                         {% endif %}
                     {% endif %}
                     <span class="user-chip">{{ user.get_username }} ({% if is_vip_preview %}VIP Preview{% else %}{{ user_role }}{% endif %})</span>

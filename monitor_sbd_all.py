@@ -39,8 +39,8 @@ WITH candidate AS (
          OR (
               (sbd_id IS NULL OR sbd_id = '')
           AND date::date = %(game_date)s::date
-          AND away_team = %(away_team)s
-          AND home_team = %(home_team)s
+          AND (UPPER(away_team) = ANY(%(away_team_aliases)s) OR UPPER(away_team) = %(away_team)s)
+          AND (UPPER(home_team) = ANY(%(home_team_aliases)s) OR UPPER(home_team) = %(home_team)s)
           AND NOT (id = ANY(%(excluded_ids)s::int[]))
          )
     )
@@ -49,6 +49,7 @@ WITH candidate AS (
     AND date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
     ORDER BY
         CASE WHEN sbd_id = %(sbd_id)s THEN 0 ELSE 1 END,
+        CASE WHEN dk_id IS NOT NULL AND dk_id <> '' THEN 0 ELSE 1 END,
         abs(extract(epoch FROM (date - %(game_time)s::timestamp))),
         id
     LIMIT 1
@@ -66,6 +67,56 @@ FROM candidate
 WHERE target.id = candidate.id
 RETURNING target.id
 """
+
+
+TEAM_ALIASES = {
+    "ARI": ["ARI", "AZ", "ARZ", "ARIZONA", "CARDINALS", "ARIZONA CARDINALS"],
+    "ATL": ["ATL", "ATLANTA", "FALCONS", "ATLANTA FALCONS"],
+    "BAL": ["BAL", "BALTIMORE", "RAVENS", "BALTIMORE RAVENS"],
+    "BUF": ["BUF", "BUFFALO", "BILLS", "BUFFALO BILLS"],
+    "CAR": ["CAR", "CAROLINA", "PANTHERS", "CAROLINA PANTHERS"],
+    "CHI": ["CHI", "CHICAGO", "BEARS", "CHICAGO BEARS"],
+    "CIN": ["CIN", "CINCINNATI", "BENGALS", "CINCINNATI BENGALS"],
+    "CLE": ["CLE", "CLEVELAND", "BROWNS", "CLEVELAND BROWNS"],
+    "DAL": ["DAL", "DALLAS", "COWBOYS", "DALLAS COWBOYS"],
+    "DEN": ["DEN", "DENVER", "BRONCOS", "DENVER BRONCOS"],
+    "DET": ["DET", "DETROIT", "LIONS", "DETROIT LIONS"],
+    "GB":  ["GB", "GNB", "GREEN BAY", "PACKERS", "GREEN BAY PACKERS"],
+    "HOU": ["HOU", "HOUSTON", "TEXANS", "HOUSTON TEXANS"],
+    "IND": ["IND", "INDIANAPOLIS", "COLTS", "INDIANAPOLIS COLTS"],
+    "JAX": ["JAX", "JAG", "JACKSONVILLE", "JAGUARS", "JACKSONVILLE JAGUARS"],
+    "KAN": ["KAN", "KC", "KANSAS CITY", "CHIEFS", "KANSAS CITY CHIEFS"],
+    "LAC": ["LAC", "SD", "SDG", "CHARGERS", "LOS ANGELES CHARGERS", "SAN DIEGO CHARGERS"],
+    "LAR": ["LAR", "LA", "RAM", "RAMS", "LOS ANGELES RAMS"],
+    "LV":  ["LV", "OAK", "RAI", "RAIDERS", "LAS VEGAS RAIDERS", "OAKLAND RAIDERS"],
+    "MIA": ["MIA", "MIAMI", "DOLPHINS", "MIAMI DOLPHINS"],
+    "MIN": ["MIN", "MINNESOTA", "VIKINGS", "MINNESOTA VIKINGS"],
+    "NE":  ["NE", "NEN", "NEW ENGLAND", "PATRIOTS", "NEW ENGLAND PATRIOTS"],
+    "NO":  ["NO", "NOS", "NEW ORLEANS", "SAINTS", "NEW ORLEANS SAINTS"],
+    "NYG": ["NYG", "GIANTS", "NEW YORK GIANTS"],
+    "NYJ": ["NYJ", "JETS", "NEW YORK JETS"],
+    "PHI": ["PHI", "PHILADELPHIA", "EAGLES", "PHILADELPHIA EAGLES"],
+    "PIT": ["PIT", "PITTSBURGH", "STEELERS", "PITTSBURGH STEELERS"],
+    "SF":  ["SF", "SFO", "SAN FRANCISCO", "49ERS", "SAN FRANCISCO 49ERS"],
+    "SEA": ["SEA", "SEATTLE", "SEAHAWKS", "SEATTLE SEAHAWKS"],
+    "TB":  ["TB", "TAM", "TAMPA BAY", "BUCCANEERS", "TAMPA BAY BUCCANEERS"],
+    "TEN": ["TEN", "TENNESSEE", "TITANS", "TENNESSEE TITANS"],
+    "WAS": ["WAS", "WSH", "WASHINGTON", "COMMANDERS", "REDSKINS", "FOOTBALL TEAM", "WASHINGTON COMMANDERS"],
+
+    "OAK": ["OAK", "ATH", "OAKLAND ATHLETICS", "ATHLETICS", "OAKLAND"],
+    "SDG": ["SDG", "SD", "SAN DIEGO PADRES", "PADRES", "SAN DIEGO"],
+    "SFO": ["SFO", "SF", "SAN FRANCISCO GIANTS", "GIANTS", "SAN FRANCISCO"],
+    "TAM": ["TAM", "TB", "TAMPA BAY RAYS", "RAYS", "TAMPA BAY"],
+    "WSH": ["WSH", "WAS", "WASHINGTON NATIONALS", "NATIONALS", "WASHINGTON"],
+}
+
+
+def get_team_aliases(code):
+    normalized = str(code or "").upper().strip()
+    aliases = list(TEAM_ALIASES.get(normalized, [normalized]))
+    if normalized not in aliases:
+        aliases.append(normalized)
+    return [a.upper() for a in aliases]
 
 
 def clean_team_code(code):
@@ -124,6 +175,8 @@ def event_values(match, within_minutes=300):
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
         "home_team": home_code,
+        "away_team_aliases": get_team_aliases(away_code),
+        "home_team_aliases": get_team_aliases(home_code),
         "game_date": game_date,
         "game_time": game_time,
         "tickets_spread": parse_percentage(away_spread.get("betsPercentage")),

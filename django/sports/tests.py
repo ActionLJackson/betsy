@@ -568,4 +568,21 @@ class VsinViewsAndPropMatchingTests(TestCase):
         target_user.refresh_from_db()
         self.assertFalse(target_user.is_active)
 
+    def test_non_major_sports_default_min_sources_1(self):
+        user = User.objects.create_user(username="test_sources_user", password="password")
+        self.client.force_login(user)
+
+        # Major sport (MLB) without min_sources param defaults to 2+
+        res_mlb = self.client.get(reverse("board") + "?sport=MLB")
+        self.assertEqual(res_mlb.context["selected_min_sources"], 2)
+
+        # Non-major sport (TEN) without min_sources param defaults to 1+
+        res_ten = self.client.get(reverse("board") + "?sport=TEN")
+        self.assertEqual(res_ten.context["selected_min_sources"], 1)
+
+        # Non-major sport (SOC) without min_sources param defaults to 1+
+        res_soc = self.client.get(reverse("board") + "?sport=SOC")
+        self.assertEqual(res_soc.context["selected_min_sources"], 1)
+
+
 

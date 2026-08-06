@@ -27,7 +27,7 @@ from .models import AutomatedPickAlert
 from .slack_alerts import post_auto_alert
 
 
-MAJOR_SPORTS = {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB", "WNB"}
+MAJOR_SPORTS = {"MLB", "NBA", "NFL", "NHL", "CFB", "CBB", "WNB", "XFB"}
 MARKET_REFRESH_COMMANDS = {
     "major": (
         ("dk", [sys.executable, "monitor_dk_all.py", "print"], 1200),

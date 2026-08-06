@@ -149,10 +149,14 @@ class ModelAnalysisAttempt(models.Model):
     PROVIDER_OPENAI = "openai"
     PROVIDER_GEMINI = "gemini"
     PROVIDER_CLAUDE = "claude"
+    PROVIDER_GROK = "grok"
+    PROVIDER_KIMI = "kimi"
     PROVIDER_CHOICES = [
         (PROVIDER_OPENAI, "OpenAI"),
         (PROVIDER_GEMINI, "Gemini"),
         (PROVIDER_CLAUDE, "Claude"),
+        (PROVIDER_GROK, "Grok"),
+        (PROVIDER_KIMI, "Kimi"),
     ]
 
     STATUS_PENDING = "pending"
@@ -324,12 +328,16 @@ class VsinPick(models.Model):
     score_openai = models.FloatField(null=True, blank=True)
     score_gemini = models.FloatField(null=True, blank=True)
     score_claude = models.FloatField(null=True, blank=True)
+    score_grok = models.FloatField(null=True, blank=True)
+    score_kimi = models.FloatField(null=True, blank=True)
     average_score = models.FloatField(null=True, blank=True)
     slack_message_id = models.FloatField(null=True, blank=True)
     pick_text = models.TextField(null=True, blank=True)
     prediction_openai_text = models.TextField(null=True, blank=True)
     prediction_gemini_text = models.TextField(null=True, blank=True)
     prediction_claude_text = models.TextField(null=True, blank=True)
+    prediction_grok_text = models.TextField(null=True, blank=True)
+    prediction_kimi_text = models.TextField(null=True, blank=True)
 
     class Meta:
         managed = False

@@ -17,18 +17,18 @@
 <!-- Browser Style Subtabs & Refresh Header -->
 <div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
     <div class="browser-tabs" style="display: flex; gap: 4px;">
-        <a href="?tab=active&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=active&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'active' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            ⚡ Active Picks
         </a>
-        <a href="?tab=completed&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=completed&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'completed' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            🏆 Completed Picks
         </a>
         {% if is_admin %}
-        <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}"
+        <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'historical' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'historical' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'historical' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            📊 Historical Analysis
@@ -46,6 +46,9 @@
 
 <form class="filters" method="get" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 20px;">
     <input type="hidden" name="tab" value="{{ selected_tab }}" />
+    {% if is_vip_preview %}
+        <input type="hidden" name="preview" value="vip" />
+    {% endif %}
     {% if selected_tab == 'historical' %}
     <label>
         Lookback
@@ -244,11 +247,11 @@
                     <div>
                         {% if row.event_date %}<span>{{ row.event_date }}</span>{% endif %}
                         {% if row.event_time %}<span>{{ row.event_time }}</span>{% endif %}
-                        {% if row.vsingameid %}<span>{{ row.vsingameid }}</span>{% endif %}
-                        {% if row.mid %}<span>mid {{ row.mid }}</span>{% endif %}
+                        {% if row.vsingameid %}<span class="hide-mobile">{{ row.vsingameid }}</span>{% endif %}
+                        {% if row.mid %}<span class="hide-mobile">mid {{ row.mid }}</span>{% endif %}
                     </div>
                     <div class="pick-actions">
-                        <button type="button" class="secondary-button btn-run-model" onclick="runModelForPick({{ row.mid }}, this)" style="padding: 6px 12px; font-size: 0.85rem; cursor: pointer;">
+                        <button type="button" class="secondary-button btn-run-model" onclick="runModelForPick({{ row.mid }}, this)" style="padding: 8px 16px; font-size: 0.85rem; cursor: pointer; min-height: 44px;">
                             ⚡ Run Model
                         </button>
                         <span class="model-status-text" id="status-{{ row.mid }}" style="margin-left: 8px; font-size: 0.85rem; color: #888;"></span>

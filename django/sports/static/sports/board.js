@@ -70,7 +70,189 @@ async function updateConsensus(button) {
 
 document.addEventListener("click", (event) => {
     const button = event.target.closest(".prediction-button");
-    if (!button) return;
-    event.preventDefault();
-    updateConsensus(button);
+    if (button) {
+        event.preventDefault();
+        updateConsensus(button);
+        return;
+    }
+
+    // Mobile Market Tab Switcher
+    const tabBtn = event.target.closest(".mobile-tab-btn");
+    if (tabBtn) {
+        const targetPaneId = tabBtn.dataset.marketTab;
+        const card = tabBtn.closest(".mobile-game-card");
+        if (card && targetPaneId) {
+            card.querySelectorAll(".mobile-tab-btn").forEach((btn) => btn.classList.remove("active"));
+            tabBtn.classList.add("active");
+
+            card.querySelectorAll(".mobile-market-pane").forEach((pane) => {
+                if (pane.id === targetPaneId) {
+                    pane.classList.add("active");
+                } else {
+                    pane.classList.remove("active");
+                }
+            });
+        }
+        return;
+    }
+
+    // Open Mobile Game List Modal
+    const openModalBtn = event.target.closest("[data-open-modal]");
+    if (openModalBtn) {
+        const modalType = openModalBtn.dataset.openModal;
+        openGameListModal(modalType);
+        return;
+    }
+
+    // Modal Close Button or Backdrop
+    if (event.target.closest(".game-modal-close") || event.target.classList.contains("game-modal-backdrop")) {
+        closeGameListModal();
+        return;
+    }
+
+    // Anchor Link Click -> Smooth Scroll & Modal Dismissal
+    const anchorLink = event.target.closest('a[href*="#game-"]');
+    if (anchorLink) {
+        const href = anchorLink.getAttribute("href");
+        if (href && href.includes("#game-")) {
+            const hash = href.substring(href.indexOf("#game-"));
+            event.preventDefault();
+            closeGameListModal();
+            scrollToGameAnchor(hash);
+        }
+    }
 });
+
+// ESC Key closes modal
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        closeGameListModal();
+    }
+});
+
+// Initial Hash & Hashchange Event Handlers
+document.addEventListener("DOMContentLoaded", () => {
+    if (window.location.hash && window.location.hash.includes("#game-")) {
+        setTimeout(() => {
+            scrollToGameAnchor(window.location.hash);
+        }, 250);
+    }
+});
+
+window.addEventListener("hashchange", () => {
+    if (window.location.hash && window.location.hash.includes("#game-")) {
+        scrollToGameAnchor(window.location.hash);
+    }
+});
+
+function openGameListModal(type) {
+    const modal = document.getElementById("game-list-modal");
+    const titleEl = document.getElementById("game-modal-title");
+    const bodyEl = document.getElementById("game-modal-body");
+    if (!modal || !titleEl || !bodyEl) return;
+
+    let jsonScriptId = "actionable-games-json";
+    let titleText = "⚡ Actionable Games";
+    if (type === "ai") {
+        jsonScriptId = "ai-games-json";
+        titleText = "🤖 AI Graded Games";
+    } else if (type === "top_signals") {
+        jsonScriptId = "top-signals-json";
+        titleText = "🔥 Top Signals (>=100)";
+    }
+
+    const scriptNode = document.getElementById(jsonScriptId);
+    let games = [];
+    if (scriptNode) {
+        try {
+            games = JSON.parse(scriptNode.textContent);
+        } catch (err) {
+            console.error("Failed to parse modal games JSON:", err);
+        }
+    }
+
+    titleEl.textContent = `${titleText} (${games.length})`;
+    bodyEl.innerHTML = "";
+
+    if (games.length === 0) {
+        bodyEl.innerHTML = '<div class="muted font-xs">No games available</div>';
+    } else {
+        games.forEach((game) => {
+            const link = document.createElement("a");
+            link.href = `#game-${game.game_id}`;
+            link.className = "modal-game-item";
+            link.textContent = game.label;
+            bodyEl.appendChild(link);
+        });
+    }
+
+    modal.classList.add("is-open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+}
+
+function closeGameListModal() {
+    const modal = document.getElementById("game-list-modal");
+    if (modal) {
+        modal.classList.remove("is-open");
+        modal.setAttribute("aria-hidden", "true");
+        document.body.style.overflow = "";
+    }
+}
+
+function scrollToGameAnchor(targetId) {
+    if (!targetId) return;
+    const rawId = targetId.replace(/^#/, '');
+    const numId = rawId.replace('game-', '');
+
+    closeGameListModal();
+
+    let targetEl = null;
+    const isMobile = window.innerWidth < 768;
+
+    if (isMobile) {
+        // Mobile view target resolution
+        targetEl = document.getElementById(rawId) ||
+                   document.querySelector(`.mobile-game-card[data-game-id="${numId}"]`) ||
+                   document.querySelector(`.mobile-game-card[data-game-anchor="${rawId}"]`) ||
+                   document.getElementById(`${rawId}-card`);
+    } else {
+        // Desktop view target resolution
+        targetEl = document.getElementById(`${rawId}-desktop`) ||
+                   document.getElementById(rawId) ||
+                   document.querySelector(`tr[data-game-id="${numId}"]`);
+    }
+
+    // Fallback if target is missing or hidden
+    if (!targetEl || targetEl.offsetParent === null) {
+        const candidates = [
+            document.getElementById(rawId),
+            document.querySelector(`.mobile-game-card[data-game-id="${numId}"]`),
+            document.getElementById(`${rawId}-desktop`),
+            document.getElementById(`${rawId}-card`),
+            document.querySelector(`[data-game-id="${numId}"]`)
+        ];
+        targetEl = candidates.find(el => el && el.offsetParent !== null) || candidates.find(el => el);
+    }
+
+    if (targetEl) {
+        // Update URL hash without forcing immediate default jump
+        if (history.pushState) {
+            history.pushState(null, null, `#${rawId}`);
+        } else {
+            window.location.hash = `#${rawId}`;
+        }
+
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        // Highlight animation
+        targetEl.classList.remove("target-pulse-highlight");
+        void targetEl.offsetWidth; // Force reflow
+        targetEl.classList.add("target-pulse-highlight");
+
+        setTimeout(() => {
+            targetEl.classList.remove("target-pulse-highlight");
+        }, 3000);
+    }
+}
+

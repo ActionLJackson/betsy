@@ -158,7 +158,7 @@ def write_csv_headers_if_needed(csv_filename, include_event_id=True):
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change', 'is_final'
             ]
             if include_event_id:
                 header.insert(0, 'event_id')
@@ -314,8 +314,10 @@ if __name__ == "__main__":
                                 
                                 print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
                                 
-                                home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
-                                road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                                home_score_raw = (event_context.get('home') or {}).get('score')
+                                road_score_raw = (event_context.get('away') or {}).get('score')
+                                home_points = home_score_raw if home_score_raw is not None else ""
+                                road_points = road_score_raw if road_score_raw is not None else ""
                                 
                                 community = event_data.get('community') or {}
                                 total_wagered = community.get('total_wagered', 0)
@@ -381,6 +383,9 @@ if __name__ == "__main__":
                                 else:
                                     ml_home = None
 
+                                event_status = (info.get('status') or '').lower()
+                                is_final_str = 'true' if event_status in ('closed', 'final') else 'false'
+
                                 with open(csv_filename, 'a', newline='') as f:
                                     writer = csv.writer(f)
                                     row = [
@@ -389,7 +394,7 @@ if __name__ == "__main__":
                                         total_wagered, num_bets, home_handle, home_bets, home_bet_pct, home_handle_pct,
                                         home_spread_handle, home_spread_bets, home_spread_bet_pct, home_spread_handle_pct,
                                         over_total_handle, over_total_bets, over_total_bet_pct, over_total_handle_pct,
-                                        lm_total_change, lm_spread_change, lm_ml_change
+                                        lm_total_change, lm_spread_change, lm_ml_change, is_final_str
                                     ]
                                     if not args.today:
                                         row.insert(0, extracted_event_id)

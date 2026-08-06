@@ -49,6 +49,19 @@ def user_role(request):
     is_vip = role_val in ('VIP', 'ADMIN') or raw_is_admin
     is_free = role_val == 'FREE' and not raw_is_admin
 
+    # Build URLs that preserve existing GET parameters
+    query_params_vip = request.GET.copy()
+    query_params_vip['preview'] = 'vip'
+    if 'view' in query_params_vip:
+        del query_params_vip['view']
+    vip_preview_url = '?' + query_params_vip.urlencode()
+
+    query_params_admin = request.GET.copy()
+    query_params_admin['preview'] = 'admin'
+    if 'view' in query_params_admin:
+        del query_params_admin['view']
+    exit_vip_preview_url = '?' + query_params_admin.urlencode()
+
     return {
         'user_role': role_val,
         'raw_is_admin': raw_is_admin,
@@ -56,4 +69,6 @@ def user_role(request):
         'is_vip': is_vip,
         'is_free': is_free,
         'is_vip_preview': is_vip_preview,
+        'vip_preview_url': vip_preview_url,
+        'exit_vip_preview_url': exit_vip_preview_url,
     }

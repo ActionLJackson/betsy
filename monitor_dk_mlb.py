@@ -29,10 +29,10 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
-filename = "selenium/dk-mlb" + strdate + ".all"
+filename = "selenium/dk-xfb" + strdate + ".all"
 if print_all:
-    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=MLB&view=tomorrow", filename])
-    call(["cp", filename + ".html", "todays_splits/dk.mlb.html"])
+    call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=XFB", filename])
+    call(["cp", filename + ".html", "todays_splits/dk.xfb.html"])
         
 with gzip.open(filename + ".html.gz", 'rb') as fp:
     soup = BeautifulSoup(fp, "html.parser")

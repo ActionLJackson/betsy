@@ -4,6 +4,9 @@ import argparse
 import os
 import re
 import json
+import subprocess
+import shutil
+import time
 from thefuzz import fuzz
 from dotenv import load_dotenv
 
@@ -16,8 +19,6 @@ load_dotenv(os.path.join(parent_dir, 'env.txt'))
 load_dotenv('.env.local')
 load_dotenv('.env')
 
-import time
-
 GEMINI_CLIENT = None
 if os.environ.get('GEMINI_API_KEY'):
     try:
@@ -27,12 +28,20 @@ if os.environ.get('GEMINI_API_KEY'):
         print(f"[import_to_pgsql] Gemini client init warning: {gem_err}")
 
 
-def gemini_match_game(client, away_raw, home_raw, db_games, sport, date_str):
-    if not db_games:
-        return None
 
-    api_key = os.environ.get('GEMINI_API_KEY')
-    if not api_key:
+def gemini_match_game(*args, **kwargs):
+    if len(args) == 6:
+        _, away_raw, home_raw, db_games, sport, date_str = args
+    elif len(args) == 5:
+        away_raw, home_raw, db_games, sport, date_str = args
+    else:
+        away_raw = kwargs.get('away_raw')
+        home_raw = kwargs.get('home_raw')
+        db_games = kwargs.get('db_games')
+        sport = kwargs.get('sport')
+        date_str = kwargs.get('date_str')
+
+    if not db_games:
         return None
 
     cand_str = "\n".join([f"ID: {c[0]} | Away: '{c[2]}' | Home: '{c[1]}'" for c in db_games[:40]])
@@ -46,32 +55,59 @@ def gemini_match_game(client, away_raw, home_raw, db_games, sport, date_str):
         f"Return ONLY valid JSON format: {{\"matched_game_id\": <int or null>}}"
     )
 
-    from google import genai
-    active_client = genai.Client(api_key=api_key)
+    txt = None
+    llm_source = None
 
-    for attempt in range(3):
+    # 1) agy CLI method
+    agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    if os.path.exists(agy_path):
         try:
-            response = active_client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt
+            res = subprocess.run(
+                [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--dangerously-skip-permissions", "--effort=low"],
+                capture_output=True, text=True, timeout=20
             )
-            text = response.text or ""
-            m = re.search(r'"matched_game_id":\s*(\d+)', text)
-            if m:
-                matched_id = int(m.group(1))
-                for g in db_games:
-                    if g[0] == matched_id:
-                        print(f"   [Gemini Match] Linked '{away_raw} @ {home_raw}' -> DB ID {g[0]} ({g[2]} @ {g[1]})")
-                        return g
-            return None
-        except Exception as exc:
-            err_str = str(exc)
-            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-                print(f"   [Gemini Match] Rate limited (429). Retrying in 12s (attempt {attempt+1}/3)...")
-                time.sleep(12)
-            else:
-                print(f"   [Gemini Match] Error: {exc}")
-                break
+            text = res.stdout or ""
+            if text:
+                txt = text
+                llm_source = "agy CLI"
+        except Exception as e:
+            print(f"   [agy CLI Error] {e}")
+
+    # 2) Gemini 2.5 Flash fallback if agy CLI not available or returns empty
+    if not txt:
+        api_key = os.environ.get('GEMINI_API_KEY')
+        if api_key:
+            for attempt in range(3):
+                try:
+                    from google import genai
+                    active_client = genai.Client(api_key=api_key)
+                    response = active_client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt
+                    )
+                    text = response.text or ""
+                    if text:
+                        txt = text
+                        llm_source = "Gemini API"
+                        break
+                except Exception as exc:
+                    err_str = str(exc)
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                        print(f"   [Gemini Match] Rate limited (429). Retrying in 12s (attempt {attempt+1}/3)...")
+                        time.sleep(12)
+                    else:
+                        print(f"   [Gemini Match] Error: {exc}")
+                        break
+
+    if txt:
+        m = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+        if m:
+            matched_id = int(m.group(1))
+            for g in db_games:
+                if g[0] == matched_id:
+                    print(f"   [{llm_source} Match] Linked '{away_raw} @ {home_raw}' -> DB ID {g[0]} ({g[2]} @ {g[1]})")
+                    return g
+
     return None
 
 
@@ -218,6 +254,9 @@ TEAM_MAPPINGS = {
         "WAS": ["washington", "commanders", "was"]
     }
 }
+TEAM_MAPPINGS["XFB"] = TEAM_MAPPINGS["NFL"]
+TEAM_MAPPINGS["UFL"] = TEAM_MAPPINGS["NFL"]
+
 
 def match_team(raw_name, candidate_teams, sport):
     if not raw_name or not candidate_teams:
@@ -370,19 +409,27 @@ def main():
                 close_total_pk = parse_line_val(row[col['total_line']])
                 close_ml_pk = parse_line_val(row[col[ml_key]]) if ml_key in col else None
 
-                cover = 0
-                cover_t = 0
+                home_team_points = None
+                away_team_points = None
+                cover = None
+                cover_t = None
+                raw_home_pts = row[col['home_points']].strip() if 'home_points' in col and col['home_points'] < len(row) else ""
+                raw_away_pts = row[col['road_points']].strip() if 'road_points' in col and col['road_points'] < len(row) else ""
                 try:
-                    home_team_points = int(row[col['home_points']])
-                    away_team_points = int(row[col['road_points']])
-                    diff_pts = home_team_points - away_team_points
-                    total_pts = home_team_points + away_team_points
-                    if close_total_pk is not None:
-                        cover_t = total_pts - close_total_pk
-                    if close_spread_pk is not None:
-                        cover = diff_pts - close_spread_pk
+                    if raw_home_pts != "" and raw_away_pts != "":
+                        home_team_points = int(raw_home_pts)
+                        away_team_points = int(raw_away_pts)
+                        diff_pts = home_team_points - away_team_points
+                        total_pts = home_team_points + away_team_points
+                        if close_total_pk is not None:
+                            cover_t = total_pts - close_total_pk
+                        if close_spread_pk is not None:
+                            cover = diff_pts - close_spread_pk
                 except (ValueError, TypeError):
                     pass
+
+                raw_is_final = row[col['is_final']].strip().lower() if 'is_final' in col and col['is_final'] < len(row) else ""
+                is_final_bool = raw_is_final in ("true", "1", "t", "yes", "closed", "final")
                 
                 # Extract % fields (multiplying by factor to store as int, matching DK style)
                 tickets_pk_ml = parse_perc(row[col['home_bet_pct']], factor)
@@ -431,6 +478,14 @@ def main():
                           AND (left(sport,3) = 'SOC' OR dk_id ILIKE %s)
                           AND dk_id IS NOT NULL AND dk_id <> ''
                     """, (date, dk_pattern))
+                elif sport_upper in ("NFL", "XFB", "UFL"):
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date
+                        FROM sports.data
+                        WHERE date::date = %s::date
+                          AND left(sport,3) IN ('NFL', 'XFB', 'UFL')
+                          AND dk_id IS NOT NULL AND dk_id <> ''
+                    """, (date,))
                 else:
                     sport_key = sport_upper[:3]
                     cur.execute("""
@@ -476,8 +531,8 @@ def main():
                             if min_diff is None or diff < min_diff:
                                 min_diff = diff
                                 matched_game = (db_id, db_home, db_away, db_date)
-                if matched_game is None and GEMINI_CLIENT and db_games:
-                    matched_game = gemini_match_game(GEMINI_CLIENT, away_team_raw, home_team_raw, db_games, args.sport, date)
+                if matched_game is None and db_games:
+                    matched_game = gemini_match_game(away_team_raw, home_team_raw, db_games, args.sport, date)
 
                 processed += 1
 
@@ -515,7 +570,10 @@ def main():
                             raw_tix_sum = %s,
                             ou_cash = ROUND(%s, 0)::int,
                             cover_t = %s,
-                            cover = %s
+                            cover = %s,
+                            home_score = COALESCE(%s, home_score),
+                            away_score = COALESCE(%s, away_score),
+                            is_final = CASE WHEN %s THEN true ELSE is_final END
                         WHERE target.id = %s
                     """
                     
@@ -532,11 +590,17 @@ def main():
                         close_spread_pk, close_total_pk, close_ml_pk,
                         total_wagered_pk, num_bets_pk,
                         over_total_handle, cover_t, cover,
+                        home_team_points, away_team_points, is_final_bool,
                         db_id,
                     ))
                     if cur.rowcount > 0:
                         print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {db_date}")
                         updated += 1
+                        if is_final_bool and home_team_points is not None and away_team_points is not None:
+                            try:
+                                cur.execute("SELECT grade_sports_data_game(%s)", (db_id,))
+                            except Exception as grade_err:
+                                print(f"Error grading game {db_id}: {grade_err}")
                 else:
                     print(f"Skipping game (not in DB): {away_team_raw} ({away_match}) @ {home_team_raw} ({home_match}) on {date}")
                     

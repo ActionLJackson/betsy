@@ -13,6 +13,9 @@
         </p>
     </div>
     <form class="filters" method="get">
+        {% if is_vip_preview %}
+            <input type="hidden" name="preview" value="vip">
+        {% endif %}
         <label>
             Date
             <select name="date" onchange="this.form.submit()">
@@ -23,7 +26,7 @@
         </label>
         <label>
             Sport
-            <select name="sport">
+            <select name="sport" onchange="onSportChange(this)">
                 {% for sport in sport_choices %}
                     <option value="{{ sport }}" {% if sport == selected_sport %}selected{% endif %}>{{ sport }}</option>
                 {% endfor %}
@@ -39,15 +42,33 @@
         </label>
         <label>
             Min Sources
-            <select name="min_sources">
+            <select name="min_sources" id="min-sources-select">
                 {% for count in min_source_choices %}
                     <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+ sources</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Top Threshold
+            <select name="top_threshold">
+                {% for val, label in top_threshold_choices %}
+                    <option value="{{ val }}" {% if val == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </label>
         <button class="primary-button" type="submit">Refresh</button>
     </form>
 </section>
+
+<script>
+function onSportChange(selectEl) {
+    const majorSports = new Set(["WNBA", "NBA", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB", "ALL"]);
+    const minSourcesSelect = document.getElementById('min-sources-select');
+    if (minSourcesSelect && !majorSports.has(selectEl.value.toUpperCase())) {
+        minSourcesSelect.value = "1";
+    }
+}
+</script>
 
 <section class="metric-grid" aria-label="Board summary">
     <div class="metric">
@@ -72,49 +93,84 @@
         <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong></div>
     </div>
     {% else %}
-    <div class="metric" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
+    <div class="metric metric-interactive" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
         <div class="metric-label">⚡ Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
             <div class="metric-value">{{ summary.actionable_game_count }}</div>
             {% if summary.actionable_games_list %}
-            <div style="font-size: 0.74rem; font-weight: 700; color: #fde68a; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; line-height: 1.3;" title="{{ summary.actionable_games_list|join:', ' }}">
-                {% for game_str in summary.actionable_games_list|slice:":2" %}
-                    <div>{{ game_str }}</div>
+            <div class="metric-games-preview">
+                {% for item in summary.actionable_games_list|slice:":2" %}
+                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
                 {% if summary.actionable_games_list|length > 2 %}
-                    <div style="font-size: 0.68rem; color: var(--muted);">+{{ summary.actionable_games_list|length|add:"-2" }} more</div>
+                    <button type="button" class="metric-see-more-btn" data-open-modal="actionable">+{{ summary.actionable_games_list|length|add:"-2" }} see more</button>
                 {% endif %}
+            </div>
+            <div class="metric-popover">
+                <div class="metric-popover-title">⚡ Actionable Games ({{ summary.actionable_game_count }})</div>
+                <div class="metric-popover-list">
+                    {% for item in summary.actionable_games_list %}
+                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
+                    {% endfor %}
+                </div>
             </div>
             {% endif %}
         </div>
-        <div class="metric-detail">VSiN Consensus + Sharp Lean &ge;30</div>
+        <div class="metric-detail">VSiN Consensus + Sharp Lean Same Side &ge;30</div>
     </div>
-    <div class="metric" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42);">
+    <div class="metric metric-interactive" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42);">
         <div class="metric-label">🤖 AI Graded Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
             <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
             {% if summary.ai_graded_games_list %}
-            <div style="font-size: 0.74rem; font-weight: 700; color: #e9d5ff; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; line-height: 1.3;" title="{{ summary.ai_graded_games_list|join:', ' }}">
-                {% for game_str in summary.ai_graded_games_list|slice:":2" %}
-                    <div>{{ game_str }}</div>
+            <div class="metric-games-preview">
+                {% for item in summary.ai_graded_games_list|slice:":2" %}
+                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
                 {% if summary.ai_graded_games_list|length > 2 %}
-                    <div style="font-size: 0.68rem; color: var(--muted);">+{{ summary.ai_graded_games_list|length|add:"-2" }} more</div>
+                    <button type="button" class="metric-see-more-btn" data-open-modal="ai">+{{ summary.ai_graded_games_list|length|add:"-2" }} see more</button>
                 {% endif %}
+            </div>
+            <div class="metric-popover">
+                <div class="metric-popover-title">🤖 AI Graded Games ({{ summary.ai_graded_game_count }})</div>
+                <div class="metric-popover-list">
+                    {% for item in summary.ai_graded_games_list %}
+                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
+                    {% endfor %}
+                </div>
             </div>
             {% endif %}
         </div>
         <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.0</div>
     </div>
-    <div class="metric" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
-        <div class="metric-label">🔥 Top Signal</div>
-        {% if summary.top_signal %}
-            <div class="metric-value" style="font-size: 1.15rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ summary.top_signal.game }}">{{ summary.top_signal.game }}</div>
-            <div class="metric-detail">{{ summary.top_signal.label }}: <strong>{{ summary.top_signal.combined_gap_label }}</strong></div>
-        {% else %}
-            <div class="metric-value">-</div>
-            <div class="metric-detail">No active market signals</div>
-        {% endif %}
+    <div class="metric metric-interactive" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
+        <div class="metric-label">🔥 Top Signals</div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
+            <div class="metric-value">{{ summary.top_signal_count|default:0 }}</div>
+            {% if summary.top_signals_list %}
+            <div class="metric-games-preview">
+                {% for item in summary.top_signals_list|slice:":2" %}
+                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
+                {% endfor %}
+                {% if summary.top_signals_list|length > 2 %}
+                    <button type="button" class="metric-see-more-btn" data-open-modal="top_signals">+{{ summary.top_signals_list|length|add:"-2" }} see more</button>
+                {% endif %}
+            </div>
+            <div class="metric-popover">
+                <div class="metric-popover-title">🔥 Top Signals (Side &ge;{{ summary.min_side_gap }}, TT &ge;{{ summary.min_tt_gap }}) ({{ summary.top_signal_count }})</div>
+                <div class="metric-popover-list">
+                    {% for item in summary.top_signals_list %}
+                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% elif summary.top_signal %}
+            <div class="metric-games-preview">
+                <div><a href="#game-{{ summary.top_signal.id }}" class="metric-anchor-link">{{ summary.top_signal.game }}</a></div>
+            </div>
+            {% endif %}
+        </div>
+        <div class="metric-detail">Side &ge;{{ summary.min_side_gap }} & Team Total &ge;{{ summary.min_tt_gap }}</div>
     </div>
     {% endif %}
 </section>
@@ -128,7 +184,8 @@
 {% endif %}
 
 <section class="board-panel">
-    <div class="table-scroll">
+    <!-- Desktop Table View (>= 768px) -->
+    <div class="table-scroll desktop-only-table">
         <table class="board-table">
             <thead>
                 <tr>
@@ -141,7 +198,7 @@
             </thead>
             <tbody>
                 {% for row in rows %}
-                    <tr>
+                    <tr id="game-{{ row.id }}-desktop" class="game-row-target" data-game-id="{{ row.id }}">
                         <td class="game-cell">
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
@@ -259,7 +316,159 @@
             </tbody>
         </table>
     </div>
+
+    <!-- Mobile Game Cards View (< 768px) -->
+    <div class="mobile-board-cards mobile-only-cards">
+        {% for row in rows %}
+            <div id="game-{{ row.id }}" class="mobile-game-card" data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}">
+                <div class="mobile-card-header">
+                    <div class="game-meta">
+                        <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                        <span class="pill">{{ row.date_label }}</span>
+                        {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
+                        {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
+                        {% if row.vsin_count %}
+                            <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
+                        {% endif %}
+                    </div>
+                    <div class="teams mobile-teams">
+                        <div class="team">
+                            <span class="team-name">{{ row.away_team }}</span>
+                            <span class="muted">Away</span>
+                        </div>
+                        <div class="team team-home">
+                            <span class="team-name">{{ row.home_team }}</span>
+                            <span class="muted">Home</span>
+                        </div>
+                    </div>
+                    <div class="mobile-card-submeta">
+                        {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}
+                        {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
+                            <span class="muted font-xs">Pikkit {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Market Segment Tabs Switcher -->
+                <div class="mobile-market-tabs">
+                    <button type="button" class="mobile-tab-btn active" data-market-tab="spread-{{ row.id }}">
+                        ➕/➖ Spread
+                    </button>
+                    <button type="button" class="mobile-tab-btn" data-market-tab="moneyline-{{ row.id }}">
+                        💰 Moneyline
+                    </button>
+                    <button type="button" class="mobile-tab-btn" data-market-tab="total-{{ row.id }}">
+                        📊 Total
+                    </button>
+                </div>
+
+                <!-- Market Content Panes -->
+                <div class="mobile-market-panes">
+                    {% for market in row.markets %}
+                        <div id="{{ market.key }}-{{ row.id }}" class="mobile-market-pane {% if forloop.first %}active{% endif %}">
+                            <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %}"
+                                 data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
+                                 data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
+                                 data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
+                                <div class="market-top">
+                                    <div>
+                                        <div class="market-title">{{ market.label }}</div>
+                                        <div class="line-row">
+                                            <span>Line</span>
+                                            <strong>{{ market.line_label }}</strong>
+                                        </div>
+                                    </div>
+                                    <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                                        {{ market.combined_gap_label }}
+                                    </div>
+                                </div>
+                                <div class="line-row">
+                                    <span>{{ market.pressure_label }}</span>
+                                    <span>{{ market.source_count }} sources</span>
+                                </div>
+                                {% if market.sharp_pick %}
+                                    <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">
+                                        <span>Sharp lean</span>
+                                        <strong>{{ market.sharp_pick_label }}</strong>
+                                        <small>{{ market.sharp_reason }}</small>
+                                    </div>
+                                {% endif %}
+                                <div class="source-list">
+                                    {% for source in market.sources %}
+                                        <div class="source-row">
+                                            <span>{{ source.label }} <small class="muted">({{ source.tickets_label }} / {{ source.cash_label }})</small></span>
+                                            <span class="source-bar">
+                                                <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
+                                            </span>
+                                            <strong>{{ source.gap_label }}</strong>
+                                        </div>
+                                    {% empty %}
+                                        <div class="muted">No matched splits</div>
+                                    {% endfor %}
+                                </div>
+                                <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
+                                    {% for option in market.pick_options %}
+                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
+                                            {% if option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
+                                        </button>
+                                    {% endfor %}
+                                    <div class="consensus-summary" data-consensus-summary>
+                                        <div>{{ market.consensus_label }}</div>
+                                        {% if market.vsin_ai_score %}
+                                            <div class="ai-score-line vsin-ai-line">vsin-ai-score: <strong>{{ market.vsin_ai_score }}</strong></div>
+                                        {% endif %}
+                                        {% if market.betsy_ai_score %}
+                                            <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% empty %}
+            <div class="empty-state">No board rows for {{ selected_date }}.</div>
+        {% endfor %}
+    </div>
 </section>
+
+<!-- Mobile Full Game List Modal -->
+<div id="game-list-modal" class="game-modal" aria-hidden="true">
+    <div class="game-modal-backdrop"></div>
+    <div class="game-modal-content">
+        <div class="game-modal-header">
+            <h3 id="game-modal-title" class="game-modal-title">Games List</h3>
+            <button type="button" class="game-modal-close" aria-label="Close modal">&times;</button>
+        </div>
+        <div id="game-modal-body" class="game-modal-body">
+            <!-- Dynamically populated -->
+        </div>
+    </div>
+</div>
+
+<!-- Embedded JSON Data for Mobile Modals -->
+<script id="actionable-games-json" type="application/json">
+[
+    {% for item in summary.actionable_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="ai-games-json" type="application/json">
+[
+    {% for item in summary.ai_graded_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
+<script id="top-signals-json" type="application/json">
+[
+    {% for item in summary.top_signals_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
 {% endblock %}
 
 {% block scripts %}

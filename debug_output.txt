@@ -1,0 +1,121 @@
+=== Testing [SOC] Deportivo Riestra vs Barracas Central ===
+Sofascore Query: "Deportivo Riestra Barracas Central" | HTTP Status: 200
+Raw Sofascore Results Count: 16
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1785691800 | EST=2026-08-02 13:30:00-04:00 | EST Date=2026-08-02 (Target=2026-08-02)
+  Event: "Barracas Central" vs "Deportivo Riestra" | ts=1769976000 | EST=2026-02-01 15:00:00-05:00 | EST Date=2026-02-01 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1764014400 | EST=2025-11-24 15:00:00-05:00 | EST Date=2025-11-24 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1733515200 | EST=2024-12-06 15:00:00-05:00 | EST Date=2024-12-06 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1707076800 | EST=2024-02-04 15:00:00-05:00 | EST Date=2024-02-04 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1553540700 | EST=2019-03-25 15:05:00-04:00 | EST Date=2019-03-25 (Target=2026-08-02)
+  Event: "Barracas Central" vs "Deportivo Riestra" | ts=1551211200 | EST=2019-02-26 15:00:00-05:00 | EST Date=2019-02-26 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1488060000 | EST=2017-02-25 17:00:00-05:00 | EST Date=2017-02-25 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1491244200 | EST=2017-04-03 14:30:00-04:00 | EST Date=2017-04-03 (Target=2026-08-02)
+  Event: "Barracas Central" vs "Deportivo Riestra" | ts=1474391100 | EST=2016-09-20 13:05:00-04:00 | EST Date=2016-09-20 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1457895600 | EST=2016-03-13 15:00:00-04:00 | EST Date=2016-03-13 (Target=2026-08-02)
+  Event: "Barracas Central" vs "Deportivo Riestra" | ts=1447531200 | EST=2015-11-14 15:00:00-05:00 | EST Date=2015-11-14 (Target=2026-08-02)
+  Event: "Deportivo Riestra" vs "Barracas Central" | ts=1435429800 | EST=2015-06-27 14:30:00-04:00 | EST Date=2015-06-27 (Target=2026-08-02)
+  Event: "Barracas Central U16" vs "Deportivo Riestra U16" | ts=1775908800 | EST=2026-04-11 08:00:00-04:00 | EST Date=2026-04-11 (Target=2026-08-02)
+  Event: "Barracas Central U17" vs "Deportivo Riestra U17" | ts=1769876700 | EST=2026-01-31 11:25:00-05:00 | EST Date=2026-01-31 (Target=2026-08-02)
+  Event: "Deportivo Riestra U15" vs "Barracas Central U15" | ts=1762610700 | EST=2025-11-08 09:05:00-05:00 | EST Date=2025-11-08 (Target=2026-08-02)
+Sofascore Function Return: {'source': 'sofascore', 'event_id': 16431127, 'home': 'Deportivo Riestra', 'away': 'Barracas Central', 'dt_est': datetime.datetime(2026, 8, 2, 13, 30, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), 'query': 'Deportivo Riestra Barracas Central'}
+agy stdout:
+---
+
+---
+agy stderr:
+---
+Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+
+---
+Regex Match: None
+agy Function Return: None
+--------------------------------------------------
+=== Testing [SOC] Newells Old Boys vs Boca Juniors ===
+Sofascore Query: "Newells Old Boys Boca Juniors" | HTTP Status: 200
+Raw Sofascore Results Count: 20
+  Event: "Newells Old Boys" vs "Boca Juniors" | ts=1725818400 | EST=2024-09-08 14:00:00-04:00 | EST Date=2024-09-08 (Target=2026-08-02)
+  Event: "Newells Old Boys" vs "Boca Juniors" | ts=1774809000 | EST=2026-03-29 14:30:00-04:00 | EST Date=2026-03-29 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1785700800 | EST=2026-08-02 16:00:00-04:00 | EST Date=2026-08-02 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1769984100 | EST=2026-02-01 17:15:00-05:00 | EST Date=2026-02-01 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1759701600 | EST=2025-10-05 18:00:00-04:00 | EST Date=2025-10-05 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1743373800 | EST=2025-03-30 18:30:00-04:00 | EST Date=2025-03-30 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1733702400 | EST=2024-12-08 19:00:00-05:00 | EST Date=2024-12-08 (Target=2026-08-02)
+  Event: "Newell's Old Boys Reserve" vs "Boca Juniors Reserve" | ts=1781114400 | EST=2026-06-10 14:00:00-04:00 | EST Date=2026-06-10 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1712433600 | EST=2024-04-06 16:00:00-04:00 | EST Date=2024-04-06 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1690242300 | EST=2023-07-24 19:45:00-04:00 | EST Date=2023-07-24 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1699818300 | EST=2023-11-12 14:45:00-05:00 | EST Date=2023-11-12 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1665945000 | EST=2022-10-16 14:30:00-04:00 | EST Date=2022-10-16 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1638310500 | EST=2021-11-30 17:15:00-05:00 | EST Date=2021-11-30 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1569711600 | EST=2019-09-28 19:00:00-04:00 | EST Date=2019-09-28 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1548635400 | EST=2019-01-27 19:30:00-05:00 | EST Date=2019-01-27 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1613953800 | EST=2021-02-21 19:30:00-05:00 | EST Date=2021-02-21 (Target=2026-08-02)
+  Event: "Newell's Old Boys" vs "Boca Juniors" | ts=1604880900 | EST=2020-11-08 19:15:00-05:00 | EST Date=2020-11-08 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1606688400 | EST=2020-11-29 17:20:00-05:00 | EST Date=2020-11-29 (Target=2026-08-02)
+  Event: "Boca Juniors" vs "Newell's Old Boys" | ts=1524438000 | EST=2018-04-22 19:00:00-04:00 | EST Date=2018-04-22 (Target=2026-08-02)
+  Event: "Boca Juniors Reserve" vs "Newell's Old Boys Reserve" | ts=1758751200 | EST=2025-09-24 18:00:00-04:00 | EST Date=2025-09-24 (Target=2026-08-02)
+Sofascore Function Return: {'source': 'sofascore', 'event_id': 16431129, 'home': "Newell's Old Boys", 'away': 'Boca Juniors', 'dt_est': datetime.datetime(2026, 8, 2, 16, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), 'query': 'Newells Old Boys Boca Juniors'}
+agy stdout:
+---
+
+---
+agy stderr:
+---
+Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+
+---
+Regex Match: None
+agy Function Return: None
+--------------------------------------------------
+=== Testing [TEN] Oskari Paldanius vs Leo Raquillet ===
+Sofascore Query: "Oskari Paldanius Leo Raquillet" | HTTP Status: 200
+Raw Sofascore Results Count: 1
+  Event: "Oskari Paldanius" vs "Leo Raquillet" | ts=1785661200 | EST=2026-08-02 05:00:00-04:00 | EST Date=2026-08-02 (Target=2026-08-02)
+Sofascore Function Return: {'source': 'sofascore', 'event_id': 16693924, 'home': 'Oskari Paldanius', 'away': 'Leo Raquillet', 'dt_est': datetime.datetime(2026, 8, 2, 5, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), 'query': 'Oskari Paldanius Leo Raquillet'}
+agy stdout:
+---
+
+---
+agy stderr:
+---
+Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+
+---
+Regex Match: None
+agy Function Return: None
+--------------------------------------------------
+=== Testing [KBO] Kiwoom Heroes vs SSG Landers ===
+Sofascore Query: "Kiwoom Heroes SSG Landers" | HTTP Status: 200
+Raw Sofascore Results Count: 20
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1785646800 | EST=2026-08-02 01:00:00-04:00 | EST Date=2026-08-02 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1785574800 | EST=2026-08-01 05:00:00-04:00 | EST Date=2026-08-01 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1785490200 | EST=2026-07-31 05:30:00-04:00 | EST Date=2026-07-31 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1779355800 | EST=2026-05-21 05:30:00-04:00 | EST Date=2026-05-21 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1779269400 | EST=2026-05-20 05:30:00-04:00 | EST Date=2026-05-20 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1779183000 | EST=2026-05-19 05:30:00-04:00 | EST Date=2026-05-19 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1788255000 | EST=2026-09-01 05:30:00-04:00 | EST Date=2026-09-01 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1788341400 | EST=2026-09-02 05:30:00-04:00 | EST Date=2026-09-02 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1788427800 | EST=2026-09-03 05:30:00-04:00 | EST Date=2026-09-03 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1759224600 | EST=2025-09-30 05:30:00-04:00 | EST Date=2025-09-30 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1717304400 | EST=2024-06-02 01:00:00-04:00 | EST Date=2024-06-02 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1717228800 | EST=2024-06-01 04:00:00-04:00 | EST Date=2024-06-01 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1723109400 | EST=2024-08-08 05:30:00-04:00 | EST Date=2024-08-08 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1723023000 | EST=2024-08-07 05:30:00-04:00 | EST Date=2024-08-07 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1722936600 | EST=2024-08-06 05:30:00-04:00 | EST Date=2024-08-06 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1717147800 | EST=2024-05-31 05:30:00-04:00 | EST Date=2024-05-31 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1716094800 | EST=2024-05-19 01:00:00-04:00 | EST Date=2024-05-19 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1716019200 | EST=2024-05-18 04:00:00-04:00 | EST Date=2024-05-18 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1715938200 | EST=2024-05-17 05:30:00-04:00 | EST Date=2024-05-17 (Target=2026-08-02)
+  Event: "Kiwoom Heroes" vs "SSG Landers" | ts=1695888000 | EST=2023-09-28 04:00:00-04:00 | EST Date=2023-09-28 (Target=2026-08-02)
+Sofascore Function Return: {'source': 'sofascore', 'event_id': 15290589, 'home': 'Kiwoom Heroes', 'away': 'SSG Landers', 'dt_est': datetime.datetime(2026, 8, 2, 1, 0, tzinfo=zoneinfo.ZoneInfo(key='America/New_York')), 'query': 'Kiwoom Heroes SSG Landers'}
+agy stdout:
+---
+
+---
+agy stderr:
+---
+Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+
+---
+Regex Match: None
+agy Function Return: None
+--------------------------------------------------

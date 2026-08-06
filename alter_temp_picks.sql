@@ -38,12 +38,16 @@ ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_ai real;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_openai real;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_gemini real;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_claude real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_grok real;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_kimi real;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS average_score real;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS slack_message_id double precision;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_openai_text text;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gemini_text text;
 ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_claude_text text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_grok_text text;
+ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_kimi_text text;
 
 DO $$
 BEGIN
@@ -86,6 +90,8 @@ DECLARE
     openai real;
     gemini real;
     claude real;
+    grok real;
+    kimi real;
     score_total real := 0;
     score_count integer := 0;
 BEGIN
@@ -95,6 +101,8 @@ BEGIN
     );
     gemini := CASE WHEN NEW.score_gemini IS NOT NULL AND NEW.score_gemini >= 0 THEN NEW.score_gemini ELSE NULL END;
     claude := CASE WHEN NEW.score_claude IS NOT NULL AND NEW.score_claude >= 0 THEN NEW.score_claude ELSE NULL END;
+    grok := CASE WHEN NEW.score_grok IS NOT NULL AND NEW.score_grok >= 0 THEN NEW.score_grok ELSE NULL END;
+    kimi := CASE WHEN NEW.score_kimi IS NOT NULL AND NEW.score_kimi >= 0 THEN NEW.score_kimi ELSE NULL END;
 
     IF openai IS NOT NULL THEN
         score_total := score_total + openai;
@@ -106,6 +114,14 @@ BEGIN
     END IF;
     IF claude IS NOT NULL THEN
         score_total := score_total + claude;
+        score_count := score_count + 1;
+    END IF;
+    IF grok IS NOT NULL THEN
+        score_total := score_total + grok;
+        score_count := score_count + 1;
+    END IF;
+    IF kimi IS NOT NULL THEN
+        score_total := score_total + kimi;
         score_count := score_count + 1;
     END IF;
 
@@ -121,7 +137,7 @@ $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS compute_avg_score ON temp.picks;
 CREATE TRIGGER compute_avg_score
-BEFORE INSERT OR UPDATE OF score_openai, score_ai, score_gemini, score_claude
+BEFORE INSERT OR UPDATE OF score_openai, score_ai, score_gemini, score_claude, score_grok, score_kimi
 ON temp.picks
 FOR EACH ROW
 EXECUTE FUNCTION temp.compute_average_score();

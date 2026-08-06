@@ -190,7 +190,7 @@ def get_row_list_for_csv(csv_filename, row_dict):
             'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
             'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
             'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-            'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+            'lm_total_change', 'lm_spread_change', 'lm_ml_change', 'is_final'
         ]
     
     row_list = []
@@ -214,7 +214,7 @@ def write_csv_headers_if_needed(csv_filename):
                 'total_wagered', 'num_picks', 'home_handle', 'home_bets', 'home_bet_pct', 'home_handle_pct',
                 'home_spread_handle', 'home_spread_bets', 'home_spread_bet_pct', 'home_spread_handle_pct',
                 'over_total_handle', 'over_total_bets', 'over_total_bet_pct', 'over_total_handle_pct',
-                'lm_total_change', 'lm_spread_change', 'lm_ml_change'
+                'lm_total_change', 'lm_spread_change', 'lm_ml_change', 'is_final'
             ]
             writer.writerow(header)
 
@@ -363,28 +363,29 @@ if __name__ == "__main__":
                             continue
                         
                         md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{league_name_from_event}.md"
+                        short_md_filename = f"/Users/joe/git/betsy/todays_splits/{league_name_from_event}.md"
                         csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        short_csv_filename = f"/Users/joe/git/betsy/pikkit_splits/{league_name_from_event}.csv"
                         
                         if league_name_from_event not in cleared_leagues:
                             if not args.append:
-                                if os.path.exists(md_filename):
-                                    try:
-                                        os.remove(md_filename)
-                                    except Exception as e:
-                                        print(f"Error removing {md_filename}: {e}")
-                                if os.path.exists(csv_filename):
-                                    try:
-                                        os.remove(csv_filename)
-                                    except Exception as e:
-                                        print(f"Error removing {csv_filename}: {e}")
+                                for fname in (md_filename, short_md_filename, csv_filename, short_csv_filename):
+                                    if os.path.exists(fname):
+                                        try:
+                                            os.remove(fname)
+                                        except Exception as e:
+                                            print(f"Error removing {fname}: {e}")
                             cleared_leagues.add(league_name_from_event)
                         
                         write_md_headers_if_needed(md_filename)
+                        write_md_headers_if_needed(short_md_filename)
                         
                         print(f"Extracting Data: {road_team} @ {home_team} ({league_name_from_event.upper()})")
                         
-                        home_points = event_context.get('home', {}).get('score', 0) if event_context.get('home') else 0
-                        road_points = event_context.get('away', {}).get('score', 0) if event_context.get('away') else 0
+                        home_score_raw = (event_context.get('home') or {}).get('score')
+                        road_score_raw = (event_context.get('away') or {}).get('score')
+                        home_points = home_score_raw if home_score_raw is not None else ""
+                        road_points = road_score_raw if road_score_raw is not None else ""
                         
                         community = normalize_dict_or_list(event_data.get('community'))
                         total_wagered = community.get('total_wagered', 0)
@@ -479,8 +480,13 @@ if __name__ == "__main__":
                         moneyline_home_line = "" if moneyline_home_line is None else moneyline_home_line
                         
                         csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_{league_name_from_event}.csv"
+                        short_csv_filename = f"/Users/joe/git/betsy/pikkit_splits/{league_name_from_event}.csv"
                         
                         write_csv_headers_if_needed(csv_filename)
+                        write_csv_headers_if_needed(short_csv_filename)
+                        
+                        event_status = (info.get('status') or '').lower()
+                        is_final_game = (event_status in ('closed', 'final'))
                         
                         row_dict = {
                             'event_id': event_id,
@@ -510,17 +516,20 @@ if __name__ == "__main__":
                             'over_total_handle_pct': over_total_handle_pct,
                             'lm_total_change': lm_total_change,
                             'lm_spread_change': lm_spread_change,
-                            'lm_ml_change': lm_ml_change
+                            'lm_ml_change': lm_ml_change,
+                            'is_final': 'true' if is_final_game else 'false'
                         }
                         row = get_row_list_for_csv(csv_filename, row_dict)
                         
                         row_str = [str(x) for x in row]
-                        with open(md_filename, 'a') as f:
-                            f.write("| " + " | ".join(row_str) + " |\n")
+                        for m_fn in (md_filename, short_md_filename):
+                            with open(m_fn, 'a') as f:
+                                f.write("| " + " | ".join(row_str) + " |\n")
                             
-                        with open(csv_filename, 'a', newline='') as f:
-                            writer = csv.writer(f)
-                            writer.writerow(row)
+                        for c_fn in (csv_filename, short_csv_filename):
+                            with open(c_fn, 'a', newline='') as f:
+                                writer = csv.writer(f)
+                                writer.writerow(row)
                             
                         extracted_leagues.add(league_name_from_event)
                             
