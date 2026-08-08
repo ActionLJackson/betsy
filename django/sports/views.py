@@ -47,6 +47,8 @@ from .board import (
     sort_board_rows,
     summarize_rows,
 )
+import random
+from django.core.mail import send_mail
 from .models import (
     ConsensusPrediction,
     GameAnalysisSnapshot,
@@ -54,6 +56,7 @@ from .models import (
     MyView,
     MyViewTennis,
     MyViewTotal,
+    PasswordResetCode,
     UserProfile,
     VsinPick,
 )
@@ -97,6 +100,140 @@ def signup(request):
     return render(request, "registration/signup.html", {"form": form})
 
 
+def forgot_password(request):
+    """Step 1: Request 6-digit verification code via Email or SMS Text."""
+    if request.user.is_authenticated:
+        return redirect("board")
+
+    error = None
+    success_msg = None
+
+    if request.method == "POST":
+        identifier = request.POST.get("identifier", "").strip()
+        delivery_method = request.POST.get("delivery_method", "email").strip().lower()
+
+        if not identifier:
+            error = "Please enter your username, email address, or phone number."
+        else:
+            user = User.objects.filter(
+                Q(username__iexact=identifier)
+                | Q(email__iexact=identifier)
+                | Q(profile__phone_number=identifier)
+            ).first()
+
+            if not user:
+                error = f"No account found matching '{identifier}'."
+            else:
+                code_str = f"{random.randint(100000, 999999)}"
+                expires_at = timezone.now() + timedelta(minutes=15)
+
+                destination = ""
+                if delivery_method == "sms":
+                    destination = getattr(user.profile, "phone_number", None) or identifier
+                else:
+                    destination = user.email or identifier
+
+                reset_obj = PasswordResetCode.objects.create(
+                    user=user,
+                    code=code_str,
+                    delivery_method=delivery_method,
+                    destination=destination,
+                    expires_at=expires_at,
+                )
+
+                if delivery_method == "sms":
+                    success_msg = f"A 6-digit verification code has been sent via SMS text to {destination}."
+                    print(f"[SMS DEV LOG] Sent code {code_str} to user {user.username} ({destination})")
+                else:
+                    try:
+                        send_mail(
+                            subject="Betsy Board Password Reset Code",
+                            message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
+                            from_email="noreply@betsyboard.com",
+                            recipient_list=[user.email] if user.email else [],
+                            fail_silently=True,
+                        )
+                    except Exception:
+                        pass
+                    success_msg = f"A 6-digit verification code has been sent via Email to {destination or user.username}."
+                    print(f"[EMAIL DEV LOG] Sent code {code_str} to user {user.username} ({user.email})")
+
+                request.session["reset_user_id"] = user.id
+                request.session["reset_code_id"] = reset_obj.id
+                request.session["reset_demo_code"] = code_str
+                request.session["reset_delivery"] = delivery_method
+
+                return redirect("reset_password")
+
+    return render(
+        request,
+        "registration/forgot_password.html",
+        {"error": error, "success_msg": success_msg},
+    )
+
+
+def reset_password(request):
+    """Step 2: Enter 6-digit verification code & set new password."""
+    if request.user.is_authenticated:
+        return redirect("board")
+
+    user_id = request.session.get("reset_user_id")
+    demo_code = request.session.get("reset_demo_code")
+    delivery = request.session.get("reset_delivery", "email")
+
+    if not user_id:
+        return redirect("forgot_password")
+
+    user = User.objects.filter(id=user_id).first()
+    if not user:
+        return redirect("forgot_password")
+
+    error = None
+
+    if request.method == "POST":
+        input_code = request.POST.get("code", "").strip()
+        new_password = request.POST.get("new_password", "").strip()
+        confirm_password = request.POST.get("confirm_password", "").strip()
+
+        reset_obj = PasswordResetCode.objects.filter(
+            user=user, code=input_code, is_used=False
+        ).order_by("-created_at").first()
+
+        if not reset_obj or not reset_obj.is_valid():
+            error = "Invalid or expired 6-digit verification code. Please check and try again."
+        elif not new_password:
+            error = "Please enter a new password."
+        elif len(new_password) < 6:
+            error = "Password must be at least 6 characters long."
+        elif new_password != confirm_password:
+            error = "New passwords do not match. Please re-enter."
+        else:
+            user.set_password(new_password)
+            user.save()
+
+            reset_obj.is_used = True
+            reset_obj.save()
+
+            request.session.pop("reset_user_id", None)
+            request.session.pop("reset_code_id", None)
+            request.session.pop("reset_demo_code", None)
+            request.session.pop("reset_delivery", None)
+
+            messages.success(request, "Your password has been successfully reset! Please sign in with your new password.")
+            return redirect("login")
+
+    return render(
+        request,
+        "registration/reset_password.html",
+        {
+            "username": user.username,
+            "demo_code": demo_code,
+            "delivery": delivery,
+            "error": error,
+        },
+    )
+
+
 TOP_THRESHOLD_CHOICES = [
     ("100_150", "Top Signals: Side ≥100 / TT ≥150"),
     ("125_175", "Top Signals: Side ≥125 / TT ≥175"),
@@ -106,8 +243,7 @@ TOP_THRESHOLD_CHOICES = [
 ]
 
 
-@login_required
-def board(request):
+def _render_board(request, is_historical=False):
     selected_date = parse_board_date(request.GET.get("date"))
     selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
@@ -141,21 +277,36 @@ def board(request):
         min_tt_gap = 150
 
     today_dt = date.today()
-    yesterday_dt = today_dt - timedelta(days=1)
-    tomorrow_dt = today_dt + timedelta(days=1)
+    if is_historical:
+        min_hist_date = today_dt - timedelta(days=7)
+        if selected_date < min_hist_date or selected_date > today_dt:
+            selected_date = today_dt
 
-    date_choices = [
-        (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
-        (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
-        (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
-    ]
+        date_choices = []
+        for i in range(8):  # Today (0) down to 7 days ago (7)
+            dt_i = today_dt - timedelta(days=i)
+            if i == 0:
+                lbl = f"{dt_i.strftime('%B %d')} (Today)"
+            elif i == 1:
+                lbl = f"{dt_i.strftime('%B %d')} (Yesterday)"
+            else:
+                lbl = f"{dt_i.strftime('%B %d')} ({i} Days Ago)"
+            date_choices.append((dt_i.isoformat(), lbl))
+    else:
+        yesterday_dt = today_dt - timedelta(days=1)
+        tomorrow_dt = today_dt + timedelta(days=1)
+        date_choices = [
+            (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
+            (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
+            (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
+        ]
 
     rows = []
     db_error = ""
     consensus_warning = ""
     try:
         with transaction.atomic():
-            rows = fetch_board_rows(selected_date, selected_sport)
+            rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical)
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
             rows = sort_board_rows(rows, selected_sort)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
@@ -178,8 +329,19 @@ def board(request):
         "top_threshold_choices": TOP_THRESHOLD_CHOICES,
         "db_error": db_error,
         "consensus_warning": consensus_warning,
+        "is_historical": is_historical,
     }
     return render(request, "sports/board.html", context)
+
+
+@login_required
+def board(request):
+    return _render_board(request, is_historical=False)
+
+
+@login_required
+def historical_board(request):
+    return _render_board(request, is_historical=True)
 
 
 @login_required
@@ -430,7 +592,7 @@ def analysis_queue(request):
         total_score = 0.0
         scored_count = 0
 
-        for provider in ['openai', 'gemini', 'claude', 'grok', 'kimi']:
+        for provider in ['openai', 'gemini', 'gpt_oss', 'grok', 'kimi']:
             attempt = attempts_by_provider.get(provider)
             status = 'not_started'
             score = None

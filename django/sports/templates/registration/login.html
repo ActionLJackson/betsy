@@ -9,6 +9,14 @@
         <h1>Betsy Board</h1>
         <p>Enter your username and pw to access Betsy GPT</p>
 
+        {% if messages %}
+            {% for message in messages %}
+                <div class="login-error" style="background: rgba(34, 197, 94, 0.15); border-color: rgba(34, 197, 94, 0.4); color: #4ade80;">
+                    {{ message }}
+                </div>
+            {% endfor %}
+        {% endif %}
+
         {% if form.errors %}
             <div class="login-error">Invalid username or password.</div>
         {% endif %}
@@ -21,7 +29,10 @@
                 {{ form.username }}
             </div>
             <div class="form-field">
-                <label for="{{ form.password.id_for_label }}">Password</label>
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <label for="{{ form.password.id_for_label }}">Password</label>
+                    <a href="{% url 'forgot_password' %}" style="font-size: 0.78rem; color: var(--blue); text-decoration: none;">Forgot password?</a>
+                </div>
                 {{ form.password }}
             </div>
             <button class="primary-button" type="submit" style="width: 100%; margin-top: 0.5rem;">Sign In</button>

@@ -306,12 +306,12 @@ def match_picks(use_llm=True, days=1):
                     matched_gid = sports_by_date_teams[(pdate_str, t2, t1)]
                 elif (t1, t2) in sports_teams_only:
                     for c_gid, c_date, _, _ in sports_teams_only[(t1, t2)]:
-                        if pdate_str and abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                        if pdate_str and c_date == pdate_str:
                             matched_gid = c_gid
                             break
                 elif (t2, t1) in sports_teams_only:
                     for c_gid, c_date, _, _ in sports_teams_only[(t2, t1)]:
-                        if pdate_str and abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1:
+                        if pdate_str and c_date == pdate_str:
                             matched_gid = c_gid
                             break
 
@@ -323,7 +323,7 @@ def match_picks(use_llm=True, days=1):
                     for (na, nh), c_list in sports_teams_only.items():
                         if t_norm in (na, nh):
                             for c_gid, c_date, _, _ in c_list:
-                                if pdate_str and (c_date == pdate_str or abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) <= 1):
+                                if pdate_str and c_date == pdate_str:
                                     matched_gid = c_gid
                                     break
                         if matched_gid:

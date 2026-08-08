@@ -124,16 +124,30 @@ def search_sofascore(session, home, away, sport, target_date):
                         dt_utc = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
                         dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
                         
-                        # Match if EST date is within 1 day of target date
-                        if abs((dt_est.date() - target_date).days) <= 1:
+                        # Match strictly on the target date
+                        if dt_est.date() == target_date:
                             ev_h = entity.get('homeTeam', {}).get('name', '')
                             ev_a = entity.get('awayTeam', {}).get('name', '')
+
+                            status_obj = entity.get('status') or {}
+                            status_type = (status_obj.get('type') or '').lower()
+                            is_final = True if status_type == 'finished' else (False if status_type in ('notstarted', 'inprogress', 'live') else None)
+
+                            h_score_obj = entity.get('homeScore') or {}
+                            a_score_obj = entity.get('awayScore') or {}
+                            h_score = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                            a_score = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+
                             return {
                                 'source': 'sofascore',
                                 'event_id': entity.get('id'),
                                 'home': ev_h,
                                 'away': ev_a,
                                 'dt_est': dt_est,
+                                'status_type': status_type,
+                                'is_final': is_final,
+                                'home_score': h_score,
+                                'away_score': a_score,
                                 'query': q
                             }
         except Exception as e:
@@ -221,7 +235,15 @@ def main():
 
     session = get_sofascore_session()
 
-    update_sql = "UPDATE sports.data SET date = %s, modified_at = NOW() WHERE id = %s;"
+    update_sql = """
+        UPDATE sports.data
+        SET date = CASE WHEN date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+            is_final = COALESCE(%s, is_final),
+            home_score = COALESCE(%s, home_score),
+            away_score = COALESCE(%s, away_score),
+            modified_at = NOW()
+        WHERE id = %s;
+    """
 
     for target_date in target_dates:
         print(f"\n--- Checking games for target date: {target_date} ---")
@@ -229,7 +251,7 @@ def main():
         params = [target_date]
         sql_conditions = ["date::date = %s"]
         if not args.force:
-            sql_conditions.append("date::time = '00:00:00'")
+            sql_conditions.append("(date::time = '00:00:00' OR is_final IS NOT TRUE)")
         if sport_filter:
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
@@ -242,7 +264,7 @@ def main():
         print(f"Found {len(games)} games to check for {target_date}.\n")
 
         if not games:
-            print(f"No 00:00:00 start time games found for {target_date}.")
+            print(f"No pending/unfinalized games found for {target_date}.")
             continue
 
         matched_count = 0
@@ -264,30 +286,28 @@ def main():
                 matched_count += 1
                 dt_est = result['dt_est']
                 new_date_naive = dt_est.replace(tzinfo=None)
-                print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST")
+                is_final = result.get('is_final')
+                h_score = result.get('home_score')
+                a_score = result.get('away_score')
+
+                status_str = f" | Status: {result.get('status_type', 'unknown')}"
+                if is_final is True:
+                    status_str += f" [FINAL {h_score}-{a_score}]"
+                print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST{status_str}")
 
                 if not args.dry_run:
                     try:
-                        cur.execute(update_sql, (new_date_naive, gid))
+                        cur.execute(update_sql, (new_date_naive, new_date_naive, is_final, h_score, a_score, gid))
+                        if is_final is True:
+                            try:
+                                cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
+                            except Exception as grade_err:
+                                print(f"   -> Grading warning for game {gid}: {grade_err}")
                         conn.commit()
                         updated_count += 1
                     except psycopg2.Error as db_err:
                         conn.rollback()
-                        cur.execute(
-                            "SELECT id FROM sports.data WHERE home_team = %s AND away_team = %s AND date = %s LIMIT 1;",
-                            (home, away, new_date_naive)
-                        )
-                        existing = cur.fetchone()
-                        if existing:
-                            target_id = existing[0]
-                            cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = %s;", (target_id, gid))
-                            relinked = cur.rowcount
-                            cur.execute("DELETE FROM sports.data WHERE id = %s;", (gid,))
-                            conn.commit()
-                            updated_count += 1
-                            print(f"   -> MERGED: Re-linked {relinked} picks from duplicate ID {gid} to ID {target_id} and deleted duplicate row.")
-                        else:
-                            print(f"   -> DB UPDATE SKIPPED: ({db_err})")
+                        print(f"   -> DB UPDATE SKIPPED: ({db_err})")
             else:
                 print(f"   -> NO MATCH FOUND")
 

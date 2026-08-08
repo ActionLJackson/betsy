@@ -1,15 +1,19 @@
 {% extends "sports/base.html" %}
 {% load static %}
 
-{% block title %}Market Board | Betsy{% endblock %}
+{% block title %}{% if is_historical %}Historical Board | Betsy{% else %}Market Board | Betsy{% endif %}{% endblock %}
 
 {% block content %}
 <section class="hero">
     <div>
-        <p class="eyebrow">Live Market Board</p>
-        <h1>Consensus Gaps</h1>
+        <p class="eyebrow">{% if is_historical %}Completed Games Board{% else %}Live Market Board{% endif %}</p>
+        <h1>{% if is_historical %}Historical Board (Final Games){% else %}Consensus Gaps{% endif %}</h1>
         <p class="hero-copy">
-            Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+            {% if is_historical %}
+                Completed games with final scores and graded consensus gap outcomes.
+            {% else %}
+                Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+            {% endif %}
         </p>
     </div>
     <form class="filters" method="get">
@@ -202,6 +206,11 @@ function onSportChange(selectEl) {
                         <td class="game-cell">
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                                {% if row.is_live %}
+                                    <span class="pill pill-live">🔴 LIVE</span>
+                                {% elif row.is_final %}
+                                    <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
+                                {% endif %}
                                 <span class="pill">{{ row.date_label }}</span>
                                 {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                                 {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
@@ -213,11 +222,21 @@ function onSportChange(selectEl) {
                             </div>
                             <div class="teams">
                                 <div class="team">
-                                    <span>{{ row.away_team }}</span>
+                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                                        <span>{{ row.away_team }}</span>
+                                        {% if row.has_scores %}
+                                            <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.away_score }}</span>
+                                        {% endif %}
+                                    </div>
                                     <span class="muted">Away</span>
                                 </div>
                                 <div class="team team-home">
-                                    <span>{{ row.home_team }}</span>
+                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                                        <span>{{ row.home_team }}</span>
+                                        {% if row.has_scores %}
+                                            <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.home_score }}</span>
+                                        {% endif %}
+                                    </div>
                                     <span class="muted">Home</span>
                                 </div>
                             </div>
@@ -324,6 +343,11 @@ function onSportChange(selectEl) {
                 <div class="mobile-card-header">
                     <div class="game-meta">
                         <span class="pill pill-green">{{ row.sport_prefix }}</span>
+                        {% if row.is_live %}
+                            <span class="pill pill-live">🔴 LIVE</span>
+                        {% elif row.is_final %}
+                            <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
+                        {% endif %}
                         <span class="pill">{{ row.date_label }}</span>
                         {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                         {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
@@ -333,11 +357,21 @@ function onSportChange(selectEl) {
                     </div>
                     <div class="teams mobile-teams">
                         <div class="team">
-                            <span class="team-name">{{ row.away_team }}</span>
+                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                                <span class="team-name">{{ row.away_team }}</span>
+                                {% if row.has_scores %}
+                                    <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.away_score }}</span>
+                                {% endif %}
+                            </div>
                             <span class="muted">Away</span>
                         </div>
                         <div class="team team-home">
-                            <span class="team-name">{{ row.home_team }}</span>
+                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+                                <span class="team-name">{{ row.home_team }}</span>
+                                {% if row.has_scores %}
+                                    <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.home_score }}</span>
+                                {% endif %}
+                            </div>
                             <span class="muted">Home</span>
                         </div>
                     </div>

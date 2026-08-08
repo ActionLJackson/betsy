@@ -584,5 +584,59 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res_soc = self.client.get(reverse("board") + "?sport=SOC")
         self.assertEqual(res_soc.context["selected_min_sources"], 1)
 
+    def test_board_historical_filtering(self):
+        user = User.objects.create_user(username="historical_user", password="password")
+        self.client.force_login(user)
+
+        res_active = self.client.get(reverse("board"))
+        self.assertEqual(res_active.status_code, 200)
+        self.assertFalse(res_active.context["is_historical"])
+
+        res_hist = self.client.get(reverse("board_historical"))
+        self.assertEqual(res_hist.status_code, 200)
+        self.assertTrue(res_hist.context["is_historical"])
+        self.assertEqual(len(res_hist.context["date_choices"]), 8)
+        self.assertContains(res_hist, "Historical Board")
+
+    def test_fetch_board_rows_is_historical_filter(self):
+        from unittest.mock import patch, MagicMock
+        from .board import fetch_board_rows
+
+        mock_columns = ["id", "date", "sport", "away_team", "home_team", "rot", "dk_id",
+                        "close", "close_ml", "close_t", "total", "wager_sum", "wager_sum_ml",
+                        "raw_tix_sum", "tickets", "cash", "tickets_pg_ml", "cash_pg_ml",
+                        "tickets_t", "cash_t", "tickets_dk", "cash_dk", "tickets_dk_ml",
+                        "cash_dk_ml", "tickets_dk_t", "cash_dk_t", "tickets_circa", "cash_circa",
+                        "tickets_circa_ml", "cash_circa_ml", "tickets_circa_t", "cash_circa_t",
+                        "tickets_pk", "cash_pk", "tickets_pk_ml", "cash_pk_ml", "tickets_pk_t",
+                        "cash_pk_t", "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml",
+                        "tickets_sbd_t", "cash_sbd_t", "total_wagered_pk", "num_bets_pk",
+                        "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
+                        "close_spread_pk", "close_total_pk", "close_ml_pk", "line_spread_dk",
+                        "line_total_dk", "line_moneyline_dk", "is_final", "away_score",
+                        "home_score", "cover", "cover_ml", "cover_t"]
+
+        row_active = [None] * len(mock_columns)
+        row_active[0] = 1
+        row_active[mock_columns.index("is_final")] = False
+
+        row_final = [None] * len(mock_columns)
+        row_final[0] = 2
+        row_final[mock_columns.index("is_final")] = True
+
+        mock_cursor = MagicMock()
+        mock_cursor.description = [(col,) for col in mock_columns]
+        mock_cursor.fetchall.return_value = [row_active, row_final]
+
+        with patch("django.db.connection.cursor", return_value=MagicMock(__enter__=MagicMock(return_value=mock_cursor))):
+            active_rows = fetch_board_rows(is_historical=False)
+            self.assertEqual(len(active_rows), 1)
+            self.assertEqual(active_rows[0]["id"], 1)
+
+            hist_rows = fetch_board_rows(is_historical=True)
+            self.assertEqual(len(hist_rows), 1)
+            self.assertEqual(hist_rows[0]["id"], 2)
+
+
 
 

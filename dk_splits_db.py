@@ -30,12 +30,11 @@ WITH candidate AS (
             existing.date::date = %(game_date)s::date
         AND existing.away_team = %(away_team)s
         AND existing.home_team = %(home_team)s
-        AND COALESCE(NULLIF(existing.dk_id, ''), 'n/a') = 'n/a'
        )
     ORDER BY
-        CASE WHEN existing.dk_id = %(dk_id)s THEN 0 ELSE 1 END,
-        existing.date,
-        existing.id
+        CASE WHEN %(dk_id)s IS NOT NULL AND existing.dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+        CASE WHEN existing.date::time != '00:00:00' THEN 0 ELSE 1 END,
+        existing.id ASC
     LIMIT 1
 ), updated AS (
     UPDATE sports.data AS target

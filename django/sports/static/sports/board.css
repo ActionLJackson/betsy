@@ -337,6 +337,49 @@ select {
     color: #8ff0bd;
 }
 
+.pill-live {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fca5a5;
+    border: 1px solid #ef4444;
+    font-weight: 800;
+    animation: livePulse 2s infinite;
+}
+
+.pill-final {
+    background: rgba(107, 114, 128, 0.25);
+    color: #e5e7eb;
+    border: 1px solid #6b7280;
+    font-weight: 700;
+}
+
+.live-score-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    height: 1.35rem;
+    padding: 0 0.35rem;
+    border-radius: 0.3rem;
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+    font-weight: 800;
+    font-size: 0.85rem;
+    margin-left: 0.4rem;
+}
+
+.live-score-badge.is-live-pulse {
+    background: rgba(239, 68, 68, 0.35);
+    color: #ffffff;
+    border: 1px solid rgba(239, 68, 68, 0.7);
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+}
+
+@keyframes livePulse {
+    0% { opacity: 1; }
+    50% { opacity: 0.65; }
+    100% { opacity: 1; }
+}
+
 .pill-vsin {
     background: linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(124, 58, 237, 0.35));
     color: #e9d5ff;

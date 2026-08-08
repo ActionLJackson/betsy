@@ -540,18 +540,8 @@ def main():
                     db_id, db_home, db_away, db_date = matched_game
                     
                     query = """
+                        -- NOTE: date / game start timestamp is intentionally NOT updated here to avoid resetting game start times.
                         UPDATE sports.data AS target SET
-                            date = CASE
-                                WHEN %s IS NULL OR EXISTS (
-                                    SELECT 1
-                                    FROM sports.data AS duplicate
-                                    WHERE duplicate.id <> target.id
-                                      AND duplicate.home_team = target.home_team
-                                      AND duplicate.away_team = target.away_team
-                                      AND duplicate.date = %s
-                                ) THEN target.date
-                                ELSE %s
-                            END,
                             tickets_pk = %s, tickets_pk_t = %s, tickets_pk_ml = %s,
                             cash_pk = %s, cash_pk_t = %s, cash_pk_ml = %s, pk_id = %s,
                             total_wagered_pk = %s, num_bets_pk = %s,
@@ -577,9 +567,7 @@ def main():
                         WHERE target.id = %s
                     """
                     
-                    imported_game_time = csv_dt if csv_has_time else None
                     cur.execute(query, (
-                        imported_game_time, imported_game_time, imported_game_time,
                         tickets_pk, tickets_pk_t, tickets_pk_ml,
                         cash_pk, cash_pk_t, cash_pk_ml, event_id,
                         total_wagered_pk, num_bets_pk,

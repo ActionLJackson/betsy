@@ -148,6 +148,7 @@ BOARD_SQL = """
         d.line_total_dk,
         d.line_moneyline_dk,
         d.is_final,
+        d.is_overtime,
         d.away_score,
         d.home_score,
         d.cover,
@@ -175,7 +176,7 @@ def parse_board_date(value):
         return date.today()
 
 
-def fetch_board_rows(board_date=None, sport="ALL"):
+def fetch_board_rows(board_date=None, sport="ALL", is_historical=False):
     board_date = board_date or date.today()
     sport = (sport or "ALL").upper()
     params = [board_date]
@@ -190,6 +191,10 @@ def fetch_board_rows(board_date=None, sport="ALL"):
         columns = [col[0] for col in cursor.description]
         rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
     board_rows = [normalize_board_row(row) for row in rows]
+    if is_historical:
+        board_rows = [r for r in board_rows if r.get("is_final")]
+    else:
+        board_rows = [r for r in board_rows if not r.get("is_final")]
     attach_vsin_picks(board_rows)
     apply_vsin_consensus(board_rows)
     return board_rows
@@ -225,8 +230,12 @@ def attach_vsin_picks(rows):
                 )
             )
             AND (
-                p.vsingameid IS NULL OR p.vsingameid !~ '^[0-9]{8}'
-                OR d.date::date = to_date(substring(p.vsingameid from 1 for 8), 'YYYYMMDD')
+                CASE 
+                    WHEN p.vsingameid ~ '^[0-9]{8}' THEN d.date::date = to_date(substring(p.vsingameid from 1 for 8), 'YYYYMMDD')
+                    WHEN UPPER(d.sport) SIMILAR TO '%%(UFC|MMA|TEN|TENNIS|GOLF)%%' THEN true
+                    WHEN p.created_at IS NOT NULL THEN d.date::date = p.created_at::date
+                    ELSE true
+                END
             )
         )
         WHERE d.id IN %s;
@@ -296,6 +305,12 @@ def normalize_board_row(raw):
     else:
         date_value = row_date
 
+    raw_away_score = raw.get("away_score")
+    raw_home_score = raw.get("home_score")
+    is_final = bool(raw.get("is_final"))
+    has_scores = raw_away_score is not None and raw_home_score is not None
+    is_live = has_scores and not is_final
+
     return {
         "id": raw.get("id"),
         "date": date_value,
@@ -313,6 +328,15 @@ def normalize_board_row(raw):
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
         "num_bets_pk": _format_count(raw.get("num_bets_pk")),
         "best_signal": best_signal(markets),
+        "is_final": is_final,
+        "is_overtime": bool(raw.get("is_overtime")),
+        "is_live": is_live,
+        "has_scores": has_scores,
+        "away_score": raw_away_score,
+        "home_score": raw_home_score,
+        "cover": raw.get("cover"),
+        "cover_ml": raw.get("cover_ml"),
+        "cover_t": raw.get("cover_t"),
     }
 
 

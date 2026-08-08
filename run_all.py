@@ -22,6 +22,11 @@ def main():
     
     tasks = [
         {
+            "name": "Sofascore Game Start Times & Status Update",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py")],
+            "log": "update_game_start_times.log",
+        },
+        {
             "name": "Targeted DraftKings & Circa Splits Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "300"],
             "log": "update_dk_circa_splits.log",
@@ -36,11 +41,6 @@ def main():
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
             "log": "monitor_sbd_all.log",
         },
-        # {
-        #     "name": "DK Other Monitor",
-        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
-        #     "log": "monitor_dk_other.log",
-        # },
     ]
 
     processes = []

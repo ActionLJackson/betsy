@@ -26,10 +26,10 @@ from subprocess import call
 today_ = dt.datetime.now()
 strdate = today_.strftime("%Y-%m-%d")   
 date = strdate
-filename = "selenium/circa-wnba-" + strdate + ".all"
+filename = "selenium/circa-mlb-" + strdate + ".all"
 if print_all:
-    call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?source=CIRCA&sport=WNBA&view=tomorrow", filename])
-    call(["cp", filename + ".html", "todays_splits/circa.wnba.html"])
+    call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?source=CIRCA&sport=MLB&view=tomorrow", filename])
+    call(["cp", filename + ".html", "todays_splits/circa.mlb.html"])
 
 
 with gzip.open(filename + ".html.gz", 'rb') as fp:

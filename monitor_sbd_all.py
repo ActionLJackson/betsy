@@ -37,8 +37,7 @@ WITH candidate AS (
     WHERE (
             (%(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s)
          OR (
-              (sbd_id IS NULL OR sbd_id = '')
-          AND date::date = %(game_date)s::date
+              date::date = %(game_date)s::date
           AND (UPPER(away_team) = ANY(%(away_team_aliases)s) OR UPPER(away_team) = %(away_team)s)
           AND (UPPER(home_team) = ANY(%(home_team_aliases)s) OR UPPER(home_team) = %(home_team)s)
           AND NOT (id = ANY(%(excluded_ids)s::int[]))
@@ -61,7 +60,7 @@ SET tickets_sbd = %(tickets_spread)s,
     cash_sbd_t = %(cash_total)s,
     tickets_sbd_ml = %(tickets_moneyline)s,
     cash_sbd_ml = %(cash_moneyline)s,
-    sbd_id = COALESCE(target.sbd_id, %(sbd_id)s),
+    sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     modified_at = CURRENT_TIMESTAMP
 FROM candidate
 WHERE target.id = candidate.id
@@ -225,8 +224,8 @@ def main():
     parser.add_argument(
         "--within-minutes",
         type=int,
-        default=300,
-        help="Only update games starting within N minutes (default: 300). Use -1 for games starting within 1 day.",
+        default=1440,
+        help="Only update games starting within N minutes (default: 1440 / 24h). Use -1 for games starting within 1 day.",
     )
     parser.add_argument(
         "--sports",

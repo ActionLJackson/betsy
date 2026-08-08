@@ -19,7 +19,8 @@
                 </span>
             </a>
             <nav class="topnav" aria-label="Primary">
-                <a class="nav-link {% if request.resolver_match.url_name == 'board' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
+                <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
+                <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
                 <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>
                 <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
                 {% if raw_is_admin %}

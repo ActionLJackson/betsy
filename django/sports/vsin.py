@@ -221,7 +221,8 @@ def provider_rows(db_pick):
     for label, score_attr, text_attr in (
         ("OpenAI", "score_openai", "prediction_openai_text"),
         ("Gemini", "score_gemini", "prediction_gemini_text"),
-        ("Claude Opus", "score_claude", "prediction_claude_text"),
+        ("GPT-OSS 120B", "score_gpt_oss", "prediction_gpt_oss_text"),
+        # ("Claude", "score_claude", "prediction_claude_text"),
         ("Grok", "score_grok", "prediction_grok_text"),
         ("Kimi", "score_kimi", "prediction_kimi_text"),
     ):

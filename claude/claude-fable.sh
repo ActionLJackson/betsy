@@ -10,35 +10,14 @@ PIKKIT_FILE=${5:-}
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
 
-if [ -n "$SPORT_MD" ] && [ "$SPORT_MD" != "MAJOR.md" ] && [ -f "${LOCAL_SPLITS_DIR}/${SPORT_MD}" ]; then
-  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
-elif [ -f "${SPORT_MD}" ]; then
-  LOCAL_FILES+=("${SPORT_MD}")
+if [ "$SPORT_MD" = "MAJOR.md" ]; then
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/dk.all.md" "${LOCAL_SPLITS_DIR}/circa.all.md")
 else
-  # Find or generate single-game snapshot context file for GAME_ID
-  SNAPSHOT_FILE=$(ls -t ${LOCAL_SPLITS_DIR}/analysis_snapshot_*${GAME_ID}*.md ${LOCAL_SPLITS_DIR}/game_splits_*${GAME_ID}*.md 2>/dev/null | head -n 1)
-  if [ -n "$SNAPSHOT_FILE" ] && [ -f "$SNAPSHOT_FILE" ]; then
-    LOCAL_FILES+=("$SNAPSHOT_FILE")
-  else
-    # Generate database single-game context on the fly
-    python3 -c "
-import psycopg2, os
-from splits_helper import generate_game_splits_context
-try:
-    conn = psycopg2.connect('dbname=sports user=postgres host=localhost port=5432')
-    conn.autocommit = True
-    fn = generate_game_splits_context(conn.cursor(), '${GAME_ID}', '', '', '${GAME}', context_id='${GAME_ID}', write_missing_context=True)
-    if fn:
-        print(fn)
-except Exception as e:
-    pass
-" > tmp_ctx_${GAME_ID}.txt 2>/dev/null
-    GEN_FN=$(cat tmp_ctx_${GAME_ID}.txt 2>/dev/null | tr -d ' \n\r')
-    rm -f tmp_ctx_${GAME_ID}.txt
-    if [ -n "$GEN_FN" ] && [ -f "${LOCAL_SPLITS_DIR}/${GEN_FN}" ]; then
-      LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${GEN_FN}")
-    fi
-  fi
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
+fi
+
+if [ -n "$PIKKIT_FILE" ]; then
+  LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Provide handicapping analysis. Return the complete final answer in this run. Do not say you need to do more work, check back later, or get back to me; if a piece of external information is unavailable, state the assumption and finish the analysis."
@@ -51,7 +30,7 @@ python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Claude Opus 4.6: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Claude 5 Fable: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
@@ -68,10 +47,10 @@ if [ -f answer_approval.html ]; then
       elif grep -q "VERY_BAD_BET" approval.md; then
           SCORE=2
       else
-          SCORE=5
+          SCORE=0
       fi
   fi
-  SCORE=${SCORE:-5}
+  SCORE=${SCORE:-0}
   export API_RESPONSE=$(cat approval.md)
   if [ "${SKIP_SLACK:-0}" != "1" ]; then
     echo "printing to slack (score: $SCORE): $API_RESPONSE"

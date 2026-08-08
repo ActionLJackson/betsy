@@ -330,6 +330,8 @@ class VsinPick(models.Model):
     score_claude = models.FloatField(null=True, blank=True)
     score_grok = models.FloatField(null=True, blank=True)
     score_kimi = models.FloatField(null=True, blank=True)
+    score_gpt_oss = models.FloatField(null=True, blank=True)
+    gpt_oss_score = models.FloatField(null=True, blank=True)
     average_score = models.FloatField(null=True, blank=True)
     slack_message_id = models.FloatField(null=True, blank=True)
     pick_text = models.TextField(null=True, blank=True)
@@ -338,6 +340,8 @@ class VsinPick(models.Model):
     prediction_claude_text = models.TextField(null=True, blank=True)
     prediction_grok_text = models.TextField(null=True, blank=True)
     prediction_kimi_text = models.TextField(null=True, blank=True)
+    prediction_gpt_oss_text = models.TextField(null=True, blank=True)
+    gpt_oss_text = models.TextField(null=True, blank=True)
 
     class Meta:
         managed = False
@@ -357,9 +361,32 @@ class UserProfile(models.Model):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='VIP')
+    phone_number = models.CharField(max_length=20, blank=True, null=True)
 
     def __str__(self):
         return f"{self.user.username} - {self.role}"
+
+
+class PasswordResetCode(models.Model):
+    DELIVERY_CHOICES = [
+        ('email', 'Email'),
+        ('sms', 'SMS Text'),
+    ]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='reset_codes')
+    code = models.CharField(max_length=10)
+    delivery_method = models.CharField(max_length=10, choices=DELIVERY_CHOICES, default='email')
+    destination = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    is_used = models.BooleanField(default=False)
+
+    def is_valid(self):
+        from django.utils import timezone
+        return not self.is_used and timezone.now() < self.expires_at
+
+    def __str__(self):
+        return f"{self.user.username} - {self.code} ({self.delivery_method})"
 
 
 from django.db.models.signals import post_save
@@ -370,3 +397,4 @@ def create_or_update_user_profile(sender, instance, created, **kwargs):
     if created:
         role = 'ADMIN' if (instance.is_superuser or instance.is_staff) else 'VIP'
         UserProfile.objects.get_or_create(user=instance, defaults={'role': role})
+

@@ -587,7 +587,8 @@ parser.add_argument('--update-score-db-gemini', action='store_true', help='Updat
 parser.add_argument('--update-score-db-claude', action='store_true', help='Update the database with the new score for Claude')
 parser.add_argument('--update-score-db-grok', action='store_true', help='Update the database with the new score for Grok')
 parser.add_argument('--update-score-db-kimi', action='store_true', help='Update the database with the new score for Kimi')
-parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude', 'grok', 'kimi'), default='pickalerts',
+parser.add_argument('--update-score-db-gpt-oss', '--update-score-db-gptoss', action='store_true', help='Update the database with the new score for GPT-OSS')
+parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude', 'grok', 'kimi', 'gpt_oss', 'gpt-oss'), default='pickalerts',
                     help='Slack token identity to use for this post/reaction')
 parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
 parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
@@ -743,6 +744,9 @@ try:
             db_updates.append(("score_grok", "prediction_grok_text", "Grok"))
         if args.update_score_db_kimi:
             db_updates.append(("score_kimi", "prediction_kimi_text", "Kimi"))
+        if getattr(args, "update_score_db_gpt_oss", False):
+            db_updates.append(("score_gpt_oss", "prediction_gpt_oss_text", "GPT-OSS 120B"))
+            db_updates.append(("gpt_oss_score", "gpt_oss_text", "GPT-OSS 120B"))
         
 
         for score_col, text_col, label in db_updates:

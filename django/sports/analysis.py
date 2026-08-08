@@ -41,13 +41,20 @@ PROVIDERS = {
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
         "default_timeout": 900,
     },
-    "claude": {
-        "label": "Claude Opus",
-        "directory": "claude",
-        "script": "claude-fable.sh",
-        "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
+    "gpt_oss": {
+        "label": "GPT-OSS 120B",
+        "directory": "gpt-oss",
+        "script": "gpt-oss-120b.sh",
+        "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
+    # "claude": {
+    #     "label": "Claude",
+    #     "directory": "claude",
+    #     "script": "claude-fable.sh",
+    #     "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
+    #     "default_timeout": 1800,
+    # },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
 ACTIVE_STATUSES = (

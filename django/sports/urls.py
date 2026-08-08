@@ -4,8 +4,12 @@ from . import views
 
 urlpatterns = [
     path('', views.board, name='board'),
+    path('historical/', views.historical_board, name='board_historical'),
     path('signup/', views.signup, name='signup'),
+    path('forgot-password/', views.forgot_password, name='forgot_password'),
+    path('reset-password/', views.reset_password, name='reset_password'),
     path('vip/', views.board, name='board_vip'),
+    path('historical/vip/', views.historical_board, name='board_historical_vip'),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
     path('vsin/refresh/', views.vsin_refresh_picks, name='vsin_refresh_picks'),
