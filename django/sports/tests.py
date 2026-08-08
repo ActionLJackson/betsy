@@ -637,6 +637,50 @@ class VsinViewsAndPropMatchingTests(TestCase):
             self.assertEqual(len(hist_rows), 1)
             self.assertEqual(hist_rows[0]["id"], 2)
 
+    def test_forgot_password_and_reset_flow(self):
+        from .models import PasswordResetCode
+        reset_user = User.objects.create_user(
+            username="resetuser",
+            email="resetuser@example.com",
+            password="oldpassword123"
+        )
+        reset_user.profile.phone_number = "5551234567"
+        reset_user.profile.save()
+
+        # Request code via Email
+        resp = self.client.post(reverse("forgot_password"), {
+            "identifier": "resetuser@example.com",
+            "delivery_method": "email"
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        code_obj = PasswordResetCode.objects.filter(user=reset_user).order_by("-created_at").first()
+        self.assertIsNotNone(code_obj)
+        self.assertEqual(code_obj.delivery_method, "email")
+        self.assertTrue(code_obj.is_valid())
+
+        # Submit code and new password
+        reset_resp = self.client.post(reverse("reset_password"), {
+            "code": code_obj.code,
+            "new_password": "newpassword123",
+            "confirm_password": "newpassword123"
+        })
+        self.assertEqual(reset_resp.status_code, 302)
+
+        # Verify password updated
+        reset_user.refresh_from_db()
+        self.assertTrue(reset_user.check_password("newpassword123"))
+
+        # Request code via SMS Text
+        sms_resp = self.client.post(reverse("forgot_password"), {
+            "identifier": "5551234567",
+            "delivery_method": "sms"
+        })
+        self.assertEqual(sms_resp.status_code, 302)
+        code_sms = PasswordResetCode.objects.filter(user=reset_user, delivery_method="sms").order_by("-created_at").first()
+        self.assertIsNotNone(code_sms)
+
+
 
 
 
