@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import json
+import os
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -100,6 +102,73 @@ def signup(request):
     return render(request, "registration/signup.html", {"form": form})
 
 
+CARRIER_GATEWAYS = {
+    "google_voice": "@txt.voice.google.com",
+    "verizon": "@vtext.com",
+    "tmobile": "@tmomail.net",
+    "att": "@txt.att.net",
+    "sprint": "@messaging.sprintpcs.com",
+    "cricket": "@mms.cricketwireless.net",
+    "boost": "@myboostmobile.com",
+    "us_cellular": "@email.uscc.net",
+    "metro": "@mymetropcs.com",
+}
+
+CARRIER_CHOICES = [
+    ("google_voice", "Google Voice (@txt.voice.google.com)"),
+    ("verizon", "Verizon Wireless (@vtext.com)"),
+    ("tmobile", "T-Mobile (@tmomail.net)"),
+    ("att", "AT&T Wireless (@txt.att.net)"),
+    ("sprint", "Sprint (@messaging.sprintpcs.com)"),
+    ("cricket", "Cricket Wireless (@mms.cricketwireless.net)"),
+    ("boost", "Boost Mobile (@myboostmobile.com)"),
+    ("us_cellular", "US Cellular (@email.uscc.net)"),
+    ("metro", "Metro by T-Mobile (@mymetropcs.com)"),
+]
+
+
+def send_sms_code(phone_number, code_str, carrier="google_voice"):
+    """Sends SMS verification code via Twilio or Email-to-SMS Gateway (Google Voice / Carrier)."""
+    clean_number = "".join(filter(str.isdigit, str(phone_number)))
+
+    # twilio_sid = getattr(settings, "TWILIO_ACCOUNT_SID", os.environ.get("TWILIO_ACCOUNT_SID"))
+    # twilio_token = getattr(settings, "TWILIO_AUTH_TOKEN", os.environ.get("TWILIO_AUTH_TOKEN"))
+    # twilio_from = getattr(settings, "TWILIO_PHONE_NUMBER", os.environ.get("TWILIO_PHONE_NUMBER"))
+    #
+    # if twilio_sid and twilio_token and twilio_from:
+    #     try:
+    #         from twilio.rest import Client
+    #         client = Client(twilio_sid, twilio_token)
+    #         target = f"+{clean_number if clean_number.startswith('1') else '1' + clean_number}"
+    #         client.messages.create(
+    #             body=f"Your Betsy Board verification code is: {code_str}",
+    #             from_=twilio_from,
+    #             to=target,
+    #         )
+    #         return True
+    #     except Exception as e:
+    #         print(f"[SMS TWILIO ERROR] {e}")
+
+    carrier_key = (carrier or "google_voice").lower().strip()
+    gateway_domain = CARRIER_GATEWAYS.get(carrier_key, "@txt.voice.google.com")
+    number_digits = clean_number[-10:] if len(clean_number) >= 10 else clean_number
+    gateway_email = f"{number_digits}{gateway_domain}"
+
+    try:
+        send_mail(
+            subject="",
+            message=f"Your Betsy Board verification code is: {code_str}",
+            from_email="noreply@betsy.gpt-bet.com",
+            recipient_list=[gateway_email],
+            fail_silently=True,
+        )
+    except Exception as e:
+        print(f"[SMS GATEWAY ERROR] {e}")
+
+    print(f"[SMS LOG] Sent code {code_str} to SMS Gateway {gateway_email} (Carrier: {carrier_key})")
+    return True
+
+
 def forgot_password(request):
     """Step 1: Request 6-digit verification code via Email or SMS Text."""
     if request.user.is_authenticated:
@@ -111,6 +180,7 @@ def forgot_password(request):
     if request.method == "POST":
         identifier = request.POST.get("identifier", "").strip()
         delivery_method = request.POST.get("delivery_method", "email").strip().lower()
+        carrier = request.POST.get("carrier", "google_voice").strip().lower()
 
         if not identifier:
             error = "Please enter your username, email address, or phone number."
@@ -130,6 +200,11 @@ def forgot_password(request):
                 destination = ""
                 if delivery_method == "sms":
                     destination = getattr(user.profile, "phone_number", None) or identifier
+                    # Save phone and carrier to UserProfile if found
+                    if user.profile:
+                        user.profile.phone_number = destination
+                        user.profile.phone_carrier = carrier
+                        user.profile.save()
                 else:
                     destination = user.email or identifier
 
@@ -138,25 +213,27 @@ def forgot_password(request):
                     code=code_str,
                     delivery_method=delivery_method,
                     destination=destination,
+                    carrier=carrier,
                     expires_at=expires_at,
                 )
 
                 if delivery_method == "sms":
-                    success_msg = f"A 6-digit verification code has been sent via SMS text to {destination}."
-                    print(f"[SMS DEV LOG] Sent code {code_str} to user {user.username} ({destination})")
+                    send_sms_code(destination, code_str, carrier=carrier)
+                    carrier_name = dict(CARRIER_CHOICES).get(carrier, carrier)
+                    success_msg = f"A 6-digit verification code has been sent via SMS ({carrier_name}) to {destination}."
                 else:
                     try:
                         send_mail(
                             subject="Betsy Board Password Reset Code",
                             message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
-                            from_email="noreply@betsyboard.com",
+                            from_email="noreply@betsy.gpt-bet.com",
                             recipient_list=[user.email] if user.email else [],
                             fail_silently=True,
                         )
                     except Exception:
                         pass
                     success_msg = f"A 6-digit verification code has been sent via Email to {destination or user.username}."
-                    print(f"[EMAIL DEV LOG] Sent code {code_str} to user {user.username} ({user.email})")
+                    print(f"[EMAIL LOG] Sent code {code_str} to user {user.username} ({user.email})")
 
                 request.session["reset_user_id"] = user.id
                 request.session["reset_code_id"] = reset_obj.id
@@ -168,7 +245,11 @@ def forgot_password(request):
     return render(
         request,
         "registration/forgot_password.html",
-        {"error": error, "success_msg": success_msg},
+        {
+            "error": error,
+            "success_msg": success_msg,
+            "carrier_choices": CARRIER_CHOICES,
+        },
     )
 
 

@@ -639,6 +639,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
     def test_forgot_password_and_reset_flow(self):
         from .models import PasswordResetCode
+        self.client.logout()
+
         reset_user = User.objects.create_user(
             username="resetuser",
             email="resetuser@example.com",
@@ -671,14 +673,16 @@ class VsinViewsAndPropMatchingTests(TestCase):
         reset_user.refresh_from_db()
         self.assertTrue(reset_user.check_password("newpassword123"))
 
-        # Request code via SMS Text
+        # Request code via SMS Text with Verizon carrier
         sms_resp = self.client.post(reverse("forgot_password"), {
             "identifier": "5551234567",
-            "delivery_method": "sms"
+            "delivery_method": "sms",
+            "carrier": "verizon"
         })
         self.assertEqual(sms_resp.status_code, 302)
         code_sms = PasswordResetCode.objects.filter(user=reset_user, delivery_method="sms").order_by("-created_at").first()
         self.assertIsNotNone(code_sms)
+        self.assertEqual(code_sms.carrier, "verizon")
 
 
 
