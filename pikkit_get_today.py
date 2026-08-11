@@ -151,11 +151,10 @@ def fetch_event_foryou(event_id: str, session_id: str):
     """
     Fetches the specific event data, including % bets and % tickets.
     """
-    active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
     
     headers = {
-        "Authorization": active_session_id,
+        "Authorization": session_id,
         "Accept": "application/json, text/plain, */*",
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
     }
@@ -168,7 +167,7 @@ def fetch_event_foryou(event_id: str, session_id: str):
         return decrypt_pikkit_payload(encrypted_response)
     elif response.status_code == 403:
         if send_pikkit_403_slack_alert("pikkit_get_today.py", f"Failed fetching event {event_id}: HTTP 403 Forbidden"):
-            new_session_id = os.environ.get("PIKKIT_SESSION_ID", active_session_id)
+            new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
             headers["Authorization"] = new_session_id
             retry_res = requests.get(url, headers=headers)
             if retry_res.status_code == 200:
