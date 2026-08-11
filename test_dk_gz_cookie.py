@@ -22,9 +22,25 @@ chrome_options = Options()
 port = sys.argv[3] if len(sys.argv) > 3 else "9222"
 chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
 
+use_stealth = "--stealth" in sys.argv
+if use_stealth:
+    sys.argv.remove("--stealth")
+
 # Initialize Driver
-service = ChromeService(ChromeDriverManager().install())
-driver = webdriver.Chrome(options=chrome_options, service=service)
+driver = None
+if use_stealth:
+    try:
+        import undetected_chromedriver as uc
+        uc_options = uc.ChromeOptions()
+        uc_options.add_experimental_option("debuggerAddress", "127.0.0.1:" + port)
+        driver = uc.Chrome(options=uc_options)
+        print("[vsin-cookie] Initialized stealth undetected_chromedriver driver.")
+    except Exception as e:
+        print(f"[vsin-cookie] Notice: stealth driver initialization note: {e}")
+
+if not driver:
+    service = ChromeService(ChromeDriverManager().install())
+    driver = webdriver.Chrome(options=chrome_options, service=service)
 
 # Ensure command line arguments exist
 if len(sys.argv) < 3:

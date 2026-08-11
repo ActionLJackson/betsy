@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""
+check_starting_soon_alerts.py
+
+Checks upcoming games starting within < 30 minutes for high-gap criteria:
+1. Combined Side Gap / Num Sources > 25.0
+2. Total Combined Gap / Num Sources > 17.5
+3. Combined Team Total (TT) Gap / Num Sources > 35.0
+
+Filters:
+- Ignores Boxing/Combat/CBASE sports (sport_prefix in BOX, BOXING, CBASE).
+- Requires Pikkit data present (pk_id IS NOT NULL or tickets_pk / total_wagered_pk present).
+- Requires Minimum $30,000 Volume (wager_sum or total_wagered_pk >= 30,000).
+
+Runs all AI models (OpenAI, Gemini, GPT-OSS) via create_snapshot/run_attempts on qualifying games.
+Populates Betsy Analysis Queue & snapshot DB records.
+Includes Average AI Score & clickable URL (https://betsy.gpt-bet.com/betsy/analysis/uuid) in Slack alerts.
+Deduplicates alerts using sent_starting_soon_alerts.json.
+"""
+
+import sys
+import os
+import json
+import argparse
+import subprocess
+
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+DJANGO_DIR = os.path.join(REPO_DIR, "django")
+if DJANGO_DIR not in sys.path:
+    sys.path.insert(0, DJANGO_DIR)
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+
+import django
+django.setup()
+
+from django.db import connection
+from django.utils import timezone
+from sports.board import normalize_board_row, attach_vsin_picks
+from sports.models import ModelAnalysisAttempt
+from sports.analysis import (
+    create_snapshot,
+    create_attempt,
+    latest_attempts,
+    run_attempts,
+    PROVIDER_ORDER,
+)
+from sports.auto_alerts import provider_results, successful_scores
+
+STATE_FILE = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
+EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
+MIN_VOLUME_THRESHOLD = 30000.0
+
+
+def load_sent_state():
+    if os.path.isfile(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"Warning: Could not read {STATE_FILE}: {e}")
+    return {}
+
+
+def save_sent_state(state):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception as e:
+        print(f"Error saving {STATE_FILE}: {e}")
+
+
+def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
+    sent_state = load_sent_state()
+    now = timezone.now()
+
+    # Query upcoming non-final games starting in the next 30 minutes
+    sql = """
+        SELECT d.* FROM sports.data d
+        WHERE d.date > NOW() - INTERVAL '2 minutes'
+          AND d.date <= NOW() + INTERVAL '30 minutes'
+          AND d.is_final = False
+        ORDER BY d.date, d.id;
+    """
+
+    with connection.cursor() as cursor:
+        cursor.execute(sql)
+        cols = [c[0] for c in cursor.description]
+        raw_db_rows = [dict(zip(cols, r)) for r in cursor.fetchall()]
+
+    if not raw_db_rows:
+        print("No upcoming non-final games starting within < 30 minutes.")
+        return
+
+    board_rows = [normalize_board_row(r) for r in raw_db_rows]
+    raw_by_id = {r["id"]: r for r in raw_db_rows}
+
+    # Join VSiN picks table and attach picks
+    attach_vsin_picks(board_rows)
+
+    print(f"Evaluating {len(board_rows)} raw games starting within 30 minutes...")
+
+    state_changed = False
+
+    for r in board_rows:
+        game_id = r.get("id")
+        sport_prefix = (r.get("sport_prefix") or "SPORTS").upper()
+        raw_game = raw_by_id.get(game_id) or {}
+
+        # Filter 1: Ignore Boxing/Combat/CBASE
+        if sport_prefix in EXCLUDED_SPORTS:
+            print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Sport '{sport_prefix}' is excluded.")
+            continue
+
+        # Filter 2: Must have Pikkit data
+        has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
+        if not has_pikkit:
+            print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
+            continue
+
+        # Filter 3: Minimum $30K Volume
+        raw_vol = float(raw_game.get("wager_sum") or 0.0)
+        pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
+        wager_volume = max(raw_vol, pk_vol)
+        if wager_volume < MIN_VOLUME_THRESHOLD:
+            print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
+            continue
+
+        away = r.get("away_team", "Away")
+        home = r.get("home_team", "Home")
+        rot = r.get("rot") or ""
+        time_lbl = r.get("time_label") or "Soon"
+
+        # Format attached VSiN picks & props if any exist
+        vsin_picks = r.get("vsin_picks") or []
+        vsin_str = ""
+        if vsin_picks:
+            items = []
+            for p in vsin_picks:
+                if not p.get("text"):
+                    continue
+                prop_tag = " [Prop]" if p.get("is_prop") else ""
+                items.append(f"{p['expert']}: {p['text']}{prop_tag}")
+            vsin_str = "vsin: " + " | ".join(items)
+
+        markets = {m["key"]: m for m in r.get("markets", [])}
+        spread_m = markets.get("spread")
+        ml_m = markets.get("moneyline")
+        total_m = markets.get("total")
+
+        sp_gap = spread_m.get("combined_gap") if spread_m else None
+        ml_gap = ml_m.get("combined_gap") if ml_m else None
+        tot_gap = total_m.get("combined_gap") if total_m else None
+
+        sp_src = spread_m.get("source_count", 0) if spread_m else 0
+        ml_src = ml_m.get("source_count", 0) if ml_m else 0
+        tot_src = total_m.get("source_count", 0) if total_m else 0
+
+        side_sources = max(1, max(sp_src, ml_src))
+        total_sources = max(1, tot_src)
+        tt_sources = max(1, max(sp_src, ml_src, tot_src))
+
+        combined_side_gap = (sp_gap or 0) + (ml_gap or 0) if (sp_gap is not None or ml_gap is not None) else None
+        side_avg = abs(combined_side_gap) / side_sources if combined_side_gap is not None else 0.0
+
+        tot_avg = abs(tot_gap) / total_sources if tot_gap is not None else 0.0
+
+        combined_tt_gap = (abs(combined_side_gap or 0) + abs(tot_gap or 0)) if (combined_side_gap is not None or tot_gap is not None) else 0.0
+        tt_avg = combined_tt_gap / tt_sources
+
+        # Check threshold criteria
+        triggers = []
+
+        # 1. Combined Side Gap per Source > 25.0
+        if combined_side_gap is not None and side_avg > 25.0:
+            target_team = home if combined_side_gap > 0 else away
+            vs_team = away if combined_side_gap > 0 else home
+            triggers.append({
+                "type": "side",
+                "key": f"{game_id}_side_25",
+                "market_key": "spread" if spread_m else "moneyline",
+                "pick_key": "home" if combined_side_gap > 0 else "away",
+                "instruction": f"Take {target_team} against {vs_team}",
+                "detail": f"Side Gap/Source: {side_avg:.1f}% (>25.0%)",
+            })
+
+        # 2. Total Combined Gap per Source > 17.5
+        if tot_gap is not None and tot_avg > 17.5:
+            direction = "OVER" if tot_gap > 0 else "UNDER"
+            line_val = total_m.get("sharp_pick_label") or direction
+            triggers.append({
+                "type": "total",
+                "key": f"{game_id}_total_17.5",
+                "market_key": "total",
+                "pick_key": "over" if tot_gap > 0 else "under",
+                "instruction": f"Take {direction} {line_val}",
+                "detail": f"Total Gap/Source: {tot_avg:.1f}% (>17.5%)",
+            })
+
+        # 3. Combined TT Gap per Source > 35.0
+        if combined_tt_gap > 0 and tt_avg > 35.0:
+            if combined_side_gap is not None and tot_gap is not None:
+                if combined_side_gap < 0 and tot_gap > 0:
+                    rec = f"Take {away} OVER Team Total"
+                elif combined_side_gap < 0 and tot_gap < 0:
+                    rec = f"Take {home} UNDER Team Total"
+                elif combined_side_gap > 0 and tot_gap > 0:
+                    rec = f"Take {home} OVER Team Total"
+                else:
+                    rec = f"Take {away} UNDER Team Total"
+            else:
+                rec = f"Take {'Home' if (combined_side_gap or 0) > 0 else 'Away'} Team Total"
+
+            triggers.append({
+                "type": "tt",
+                "key": f"{game_id}_tt_35",
+                "market_key": "spread" if spread_m else "total",
+                "pick_key": "home" if (combined_side_gap or 0) > 0 else "away",
+                "instruction": rec,
+                "detail": f"TT Gap/Source: {tt_avg:.1f}% (>35.0%)",
+            })
+
+        # 4. Individual Spread Gap >= 74
+        if sp_gap is not None and abs(sp_gap) >= 74:
+            target_team = home if sp_gap > 0 else away
+            vs_team = away if sp_gap > 0 else home
+            triggers.append({
+                "type": "spread_74",
+                "key": f"{game_id}_sp_74",
+                "market_key": "spread",
+                "pick_key": "home" if sp_gap > 0 else "away",
+                "instruction": f"Take {target_team} Spread against {vs_team}",
+                "detail": f"Spread Gap: {abs(sp_gap):g} (>=74)",
+            })
+
+        # 5. Individual Moneyline Gap >= 74
+        if ml_gap is not None and abs(ml_gap) >= 74:
+            target_team = home if ml_gap > 0 else away
+            vs_team = away if ml_gap > 0 else home
+            triggers.append({
+                "type": "ml_74",
+                "key": f"{game_id}_ml_74",
+                "market_key": "moneyline",
+                "pick_key": "home" if ml_gap > 0 else "away",
+                "instruction": f"Take {target_team} ML against {vs_team}",
+                "detail": f"ML Gap: {abs(ml_gap):g} (>=74)",
+            })
+
+        # 6. Unanimous VSiN Pick (No Opposition) + High Gap (Indiv Gap > 50 OR Combined Gap > 75)
+        for m_key, m_obj in markets.items():
+            if not m_obj:
+                continue
+            v_side = m_obj.get("vsin_consensus_side")
+            is_disagree = m_obj.get("vsin_disagreement")
+            if v_side and not is_disagree:
+                m_gap = m_obj.get("combined_gap")
+                gap_mag = abs(m_gap) if m_gap is not None else 0.0
+
+                qualifies = False
+                if gap_mag > 50:
+                    qualifies = True
+                elif m_key in ("spread", "moneyline") and combined_side_gap is not None and abs(combined_side_gap) > 75:
+                    qualifies = True
+                elif m_key == "total" and combined_tt_gap > 75:
+                    qualifies = True
+
+                if qualifies:
+                    target_label = ""
+                    if v_side == "home":
+                        target_label = f"{home} against {away}"
+                    elif v_side == "away":
+                        target_label = f"{away} against {home}"
+                    elif v_side == "over":
+                        target_label = f"OVER {m_obj.get('sharp_pick_label') or ''}".strip()
+                    elif v_side == "under":
+                        target_label = f"UNDER {m_obj.get('sharp_pick_label') or ''}".strip()
+
+                    triggers.append({
+                        "type": f"vsin_{m_key}",
+                        "key": f"{game_id}_vsin_{m_key}_{v_side}",
+                        "market_key": m_key,
+                        "pick_key": v_side,
+                        "instruction": f"VSiN Pick ({v_side.upper()}): Take {target_label}",
+                        "detail": f"VSiN + High Gap: {gap_mag:g} (>50/75)",
+                    })
+
+        for trig in triggers:
+            dedup_key = trig["key"]
+            if dedup_key in sent_state:
+                continue
+
+            market_type = trig["market_key"]
+            pick_key = trig["pick_key"]
+
+            # Run all models on candidate if not run already & fetch AI score + clickable snapshot URL
+            avg_score_str = "Pending"
+            analysis_url = ""
+            try:
+                snapshot = create_snapshot(game_id, market_type, pick_key)
+                attempts = latest_attempts(snapshot)
+                for provider in PROVIDER_ORDER:
+                    if provider not in attempts:
+                        create_attempt(snapshot, provider)
+                attempts = latest_attempts(snapshot)
+                runnable_ids = [
+                    attempt.pk for attempt in attempts.values()
+                    if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
+                ]
+                if runnable_ids and not dry_run:
+                    print(f"Running models for game {game_id} ({market_type} {pick_key})...")
+                    run_attempts(runnable_ids)
+
+                results = provider_results(snapshot)
+                scores = successful_scores(results)
+                if scores:
+                    avg_val = sum(scores) / len(scores)
+                    avg_score_str = f"{avg_val:.1f}/10"
+
+                analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+            except Exception as exc:
+                print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
+
+            # Calculate cash and ticket averages across sources
+            cashes = []
+            tickets = []
+            for m in r.get("markets", []):
+                for s in m.get("sources", []):
+                    c_val = s.get("cash")
+                    t_val = s.get("tickets")
+                    if c_val is not None:
+                        try:
+                            cashes.append(float(c_val))
+                        except (ValueError, TypeError):
+                            pass
+                    if t_val is not None:
+                        try:
+                            tickets.append(float(t_val))
+                        except (ValueError, TypeError):
+                            pass
+
+            avg_cash_str = f"{sum(cashes)/len(cashes):.0f}%" if cashes else ""
+            avg_tickets_str = f"{sum(tickets)/len(tickets):.0f}%" if tickets else ""
+            pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
+
+            rot_str = f"rotation number: {rot}" if rot else ""
+            vol_str = f"volume: ${wager_volume:,.0f}" if wager_volume > 0 else ""
+            msg_parts = [
+                f"30 MIN WARNING: {time_lbl} {sport_prefix} {trig['instruction']} {rot_str}",
+                f"threshold: {trig['detail']}",
+                f"matchup: {away} vs {home}",
+            ]
+            if vol_str:
+                msg_parts.append(vol_str)
+            if pk_move_val:
+                msg_parts.append(f"pk_move: {pk_move_val}")
+            if avg_cash_str:
+                msg_parts.append(f"avg_cash: {avg_cash_str}")
+            if avg_tickets_str:
+                msg_parts.append(f"avg_tickets: {avg_tickets_str}")
+            if avg_score_str:
+                msg_parts.append(f"ai_score: {avg_score_str}")
+            if analysis_url:
+                msg_parts.append(f"url: {analysis_url}")
+            if vsin_str:
+                msg_parts.append(vsin_str)
+
+            msg = " ".join(part for part in msg_parts if part).strip()
+
+            print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT: {msg}")
+
+            post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
+            cmd = [sys.executable, post_slack_py, "--alert", msg, channel]
+            if dry_run:
+                cmd.append("--dry-run")
+
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
+                print(f"post_slack output: {res.stdout.strip()}")
+                if res.returncode == 0:
+                    sent_state[dedup_key] = now.isoformat()
+                    state_changed = True
+                else:
+                    print(f"Error posting slack alert: {res.stderr}")
+            except Exception as exc:
+                print(f"Failed to execute post_slack.py: {exc}")
+
+    if state_changed and not dry_run:
+        save_sent_state(sent_state)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Check upcoming games starting in < 30 minutes and post Block Kit alerts.")
+    parser.add_argument("--dry-run", action="store_true", help="Print alerts without sending to Slack.")
+    parser.add_argument("--channel", default="ai-service-plays", help="Slack channel (default: ai-service-plays).")
+    args = parser.parse_args()
+
+    check_and_send_alerts(dry_run=args.dry_run, channel=args.channel)
+
+
+if __name__ == "__main__":
+    main()

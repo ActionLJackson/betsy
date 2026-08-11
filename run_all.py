@@ -2,25 +2,105 @@
 """
 run_all.py
 
-Runs major monitor scripts concurrently in parallel and redirects output to separate log files:
-1. monitor_dk_all.py print
-2. monitor_circa_all.py print
-3. monitor_sbd_all.py
-4. pikkit_get_today.py --import_db --no-cache
-5. monitor_dk_other.py print
+Runs major monitor scripts concurrently in parallel and redirects output to separate log files.
 
-After all parallel monitor tasks complete, runs mdconvert.py at the very end.
+If executed during the morning seeding window (between 7:00 AM and 7:15 AM EST/EDT) or with --force-morning,
+runs the morning data seeding startup scripts in parallel first:
+1. run_all_monitors_early.sh
+2. pikkit_get_today.py --import_db
+3. monitor_dk_other.py print
+
+Then continues running the normal targeted update tasks in parallel:
+1. update_game_start_times.py
+2. update_dk_circa_splits.py --within-minutes 300
+3. pikkit_refresh_event.py --all-open --within-minutes 120
+4. monitor_sbd_all.py --within-minutes 1000
+
+Finally runs check_starting_soon_alerts.py at the end.
 """
 
+import datetime
 import os
 import sys
 import subprocess
 import time
+from zoneinfo import ZoneInfo
+
+
+def is_morning_seeding_window():
+    """Checks if current US/Eastern time is between 7:00 AM and 7:15 AM EST/EDT."""
+    try:
+        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
+        return now_est.hour == 7 and 0 <= now_est.minute <= 15
+    except Exception as e:
+        print(f"Warning: Failed to evaluate Eastern time window: {e}")
+        return False
+
+
+def run_tasks_in_parallel(tasks, repo_dir, env):
+    processes = []
+    print("Starting tasks in parallel asynchronously:")
+    for task in tasks:
+        log_path = os.path.join(repo_dir, task["log"])
+        print(f" - {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
+        try:
+            f = open(log_path, "w", encoding="utf-8")
+            proc = subprocess.Popen(
+                task["cmd"],
+                stdout=f,
+                stderr=subprocess.STDOUT,
+                cwd=repo_dir,
+                env=env,
+            )
+            processes.append((task, proc, f))
+        except Exception as e:
+            print(f"Failed to start {task['name']}: {e}")
+
+    active_processes = list(processes)
+    while active_processes:
+        for item in list(active_processes):
+            task, proc, f = item
+            retcode = proc.poll()
+            if retcode is not None:
+                print(f"Finished: {task['name']} (Exit Code: {retcode})")
+                f.close()
+                active_processes.remove(item)
+        time.sleep(0.5)
+
+    print("Parallel task execution complete.")
+
 
 def main():
     repo_dir = os.path.dirname(os.path.realpath(__file__))
-    
-    tasks = [
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+
+    force_morning = "--force-morning" in sys.argv or "--morning" in sys.argv
+    in_morning_window = is_morning_seeding_window()
+
+    if in_morning_window or force_morning:
+        print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
+        startup_tasks = [
+            {
+                "name": "Early Monitors Script (run_all_monitors_early.sh)",
+                "cmd": ["bash", os.path.join(repo_dir, "run_all_monitors_early.sh")],
+                "log": "run_all_monitors_early.log",
+            },
+            {
+                "name": "Pikkit Import Today",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--import_db"],
+                "log": "pikkit_get_today.log",
+            },
+            {
+                "name": "DraftKings Other Monitor",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
+                "log": "monitor_dk_other.log",
+            },
+        ]
+        run_tasks_in_parallel(startup_tasks, repo_dir, env)
+        print("✅ Morning startup seeding tasks completed successfully.\n")
+
+    normal_tasks = [
         {
             "name": "Sofascore Game Start Times & Status Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py")],
@@ -43,54 +123,21 @@ def main():
         },
     ]
 
-    processes = []
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-
-    print("Starting monitor scripts in parallel asynchronously:")
-    for task in tasks:
-        log_path = os.path.join(repo_dir, task["log"])
-        print(f" - {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
-        try:
-            # Open log file for writing (and capture stderr as well)
-            f = open(log_path, "w", encoding="utf-8")
-            
-            # Start process asynchronously with unbuffered stdout
-            proc = subprocess.Popen(
-                task["cmd"],
-                stdout=f,
-                stderr=subprocess.STDOUT,
-                cwd=repo_dir,
-                env=env
-            )
-            processes.append((task, proc, f))
-        except Exception as e:
-            print(f"Failed to start {task['name']}: {e}")
-
-    # Wait for all parallel monitor processes to complete
-    active_processes = list(processes)
-    while active_processes:
-        for item in list(active_processes):
-            task, proc, f = item
-            retcode = proc.poll()
-            if retcode is not None:
-                print(f"Finished: {task['name']} (Exit Code: {retcode})")
-                f.close()
-                active_processes.remove(item)
-        time.sleep(0.5)
-
+    print("Running normal monitor tasks in parallel:")
+    run_tasks_in_parallel(normal_tasks, repo_dir, env)
     print("All parallel monitor tasks completed.")
 
-    # Execute mdconvert at the very end after all monitor tasks have finished
-    # print("\nRunning mdconvert.py at the end of all monitor runs...")
-    # mdconvert_py = os.path.join(repo_dir, "mdconvert.py")
-    # try:
-    #     res = subprocess.run([sys.executable, "-u", mdconvert_py], cwd=repo_dir, env=env)
-    #     print(f"Finished mdconvert.py (Exit Code: {res.returncode})")
-    # except Exception as e:
-    #     print(f"Failed to execute mdconvert.py: {e}")
+    # Execute check_starting_soon_alerts.py at the end after monitor tasks finish
+    print("\nRunning check_starting_soon_alerts.py at the end of all monitor runs...")
+    alert_script = os.path.join(repo_dir, "check_starting_soon_alerts.py")
+    try:
+        res = subprocess.run([sys.executable, "-u", alert_script], cwd=repo_dir, env=env)
+        print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
+    except Exception as e:
+        print(f"Failed to execute check_starting_soon_alerts.py: {e}")
 
-    # print("All steps completed successfully.")
+    print("All steps completed successfully.")
+
 
 if __name__ == "__main__":
     main()

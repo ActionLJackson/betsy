@@ -12,6 +12,7 @@ import sys
 import time
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
+from pikkit_alert_helper import send_pikkit_403_slack_alert
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -144,6 +145,15 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
             if response.status_code == 200:
                 encrypted_response = response.text.strip('\"')
                 return decrypt_pikkit_payload(encrypted_response)
+            elif response.status_code == 403:
+                if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event list for {date_str}: HTTP 403 Forbidden"):
+                    new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
+                    headers["Authorization"] = new_session_id
+                    retry_res = requests.get(url, headers=headers, params=params)
+                    if retry_res.status_code == 200:
+                        return decrypt_pikkit_payload(retry_res.text.strip('\"'))
+                print(f"Failed to fetch event list: HTTP 403 Forbidden", file=sys.stderr)
+                return None
             elif response.status_code == 429:
                 wait_time = retry_delay * (2 ** attempt)
                 print(f"Rate limited (HTTP 429) fetching event list for {date_str}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
@@ -164,10 +174,11 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
     Fetches the specific event data, including % bets and % tickets. Handles HTTP 429 rate limits with retries.
     Always sleeps `delay` seconds (default 2.0s) after each request to prevent rate limiting.
     """
+    active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
     
     headers = {
-        "Authorization": session_id,
+        "Authorization": active_session_id,
         "Accept": "application/json, text/plain, */*",
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
     }
@@ -180,6 +191,16 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
             if response.status_code == 200:
                 encrypted_response = response.text.strip('\"')
                 result = decrypt_pikkit_payload(encrypted_response)
+                break
+            elif response.status_code == 403:
+                if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event {event_id}: HTTP 403 Forbidden"):
+                    new_session_id = os.environ.get("PIKKIT_SESSION_ID", active_session_id)
+                    headers["Authorization"] = new_session_id
+                    retry_res = requests.get(url, headers=headers, timeout=timeout)
+                    if retry_res.status_code == 200:
+                        result = decrypt_pikkit_payload(retry_res.text.strip('\"'))
+                        break
+                print(f"Failed to fetch event data: HTTP 403 Forbidden", file=sys.stderr)
                 break
             elif response.status_code == 429:
                 wait_time = retry_delay * (2 ** attempt)

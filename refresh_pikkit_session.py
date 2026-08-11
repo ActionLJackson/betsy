@@ -320,6 +320,7 @@ def delete_all_matching_emails(driver):
 def main():
     parser = argparse.ArgumentParser(description="Refresh Pikkit session ID")
     parser.add_argument('--force', action='store_true', help="Force refresh even if current session ID is valid")
+    parser.add_argument('--stealth', action='store_true', help="Use undetected-chromedriver for stealth browser interaction")
     args = parser.parse_args()
 
     # Step 1: Read and verify current session ID
@@ -331,15 +332,27 @@ def main():
 
     print("Refreshing Pikkit session ID...")
 
-    # Step 2: Initialize Selenium chrome options attaching to port 9222
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-    try:
-        driver = webdriver.Chrome(options=chrome_options)
-    except Exception as e:
-        print(f"Error connecting to Chrome on port 9222: {e}")
-        print("Please ensure Chrome is running with --remote-debugging-port=9222.")
-        sys.exit(1)
+    # Step 2: Initialize Chrome driver
+    driver = None
+    if args.stealth:
+        try:
+            import undetected_chromedriver as uc
+            options = uc.ChromeOptions()
+            options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+            driver = uc.Chrome(options=options)
+            print("Initialized stealth undetected_chromedriver driver attached to port 9222.")
+        except Exception as uc_err:
+            print(f"Notice: undetected_chromedriver error: {uc_err}. Falling back to standard Chrome options...")
+
+    if not driver:
+        chrome_options = Options()
+        chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
+        try:
+            driver = webdriver.Chrome(options=chrome_options)
+        except Exception as e:
+            print(f"Error connecting to Chrome on port 9222: {e}")
+            print("Please ensure Chrome is running with --remote-debugging-port=9222.")
+            sys.exit(1)
 
     gmail_handle = None
     try:

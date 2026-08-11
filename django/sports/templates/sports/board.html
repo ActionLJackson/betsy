@@ -20,14 +20,25 @@
         {% if is_vip_preview %}
             <input type="hidden" name="preview" value="vip">
         {% endif %}
-        <label>
-            Date
-            <select name="date" onchange="this.form.submit()">
-                {% for iso_val, label_val in date_choices %}
-                    <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
-                {% endfor %}
-            </select>
-        </label>
+        {% if is_historical %}
+            <label>
+                Historical Range
+                <select name="days" onchange="this.form.submit()">
+                    {% for val, label in days_choices %}
+                        <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% else %}
+            <label>
+                Date
+                <select name="date" onchange="this.form.submit()">
+                    {% for iso_val, label_val in date_choices %}
+                        <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% endif %}
         <label>
             Sport
             <select name="sport" onchange="onSportChange(this)">
@@ -80,7 +91,7 @@ function onSportChange(selectEl) {
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
-    {% if is_admin %}
+    {% if is_admin or is_historical %}
     <div class="metric metric-vsin-record">
         <div class="metric-label">⚡ VSiN Record</div>
         <div class="metric-value"><span id="vsin-wins">0</span>W - <span id="vsin-losses">0</span>L</div>
@@ -89,7 +100,7 @@ function onSportChange(selectEl) {
     <div class="metric metric-betsy-record">
         <div class="metric-label"><span class="betsy-icon">B</span> Betsy AI Record</div>
         <div class="metric-value"><span id="betsy-wins">0</span>W - <span id="betsy-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong></div>
+        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong> (AI score > 7.5)</div>
     </div>
     <div class="metric metric-gap-record">
         <div class="metric-label">🔥 Gap 75+ Record</div>
@@ -145,7 +156,7 @@ function onSportChange(selectEl) {
             </div>
             {% endif %}
         </div>
-        <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.0</div>
+        <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.5</div>
     </div>
     <div class="metric metric-interactive" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
         <div class="metric-label">🔥 Top Signals</div>
@@ -161,7 +172,7 @@ function onSportChange(selectEl) {
                 {% endif %}
             </div>
             <div class="metric-popover">
-                <div class="metric-popover-title">🔥 Top Signals (Side &ge;{{ summary.min_side_gap }}, TT &ge;{{ summary.min_tt_gap }}) ({{ summary.top_signal_count }})</div>
+                <div class="metric-popover-title">🔥 Top Signals (Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }}, TT &ge;{{ summary.min_tt_gap }}) ({{ summary.top_signal_count }})</div>
                 <div class="metric-popover-list">
                     {% for item in summary.top_signals_list %}
                         <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
@@ -174,7 +185,7 @@ function onSportChange(selectEl) {
             </div>
             {% endif %}
         </div>
-        <div class="metric-detail">Side &ge;{{ summary.min_side_gap }} & Team Total &ge;{{ summary.min_tt_gap }}</div>
+        <div class="metric-detail">Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }} & TT &ge;{{ summary.min_tt_gap }}</div>
     </div>
     {% endif %}
 </section>
@@ -188,6 +199,21 @@ function onSportChange(selectEl) {
 {% endif %}
 
 <section class="board-panel">
+    {% if is_historical and rows %}
+    <div id="in-memory-pagination" class="pagination-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; color: var(--text);">
+        <div style="font-size: 0.85rem; color: var(--muted);">
+            Showing <strong id="pagination-start-text" style="color: var(--text);">1–50</strong> of <strong id="pagination-total-text" style="color: var(--text);">{{ rows|length }}</strong> historical games
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <button id="pagination-prev-btn" type="button" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; cursor: pointer;" onclick="changeInMemoryPage(-1)">&laquo; Prev</button>
+            
+            <span id="pagination-page-text" style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page 1</span>
+
+            <button id="pagination-next-btn" type="button" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; cursor: pointer;" onclick="changeInMemoryPage(1)">Next &raquo;</button>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Desktop Table View (>= 768px) -->
     <div class="table-scroll desktop-only-table">
         <table class="board-table">
@@ -202,7 +228,7 @@ function onSportChange(selectEl) {
             </thead>
             <tbody>
                 {% for row in rows %}
-                    <tr id="game-{{ row.id }}-desktop" class="game-row-target" data-game-id="{{ row.id }}">
+                    <tr id="game-{{ row.id }}-desktop" class="game-row-target {% if is_historical %}historical-game-row{% endif %}" data-game-id="{{ row.id }}">
                         <td class="game-cell">
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
@@ -339,7 +365,7 @@ function onSportChange(selectEl) {
     <!-- Mobile Game Cards View (< 768px) -->
     <div class="mobile-board-cards mobile-only-cards">
         {% for row in rows %}
-            <div id="game-{{ row.id }}" class="mobile-game-card" data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}">
+            <div id="game-{{ row.id }}" class="mobile-game-card {% if is_historical %}historical-game-card{% endif %}" data-game-id="{{ row.id }}" data-game-anchor="game-{{ row.id }}">
                 <div class="mobile-card-header">
                     <div class="game-meta">
                         <span class="pill pill-green">{{ row.sport_prefix }}</span>
@@ -462,9 +488,28 @@ function onSportChange(selectEl) {
                 </div>
             </div>
         {% empty %}
-            <div class="empty-state">No board rows for {{ selected_date }}.</div>
+            <div class="empty-state">No historical board rows found.</div>
         {% endfor %}
     </div>
+
+    {% if pagination and pagination.total_rows > 0 %}
+    <div class="pagination-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-top: 1.25rem; color: var(--text);">
+        <div style="font-size: 0.85rem; color: var(--muted);">
+            Showing <strong style="color: var(--text);">{{ pagination.start_index }}–{{ pagination.end_index }}</strong> of <strong style="color: var(--text);">{{ pagination.total_rows }}</strong> historical games
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            {% if pagination.has_prev %}
+                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&page={{ pagination.prev_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">&laquo; Prev</a>
+            {% endif %}
+            
+            <span style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
+
+            {% if pagination.has_next %}
+                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&page={{ pagination.next_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">Next &raquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
 </section>
 
 <!-- Mobile Full Game List Modal -->
@@ -496,7 +541,7 @@ function onSportChange(selectEl) {
     {% endfor %}
 ]
 </script>
-<script id="top-signals-json" type="application/json">
+<script id="top-signals-json" type="application/json" data-threshold-text="Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }}, TT &ge;{{ summary.min_tt_gap }}">
 [
     {% for item in summary.top_signals_list %}
         {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}

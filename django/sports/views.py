@@ -316,11 +316,10 @@ def reset_password(request):
 
 
 TOP_THRESHOLD_CHOICES = [
-    ("100_150", "Top Signals: Side ≥100 / TT ≥150"),
-    ("125_175", "Top Signals: Side ≥125 / TT ≥175"),
-    ("150_200", "Top Signals: Side ≥150 / TT ≥200"),
-    ("75_125", "Top Signals: Side ≥75 / TT ≥125"),
-    ("50_100", "Top Signals: Side ≥50 / TT ≥100"),
+    ("75_125_150", "Top Signals: Indiv ≥75 / Side ≥125 / TT ≥150"),
+    ("100_125_150", "Top Signals: Indiv ≥100 / Side ≥125 / TT ≥150"),
+    ("100_150_200", "Top Signals: Indiv ≥100 / Side ≥150 / TT ≥200"),
+    ("50_100_125", "Top Signals: Indiv ≥50 / Side ≥100 / TT ≥125"),
 ]
 
 
@@ -344,27 +343,53 @@ def _render_board(request, is_historical=False):
             max(MIN_SOURCE_CHOICES),
         )
 
-    selected_top_threshold = request.GET.get("top_threshold") or "100_150"
+    selected_top_threshold = request.GET.get("top_threshold") or "75_125_150"
     valid_thresholds = {c[0] for c in TOP_THRESHOLD_CHOICES}
     if selected_top_threshold not in valid_thresholds:
-        selected_top_threshold = "100_150"
+        selected_top_threshold = "75_125_150"
 
     parts = selected_top_threshold.split("_")
     try:
-        min_side_gap = int(parts[0])
-        min_tt_gap = int(parts[1])
+        if len(parts) >= 3:
+            min_side_gap = int(parts[0])
+            min_combined_side_gap = int(parts[1])
+            min_tt_gap = int(parts[2])
+        else:
+            min_side_gap = int(parts[0])
+            min_combined_side_gap = 125
+            min_tt_gap = int(parts[1])
     except (IndexError, ValueError):
-        min_side_gap = 100
+        min_side_gap = 75
+        min_combined_side_gap = 125
         min_tt_gap = 150
 
     today_dt = date.today()
+    selected_days = "3"
+    days_choices = [
+        ("3", "Last 3 Days"),
+        ("7", "Last 7 Days"),
+        ("10", "Last 10 Days"),
+    ]
+    start_date = None
+    end_date = None
+
     if is_historical:
-        min_hist_date = today_dt - timedelta(days=7)
-        if selected_date < min_hist_date or selected_date > today_dt:
-            selected_date = today_dt
+        days_str = (request.GET.get("days") or "3").strip()
+        if days_str not in ("3", "7", "10"):
+            days_str = "3"
+        days_int = int(days_str)
+        selected_days = days_str
+
+        end_date = today_dt
+        start_date = today_dt - timedelta(days=days_int)
+
+        if request.GET.get("date"):
+            selected_date = parse_board_date(request.GET.get("date"))
+            start_date = None
+            end_date = None
 
         date_choices = []
-        for i in range(8):  # Today (0) down to 7 days ago (7)
+        for i in range(11):  # Today (0) down to 10 days ago (10)
             dt_i = today_dt - timedelta(days=i)
             if i == 0:
                 lbl = f"{dt_i.strftime('%B %d')} (Today)"
@@ -387,7 +412,11 @@ def _render_board(request, is_historical=False):
     consensus_warning = ""
     try:
         with transaction.atomic():
-            rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical)
+            if is_historical and start_date and end_date:
+                rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date)
+            else:
+                rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical)
+
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
             rows = sort_board_rows(rows, selected_sort)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
@@ -395,11 +424,44 @@ def _render_board(request, is_historical=False):
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
 
+    # Calculate summary metrics across ALL matching games before in-memory pagination
+    summary_data = summarize_rows(rows, min_side_gap=min_side_gap, min_combined_side_gap=min_combined_side_gap, min_tt_gap=min_tt_gap)
+
+    # In-memory client-side pagination metadata for historical board
+    pagination = None
+    if is_historical:
+        import math
+        total_rows = len(rows)
+        per_page = 50
+        page_param = clamp_int(request.GET.get("page", 1), 1)
+        total_pages = max(1, math.ceil(total_rows / per_page))
+        current_page = min(page_param, total_pages)
+
+        start_idx = (current_page - 1) * per_page
+        end_idx = start_idx + per_page
+
+        pagination = {
+            "page": current_page,
+            "total_pages": total_pages,
+            "total_rows": total_rows,
+            "per_page": per_page,
+            "start_index": start_idx + 1 if total_rows > 0 else 0,
+            "end_index": min(end_idx, total_rows),
+            "has_prev": current_page > 1,
+            "has_next": current_page < total_pages,
+            "prev_page": current_page - 1,
+            "next_page": current_page + 1,
+            "page_range": list(range(1, total_pages + 1)),
+        }
+
     context = {
         "rows": rows,
-        "summary": summarize_rows(rows, min_side_gap=min_side_gap, min_tt_gap=min_tt_gap),
+        "summary": summary_data,
         "selected_date": selected_date.isoformat(),
         "date_choices": date_choices,
+        "selected_days": selected_days,
+        "days_choices": days_choices,
+        "pagination": pagination,
         "selected_sport": selected_sport,
         "sport_choices": SPORT_CHOICES,
         "selected_sort": selected_sort,
@@ -1144,6 +1206,21 @@ def user_management(request):
                 status_str = "activated" if target_user.is_active else "disabled"
                 messages.success(request, f"User account '{target_user.username}' has been {status_str}.")
 
+        elif action == "update_details":
+            new_email = request.POST.get("email", "").strip()
+            new_phone = request.POST.get("phone_number", "").strip()
+            new_carrier = request.POST.get("phone_carrier", "google_voice").strip().lower()
+
+            target_user.email = new_email
+            target_user.save()
+
+            user_prof, _ = UserProfile.objects.get_or_create(user=target_user)
+            user_prof.phone_number = new_phone
+            user_prof.phone_carrier = new_carrier
+            user_prof.save()
+
+            messages.success(request, f"Contact & gateway details for '{target_user.username}' updated successfully.")
+
         return redirect('user_management')
 
     # GET params: Search & Filters
@@ -1188,6 +1265,9 @@ def user_management(request):
             default_r = 'ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'VIP'
             p, _ = UserProfile.objects.get_or_create(user=u, defaults={'role': default_r})
         u.role_val = p.role
+        u.phone_number_val = p.phone_number or ''
+        u.phone_carrier_val = p.phone_carrier or 'google_voice'
+        u.last_activity_val = p.last_activity
 
         if role_filter != 'ALL' and p.role != role_filter:
             continue
@@ -1200,6 +1280,7 @@ def user_management(request):
         'selected_status': status_filter,
         'role_choices': [('ALL', 'All Roles'), ('FREE', 'Free'), ('VIP', 'VIP'), ('ADMIN', 'Admin')],
         'status_choices': [('ALL', 'All Statuses'), ('active', 'Active'), ('disabled', 'Disabled')],
+        'carrier_choices': CARRIER_CHOICES,
         'stats': {
             'total': total_users_count,
             'admin': admin_count,

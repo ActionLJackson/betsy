@@ -1,8 +1,11 @@
-#!/usr/bin/env python3
+import os
+import sys
+import subprocess
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
@@ -595,7 +598,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res_hist = self.client.get(reverse("board_historical"))
         self.assertEqual(res_hist.status_code, 200)
         self.assertTrue(res_hist.context["is_historical"])
-        self.assertEqual(len(res_hist.context["date_choices"]), 8)
+        self.assertEqual(len(res_hist.context["date_choices"]), 11)
         self.assertContains(res_hist, "Historical Board")
 
     def test_fetch_board_rows_is_historical_filter(self):
@@ -683,6 +686,53 @@ class VsinViewsAndPropMatchingTests(TestCase):
         code_sms = PasswordResetCode.objects.filter(user=reset_user, delivery_method="sms").order_by("-created_at").first()
         self.assertIsNotNone(code_sms)
         self.assertEqual(code_sms.carrier, "verizon")
+
+    def test_user_management_edit_contact_details(self):
+        admin_usr = User.objects.create_superuser(username="adminusr", email="admin@example.com", password="pw")
+        target_usr = User.objects.create_user(username="targetusr", email="old@example.com", password="pw")
+
+        self.client.force_login(admin_usr)
+
+        resp = self.client.post(reverse("user_management"), {
+            "action": "update_details",
+            "user_id": target_usr.id,
+            "email": "new@example.com",
+            "phone_number": "5559998888",
+            "phone_carrier": "tmobile"
+        })
+        self.assertEqual(resp.status_code, 302)
+
+        target_usr.refresh_from_db()
+        self.assertEqual(target_usr.email, "new@example.com")
+        self.assertEqual(target_usr.profile.phone_number, "5559998888")
+        self.assertEqual(target_usr.profile.phone_carrier, "tmobile")
+
+    def test_historical_board_days_lookback_and_pagination(self):
+        url = reverse("board_historical")
+        response = self.client.get(url, {"days": "3", "page": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_days"], "3")
+        self.assertIsNotNone(response.context["pagination"])
+        self.assertEqual(response.context["pagination"]["per_page"], 50)
+
+        response7 = self.client.get(url, {"days": "7", "page": "1"})
+        self.assertEqual(response7.status_code, 200)
+        self.assertEqual(response7.context["selected_days"], "7")
+
+        response10 = self.client.get(url, {"days": "10", "page": "1"})
+        self.assertEqual(response10.status_code, 200)
+        self.assertEqual(response10.context["selected_days"], "10")
+
+    def test_check_starting_soon_alerts_script(self):
+        script_path = os.path.join(settings.BASE_DIR, "..", "check_starting_soon_alerts.py")
+        self.assertTrue(os.path.isfile(script_path))
+
+        res = subprocess.run([sys.executable, script_path, "--dry-run"], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0)
+        self.assertTrue("Evaluating" in res.stdout or "No upcoming" in res.stdout)
+
+
+
 
 
 

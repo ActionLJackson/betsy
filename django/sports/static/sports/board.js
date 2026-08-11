@@ -158,7 +158,7 @@ function openGameListModal(type) {
         titleText = "🤖 AI Graded Games";
     } else if (type === "top_signals") {
         jsonScriptId = "top-signals-json";
-        titleText = "🔥 Top Signals (>=100)";
+        titleText = "🔥 Top Signals";
     }
 
     const scriptNode = document.getElementById(jsonScriptId);
@@ -168,6 +168,9 @@ function openGameListModal(type) {
             games = JSON.parse(scriptNode.textContent);
         } catch (err) {
             console.error("Failed to parse modal games JSON:", err);
+        }
+        if (type === "top_signals" && scriptNode.dataset && scriptNode.dataset.thresholdText) {
+            titleText = `🔥 Top Signals (${scriptNode.dataset.thresholdText})`;
         }
     }
 
@@ -243,6 +246,20 @@ function scrollToGameAnchor(targetId) {
             window.location.hash = `#${rawId}`;
         }
 
+        // If target element is hidden by in-memory pagination, flip to its page first
+        if (targetEl && (targetEl.classList.contains("historical-game-row") || targetEl.classList.contains("historical-game-card"))) {
+            const isMobileView = window.innerWidth < 768;
+            const items = Array.from(document.querySelectorAll(isMobileView ? ".historical-game-card" : ".historical-game-row"));
+            const targetIndex = items.indexOf(targetEl);
+            if (targetIndex !== -1) {
+                const targetPage = Math.floor(targetIndex / perPageMemory) + 1;
+                if (targetPage !== currentMemoryPage) {
+                    currentMemoryPage = targetPage;
+                    updateInMemoryPagination();
+                }
+            }
+        }
+
         targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
 
         // Highlight animation
@@ -255,4 +272,64 @@ function scrollToGameAnchor(targetId) {
         }, 3000);
     }
 }
+
+// In-Memory Client-Side Pagination for Historical Board
+let currentMemoryPage = 1;
+const perPageMemory = 50;
+
+function updateInMemoryPagination() {
+    const desktopRows = document.querySelectorAll(".historical-game-row");
+    const mobileCards = document.querySelectorAll(".historical-game-card");
+    const totalRows = Math.max(desktopRows.length, mobileCards.length);
+    if (totalRows === 0) return;
+
+    const totalPages = Math.ceil(totalRows / perPageMemory) || 1;
+    if (currentMemoryPage < 1) currentMemoryPage = 1;
+    if (currentMemoryPage > totalPages) currentMemoryPage = totalPages;
+
+    const startIdx = (currentMemoryPage - 1) * perPageMemory;
+    const endIdx = startIdx + perPageMemory;
+
+    desktopRows.forEach((row, i) => {
+        row.style.display = (i >= startIdx && i < endIdx) ? "" : "none";
+    });
+
+    mobileCards.forEach((card, i) => {
+        card.style.display = (i >= startIdx && i < endIdx) ? "" : "none";
+    });
+
+    const startText = document.getElementById("pagination-start-text");
+    const totalText = document.getElementById("pagination-total-text");
+    const pageText = document.getElementById("pagination-page-text");
+    const prevBtn = document.getElementById("pagination-prev-btn");
+    const nextBtn = document.getElementById("pagination-next-btn");
+
+    if (startText) startText.textContent = `${totalRows > 0 ? startIdx + 1 : 0}–${Math.min(endIdx, totalRows)}`;
+    if (totalText) totalText.textContent = totalRows;
+    if (pageText) pageText.textContent = `Page ${currentMemoryPage} of ${totalPages}`;
+
+    if (prevBtn) {
+        prevBtn.disabled = (currentMemoryPage <= 1);
+        prevBtn.style.opacity = (currentMemoryPage <= 1) ? "0.4" : "1";
+        prevBtn.style.cursor = (currentMemoryPage <= 1) ? "default" : "pointer";
+    }
+    if (nextBtn) {
+        nextBtn.disabled = (currentMemoryPage >= totalPages);
+        nextBtn.style.opacity = (currentMemoryPage >= totalPages) ? "0.4" : "1";
+        nextBtn.style.cursor = (currentMemoryPage >= totalPages) ? "default" : "pointer";
+    }
+}
+
+function changeInMemoryPage(delta) {
+    currentMemoryPage += delta;
+    updateInMemoryPagination();
+    const panel = document.querySelector(".board-panel");
+    if (panel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+}
+
+document.addEventListener("DOMContentLoaded", function() {
+    updateInMemoryPagination();
+});
 

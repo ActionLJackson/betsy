@@ -142,6 +142,10 @@ leagues_to_process.sort(key=lambda x: x['games'], reverse=True)
 for league_info in leagues_to_process:
     sport_name = league_info['sport']
     league_id = league_info['league']
+    if (sport_name or '').upper() in ('BOX', 'BOXING', 'CBASE') or (league_id or '').upper() in ('BOX', 'BOXING', 'CBASE'):
+        print(f"Skipping excluded sport: {sport_name} (ID: {league_id})")
+        continue
+
     target_url = league_info['url']
     games = league_info['games']
     if games == 0:

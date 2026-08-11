@@ -363,6 +363,7 @@ class UserProfile(models.Model):
     role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='VIP')
     phone_number = models.CharField(max_length=20, blank=True, null=True)
     phone_carrier = models.CharField(max_length=50, blank=True, null=True, default='google_voice')
+    last_activity = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.user.username} - {self.role}"

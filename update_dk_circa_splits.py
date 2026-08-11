@@ -318,6 +318,9 @@ def scrape_and_insert_all_splits(cur, dry_run=False):
             sport_id = "UNKNOWN"
             date = dt.datetime.now().date()
 
+        if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
+            continue
+
         all_rows = tbody.find_all('tr', class_='sp-row')
         for i in range(0, len(all_rows), 2):
             try:
@@ -524,6 +527,7 @@ def main():
               AND date <= CURRENT_TIMESTAMP + (%s * INTERVAL '1 minute')
               AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
               AND sport LIKE %s
+              AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
             ORDER BY date ASC, id ASC
         """
         cur.execute(query, (args.within_minutes, args.sport))
@@ -534,6 +538,7 @@ def main():
             WHERE dk_id IS NOT NULL AND dk_id <> ''
               AND (is_final IS NOT TRUE)
               AND sport LIKE %s
+              AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
             ORDER BY date ASC, id ASC
         """
         cur.execute(query, (args.sport,))
@@ -545,6 +550,8 @@ def main():
     updated_count = 0
 
     for game_id, sport, game_date, dk_id, away_team, home_team, is_final in rows:
+        if (sport or '').upper() in ('BOX', 'BOXING', 'CBASE'):
+            continue
         if args.limit and processed >= args.limit:
             print(f"Limit of {args.limit} reached. Stopping.")
             break

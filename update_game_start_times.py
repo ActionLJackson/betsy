@@ -126,12 +126,21 @@ def search_sofascore(session, home, away, sport, target_date):
                         
                         # Match strictly on the target date
                         if dt_est.date() == target_date:
+                            event_id = entity.get('id')
+                            if event_id:
+                                try:
+                                    det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
+                                    if det_resp.status_code == 200:
+                                        entity = det_resp.json().get('event', entity)
+                                except Exception:
+                                    pass
+
                             ev_h = entity.get('homeTeam', {}).get('name', '')
                             ev_a = entity.get('awayTeam', {}).get('name', '')
 
                             status_obj = entity.get('status') or {}
                             status_type = (status_obj.get('type') or '').lower()
-                            is_final = True if status_type == 'finished' else (False if status_type in ('notstarted', 'inprogress', 'live') else None)
+                            is_final = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
 
                             h_score_obj = entity.get('homeScore') or {}
                             a_score_obj = entity.get('awayScore') or {}
@@ -140,7 +149,7 @@ def search_sofascore(session, home, away, sport, target_date):
 
                             return {
                                 'source': 'sofascore',
-                                'event_id': entity.get('id'),
+                                'event_id': event_id,
                                 'home': ev_h,
                                 'away': ev_a,
                                 'dt_est': dt_est,
@@ -249,7 +258,7 @@ def main():
         print(f"\n--- Checking games for target date: {target_date} ---")
 
         params = [target_date]
-        sql_conditions = ["date::date = %s"]
+        sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
         if not args.force:
             sql_conditions.append("(date::time = '00:00:00' OR is_final IS NOT TRUE)")
         if sport_filter:
@@ -261,7 +270,7 @@ def main():
         cur.execute(query, tuple(params))
         games = cur.fetchall()
 
-        print(f"Found {len(games)} games to check for {target_date}.\n")
+        print(f"Found {len(games)} non-boxing games to check for {target_date}.\n")
 
         if not games:
             print(f"No pending/unfinalized games found for {target_date}.")
@@ -271,6 +280,10 @@ def main():
         updated_count = 0
 
         for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
+            sport_prefix = (sport or '').upper()
+            if sport_prefix in ('BOX', 'BOXING'):
+                print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Boxing)")
+                continue
             print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}...")
 
             # 1. Sofascore Search ALWAYS FIRST

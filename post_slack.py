@@ -235,7 +235,7 @@ def parse_alert_line(line):
 
     line_match = re.match(
         r"^(?P<signals>(?::[a-z0-9_+-]+:\s*)*)"
-        r"(?P<gametime>\d{1,2}:\d{2}\s+[AP]M)\s+"
+        r"(?P<gametime>\d{1,2}:\d{2}\s+[AP]M|Soon|\S+)\s+"
         r"(?P<sport>\S+)\s+"
         r"(?P<rest>.+)$",
         line,
@@ -248,15 +248,24 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     total_match = re.match(
-        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+\S+)\s+"
-        r"(?P<rotation>\S+)\s+"
+        r"(?P<instruction>Take\s+(?:OVER|UNDER|\S+\s+OVER|\S+\s+UNDER)\s+.*?)"
+        r"(?=\s+(?:rotation number:|threshold:|matchup:|volume:|spread cash:))\s+"
         r"(?P<body>.+)$",
         rest,
         re.IGNORECASE,
     )
+    if not total_match:
+        total_match = re.match(
+            r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+\S+)\s+"
+            r"(?P<rotation>\S+)\s+"
+            r"(?P<body>.+)$",
+            rest,
+            re.IGNORECASE,
+        )
+
     side_match = re.match(
         r"(?P<instruction>Take\s+(?P<take_team>.+?)\s+against\s+(?P<vs_team>.+?))"
-        r"(?=\s+(?:spread cash:|ratio:|max bet:|rotation number:|open:|close:))\s+"
+        r"(?=\s+(?:spread cash:|ratio:|max bet:|rotation number:|open:|close:|threshold:|matchup:|volume:))\s+"
         r"(?P<body>.+)$",
         rest,
         re.IGNORECASE,
@@ -264,15 +273,16 @@ def parse_alert_line(line):
 
     if total_match:
         parsed["instruction"] = total_match.group("instruction")
-        parsed["rotation"] = total_match.group("rotation")
         body = total_match.group("body")
-
-        matchup = body.split(" cash:", 1)[0].strip()
-        max_bet_match = re.search(r"\s+max bet:\s+(?P<max_bet>\*?[-\d,.a-zA-Z]+\*?)$", matchup)
-        if max_bet_match:
-            parsed["max_bet"] = clean_alert_value(max_bet_match.group("max_bet"))
-            matchup = matchup[:max_bet_match.start()].strip()
-        parsed["matchup"] = matchup
+        if "matchup:" in body:
+            parsed["matchup"] = body.split("matchup:", 1)[1].split("threshold:", 1)[0].split("volume:", 1)[0].strip()
+        else:
+            matchup = body.split(" cash:", 1)[0].strip()
+            max_bet_match = re.search(r"\s+max bet:\s+(?P<max_bet>\*?[-\d,.a-zA-Z]+\*?)$", matchup)
+            if max_bet_match:
+                parsed["max_bet"] = clean_alert_value(max_bet_match.group("max_bet"))
+                matchup = matchup[:max_bet_match.start()].strip()
+            parsed["matchup"] = matchup
     elif side_match:
         parsed["instruction"] = side_match.group("instruction")
         parsed["matchup"] = f"{side_match.group('take_team')} vs {side_match.group('vs_team')}"
@@ -281,10 +291,19 @@ def parse_alert_line(line):
         return parsed
 
     patterns = {
+        "matchup": r"\bmatchup:\s*(?P<value>.+?)(?=\s+(?:threshold:|volume:|ai_score:|url:|vsin:|pk_move:|avg_cash:|avg_tickets:)|$)",
         "cash": r"(?<!spread )(?<!total )\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "rotation": r"\brotation number:\s+(?P<value>\S+)",
+        "volume": r"\bvolume:\s*(?P<value>\$?[0-9][0-9,.]*)",
+        "threshold": r"\bthreshold:\s*(?P<value>.+?)(?=\s+(?:volume:|ai_score:|url:|vsin:|pk_move:|avg_cash:|avg_tickets:|matchup:)|$)",
+        "pk_move": r"\bpk_move:\s*(?P<value>[-\d,.\s+->]+?)(?=\s+(?:volume:|ai_score:|url:|vsin:|threshold:|avg_cash:|avg_tickets:|matchup:)|$)",
+        "avg_cash": r"\bavg_cash:\s*(?P<value>[-\d,.%]+)",
+        "avg_tickets": r"\bavg_tickets:\s*(?P<value>[-\d,.%]+)",
+        "vsin": r"\bvsin:\s*(?P<value>.+?)(?=\s+(?:threshold:|volume:|ai_score:|url:|pk_move:|avg_cash:|avg_tickets:|matchup:)|$)",
+        "ai_score": r"\bai_score:\s*(?P<value>\S+)",
+        "url": r"\burl:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "dk_pct": r"\bdk%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "circa_pct": r"\bcirca_t%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -315,6 +334,23 @@ def build_pick_fields(pick):
 
     add_field("Game", pick["matchup"])
     add_field("Time", pick["gametime"])
+    add_field("Threshold", pick.get("threshold"))
+    add_field("Volume", pick.get("volume"))
+
+    line_move_val = pick.get("pk_move") or (f"{pick['open']} -> {pick['close']}" if pick["open"] and pick["close"] else None)
+    add_field("PK Line Movement", line_move_val)
+
+    avg_splits_val = ""
+    if pick.get("avg_cash") and pick.get("avg_tickets"):
+        avg_splits_val = f"Cash: {pick['avg_cash']} | Tickets: {pick['avg_tickets']}"
+    elif pick.get("avg_cash"):
+        avg_splits_val = f"Cash: {pick['avg_cash']}"
+    elif pick.get("avg_tickets"):
+        avg_splits_val = f"Tickets: {pick['avg_tickets']}"
+    add_field("Avg Splits", avg_splits_val)
+
+    add_field("Avg AI Score", pick.get("ai_score"))
+
     add_field("Spread cash" if pick["spread_cash"] else "Cash", pick["spread_cash"] or pick["cash"])
     add_field("Total cash", pick["total_cash"])
     add_field("PG gap", f"{pick['pg_pct']}% tickets / {pick['pg_gap']}%" if pick["pg_pct"] and pick["pg_gap"] else f"{pick['pg_gap']}%" if pick["pg_gap"] else "")
@@ -328,11 +364,10 @@ def build_pick_fields(pick):
     if pick["circa_gap_ml"]:
         ml_gaps.append(f"Circa {pick['circa_gap_ml']}%")
     add_field("ML gaps", " / ".join(ml_gaps))
-    add_field("Line move", f"{pick['open']} -> {pick['close']}" if pick["open"] and pick["close"] else "")
     add_field("Avg bet", pick["avg_bet"])
     add_field("Max bet", pick["max_bet"])
 
-    return fields[:10]
+    return fields[:14]
 
 
 def split_alert_message(message):
@@ -453,11 +488,19 @@ def build_alert_analysis_actions(pick, line):
         "model": "all",
         "displayed_splits": displayed_splits,
     }, separators=(",", ":"))
+    elements = [
+        build_action_button("Run all models", f"all_models_analysis_{mid}", value, style="primary"),
+    ]
+    if pick.get("url"):
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "📊 View Full Analysis", "emoji": True},
+            "url": pick["url"],
+            "action_id": f"view_analysis_{mid}"
+        })
     return {
         "type": "actions",
-        "elements": [
-            build_action_button("Run all models", f"all_models_analysis_{mid}", value, style="primary"),
-        ],
+        "elements": elements
     }
 
 
@@ -522,6 +565,27 @@ def build_alert_blocks(message):
             if fields:
                 card_section["fields"] = fields
             blocks.append(card_section)
+
+            if pick.get("vsin"):
+                raw_vsin = pick["vsin"]
+                if " | " in raw_vsin and not raw_vsin.startswith("•"):
+                    parts = [p.strip() for p in raw_vsin.split(" | ") if p.strip()]
+                    bullets = []
+                    for p in parts:
+                        if ":" in p:
+                            expert, rest = p.split(":", 1)
+                            bullets.append(f"• *{expert.strip()}*: {rest.strip()}")
+                        else:
+                            bullets.append(f"• {p}")
+                    vsin_text = "\n".join(bullets)
+                else:
+                    vsin_text = raw_vsin
+
+                blocks.append({
+                    "type": "section",
+                    "text": mrkdwn(f"*⚡ VSiN Picks:*\n{vsin_text}")
+                })
+
             blocks.append(build_alert_analysis_actions(pick, line))
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})

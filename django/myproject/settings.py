@@ -77,6 +77,7 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',
+    'sports.middleware.LastActivityMiddleware',
 ]
 
 ROOT_URLCONF = 'myproject.urls'

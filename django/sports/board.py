@@ -162,8 +162,87 @@ BOARD_SQL = """
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
       )
+      AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
       {sport_filter}
     ORDER BY left(d.sport, 3), d.date, d.away_team, d.home_team
+"""
+
+
+BOARD_RANGE_SQL = """
+    SELECT
+        d.id,
+        d.date,
+        d.sport,
+        d.away_team,
+        d.home_team,
+        d.rot,
+        d.dk_id,
+        d.close,
+        d.close_ml,
+        d.close_t,
+        d.total,
+        d.wager_sum,
+        d.wager_sum_ml,
+        d.raw_tix_sum,
+        d.tickets,
+        d.cash,
+        d.tickets_pg_ml,
+        d.cash_pg_ml,
+        d.tickets_t,
+        d.cash_t,
+        d.tickets_dk,
+        d.cash_dk,
+        d.tickets_dk_ml,
+        d.cash_dk_ml,
+        d.tickets_dk_t,
+        d.cash_dk_t,
+        d.tickets_circa,
+        d.cash_circa,
+        d.tickets_circa_ml,
+        d.cash_circa_ml,
+        d.tickets_circa_t,
+        d.cash_circa_t,
+        d.tickets_pk,
+        d.cash_pk,
+        d.tickets_pk_ml,
+        d.cash_pk_ml,
+        d.tickets_pk_t,
+        d.cash_pk_t,
+        d.tickets_sbd,
+        d.cash_sbd,
+        d.tickets_sbd_ml,
+        d.cash_sbd_ml,
+        d.tickets_sbd_t,
+        d.cash_sbd_t,
+        d.total_wagered_pk,
+        d.num_bets_pk,
+        d.lm_spread_change_pk,
+        d.lm_total_change_pk,
+        d.lm_ml_change_pk,
+        d.close_spread_pk,
+        d.close_total_pk,
+        d.close_ml_pk,
+        d.line_spread_dk,
+        d.line_total_dk,
+        d.line_moneyline_dk,
+        d.is_final,
+        d.is_overtime,
+        d.away_score,
+        d.home_score,
+        d.cover,
+        d.cover_ml,
+        d.cover_t
+    FROM sports.data d
+    WHERE d.date::date >= %s::date AND d.date::date <= %s::date
+      AND (
+        d.dk_id IS NOT NULL
+        OR d.tickets_dk IS NOT NULL
+        OR d.tickets_dk_t IS NOT NULL
+        OR d.tickets_dk_ml IS NOT NULL
+      )
+      AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+      {sport_filter}
+    ORDER BY d.date DESC, left(d.sport, 3), d.away_team, d.home_team
 """
 
 
@@ -176,21 +255,30 @@ def parse_board_date(value):
         return date.today()
 
 
-def fetch_board_rows(board_date=None, sport="ALL", is_historical=False):
-    board_date = board_date or date.today()
+def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None):
     sport = (sport or "ALL").upper()
-    params = [board_date]
-    sport_filter = ""
-    if sport != "ALL":
-        sport_filter = "AND left(d.sport, 3) = %s"
-        params.append(sport[:3])
+    if is_historical and start_date and end_date:
+        params = [start_date, end_date]
+        sport_filter = ""
+        if sport != "ALL":
+            sport_filter = "AND left(d.sport, 3) = %s"
+            params.append(sport[:3])
+        sql = BOARD_RANGE_SQL.format(sport_filter=sport_filter)
+    else:
+        board_date = board_date or date.today()
+        params = [board_date]
+        sport_filter = ""
+        if sport != "ALL":
+            sport_filter = "AND left(d.sport, 3) = %s"
+            params.append(sport[:3])
+        sql = BOARD_SQL.format(sport_filter=sport_filter)
 
-    sql = BOARD_SQL.format(sport_filter=sport_filter)
     with connection.cursor() as cursor:
         cursor.execute(sql, params)
         columns = [col[0] for col in cursor.description]
         rows = [dict(zip(columns, row)) for row in cursor.fetchall()]
     board_rows = [normalize_board_row(row) for row in rows]
+    board_rows = [r for r in board_rows if (r.get("sport_prefix") or "").upper() not in ("BOX", "BOXING", "CBASE")]
     if is_historical:
         board_rows = [r for r in board_rows if r.get("is_final")]
     else:
@@ -732,7 +820,7 @@ class GameSummaryRef(str):
         return obj
 
 
-def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
+def summarize_rows(rows, min_side_gap=75, min_combined_side_gap=125, min_tt_gap=150):
     market_count = 0
     source_count = 0
     strong_count = 0
@@ -766,7 +854,7 @@ def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
                         f_score = float(score)
                         if f_score > 0:
                             has_ai_grade = True
-                        if f_score > 7.0:
+                        if f_score >= 7.5:
                             ai_picks_gt7_count += 1
                     except (ValueError, TypeError):
                         pass
@@ -785,7 +873,7 @@ def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
                 has_ai_grade = True
                 try:
                     score_val = float(ai_score)
-                    if score_val >= 7.0:
+                    if score_val >= 7.5:
                         ai_picks_gt7_count += 1
                         side_override = market.get("betsy_side") or market.get("vsin_consensus_side")
                         disp_g, _ = format_top_signal_display(row, market, pick_override=side_override)
@@ -821,10 +909,8 @@ def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
                     "display_market": display_market,
                 }
 
-            # Single market top signal check
-            m_key = market.get("key")
-            req_thresh = min_tt_gap if m_key == "total" else min_side_gap
-            if gap_magnitude >= req_thresh:
+            # Single market top signal check (Spread, Moneyline, or Game Total >= min_side_gap, e.g. >=75)
+            if gap_magnitude >= min_side_gap:
                 disp_g, disp_m = format_top_signal_display(row, market)
                 label_str = f"{disp_g} (Gap: {gap_magnitude:g})"
                 if label_str not in seen_top_signal_labels:
@@ -866,7 +952,7 @@ def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
         if sp_gap is not None and ml_gap is not None:
             combined_side_gap = sp_gap + ml_gap
             side_mag = abs(combined_side_gap)
-            if side_mag >= min_side_gap:
+            if side_mag >= min_combined_side_gap:
                 side_team = row["home_team"] if combined_side_gap > 0 else row["away_team"]
                 label_str = f"{row['away_team']} @ {row['home_team']} -> {side_team} Side Gap: +{side_mag:g} (Spread+ML)"
                 if label_str not in seen_top_signal_labels:
@@ -944,6 +1030,7 @@ def summarize_rows(rows, min_side_gap=100, min_tt_gap=150):
         "top_signals_list": top_signals_list,
         "top_signal_count": len(top_signals_list),
         "min_side_gap": min_side_gap,
+        "min_combined_side_gap": min_combined_side_gap,
         "min_tt_gap": min_tt_gap,
         "actionable_game_count": len(actionable_games),
         "actionable_games_list": actionable_games_list,
@@ -1333,8 +1420,8 @@ def attach_consensus(rows, user_predictions, count_lookup):
             sharp_pick = market.get("sharp_pick")
 
             eval_side = None
-            if betsy_side and vsin_side:
-                eval_side = betsy_side  # Betsy breaks the tie if opposite!
+            if gap is not None and abs(float(gap)) >= 75 and sharp_pick:
+                eval_side = sharp_pick  # Threshold >= 75 takes highest priority for grading trophy/X!
             elif betsy_side:
                 eval_side = betsy_side
             elif vsin_side:
