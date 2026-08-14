@@ -417,7 +417,7 @@ def match_picks(use_llm=True, days=1):
             if os.path.exists(agy_path):
                 try:
                     res = subprocess.run(
-                        [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--dangerously-skip-permissions", "--effort=low"],
+                        [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--dangerously-skip-permissions", "--effort=low"],
                         capture_output=True, text=True, timeout=20
                     )
                     text = res.stdout or ""

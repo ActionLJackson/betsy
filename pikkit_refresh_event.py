@@ -381,7 +381,7 @@ def main():
                     window_msg = "all open / in-progress games"
                 else:
                     cursor.execute(
-                        "SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) ORDER BY date DESC",
+                        "SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '1 day') ORDER BY date DESC",
                         (args.within_minutes,),
                     )
                     window_msg = f"starting within {args.within_minutes}m or in-progress"

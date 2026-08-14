@@ -23,7 +23,7 @@
         {% if is_historical %}
             <label>
                 Historical Range
-                <select name="days" onchange="this.form.submit()">
+                <select name="days" onchange="submitBoardFilterForm(this)">
                     {% for val, label in days_choices %}
                         <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -32,7 +32,7 @@
         {% else %}
             <label>
                 Date
-                <select name="date" onchange="this.form.submit()">
+                <select name="date" onchange="submitBoardFilterForm(this)">
                     {% for iso_val, label_val in date_choices %}
                         <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
                     {% endfor %}
@@ -41,7 +41,7 @@
         {% endif %}
         <label>
             Sport
-            <select name="sport" onchange="onSportChange(this)">
+            <select name="sport" onchange="onSportChange(this); submitBoardFilterForm(this)">
                 {% for sport in sport_choices %}
                     <option value="{{ sport }}" {% if sport == selected_sport %}selected{% endif %}>{{ sport }}</option>
                 {% endfor %}
@@ -49,7 +49,7 @@
         </label>
         <label>
             Sort
-            <select name="sort">
+            <select name="sort" onchange="submitBoardFilterForm(this)">
                 {% for value, label in sort_choices %}
                     <option value="{{ value }}" {% if value == selected_sort %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
@@ -57,7 +57,7 @@
         </label>
         <label>
             Min Sources
-            <select name="min_sources" id="min-sources-select">
+            <select name="min_sources" id="min-sources-select" onchange="submitBoardFilterForm(this)">
                 {% for count in min_source_choices %}
                     <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+ sources</option>
                 {% endfor %}
@@ -65,17 +65,44 @@
         </label>
         <label>
             Top Threshold
-            <select name="top_threshold">
+            <select name="top_threshold" onchange="submitBoardFilterForm(this)">
                 {% for val, label in top_threshold_choices %}
                     <option value="{{ val }}" {% if val == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </label>
-        <button class="primary-button" type="submit">Refresh</button>
+        <button class="primary-button" id="refresh-btn" type="submit">Refresh</button>
     </form>
 </section>
 
+<!-- Full-screen Loading Spinner Overlay -->
+<div id="board-loading-overlay" class="board-loading-overlay" aria-hidden="true">
+    <div class="board-loading-spinner"></div>
+    <div class="board-loading-text">Refreshing data...</div>
+</div>
+
 <script>
+function showBoardLoading() {
+    const btn = document.getElementById('refresh-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-icon"></span> Loading...`;
+        btn.classList.add('is-loading');
+    }
+    const overlay = document.getElementById('board-loading-overlay');
+    if (overlay) {
+        overlay.classList.add('is-active');
+        overlay.setAttribute('aria-hidden', 'false');
+    }
+}
+
+function submitBoardFilterForm(selectEl) {
+    showBoardLoading();
+    if (selectEl && selectEl.form) {
+        selectEl.form.submit();
+    }
+}
+
 function onSportChange(selectEl) {
     const majorSports = new Set(["WNBA", "NBA", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB", "ALL"]);
     const minSourcesSelect = document.getElementById('min-sources-select');
@@ -83,6 +110,15 @@ function onSportChange(selectEl) {
         minSourcesSelect.value = "1";
     }
 }
+
+document.addEventListener('DOMContentLoaded', function() {
+    const filterForm = document.querySelector('.filters');
+    if (filterForm) {
+        filterForm.addEventListener('submit', function() {
+            showBoardLoading();
+        });
+    }
+});
 </script>
 
 <section class="metric-grid" aria-label="Board summary">
@@ -91,21 +127,21 @@ function onSportChange(selectEl) {
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
-    {% if is_admin or is_historical %}
-    <div class="metric metric-vsin-record">
+    {% if is_historical %}
+    <div class="metric metric-vsin-record metric-interactive" onclick="openRecordModal('vsin')" title="Click to inspect VSiN record games">
         <div class="metric-label">⚡ VSiN Record</div>
         <div class="metric-value"><span id="vsin-wins">0</span>W - <span id="vsin-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="vsin-pct">0.0%</strong></div>
+        <div class="metric-detail">Win Rate: <strong id="vsin-pct">0.0%</strong> <small class="font-xs muted">(Click to view)</small></div>
     </div>
-    <div class="metric metric-betsy-record">
+    <div class="metric metric-betsy-record metric-interactive" onclick="openRecordModal('betsy')" title="Click to inspect Betsy AI record games">
         <div class="metric-label"><span class="betsy-icon">B</span> Betsy AI Record</div>
         <div class="metric-value"><span id="betsy-wins">0</span>W - <span id="betsy-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong> (AI score > 7.5)</div>
+        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong> <small class="font-xs muted">(AI score > 7.5)</small></div>
     </div>
-    <div class="metric metric-gap-record">
+    <div class="metric metric-gap-record metric-interactive" onclick="openRecordModal('gap')" title="Click to inspect Gap 75+ record games">
         <div class="metric-label">🔥 Gap 75+ Record</div>
         <div class="metric-value"><span id="gap-wins">0</span>W - <span id="gap-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong></div>
+        <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong> <small class="font-xs muted">(Click to view)</small></div>
     </div>
     {% else %}
     <div class="metric metric-interactive" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
@@ -296,7 +332,15 @@ function onSportChange(selectEl) {
                                 <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %}"
                                      data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
                                      data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
-                                     data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
+                                     data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}"
+                                     data-ai-score="{{ market.ai_score|default:0 }}"
+                                     data-combined-gap="{{ market.combined_gap|default:0 }}"
+                                     data-vsin-count="{{ row.vsin_count|default:0 }}"
+                                     data-game-title="{{ row.away_team }} @ {{ row.home_team }}"
+                                     data-game-date="{{ row.date_label }}"
+                                     data-game-id="{{ row.id }}"
+                                     data-market-label="{{ market.label }}"
+                                     data-pick-label="{{ market.sharp_pick_label|default:market.line_label }}">
                                     <div class="market-top">
                                         <div>
                                             <div class="market-title">{{ market.label }}</div>

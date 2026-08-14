@@ -70,6 +70,37 @@ def save_sent_state(state):
         print(f"Error saving {STATE_FILE}: {e}")
 
 
+def get_market_averages(board_row, market_keys):
+    """
+    Extract cash and ticket values from specific market keys (e.g. ['spread'], ['moneyline'], ['total'], ['spread', 'moneyline'])
+    and return formatted average strings (avg_cash, avg_tickets).
+    """
+    cashes = []
+    tickets = []
+    markets_by_key = {m["key"]: m for m in board_row.get("markets", [])}
+    for key in market_keys:
+        m_obj = markets_by_key.get(key)
+        if not m_obj:
+            continue
+        for s in m_obj.get("sources", []):
+            c_val = s.get("cash")
+            t_val = s.get("tickets")
+            if c_val is not None:
+                try:
+                    cashes.append(float(c_val))
+                except (ValueError, TypeError):
+                    pass
+            if t_val is not None:
+                try:
+                    tickets.append(float(t_val))
+                except (ValueError, TypeError):
+                    pass
+
+    avg_cash = f"{sum(cashes)/len(cashes):.0f}%" if cashes else ""
+    avg_tickets = f"{sum(tickets)/len(tickets):.0f}%" if tickets else ""
+    return avg_cash, avg_tickets
+
+
 def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     sent_state = load_sent_state()
     now = timezone.now()
@@ -320,26 +351,27 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
 
-            # Calculate cash and ticket averages across sources
-            cashes = []
-            tickets = []
-            for m in r.get("markets", []):
-                for s in m.get("sources", []):
-                    c_val = s.get("cash")
-                    t_val = s.get("tickets")
-                    if c_val is not None:
-                        try:
-                            cashes.append(float(c_val))
-                        except (ValueError, TypeError):
-                            pass
-                    if t_val is not None:
-                        try:
-                            tickets.append(float(t_val))
-                        except (ValueError, TypeError):
-                            pass
+            # Calculate cash and ticket averages based on trigger market scope
+            trig_type = trig.get("type", "")
+            m_key = trig.get("market_key", "")
 
-            avg_cash_str = f"{sum(cashes)/len(cashes):.0f}%" if cashes else ""
-            avg_tickets_str = f"{sum(tickets)/len(tickets):.0f}%" if tickets else ""
+            avg_cash_str = ""
+            avg_tickets_str = ""
+            avg_cash_side = ""
+            avg_tix_side = ""
+            avg_cash_tot = ""
+            avg_tix_tot = ""
+
+            if trig_type == "tt":
+                avg_cash_side, avg_tix_side = get_market_averages(r, ["spread", "moneyline"])
+                avg_cash_tot, avg_tix_tot = get_market_averages(r, ["total"])
+            elif trig_type == "side":
+                avg_cash_str, avg_tickets_str = get_market_averages(r, ["spread", "moneyline"])
+            elif trig_type in ("total", "spread_74", "ml_74") or trig_type.startswith("vsin_"):
+                avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key])
+            else:
+                avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key] if m_key else ["spread", "moneyline", "total"])
+
             pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
 
             rot_str = f"rotation number: {rot}" if rot else ""
@@ -353,10 +385,22 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 msg_parts.append(vol_str)
             if pk_move_val:
                 msg_parts.append(f"pk_move: {pk_move_val}")
-            if avg_cash_str:
-                msg_parts.append(f"avg_cash: {avg_cash_str}")
-            if avg_tickets_str:
-                msg_parts.append(f"avg_tickets: {avg_tickets_str}")
+
+            if trig_type == "tt":
+                if avg_cash_side:
+                    msg_parts.append(f"avg_cash_side: {avg_cash_side}")
+                if avg_tix_side:
+                    msg_parts.append(f"avg_tickets_side: {avg_tix_side}")
+                if avg_cash_tot:
+                    msg_parts.append(f"avg_cash_total: {avg_cash_tot}")
+                if avg_tix_tot:
+                    msg_parts.append(f"avg_tickets_total: {avg_tix_tot}")
+            else:
+                if avg_cash_str:
+                    msg_parts.append(f"avg_cash: {avg_cash_str}")
+                if avg_tickets_str:
+                    msg_parts.append(f"avg_tickets: {avg_tickets_str}")
+
             if avg_score_str:
                 msg_parts.append(f"ai_score: {avg_score_str}")
             if analysis_url:

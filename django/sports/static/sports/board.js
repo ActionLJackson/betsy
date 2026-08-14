@@ -194,6 +194,122 @@ function openGameListModal(type) {
     document.body.style.overflow = "hidden";
 }
 
+function openRecordModal(type) {
+    const modal = document.getElementById("game-list-modal");
+    const titleEl = document.getElementById("game-modal-title");
+    const bodyEl = document.getElementById("game-modal-body");
+    if (!modal || !titleEl || !bodyEl) return;
+
+    let attr = "data-vsin-win";
+    let titleText = "⚡ VSiN Record Games";
+    if (type === "betsy") {
+        attr = "data-betsy-win";
+        titleText = "B Betsy AI Record Games (AI score > 7.5)";
+    } else if (type === "gap") {
+        attr = "data-gap75-win";
+        titleText = "🔥 Gap 75+ Record Games";
+    }
+
+    const cardMap = new Map();
+    document.querySelectorAll(`.market-card[${attr}]`).forEach((card) => {
+        const key = `${card.dataset.gameId}_${card.dataset.marketLabel}`;
+        if (!cardMap.has(key)) {
+            cardMap.set(key, card);
+        }
+    });
+
+    const items = [];
+    let winsCount = 0;
+    let lossesCount = 0;
+
+    cardMap.forEach((card) => {
+        const winVal = card.getAttribute(attr);
+        if (winVal === "1") winsCount++;
+        else if (winVal === "0") lossesCount++;
+
+        items.push({
+            isWin: winVal === "1",
+            gameId: card.dataset.gameId || "",
+            gameTitle: card.dataset.gameTitle || "Game",
+            gameDate: card.dataset.gameDate || "",
+            marketLabel: card.dataset.marketLabel || "",
+            pickLabel: card.dataset.pickLabel || "",
+            aiScore: parseFloat(card.dataset.aiScore || 0),
+            combinedGap: Math.abs(parseFloat(card.dataset.combinedGap || 0)),
+            rawGap: parseFloat(card.dataset.combinedGap || 0),
+            vsinCount: parseInt(card.dataset.vsinCount || 0, 10),
+        });
+    });
+
+    // Sort items:
+    // 1. AI score descending
+    // 2. Combined gap descending
+    // 3. VSiN capper count descending (highest first) for VSiN & tiebreaking
+    items.sort((a, b) => {
+        if (b.aiScore !== a.aiScore) {
+            return b.aiScore - a.aiScore;
+        }
+        if (b.combinedGap !== a.combinedGap) {
+            return b.combinedGap - a.combinedGap;
+        }
+        if (b.vsinCount !== a.vsinCount) {
+            return b.vsinCount - a.vsinCount;
+        }
+        return 0;
+    });
+
+    const totalCount = winsCount + lossesCount;
+    const pct = totalCount > 0 ? (winsCount / totalCount * 100).toFixed(1) + "%" : "0.0%";
+    titleEl.textContent = `${titleText} (${winsCount}W - ${lossesCount}L, ${pct})`;
+    bodyEl.innerHTML = "";
+
+    if (items.length === 0) {
+        bodyEl.innerHTML = '<div class="muted font-xs" style="padding: 12px; text-align: center;">No graded record games available for this filter.</div>';
+    } else {
+        items.forEach((item) => {
+            const link = document.createElement("a");
+            link.href = `#game-${item.gameId}`;
+            link.className = "record-modal-item";
+            link.onclick = function(e) {
+                e.preventDefault();
+                scrollToGameAnchor(`game-${item.gameId}`);
+            };
+
+            const resultBadge = item.isWin ?
+                '<span class="record-result-badge win">🟢 WIN</span>' :
+                '<span class="record-result-badge loss">🔴 LOSS</span>';
+
+            const scoreBadge = item.aiScore > 0 ?
+                `<span class="pill pill-score">AI: ${item.aiScore.toFixed(1)}</span>` : '';
+
+            const gapLabel = item.rawGap > 0 ? `+${item.rawGap}` : `${item.rawGap}`;
+            const gapBadge = `<span class="pill pill-gap">Gap: ${gapLabel}</span>`;
+
+            const vsinBadge = item.vsinCount > 0 ?
+                `<span class="pill pill-cappers">⚡ ${item.vsinCount} Cappers</span>` : '';
+
+            link.innerHTML = `
+                <div class="record-item-top">
+                    ${resultBadge}
+                    <span class="record-game-title">${item.gameTitle}</span>
+                    <span class="record-game-date">${item.gameDate}</span>
+                </div>
+                <div class="record-item-details">
+                    <span class="pill pill-market">${item.marketLabel} (${item.pickLabel})</span>
+                    ${scoreBadge}
+                    ${gapBadge}
+                    ${vsinBadge}
+                </div>
+            `;
+            bodyEl.appendChild(link);
+        });
+    }
+
+    modal.classList.add("is-open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+}
+
 function closeGameListModal() {
     const modal = document.getElementById("game-list-modal");
     if (modal) {

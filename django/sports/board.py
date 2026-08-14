@@ -1404,6 +1404,12 @@ def attach_consensus(rows, user_predictions, count_lookup):
 
     for row in rows:
         for market in row["markets"]:
+            betsy_sc = market.get("betsy_ai_score")
+            vsin_sc = market.get("vsin_ai_score")
+            market["betsy_ai_score"] = betsy_sc if betsy_sc is not None else 0
+            market["vsin_ai_score"] = vsin_sc if vsin_sc is not None else 0
+            market["ai_score"] = betsy_sc if betsy_sc is not None else (vsin_sc if vsin_sc is not None else 0)
+
             key = (row["id"], market["key"])
             prediction = user_predictions.get(key)
             counts = count_lookup.get(key, Counter())

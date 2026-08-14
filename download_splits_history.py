@@ -25,6 +25,18 @@ def is_circa_sport(sport):
     # World Cup
     if "WORLD CUP" in sport_upper or "WORLDCUP" in sport_upper or "DK-WC" in sport_upper or "WC2026" in sport_upper or sport_upper == "WC" or sport_upper.startswith("WC ") or sport_upper.startswith("WC-"):
         return True
+    # NFL
+    if "NFL" in sport_upper or "XFB" in sport_upper:
+        return True
+    # UFC / MMA
+    if "UFC" in sport_upper or "MMA" in sport_upper:
+        return True
+    # NBA
+    if "NBA" in sport_upper:
+        return True
+    # CFB / College Football
+    if "CFB" in sport_upper or "NCAAF" in sport_upper or "COLLEGE FOOTBALL" in sport_upper or "CBASE" in sport_upper:
+        return True
     return False
 
 def clean_pct(text):

@@ -6,6 +6,7 @@ Defaults to TODAY's date.
 """
 
 import argparse
+from collections import Counter
 import datetime
 import os
 import re
@@ -72,7 +73,7 @@ def get_sofascore_session():
     return cffi_requests.Session()
 
 
-def search_sofascore(session, home, away, sport, target_date):
+def search_sofascore(session, home, away, sport, target_date, match_index=0):
     clean_h = clean_team_name(home, sport)
     clean_a = clean_team_name(away, sport)
 
@@ -104,6 +105,8 @@ def search_sofascore(session, home, away, sport, target_date):
     candidate_queries.append(clean_a)
 
     seen_queries = set()
+    matching_events = []
+    seen_event_ids = set()
 
     for q in candidate_queries:
         if not q or q in seen_queries:
@@ -127,43 +130,62 @@ def search_sofascore(session, home, away, sport, target_date):
                         # Match strictly on the target date
                         if dt_est.date() == target_date:
                             event_id = entity.get('id')
-                            if event_id:
-                                try:
-                                    det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
-                                    if det_resp.status_code == 200:
-                                        entity = det_resp.json().get('event', entity)
-                                except Exception:
-                                    pass
+                            if event_id and event_id not in seen_event_ids:
+                                seen_event_ids.add(event_id)
+                                ev_h = entity.get('homeTeam', {}).get('name', '')
+                                ev_a = entity.get('awayTeam', {}).get('name', '')
 
-                            ev_h = entity.get('homeTeam', {}).get('name', '')
-                            ev_a = entity.get('awayTeam', {}).get('name', '')
+                                status_obj = entity.get('status') or {}
+                                status_type = (status_obj.get('type') or '').lower()
+                                is_final = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
 
-                            status_obj = entity.get('status') or {}
-                            status_type = (status_obj.get('type') or '').lower()
-                            is_final = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
+                                h_score_obj = entity.get('homeScore') or {}
+                                a_score_obj = entity.get('awayScore') or {}
+                                h_score = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                                a_score = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
 
-                            h_score_obj = entity.get('homeScore') or {}
-                            a_score_obj = entity.get('awayScore') or {}
-                            h_score = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
-                            a_score = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
-
-                            return {
-                                'source': 'sofascore',
-                                'event_id': event_id,
-                                'home': ev_h,
-                                'away': ev_a,
-                                'dt_est': dt_est,
-                                'status_type': status_type,
-                                'is_final': is_final,
-                                'home_score': h_score,
-                                'away_score': a_score,
-                                'query': q
-                            }
+                                matching_events.append({
+                                    'source': 'sofascore',
+                                    'event_id': event_id,
+                                    'home': ev_h,
+                                    'away': ev_a,
+                                    'dt_est': dt_est,
+                                    'status_type': status_type,
+                                    'is_final': is_final,
+                                    'home_score': h_score,
+                                    'away_score': a_score,
+                                    'query': q
+                                })
         except Exception as e:
             pass
         time.sleep(0.05)
 
-    return None
+    if not matching_events:
+        return None
+
+    # Sort matching events by start time so doubleheaders map Game 1 -> index 0, Game 2 -> index 1
+    matching_events.sort(key=lambda x: x['dt_est'])
+
+    idx = min(match_index, len(matching_events) - 1)
+    target_event = matching_events[idx]
+
+    event_id = target_event['event_id']
+    try:
+        det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
+        if det_resp.status_code == 200:
+            det_entity = det_resp.json().get('event', {})
+            status_obj = det_entity.get('status') or {}
+            status_type = (status_obj.get('type') or '').lower()
+            target_event['status_type'] = status_type
+            target_event['is_final'] = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
+            h_score_obj = det_entity.get('homeScore') or {}
+            a_score_obj = det_entity.get('awayScore') or {}
+            target_event['home_score'] = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+            target_event['away_score'] = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+    except Exception:
+        pass
+
+    return target_event
 
 
 def search_agy_fallback(home, away, sport, target_date):
@@ -179,7 +201,7 @@ def search_agy_fallback(home, away, sport, target_date):
 
     try:
         res = subprocess.run(
-            [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--effort=low", "--dangerously-skip-permissions"],
+            [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--effort=low", "--dangerously-skip-permissions"],
             capture_output=True, text=True, timeout=20
         )
         text = res.stdout or ""
@@ -199,6 +221,212 @@ def search_agy_fallback(home, away, sport, target_date):
         print(f"   [agy CLI Error] {e}")
 
     return None
+
+
+def resolve_sports_data_duplicates(conn, dry_run=False):
+    """
+    Find duplicate rows in sports.data sharing the same dk_id OR (home_team, away_team, date::date).
+    Accounts for MLB doubleheaders by checking distinct dk_id, sbd_id, rot, and start time separation.
+    For each duplicate group:
+      1. Pick master row (prefer exact start time, non-null sbd_id/dk_id, latest id).
+      2. Transfer temp.picks (UPDATE temp.picks SET sports_data_id = master_id WHERE sports_data_id IN (dup_ids)).
+      3. Merge columns (dk_id, sbd_id, pk_id, tickets_*, cash_*, line_*, etc.) from duplicate rows into master row.
+      4. Delete duplicate rows.
+    """
+    cur = conn.cursor()
+
+    cur.execute("""
+        SELECT dk_id, array_agg(id ORDER BY 
+            CASE WHEN date::time != '00:00:00' THEN 0 ELSE 1 END,
+            CASE WHEN sbd_id IS NOT NULL THEN 0 ELSE 1 END,
+            id DESC
+        )
+        FROM sports.data
+        WHERE dk_id IS NOT NULL AND dk_id != ''
+        GROUP BY dk_id
+        HAVING COUNT(*) > 1;
+    """)
+    dk_groups = cur.fetchall()
+
+    merged_count = 0
+    picks_transferred = 0
+    deleted_count = 0
+
+    processed_ids = set()
+
+    for dk_id, ids in dk_groups:
+        master_id = ids[0]
+        dup_ids = ids[1:]
+
+        if master_id in processed_ids or any(d in processed_ids for d in dup_ids):
+            continue
+
+        cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
+        p_count = cur.fetchone()[0]
+
+        if not dry_run:
+            if p_count > 0:
+                cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = ANY(%s);", (master_id, dup_ids))
+                picks_transferred += p_count
+
+            for dup_id in dup_ids:
+                cur.execute("""
+                    UPDATE sports.data m
+                    SET 
+                        pk_id = COALESCE(m.pk_id, d.pk_id),
+                        dk_id = COALESCE(m.dk_id, d.dk_id),
+                        sbd_id = COALESCE(m.sbd_id, d.sbd_id),
+                        tickets_dk = COALESCE(m.tickets_dk, d.tickets_dk),
+                        cash_dk = COALESCE(m.cash_dk, d.cash_dk),
+                        tickets_dk_t = COALESCE(m.tickets_dk_t, d.tickets_dk_t),
+                        cash_dk_t = COALESCE(m.cash_dk_t, d.cash_dk_t),
+                        tickets_dk_ml = COALESCE(m.tickets_dk_ml, d.tickets_dk_ml),
+                        cash_dk_ml = COALESCE(m.cash_dk_ml, d.cash_dk_ml),
+                        line_spread_dk = COALESCE(m.line_spread_dk, d.line_spread_dk),
+                        line_total_dk = COALESCE(m.line_total_dk, d.line_total_dk),
+                        line_moneyline_dk = COALESCE(m.line_moneyline_dk, d.line_moneyline_dk),
+                        tickets_sbd = COALESCE(m.tickets_sbd, d.tickets_sbd),
+                        cash_sbd = COALESCE(m.cash_sbd, d.cash_sbd),
+                        tickets_sbd_t = COALESCE(m.tickets_sbd_t, d.tickets_sbd_t),
+                        cash_sbd_t = COALESCE(m.cash_sbd_t, d.cash_sbd_t),
+                        tickets_sbd_ml = COALESCE(m.tickets_sbd_ml, d.tickets_sbd_ml),
+                        cash_sbd_ml = COALESCE(m.cash_sbd_ml, d.cash_sbd_ml),
+                        is_final = COALESCE(m.is_final, d.is_final),
+                        home_score = COALESCE(m.home_score, d.home_score),
+                        away_score = COALESCE(m.away_score, d.away_score)
+                    FROM sports.data d
+                    WHERE m.id = %s AND d.id = %s;
+                """, (master_id, dup_id))
+
+            cur.execute("DELETE FROM sports.data WHERE id = ANY(%s);", (dup_ids,))
+            deleted_count += len(dup_ids)
+            merged_count += 1
+            processed_ids.update(ids)
+
+    # 2. Duplicate groups by (home_team, away_team, date::date)
+    cur.execute("""
+        SELECT UPPER(home_team), UPPER(away_team), date::date, array_agg(id ORDER BY
+            CASE WHEN date::time != '00:00:00' THEN 0 ELSE 1 END,
+            CASE WHEN sbd_id IS NOT NULL THEN 0 ELSE 1 END,
+            id DESC
+        )
+        FROM sports.data
+        WHERE is_final IS NOT TRUE AND date >= CURRENT_DATE - INTERVAL '3 days'
+        GROUP BY UPPER(home_team), UPPER(away_team), date::date
+        HAVING COUNT(*) > 1;
+    """)
+    team_groups = cur.fetchall()
+
+    for h_team, a_team, gdate, ids in team_groups:
+        remaining_ids = [i for i in ids if i not in processed_ids]
+        if len(remaining_ids) < 2:
+            continue
+
+        # Fetch detailed candidate row attributes to distinguish MLB doubleheaders
+        cur.execute("""
+            SELECT id, dk_id, sbd_id, rot, date
+            FROM sports.data
+            WHERE id = ANY(%s);
+        """, (remaining_ids,))
+        candidate_rows = cur.fetchall()
+        cand_map = {row[0]: row for row in candidate_rows}
+
+        # Cluster candidate IDs into distinct physical games (doubleheader differentiation)
+        game_buckets = []
+
+        for cid in remaining_ids:
+            c_info = cand_map.get(cid)
+            if not c_info:
+                continue
+
+            c_id, c_dk, c_sbd, c_rot, c_date = c_info
+            placed = False
+
+            for bucket in game_buckets:
+                m_id, m_dk, m_sbd, m_rot, m_date = bucket[0]
+                is_distinct_dh = False
+
+                # Rule 1: Different non-empty dk_ids (e.g. MLB34500001 vs MLB34500002) -> Doubleheader
+                if c_dk and m_dk and c_dk != m_dk:
+                    is_distinct_dh = True
+
+                # Rule 2: Different non-empty sbd_ids -> Doubleheader
+                if c_sbd and m_sbd and c_sbd != m_sbd:
+                    is_distinct_dh = True
+
+                # Rule 3: Different rotation numbers rot -> Doubleheader
+                if c_rot is not None and m_rot is not None and c_rot != m_rot:
+                    is_distinct_dh = True
+
+                # Rule 4: Both start times non-00:00:00 and separated by >= 120 minutes -> Doubleheader
+                if c_date and m_date and c_date.time() != datetime.time(0, 0) and m_date.time() != datetime.time(0, 0):
+                    time_diff_min = abs((c_date - m_date).total_seconds()) / 60.0
+                    if time_diff_min >= 120:
+                        is_distinct_dh = True
+
+                if not is_distinct_dh:
+                    bucket.append(c_info)
+                    placed = True
+                    break
+
+            if not placed:
+                game_buckets.append([c_info])
+
+        # Process each physical game bucket
+        for bucket in game_buckets:
+            if len(bucket) < 2:
+                continue
+
+            master_id = bucket[0][0]
+            dup_ids = [b[0] for b in bucket[1:]]
+
+            cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
+            p_count = cur.fetchone()[0]
+
+            if not dry_run:
+                if p_count > 0:
+                    cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = ANY(%s);", (master_id, dup_ids))
+                    picks_transferred += p_count
+
+                for dup_id in dup_ids:
+                    cur.execute("""
+                        UPDATE sports.data m
+                        SET 
+                            pk_id = COALESCE(m.pk_id, d.pk_id),
+                            dk_id = COALESCE(m.dk_id, d.dk_id),
+                            sbd_id = COALESCE(m.sbd_id, d.sbd_id),
+                            tickets_dk = COALESCE(m.tickets_dk, d.tickets_dk),
+                            cash_dk = COALESCE(m.cash_dk, d.cash_dk),
+                            tickets_dk_t = COALESCE(m.tickets_dk_t, d.tickets_dk_t),
+                            cash_dk_t = COALESCE(m.cash_dk_t, d.cash_dk_t),
+                            tickets_dk_ml = COALESCE(m.tickets_dk_ml, d.tickets_dk_ml),
+                            cash_dk_ml = COALESCE(m.cash_dk_ml, d.cash_dk_ml),
+                            line_spread_dk = COALESCE(m.line_spread_dk, d.line_spread_dk),
+                            line_total_dk = COALESCE(m.line_total_dk, d.line_total_dk),
+                            line_moneyline_dk = COALESCE(m.line_moneyline_dk, d.line_moneyline_dk),
+                            tickets_sbd = COALESCE(m.tickets_sbd, d.tickets_sbd),
+                            cash_sbd = COALESCE(m.cash_sbd, d.cash_sbd),
+                            tickets_sbd_t = COALESCE(m.tickets_sbd_t, d.tickets_sbd_t),
+                            cash_sbd_t = COALESCE(m.cash_sbd_t, d.cash_sbd_t),
+                            tickets_sbd_ml = COALESCE(m.tickets_sbd_ml, d.tickets_sbd_ml),
+                            cash_sbd_ml = COALESCE(m.cash_sbd_ml, d.cash_sbd_ml),
+                            is_final = COALESCE(m.is_final, d.is_final),
+                            home_score = COALESCE(m.home_score, d.home_score),
+                            away_score = COALESCE(m.away_score, d.away_score)
+                        FROM sports.data d
+                        WHERE m.id = %s AND d.id = %s;
+                    """, (master_id, dup_id))
+
+                cur.execute("DELETE FROM sports.data WHERE id = ANY(%s);", (dup_ids,))
+                deleted_count += len(dup_ids)
+                merged_count += 1
+                processed_ids.update([b[0] for b in bucket])
+
+    if not dry_run:
+        conn.commit()
+    cur.close()
+    if merged_count > 0 or deleted_count > 0:
+        print(f"[Deduplication] Merged {merged_count} duplicate group(s), transferred {picks_transferred} pick(s), deleted {deleted_count} duplicate row(s).\n")
 
 
 def main():
@@ -240,8 +468,11 @@ def main():
     print(f"Force Update: {args.force}\n")
 
     conn = psycopg2.connect(DB_DSN)
-    cur = conn.cursor()
 
+    # First run automatic duplicate resolution
+    resolve_sports_data_duplicates(conn, dry_run=args.dry_run)
+
+    cur = conn.cursor()
     session = get_sofascore_session()
 
     update_sql = """
@@ -260,7 +491,7 @@ def main():
         params = [target_date]
         sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
         if not args.force:
-            sql_conditions.append("(date::time = '00:00:00' OR is_final IS NOT TRUE)")
+            sql_conditions.append("(date::time = '00:00:00' OR (is_final IS NOT TRUE AND date <= NOW() + INTERVAL '15 minutes'))")
         if sport_filter:
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
@@ -278,17 +509,24 @@ def main():
 
         matched_count = 0
         updated_count = 0
+        matchup_index_map = Counter()
 
         for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
             sport_prefix = (sport or '').upper()
             if sport_prefix in ('BOX', 'BOXING'):
                 print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Boxing)")
                 continue
-            print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}...")
+
+            m_key = (home, away)
+            match_index = matchup_index_map[m_key]
+            matchup_index_map[m_key] += 1
+
+            dh_str = f" (Game {match_index + 1})" if match_index > 0 else ""
+            print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}{dh_str}...")
 
             # 1. Sofascore Search ALWAYS FIRST
             print(f"   [1/2] Searching Sofascore API...")
-            result = search_sofascore(session, home, away, sport, target_date)
+            result = search_sofascore(session, home, away, sport, target_date, match_index=match_index)
 
             # 2. agy CLI Fallback if Sofascore returns no match
             if not result:
@@ -318,6 +556,53 @@ def main():
                                 print(f"   -> Grading warning for game {gid}: {grade_err}")
                         conn.commit()
                         updated_count += 1
+                    except psycopg2.errors.UniqueViolation:
+                        conn.rollback()
+                        print(f"   -> Duplicate collision for game {gid}! Merging with existing game starting at {new_date_naive}...")
+                        try:
+                            # Transfer picks and merge fields from gid into existing target row with new_date_naive
+                            cur.execute("""
+                                WITH target_game AS (
+                                    SELECT id FROM sports.data
+                                    WHERE home_team = %s AND away_team = %s AND date = %s AND id != %s
+                                    LIMIT 1
+                                ), reattach_picks AS (
+                                    UPDATE temp.picks
+                                    SET sports_data_id = (SELECT id FROM target_game)
+                                    WHERE sports_data_id = %s
+                                ), merged AS (
+                                    UPDATE sports.data t
+                                    SET 
+                                        pk_id = COALESCE(t.pk_id, s.pk_id),
+                                        dk_id = COALESCE(t.dk_id, s.dk_id),
+                                        sbd_id = COALESCE(t.sbd_id, s.sbd_id),
+                                        tickets_dk = COALESCE(t.tickets_dk, s.tickets_dk),
+                                        cash_dk = COALESCE(t.cash_dk, s.cash_dk),
+                                        tickets_dk_t = COALESCE(t.tickets_dk_t, s.tickets_dk_t),
+                                        cash_dk_t = COALESCE(t.cash_dk_t, s.cash_dk_t),
+                                        tickets_dk_ml = COALESCE(t.tickets_dk_ml, s.tickets_dk_ml),
+                                        cash_dk_ml = COALESCE(t.cash_dk_ml, s.cash_dk_ml),
+                                        line_spread_dk = COALESCE(t.line_spread_dk, s.line_spread_dk),
+                                        line_total_dk = COALESCE(t.line_total_dk, s.line_total_dk),
+                                        line_moneyline_dk = COALESCE(t.line_moneyline_dk, s.line_moneyline_dk),
+                                        is_final = COALESCE(%s, t.is_final, s.is_final),
+                                        home_score = COALESCE(%s, t.home_score, s.home_score),
+                                        away_score = COALESCE(%s, t.away_score, s.away_score)
+                                    FROM sports.data s, target_game tg
+                                    WHERE t.id = tg.id AND s.id = %s
+                                    RETURNING t.id
+                                )
+                                DELETE FROM sports.data WHERE id = %s AND EXISTS (SELECT 1 FROM merged) RETURNING id;
+                            """, (home, away, new_date_naive, gid, gid, is_final, h_score, a_score, gid, gid))
+                            merged_res = cur.fetchone()
+                            if is_final is True:
+                                cur.execute("SELECT grade_sports_data_game(id) FROM sports.data WHERE home_team = %s AND away_team = %s AND date = %s LIMIT 1;", (home, away, new_date_naive))
+                            conn.commit()
+                            print(f"   -> Successfully merged game {gid} into master row and cleaned up duplicate!")
+                            updated_count += 1
+                        except Exception as merge_err:
+                            conn.rollback()
+                            print(f"   -> MERGE SKIPPED: ({merge_err})")
                     except psycopg2.Error as db_err:
                         conn.rollback()
                         print(f"   -> DB UPDATE SKIPPED: ({db_err})")
