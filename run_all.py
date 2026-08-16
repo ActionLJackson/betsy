@@ -19,6 +19,7 @@ Then continues running the normal targeted update tasks in parallel:
 Finally runs check_starting_soon_alerts.py at the end.
 """
 
+import argparse
 import datetime
 import os
 import sys
@@ -70,12 +71,7 @@ def run_tasks_in_parallel(tasks, repo_dir, env):
     print("Parallel task execution complete.")
 
 
-def main():
-    repo_dir = os.path.dirname(os.path.realpath(__file__))
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-
-    force_morning = "--force-morning" in sys.argv or "--morning" in sys.argv
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -130,13 +126,45 @@ def main():
     # Execute check_starting_soon_alerts.py at the end after monitor tasks finish
     print("\nRunning check_starting_soon_alerts.py at the end of all monitor runs...")
     alert_script = os.path.join(repo_dir, "check_starting_soon_alerts.py")
+    cmd = [sys.executable, "-u", alert_script]
+    if dry_run:
+        cmd.append("--dry-run")
     try:
-        res = subprocess.run([sys.executable, "-u", alert_script], cwd=repo_dir, env=env)
+        res = subprocess.run(cmd, cwd=repo_dir, env=env)
         print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
 
-    print("All steps completed successfully.")
+    print("All cycle steps completed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run Betsy monitors in parallel and check starting-soon alerts.")
+    parser.add_argument("--force-morning", "--morning", action="store_true", help="Force run morning seeding scripts.")
+    parser.add_argument("--loop", nargs="?", const=15, type=int, default=None, help="Run continuously every N minutes (default: 15).")
+    parser.add_argument("--interval", type=int, default=None, help="Interval in minutes when running in a loop.")
+    parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
+    args = parser.parse_args()
+
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+
+    interval_minutes = args.interval or args.loop
+
+    if interval_minutes is not None:
+        interval_seconds = max(30, interval_minutes * 60)
+        print(f"\n🔄 Running in continuous loop every {interval_minutes} minutes...")
+        while True:
+            cycle_start = time.monotonic()
+            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run)
+            elapsed = time.monotonic() - cycle_start
+            sleep_duration = max(5, interval_seconds - elapsed)
+            next_run_time = datetime.datetime.now() + datetime.timedelta(seconds=sleep_duration)
+            print(f"\n⏳ Cycle took {elapsed:.1f}s. Sleeping {sleep_duration:.1f}s until next run at {next_run_time.strftime('%I:%M:%S %p')}...\n")
+            time.sleep(sleep_duration)
+    else:
+        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

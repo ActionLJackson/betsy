@@ -194,6 +194,10 @@ def extract_match_date(vsingameid, pick_text, created_at):
 
 
 def match_picks(use_llm=True, days=1):
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
     load_dotenv('.env.local')
     load_dotenv('.env')
 
@@ -296,23 +300,54 @@ def match_picks(use_llm=True, days=1):
 
         # 2. Text team extraction match (MUST match both opponents or teams)
         if not matched_gid and pick_text:
-            clean_text = re.sub(r'\([^)]*\)', '', pick_text)
-            m_vs = re.search(r'([A-Za-z0-9\s]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s]+)', clean_text, re.IGNORECASE)
+            clean_text = re.sub(r'\[(.*)\]\(/propicks/game/\?[^)]+\)', r'\1', pick_text)
+            clean_text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', clean_text)
+            clean_text = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_text)
+            clean_for_match = re.sub(r'\([^)]*\)', '', clean_text)
+            clean_for_match = re.sub(r'\[\s*\d+(?:\.\d+)?\s+units?\s*\]', '', clean_for_match, flags=re.IGNORECASE)
+
+            m_vs = re.search(r'([A-Za-z0-9\s/.]+?)\s+(?:vs\.?|at)\s+([A-Za-z0-9\s/.]+)', clean_for_match, re.IGNORECASE)
+            sport_upper = (sport or "").upper()
+            is_tennis = any(s in sport_upper for s in ["TEN", "TENNIS"])
+            is_baseball = any(s in sport_upper for s in ["MLB", "CBASE", "BASEBALL"])
+            is_target = is_tennis or is_baseball or any(s in sport_upper for s in ["UFC", "MMA"])
+
             if m_vs:
-                t1, t2 = norm_team(m_vs.group(1)), norm_team(m_vs.group(2))
+                p1_raw = m_vs.group(1).split(" - ")[-1].strip()
+                p2_raw = m_vs.group(2).split(" - ")[0].split(" [")[0].strip()
+
+                t1, t2 = norm_team(p1_raw), norm_team(p2_raw)
                 if (pdate_str, t1, t2) in sports_by_date_teams:
                     matched_gid = sports_by_date_teams[(pdate_str, t1, t2)]
                 elif (pdate_str, t2, t1) in sports_by_date_teams:
                     matched_gid = sports_by_date_teams[(pdate_str, t2, t1)]
                 elif (t1, t2) in sports_teams_only:
+                    max_days = 0 if is_baseball else 3
                     for c_gid, c_date, _, _ in sports_teams_only[(t1, t2)]:
-                        if pdate_str and c_date == pdate_str:
+                        day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) if pdate_str else 0
+                        if day_diff <= max_days:
                             matched_gid = c_gid
                             break
                 elif (t2, t1) in sports_teams_only:
+                    max_days = 0 if is_baseball else 3
                     for c_gid, c_date, _, _ in sports_teams_only[(t2, t1)]:
-                        if pdate_str and c_date == pdate_str:
+                        day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) if pdate_str else 0
+                        if day_diff <= max_days:
                             matched_gid = c_gid
+                            break
+
+                # Person name fuzzy match for Tennis / UFC / MMA
+                if not matched_gid and is_target:
+                    max_days = 0 if is_baseball else 3
+                    for (na, nh), c_list in sports_teams_only.items():
+                        for c_gid, c_date, c_away, c_home in c_list:
+                            day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) if pdate_str else 0
+                            if day_diff <= max_days:
+                                if (match_person_names(p1_raw, c_away) and match_person_names(p2_raw, c_home)) or \
+                                   (match_person_names(p1_raw, c_home) and match_person_names(p2_raw, c_away)):
+                                    matched_gid = c_gid
+                                    break
+                        if matched_gid:
                             break
 
             # Pattern B: "Player (Team Name)"
@@ -329,42 +364,6 @@ def match_picks(use_llm=True, days=1):
                         if matched_gid:
                             break
 
-            # Pattern C: Tennis / UFC / MMA / CBASE Both Players Matching
-            if not matched_gid and sport:
-                sport_upper = sport.upper()
-                is_tennis = any(s in sport_upper for s in ["TEN", "TENNIS"])
-                is_baseball = any(s in sport_upper for s in ["MLB", "CBASE", "BASEBALL"])
-                is_target = is_tennis or is_baseball or any(s in sport_upper for s in ["UFC", "MMA"])
-                if is_target:
-                    max_days = 1
-                    if m_vs:
-                        p1_raw = re.sub(r'.*?-\s*', '', m_vs.group(1)).strip()
-                        p2_raw = re.sub(r'\s*\[.*', '', m_vs.group(2)).strip()
-                        for (na, nh), c_list in sports_teams_only.items():
-                            for c_gid, c_date, c_away, c_home in c_list:
-                                day_diff = abs((datetime.strptime(c_date, '%Y-%m-%d') - datetime.strptime(pdate_str, '%Y-%m-%d')).days) if pdate_str else 0
-                                if day_diff <= max_days:
-                                    if (match_person_names(p1_raw, c_away) and match_person_names(p2_raw, c_home)) or \
-                                       (match_person_names(p1_raw, c_home) and match_person_names(p2_raw, c_away)):
-                                        matched_gid = c_gid
-                                        break
-                            if matched_gid: break
-
-                    # Single player fallback ONLY for non-tennis, non-baseball sports
-                    if not matched_gid and not is_tennis and not is_baseball:
-                        players = re.findall(r'([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)', pick_text)
-                        for pl in players:
-                            if pl.lower() in ('money line', 'run line', 'game total', 'team total', 'units', 'vsin jolt'):
-                                continue
-                            for (na, nh), c_list in sports_teams_only.items():
-                                for c_gid, c_date, c_away, c_home in c_list:
-                                    if pdate_str and c_date == pdate_str:
-                                        if match_person_names(pl, c_away) or match_person_names(pl, c_home):
-                                            matched_gid = c_gid
-                                            break
-                                if matched_gid: break
-                            if matched_gid: break
-
             if matched_gid:
                 linked_team_count += 1
 
@@ -373,11 +372,12 @@ def match_picks(use_llm=True, days=1):
         else:
             remaining_unlinked.append(pick)
 
-    # 3. Intelligent LLM Matching Fallback with agy CLI (or Gemini fallback)
+    # 3. Intelligent LLM Matching Fallback with agy CLI and codex CLI fallback
     llm_matched_count = 0
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy CLI on {len(remaining_unlinked)} unmatched picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched picks...")
         agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+        codex_path = shutil.which("codex") or "/opt/homebrew/bin/codex"
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -401,6 +401,7 @@ def match_picks(use_llm=True, days=1):
                     candidates = sports_by_date_list.get(pdate_str, [])
             if not candidates:
                 cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                print(f"   [Unmatchable] Pick '{pick_text[:40]}' has no candidate games on date {pdate_str}. Marked sports_data_id = -1.")
                 continue
 
             c_fmt = [f"ID: {c[0]} | Date: {c[1]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
@@ -412,48 +413,82 @@ def match_picks(use_llm=True, days=1):
             )
             txt = None
             llm_source = None
+            mgid = None
 
             # 1) agy CLI method
             if os.path.exists(agy_path):
                 try:
                     res = subprocess.run(
                         [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--dangerously-skip-permissions", "--effort=low"],
-                        capture_output=True, text=True, timeout=20
+                        input="",
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
                     )
-                    text = res.stdout or ""
-                    if text:
-                        txt = text
-                        llm_source = "agy_cli"
-                except Exception as e:
-                    print(f"   [agy CLI Error] {e}")
+                    if res.returncode == 0 and res.stdout.strip():
+                        txt = res.stdout.strip()
+                        m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                        if m_id:
+                            mgid = int(m_id.group(1))
+                            llm_source = "agy"
+                except Exception as exc:
+                    print(f"   [agy Exception] {exc}")
 
-            # 2) Gemini 2.5 Flash fallback if agy CLI not available or returns empty
-            if not txt and HAS_GENAI:
-                gemini_key = os.environ.get("GEMINI_API_KEY")
-                if gemini_key:
+            # 2) codex CLI fallback
+            if not mgid and os.path.exists(codex_path):
+                try:
+                    res = subprocess.run(
+                        [codex_path, "exec", "--ephemeral", prompt],
+                        input="",
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                    )
+                    if res.returncode == 0 and res.stdout.strip():
+                        txt = res.stdout.strip()
+                        m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                        if m_id:
+                            mgid = int(m_id.group(1))
+                            llm_source = "codex"
+                except Exception as exc:
+                    print(f"   [codex Exception] {exc}")
+
+            # 3) Gemini API fallback
+            if not mgid and HAS_GENAI:
+                api_key = os.environ.get("GEMINI_API_KEY")
+                if api_key:
                     try:
-                        genai_client = genai.Client(api_key=gemini_key)
-                        resp = genai_client.models.generate_content(
-                            model='gemini-3.5-flash-lite',
-                            contents=prompt
+                        client = genai.Client(api_key=api_key)
+                        resp = client.models.generate_content(
+                            model='gemini-2.0-flash',
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.0
+                            )
                         )
                         if resp.text:
                             txt = resp.text
-                            llm_source = "Gemini"
+                            m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                            if m_id:
+                                mgid = int(m_id.group(1))
+                                llm_source = "Gemini"
                     except Exception as exc:
                         print(f"   [Gemini Exception] {exc}")
 
-            if txt:
-                m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
-                if m_id:
-                    mgid = int(m_id.group(1))
-                    cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
-                    llm_matched_count += 1
-                    print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
-                else:
-                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+            if mgid:
+                cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
+                llm_matched_count += 1
+                print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
             else:
+                # Mark as unmatchable (-1) so it is not queried on every single subsequent monitor run
                 cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                print(f"   [Unmatchable] Pick '{pick_text[:40]}' could not be matched by LLM. Marked sports_data_id = -1.")
+
+        # Also mark any remaining unlinked picks in this batch as -1 so they are skipped in future cycles
+        for unlinked_pick in remaining_unlinked[5:]:
+            u_mid = unlinked_pick[0]
+            cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (u_mid,))
 
     print("\n" + "=" * 50)
     print("Backfill Summary:")

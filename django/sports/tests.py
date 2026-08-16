@@ -1,7 +1,7 @@
 import os
 import sys
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import GameAnalysisSnapshot, ModelAnalysisAttempt
 from .analysis import get_or_create_shared_snapshot, score_from_text, selection_text
@@ -730,6 +731,746 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res = subprocess.run([sys.executable, script_path, "--dry-run"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0)
         self.assertTrue("Evaluating" in res.stdout or "No upcoming" in res.stdout)
+
+    def test_team_total_alert_block_kit_parsing_and_actions(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks
+
+        msg = (
+            "30 MIN WARNING: Soon MLB Take New York Yankees OVER Team Total "
+            "rotation number: 901 threshold: TT Gap/Source: 38.5% (>35.0%) "
+            "matchup: New York Yankees vs Boston Red Sox volume: $45,000 "
+            "pk_move: -1.5 -> -2.0 avg_cash_side: 68% avg_tickets_side: 32% "
+            "avg_cash_total: 75% avg_tickets_total: 25% ai_score: 8.2/10 "
+            "url: https://betsy.gpt-bet.com/betsy/analysis/test-uuid"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["instruction"], "Take New York Yankees OVER Team Total")
+        self.assertEqual(parsed["matchup"], "New York Yankees vs Boston Red Sox")
+        self.assertEqual(parsed["rotation"], "901")
+        self.assertEqual(parsed["avg_cash_side"], "68%")
+        self.assertEqual(parsed["avg_tickets_side"], "32%")
+        self.assertEqual(parsed["avg_cash_total"], "75%")
+        self.assertEqual(parsed["avg_tickets_total"], "25%")
+        self.assertEqual(parsed["ai_score"], "8.2/10")
+        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/test-uuid")
+
+        blocks = build_alert_blocks(msg)
+        self.assertTrue(len(blocks) >= 2)
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertIn("30 Min Warning", blocks[0]["text"]["text"])
+
+        # Check section card
+        section = blocks[1]
+        self.assertEqual(section["type"], "section")
+        self.assertIn("Take New York Yankees OVER Team Total", section["text"]["text"])
+
+        # Check fields
+        field_texts = [f["text"] for f in section.get("fields", [])]
+        self.assertTrue(any("Side Splits" in t and "68%" in t for t in field_texts))
+        self.assertTrue(any("Total Splits" in t and "75%" in t for t in field_texts))
+        self.assertTrue(any("8.2/10" in t for t in field_texts))
+
+        # Check action buttons (Run all models should be removed; View analysis and Actionable Board should be present)
+        action_block = next((b for b in blocks if b["type"] == "actions"), None)
+        self.assertIsNotNone(action_block)
+        btn_texts = [e["text"]["text"] for e in action_block["elements"]]
+        self.assertNotIn("Run all models", btn_texts)
+        self.assertTrue(any("View Full Analysis" in t for t in btn_texts))
+        self.assertTrue(any("Actionable Board" in t for t in btn_texts))
+
+        board_btn = next((e for e in action_block["elements"] if "Actionable Board" in e["text"]["text"]), None)
+        self.assertIsNotNone(board_btn)
+        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=actionable&within=30")
+
+    def test_is_actionable_game_criteria(self):
+        from .board import is_actionable_game, normalize_board_row
+
+        now = timezone.now()
+        # Qualifying row: non-final, starts in 10 mins, MLB, Pikkit data, $50k volume, Side gap > 25%
+        row = normalize_board_row({
+            "id": 101,
+            "date": now + timedelta(minutes=10),
+            "sport": "MLB",
+            "away_team": "Yankees",
+            "home_team": "Red Sox",
+            "pk_id": "pk123",
+            "total_wagered_pk": 50000,
+            "wager_sum": 50000,
+            "is_final": False,
+            "tickets_dk": 40,
+            "cash_dk": 70,  # gap = +30 (Home)
+            "tickets_circa": 35,
+            "cash_circa": 65,  # gap = +30 (Home)
+        })
+        self.assertTrue(is_actionable_game(row, window_minutes=30, now=now))
+
+        # Fails if volume < 30k
+        row_low_vol = normalize_board_row({
+            "id": 102,
+            "date": now + timedelta(minutes=10),
+            "sport": "MLB",
+            "away_team": "Yankees",
+            "home_team": "Red Sox",
+            "pk_id": "pk123",
+            "total_wagered_pk": 10000,
+            "wager_sum": 10000,
+            "is_final": False,
+            "tickets_dk": 40,
+            "cash_dk": 70,
+        })
+        self.assertFalse(is_actionable_game(row_low_vol, window_minutes=30, now=now))
+
+        # Fails if Boxing
+        row_box = normalize_board_row({
+            "id": 103,
+            "date": now + timedelta(minutes=10),
+            "sport": "BOX",
+            "away_team": "Fighter A",
+            "home_team": "Fighter B",
+            "pk_id": "pk123",
+            "total_wagered_pk": 50000,
+            "is_final": False,
+            "tickets_dk": 40,
+            "cash_dk": 70,
+        })
+        self.assertFalse(is_actionable_game(row_box, window_minutes=30, now=now))
+
+        # Fails if starts 45 min away
+        row_far = normalize_board_row({
+            "id": 104,
+            "date": now + timedelta(minutes=45),
+            "sport": "MLB",
+            "away_team": "Yankees",
+            "home_team": "Red Sox",
+            "pk_id": "pk123",
+            "total_wagered_pk": 50000,
+            "is_final": False,
+            "tickets_dk": 40,
+            "cash_dk": 70,
+        })
+        self.assertFalse(is_actionable_game(row_far, window_minutes=30, now=now))
+
+    def test_board_view_actionable_filter(self):
+        url = reverse("board")
+        response = self.client.get(url, {"filter": "actionable", "within": "90"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_actionable_filter"])
+        self.assertEqual(response.context["within_minutes"], 90)
+        self.assertContains(response, "Actionable Games Filter")
+        self.assertContains(response, "starting within 90 minutes")
+
+        # Test within 30 minutes
+        response30 = self.client.get(url, {"filter": "actionable", "within": "30"})
+        self.assertEqual(response30.status_code, 200)
+        self.assertEqual(response30.context["within_minutes"], 30)
+        self.assertContains(response30, "starting within 30 minutes")
+
+    def test_board_view_ai_filter_and_sort(self):
+        from .board import is_ai_graded_game, sort_board_rows
+
+        # Test is_ai_graded_game
+        row_with_ai = {
+            "id": 1,
+            "markets": [{"betsy_ai_score": 8.2, "vsin_ai_score": None, "combined_gap": 40}],
+            "vsin_picks": [],
+        }
+        row_without_ai = {
+            "id": 2,
+            "markets": [{"betsy_ai_score": None, "vsin_ai_score": None, "combined_gap": 40}],
+            "vsin_picks": [],
+        }
+        row_vsin_ai = {
+            "id": 3,
+            "markets": [{"betsy_ai_score": None, "vsin_ai_score": None, "combined_gap": 40}],
+            "vsin_picks": [{"score": "7.8"}],
+        }
+        self.assertTrue(is_ai_graded_game(row_with_ai))
+        self.assertFalse(is_ai_graded_game(row_without_ai))
+        self.assertTrue(is_ai_graded_game(row_vsin_ai))
+
+        # Test ai_score sort
+        sorted_rows = sort_board_rows([row_without_ai, row_vsin_ai, row_with_ai], "ai_score")
+        self.assertEqual([r["id"] for r in sorted_rows], [1, 3, 2])
+
+        # Test view endpoint
+        url = reverse("board")
+        response = self.client.get(url, {"filter": "ai"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_ai_filter"])
+        self.assertEqual(response.context["selected_sort"], "ai_score")
+        self.assertContains(response, "AI Graded Games Filter")
+
+    def test_board_view_top_signal_filter_and_sort(self):
+        from .board import is_top_signal_game, sort_board_rows
+
+        # Test is_top_signal_game
+        row_gap_80 = {
+            "id": 1,
+            "markets": [
+                {"key": "spread", "combined_gap": 80.0},
+                {"key": "moneyline", "combined_gap": 20.0},
+                {"key": "total", "combined_gap": 10.0},
+            ],
+        }
+        row_gap_40 = {
+            "id": 2,
+            "markets": [
+                {"key": "spread", "combined_gap": 40.0},
+                {"key": "moneyline", "combined_gap": 30.0},
+                {"key": "total", "combined_gap": 10.0},
+            ],
+        }
+        self.assertTrue(is_top_signal_game(row_gap_80, thresh=75))
+        self.assertFalse(is_top_signal_game(row_gap_80, thresh=85))
+        self.assertFalse(is_top_signal_game(row_gap_80))  # default 85
+        self.assertFalse(is_top_signal_game(row_gap_80, thresh=100))
+        self.assertFalse(is_top_signal_game(row_gap_40, thresh=75))
+
+        # Test individual_gap sort (largest individual market gap)
+        row_high_ml = {
+            "id": 3,
+            "markets": [
+                {"key": "spread", "combined_gap": 10.0},
+                {"key": "moneyline", "combined_gap": 95.0},
+                {"key": "total", "combined_gap": 15.0},
+            ],
+        }
+        sorted_rows = sort_board_rows([row_gap_40, row_high_ml, row_gap_80], "individual_gap")
+        self.assertEqual([r["id"] for r in sorted_rows], [3, 1, 2])
+
+        # Test view endpoint with custom thresh=75
+        url = reverse("board")
+        response = self.client.get(url, {"filter": "top_signal", "thresh": "75"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_top_signal_filter"])
+        self.assertEqual(response.context["selected_thresh"], 75)
+        self.assertEqual(response.context["selected_sort"], "individual_gap")
+        self.assertContains(response, "Top Signals Filter")
+        self.assertContains(response, "signal threshold &ge; 75")
+
+        # Test view endpoint with default thresh (85)
+        response_default = self.client.get(url, {"filter": "top_signal"})
+        self.assertEqual(response_default.status_code, 200)
+        self.assertEqual(response_default.context["selected_thresh"], 85)
+        self.assertContains(response_default, "signal threshold &ge; 85")
+
+    @patch("sports.board.connection.cursor")
+    def test_vsin_tennis_moved_match_attaches_and_baseball_series_isolated(self, mock_cursor_fn):
+        from unittest.mock import MagicMock
+        from .board import attach_vsin_picks, clean_vsin_pick_text, match_person_names
+
+        # 1. Test clean_vsin_pick_text with nested brackets
+        raw_pick = "[ATP Cincinnati - Money Line - Pablo Carreno Busta ( +104 ) vs Tomas Machac [ 1.5 units ]](/propicks/game/?gameid=00251TEN03427348)"
+        cleaned = clean_vsin_pick_text(raw_pick)
+        self.assertEqual(cleaned, "ATP Cincinnati - Money Line - Pablo Carreno Busta ( +104 ) vs Tomas Machac [ 1.5 units ]")
+
+        # 2. Test match_person_names
+        self.assertTrue(match_person_names("Pablo Carreno Busta", "Pablo Carreno Busta"))
+        self.assertTrue(match_person_names("Carreno Busta", "Pablo Carreno Busta"))
+        self.assertTrue(match_person_names("Tomas Machac", "Tomas Machac"))
+        self.assertFalse(match_person_names("Tomas Machac", "Pablo Carreno Busta"))
+
+        mock_cursor = MagicMock()
+        mock_cursor_fn.return_value.__enter__.return_value = mock_cursor
+
+        # Mock: 1st fetchall returns empty (unlinked), 2nd fetchall returns unlinked picks
+        mock_cursor.fetchall.side_effect = [
+            [],  # Direct join returns empty
+            [
+                (7545947, "00251TEN03427348", "TENNIS", "Zachary Cohen", "[ATP Cincinnati - Money Line - Pablo Carreno Busta ( +104 ) vs Tomas Machac [ 1.5 units ]](/propicks/game/?gameid=00251TEN03427348)", datetime(2026, 8, 13, 0, 56, 43), None, False),
+                (8888881, "20260812MLB00001", "MLB", "Zachary Cohen", "New York Yankees vs Boston Red Sox - Moneyline", datetime(2026, 8, 12, 12, 0, 0), None, False),
+            ],
+            [],  # For MLB test run direct join
+            [
+                (8888881, "20260812MLB00001", "MLB", "Zachary Cohen", "New York Yankees vs Boston Red Sox - Moneyline", datetime(2026, 8, 12, 12, 0, 0), None, False),
+            ],
+        ]
+
+        # 3. Test Tennis match attachment when pick was created on Aug 13 and game is on Aug 14
+        tennis_game_row = {
+            "id": 2436869,
+            "sport": "TEN",
+            "away_team": "Pablo Carreno Busta",
+            "home_team": "Tomas Machac",
+            "date": datetime(2026, 8, 14).date(),
+            "raw_date": datetime(2026, 8, 14, 10, 0),
+        }
+        attach_vsin_picks([tennis_game_row])
+        self.assertGreaterEqual(tennis_game_row["vsin_count"], 1)
+        pick_experts = [p["expert"] for p in tennis_game_row["vsin_picks"]]
+        self.assertIn("Zachary Cohen", pick_experts)
+
+        # 4. Test Baseball protection: an MLB game on Aug 14 MUST NOT attach a pick from Aug 12
+        mlb_game_row = {
+            "id": 9999991,
+            "sport": "MLB",
+            "away_team": "New York Yankees",
+            "home_team": "Boston Red Sox",
+            "date": datetime(2026, 8, 14).date(),
+            "raw_date": datetime(2026, 8, 14, 19, 5),
+        }
+        attach_vsin_picks([mlb_game_row])
+        # Verify no picks with vsingameid for Aug 12 attached to Aug 14 game
+        for p in mlb_game_row.get("vsin_picks", []):
+            if p.get("vsingameid", "").startswith("20260812"):
+                self.fail("MLB pick from 2026-08-12 incorrectly attached to 2026-08-14 game!")
+
+    def test_historical_board_filters_and_outcome_evaluations(self):
+        from .board import (
+            is_unanimous_vsin_game,
+            is_ai_graded_game,
+            is_top_signal_game,
+            sort_board_rows,
+            summarize_rows,
+            attach_consensus,
+        )
+
+        row_vsin = {
+            "id": 101,
+            "away_team": "Team A",
+            "home_team": "Team B",
+            "vsin_count": 3,
+            "markets": [
+                {
+                    "key": "spread",
+                    "label": "Spread",
+                    "line_label": "+3.5",
+                    "sharp_pick": "away",
+                    "combined_gap": 25.0,
+                    "winning_side": "away",
+                    "vsin_consensus_side": "away",
+                    "vsin_consensus": {"side": "away", "count": 3, "agrees": True, "label": "VSiN Consensus (3)"},
+                    "betsy_side": None,
+                    "betsy_ai_score": None,
+                    "vsin_ai_score": None,
+                    "pick_options": [{"value": "away"}, {"value": "home"}, {"value": "pass"}],
+                }
+            ],
+        }
+
+        row_ai = {
+            "id": 102,
+            "away_team": "Team C",
+            "home_team": "Team D",
+            "vsin_count": 1,
+            "markets": [
+                {
+                    "key": "spread",
+                    "label": "Spread",
+                    "line_label": "-1.5",
+                    "sharp_pick": "home",
+                    "combined_gap": 40.0,
+                    "winning_side": "home",
+                    "vsin_consensus_side": None,
+                    "betsy_side": "home",
+                    "betsy_ai_score": 8.4,
+                    "vsin_ai_score": None,
+                    "pick_options": [{"value": "away"}, {"value": "home"}, {"value": "pass"}],
+                }
+            ],
+        }
+
+        row_top = {
+            "id": 103,
+            "away_team": "Team E",
+            "home_team": "Team F",
+            "vsin_count": 0,
+            "markets": [
+                {
+                    "key": "spread",
+                    "label": "Spread",
+                    "line_label": "-6.5",
+                    "sharp_pick": "home",
+                    "combined_gap": 85.0,
+                    "winning_side": "away",  # Sharp loss
+                    "vsin_consensus_side": None,
+                    "betsy_side": None,
+                    "betsy_ai_score": None,
+                    "vsin_ai_score": None,
+                    "pick_options": [{"value": "away"}, {"value": "home"}, {"value": "pass"}],
+                }
+            ],
+        }
+
+        # Test filter checks
+        self.assertTrue(is_unanimous_vsin_game(row_vsin))
+        self.assertFalse(is_unanimous_vsin_game(row_ai))
+        self.assertTrue(is_ai_graded_game(row_ai, thresh=7.0))
+        self.assertFalse(is_ai_graded_game(row_top, thresh=7.0))
+        self.assertTrue(is_top_signal_game(row_top, thresh=85))
+        self.assertTrue(is_top_signal_game(row_top))  # default 85
+        self.assertFalse(is_top_signal_game(row_vsin, thresh=85))
+
+        # Test vsin_count sorting
+        sorted_vsin = sort_board_rows([row_top, row_vsin, row_ai], "vsin_count")
+        self.assertEqual([r["id"] for r in sorted_vsin], [101, 102, 103])
+
+        # Test summarize_rows records
+        test_rows = [row_vsin, row_ai, row_top]
+        summary = summarize_rows(test_rows, min_side_gap=85, ai_thresh=7.0)
+        self.assertEqual(summary["vsin_wins"], 1)
+        self.assertEqual(summary["vsin_losses"], 0)
+        self.assertEqual(summary["ai_wins"], 1)
+        self.assertEqual(summary["ai_losses"], 0)
+        self.assertEqual(summary["top_signal_wins"], 0)
+        self.assertEqual(summary["top_signal_losses"], 1)
+
+        # Test attach_consensus outcome evaluation depending on active_filter
+        # 1. On filter=vsin: row_vsin is marked win
+        attach_consensus([row_vsin], {}, {}, active_filter="vsin")
+        self.assertTrue(row_vsin["markets"][0].get("is_win"))
+        self.assertFalse(row_vsin["markets"][0].get("is_loss"))
+
+        # 2. On filter=ai: row_ai is marked win
+        attach_consensus([row_ai], {}, {}, active_filter="ai", ai_thresh=7.0)
+        self.assertTrue(row_ai["markets"][0].get("is_win"))
+        self.assertFalse(row_ai["markets"][0].get("is_loss"))
+
+        # 3. On filter=top_signal: row_top is marked loss
+        attach_consensus([row_top], {}, {}, active_filter="top_signal", thresh=85)
+        self.assertFalse(row_top["markets"][0].get("is_win"))
+        self.assertTrue(row_top["markets"][0].get("is_loss"))
+
+        # Test historical_board view endpoint with filter=vsin
+        url = reverse("board_historical")
+        response = self.client.get(url, {"filter": "vsin"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_vsin_filter"])
+        self.assertEqual(response.context["selected_sort"], "vsin_count")
+        self.assertEqual(response.context["selected_thresh"], 85)
+        self.assertEqual(response.context["selected_top_threshold"], "85_125_150")
+        self.assertContains(response, "Unanimous VSiN Picks Filter")
+
+    def test_bovada_ufc_parser_and_fighter_matching(self):
+        from scrape_bovada_ufc import parse_bovada_ufc_fights, match_fighter_name
+
+        sample_bovada_data = [
+            {
+                "path": [{"description": "UFC Fight Night"}],
+                "events": [
+                    {
+                        "description": "Islam Makhachev vs Ian Machado Garry",
+                        "startTime": 1786851900000,
+                        "competitors": [
+                            {"name": "Ian Machado Garry", "home": False},
+                            {"name": "Islam Makhachev", "home": True},
+                        ],
+                        "displayGroups": [
+                            {
+                                "description": "Fight Odds",
+                                "markets": [
+                                    {
+                                        "description": "Point Spread",
+                                        "outcomes": [
+                                            {"description": "Islam Makhachev", "price": {"handicap": "-9.5", "american": "EVEN"}},
+                                            {"description": "Ian Machado Garry", "price": {"handicap": "9.5", "american": "-130"}},
+                                        ],
+                                    },
+                                    {
+                                        "description": "Fight Winner",
+                                        "outcomes": [
+                                            {"description": "Islam Makhachev", "price": {"american": "-350"}},
+                                            {"description": "Ian Machado Garry", "price": {"american": "+280"}},
+                                        ],
+                                    },
+                                    {
+                                        "description": "Main Total Rounds Over/Under",
+                                        "outcomes": [
+                                            {"description": "Over", "price": {"handicap": "4.5", "american": "-170"}},
+                                            {"description": "Under", "price": {"handicap": "4.5", "american": "+130"}},
+                                        ],
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+
+        fights = parse_bovada_ufc_fights(sample_bovada_data)
+        self.assertEqual(len(fights), 1)
+        fight = fights[0]
+        self.assertEqual(fight["home_name"], "Islam Makhachev")
+        self.assertEqual(fight["away_name"], "Ian Machado Garry")
+        self.assertEqual(fight["spread_home"], -9.5)
+        self.assertEqual(fight["spread_away"], 9.5)
+        self.assertEqual(fight["ml_home"], -350)
+        self.assertEqual(fight["ml_away"], 280)
+        self.assertEqual(fight["total_rounds"], 4.5)
+
+        # Test fighter name matching variations
+        self.assertTrue(match_fighter_name("Kaue Fernandes", "Kaua Fernandes"))
+        self.assertTrue(match_fighter_name("Serghei Spivac", "Sergey Spivak"))
+        self.assertTrue(match_fighter_name("Mackenzie Dern", "Mackenzie Dern"))
+        self.assertFalse(match_fighter_name("Mackenzie Dern", "Gillian Robertson"))
+
+    def test_soccer_translations_and_fallback(self):
+        import update_game_start_times as u
+        from django.db import connection
+
+        with connection.cursor() as cur:
+            cur.execute("""
+                CREATE SCHEMA IF NOT EXISTS sports;
+                CREATE TABLE IF NOT EXISTS sports.team_translations (
+                    id SERIAL PRIMARY KEY,
+                    sport TEXT NOT NULL,
+                    raw_name TEXT NOT NULL,
+                    translated_name TEXT NOT NULL,
+                    source TEXT DEFAULT 'agy',
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    modified_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                    CONSTRAINT uq_sport_raw_name UNIQUE (sport, raw_name)
+                );
+            """)
+            # Insert translation
+            cur.execute("""
+                INSERT INTO sports.team_translations (sport, raw_name, translated_name, source)
+                VALUES ('SOC', 'DC Utd', 'D.C. United', 'test')
+                ON CONFLICT (sport, raw_name) DO UPDATE SET translated_name = 'D.C. United';
+            """)
+
+        translations = u.load_team_translations(connection, 'SOC')
+        self.assertEqual(translations.get(('SOC', 'dc utd')), 'D.C. United')
+
+        # Test clean_team_name with translations
+        cleaned = u.clean_team_name('DC Utd', 'SOC', translations=translations)
+        self.assertEqual(cleaned, 'D.C. United')
+
+        # Test standard cleaning
+        cleaned_std = u.clean_team_name('Alianza Atl. Sullana [PER]', 'SOC')
+        self.assertEqual(cleaned_std, 'Alianza Atl. Sullana')
+
+    def test_combined_filter_and_is_combined_signal_game(self):
+        from .board import is_combined_signal_game, sort_board_rows, summarize_rows, attach_consensus
+
+        # Game A: Combined side gap = 55 + 50 = 105 (>= 100)
+        row_side_105 = {
+            "id": 201,
+            "away_team": "Team A",
+            "home_team": "Team B",
+            "markets": [
+                {"key": "spread", "combined_gap": 55.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "moneyline", "combined_gap": 50.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "total", "combined_gap": 10.0, "source_count": 2, "sharp_pick": "over", "winning_side": "under"},
+            ],
+        }
+
+        # Game B: Team total gap = abs(40 + 30) + abs(90) = 70 + 90 = 160 (>= 150), side is 70 (< 100)
+        row_tt_160 = {
+            "id": 202,
+            "away_team": "Team C",
+            "home_team": "Team D",
+            "markets": [
+                {"key": "spread", "combined_gap": 40.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
+                {"key": "moneyline", "combined_gap": 30.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
+                {"key": "total", "combined_gap": -90.0, "source_count": 3, "sharp_pick": "under", "winning_side": "under"},
+            ],
+        }
+
+        # Game C: Low gaps (side = 30 + 20 = 50, TT = 50 + 20 = 70)
+        row_low = {
+            "id": 203,
+            "away_team": "Team E",
+            "home_team": "Team F",
+            "markets": [
+                {"key": "spread", "combined_gap": 30.0, "source_count": 2, "sharp_pick": "away", "winning_side": "away"},
+                {"key": "moneyline", "combined_gap": 20.0, "source_count": 2, "sharp_pick": "away", "winning_side": "away"},
+                {"key": "total", "combined_gap": 20.0, "source_count": 2, "sharp_pick": "over", "winning_side": "over"},
+            ],
+        }
+
+        # Verify is_combined_signal_game
+        self.assertTrue(is_combined_signal_game(row_side_105, min_combined_side=100, min_tt=150))
+        self.assertTrue(is_combined_signal_game(row_tt_160, min_combined_side=100, min_tt=150))
+        self.assertFalse(is_combined_signal_game(row_low, min_combined_side=100, min_tt=150))
+
+        # Test customized threshold
+        self.assertFalse(is_combined_signal_game(row_side_105, min_combined_side=125, min_tt=200))
+
+        # Test summarize_rows
+        summary = summarize_rows([row_side_105, row_tt_160, row_low], min_combined_side_gap=100, min_tt_gap=150)
+        self.assertEqual(summary["combined_wins"], 3)  # row_side_105 spread & ml win, row_tt_160 total win
+        self.assertIn("combined_pct", summary)
+
+        # Test attach_consensus with active_filter="combined"
+        attach_consensus([row_side_105], {}, {}, active_filter="combined", min_combined_side=100, min_tt=150)
+        self.assertTrue(row_side_105["markets"][0].get("is_win"))
+
+        # Test view endpoint for ?filter=combined on historical board
+        url = reverse("board_historical")
+        response = self.client.get(url, {"filter": "combined", "side_thresh": "110", "tt_thresh": "160"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_combined_filter"])
+        self.assertEqual(response.context["selected_combined_side"], 110)
+        self.assertEqual(response.context["selected_combined_tt"], 160)
+        self.assertEqual(response.context["selected_sort"], "total_combined")
+        self.assertContains(response, "Combined Signals Filter")
+
+    def test_per_source_filter_and_is_per_source_game(self):
+        from .board import is_per_source_game, sort_board_rows, summarize_rows, attach_consensus
+
+        # Game 1: 4 sources all agreeing with gap +22 -> sum = +88, avg = 88/4 = 22.0 (>= 21.5)
+        row_4_sources_pass = {
+            "id": 301,
+            "away_team": "Team G",
+            "home_team": "Team H",
+            "markets": [
+                {
+                    "key": "spread",
+                    "combined_gap": 88.0,  # sum of [+22, +22, +22, +22]
+                    "source_count": 4,
+                    "sharp_pick": "home",
+                    "winning_side": "home",
+                }
+            ],
+        }
+
+        # Game 2: 4 sources in opposite directions (e.g. [+22, -21, +22, -21]) -> sum = +2, avg = 2/4 = 0.5 (< 21.5)
+        # Note: Must NOT take abs before summing!
+        row_4_sources_disagree = {
+            "id": 302,
+            "away_team": "Team I",
+            "home_team": "Team J",
+            "markets": [
+                {
+                    "key": "spread",
+                    "combined_gap": 2.0,  # sum of [+22, -21, +22, -21]
+                    "source_count": 4,
+                    "sharp_pick": "home",
+                    "winning_side": "home",
+                }
+            ],
+        }
+
+        # Game 3: 3 sources with negative gaps [-22, -22, -22] -> sum = -66, avg = abs(-66)/3 = 22.0 (>= 21.5)
+        row_3_sources_negative = {
+            "id": 303,
+            "away_team": "Team K",
+            "home_team": "Team L",
+            "markets": [
+                {
+                    "key": "spread",
+                    "combined_gap": -66.0,
+                    "source_count": 3,
+                    "sharp_pick": "away",
+                    "winning_side": "home",  # Sharp loss
+                }
+            ],
+        }
+
+        # Game 4: 2 sources with low gap [+10, +10] -> sum = +20, avg = 20/2 = 10.0 (< 21.5)
+        row_2_sources_low = {
+            "id": 304,
+            "away_team": "Team M",
+            "home_team": "Team N",
+            "markets": [
+                {
+                    "key": "spread",
+                    "combined_gap": 20.0,
+                    "source_count": 2,
+                    "sharp_pick": "home",
+                    "winning_side": "home",
+                }
+            ],
+        }
+
+        # Verify is_per_source_game
+        self.assertTrue(is_per_source_game(row_4_sources_pass, thresh=21.5))
+        self.assertFalse(is_per_source_game(row_4_sources_disagree, thresh=21.5))
+        self.assertTrue(is_per_source_game(row_3_sources_negative, thresh=21.5))
+        self.assertFalse(is_per_source_game(row_2_sources_low, thresh=21.5))
+
+        # Test per_source sort
+        sorted_rows = sort_board_rows([row_2_sources_low, row_4_sources_pass, row_4_sources_disagree, row_3_sources_negative], "per_source")
+        # avg gaps: 301 is 22.0, 303 is 22.0, 304 is 10.0, 302 is 0.5
+        self.assertEqual(sorted_rows[-1]["id"], 302)
+
+        # Test summarize_rows
+        summary = summarize_rows([row_4_sources_pass, row_3_sources_negative, row_2_sources_low], per_source_thresh=21.5)
+        self.assertEqual(summary["per_source_wins"], 1)  # row_4_sources_pass won
+        self.assertEqual(summary["per_source_losses"], 1)  # row_3_sources_negative lost
+        self.assertEqual(summary["per_source_pct"], "50.0%")
+
+        # Test attach_consensus with active_filter="per_source"
+        attach_consensus([row_4_sources_pass], {}, {}, active_filter="per_source", per_source_thresh=21.5)
+        self.assertTrue(row_4_sources_pass["markets"][0].get("is_win"))
+
+        # Test view endpoint for ?filter=per_source on historical board
+        url = reverse("board_historical")
+        response = self.client.get(url, {"filter": "per_source", "per_source_thresh": "25.0"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["is_per_source_filter"])
+        self.assertEqual(response.context["selected_per_source_thresh"], "25.0")
+        self.assertEqual(response.context["selected_sort"], "per_source")
+        self.assertContains(response, "Per-Source Filter")
+
+    def test_dk_zero_zero_eliminated_on_spread_and_total_but_kept_on_moneyline(self):
+        from .board import normalize_board_row
+        from .auto_alerts import qualifying_candidates
+
+        # Game with DK 0/0 on spread and total, but 0/0 on ML, and valid Circa splits
+        raw_game = {
+            "id": 401,
+            "sport": "MLB",
+            "date": timezone.now() + timedelta(minutes=15),
+            "away_team": "Team Alpha",
+            "home_team": "Team Beta",
+            # Spread: DK is 0/0 (should be excluded), Circa is 70/30 (gap = 40)
+            "tickets_dk": 0,
+            "cash_dk": 0,
+            "tickets_circa": 70,
+            "cash_circa": 30,
+            # Moneyline: DK is 0/0 (should be KEPT), Circa is 60/40
+            "tickets_dk_ml": 0,
+            "cash_dk_ml": 0,
+            "tickets_circa_ml": 60,
+            "cash_circa_ml": 40,
+            # Total: DK is 0/0 (should be excluded), Circa is 80/20 (gap = -60)
+            "tickets_dk_t": 0,
+            "cash_dk_t": 0,
+            "tickets_circa_t": 80,
+            "cash_circa_t": 20,
+        }
+
+        row = normalize_board_row(raw_game)
+        spread_market = row["markets"][0]
+        ml_market = row["markets"][1]
+        total_market = row["markets"][2]
+
+        # 1. Check Spread market: DK must NOT be in sources
+        spread_source_keys = [s["key"] for s in spread_market["sources"]]
+        self.assertNotIn("dk", spread_source_keys)
+        self.assertIn("circa", spread_source_keys)
+        self.assertEqual(spread_market["source_count"], 1)
+        self.assertEqual(spread_market["combined_gap"], 40.0)
+        self.assertEqual(spread_market["avg_gap"], 40.0)
+
+        # 2. Check Total market: DK must NOT be in sources
+        total_source_keys = [s["key"] for s in total_market["sources"]]
+        self.assertNotIn("dk", total_source_keys)
+        self.assertIn("circa", total_source_keys)
+        self.assertEqual(total_market["source_count"], 1)
+        self.assertEqual(total_market["combined_gap"], -60.0)
+        self.assertEqual(total_market["avg_gap"], -60.0)
+
+        # 3. Check Moneyline market: DK MUST be in sources (0/0 is real for ML)
+        ml_source_keys = [s["key"] for s in ml_market["sources"]]
+        self.assertIn("dk", ml_source_keys)
+        self.assertIn("circa", ml_source_keys)
+        self.assertEqual(ml_market["source_count"], 2)
+
+        # 4. Check Alerts: with min_sources=2, Spread and Total are excluded because DK was 0/0 and eliminated
+        candidates = qualifying_candidates(raw_game, gap_threshold=30, min_sources=2)
+        # Only markets with >= 2 valid sources qualify. Spread and Total only have 1 source (Circa) so they don't qualify
+        candidate_markets = [c.market for c in candidates]
+        self.assertNotIn("spread", candidate_markets)
+        self.assertNotIn("total", candidate_markets)
+
+
+
+
 
 
 

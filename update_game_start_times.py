@@ -47,6 +47,77 @@ MLB_MAP = {
 }
 
 
+def ensure_translation_table(conn):
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE SCHEMA IF NOT EXISTS sports;
+        CREATE TABLE IF NOT EXISTS sports.team_translations (
+            id SERIAL PRIMARY KEY,
+            sport TEXT NOT NULL,
+            raw_name TEXT NOT NULL,
+            translated_name TEXT NOT NULL,
+            source TEXT DEFAULT 'agy',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            modified_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            CONSTRAINT uq_sport_raw_name UNIQUE (sport, raw_name)
+        );
+    """)
+    if hasattr(conn, "commit") and not getattr(conn, "in_atomic_block", False):
+        try:
+            conn.commit()
+        except Exception:
+            pass
+    cur.close()
+
+
+def load_team_translations(conn, sport=None):
+    cur = conn.cursor()
+    try:
+        ensure_translation_table(conn)
+        if sport:
+            cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations WHERE UPPER(sport) = %s;", (sport.upper(),))
+        else:
+            cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
+        rows = cur.fetchall()
+        translations = {}
+        for sp, raw_n, trans_n in rows:
+            translations[(sp, raw_n.lower().strip())] = trans_n.strip()
+        return translations
+    except Exception as e:
+        print(f"Warning loading team translations: {e}")
+        return {}
+    finally:
+        cur.close()
+
+
+def save_team_translation(conn, sport, raw_name, translated_name, source='agy'):
+    if not raw_name or not translated_name or raw_name.strip().lower() == translated_name.strip().lower():
+        return
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO sports.team_translations (sport, raw_name, translated_name, source, modified_at)
+            VALUES (%s, %s, %s, %s, NOW())
+            ON CONFLICT (sport, raw_name)
+            DO UPDATE SET translated_name = EXCLUDED.translated_name, source = EXCLUDED.source, modified_at = NOW();
+        """, (sport.upper().strip(), raw_name.strip(), translated_name.strip(), source))
+        if hasattr(conn, "commit") and not getattr(conn, "in_atomic_block", False):
+            try:
+                conn.commit()
+            except Exception:
+                pass
+        print(f"   💾 [Memory] Saved translation: [{sport.upper()}] '{raw_name}' -> '{translated_name}' (source: {source})")
+    except Exception as e:
+        if hasattr(conn, "rollback") and not getattr(conn, "in_atomic_block", False):
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        print(f"   ⚠️ Warning saving translation ({raw_name} -> {translated_name}): {e}")
+    finally:
+        cur.close()
+
+
 def remove_accents(input_str):
     if not input_str:
         return ''
@@ -54,10 +125,13 @@ def remove_accents(input_str):
     return ''.join([c for c in nfkd if not unicodedata.combining(c)])
 
 
-def clean_team_name(name, sport=''):
+def clean_team_name(name, sport='', translations=None):
     if not name:
         return ''
-    if (sport or '').upper() == 'MLB' and name in MLB_MAP:
+    sp = (sport or '').upper()
+    if translations and (sp, name.lower().strip()) in translations:
+        return translations[(sp, name.lower().strip())]
+    if sp == 'MLB' and name in MLB_MAP:
         return MLB_MAP[name]
     name = re.sub(r'\[.*?\]', '', name).strip()
     name = remove_accents(name)
@@ -73,9 +147,9 @@ def get_sofascore_session():
     return cffi_requests.Session()
 
 
-def search_sofascore(session, home, away, sport, target_date, match_index=0):
-    clean_h = clean_team_name(home, sport)
-    clean_a = clean_team_name(away, sport)
+def search_sofascore(session, home, away, sport, target_date, match_index=0, translations=None):
+    clean_h = clean_team_name(home, sport, translations=translations)
+    clean_a = clean_team_name(away, sport, translations=translations)
 
     candidate_queries = []
     
@@ -156,7 +230,7 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0):
                                     'away_score': a_score,
                                     'query': q
                                 })
-        except Exception as e:
+        except Exception:
             pass
         time.sleep(0.05)
 
@@ -188,11 +262,22 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0):
     return target_event
 
 
-def search_agy_fallback(home, away, sport, target_date):
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None):
     prompt = (
-        f"What exact time (with timezone) was/is the {sport} match between '{home}' and '{away}' "
-        f"played on {target_date.strftime('%B %d, %Y')}? "
-        f"Reply in format: YYYY-MM-DD HH:MM EST"
+        f"Search for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
+        f"Provide the exact start time in US Eastern Time (EST/EDT), game final status and final score if finished, "
+        f"and the standard/canonical team names used on FlashScore or Sofascore.\n\n"
+        f"Reply ONLY in valid JSON with this exact format:\n"
+        f"{{\n"
+        f'  "matched": true,\n'
+        f'  "date_est": "YYYY-MM-DD HH:MM",\n'
+        f'  "home_standard": "Canonical Home Team Name",\n'
+        f'  "away_standard": "Canonical Away Team Name",\n'
+        f'  "is_final": true,\n'
+        f'  "home_score": 2,\n'
+        f'  "away_score": 1\n'
+        f"}}\n"
+        f'If no such match exists on {target_date.strftime("%Y-%m-%d")}, reply ONLY: {{"matched": false}}'
     )
 
     agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
@@ -202,9 +287,54 @@ def search_agy_fallback(home, away, sport, target_date):
     try:
         res = subprocess.run(
             [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--effort=low", "--dangerously-skip-permissions"],
-            capture_output=True, text=True, timeout=20
+            capture_output=True, text=True, timeout=25
         )
-        text = res.stdout or ""
+        text = (res.stdout or "").strip()
+
+        # 1. Parse JSON response from AGY
+        data = None
+        json_match = re.search(r'\{.*\}', text, re.DOTALL)
+        if json_match:
+            try:
+                import json
+                data = json.loads(json_match.group(0))
+            except Exception:
+                pass
+
+        if data and data.get("matched") is True and data.get("date_est"):
+            date_time_str = data["date_est"].strip()
+            m = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', date_time_str)
+            if m:
+                d_str, t_str = m.groups()
+                dt_naive = datetime.datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M")
+                dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
+
+                home_std = (data.get("home_standard") or "").strip()
+                away_std = (data.get("away_standard") or "").strip()
+
+                if conn:
+                    if home_std and home_std.lower() != home.strip().lower():
+                        save_team_translation(conn, sport, home, home_std, source="agy")
+                        if translations is not None:
+                            translations[(sport.upper(), home.lower().strip())] = home_std
+                    if away_std and away_std.lower() != away.strip().lower():
+                        save_team_translation(conn, sport, away, away_std, source="agy")
+                        if translations is not None:
+                            translations[(sport.upper(), away.lower().strip())] = away_std
+
+                return {
+                    'source': 'agy_cli',
+                    'home': home_std or home,
+                    'away': away_std or away,
+                    'dt_est': dt_est,
+                    'is_final': data.get("is_final"),
+                    'home_score': data.get("home_score"),
+                    'away_score': data.get("away_score"),
+                    'status_type': 'finished' if data.get("is_final") else 'scheduled',
+                    'raw_response': text
+                }
+
+        # 2. Text regex fallback if JSON was omitted or partial
         match = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', text)
         if match:
             date_str, time_str = match.groups()
@@ -215,6 +345,7 @@ def search_agy_fallback(home, away, sport, target_date):
                 'home': home,
                 'away': away,
                 'dt_est': dt_est,
+                'status_type': 'scheduled',
                 'raw_response': text
             }
     except Exception as e:
@@ -430,6 +561,10 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
     parser = argparse.ArgumentParser(description="Update start times of games in sports.data")
     parser.add_argument("--date", type=str, help="Target date YYYY-MM-DD")
     parser.add_argument("--sport", "-s", type=str, help="Filter by sport (e.g. CFL, TEN, SOC, MLB)")
@@ -472,6 +607,11 @@ def main():
     # First run automatic duplicate resolution
     resolve_sports_data_duplicates(conn, dry_run=args.dry_run)
 
+    # Pre-load learned team translations from PostgreSQL
+    translations = load_team_translations(conn, sport_filter)
+    if translations:
+        print(f"Loaded {len(translations)} remembered team translation(s) from sports.team_translations.\n")
+
     cur = conn.cursor()
     session = get_sofascore_session()
 
@@ -491,7 +631,13 @@ def main():
         params = [target_date]
         sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
         if not args.force:
-            sql_conditions.append("(date::time = '00:00:00' OR (is_final IS NOT TRUE AND date <= NOW() + INTERVAL '15 minutes'))")
+            sql_conditions.append("""
+                (
+                    date::time = '00:00:00'
+                    OR (is_final IS NOT TRUE AND date::time != '23:59:00' AND date <= NOW() + INTERVAL '15 minutes')
+                    OR (is_final IS NOT TRUE AND date::time = '23:59:00' AND date::date < CURRENT_DATE)
+                )
+            """)
         if sport_filter:
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
@@ -517,6 +663,8 @@ def main():
                 print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Boxing)")
                 continue
 
+            is_soccer = sport_prefix in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sport_prefix.startswith('SOC')
+
             m_key = (home, away)
             match_index = matchup_index_map[m_key]
             matchup_index_map[m_key] += 1
@@ -524,14 +672,14 @@ def main():
             dh_str = f" (Game {match_index + 1})" if match_index > 0 else ""
             print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}{dh_str}...")
 
-            # 1. Sofascore Search ALWAYS FIRST
+            # 1. Sofascore Search ALWAYS FIRST (using remembered translations)
             print(f"   [1/2] Searching Sofascore API...")
-            result = search_sofascore(session, home, away, sport, target_date, match_index=match_index)
+            result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 2. agy CLI Fallback if Sofascore returns no match
+            # 2. agy CLI Fallback if Sofascore returns no match (learns translations on match)
             if not result:
                 print(f"   [2/2] Sofascore found no match -> Falling back to agy CLI...")
-                result = search_agy_fallback(home, away, sport, target_date)
+                result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations)
 
             if result:
                 matched_count += 1
@@ -603,11 +751,23 @@ def main():
                         except Exception as merge_err:
                             conn.rollback()
                             print(f"   -> MERGE SKIPPED: ({merge_err})")
-                    except psycopg2.Error as db_err:
-                        conn.rollback()
-                        print(f"   -> DB UPDATE SKIPPED: ({db_err})")
+                        except psycopg2.Error as db_err:
+                            conn.rollback()
+                            print(f"   -> DB UPDATE SKIPPED: ({db_err})")
             else:
-                print(f"   -> NO MATCH FOUND")
+                if is_soccer:
+                    special_dt = datetime.datetime.combine(target_date, datetime.time(23, 59, 0))
+                    print(f"   -> [Soccer Fallback] No match found. Marking as special start time 23:59:00 EST (ignored until final).")
+                    if not args.dry_run:
+                        try:
+                            cur.execute("UPDATE sports.data SET date = %s, modified_at = NOW() WHERE id = %s;", (special_dt, gid))
+                            conn.commit()
+                            updated_count += 1
+                        except Exception as soc_err:
+                            conn.rollback()
+                            print(f"   -> Error saving soccer 23:59:00 fallback: {soc_err}")
+                else:
+                    print(f"   -> NO MATCH FOUND")
 
         print("\n" + "=" * 50)
         print(f"Summary for {target_date}:")

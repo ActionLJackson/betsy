@@ -45,6 +45,12 @@ from .board import (
     consensus_label,
     fetch_board_rows,
     filter_rows_by_min_sources,
+    is_actionable_game,
+    is_ai_graded_game,
+    is_combined_signal_game,
+    is_per_source_game,
+    is_top_signal_game,
+    is_unanimous_vsin_game,
     parse_board_date,
     sort_board_rows,
     summarize_rows,
@@ -316,10 +322,20 @@ def reset_password(request):
 
 
 TOP_THRESHOLD_CHOICES = [
+    ("85_125_150", "Top Signals: Indiv ≥85 / Side ≥125 / TT ≥150"),
     ("75_125_150", "Top Signals: Indiv ≥75 / Side ≥125 / TT ≥150"),
     ("100_125_150", "Top Signals: Indiv ≥100 / Side ≥125 / TT ≥150"),
     ("100_150_200", "Top Signals: Indiv ≥100 / Side ≥150 / TT ≥200"),
     ("50_100_125", "Top Signals: Indiv ≥50 / Side ≥100 / TT ≥125"),
+]
+
+PER_SOURCE_THRESHOLD_CHOICES = [
+    ("21.5", "Avg Gap: ≥21.5 / source (Default: 85/4src)"),
+    ("25.0", "Avg Gap: ≥25.0 / source (100/4src)"),
+    ("20.0", "Avg Gap: ≥20.0 / source (80/4src)"),
+    ("18.0", "Avg Gap: ≥18.0 / source (72/4src)"),
+    ("15.0", "Avg Gap: ≥15.0 / source (60/4src)"),
+    ("10.0", "Avg Gap: ≥10.0 / source (40/4src)"),
 ]
 
 
@@ -343,10 +359,10 @@ def _render_board(request, is_historical=False):
             max(MIN_SOURCE_CHOICES),
         )
 
-    selected_top_threshold = request.GET.get("top_threshold") or "75_125_150"
+    selected_top_threshold = request.GET.get("top_threshold") or "85_125_150"
     valid_thresholds = {c[0] for c in TOP_THRESHOLD_CHOICES}
     if selected_top_threshold not in valid_thresholds:
-        selected_top_threshold = "75_125_150"
+        selected_top_threshold = "85_125_150"
 
     parts = selected_top_threshold.split("_")
     try:
@@ -359,7 +375,7 @@ def _render_board(request, is_historical=False):
             min_combined_side_gap = 125
             min_tt_gap = int(parts[1])
     except (IndexError, ValueError):
-        min_side_gap = 75
+        min_side_gap = 85
         min_combined_side_gap = 125
         min_tt_gap = 150
 
@@ -407,9 +423,91 @@ def _render_board(request, is_historical=False):
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
         ]
 
+    is_actionable_filter = (
+        request.GET.get("filter") == "actionable"
+        or request.GET.get("actionable") in ("1", "true")
+    )
+    is_ai_filter = (
+        request.GET.get("filter") == "ai"
+        or request.GET.get("ai") in ("1", "true")
+    )
+    is_top_signal_filter = (
+        request.GET.get("filter") in ("top_signal", "top_signals")
+        or request.GET.get("top_signal") in ("1", "true")
+    )
+    is_combined_filter = (
+        request.GET.get("filter") == "combined"
+        or request.GET.get("combined") in ("1", "true")
+    )
+    is_per_source_filter = (
+        request.GET.get("filter") in ("per_source", "source", "avg_source")
+        or request.GET.get("per_source") in ("1", "true")
+    )
+    is_vsin_filter = (
+        request.GET.get("filter") == "vsin"
+        or request.GET.get("vsin") in ("1", "true")
+    )
+
+    within_raw = request.GET.get("within")
+    within_minutes = clamp_int(within_raw, 90, 1, 1440) if within_raw is not None else 90
+
+    raw_thresh = request.GET.get("thresh") or request.GET.get("threshold")
+    if raw_thresh is not None:
+        selected_thresh = clamp_int(raw_thresh, 85, 1, 500)
+        min_side_gap = selected_thresh
+        min_combined_side_gap = int(round(selected_thresh * (125.0 / 85.0)))
+        min_tt_gap = int(round(selected_thresh * (150.0 / 85.0)))
+    else:
+        selected_thresh = min_side_gap
+
+    # Combined Side & TT Filter thresholds (default: side=100, tt=150 or from top_threshold dropdown)
+    raw_side_thresh = request.GET.get("side_thresh") or request.GET.get("combined_side")
+    raw_tt_thresh = request.GET.get("tt_thresh") or request.GET.get("combined_tt")
+    default_side = min_combined_side_gap if "top_threshold" in request.GET else 100
+    default_tt = min_tt_gap if "top_threshold" in request.GET else 150
+    selected_combined_side = clamp_int(raw_side_thresh, default_side, 1, 500) if raw_side_thresh is not None else default_side
+    selected_combined_tt = clamp_int(raw_tt_thresh, default_tt, 1, 500) if raw_tt_thresh is not None else default_tt
+
+    # Per-Source Filter threshold (default: 21.5 / source)
+    raw_per_source = (
+        request.GET.get("per_source_thresh")
+        or request.GET.get("source_thresh")
+        or (request.GET.get("thresh") if is_per_source_filter else None)
+    )
+    if raw_per_source is not None:
+        try:
+            selected_per_source_thresh = round(float(raw_per_source), 1)
+        except (ValueError, TypeError):
+            selected_per_source_thresh = 21.5
+    else:
+        selected_per_source_thresh = 21.5
+
+    raw_ai_thresh = request.GET.get("ai_thresh") or (request.GET.get("thresh") if is_ai_filter else None)
+    if raw_ai_thresh is not None:
+        try:
+            selected_ai_thresh = round(float(raw_ai_thresh), 1)
+        except (ValueError, TypeError):
+            selected_ai_thresh = 7.0
+    else:
+        selected_ai_thresh = 7.0
+
+    # Default sort selections for active filters if sort not explicitly in GET
+    if "sort" not in request.GET:
+        if is_ai_filter:
+            selected_sort = "ai_score"
+        elif is_top_signal_filter:
+            selected_sort = "individual_gap"
+        elif is_combined_filter:
+            selected_sort = "total_combined"
+        elif is_per_source_filter:
+            selected_sort = "per_source"
+        elif is_vsin_filter:
+            selected_sort = "vsin_count"
+
     rows = []
     db_error = ""
     consensus_warning = ""
+    summary_data = summarize_rows([])
     try:
         with transaction.atomic():
             if is_historical and start_date and end_date:
@@ -418,14 +516,65 @@ def _render_board(request, is_historical=False):
                 rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical)
 
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
-            rows = sort_board_rows(rows, selected_sort)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
-            attach_consensus(rows, user_predictions, count_lookup)
+
+            # Scoring and highlights depend on active filter
+            if is_ai_filter:
+                active_filter_mode = "ai"
+            elif is_top_signal_filter:
+                active_filter_mode = "top_signal"
+            elif is_combined_filter:
+                active_filter_mode = "combined"
+            elif is_per_source_filter:
+                active_filter_mode = "per_source"
+            elif is_vsin_filter:
+                active_filter_mode = "vsin"
+            else:
+                active_filter_mode = None
+
+            attach_consensus(
+                rows,
+                user_predictions,
+                count_lookup,
+                active_filter=active_filter_mode,
+                thresh=selected_thresh,
+                min_combined_side=selected_combined_side,
+                min_tt=selected_combined_tt,
+                per_source_thresh=selected_per_source_thresh,
+                ai_thresh=selected_ai_thresh,
+            )
+
+            # Compute full summary metrics across all matching games
+            summary_data = summarize_rows(
+                rows,
+                min_side_gap=min_side_gap,
+                min_combined_side_gap=selected_combined_side,
+                min_tt_gap=selected_combined_tt,
+                per_source_thresh=selected_per_source_thresh,
+                ai_thresh=selected_ai_thresh,
+            )
+
+            if is_actionable_filter:
+                now_dt = timezone.now()
+                rows = [r for r in rows if is_actionable_game(r, window_minutes=within_minutes, now=now_dt)]
+            elif is_ai_filter:
+                rows = [r for r in rows if is_ai_graded_game(r, thresh=selected_ai_thresh)]
+            elif is_top_signal_filter:
+                rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh)]
+            elif is_combined_filter:
+                rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt)]
+            elif is_per_source_filter:
+                rows = [r for r in rows if is_per_source_game(r, thresh=selected_per_source_thresh)]
+            elif is_vsin_filter:
+                rows = [r for r in rows if is_unanimous_vsin_game(r)]
+
+            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_per_source_filter or is_vsin_filter:
+                summary_data["game_count"] = len(rows)
+                summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
+
+            rows = sort_board_rows(rows, selected_sort)
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
-
-    # Calculate summary metrics across ALL matching games before in-memory pagination
-    summary_data = summarize_rows(rows, min_side_gap=min_side_gap, min_combined_side_gap=min_combined_side_gap, min_tt_gap=min_tt_gap)
 
     # In-memory client-side pagination metadata for historical board
     pagination = None
@@ -470,9 +619,22 @@ def _render_board(request, is_historical=False):
         "min_source_choices": MIN_SOURCE_CHOICES,
         "selected_top_threshold": selected_top_threshold,
         "top_threshold_choices": TOP_THRESHOLD_CHOICES,
+        "selected_per_source_thresh": str(selected_per_source_thresh),
+        "per_source_threshold_choices": PER_SOURCE_THRESHOLD_CHOICES,
+        "selected_combined_side": selected_combined_side,
+        "selected_combined_tt": selected_combined_tt,
         "db_error": db_error,
         "consensus_warning": consensus_warning,
         "is_historical": is_historical,
+        "is_actionable_filter": is_actionable_filter,
+        "is_ai_filter": is_ai_filter,
+        "is_top_signal_filter": is_top_signal_filter,
+        "is_combined_filter": is_combined_filter,
+        "is_per_source_filter": is_per_source_filter,
+        "is_vsin_filter": is_vsin_filter,
+        "within_minutes": within_minutes,
+        "selected_thresh": selected_thresh,
+        "selected_ai_thresh": selected_ai_thresh,
     }
     return render(request, "sports/board.html", context)
 

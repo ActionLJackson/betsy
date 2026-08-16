@@ -20,6 +20,25 @@
         {% if is_vip_preview %}
             <input type="hidden" name="preview" value="vip">
         {% endif %}
+        {% if is_actionable_filter %}
+            <input type="hidden" name="filter" value="actionable">
+            <input type="hidden" name="within" value="{{ within_minutes }}">
+        {% elif is_vsin_filter %}
+            <input type="hidden" name="filter" value="vsin">
+        {% elif is_ai_filter %}
+            <input type="hidden" name="filter" value="ai">
+            <input type="hidden" name="ai_thresh" value="{{ selected_ai_thresh|default:'7.0' }}">
+        {% elif is_top_signal_filter %}
+            <input type="hidden" name="filter" value="top_signal">
+            <input type="hidden" name="thresh" value="{{ selected_thresh }}">
+        {% elif is_combined_filter %}
+            <input type="hidden" name="filter" value="combined">
+            <input type="hidden" name="side_thresh" value="{{ selected_combined_side }}">
+            <input type="hidden" name="tt_thresh" value="{{ selected_combined_tt }}">
+        {% elif is_per_source_filter %}
+            <input type="hidden" name="filter" value="per_source">
+            <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+        {% endif %}
         {% if is_historical %}
             <label>
                 Historical Range
@@ -41,7 +60,7 @@
         {% endif %}
         <label>
             Sport
-            <select name="sport" onchange="onSportChange(this); submitBoardFilterForm(this)">
+            <select name="sport" onchange="submitBoardFilterForm(this)">
                 {% for sport in sport_choices %}
                     <option value="{{ sport }}" {% if sport == selected_sport %}selected{% endif %}>{{ sport }}</option>
                 {% endfor %}
@@ -56,22 +75,30 @@
             </select>
         </label>
         <label>
-            Min Sources
-            <select name="min_sources" id="min-sources-select" onchange="submitBoardFilterForm(this)">
+            Sources
+            <select name="min_sources" onchange="submitBoardFilterForm(this)">
                 {% for count in min_source_choices %}
                     <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+ sources</option>
                 {% endfor %}
             </select>
         </label>
         <label>
-            Top Threshold
+            Top Signals
             <select name="top_threshold" onchange="submitBoardFilterForm(this)">
-                {% for val, label in top_threshold_choices %}
-                    <option value="{{ val }}" {% if val == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
+                {% for key, label in top_threshold_choices %}
+                    <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </label>
-        <button class="primary-button" id="refresh-btn" type="submit">Refresh</button>
+        <label>
+            Avg / Source
+            <select name="per_source_thresh" onchange="submitBoardFilterForm(this)">
+                {% for key, label in per_source_threshold_choices %}
+                    <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary-button" type="submit">Refresh</button>
     </form>
 </section>
 
@@ -128,28 +155,38 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
     {% if is_historical %}
-    <div class="metric metric-vsin-record metric-interactive" onclick="openRecordModal('vsin')" title="Click to inspect VSiN record games">
+    <div class="metric metric-vsin-record metric-interactive" onclick="window.location.href='?filter=vsin&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter unanimous VSiN picks (sorted by VSiN capper count)">
         <div class="metric-label">⚡ VSiN Record</div>
-        <div class="metric-value"><span id="vsin-wins">0</span>W - <span id="vsin-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="vsin-pct">0.0%</strong> <small class="font-xs muted">(Click to view)</small></div>
+        <div class="metric-value">{{ summary.vsin_wins }}W - {{ summary.vsin_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.vsin_pct }}</strong> <small class="font-xs muted">(Unanimous VSiN)</small></div>
     </div>
-    <div class="metric metric-betsy-record metric-interactive" onclick="openRecordModal('betsy')" title="Click to inspect Betsy AI record games">
+    <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai&ai_thresh={{ selected_ai_thresh|default:'7.0' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter AI scored games &ge;{{ selected_ai_thresh|default:'7.0' }} (sorted highest to lowest)">
         <div class="metric-label"><span class="betsy-icon">B</span> Betsy AI Record</div>
-        <div class="metric-value"><span id="betsy-wins">0</span>W - <span id="betsy-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="betsy-pct">0.0%</strong> <small class="font-xs muted">(AI score > 7.5)</small></div>
+        <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong> <small class="font-xs muted">(AI score &ge; {{ selected_ai_thresh|default:'7.0' }})</small></div>
     </div>
-    <div class="metric metric-gap-record metric-interactive" onclick="openRecordModal('gap')" title="Click to inspect Gap 75+ record games">
-        <div class="metric-label">🔥 Gap 75+ Record</div>
-        <div class="metric-value"><span id="gap-wins">0</span>W - <span id="gap-losses">0</span>L</div>
-        <div class="metric-detail">Win Rate: <strong id="gap-pct">0.0%</strong> <small class="font-xs muted">(Click to view)</small></div>
+    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
+        <div class="metric-label">🔥 Gap {{ selected_thresh }}+ Record</div>
+        <div class="metric-value">{{ summary.top_signal_wins }}W - {{ summary.top_signal_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong> <small class="font-xs muted">(Gap &ge; {{ selected_thresh }})</small></div>
+    </div>
+    <div class="metric metric-combined-record metric-interactive" onclick="window.location.href='?filter=combined&side_thresh={{ selected_combined_side }}&tt_thresh={{ selected_combined_tt }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.35); cursor: pointer;" title="Click to filter Combined Side &ge;{{ selected_combined_side }} and Team Total &ge;{{ selected_combined_tt }} games (sorted by total combined gap)">
+        <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record</div>
+        <div class="metric-value">{{ summary.combined_wins }}W - {{ summary.combined_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
+    </div>
+    <div class="metric metric-per-source-record metric-interactive" onclick="window.location.href='?filter=per_source&per_source_thresh={{ selected_per_source_thresh }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}'" style="border-color: rgba(20, 184, 166, 0.45); background: rgba(13, 75, 68, 0.35); cursor: pointer;" title="Click to filter games with average gap &ge;{{ selected_per_source_thresh }} / source (sorted highest to lowest average gap)">
+        <div class="metric-label">🌐 Avg {{ selected_per_source_thresh }}/Src Record</div>
+        <div class="metric-value">{{ summary.per_source_wins }}W - {{ summary.per_source_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.per_source_pct }}</strong> <small class="font-xs muted">(Avg &ge; {{ selected_per_source_thresh }}/src)</small></div>
     </div>
     {% else %}
-    <div class="metric metric-interactive" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42);">
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=actionable&within=90'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to filter actionable games starting within 90 minutes">
         <div class="metric-label">⚡ Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
             <div class="metric-value">{{ summary.actionable_game_count }}</div>
             {% if summary.actionable_games_list %}
-            <div class="metric-games-preview">
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
                 {% for item in summary.actionable_games_list|slice:":2" %}
                     <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
@@ -169,12 +206,12 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         <div class="metric-detail">VSiN Consensus + Sharp Lean Same Side &ge;30</div>
     </div>
-    <div class="metric metric-interactive" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42);">
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter AI graded games (sorted highest to lowest)">
         <div class="metric-label">🤖 AI Graded Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
             <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
             {% if summary.ai_graded_games_list %}
-            <div class="metric-games-preview">
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
                 {% for item in summary.ai_graded_games_list|slice:":2" %}
                     <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
@@ -194,12 +231,12 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         <div class="metric-detail">{{ summary.ai_high_consensus_count }} AI picks score &gt; 7.5</div>
     </div>
-    <div class="metric metric-interactive" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter top signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
         <div class="metric-label">🔥 Top Signals</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
             <div class="metric-value">{{ summary.top_signal_count|default:0 }}</div>
             {% if summary.top_signals_list %}
-            <div class="metric-games-preview">
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
                 {% for item in summary.top_signals_list|slice:":2" %}
                     <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
@@ -216,7 +253,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 </div>
             </div>
             {% elif summary.top_signal %}
-            <div class="metric-games-preview">
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
                 <div><a href="#game-{{ summary.top_signal.id }}" class="metric-anchor-link">{{ summary.top_signal.game }}</a></div>
             </div>
             {% endif %}
@@ -225,6 +262,50 @@ document.addEventListener('DOMContentLoaded', function() {
     </div>
     {% endif %}
 </section>
+
+{% if is_actionable_filter %}
+<div class="notice" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.5); color: #fef08a; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>⚡ Actionable Games Filter:</strong> Showing actionable games starting within {{ within_minutes }} minutes.
+    </div>
+    <a href="{% url 'board' %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_vsin_filter %}
+<div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>⚡ Unanimous VSiN Picks Filter:</strong> Showing games with unanimous VSiN picks (sorted by total VSiN pick count).
+    </div>
+    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_ai_filter %}
+<div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>🤖 AI Graded Games Filter:</strong> Showing games with AI scored picks &ge; {{ selected_ai_thresh|default:'7.0' }} (sorted highest to lowest).
+    </div>
+    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_top_signal_filter %}
+<div class="notice" style="background: rgba(47, 191, 113, 0.15); border: 1px solid rgba(47, 191, 113, 0.5); color: #bbf7d0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>🔥 Top Signals Filter:</strong> Showing games with signal threshold &ge; {{ selected_thresh }} (sorted by largest individual combined gap).
+    </div>
+    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_combined_filter %}
+<div class="notice" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.5); color: #bfdbfe; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>💥 Combined Signals Filter:</strong> Showing games with Combined Side gap &ge; {{ selected_combined_side }} and Team Total gap &ge; {{ selected_combined_tt }} (sorted by total combined gap).
+    </div>
+    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_per_source_filter %}
+<div class="notice" style="background: rgba(20, 184, 166, 0.15); border: 1px solid rgba(20, 184, 166, 0.5); color: #99f6e4; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>🌐 Per-Source Filter:</strong> Showing games with Average Gap &ge; {{ selected_per_source_thresh }} / source (sorted highest to lowest average gap).
+    </div>
+    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% endif %}
 
 {% if db_error %}
     <div class="notice">{{ db_error }}</div>
@@ -596,32 +677,4 @@ document.addEventListener('DOMContentLoaded', function() {
 
 {% block scripts %}
 <script src="{% static 'sports/board.js' %}?v=20260801-vsin-hover-1"></script>
-<script>
-document.addEventListener("DOMContentLoaded", function () {
-    function updateRecordTally() {
-        function calcTally(attr, wId, lId, pctId) {
-            let wins = 0, losses = 0;
-            document.querySelectorAll(`.market-card[${attr}]`).forEach(card => {
-                const val = card.getAttribute(attr);
-                if (val === "1") wins++;
-                else if (val === "0") losses++;
-            });
-            const total = wins + losses;
-            const pct = total > 0 ? (wins / total * 100).toFixed(1) + "%" : "0.0%";
-            const wElem = document.getElementById(wId);
-            const lElem = document.getElementById(lId);
-            const pctElem = document.getElementById(pctId);
-            if (wElem) wElem.textContent = wins;
-            if (lElem) lElem.textContent = losses;
-            if (pctElem) pctElem.textContent = pct;
-        }
-
-        calcTally("data-vsin-win", "vsin-wins", "vsin-losses", "vsin-pct");
-        calcTally("data-betsy-win", "betsy-wins", "betsy-losses", "betsy-pct");
-        calcTally("data-gap75-win", "gap-wins", "gap-losses", "gap-pct");
-    }
-
-    updateRecordTally();
-});
-</script>
 {% endblock %}
