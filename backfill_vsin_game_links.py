@@ -2,7 +2,7 @@
 """
 Script to link VSiN picks (temp.picks) with games in sports.data table.
 Uses DraftKings gamecodes from selenium HTML split files, direct vsingameid matches,
-pick text team extraction, and optional Gemini 2.5 Flash intelligent matching fallback.
+pick text team extraction, and intelligent LLM matching fallback via agy CLI (low effort) or codex CLI (luna-5.6 low effort).
 """
 
 import argparse
@@ -22,13 +22,7 @@ import psycopg2
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
-# Try importing google genai for intelligent LLM fallback
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except ImportError:
-    HAS_GENAI = False
+# LLM matching fallback uses local agy CLI (low effort) or codex CLI (luna-5.6 low effort)
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
@@ -372,12 +366,17 @@ def match_picks(use_llm=True, days=1):
         else:
             remaining_unlinked.append(pick)
 
-    # 3. Intelligent LLM Matching Fallback with agy CLI and codex CLI fallback
+    # 3. Intelligent LLM Matching Fallback with agy CLI and codex CLI (luna-5.6)
     llm_matched_count = 0
     if use_llm and remaining_unlinked:
         print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched picks...")
-        agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
-        codex_path = shutil.which("codex") or "/opt/homebrew/bin/codex"
+        proc_env = os.environ.copy()
+        extra_paths = ["/Users/joe/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
+
+        agy_path = shutil.which("agy", path=proc_env["PATH"]) or "/Users/joe/.local/bin/agy"
+        codex_path = shutil.which("codex", path=proc_env["PATH"]) or "/opt/homebrew/bin/codex"
+        today_str = str(datetime.now().date())
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -400,8 +399,11 @@ def match_picks(use_llm=True, days=1):
                 except Exception:
                     candidates = sports_by_date_list.get(pdate_str, [])
             if not candidates:
-                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
-                print(f"   [Unmatchable] Pick '{pick_text[:40]}' has no candidate games on date {pdate_str}. Marked sports_data_id = -1.")
+                if pdate_str and pdate_str > today_str:
+                    print(f"   [Future Pick] Pick '{pick_text[:40]}' on {pdate_str} has no candidate games yet in sports.data. Left unlinked for future sync.")
+                else:
+                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                    print(f"   [Unmatchable] Pick '{pick_text[:40]}' has no candidate games on date {pdate_str}. Marked sports_data_id = -1.")
                 continue
 
             c_fmt = [f"ID: {c[0]} | Date: {c[1]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
@@ -415,80 +417,67 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # 1) agy CLI method
+            # 1) agy CLI method (low effort)
             if os.path.exists(agy_path):
                 try:
                     res = subprocess.run(
-                        [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--dangerously-skip-permissions", "--effort=low"],
-                        input="",
+                        [agy_path, "--print", prompt, "--dangerously-skip-permissions", "--effort=low"],
+                        stdin=subprocess.DEVNULL,
                         capture_output=True,
                         text=True,
-                        timeout=15,
+                        timeout=20,
+                        env=proc_env,
                     )
                     if res.returncode == 0 and res.stdout.strip():
                         txt = res.stdout.strip()
-                        m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                        m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
                         if m_id:
                             mgid = int(m_id.group(1))
                             llm_source = "agy"
                 except Exception as exc:
                     print(f"   [agy Exception] {exc}")
 
-            # 2) codex CLI fallback
+            # 2) codex CLI fallback (low effort gpt-5.6-luna)
             if not mgid and os.path.exists(codex_path):
                 try:
                     res = subprocess.run(
-                        [codex_path, "exec", "--ephemeral", prompt],
-                        input="",
+                        [codex_path, "exec", "-m", "gpt-5.6-luna", "-c", "model_reasoning_effort=low", "--ephemeral", prompt],
+                        stdin=subprocess.DEVNULL,
                         capture_output=True,
                         text=True,
-                        timeout=20,
+                        timeout=25,
+                        env=proc_env,
                     )
                     if res.returncode == 0 and res.stdout.strip():
                         txt = res.stdout.strip()
-                        m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
+                        m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
                         if m_id:
                             mgid = int(m_id.group(1))
-                            llm_source = "codex"
+                            llm_source = "codex (luna-5.6)"
                 except Exception as exc:
                     print(f"   [codex Exception] {exc}")
-
-            # 3) Gemini API fallback
-            if not mgid and HAS_GENAI:
-                api_key = os.environ.get("GEMINI_API_KEY")
-                if api_key:
-                    try:
-                        client = genai.Client(api_key=api_key)
-                        resp = client.models.generate_content(
-                            model='gemini-2.0-flash',
-                            contents=prompt,
-                            config=types.GenerateContentConfig(
-                                response_mime_type="application/json",
-                                temperature=0.0
-                            )
-                        )
-                        if resp.text:
-                            txt = resp.text
-                            m_id = re.search(r'"matched_game_id":\s*(\d+)', txt) or re.search(r'matched_game_id["\']?\s*:\s*(\d+)', txt)
-                            if m_id:
-                                mgid = int(m_id.group(1))
-                                llm_source = "Gemini"
-                    except Exception as exc:
-                        print(f"   [Gemini Exception] {exc}")
 
             if mgid:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
                 llm_matched_count += 1
                 print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
             else:
-                # Mark as unmatchable (-1) so it is not queried on every single subsequent monitor run
-                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
-                print(f"   [Unmatchable] Pick '{pick_text[:40]}' could not be matched by LLM. Marked sports_data_id = -1.")
+                is_future = bool(pdate_str and pdate_str > today_str)
+                if not is_future:
+                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                    print(f"   [Unmatchable] Pick '{pick_text[:40]}' could not be matched by LLM. Marked sports_data_id = -1.")
+                else:
+                    print(f"   [Future Pick] Pick '{pick_text[:40]}' on {pdate_str} could not be matched yet. Left unlinked for future sync.")
 
-        # Also mark any remaining unlinked picks in this batch as -1 so they are skipped in future cycles
+        # Mark any remaining unlinked picks in this batch as -1 (unless future date)
         for unlinked_pick in remaining_unlinked[5:]:
             u_mid = unlinked_pick[0]
-            cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (u_mid,))
+            u_vgid = unlinked_pick[1]
+            u_ptext = unlinked_pick[4]
+            u_created = unlinked_pick[5]
+            u_pdate = extract_match_date(u_vgid, u_ptext, u_created)
+            if not (u_pdate and u_pdate > today_str):
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (u_mid,))
 
     print("\n" + "=" * 50)
     print("Backfill Summary:")
