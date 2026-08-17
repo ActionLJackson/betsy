@@ -179,44 +179,44 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         ml_m = markets.get("moneyline")
         total_m = markets.get("total")
 
-        sp_gap = spread_m.get("combined_gap") if spread_m else None
-        ml_gap = ml_m.get("combined_gap") if ml_m else None
-        tot_gap = total_m.get("combined_gap") if total_m else None
-
         sp_src = spread_m.get("source_count", 0) if spread_m else 0
         ml_src = ml_m.get("source_count", 0) if ml_m else 0
         tot_src = total_m.get("source_count", 0) if total_m else 0
 
-        side_sources = max(1, max(sp_src, ml_src))
-        total_sources = max(1, tot_src)
-        tt_sources = max(1, max(sp_src, ml_src, tot_src))
+        sp_gap = spread_m.get("combined_gap") if (spread_m and sp_src >= 2) else None
+        ml_gap = ml_m.get("combined_gap") if (ml_m and ml_src >= 2) else None
+        tot_gap = total_m.get("combined_gap") if (total_m and tot_src >= 2) else None
+
+        side_sources = max(sp_src, ml_src)
+        total_sources = tot_src
+        tt_sources = max(sp_src, ml_src, tot_src)
 
         combined_side_gap = (sp_gap or 0) + (ml_gap or 0) if (sp_gap is not None or ml_gap is not None) else None
-        side_avg = abs(combined_side_gap) / side_sources if combined_side_gap is not None else 0.0
+        side_avg = abs(combined_side_gap) / side_sources if (combined_side_gap is not None and side_sources >= 2) else 0.0
 
-        tot_avg = abs(tot_gap) / total_sources if tot_gap is not None else 0.0
+        tot_avg = abs(tot_gap) / total_sources if (tot_gap is not None and total_sources >= 2) else 0.0
 
         combined_tt_gap = (abs(combined_side_gap or 0) + abs(tot_gap or 0)) if (combined_side_gap is not None or tot_gap is not None) else 0.0
-        tt_avg = combined_tt_gap / tt_sources
+        tt_avg = combined_tt_gap / tt_sources if tt_sources >= 2 else 0.0
 
-        # Check threshold criteria
+        # Check threshold criteria (all require min_sources >= 2)
         triggers = []
 
-        # 1. Combined Side Gap per Source > 25.0
-        if combined_side_gap is not None and side_avg > 25.0:
+        # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
+        if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
             target_team = home if combined_side_gap > 0 else away
             vs_team = away if combined_side_gap > 0 else home
             triggers.append({
                 "type": "side",
                 "key": f"{game_id}_side_25",
-                "market_key": "spread" if spread_m else "moneyline",
+                "market_key": "spread" if (spread_m and sp_src >= 2) else "moneyline",
                 "pick_key": "home" if combined_side_gap > 0 else "away",
                 "instruction": f"Take {target_team} against {vs_team}",
-                "detail": f"Side Gap/Source: {side_avg:.1f}% (>25.0%)",
+                "detail": f"Combined Side Gap/Source: {side_avg:.1f}% (>25.0%, {side_sources} sources)",
             })
 
-        # 2. Total Combined Gap per Source > 17.5
-        if tot_gap is not None and tot_avg > 17.5:
+        # 2. Total Combined Gap per Source > 17.5 (min 2 sources)
+        if tot_gap is not None and total_sources >= 2 and tot_avg > 17.5:
             direction = "OVER" if tot_gap > 0 else "UNDER"
             line_val = total_m.get("sharp_pick_label") or direction
             triggers.append({
@@ -225,11 +225,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "market_key": "total",
                 "pick_key": "over" if tot_gap > 0 else "under",
                 "instruction": f"Take {direction} {line_val}",
-                "detail": f"Total Gap/Source: {tot_avg:.1f}% (>17.5%)",
+                "detail": f"Total Gap/Source: {tot_avg:.1f}% (>17.5%, {total_sources} sources)",
             })
 
-        # 3. Combined TT Gap per Source > 35.0
-        if combined_tt_gap > 0 and tt_avg > 35.0:
+        # 3. Combined TT Gap per Source > 35.0 (min 2 sources)
+        if combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
             if combined_side_gap is not None and tot_gap is not None:
                 if combined_side_gap < 0 and tot_gap > 0:
                     rec = f"Take {away} OVER Team Total"
@@ -245,14 +245,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             triggers.append({
                 "type": "tt",
                 "key": f"{game_id}_tt_35",
-                "market_key": "spread" if spread_m else "total",
+                "market_key": "spread" if (spread_m and sp_src >= 2) else "total",
                 "pick_key": "home" if (combined_side_gap or 0) > 0 else "away",
                 "instruction": rec,
-                "detail": f"TT Gap/Source: {tt_avg:.1f}% (>35.0%)",
+                "detail": f"TT Gap/Source: {tt_avg:.1f}% (>35.0%, {tt_sources} sources)",
             })
 
-        # 4. Individual Spread Gap >= 74
-        if sp_gap is not None and abs(sp_gap) >= 74:
+        # 4. Individual Spread Gap >= 74 (min 2 sources)
+        if sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
             target_team = home if sp_gap > 0 else away
             vs_team = away if sp_gap > 0 else home
             triggers.append({
@@ -261,11 +261,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "market_key": "spread",
                 "pick_key": "home" if sp_gap > 0 else "away",
                 "instruction": f"Take {target_team} Spread against {vs_team}",
-                "detail": f"Spread Gap: {abs(sp_gap):g} (>=74)",
+                "detail": f"Spread Gap: {abs(sp_gap):g} (>=74, {sp_src} sources)",
             })
 
-        # 5. Individual Moneyline Gap >= 74
-        if ml_gap is not None and abs(ml_gap) >= 74:
+        # 5. Individual Moneyline Gap >= 74 (min 2 sources)
+        if ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
             target_team = home if ml_gap > 0 else away
             vs_team = away if ml_gap > 0 else home
             triggers.append({
@@ -274,12 +274,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "market_key": "moneyline",
                 "pick_key": "home" if ml_gap > 0 else "away",
                 "instruction": f"Take {target_team} ML against {vs_team}",
-                "detail": f"ML Gap: {abs(ml_gap):g} (>=74)",
+                "detail": f"ML Gap: {abs(ml_gap):g} (>=74, {ml_src} sources)",
             })
 
-        # 6. Unanimous VSiN Pick (No Opposition) + High Gap (Indiv Gap > 50 OR Combined Gap > 75)
+        # 6. Unanimous VSiN Pick (No Opposition) + High Gap (min 2 sources)
         for m_key, m_obj in markets.items():
             if not m_obj:
+                continue
+            m_src = m_obj.get("source_count", 0)
+            if m_src < 2:
                 continue
             v_side = m_obj.get("vsin_consensus_side")
             is_disagree = m_obj.get("vsin_disagreement")
@@ -312,7 +315,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         "market_key": m_key,
                         "pick_key": v_side,
                         "instruction": f"VSiN Pick ({v_side.upper()}): Take {target_label}",
-                        "detail": f"VSiN + High Gap: {gap_mag:g} (>50/75)",
+                        "detail": f"VSiN + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
                     })
 
         for trig in triggers:

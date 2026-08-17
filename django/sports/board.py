@@ -262,7 +262,7 @@ def parse_board_date(value):
         return date.today()
 
 
-def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None):
+def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None, ai_model="moe"):
     sport = (sport or "ALL").upper()
     if is_historical and start_date and end_date:
         params = [start_date, end_date]
@@ -290,7 +290,7 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
         board_rows = [r for r in board_rows if r.get("is_final")]
     else:
         board_rows = [r for r in board_rows if not r.get("is_final")]
-    attach_vsin_picks(board_rows)
+    attach_vsin_picks(board_rows, model_type=ai_model)
     apply_vsin_consensus(board_rows)
     return board_rows
 
@@ -325,7 +325,19 @@ def match_person_names(n1, n2):
     return bool(s1 and s2 and (s1.issubset(s2) or s2.issubset(s1)))
 
 
-def attach_vsin_picks(rows):
+def resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type="moe"):
+    if model_type == "openai":
+        return sc_openai if sc_openai is not None else avg_score
+    elif model_type == "gemini":
+        return sc_gemini if sc_gemini is not None else avg_score
+    elif model_type in ("oss", "gpt_oss"):
+        return sc_ai if sc_ai is not None else avg_score
+    elif model_type == "claude":
+        return sc_claude if sc_claude is not None else avg_score
+    return avg_score
+
+
+def attach_vsin_picks(rows, model_type="moe"):
     if not rows:
         return
     game_ids = [r["id"] for r in rows if r.get("id")]
@@ -334,7 +346,8 @@ def attach_vsin_picks(rows):
 
     sql = """
         SELECT d.id AS game_id,
-               p.expert_name, p.pick_text, p.average_score, p.prop, p.mid, p.vsingameid
+               p.expert_name, p.pick_text, p.average_score, p.prop, p.mid, p.vsingameid,
+               p.score_openai, p.score_gemini, p.score_claude, p.score_ai
         FROM temp.picks p
         JOIN sports.data d ON (
             (
@@ -365,9 +378,21 @@ def attach_vsin_picks(rows):
     with connection.cursor() as cursor:
         try:
             cursor.execute(sql, [tuple(game_ids)])
-            for gid, expert, pick_text, avg_score, is_prop, mid, vsingameid in cursor.fetchall():
-                if not gid:
+            for row_tuple in cursor.fetchall():
+                if not row_tuple or not row_tuple[0]:
                     continue
+                gid = row_tuple[0]
+                expert = row_tuple[1]
+                pick_text = row_tuple[2]
+                avg_score = row_tuple[3]
+                is_prop = row_tuple[4]
+                mid = row_tuple[5]
+                vsingameid = row_tuple[6]
+                sc_openai = row_tuple[7] if len(row_tuple) > 7 else None
+                sc_gemini = row_tuple[8] if len(row_tuple) > 8 else None
+                sc_claude = row_tuple[9] if len(row_tuple) > 9 else None
+                sc_ai = row_tuple[10] if len(row_tuple) > 10 else None
+
                 if gid not in picks_by_game:
                     picks_by_game[gid] = []
 
@@ -379,13 +404,14 @@ def attach_vsin_picks(rows):
                 seen_keys.add(dedup_key)
 
                 is_prop_flag = is_derivative_or_prop(clean_text, is_prop)
+                resolved_sc = resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
 
                 picks_by_game[gid].append({
                     "mid": mid,
                     "expert": expert_clean,
                     "text": clean_text or "",
                     "raw_text": pick_text or "",
-                    "score": avg_score,
+                    "score": resolved_sc,
                     "is_prop": is_prop_flag,
                     "vsingameid": vsingameid or "",
                 })
@@ -395,7 +421,8 @@ def attach_vsin_picks(rows):
         # Fallback in-memory matching for recent unlinked / orphaned picks (e.g. moved tennis matches)
         try:
             cursor.execute("""
-                SELECT p.mid, p.vsingameid, p.sport, p.expert_name, p.pick_text, p.created_at, p.average_score, p.prop
+                SELECT p.mid, p.vsingameid, p.sport, p.expert_name, p.pick_text, p.created_at, p.average_score, p.prop,
+                       p.score_openai, p.score_gemini, p.score_claude, p.score_ai
                 FROM temp.picks p
                 WHERE (p.sports_data_id IS NULL OR p.sports_data_id <= 0)
                   AND p.created_at >= CURRENT_DATE - INTERVAL '4 days'
@@ -404,7 +431,19 @@ def attach_vsin_picks(rows):
             """)
             unmatched_picks = cursor.fetchall()
             for pick in unmatched_picks:
-                p_mid, p_vsid, p_sport, p_expert, p_text, p_created, p_avg, p_prop = pick
+                p_mid = pick[0]
+                p_vsid = pick[1]
+                p_sport = pick[2]
+                p_expert = pick[3]
+                p_text = pick[4]
+                p_created = pick[5]
+                p_avg = pick[6]
+                p_prop = pick[7]
+                sc_openai = pick[8] if len(pick) > 8 else None
+                sc_gemini = pick[9] if len(pick) > 9 else None
+                sc_claude = pick[10] if len(pick) > 10 else None
+                sc_ai = pick[11] if len(pick) > 11 else None
+
                 clean_ptext = clean_vsin_pick_text(p_text)
                 clean_for_match = re.sub(r'\([^)]*\)', '', clean_ptext)
                 clean_for_match = re.sub(r'\[\s*\d+(?:\.\d+)?\s+units?\s*\]', '', clean_for_match, flags=re.IGNORECASE)
@@ -449,12 +488,13 @@ def attach_vsin_picks(rows):
                         dedup_key = (gid, expert_clean.lower(), clean_ptext.lower())
                         if dedup_key not in seen_keys:
                             seen_keys.add(dedup_key)
+                            resolved_sc = resolve_pick_score(p_avg, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
                             picks_by_game[gid].append({
                                 "mid": p_mid,
                                 "expert": expert_clean,
                                 "text": clean_ptext or "",
                                 "raw_text": p_text or "",
-                                "score": p_avg,
+                                "score": resolved_sc,
                                 "is_prop": is_derivative_or_prop(clean_ptext, p_prop),
                                 "vsingameid": p_vsid or "",
                             })
@@ -597,48 +637,51 @@ def is_actionable_game(r, window_minutes=30, now=None):
     ml_m = markets.get("moneyline")
     total_m = markets.get("total")
 
-    sp_gap = spread_m.get("combined_gap") if spread_m else None
-    ml_gap = ml_m.get("combined_gap") if ml_m else None
-    tot_gap = total_m.get("combined_gap") if total_m else None
-
     sp_src = spread_m.get("source_count", 0) if spread_m else 0
     ml_src = ml_m.get("source_count", 0) if ml_m else 0
     tot_src = total_m.get("source_count", 0) if total_m else 0
 
-    side_sources = max(1, max(sp_src, ml_src))
-    total_sources = max(1, tot_src)
-    tt_sources = max(1, max(sp_src, ml_src, tot_src))
+    sp_gap = spread_m.get("combined_gap") if (spread_m and sp_src >= 2) else None
+    ml_gap = ml_m.get("combined_gap") if (ml_m and ml_src >= 2) else None
+    tot_gap = total_m.get("combined_gap") if (total_m and tot_src >= 2) else None
+
+    side_sources = max(sp_src, ml_src)
+    total_sources = tot_src
+    tt_sources = max(sp_src, ml_src, tot_src)
 
     combined_side_gap = (sp_gap or 0) + (ml_gap or 0) if (sp_gap is not None or ml_gap is not None) else None
-    side_avg = abs(combined_side_gap) / side_sources if combined_side_gap is not None else 0.0
-    tot_avg = abs(tot_gap) / total_sources if tot_gap is not None else 0.0
+    side_avg = abs(combined_side_gap) / side_sources if (combined_side_gap is not None and side_sources >= 2) else 0.0
+    tot_avg = abs(tot_gap) / total_sources if (tot_gap is not None and total_sources >= 2) else 0.0
 
     combined_tt_gap = (abs(combined_side_gap or 0) + abs(tot_gap or 0)) if (combined_side_gap is not None or tot_gap is not None) else 0.0
-    tt_avg = combined_tt_gap / tt_sources
+    tt_avg = combined_tt_gap / tt_sources if tt_sources >= 2 else 0.0
 
-    # Trigger 1: Side avg > 25.0
-    if combined_side_gap is not None and side_avg > 25.0:
+    # Trigger 1: Side avg > 25.0 (min 2 sources)
+    if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
         return True
 
-    # Trigger 2: Total avg > 17.5
-    if tot_gap is not None and tot_avg > 17.5:
+    # Trigger 2: Total avg > 17.5 (min 2 sources)
+    if tot_gap is not None and total_sources >= 2 and tot_avg > 17.5:
         return True
 
-    # Trigger 3: TT avg > 35.0
-    if combined_tt_gap > 0 and tt_avg > 35.0:
+    # Trigger 3: TT avg > 35.0 (min 2 sources)
+    if combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
         return True
 
-    # Trigger 4: Individual Spread gap >= 74
-    if sp_gap is not None and abs(sp_gap) >= 74:
+    # Trigger 4: Individual Spread gap >= 74 (min 2 sources)
+    if sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
         return True
 
-    # Trigger 5: Individual Moneyline gap >= 74
-    if ml_gap is not None and abs(ml_gap) >= 74:
+    # Trigger 5: Individual Moneyline gap >= 74 (min 2 sources)
+    if ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
         return True
 
-    # Trigger 6: Unanimous VSiN pick + high gap
+    # Trigger 6: Unanimous VSiN pick + high gap (min 2 sources)
     for m_key, m_obj in markets.items():
         if not m_obj:
+            continue
+        m_src = m_obj.get("source_count", 0)
+        if m_src < 2:
             continue
         v_side = m_obj.get("vsin_consensus_side")
         is_disagree = m_obj.get("vsin_disagreement")
@@ -987,7 +1030,7 @@ def sort_board_rows(rows, sort_key):
     return sorted(rows, key=sort_value)
 
 
-def is_ai_graded_game(row, thresh=0.0):
+def is_ai_graded_game(row, thresh=0.0, model_type="moe"):
     try:
         min_thresh = float(thresh)
     except (ValueError, TypeError):
@@ -1065,7 +1108,23 @@ def is_top_signal_game(row, thresh=85):
     return False
 
 
-def is_combined_signal_game(row, min_combined_side=100, min_tt=150):
+def parse_market_line_number(market):
+    if not market:
+        return 0.0
+    line_val = market.get("line")
+    if line_val is not None:
+        try:
+            return float(line_val)
+        except (ValueError, TypeError):
+            pass
+    line_lbl = str(market.get("line_label") or "")
+    try:
+        return float(line_lbl.replace("+", "").strip())
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1):
     try:
         min_side_val = float(min_combined_side)
     except (ValueError, TypeError):
@@ -1074,42 +1133,185 @@ def is_combined_signal_game(row, min_combined_side=100, min_tt=150):
         min_tt_val = float(min_tt)
     except (ValueError, TypeError):
         min_tt_val = 150.0
+    try:
+        min_src = int(min_sources)
+    except (ValueError, TypeError):
+        min_src = 1
 
     markets = row.get("markets", [])
-    spread_m = markets[0] if len(markets) > 0 else None
-    ml_m = markets[1] if len(markets) > 1 else None
-    total_m = markets[2] if len(markets) > 2 else None
+    spread_m = next((m for m in markets if m.get("key") == "spread"), None)
+    ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
+    total_m = next((m for m in markets if m.get("key") == "total"), None)
 
-    sp_gap = spread_m.get("combined_gap") if spread_m else None
-    ml_gap = ml_m.get("combined_gap") if ml_m else None
-    tot_gap = total_m.get("combined_gap") if total_m else None
+    sp_src = spread_m.get("source_count", 0) if spread_m else 0
+    ml_src = ml_m.get("source_count", 0) if ml_m else 0
+    tot_src = total_m.get("source_count", 0) if total_m else 0
 
+    sp_gap = spread_m.get("combined_gap") if (spread_m and sp_src >= min_src) else None
+    ml_gap = ml_m.get("combined_gap") if (ml_m and ml_src >= min_src) else None
+    tot_gap = total_m.get("combined_gap") if (total_m and tot_src >= min_src) else None
+
+    combined_side_gap = None
     if sp_gap is not None and ml_gap is not None:
-        side_mag = abs(float(sp_gap) + float(ml_gap))
+        combined_side_gap = float(sp_gap) + float(ml_gap)
+    elif sp_gap is not None:
+        combined_side_gap = float(sp_gap)
+    elif ml_gap is not None:
+        combined_side_gap = float(ml_gap)
+
+    side_qualifies = False
+    side_excess = -1.0
+    if combined_side_gap is not None:
+        side_mag = abs(combined_side_gap)
         if side_mag >= min_side_val:
-            return True
-        if tot_gap is not None and (side_mag + abs(float(tot_gap))) >= min_tt_val:
-            return True
-    elif sp_gap is not None and abs(float(sp_gap)) >= min_side_val:
-        return True
-    elif ml_gap is not None and abs(float(ml_gap)) >= min_side_val:
-        return True
+            side_qualifies = True
+            side_excess = side_mag - min_side_val
 
-    return False
+    tt_qualifies = False
+    tt_excess = -1.0
+    if combined_side_gap is not None and tot_gap is not None:
+        tt_mag = abs(combined_side_gap) + abs(float(tot_gap))
+        if tt_mag >= min_tt_val:
+            tt_qualifies = True
+            tt_excess = tt_mag - min_tt_val
+
+    if not side_qualifies and not tt_qualifies:
+        return {
+            "qualifies": False,
+            "chosen_type": None,
+            "chosen_market_key": None,
+            "recommended_pick": None,
+            "badge_text": None,
+            "outcome": None,
+        }
+
+    # If both qualify, choose the one that exceeds the threshold more
+    if side_qualifies and tt_qualifies:
+        chosen_type = "tt" if (tt_excess > side_excess) else "side"
+    elif tt_qualifies:
+        chosen_type = "tt"
+    else:
+        chosen_type = "side"
+
+    home_team = row.get("home_team") or "Home"
+    away_team = row.get("away_team") or "Away"
+
+    if chosen_type == "side":
+        chosen_market_key = "spread"
+        recommended_pick = "home" if combined_side_gap > 0 else "away"
+        pick_team = home_team if recommended_pick == "home" else away_team
+        badge_text = f"*Combined Side/ATS ({pick_team})"
+
+        outcome = None
+        spread_winning = spread_m.get("winning_side") if spread_m else None
+        if spread_winning:
+            outcome = "win" if (recommended_pick == spread_winning) else "loss"
+
+        return {
+            "qualifies": True,
+            "chosen_type": "side",
+            "chosen_market_key": chosen_market_key,
+            "recommended_pick": recommended_pick,
+            "badge_text": badge_text,
+            "outcome": outcome,
+        }
+    else:  # chosen_type == "tt"
+        chosen_market_key = "total"
+        raw_tot_gap = float(tot_gap)
+        if combined_side_gap > 0 and raw_tot_gap > 0:
+            target_team_key = "home"
+            target_dir = "over"
+        elif combined_side_gap > 0 and raw_tot_gap < 0:
+            target_team_key = "away"
+            target_dir = "under"
+        elif combined_side_gap < 0 and raw_tot_gap > 0:
+            target_team_key = "away"
+            target_dir = "over"
+        else:  # combined_side_gap < 0 and raw_tot_gap < 0
+            target_team_key = "home"
+            target_dir = "under"
+
+        target_team_name = home_team if target_team_key == "home" else away_team
+        recommended_pick = target_dir
+        badge_text = f"*Combined TT: {target_team_name} {target_dir.upper()}"
+
+        outcome = None
+        away_score = row.get("away_score")
+        home_score = row.get("home_score")
+        if away_score is not None and home_score is not None:
+            try:
+                a_sc = float(away_score)
+                h_sc = float(home_score)
+                tot_line = parse_market_line_number(total_m)
+                spd_line = parse_market_line_number(spread_m)
+
+                if tot_line <= 0:
+                    tot_line = a_sc + h_sc
+
+                implied_home_tt = (tot_line - spd_line) / 2.0
+                implied_away_tt = (tot_line + spd_line) / 2.0
+
+                actual_score = h_sc if target_team_key == "home" else a_sc
+                tt_line = implied_home_tt if target_team_key == "home" else implied_away_tt
+
+                if target_dir == "over":
+                    if actual_score > tt_line:
+                        outcome = "win"
+                    elif actual_score < tt_line:
+                        outcome = "loss"
+                    else:
+                        outcome = "push"
+                else:  # target_dir == "under"
+                    if actual_score < tt_line:
+                        outcome = "win"
+                    elif actual_score > tt_line:
+                        outcome = "loss"
+                    else:
+                        outcome = "push"
+            except Exception:
+                pass
+
+        if outcome is None:
+            tot_winning = total_m.get("winning_side") if total_m else None
+            if tot_winning:
+                outcome = "win" if (recommended_pick == tot_winning) else "loss"
+
+        return {
+            "qualifies": True,
+            "chosen_type": "tt",
+            "chosen_market_key": chosen_market_key,
+            "recommended_pick": recommended_pick,
+            "badge_text": badge_text,
+            "outcome": outcome,
+        }
 
 
-def is_per_source_game(row, thresh=21.5):
+def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1):
+    return evaluate_combined_signal_game(
+        row,
+        min_combined_side=min_combined_side,
+        min_tt=min_tt,
+        min_sources=min_sources,
+    )["qualifies"]
+
+
+def is_per_source_game(row, thresh=25.0, min_sources=1):
     try:
         thresh_val = float(thresh)
     except (ValueError, TypeError):
-        thresh_val = 21.5
+        thresh_val = 25.0
+
+    try:
+        min_src = int(min_sources)
+    except (ValueError, TypeError):
+        min_src = 1
 
     for m in row.get("markets", []):
         gap = m.get("combined_gap")
         cnt = m.get("source_count", 0)
-        if gap is not None and cnt and cnt > 0:
-            avg_gap = abs(float(gap)) / float(cnt)
-            if avg_gap >= thresh_val:
+        if gap is not None and cnt and cnt >= min_src and cnt >= 1:
+            req_gap = max(2, cnt) * thresh_val
+            if abs(float(gap)) >= req_gap:
                 return True
     return False
 
@@ -1250,7 +1452,7 @@ class GameSummaryRef(str):
         obj.game_id = game_id
         obj.anchor = f"game-{game_id}"
         return obj
-def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=150, per_source_thresh=21.5, ai_thresh=7.0):
+def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe"):
     market_count = 0
     strong_count = 0
     watch_count = 0
@@ -1282,6 +1484,11 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     combined_losses = 0
     per_source_wins = 0
     per_source_losses = 0
+
+    try:
+        min_src = int(min_sources)
+    except (ValueError, TypeError):
+        min_src = 1
 
     for row in rows:
         game_id = row.get("id")
@@ -1358,7 +1565,7 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                 }
 
             # Single market top signal check (Spread, Moneyline, or Game Total >= min_side_gap, e.g. >=85)
-            if gap_magnitude >= min_side_gap:
+            if gap_magnitude >= min_side_gap and market.get("source_count", 0) >= min_src:
                 disp_g, disp_m = format_top_signal_display(row, market)
                 label_str = f"{disp_g} (Gap: {gap_magnitude:g})"
                 if label_str not in seen_top_signal_labels:
@@ -1385,10 +1592,10 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
         if has_ai_grade:
             ai_graded_games.add(game_id)
 
-        # Check Combined Side (Spread + ML) Gap
-        sp_gap = spread_m.get("combined_gap") if spread_m else None
-        ml_gap = ml_m.get("combined_gap") if ml_m else None
-        tot_gap = total_m.get("combined_gap") if total_m else None
+        # Check Combined Side (Spread + ML) Gap respecting min_sources
+        sp_gap = spread_m.get("combined_gap") if (spread_m and spread_m.get("source_count", 0) >= min_src) else None
+        ml_gap = ml_m.get("combined_gap") if (ml_m and ml_m.get("source_count", 0) >= min_src) else None
+        tot_gap = total_m.get("combined_gap") if (total_m and total_m.get("source_count", 0) >= min_src) else None
 
         combined_side_gap = None
         if sp_gap is not None and ml_gap is not None:
@@ -1446,11 +1653,27 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                     seen_top_signal_labels.add(label_str)
                     top_signals_candidates.append((tt_magnitude, GameSummaryRef(label_str, game_id)))
 
+
+        # Check Combined Signal Game (Graded once per game!)
+        comb_eval = evaluate_combined_signal_game(
+            row,
+            min_combined_side=min_combined_side_gap,
+            min_tt=min_tt_gap,
+            min_sources=min_src,
+        )
+        if comb_eval["qualifies"] and comb_eval["outcome"] in ("win", "loss"):
+            if comb_eval["outcome"] == "win":
+                combined_wins += 1
+            elif comb_eval["outcome"] == "loss":
+                combined_losses += 1
+
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
             winning_side = market.get("winning_side")
             if not winning_side:
                 continue
+
+            market_src_cnt = market.get("source_count", 0)
 
             vsin_side = market.get("vsin_consensus_side")
             if vsin_side:
@@ -1475,31 +1698,16 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
 
             gap = market.get("combined_gap")
             sharp_pick = market.get("sharp_pick")
-            if gap is not None and abs(float(gap)) >= min_side_gap and sharp_pick:
+            if gap is not None and abs(float(gap)) >= min_side_gap and sharp_pick and market_src_cnt >= min_src:
                 if sharp_pick == winning_side:
                     top_signal_wins += 1
                 else:
                     top_signal_losses += 1
 
-            # Combined Side & Team Total outcomes
-            if market.get("key") in ("spread", "moneyline") and combined_side_gap is not None and abs(combined_side_gap) >= min_combined_side_gap and sharp_pick:
-                if sharp_pick == winning_side:
-                    combined_wins += 1
-                else:
-                    combined_losses += 1
-            elif market.get("key") == "total" and combined_side_gap is not None and tot_gap is not None:
-                tt_mag = abs(combined_side_gap) + abs(tot_gap)
-                if tt_mag >= min_tt_gap and sharp_pick:
-                    if sharp_pick == winning_side:
-                        combined_wins += 1
-                    else:
-                        combined_losses += 1
-
-            # Per-Source outcomes (Avg signed gap per source >= per_source_thresh)
-            src_cnt = market.get("source_count", 0)
-            if gap is not None and src_cnt and src_cnt > 0 and sharp_pick:
-                avg_src_gap = abs(float(gap)) / float(src_cnt)
-                if avg_src_gap >= per_source_thresh:
+            # Per-Source outcomes (min gap = max(2, market_src_cnt) * per_source_thresh, and market_src_cnt >= min_src)
+            if gap is not None and market_src_cnt and market_src_cnt >= min_src and market_src_cnt >= 1 and sharp_pick:
+                req_gap = max(2, market_src_cnt) * float(per_source_thresh)
+                if abs(float(gap)) >= req_gap:
                     if sharp_pick == winning_side:
                         per_source_wins += 1
                     else:
@@ -1799,7 +2007,7 @@ def get_opposite_side(side):
     return opposites.get(side, side)
 
 
-def fetch_betsy_ai_scores(rows):
+def fetch_betsy_ai_scores(rows, model_type="moe"):
     if not rows:
         return
     game_ids = [r["id"] for r in rows if r.get("id")]
@@ -1819,6 +2027,11 @@ def fetch_betsy_ai_scores(rows):
         key = (snap.sports_data_id, snap.market)
         if key not in latest_by_key:
             attempts = [a for a in snap.attempts.all() if a.status == "complete" and a.score is not None]
+            if model_type and model_type not in ("moe", "all"):
+                if model_type in ("oss", "gpt_oss"):
+                    attempts = [a for a in attempts if a.provider in ("gpt_oss", "oss")]
+                else:
+                    attempts = [a for a in attempts if a.provider == model_type]
             if attempts:
                 scores = [a.score for a in attempts]
                 avg_score = round(sum(scores) / len(scores), 1)
@@ -1831,16 +2044,19 @@ def fetch_betsy_ai_scores(rows):
         gid = r.get("id")
         for m in r.get("markets", []):
             mkey = m.get("key")
-            betsy_data = latest_by_key.get((gid, mkey))
-            if betsy_data:
+            if (gid, mkey) in latest_by_key:
+                betsy_data = latest_by_key[(gid, mkey)]
                 score = betsy_data["score"]
                 orig_pick = betsy_data["pick"]
                 m["betsy_ai_score"] = score
+                m["betsy_ai_model"] = model_type
 
                 if score >= 7.5:
                     m["betsy_side"] = orig_pick
                 elif score <= 2.5:
                     m["betsy_side"] = get_opposite_side(orig_pick)
+                else:
+                    m.pop("betsy_side", None)
 
 
 def apply_vsin_consensus(rows):
@@ -1909,8 +2125,8 @@ def apply_vsin_consensus(rows):
                 m["vsin_consensus_label"] = f"VSiN Disagreement ({count} picks)"
 
 
-def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, thresh=85, min_combined_side=100, min_tt=150, per_source_thresh=21.5, ai_thresh=7.0):
-    fetch_betsy_ai_scores(rows)
+def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, thresh=85, min_combined_side=100, min_tt=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe"):
+    fetch_betsy_ai_scores(rows, model_type=model_type)
 
     try:
         thresh_val = float(thresh)
@@ -1930,23 +2146,26 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
     try:
         per_source_val = float(per_source_thresh)
     except (ValueError, TypeError):
-        per_source_val = 21.5
+        per_source_val = 25.0
 
     try:
         ai_thresh_val = float(ai_thresh)
     except (ValueError, TypeError):
-        ai_thresh_val = 7.0
+        ai_thresh_val = 7.8
+
+    try:
+        min_src = int(min_sources)
+    except (ValueError, TypeError):
+        min_src = 1
 
     for row in rows:
         markets = row.get("markets", [])
-        spread_m = markets[0] if len(markets) > 0 else None
-        ml_m = markets[1] if len(markets) > 1 else None
-        total_m = markets[2] if len(markets) > 2 else None
-
-        sp_gap = spread_m.get("combined_gap") if spread_m else None
-        ml_gap = ml_m.get("combined_gap") if ml_m else None
-        tot_gap = total_m.get("combined_gap") if total_m else None
-        combined_side_gap = (sp_gap or 0) + (ml_gap or 0) if (sp_gap is not None or ml_gap is not None) else None
+        comb_eval = evaluate_combined_signal_game(
+            row,
+            min_combined_side=min_side_val,
+            min_tt=min_tt_val,
+            min_sources=min_src,
+        )
 
         for market in markets:
             betsy_sc = market.get("betsy_ai_score")
@@ -1970,21 +2189,23 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             gap = market.get("combined_gap")
             sharp_pick = market.get("sharp_pick")
             src_cnt = market.get("source_count", 0)
+            m_key = market.get("key")
 
             # Determine eval_side based on active filter
             eval_side = None
             if active_filter == "top_signal":
-                if gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
+                if src_cnt >= min_src and gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
                     eval_side = sharp_pick
             elif active_filter == "combined":
-                if market.get("key") in ("spread", "moneyline") and combined_side_gap is not None and abs(combined_side_gap) >= min_side_val and sharp_pick:
-                    eval_side = sharp_pick
-                elif market.get("key") == "total" and combined_side_gap is not None and tot_gap is not None:
-                    if (abs(combined_side_gap) + abs(tot_gap)) >= min_tt_val and sharp_pick:
-                        eval_side = sharp_pick
+                if comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key:
+                    eval_side = comb_eval["recommended_pick"]
+                    market["is_combined_chosen"] = True
+                    market["combined_badge"] = comb_eval["badge_text"]
             elif active_filter == "per_source":
-                if gap is not None and src_cnt and src_cnt > 0 and (abs(float(gap)) / float(src_cnt)) >= per_source_val and sharp_pick:
-                    eval_side = sharp_pick
+                if src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
+                    req_gap = max(2, src_cnt) * per_source_val
+                    if abs(float(gap)) >= req_gap:
+                        eval_side = sharp_pick
             elif active_filter == "ai":
                 if betsy_side and betsy_sc is not None and float(betsy_sc) >= ai_thresh_val:
                     eval_side = betsy_side
@@ -1994,17 +2215,18 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 if vsin_side:
                     eval_side = vsin_side
             else:
-                # Default priority: Top Signal >= 85 -> AI >= 7.0 -> VSiN unanimous
-                if gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
+                # Default priority: Top Signal >= 85 -> AI >= 7.8 -> VSiN unanimous
+                if src_cnt >= min_src and gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
                     eval_side = sharp_pick
                 elif betsy_side and betsy_sc is not None and float(betsy_sc) >= ai_thresh_val:
                     eval_side = betsy_side
                 elif vsin_side:
                     eval_side = vsin_side
 
-            if winning_side:
+            is_final_outcome = bool(winning_side or (active_filter == "combined" and comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key and comb_eval["outcome"]))
+            if is_final_outcome:
                 # 1. VSiN Tally Status
-                if vsin_side:
+                if vsin_side and winning_side:
                     if vsin_side == winning_side:
                         market["is_vsin_win"] = True
                     else:
@@ -2016,29 +2238,33 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                     ai_tally_pick = betsy_side
                 elif vsin_side and vsin_sc is not None and float(vsin_sc) >= ai_thresh_val:
                     ai_tally_pick = vsin_side
-                if ai_tally_pick:
+                if ai_tally_pick and winning_side:
                     if ai_tally_pick == winning_side:
                         market["is_betsy_win"] = True
                     else:
                         market["is_betsy_loss"] = True
 
                 # 3. Gap 85+ Tally Status
-                if gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
+                if gap is not None and abs(float(gap)) >= thresh_val and sharp_pick and winning_side:
                     if sharp_pick == winning_side:
                         market["is_gap75_win"] = True
                     else:
                         market["is_gap75_loss"] = True
 
                 # Overall Card Highlighting based on evaluated pick
-                if eval_side:
+                if active_filter == "combined" and comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key:
+                    if comb_eval["outcome"] == "win":
+                        market["is_win"] = True
+                    elif comb_eval["outcome"] == "loss":
+                        market["is_loss"] = True
+                elif eval_side and winning_side:
                     if eval_side == winning_side:
                         market["is_win"] = True
                         if eval_side == vsin_side:
                             market["is_vsin_win"] = True
                     else:
                         market["is_loss"] = True
-                else:
-                    # No active evaluated pick on this market -> highlight winning prediction button in Gold
+                elif winning_side:
                     for opt in market["pick_options"]:
                         if opt["value"] == winning_side:
                             opt["is_winning_option"] = True

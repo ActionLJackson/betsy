@@ -11,6 +11,7 @@ import time
 
 import psycopg2
 import requests
+from thefuzz import fuzz
 
 from pikkit_get_league import fetch_event_foryou, load_dotenv
 from pikkit_splits.import_to_pgsql import match_team
@@ -238,12 +239,33 @@ def validate_matchup(row, values):
     sport = (row["sport"] or "")[:3].upper()
     away_match = match_team(values["away_name"], candidates, sport)
     home_match = match_team(values["home_name"], candidates, sport)
-    if away_match != row["away_team"] or home_match != row["home_team"]:
-        raise ValueError(
-            "Pikkit matchup does not match sports.data row: "
-            f"{values['away_name']} ({away_match}) @ {values['home_name']} ({home_match}) "
-            f"!= {row['away_team']} @ {row['home_team']}"
-        )
+    
+    if away_match == row["away_team"] and home_match == row["home_team"]:
+        return True
+
+    # Check reversed / inverted matchup
+    away_match_inv = match_team(values["away_name"], [row["home_team"]], sport)
+    home_match_inv = match_team(values["home_name"], [row["away_team"]], sport)
+    if away_match_inv == row["home_team"] and home_match_inv == row["away_team"]:
+        return True
+
+    # Fallback fuzzy word overlap check
+    away_raw = (values.get("away_name") or "").lower()
+    home_raw = (values.get("home_name") or "").lower()
+    db_away = (row.get("away_team") or "").lower()
+    db_home = (row.get("home_team") or "").lower()
+
+    away_score = fuzz.token_set_ratio(away_raw, db_away)
+    home_score = fuzz.token_set_ratio(home_raw, db_home)
+
+    if away_score >= 60 and home_score >= 60:
+        return True
+
+    raise ValueError(
+        "Pikkit matchup does not match sports.data row: "
+        f"{values['away_name']} ({away_match}) @ {values['home_name']} ({home_match}) "
+        f"!= {row['away_team']} @ {row['home_team']}"
+    )
 
 
 def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False, delay=2.0):
@@ -291,7 +313,12 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
         print(f"Row {row['id']}: Pikkit returned a different event ID.", file=sys.stderr)
         return False
 
-    validate_matchup(row, values)
+    try:
+        validate_matchup(row, values)
+    except ValueError as val_err:
+        print(f"Row {row['id']}: Matchup validation warning: {val_err}. Skipping...", file=sys.stderr)
+        return False
+
     values.update({"event_id": event_id, "sports_data_id": row["id"]})
 
     if dry_run:
@@ -390,12 +417,15 @@ def main():
                 print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
                 count = 0
                 for r in rows:
-                    if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
-                        count += 1
+                    try:
+                        if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
+                            count += 1
+                    except Exception as exc:
+                        print(f"Row {r.get('id')}: Refresh error: {exc}", file=sys.stderr)
                 print(f"Finished refreshing {count}/{len(rows)} games.")
                 return 0
 
-    except (ValueError, TypeError) as exc:
+    except Exception as exc:
         print(f"Pikkit refresh failed: {exc}", file=sys.stderr)
         return 1
     finally:

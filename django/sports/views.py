@@ -323,23 +323,64 @@ def reset_password(request):
 
 TOP_THRESHOLD_CHOICES = [
     ("85_125_150", "Top Signals: Indiv ≥85 / Side ≥125 / TT ≥150"),
+    ("85_100_175", "Top Signals: Indiv ≥85 / Side ≥100 / TT ≥175"),
     ("75_125_150", "Top Signals: Indiv ≥75 / Side ≥125 / TT ≥150"),
     ("100_125_150", "Top Signals: Indiv ≥100 / Side ≥125 / TT ≥150"),
     ("100_150_200", "Top Signals: Indiv ≥100 / Side ≥150 / TT ≥200"),
     ("50_100_125", "Top Signals: Indiv ≥50 / Side ≥100 / TT ≥125"),
 ]
 
+COMBINED_THRESHOLD_CHOICES = [
+    ("100_150", "Side ≥100 / TT ≥150 (Default)"),
+    ("100_175", "Side ≥100 / TT ≥175"),
+    ("125_150", "Side ≥125 / TT ≥150"),
+    ("125_200", "Side ≥125 / TT ≥200"),
+    ("100_200", "Side ≥100 / TT ≥200"),
+    ("85_125", "Side ≥85 / TT ≥125"),
+    ("75_125", "Side ≥75 / TT ≥125"),
+    ("50_100", "Side ≥50 / TT ≥100"),
+]
+
 PER_SOURCE_THRESHOLD_CHOICES = [
-    ("21.5", "Avg Gap: ≥21.5 / source (Default: 85/4src)"),
-    ("25.0", "Avg Gap: ≥25.0 / source (100/4src)"),
-    ("20.0", "Avg Gap: ≥20.0 / source (80/4src)"),
-    ("18.0", "Avg Gap: ≥18.0 / source (72/4src)"),
-    ("15.0", "Avg Gap: ≥15.0 / source (60/4src)"),
-    ("10.0", "Avg Gap: ≥10.0 / source (40/4src)"),
+    ("25.0", "Avg Gap: ≥25.0 / source (Default)"),
+    ("22.5", "Avg Gap: ≥22.5 / source"),
+    ("27.5", "Avg Gap: ≥27.5 / source"),
+    ("30.0", "Avg Gap: ≥30.0 / source"),
+]
+
+AI_MODEL_CHOICES = [
+    ("moe", "MoE (Average All)"),
+    ("openai", "OpenAI"),
+    ("gemini", "Gemini"),
+    ("oss", "OSS (GPT-OSS 120B)"),
+    ("claude", "Claude"),
+]
+
+AI_THRESH_CHOICES = [
+    ("7.8", "≥ 7.8 (Default)"),
+    ("8.5", "≥ 8.5"),
+    ("8.0", "≥ 8.0"),
+    ("7.5", "≥ 7.5"),
+    ("7.0", "≥ 7.0"),
+    ("6.5", "≥ 6.5"),
+    ("6.0", "≥ 6.0"),
+    ("5.0", "≥ 5.0"),
 ]
 
 
-def _render_board(request, is_historical=False):
+def is_admin_user(user):
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+        return True
+    try:
+        profile = UserProfile.objects.get(user=user)
+        return profile.role == 'ADMIN'
+    except Exception:
+        return False
+
+
+def _render_board(request, is_historical=False, is_beta=False):
     selected_date = parse_board_date(request.GET.get("date"))
     selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
@@ -359,10 +400,25 @@ def _render_board(request, is_historical=False):
             max(MIN_SOURCE_CHOICES),
         )
 
-    selected_top_threshold = request.GET.get("top_threshold") or "85_125_150"
-    valid_thresholds = {c[0] for c in TOP_THRESHOLD_CHOICES}
-    if selected_top_threshold not in valid_thresholds:
-        selected_top_threshold = "85_125_150"
+    if is_historical:
+        threshold_choices = COMBINED_THRESHOLD_CHOICES
+        default_top_thresh = "100_150"
+    else:
+        threshold_choices = TOP_THRESHOLD_CHOICES
+        default_top_thresh = "85_125_150"
+
+    selected_top_threshold = request.GET.get("top_threshold")
+    if not selected_top_threshold:
+        raw_s = request.GET.get("side_thresh") or request.GET.get("combined_side")
+        raw_t = request.GET.get("tt_thresh") or request.GET.get("combined_tt")
+        if raw_s and raw_t:
+            candidate = f"{raw_s}_{raw_t}"
+            if candidate in {c[0] for c in threshold_choices}:
+                selected_top_threshold = candidate
+
+    valid_thresholds = {c[0] for c in threshold_choices}
+    if not selected_top_threshold or selected_top_threshold not in valid_thresholds:
+        selected_top_threshold = default_top_thresh
 
     parts = selected_top_threshold.split("_")
     try:
@@ -370,13 +426,22 @@ def _render_board(request, is_historical=False):
             min_side_gap = int(parts[0])
             min_combined_side_gap = int(parts[1])
             min_tt_gap = int(parts[2])
+        elif len(parts) == 2:
+            if is_historical:
+                min_side_gap = 85
+                min_combined_side_gap = int(parts[0])
+                min_tt_gap = int(parts[1])
+            else:
+                min_side_gap = int(parts[0])
+                min_combined_side_gap = 125
+                min_tt_gap = int(parts[1])
         else:
-            min_side_gap = int(parts[0])
-            min_combined_side_gap = 125
-            min_tt_gap = int(parts[1])
+            min_side_gap = 85
+            min_combined_side_gap = 100 if is_historical else 125
+            min_tt_gap = 150
     except (IndexError, ValueError):
         min_side_gap = 85
-        min_combined_side_gap = 125
+        min_combined_side_gap = 100 if is_historical else 125
         min_tt_gap = 150
 
     today_dt = date.today()
@@ -423,35 +488,20 @@ def _render_board(request, is_historical=False):
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
         ]
 
-    is_actionable_filter = (
-        request.GET.get("filter") == "actionable"
-        or request.GET.get("actionable") in ("1", "true")
-    )
-    is_ai_filter = (
-        request.GET.get("filter") == "ai"
-        or request.GET.get("ai") in ("1", "true")
-    )
-    is_top_signal_filter = (
-        request.GET.get("filter") in ("top_signal", "top_signals")
-        or request.GET.get("top_signal") in ("1", "true")
-    )
-    is_combined_filter = (
-        request.GET.get("filter") == "combined"
-        or request.GET.get("combined") in ("1", "true")
-    )
-    is_per_source_filter = (
-        request.GET.get("filter") in ("per_source", "source", "avg_source")
-        or request.GET.get("per_source") in ("1", "true")
-    )
-    is_vsin_filter = (
-        request.GET.get("filter") == "vsin"
-        or request.GET.get("vsin") in ("1", "true")
-    )
+    # Filter selections
+    active_filter = (request.GET.get("filter") or "").strip().lower()
+    is_actionable_filter = active_filter == "actionable"
+    is_ai_filter = active_filter == "ai"
+    is_top_signal_filter = active_filter == "top_signal"
+    is_combined_filter = active_filter == "combined"
+    is_per_source_filter = active_filter == "per_source"
+    is_vsin_filter = active_filter == "vsin"
 
-    within_raw = request.GET.get("within")
-    within_minutes = clamp_int(within_raw, 90, 1, 1440) if within_raw is not None else 90
+    # Actionable Filter 'within' param in minutes (default 90 min)
+    within_minutes = clamp_int(request.GET.get("within", 90), 90, 5, 1440)
 
-    raw_thresh = request.GET.get("thresh") or request.GET.get("threshold")
+    # Top Signals Filter threshold (default 85 or from top_threshold dropdown)
+    raw_thresh = request.GET.get("thresh")
     if raw_thresh is not None:
         selected_thresh = clamp_int(raw_thresh, 85, 1, 500)
         min_side_gap = selected_thresh
@@ -460,15 +510,17 @@ def _render_board(request, is_historical=False):
     else:
         selected_thresh = min_side_gap
 
-    # Combined Side & TT Filter thresholds (default: side=100, tt=150 or from top_threshold dropdown)
+    # Combined Side & TT Filter thresholds (derived from top_threshold dropdown or query params)
     raw_side_thresh = request.GET.get("side_thresh") or request.GET.get("combined_side")
     raw_tt_thresh = request.GET.get("tt_thresh") or request.GET.get("combined_tt")
-    default_side = min_combined_side_gap if "top_threshold" in request.GET else 100
-    default_tt = min_tt_gap if "top_threshold" in request.GET else 150
-    selected_combined_side = clamp_int(raw_side_thresh, default_side, 1, 500) if raw_side_thresh is not None else default_side
-    selected_combined_tt = clamp_int(raw_tt_thresh, default_tt, 1, 500) if raw_tt_thresh is not None else default_tt
+    if "top_threshold" in request.GET or (raw_side_thresh is None and raw_tt_thresh is None):
+        selected_combined_side = min_combined_side_gap
+        selected_combined_tt = min_tt_gap
+    else:
+        selected_combined_side = clamp_int(raw_side_thresh, min_combined_side_gap, 1, 500)
+        selected_combined_tt = clamp_int(raw_tt_thresh, min_tt_gap, 1, 500)
 
-    # Per-Source Filter threshold (default: 21.5 / source)
+    # Per-Source Filter threshold (default: 25.0 / source)
     raw_per_source = (
         request.GET.get("per_source_thresh")
         or request.GET.get("source_thresh")
@@ -478,18 +530,26 @@ def _render_board(request, is_historical=False):
         try:
             selected_per_source_thresh = round(float(raw_per_source), 1)
         except (ValueError, TypeError):
-            selected_per_source_thresh = 21.5
+            selected_per_source_thresh = 25.0
     else:
-        selected_per_source_thresh = 21.5
+        selected_per_source_thresh = 25.0
+
+    # AI Model selection (for Beta board sandbox)
+    raw_ai_model = (request.GET.get("ai_model") or "moe").strip().lower()
+    valid_ai_models = {m[0] for m in AI_MODEL_CHOICES}
+    if raw_ai_model not in valid_ai_models:
+        raw_ai_model = "moe"
+    selected_ai_model = raw_ai_model
+    selected_ai_model_label = dict(AI_MODEL_CHOICES).get(selected_ai_model, "MoE (Average All)")
 
     raw_ai_thresh = request.GET.get("ai_thresh") or (request.GET.get("thresh") if is_ai_filter else None)
     if raw_ai_thresh is not None:
         try:
             selected_ai_thresh = round(float(raw_ai_thresh), 1)
         except (ValueError, TypeError):
-            selected_ai_thresh = 7.0
+            selected_ai_thresh = 7.8
     else:
-        selected_ai_thresh = 7.0
+        selected_ai_thresh = 7.8
 
     # Default sort selections for active filters if sort not explicitly in GET
     if "sort" not in request.GET:
@@ -510,10 +570,11 @@ def _render_board(request, is_historical=False):
     summary_data = summarize_rows([])
     try:
         with transaction.atomic():
+            effective_model = selected_ai_model if is_beta else "moe"
             if is_historical and start_date and end_date:
-                rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date)
+                rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date, ai_model=effective_model)
             else:
-                rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical)
+                rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical, ai_model=effective_model)
 
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
@@ -542,6 +603,8 @@ def _render_board(request, is_historical=False):
                 min_tt=selected_combined_tt,
                 per_source_thresh=selected_per_source_thresh,
                 ai_thresh=selected_ai_thresh,
+                min_sources=selected_min_sources,
+                model_type=effective_model,
             )
 
             # Compute full summary metrics across all matching games
@@ -552,17 +615,19 @@ def _render_board(request, is_historical=False):
                 min_tt_gap=selected_combined_tt,
                 per_source_thresh=selected_per_source_thresh,
                 ai_thresh=selected_ai_thresh,
+                min_sources=selected_min_sources,
+                model_type=effective_model,
             )
 
             if is_actionable_filter:
                 now_dt = timezone.now()
                 rows = [r for r in rows if is_actionable_game(r, window_minutes=within_minutes, now=now_dt)]
             elif is_ai_filter:
-                rows = [r for r in rows if is_ai_graded_game(r, thresh=selected_ai_thresh)]
+                rows = [r for r in rows if is_ai_graded_game(r, thresh=selected_ai_thresh, model_type=effective_model)]
             elif is_top_signal_filter:
                 rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh)]
             elif is_combined_filter:
-                rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt)]
+                rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt, min_sources=selected_min_sources)]
             elif is_per_source_filter:
                 rows = [r for r in rows if is_per_source_game(r, thresh=selected_per_source_thresh)]
             elif is_vsin_filter:
@@ -618,7 +683,7 @@ def _render_board(request, is_historical=False):
         "selected_min_sources": selected_min_sources,
         "min_source_choices": MIN_SOURCE_CHOICES,
         "selected_top_threshold": selected_top_threshold,
-        "top_threshold_choices": TOP_THRESHOLD_CHOICES,
+        "top_threshold_choices": threshold_choices,
         "selected_per_source_thresh": str(selected_per_source_thresh),
         "per_source_threshold_choices": PER_SOURCE_THRESHOLD_CHOICES,
         "selected_combined_side": selected_combined_side,
@@ -626,6 +691,12 @@ def _render_board(request, is_historical=False):
         "db_error": db_error,
         "consensus_warning": consensus_warning,
         "is_historical": is_historical,
+        "is_beta": is_beta,
+        "selected_ai_model": selected_ai_model,
+        "selected_ai_model_label": selected_ai_model_label,
+        "ai_model_choices": AI_MODEL_CHOICES,
+        "selected_ai_thresh_str": f"{selected_ai_thresh:.1f}" if selected_ai_thresh is not None else "7.8",
+        "ai_thresh_choices": AI_THRESH_CHOICES,
         "is_actionable_filter": is_actionable_filter,
         "is_ai_filter": is_ai_filter,
         "is_top_signal_filter": is_top_signal_filter,
@@ -647,6 +718,13 @@ def board(request):
 @login_required
 def historical_board(request):
     return _render_board(request, is_historical=True)
+
+
+@login_required
+def historical_board_beta(request):
+    if not is_admin_user(request.user):
+        return redirect("board_historical")
+    return _render_board(request, is_historical=True, is_beta=True)
 
 
 @login_required
@@ -817,6 +895,35 @@ def vsin_picks(request):
 def vsin_refresh_picks(request):
     res = refresh_vsin_picks_no_slack()
     return JsonResponse({"status": "ok", "details": res})
+
+
+@require_POST
+def refresh_live_scores(request):
+    sport = (request.POST.get("sport") or request.GET.get("sport") or "ALL").strip()
+    date_str = (request.POST.get("date") or request.GET.get("date") or "").strip()
+    target_date = None
+    if date_str:
+        try:
+            target_date = datetime.datetime.strptime(date_str, "%Y-%m-%d").date()
+        except Exception:
+            target_date = None
+
+    try:
+        import update_live_scores as uls
+        res = uls.update_live_scores(sport=sport, target_date=target_date)
+        return JsonResponse({
+            "status": "ok",
+            "sport": sport,
+            "checked": res.get("checked", 0),
+            "matched": res.get("matched", 0),
+            "updated": res.get("updated", 0),
+            "message": f"Successfully updated {res.get('updated', 0)} score(s) for {sport}."
+        })
+    except Exception as e:
+        return JsonResponse({
+            "status": "error",
+            "error": str(e)
+        }, status=500)
 
 
 @login_required

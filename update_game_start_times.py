@@ -33,17 +33,18 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
     'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
-    'CHC': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CHC': 'Chicago Cubs', 'CUB': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
     'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
     'LA': 'Los Angeles Dodgers', 'SD': 'San Diego Padres', 'SDG': 'San Diego Padres',
     'SF': 'San Francisco Giants', 'SFO': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks',
-    'COL': 'Colorado Rockies', 'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles',
-    'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays',
-    'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians', 'MIN': 'Minnesota Twins',
-    'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox', 'CHW': 'Chicago White Sox',
-    'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals', 'HOU': 'Houston Astros',
-    'TEX': 'Texas Rangers', 'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics',
-    'ATH': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+    'AZ': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies', 'NYY': 'New York Yankees',
+    'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays',
+    'TAM': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'CHW': 'Chicago White Sox', 'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals',
+    'KAN': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics',
+    'LAA': 'Los Angeles Angels'
 }
 
 
@@ -232,7 +233,12 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                                 })
         except Exception:
             pass
-        time.sleep(0.05)
+        
+        # If we already found matching events on the target date, don't blast more queries
+        if matching_events:
+            break
+
+        time.sleep(0.5)
 
     if not matching_events:
         return None
@@ -245,6 +251,7 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
 
     event_id = target_event['event_id']
     try:
+        time.sleep(0.5)
         det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
         if det_resp.status_code == 200:
             det_entity = det_resp.json().get('event', {})
@@ -327,10 +334,10 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                     'home': home_std or home,
                     'away': away_std or away,
                     'dt_est': dt_est,
-                    'is_final': data.get("is_final"),
-                    'home_score': data.get("home_score"),
-                    'away_score': data.get("away_score"),
-                    'status_type': 'finished' if data.get("is_final") else 'scheduled',
+                    'is_final': None,
+                    'home_score': None,
+                    'away_score': None,
+                    'status_type': 'scheduled',
                     'raw_response': text
                 }
 
@@ -657,6 +664,14 @@ def main():
         updated_count = 0
         matchup_index_map = Counter()
 
+        mlb_cache = {}
+        if not sport_filter or sport_filter in ('MLB', 'BASEBALL'):
+            try:
+                from update_live_scores import fetch_mlb_live_scores, normalize_abbr
+                mlb_cache = fetch_mlb_live_scores(target_date)
+            except Exception:
+                pass
+
         for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
             sport_prefix = (sport or '').upper()
             if sport_prefix in ('BOX', 'BOXING'):
@@ -672,23 +687,55 @@ def main():
             dh_str = f" (Game {match_index + 1})" if match_index > 0 else ""
             print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}{dh_str}...")
 
-            # 1. Sofascore Search ALWAYS FIRST (using remembered translations)
-            print(f"   [1/2] Searching Sofascore API...")
-            result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
+            result = None
 
-            # 2. agy CLI Fallback if Sofascore returns no match (learns translations on match)
+            # 1. Official MLB StatsAPI for Baseball
+            if sport_prefix in ('MLB', 'BASEBALL') and mlb_cache:
+                try:
+                    from update_live_scores import normalize_abbr
+                    h_norm = normalize_abbr(home)
+                    a_norm = normalize_abbr(away)
+                    cands = mlb_cache.get((h_norm, a_norm), [])
+                    if cands:
+                        idx_pick = min(match_index, len(cands) - 1)
+                        result = cands[idx_pick]
+                except Exception:
+                    pass
+
+            # 2. Sofascore Search (using remembered translations)
             if not result:
-                print(f"   [2/2] Sofascore found no match -> Falling back to agy CLI...")
+                print(f"   [1/2] Searching Sofascore API...")
+                result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
+
+            # 3. agy CLI Fallback if Sofascore returns no match (for start times only)
+            if not result:
+                print(f"   [2/2] Sofascore found no match -> Falling back to agy CLI (start time only)...")
                 result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations)
 
             if result:
-                matched_count += 1
                 dt_est = result['dt_est']
                 new_date_naive = dt_est.replace(tzinfo=None)
                 is_final = result.get('is_final')
+                status_type = (result.get('status_type') or '').lower()
                 h_score = result.get('home_score')
                 a_score = result.get('away_score')
 
+                # Soccer rules:
+                # 1. Ignore SOC for in-progress games completely
+                # 2. Only update final if the game has a non 00:00:00 start time in DB
+                if is_soccer:
+                    curr_time = current_date.time() if hasattr(current_date, 'time') else None
+                    has_non_zero_start_time = (curr_time is not None and curr_time != datetime.time(0, 0, 0))
+
+                    if is_final is not True and status_type in ('inprogress', 'live', 'in_progress'):
+                        print(f"   -> [Soccer] In-progress game ignored for {home} vs {away} (status: {status_type}).")
+                        continue
+
+                    if is_final is True and not has_non_zero_start_time:
+                        print(f"   -> [Soccer] Final update ignored for {home} vs {away} because start time in DB is 00:00:00.")
+                        continue
+
+                matched_count += 1
                 status_str = f" | Status: {result.get('status_type', 'unknown')}"
                 if is_final is True:
                     status_str += f" [FINAL {h_score}-{a_score}]"

@@ -252,10 +252,44 @@ TEAM_MAPPINGS = {
         "TB": ["tampa", "buccaneers", "tb"],
         "TEN": ["tennessee", "titans", "ten"],
         "WAS": ["washington", "commanders", "was"]
+    },
+    "MLS": {
+        "NYCFC": ["new york city fc", "new york city", "nycfc", "nyc fc", "nyc"],
+        "PHI": ["philadelphia union", "union", "phi union", "philadelphia", "phi"],
+        "LAFC": ["los angeles fc", "lafc", "la fc"],
+        "LAG": ["la galaxy", "los angeles galaxy", "galaxy", "lag"],
+        "RBNY": ["new york red bulls", "red bulls", "rbny", "ny red bulls", "new york rb"],
+        "NER": ["new england revolution", "revolution", "new england", "revs", "ne revolution"],
+        "SKC": ["sporting kansas city", "sporting kc", "skc", "sporting"],
+        "DCU": ["d.c. united", "dc united", "dc", "dcu"],
+        "MTL": ["cf montreal", "montreal", "montreal impact", "mtl"],
+        "SJE": ["san jose earthquakes", "earthquakes", "sj earthquakes", "sje", "sj"],
+        "SEA": ["seattle sounders", "sounders", "sea sounders", "seattle"],
+        "POR": ["portland timbers", "timbers", "por timbers", "portland"],
+        "CLB": ["columbus crew", "crew", "columbus"],
+        "CIN": ["fc cincinnati", "cincinnati", "fcc"],
+        "ATL": ["atlanta united", "atlanta utd", "atlanta", "atl"],
+        "MIA": ["inter miami", "inter miami cf", "miami"],
+        "ORL": ["orlando city", "orlando city sc", "orlando"],
+        "NSH": ["nashville sc", "nashville"],
+        "TOR": ["toronto fc", "toronto", "tfc"],
+        "CHI": ["chicago fire", "chicago fire fc", "chicago"],
+        "MIN": ["minnesota united", "minnesota utd", "minnesota", "mnufc"],
+        "HOU": ["houston dynamo", "houston dynamo fc", "houston"],
+        "DAL": ["fc dallas", "dallas", "fcd"],
+        "ATX": ["austin fc", "austin", "atx"],
+        "COL": ["colorado rapids", "rapids", "colorado"],
+        "RSL": ["real salt lake", "salt lake", "rsl"],
+        "VAN": ["vancouver whitecaps", "whitecaps", "vancouver"],
+        "STL": ["st. louis city sc", "st louis city", "st louis", "stl city", "stl"],
+        "SD": ["san diego fc", "san diego", "sdfc"]
     }
 }
 TEAM_MAPPINGS["XFB"] = TEAM_MAPPINGS["NFL"]
 TEAM_MAPPINGS["UFL"] = TEAM_MAPPINGS["NFL"]
+TEAM_MAPPINGS["SOC"] = TEAM_MAPPINGS["MLS"]
+TEAM_MAPPINGS["SOCCER"] = TEAM_MAPPINGS["MLS"]
+TEAM_MAPPINGS["WSOC"] = TEAM_MAPPINGS["MLS"]
 
 
 def match_team(raw_name, candidate_teams, sport):
@@ -285,7 +319,16 @@ def match_team(raw_name, candidate_teams, sport):
         if best_score >= 70:
             return best_code
 
-    # 2. General direct fuzzy matching fallback (for tennis, player names, or undefined sports)
+    # 2. Acronym matching (e.g. "NYCFC" <-> "New York City FC", "LAFC" <-> "Los Angeles FC")
+    clean_words = re.findall(r'[a-zA-Z0-9]+', raw_name)
+    if clean_words:
+        acronym = "".join(w[0] for w in clean_words).upper()
+        for cand in candidate_teams:
+            cand_clean = re.sub(r'[^a-zA-Z0-9]', '', cand).upper()
+            if len(cand_clean) >= 2 and (cand_clean == acronym or cand_clean in acronym or acronym in cand_clean):
+                return cand
+
+    # 3. General direct fuzzy matching fallback (for tennis, player names, or undefined sports)
     best_cand = None
     best_score = -1
     for cand in candidate_teams:

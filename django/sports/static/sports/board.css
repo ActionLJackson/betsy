@@ -150,39 +150,56 @@ select {
 .content {
     width: min(1480px, calc(100vw - 2rem));
     margin: 0 auto;
-    padding: 1.4rem 0 3rem;
+    padding: 0.85rem 0 2.5rem;
 }
 
 .hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
     gap: 1.5rem;
-    margin-bottom: 1rem;
+    margin-bottom: 0.85rem;
+}
+
+.hero-brand-wrap {
+    display: flex;
+    align-items: flex-end;
+    gap: 1.25rem;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.hero-title-group {
+    flex-shrink: 0;
 }
 
 .eyebrow {
-    margin: 0 0 0.35rem;
+    margin: 0 0 0.2rem;
     color: var(--green);
     font-size: 0.72rem;
     font-weight: 800;
-    letter-spacing: 0;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
 }
 
 .hero h1 {
     margin: 0;
-    font-size: clamp(2rem, 4vw, 4.2rem);
-    line-height: 0.95;
-    letter-spacing: 0;
+    font-size: clamp(1.6rem, 2.6vw, 2.35rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    color: #ffffff;
+    white-space: nowrap;
 }
 
 .hero-copy {
-    max-width: 54rem;
-    margin: 0.8rem 0 0;
+    max-width: 28rem;
+    margin: 0;
+    padding-left: 1rem;
+    border-left: 1px solid rgba(214, 221, 231, 0.15);
     color: var(--muted);
-    font-size: 1rem;
-    line-height: 1.55;
+    font-size: 0.82rem;
+    line-height: 1.4;
 }
 
 .filters {
@@ -405,8 +422,30 @@ select {
 .metric-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.8rem;
-    margin: 1.25rem 0;
+    gap: 0.65rem;
+    margin: 1.1rem 0;
+}
+
+.metric-grid.metric-grid-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.metric-grid.metric-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 1080px) and (min-width: 641px) {
+    .metric-grid.metric-grid-5 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .metric-grid.metric-grid-5,
+    .metric-grid.metric-grid-4,
+    .metric-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .metric {
@@ -414,7 +453,8 @@ select {
     border-radius: 0.5rem;
     background: rgba(21, 26, 36, 0.86);
     box-shadow: var(--shadow);
-    padding: 1rem;
+    padding: 0.65rem 0.85rem;
+    min-width: 0;
 }
 
 .metric-label {
@@ -422,19 +462,26 @@ select {
     font-size: 0.72rem;
     font-weight: 800;
     text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .metric-value {
-    margin-top: 0.35rem;
+    margin-top: 0.25rem;
     font-size: 1.85rem;
     font-weight: 850;
+    white-space: nowrap;
 }
 
 .metric-detail {
     min-height: 1.1rem;
-    margin-top: 0.25rem;
+    margin-top: 0.2rem;
     color: var(--muted);
     font-size: 0.78rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .notice {
@@ -727,6 +774,24 @@ select {
     z-index: 0;
     user-select: none;
     filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.5));
+}
+
+.market-card.is-combined-chosen {
+    border: 2px solid rgba(234, 179, 8, 0.8) !important;
+    box-shadow: 0 0 16px rgba(234, 179, 8, 0.35), inset 0 0 10px rgba(234, 179, 8, 0.1) !important;
+}
+
+.combined-signal-badge {
+    animation: combinedBadgeGlow 2.5s ease-in-out infinite alternate;
+}
+
+@keyframes combinedBadgeGlow {
+    from {
+        box-shadow: 0 0 4px rgba(234, 179, 8, 0.3);
+    }
+    to {
+        box-shadow: 0 0 10px rgba(234, 179, 8, 0.7);
+    }
 }
 
 .prediction-button.is-winning-option {
@@ -1136,15 +1201,29 @@ select {
     color: #ffb4b4;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
     .hero {
-        grid-template-columns: 1fr;
-        align-items: start;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 1rem;
+    }
+
+    .hero-brand-wrap {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+
+    .hero-copy {
+        border-left: none;
+        padding-left: 0;
+        max-width: 100%;
     }
 
     .filters {
         justify-content: flex-start;
     }
+}
 
     .metric-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));

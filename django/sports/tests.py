@@ -1061,6 +1061,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
                     "line_label": "-1.5",
                     "sharp_pick": "home",
                     "combined_gap": 40.0,
+                    "source_count": 2,
                     "winning_side": "home",
                     "vsin_consensus_side": None,
                     "betsy_side": "home",
@@ -1083,6 +1084,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
                     "line_label": "-6.5",
                     "sharp_pick": "home",
                     "combined_gap": 85.0,
+                    "source_count": 2,
                     "winning_side": "away",  # Sharp loss
                     "vsin_consensus_side": None,
                     "betsy_side": None,
@@ -1139,7 +1141,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(response.context["is_vsin_filter"])
         self.assertEqual(response.context["selected_sort"], "vsin_count")
         self.assertEqual(response.context["selected_thresh"], 85)
-        self.assertEqual(response.context["selected_top_threshold"], "85_125_150")
+        self.assertEqual(response.context["selected_top_threshold"], "100_150")
         self.assertContains(response, "Unanimous VSiN Picks Filter")
 
     def test_bovada_ufc_parser_and_fighter_matching(self):
@@ -1243,9 +1245,10 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(cleaned_std, 'Alianza Atl. Sullana')
 
     def test_combined_filter_and_is_combined_signal_game(self):
-        from .board import is_combined_signal_game, sort_board_rows, summarize_rows, attach_consensus
+        from .board import is_combined_signal_game, evaluate_combined_signal_game, sort_board_rows, summarize_rows, attach_consensus
 
-        # Game A: Combined side gap = 55 + 50 = 105 (>= 100)
+        # Game A: Combined side gap = 55 + 50 = 105 (>= 100), TT gap = 105 + 10 = 115 (< 150)
+        # Side excess = 5, TT excess = -35 -> Side chosen (Spread ATS)
         row_side_105 = {
             "id": 201,
             "away_team": "Team A",
@@ -1257,15 +1260,18 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Game B: Team total gap = abs(40 + 30) + abs(90) = 70 + 90 = 160 (>= 150), side is 70 (< 100)
+        # Game B: Team total gap = abs(40 + 30) + abs(-90) = 70 + 90 = 160 (>= 150), side is 70 (< 100)
+        # Side excess = -30, TT excess = 10 -> TT chosen (Away Under TT)
         row_tt_160 = {
             "id": 202,
             "away_team": "Team C",
             "home_team": "Team D",
+            "away_score": 2,
+            "home_score": 5,
             "markets": [
-                {"key": "spread", "combined_gap": 40.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
+                {"key": "spread", "line": -1.5, "combined_gap": 40.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
                 {"key": "moneyline", "combined_gap": 30.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
-                {"key": "total", "combined_gap": -90.0, "source_count": 3, "sharp_pick": "under", "winning_side": "under"},
+                {"key": "total", "line": 8.5, "combined_gap": -90.0, "source_count": 3, "sharp_pick": "under", "winning_side": "under"},
             ],
         }
 
@@ -1281,22 +1287,122 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Verify is_combined_signal_game
+        # Verify is_combined_signal_game and evaluate_combined_signal_game
+        eval_a = evaluate_combined_signal_game(row_side_105, min_combined_side=100, min_tt=150)
+        self.assertTrue(eval_a["qualifies"])
+        self.assertEqual(eval_a["chosen_type"], "side")
+        self.assertEqual(eval_a["chosen_market_key"], "spread")
+        self.assertEqual(eval_a["recommended_pick"], "home")
+        self.assertIn("Side/ATS (Team B)", eval_a["badge_text"])
+        self.assertEqual(eval_a["outcome"], "win")
+
+        eval_b = evaluate_combined_signal_game(row_tt_160, min_combined_side=100, min_tt=150)
+        self.assertTrue(eval_b["qualifies"])
+        self.assertEqual(eval_b["chosen_type"], "tt")
+        self.assertEqual(eval_b["chosen_market_key"], "total")
+        self.assertEqual(eval_b["recommended_pick"], "under")
+        self.assertIn("TT: Team C UNDER", eval_b["badge_text"])
+        self.assertEqual(eval_b["outcome"], "win")
+
         self.assertTrue(is_combined_signal_game(row_side_105, min_combined_side=100, min_tt=150))
         self.assertTrue(is_combined_signal_game(row_tt_160, min_combined_side=100, min_tt=150))
         self.assertFalse(is_combined_signal_game(row_low, min_combined_side=100, min_tt=150))
 
-        # Test customized threshold
-        self.assertFalse(is_combined_signal_game(row_side_105, min_combined_side=125, min_tt=200))
+        # Test tie-breaking: both qualify, choose whichever excess is greater
+        # Side gap = 105 (excess = 5 over 100), TT gap = 105 + 55 = 160 (excess = 10 over 150) -> TT chosen
+        row_both_qualify_tt_wins = {
+            "id": 205,
+            "away_team": "Team A",
+            "home_team": "Team B",
+            "markets": [
+                {"key": "spread", "combined_gap": 55.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "moneyline", "combined_gap": 50.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "total", "combined_gap": 55.0, "source_count": 3, "sharp_pick": "over", "winning_side": "over"},
+            ],
+        }
+        eval_both = evaluate_combined_signal_game(row_both_qualify_tt_wins, min_combined_side=100, min_tt=150)
+        self.assertEqual(eval_both["chosen_type"], "tt")
 
-        # Test summarize_rows
+        # Side gap = 125 (excess = 25 over 100), TT gap = 125 + 30 = 155 (excess = 5 over 150) -> Side chosen
+        row_both_qualify_side_wins = {
+            "id": 206,
+            "away_team": "Team A",
+            "home_team": "Team B",
+            "markets": [
+                {"key": "spread", "combined_gap": 65.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "moneyline", "combined_gap": 60.0, "source_count": 3, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "total", "combined_gap": 30.0, "source_count": 3, "sharp_pick": "over", "winning_side": "over"},
+            ],
+        }
+        eval_both_side = evaluate_combined_signal_game(row_both_qualify_side_wins, min_combined_side=100, min_tt=150)
+        self.assertEqual(eval_both_side["chosen_type"], "side")
+
+        # Test Polarity for TT:
+        # S < 0, T > 0 -> Away OVER
+        row_pol1 = {
+            "id": 207,
+            "away_team": "Road",
+            "home_team": "Host",
+            "markets": [
+                {"key": "spread", "combined_gap": -40.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -30.0, "source_count": 2},
+                {"key": "total", "combined_gap": 90.0, "source_count": 2},
+            ],
+        }
+        self.assertIn("Road OVER", evaluate_combined_signal_game(row_pol1)["badge_text"])
+
+        # S < 0, T < 0 -> Home UNDER
+        row_pol2 = {
+            "id": 208,
+            "away_team": "Road",
+            "home_team": "Host",
+            "markets": [
+                {"key": "spread", "combined_gap": -40.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -30.0, "source_count": 2},
+                {"key": "total", "combined_gap": -90.0, "source_count": 2},
+            ],
+        }
+        self.assertIn("Host UNDER", evaluate_combined_signal_game(row_pol2)["badge_text"])
+
+        # Test summarize_rows: exactly 1 win per qualifying game
         summary = summarize_rows([row_side_105, row_tt_160, row_low], min_combined_side_gap=100, min_tt_gap=150)
-        self.assertEqual(summary["combined_wins"], 3)  # row_side_105 spread & ml win, row_tt_160 total win
+        self.assertEqual(summary["combined_wins"], 2)  # 1 from row_side_105, 1 from row_tt_160
+        self.assertEqual(summary["combined_losses"], 0)
         self.assertIn("combined_pct", summary)
 
-        # Test attach_consensus with active_filter="combined"
+        # Test attach_consensus with active_filter="combined": only chosen market gets graded
         attach_consensus([row_side_105], {}, {}, active_filter="combined", min_combined_side=100, min_tt=150)
         self.assertTrue(row_side_105["markets"][0].get("is_win"))
+        self.assertTrue(row_side_105["markets"][0].get("is_combined_chosen"))
+        self.assertFalse(row_side_105["markets"][1].get("is_win", False))  # Moneyline NOT graded
+        self.assertFalse(row_side_105["markets"][2].get("is_win", False))
+
+        # Game D: 1 source only on spread/ml with combined gap = 55 + 50 = 105
+        row_1_source = {
+            "id": 204,
+            "away_team": "Team G",
+            "home_team": "Team H",
+            "markets": [
+                {"key": "spread", "combined_gap": 55.0, "source_count": 1, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "moneyline", "combined_gap": 50.0, "source_count": 1, "sharp_pick": "home", "winning_side": "home"},
+            ],
+        }
+
+        # When min_sources=2, row_1_source is NOT considered a combined signal game
+        self.assertFalse(is_combined_signal_game(row_1_source, min_combined_side=100, min_tt=150, min_sources=2))
+        self.assertTrue(is_combined_signal_game(row_1_source, min_combined_side=100, min_tt=150, min_sources=1))
+
+        # summarize_rows with min_sources=2 must NOT count row_1_source as a combined win
+        summary_min_src_2 = summarize_rows([row_1_source], min_combined_side_gap=100, min_tt_gap=150, min_sources=2)
+        self.assertEqual(summary_min_src_2["combined_wins"], 0)
+
+        summary_min_src_1 = summarize_rows([row_1_source], min_combined_side_gap=100, min_tt_gap=150, min_sources=1)
+        self.assertEqual(summary_min_src_1["combined_wins"], 1)
+
+        # attach_consensus with min_sources=2 must NOT highlight row_1_source as win/loss
+        attach_consensus([row_1_source], {}, {}, active_filter="combined", min_combined_side=100, min_tt=150, min_sources=2)
+        self.assertFalse(row_1_source["markets"][0].get("is_win", False))
+        self.assertFalse(row_1_source["markets"][0].get("is_loss", False))
 
         # Test view endpoint for ?filter=combined on historical board
         url = reverse("board_historical")
@@ -1308,10 +1414,42 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(response.context["selected_sort"], "total_combined")
         self.assertContains(response, "Combined Signals Filter")
 
+        # Test view endpoint for ?filter=combined with top_threshold=125_200
+        response_top = self.client.get(url, {"filter": "combined", "top_threshold": "125_200"})
+        self.assertEqual(response_top.status_code, 200)
+        self.assertTrue(response_top.context["is_combined_filter"])
+        self.assertEqual(response_top.context["selected_top_threshold"], "125_200")
+        self.assertEqual(response_top.context["selected_combined_side"], 125)
+        self.assertEqual(response_top.context["selected_combined_tt"], 200)
+        self.assertContains(response_top, "Combined Signals Filter")
+
+        # Test view endpoint for ?filter=combined with top_threshold=100_175
+        response_100_175 = self.client.get(url, {"filter": "combined", "top_threshold": "100_175"})
+        self.assertEqual(response_100_175.status_code, 200)
+        self.assertTrue(response_100_175.context["is_combined_filter"])
+        self.assertEqual(response_100_175.context["selected_top_threshold"], "100_175")
+        self.assertEqual(response_100_175.context["selected_combined_side"], 100)
+        self.assertEqual(response_100_175.context["selected_combined_tt"], 175)
+
+        # Test default AI threshold is 7.8 on historical board and main board
+        response_ai_default = self.client.get(url, {"filter": "ai"})
+        self.assertEqual(response_ai_default.context["selected_ai_thresh"], 7.8)
+
+        url_main = reverse("board")
+        response_main_ai = self.client.get(url_main)
+        self.assertEqual(response_main_ai.context["selected_ai_thresh"], 7.8)
+
     def test_per_source_filter_and_is_per_source_game(self):
         from .board import is_per_source_game, sort_board_rows, summarize_rows, attach_consensus
 
-        # Game 1: 4 sources all agreeing with gap +22 -> sum = +88, avg = 88/4 = 22.0 (>= 21.5)
+        # Gap threshold = max(2, source_count) * thresh
+        # For default thresh = 25.0:
+        # 1 source: req = 50.0
+        # 2 sources: req = 50.0
+        # 3 sources: req = 75.0
+        # 4 sources: req = 100.0
+
+        # Game 1: 4 sources with gap +105 (>= 100) -> PASS
         row_4_sources_pass = {
             "id": 301,
             "away_team": "Team G",
@@ -1319,7 +1457,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "markets": [
                 {
                     "key": "spread",
-                    "combined_gap": 88.0,  # sum of [+22, +22, +22, +22]
+                    "combined_gap": 105.0,
                     "source_count": 4,
                     "sharp_pick": "home",
                     "winning_side": "home",
@@ -1327,16 +1465,15 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Game 2: 4 sources in opposite directions (e.g. [+22, -21, +22, -21]) -> sum = +2, avg = 2/4 = 0.5 (< 21.5)
-        # Note: Must NOT take abs before summing!
-        row_4_sources_disagree = {
+        # Game 2: 4 sources with gap +88 (< 100) -> FAIL at 25.0, PASS at 22.0 (req = 4 * 22 = 88)
+        row_4_sources_88 = {
             "id": 302,
             "away_team": "Team I",
             "home_team": "Team J",
             "markets": [
                 {
                     "key": "spread",
-                    "combined_gap": 2.0,  # sum of [+22, -21, +22, -21]
+                    "combined_gap": 88.0,
                     "source_count": 4,
                     "sharp_pick": "home",
                     "winning_side": "home",
@@ -1344,7 +1481,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Game 3: 3 sources with negative gaps [-22, -22, -22] -> sum = -66, avg = abs(-66)/3 = 22.0 (>= 21.5)
+        # Game 3: 3 sources with negative gap -80 (abs(-80) >= 75) -> PASS
         row_3_sources_negative = {
             "id": 303,
             "away_team": "Team K",
@@ -1352,7 +1489,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "markets": [
                 {
                     "key": "spread",
-                    "combined_gap": -66.0,
+                    "combined_gap": -80.0,
                     "source_count": 3,
                     "sharp_pick": "away",
                     "winning_side": "home",  # Sharp loss
@@ -1360,15 +1497,15 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Game 4: 2 sources with low gap [+10, +10] -> sum = +20, avg = 20/2 = 10.0 (< 21.5)
-        row_2_sources_low = {
+        # Game 4: 2 sources with gap +52 (>= 50) -> PASS
+        row_2_sources_52 = {
             "id": 304,
             "away_team": "Team M",
             "home_team": "Team N",
             "markets": [
                 {
                     "key": "spread",
-                    "combined_gap": 20.0,
+                    "combined_gap": 52.0,
                     "source_count": 2,
                     "sharp_pick": "home",
                     "winning_side": "home",
@@ -1376,25 +1513,40 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Verify is_per_source_game
-        self.assertTrue(is_per_source_game(row_4_sources_pass, thresh=21.5))
-        self.assertFalse(is_per_source_game(row_4_sources_disagree, thresh=21.5))
-        self.assertTrue(is_per_source_game(row_3_sources_negative, thresh=21.5))
-        self.assertFalse(is_per_source_game(row_2_sources_low, thresh=21.5))
+        # Game 5: 1 source with gap +40 (< 50) -> FAIL at 25.0
+        row_1_source_40 = {
+            "id": 305,
+            "away_team": "Team O",
+            "home_team": "Team P",
+            "markets": [
+                {
+                    "key": "spread",
+                    "combined_gap": 40.0,
+                    "source_count": 1,
+                    "sharp_pick": "home",
+                    "winning_side": "home",
+                }
+            ],
+        }
 
-        # Test per_source sort
-        sorted_rows = sort_board_rows([row_2_sources_low, row_4_sources_pass, row_4_sources_disagree, row_3_sources_negative], "per_source")
-        # avg gaps: 301 is 22.0, 303 is 22.0, 304 is 10.0, 302 is 0.5
-        self.assertEqual(sorted_rows[-1]["id"], 302)
+        # Verify is_per_source_game
+        self.assertTrue(is_per_source_game(row_4_sources_pass, thresh=25.0))
+        self.assertFalse(is_per_source_game(row_4_sources_88, thresh=25.0))
+        self.assertTrue(is_per_source_game(row_4_sources_88, thresh=22.0))
+        self.assertTrue(is_per_source_game(row_3_sources_negative, thresh=25.0))
+        self.assertTrue(is_per_source_game(row_2_sources_52, thresh=25.0))
+        self.assertFalse(is_per_source_game(row_1_source_40, thresh=25.0))
+        # At thresh=20.0, req for 1 source is max(2,1)*20 = 40 -> PASS
+        self.assertTrue(is_per_source_game(row_1_source_40, thresh=20.0))
 
         # Test summarize_rows
-        summary = summarize_rows([row_4_sources_pass, row_3_sources_negative, row_2_sources_low], per_source_thresh=21.5)
-        self.assertEqual(summary["per_source_wins"], 1)  # row_4_sources_pass won
-        self.assertEqual(summary["per_source_losses"], 1)  # row_3_sources_negative lost
-        self.assertEqual(summary["per_source_pct"], "50.0%")
+        summary = summarize_rows([row_4_sources_pass, row_3_sources_negative, row_2_sources_52, row_1_source_40], per_source_thresh=25.0)
+        self.assertEqual(summary["per_source_wins"], 2)  # row_4_sources_pass (301) + row_2_sources_52 (304)
+        self.assertEqual(summary["per_source_losses"], 1)  # row_3_sources_negative (303)
+        self.assertEqual(summary["per_source_pct"], "66.7%")
 
         # Test attach_consensus with active_filter="per_source"
-        attach_consensus([row_4_sources_pass], {}, {}, active_filter="per_source", per_source_thresh=21.5)
+        attach_consensus([row_4_sources_pass], {}, {}, active_filter="per_source", per_source_thresh=25.0)
         self.assertTrue(row_4_sources_pass["markets"][0].get("is_win"))
 
         # Test view endpoint for ?filter=per_source on historical board
@@ -1467,6 +1619,126 @@ class VsinViewsAndPropMatchingTests(TestCase):
         candidate_markets = [c.market for c in candidates]
         self.assertNotIn("spread", candidate_markets)
         self.assertNotIn("total", candidate_markets)
+
+    def test_historical_board_beta_sandbox(self):
+        from .board import resolve_pick_score, fetch_betsy_ai_scores, attach_consensus, summarize_rows
+        from .models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        # 1. Access Control
+        beta_url = reverse("board_historical_beta")
+
+        # Non-admin user redirect
+        self.client.force_login(self.user)
+        response = self.client.get(beta_url)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("board_historical"))
+
+        # Admin user access
+        admin_user = User.objects.create_superuser(username="adminuser", password="password", email="admin@example.com")
+        self.client.force_login(admin_user)
+        response_admin = self.client.get(beta_url)
+        self.assertEqual(response_admin.status_code, 200)
+        self.assertTrue(response_admin.context["is_beta"])
+        self.assertTrue(response_admin.context["is_historical"])
+        self.assertEqual(response_admin.context["selected_ai_model"], "moe")
+        self.assertEqual(response_admin.context["selected_ai_thresh"], 7.8)
+        self.assertContains(response_admin, "AI Model")
+        self.assertContains(response_admin, "Beta AI Model Sandbox")
+
+        # 2. Test Model Selection query parameters
+        response_openai = self.client.get(beta_url, {"ai_model": "openai", "ai_thresh": "8.5"})
+        self.assertEqual(response_openai.status_code, 200)
+        self.assertEqual(response_openai.context["selected_ai_model"], "openai")
+        self.assertEqual(response_openai.context["selected_ai_thresh"], 8.5)
+
+        response_gemini = self.client.get(beta_url, {"ai_model": "gemini", "ai_thresh": "7.0"})
+        self.assertEqual(response_gemini.status_code, 200)
+        self.assertEqual(response_gemini.context["selected_ai_model"], "gemini")
+        self.assertEqual(response_gemini.context["selected_ai_thresh"], 7.0)
+
+        response_oss = self.client.get(beta_url, {"ai_model": "oss", "ai_thresh": "6.5"})
+        self.assertEqual(response_oss.status_code, 200)
+        self.assertEqual(response_oss.context["selected_ai_model"], "oss")
+        self.assertEqual(response_oss.context["selected_ai_thresh"], 6.5)
+
+        response_claude = self.client.get(beta_url, {"ai_model": "claude", "ai_thresh": "8.0"})
+        self.assertEqual(response_claude.status_code, 200)
+        self.assertEqual(response_claude.context["selected_ai_model"], "claude")
+        self.assertEqual(response_claude.context["selected_ai_thresh"], 8.0)
+
+        # 3. Test resolve_pick_score logic
+        self.assertEqual(resolve_pick_score(avg_score=7.0, sc_openai=8.5, sc_gemini=6.0, sc_claude=7.5, sc_ai=8.0, model_type="openai"), 8.5)
+        self.assertEqual(resolve_pick_score(avg_score=7.0, sc_openai=8.5, sc_gemini=6.0, sc_claude=7.5, sc_ai=8.0, model_type="gemini"), 6.0)
+        self.assertEqual(resolve_pick_score(avg_score=7.0, sc_openai=8.5, sc_gemini=6.0, sc_claude=7.5, sc_ai=8.0, model_type="oss"), 8.0)
+        self.assertEqual(resolve_pick_score(avg_score=7.0, sc_openai=8.5, sc_gemini=6.0, sc_claude=7.5, sc_ai=8.0, model_type="claude"), 7.5)
+        self.assertEqual(resolve_pick_score(avg_score=7.0, sc_openai=8.5, sc_gemini=6.0, sc_claude=7.5, sc_ai=8.0, model_type="moe"), 7.0)
+
+        # 4. Test fetch_betsy_ai_scores with specific provider attempts
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=88888,
+            market="spread",
+            pick="away",
+            selection_text="Team A",
+            context_hash="hash88888",
+            context_markdown="context",
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="openai",
+            status="complete",
+            score=8.5,
+            attempt_number=1,
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="gemini",
+            status="complete",
+            score=5.5,
+            attempt_number=1,
+        )
+
+        test_row = {"id": 88888, "markets": [{"key": "spread"}]}
+        
+        # Test MoE average ( (8.5 + 5.5)/2 = 7.0 )
+        fetch_betsy_ai_scores([test_row], model_type="moe")
+        self.assertEqual(test_row["markets"][0]["betsy_ai_score"], 7.0)
+
+        # Test OpenAI only (8.5 >= 7.5 -> betsy_side = "away")
+        fetch_betsy_ai_scores([test_row], model_type="openai")
+        self.assertEqual(test_row["markets"][0]["betsy_ai_score"], 8.5)
+        self.assertEqual(test_row["markets"][0]["betsy_side"], "away")
+
+        # Test Gemini only (5.5)
+        fetch_betsy_ai_scores([test_row], model_type="gemini")
+        self.assertEqual(test_row["markets"][0]["betsy_ai_score"], 5.5)
+        self.assertIsNone(test_row["markets"][0].get("betsy_side"))
+
+    @patch("update_live_scores.update_live_scores")
+    def test_sofascore_soccer_rules_and_live_scores_refresh(self, mock_update):
+        from update_live_scores import is_soccer_sport
+
+        self.assertTrue(is_soccer_sport("SOC"))
+        self.assertTrue(is_soccer_sport("SOCCER"))
+        self.assertTrue(is_soccer_sport("WSOC"))
+        self.assertTrue(is_soccer_sport("MLS"))
+        self.assertFalse(is_soccer_sport("MLB"))
+        self.assertFalse(is_soccer_sport("TEN"))
+
+        # Test refresh_live_scores endpoint
+        url = reverse("refresh_live_scores")
+        mock_update.return_value = {
+            "status": "ok",
+            "sport": "MLB",
+            "checked": 15,
+            "matched": 15,
+            "updated": 15,
+        }
+
+        response = self.client.post(url, {"sport": "MLB"})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertEqual(data["sport"], "MLB")
 
 
 

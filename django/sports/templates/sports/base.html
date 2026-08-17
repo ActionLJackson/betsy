@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Betsy Board{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260801-vsin-hover-1">
+    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260816-5col-1">
     {% block extra_head %}{% endblock %}
 </head>
 <body data-consensus-url="{% url 'consensus_update' %}">
@@ -24,6 +24,7 @@
                 <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>
                 <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
                 {% if raw_is_admin %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}" href="{% url 'board_historical_beta' %}" style="color: #c084fc; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🧪 Beta Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
                 {% endif %}
             </nav>

@@ -1,15 +1,19 @@
 {% extends "sports/base.html" %}
 {% load static %}
 
-{% block title %}{% if is_historical %}Historical Board | Betsy{% else %}Market Board | Betsy{% endif %}{% endblock %}
+{% block title %}{% if is_beta %}Beta Historical Board | Betsy{% elif is_historical %}Historical Board | Betsy{% else %}Market Board | Betsy{% endif %}{% endblock %}
 
 {% block content %}
 <section class="hero">
-    <div>
-        <p class="eyebrow">{% if is_historical %}Completed Games Board{% else %}Live Market Board{% endif %}</p>
-        <h1>{% if is_historical %}Historical Board (Final Games){% else %}Consensus Gaps{% endif %}</h1>
+    <div class="hero-brand-wrap">
+        <div class="hero-title-group">
+            <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
+            <h1>{% if is_beta %}Historical Board (Beta: {{ selected_ai_model_label }}){% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
+        </div>
         <p class="hero-copy">
-            {% if is_historical %}
+            {% if is_beta %}
+                Admin-only testing sandbox for evaluating individual AI model thresholds (OpenAI, Gemini, OSS, Claude) and MoE averages against historical outcomes.
+            {% elif is_historical %}
                 Completed games with final scores and graded consensus gap outcomes.
             {% else %}
                 Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
@@ -27,17 +31,16 @@
             <input type="hidden" name="filter" value="vsin">
         {% elif is_ai_filter %}
             <input type="hidden" name="filter" value="ai">
-            <input type="hidden" name="ai_thresh" value="{{ selected_ai_thresh|default:'7.0' }}">
+            {% if not is_beta %}
+                <input type="hidden" name="ai_thresh" value="{{ selected_ai_thresh|default:'7.8' }}">
+            {% endif %}
         {% elif is_top_signal_filter %}
             <input type="hidden" name="filter" value="top_signal">
             <input type="hidden" name="thresh" value="{{ selected_thresh }}">
         {% elif is_combined_filter %}
             <input type="hidden" name="filter" value="combined">
-            <input type="hidden" name="side_thresh" value="{{ selected_combined_side }}">
-            <input type="hidden" name="tt_thresh" value="{{ selected_combined_tt }}">
         {% elif is_per_source_filter %}
             <input type="hidden" name="filter" value="per_source">
-            <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
         {% endif %}
         {% if is_historical %}
             <label>
@@ -83,7 +86,7 @@
             </select>
         </label>
         <label>
-            Top Signals
+            {% if is_historical %}Combined Thresholds{% else %}Top Signals{% endif %}
             <select name="top_threshold" onchange="submitBoardFilterForm(this)">
                 {% for key, label in top_threshold_choices %}
                     <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
@@ -98,7 +101,28 @@
                 {% endfor %}
             </select>
         </label>
-        <button class="primary-button" type="submit">Refresh</button>
+        {% if is_beta %}
+        <label style="border-color: rgba(192, 132, 252, 0.5); background: rgba(88, 28, 135, 0.25);">
+            🤖 AI Model
+            <select name="ai_model" onchange="submitBoardFilterForm(this)" style="color: #e9d5ff; font-weight: 700;">
+                {% for val, label in ai_model_choices %}
+                    <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label style="border-color: rgba(192, 132, 252, 0.5); background: rgba(88, 28, 135, 0.25);">
+            🎯 AI Thresh
+            <select name="ai_thresh" onchange="submitBoardFilterForm(this)" style="color: #e9d5ff; font-weight: 700;">
+                {% for val, label in ai_thresh_choices %}
+                    <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        <div style="display: flex; gap: 8px; align-items: flex-end;">
+            <button class="primary-button" type="submit">Refresh</button>
+            <button class="primary-button" type="button" id="refresh-scores-btn" onclick="triggerRefreshScores(this)" style="background: rgba(37, 99, 235, 0.25); border: 1px solid #3b82f6; color: #93c5fd; white-space: nowrap;" title="Fetch latest live and final scores from SofaScore for the selected sport">⚡ Refresh Scores</button>
+        </div>
     </form>
 </section>
 
@@ -146,36 +170,80 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 });
+
+function triggerRefreshScores(btn) {
+    if (!btn) btn = document.getElementById('refresh-scores-btn');
+    const originalText = btn ? btn.innerHTML : '⚡ Refresh Scores';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-icon"></span> Updating Scores...`;
+    }
+    showBoardLoading();
+
+    const sportSelect = document.querySelector('select[name="sport"]');
+    const dateSelect = document.querySelector('select[name="date"]');
+    const sport = sportSelect ? sportSelect.value : 'ALL';
+    const date = dateSelect ? dateSelect.value : '';
+
+    const formData = new FormData();
+    formData.append('sport', sport);
+    if (date) formData.append('date', date);
+
+    let csrfToken = '';
+    const cookieMatch = document.cookie.match(/csrftoken=([^;]+)/);
+    if (cookieMatch) csrfToken = cookieMatch[1];
+
+    fetch('{% url "refresh_live_scores" %}', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': csrfToken,
+        },
+        body: formData
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.status === 'ok') {
+            window.location.reload();
+        } else {
+            alert('Error updating scores: ' + (data.error || 'Unknown error'));
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+            const overlay = document.getElementById('board-loading-overlay');
+            if (overlay) overlay.classList.remove('is-active');
+        }
+    })
+    .catch(err => {
+        console.error(err);
+        window.location.reload();
+    });
+}
 </script>
 
-<section class="metric-grid" aria-label="Board summary">
+<section class="metric-grid {% if is_historical %}metric-grid-5{% else %}metric-grid-4{% endif %}" aria-label="Board summary">
     <div class="metric">
         <div class="metric-label">Games</div>
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
     {% if is_historical %}
-    <div class="metric metric-vsin-record metric-interactive" onclick="window.location.href='?filter=vsin&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter unanimous VSiN picks (sorted by VSiN capper count)">
-        <div class="metric-label">⚡ VSiN Record</div>
-        <div class="metric-value">{{ summary.vsin_wins }}W - {{ summary.vsin_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.vsin_pct }}</strong> <small class="font-xs muted">(Unanimous VSiN)</small></div>
-    </div>
-    <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai&ai_thresh={{ selected_ai_thresh|default:'7.0' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter AI scored games &ge;{{ selected_ai_thresh|default:'7.0' }} (sorted highest to lowest)">
-        <div class="metric-label"><span class="betsy-icon">B</span> Betsy AI Record</div>
+    <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai{% if is_beta %}&ai_model={{ selected_ai_model }}{% endif %}&ai_thresh={{ selected_ai_thresh|default:7.8 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored games &ge;{{ selected_ai_thresh|default:7.8 }} (sorted highest to lowest)">
+        <div class="metric-label"><span class="betsy-icon">B</span> {% if is_beta %}{{ selected_ai_model_label }}{% else %}Betsy AI{% endif %} Record</div>
         <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong> <small class="font-xs muted">(AI score &ge; {{ selected_ai_thresh|default:'7.0' }})</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong> <small class="font-xs muted">({% if is_beta %}{{ selected_ai_model_label }}{% else %}AI score{% endif %} &ge; {{ selected_ai_thresh|default:7.8 }})</small></div>
     </div>
-    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
+    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
         <div class="metric-label">🔥 Gap {{ selected_thresh }}+ Record</div>
         <div class="metric-value">{{ summary.top_signal_wins }}W - {{ summary.top_signal_losses }}L</div>
         <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong> <small class="font-xs muted">(Gap &ge; {{ selected_thresh }})</small></div>
     </div>
-    <div class="metric metric-combined-record metric-interactive" onclick="window.location.href='?filter=combined&side_thresh={{ selected_combined_side }}&tt_thresh={{ selected_combined_tt }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}'" style="border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.35); cursor: pointer;" title="Click to filter Combined Side &ge;{{ selected_combined_side }} and Team Total &ge;{{ selected_combined_tt }} games (sorted by total combined gap)">
+    <div class="metric metric-combined-record metric-interactive" onclick="window.location.href='?filter=combined&top_threshold={{ selected_top_threshold }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.35); cursor: pointer;" title="Click to filter Combined Side &ge;{{ selected_combined_side }} and Team Total &ge;{{ selected_combined_tt }} games (sorted by total combined gap)">
         <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record</div>
         <div class="metric-value">{{ summary.combined_wins }}W - {{ summary.combined_losses }}L</div>
         <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
     </div>
-    <div class="metric metric-per-source-record metric-interactive" onclick="window.location.href='?filter=per_source&per_source_thresh={{ selected_per_source_thresh }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}'" style="border-color: rgba(20, 184, 166, 0.45); background: rgba(13, 75, 68, 0.35); cursor: pointer;" title="Click to filter games with average gap &ge;{{ selected_per_source_thresh }} / source (sorted highest to lowest average gap)">
+    <div class="metric metric-per-source-record metric-interactive" onclick="window.location.href='?filter=per_source&per_source_thresh={{ selected_per_source_thresh }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(20, 184, 166, 0.45); background: rgba(13, 75, 68, 0.35); cursor: pointer;" title="Click to filter games with average gap &ge;{{ selected_per_source_thresh }} / source (sorted highest to lowest average gap)">
         <div class="metric-label">🌐 Avg {{ selected_per_source_thresh }}/Src Record</div>
         <div class="metric-value">{{ summary.per_source_wins }}W - {{ summary.per_source_losses }}L</div>
         <div class="metric-detail">Win Rate: <strong>{{ summary.per_source_pct }}</strong> <small class="font-xs muted">(Avg &ge; {{ selected_per_source_thresh }}/src)</small></div>
@@ -275,35 +343,35 @@ document.addEventListener('DOMContentLoaded', function() {
     <div>
         <strong>⚡ Unanimous VSiN Picks Filter:</strong> Showing games with unanimous VSiN picks (sorted by total VSiN pick count).
     </div>
-    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_ai_filter %}
 <div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
-        <strong>🤖 AI Graded Games Filter:</strong> Showing games with AI scored picks &ge; {{ selected_ai_thresh|default:'7.0' }} (sorted highest to lowest).
+        <strong>🤖 AI Graded Games Filter:</strong> Showing games with {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored picks &ge; {{ selected_ai_thresh|default:'7.8' }} (sorted highest to lowest).
     </div>
-    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_top_signal_filter %}
 <div class="notice" style="background: rgba(47, 191, 113, 0.15); border: 1px solid rgba(47, 191, 113, 0.5); color: #bbf7d0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
         <strong>🔥 Top Signals Filter:</strong> Showing games with signal threshold &ge; {{ selected_thresh }} (sorted by largest individual combined gap).
     </div>
-    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_combined_filter %}
 <div class="notice" style="background: rgba(59, 130, 246, 0.15); border: 1px solid rgba(59, 130, 246, 0.5); color: #bfdbfe; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
         <strong>💥 Combined Signals Filter:</strong> Showing games with Combined Side gap &ge; {{ selected_combined_side }} and Team Total gap &ge; {{ selected_combined_tt }} (sorted by total combined gap).
     </div>
-    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_per_source_filter %}
 <div class="notice" style="background: rgba(20, 184, 166, 0.15); border: 1px solid rgba(20, 184, 166, 0.5); color: #99f6e4; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
         <strong>🌐 Per-Source Filter:</strong> Showing games with Average Gap &ge; {{ selected_per_source_thresh }} / source (sorted highest to lowest average gap).
     </div>
-    <a href="{% if is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% endif %}
 
@@ -410,7 +478,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         </td>
                         {% for market in row.markets %}
                             <td>
-                                <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %}"
+                                <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
                                      data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
                                      data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
                                      data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}"
@@ -422,6 +490,11 @@ document.addEventListener('DOMContentLoaded', function() {
                                      data-game-id="{{ row.id }}"
                                      data-market-label="{{ market.label }}"
                                      data-pick-label="{{ market.sharp_pick_label|default:market.line_label }}">
+                                    {% if market.combined_badge %}
+                                        <div class="combined-signal-badge" style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">
+                                            {{ market.combined_badge }}
+                                        </div>
+                                    {% endif %}
                                     <div class="market-top">
                                         <div>
                                             <div class="market-title">{{ market.label }}</div>
@@ -551,10 +624,15 @@ document.addEventListener('DOMContentLoaded', function() {
                 <div class="mobile-market-panes">
                     {% for market in row.markets %}
                         <div id="{{ market.key }}-{{ row.id }}" class="mobile-market-pane {% if forloop.first %}active{% endif %}">
-                            <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %}"
+                            <div class="market-card {{ market.level }} {% if market.is_win %}is-win{% endif %} {% if market.is_loss %}is-loss{% endif %} {% if market.is_vsin_win %}is-vsin-win{% endif %} {% if market.is_combined_chosen %}is-combined-chosen{% endif %}"
                                  data-vsin-win="{% if market.is_vsin_win %}1{% elif market.is_vsin_loss %}0{% endif %}"
                                  data-betsy-win="{% if market.is_betsy_win %}1{% elif market.is_betsy_loss %}0{% endif %}"
                                  data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
+                                {% if market.combined_badge %}
+                                    <div class="combined-signal-badge" style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">
+                                        {{ market.combined_badge }}
+                                    </div>
+                                {% endif %}
                                 <div class="market-top">
                                     <div>
                                         <div class="market-title">{{ market.label }}</div>
@@ -624,13 +702,13 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
             {% if pagination.has_prev %}
-                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&page={{ pagination.prev_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">&laquo; Prev</a>
+                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}{% if is_combined_filter %}&filter=combined{% elif is_per_source_filter %}&filter=per_source{% elif is_top_signal_filter %}&filter=top_signal&thresh={{ selected_thresh }}{% elif is_ai_filter %}&filter=ai&ai_thresh={{ selected_ai_thresh }}{% elif is_vsin_filter %}&filter=vsin{% elif is_actionable_filter %}&filter=actionable&within={{ within_minutes }}{% endif %}&page={{ pagination.prev_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">&laquo; Prev</a>
             {% endif %}
             
             <span style="font-size: 0.85rem; padding: 0 6px; font-weight: 700; color: #cbd5e1;">Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
 
             {% if pagination.has_next %}
-                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&page={{ pagination.next_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">Next &raquo;</a>
+                <a href="?days={{ selected_days }}&sport={{ selected_sport }}&sort={{ selected_sort }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}{% if is_combined_filter %}&filter=combined{% elif is_per_source_filter %}&filter=per_source{% elif is_top_signal_filter %}&filter=top_signal&thresh={{ selected_thresh }}{% elif is_ai_filter %}&filter=ai&ai_thresh={{ selected_ai_thresh }}{% elif is_vsin_filter %}&filter=vsin{% elif is_actionable_filter %}&filter=actionable&within={{ within_minutes }}{% endif %}&page={{ pagination.next_page }}" class="pagination-btn" style="padding: 4px 12px; font-size: 0.8rem; border: 1px solid rgba(59, 130, 246, 0.4); border-radius: 6px; background: rgba(30, 58, 138, 0.4); color: #93c5fd; text-decoration: none;">Next &raquo;</a>
             {% endif %}
         </div>
     </div>
