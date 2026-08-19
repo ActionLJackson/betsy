@@ -546,6 +546,25 @@ def normalize_board_row(raw):
     has_scores = raw_away_score is not None and raw_home_score is not None
     is_live = has_scores and not is_final
 
+    raw_sport = (raw.get("sport") or "").upper().strip()
+    is_mma = raw_sport in ("UFC", "MMA")
+
+    def _format_display_score(val):
+        if val is None:
+            return None
+        try:
+            f_val = float(val)
+            if is_mma:
+                formatted = f"{f_val:.2f}"
+                if formatted.endswith(".00"):
+                    return f"{f_val:.1f}"
+                elif formatted.endswith("0"):
+                    return formatted[:-1]
+                return formatted
+            return str(int(round(f_val)))
+        except (ValueError, TypeError):
+            return str(val)
+
     return {
         "id": raw.get("id"),
         "date": date_value,
@@ -571,8 +590,10 @@ def normalize_board_row(raw):
         "is_overtime": bool(raw.get("is_overtime")),
         "is_live": is_live,
         "has_scores": has_scores,
-        "away_score": raw_away_score,
-        "home_score": raw_home_score,
+        "away_score": _format_display_score(raw_away_score),
+        "home_score": _format_display_score(raw_home_score),
+        "raw_away_score": raw_away_score,
+        "raw_home_score": raw_home_score,
         "cover": raw.get("cover"),
         "cover_ml": raw.get("cover_ml"),
         "cover_t": raw.get("cover_t"),
