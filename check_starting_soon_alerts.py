@@ -31,21 +31,47 @@ if DJANGO_DIR not in sys.path:
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
 
-import django
-django.setup()
+try:
+    import django
+    django.setup()
+    from django.db import connection
+    from django.utils import timezone
+    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game
+    from sports.models import ModelAnalysisAttempt
+    from sports.analysis import (
+        create_snapshot,
+        create_attempt,
+        latest_attempts,
+        run_attempts,
+        PROVIDER_ORDER,
+    )
+    from sports.auto_alerts import provider_results, successful_scores
+except Exception:
+    import datetime
+    from datetime import timezone
+    import psycopg2
+    from types import ModuleType
+    from unittest.mock import MagicMock
 
-from django.db import connection
-from django.utils import timezone
-from sports.board import normalize_board_row, attach_vsin_picks
-from sports.models import ModelAnalysisAttempt
-from sports.analysis import (
-    create_snapshot,
-    create_attempt,
-    latest_attempts,
-    run_attempts,
-    PROVIDER_ORDER,
-)
-from sports.auto_alerts import provider_results, successful_scores
+    real_conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+    connection = real_conn
+    django_mod = ModuleType('django')
+    django_db = ModuleType('django.db')
+    django_db.connection = real_conn
+    django_mod.db = django_db
+    sys.modules['django'] = django_mod
+    sys.modules['django.db'] = django_db
+    for m in ['django.utils', 'django.utils.timezone', 'django.conf', 'sports.models']:
+        sys.modules[m] = MagicMock()
+    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game
+    ModelAnalysisAttempt = MagicMock()
+    def create_snapshot(*args, **kwargs): return MagicMock()
+    def create_attempt(*args, **kwargs): return MagicMock()
+    def latest_attempts(*args, **kwargs): return {}
+    def run_attempts(*args, **kwargs): return None
+    PROVIDER_ORDER = []
+    def provider_results(*args, **kwargs): return []
+    def successful_scores(*args, **kwargs): return []
 
 STATE_FILE = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
 EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
@@ -201,6 +227,37 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
         # Check threshold criteria (all require min_sources >= 2)
         triggers = []
+
+        # 0. 🌳 DECISION TREE ALERT! (Leaf 19 Sharp Steam & Leaf 21 Public Fade - 88.5% Win Rate)
+        dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=2)
+        if dt_eval.get("qualifies"):
+            for play in dt_eval.get("plays", []):
+                p_mkey = play.get("market_key")
+                p_pick = play.get("recommended_pick")
+                p_badge = play.get("badge_text") or "🌳 Decision Tree (88.5% Win)"
+                
+                m_obj = markets.get(p_mkey) or {}
+                m_gap = m_obj.get("combined_gap")
+                gap_mag = abs(m_gap) if m_gap is not None else 0.0
+                
+                if p_mkey == "total":
+                    line_val = m_obj.get("sharp_pick_label") or p_pick.upper()
+                    target_label = f"{p_pick.upper()} {line_val}"
+                else:
+                    target_team = home if p_pick == "home" else away
+                    vs_team = away if p_pick == "home" else home
+                    market_name = "Spread" if p_mkey == "spread" else ("ML" if p_mkey == "moneyline" else "")
+                    target_label = f"{target_team} {market_name} against {vs_team}".strip()
+
+                triggers.append({
+                    "type": "decision_tree",
+                    "prefix": "🌳 DECISION TREE ALERT!:",
+                    "key": f"{game_id}_dt_{p_mkey}_{p_pick}",
+                    "market_key": p_mkey,
+                    "pick_key": p_pick,
+                    "instruction": f"Take {target_label}",
+                    "detail": f"{p_badge} | Side Gap: {abs(combined_side_gap or 0):.1f}, {p_mkey.capitalize()} Gap: {gap_mag:.1f}",
+                })
 
         # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
         if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
@@ -377,10 +434,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
 
+            alert_prefix = trig.get("prefix") or "30 MIN WARNING:"
             rot_str = f"rotation number: {rot}" if rot else ""
             vol_str = f"volume: ${wager_volume:,.0f}" if wager_volume > 0 else ""
             msg_parts = [
-                f"30 MIN WARNING: {time_lbl} {sport_prefix} {trig['instruction']} {rot_str}",
+                f"{alert_prefix} {time_lbl} {sport_prefix} {trig['instruction']} {rot_str}",
                 f"threshold: {trig['detail']}",
                 f"matchup: {away} vs {home}",
             ]

@@ -461,25 +461,39 @@ def _render_board(request, is_historical=False, is_beta=False):
         min_tt_gap = 150
 
     today_dt = date.today()
-    selected_days = "3"
+    selected_days = "today"
     days_choices = [
+        ("today", "Today (Default)"),
+        ("today_yesterday", "Today (final) + Yesterday"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
         ("14", "Last 14 Days"),
+        ("30", "Last 30 Days"),
     ]
     start_date = None
     end_date = None
 
     if is_historical:
-        days_str = (request.GET.get("days") or "3").strip()
-        if days_str not in ("3", "7", "10", "14"):
-            days_str = "3"
-        days_int = int(days_str)
+        days_str = (request.GET.get("days") or "today").strip().lower()
+        valid_days_keys = {c[0] for c in days_choices}
+        if days_str not in valid_days_keys:
+            days_str = "today"
         selected_days = days_str
 
-        end_date = today_dt
-        start_date = today_dt - timedelta(days=days_int)
+        if days_str == "today":
+            start_date = today_dt
+            end_date = today_dt
+            lookback_days = 0
+        elif days_str == "today_yesterday":
+            start_date = today_dt - timedelta(days=1)
+            end_date = today_dt
+            lookback_days = 1
+        else:
+            days_int = int(days_str)
+            end_date = today_dt
+            start_date = today_dt - timedelta(days=days_int)
+            lookback_days = days_int
 
         if request.GET.get("date"):
             selected_date = parse_board_date(request.GET.get("date"))
@@ -487,7 +501,8 @@ def _render_board(request, is_historical=False, is_beta=False):
             end_date = None
 
         date_choices = []
-        for i in range(days_int + 1):  # Today (0) down to days_int days ago
+        max_dt_choices = max(lookback_days, 3)
+        for i in range(max_dt_choices + 1):  # Today (0) down to max_dt_choices days ago
             dt_i = today_dt - timedelta(days=i)
             if i == 0:
                 lbl = f"{dt_i.strftime('%B %d')} (Today)"
@@ -511,8 +526,11 @@ def _render_board(request, is_historical=False, is_beta=False):
     is_ai_filter = active_filter == "ai"
     is_top_signal_filter = active_filter == "top_signal"
     is_combined_filter = active_filter == "combined"
+    is_decision_tree_filter = active_filter == "decision_tree"
     is_per_source_filter = active_filter == "per_source"
     is_vsin_filter = active_filter == "vsin"
+
+    selected_ruleset = (request.GET.get("ruleset") or "default").strip().lower()
 
     # Actionable Filter 'within' param in minutes (default 90 min)
     within_minutes = clamp_int(request.GET.get("within", 90), 90, 5, 1440)
@@ -597,7 +615,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             selected_sort = "ai_score"
         elif is_top_signal_filter:
             selected_sort = "individual_gap"
-        elif is_combined_filter:
+        elif is_combined_filter or is_decision_tree_filter:
             selected_sort = "total_combined"
         elif is_per_source_filter:
             selected_sort = "per_source"
@@ -616,6 +634,10 @@ def _render_board(request, is_historical=False, is_beta=False):
             else:
                 rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical, ai_model=effective_model)
 
+            # For Today (final) + Yesterday, filter rows from today to only include finalized games
+            if is_historical and selected_days == "today_yesterday":
+                rows = [r for r in rows if r.get("is_final") or (r.get("game_date") and str(r.get("game_date"))[:10] < today_dt.isoformat())]
+
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
             user_predictions, count_lookup, consensus_warning = load_consensus(rows, request.user)
 
@@ -626,6 +648,8 @@ def _render_board(request, is_historical=False, is_beta=False):
                 active_filter_mode = "top_signal"
             elif is_combined_filter:
                 active_filter_mode = "combined"
+            elif is_decision_tree_filter:
+                active_filter_mode = "decision_tree"
             elif is_per_source_filter:
                 active_filter_mode = "per_source"
             elif is_vsin_filter:
@@ -669,12 +693,14 @@ def _render_board(request, is_historical=False, is_beta=False):
                 rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh_key)]
             elif is_combined_filter:
                 rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt, min_sources=selected_min_sources, min_individual_gap=min_side_gap)]
+            elif is_decision_tree_filter:
+                rows = [r for r in rows if is_decision_tree_game(r, ruleset=selected_ruleset, min_sources=selected_min_sources)]
             elif is_per_source_filter:
                 rows = [r for r in rows if is_per_source_game(r, thresh=selected_per_source_thresh)]
             elif is_vsin_filter:
                 rows = [r for r in rows if is_unanimous_vsin_game(r)]
 
-            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_per_source_filter or is_vsin_filter:
+            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_decision_tree_filter or is_per_source_filter or is_vsin_filter:
                 summary_data["game_count"] = len(rows)
                 summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
 
@@ -745,6 +771,8 @@ def _render_board(request, is_historical=False, is_beta=False):
         "is_ai_filter": is_ai_filter,
         "is_top_signal_filter": is_top_signal_filter,
         "is_combined_filter": is_combined_filter,
+        "is_decision_tree_filter": is_decision_tree_filter,
+        "selected_ruleset": selected_ruleset,
         "is_per_source_filter": is_per_source_filter,
         "is_vsin_filter": is_vsin_filter,
         "within_minutes": within_minutes,

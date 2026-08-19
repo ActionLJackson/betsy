@@ -208,7 +208,15 @@ def update_pick_analysis_db(score_column, text_column, score, analysis_text, sla
 
 def parse_alert_line(line):
     cleaned = line.strip()
-    for prefix in ("30 MIN WARNING:", "20 MIN WARNING:", "MORNING REPORT:"):
+    for prefix in (
+        "🌳 DECISION TREE ALERT!:",
+        "🌳 DECISION TREE ALERT:",
+        "DECISION TREE ALERT!:",
+        "DECISION TREE ALERT:",
+        "30 MIN WARNING:",
+        "20 MIN WARNING:",
+        "MORNING REPORT:",
+    ):
         if cleaned.startswith(prefix):
             cleaned = cleaned[len(prefix):].strip()
             break
@@ -402,6 +410,10 @@ def split_alert_message(message):
     body = message.strip()
 
     prefixes = [
+        ("🌳 DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
+        ("🌳 DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
+        ("DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
+        ("DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
         (":moneybag:", "Money Alert"),
         ("20 MIN WARNING:", "20 Min Warning"),
         ("30 MIN WARNING:", "30 Min Warning"),

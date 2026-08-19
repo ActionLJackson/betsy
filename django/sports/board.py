@@ -1480,6 +1480,91 @@ def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=
     )["qualifies"]
 
 
+def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
+    """
+    Evaluates games against Decision Tree optimal leaves:
+    - Combined Side Gap >= 95.8 (or 96)
+    - Standalone Market Gap >= 32.0 (Spread, ML, or Total)
+    - Exclude muddy middle (tickets between 60% and 70%):
+        * Leaf 19 (Sharp Steam Convergence): Sharp Tickets >= 70.87% (86.7% Win, +144.0% ROI)
+        * Leaf 21 (Contrarian Public Fade): Sharp Tickets <= 59.31% (89.2% Win, +71.1% ROI)
+    """
+    markets = row.get("markets", [])
+    sp_m = next((m for m in markets if m.get("key") == "spread"), None)
+    tot_m = next((m for m in markets if m.get("key") == "total"), None)
+    ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
+
+    sp_gap = float(sp_m.get("combined_gap") or 0.0) if sp_m else 0.0
+    ml_gap = float(ml_m.get("combined_gap") or 0.0) if ml_m else 0.0
+
+    side_gaps = [g for g in [sp_gap, ml_gap] if g != 0.0]
+    combined_side_gap = abs(sum(side_gaps)) if side_gaps else 0.0
+
+    qualifying_plays = []
+    for m in markets:
+        m_key = m.get("key")
+        gap = m.get("combined_gap")
+        sharp = m.get("sharp_pick")
+        win_side = m.get("winning_side")
+        sources = m.get("sources", [])
+        src_cnt = len(sources)
+
+        if gap is None or not sharp or src_cnt < min_sources:
+            continue
+
+        abs_gap = abs(float(gap))
+        valid_tickets = [s["tickets"] for s in sources if s.get("tickets") is not None]
+        avg_tix_home = sum(valid_tickets) / len(valid_tickets) if valid_tickets else 50.0
+
+        if m_key == "total":
+            sharp_tickets = avg_tix_home if sharp == "over" else (100.0 - avg_tix_home)
+        else:
+            sharp_tickets = avg_tix_home if sharp == "home" else (100.0 - avg_tix_home)
+
+        # Leaf 19 (Sharp Steam: Tickets >= 70.87%) or Leaf 21 (Public Fade: Tickets <= 59.31%)
+        if combined_side_gap >= 95.78 and abs_gap >= 32.0:
+            badge_text = ""
+            leaf_type = ""
+            if sharp_tickets >= 70.87:
+                badge_text = "🌳 DT Leaf 19: Sharp Steam (87% Win)"
+                leaf_type = "steam"
+            elif sharp_tickets <= 59.31:
+                badge_text = "🌳 DT Leaf 21: Public Fade (89% Win)"
+                leaf_type = "fade"
+            else:
+                continue
+
+            outcome = None
+            if win_side:
+                outcome = "win" if (sharp == win_side) else "loss"
+
+            qualifying_plays.append({
+                "market_key": m_key,
+                "chosen_type": "decision_tree",
+                "leaf_type": leaf_type,
+                "recommended_pick": sharp,
+                "badge_text": badge_text,
+                "outcome": outcome,
+            })
+
+    if qualifying_plays:
+        return {
+            "qualifies": True,
+            "chosen_type": "decision_tree",
+            "plays": qualifying_plays,
+            "chosen_market_key": qualifying_plays[0]["market_key"],
+            "recommended_pick": qualifying_plays[0]["recommended_pick"],
+            "badge_text": qualifying_plays[0]["badge_text"],
+            "outcome": qualifying_plays[0]["outcome"],
+        }
+
+    return {"qualifies": False, "plays": []}
+
+
+def is_decision_tree_game(row, ruleset="default", min_sources=1):
+    return evaluate_decision_tree_game(row, ruleset=ruleset, min_sources=min_sources)["qualifies"]
+
+
 def is_per_source_game(row, thresh=25.0, min_sources=1):
     try:
         thresh_val = float(thresh)
@@ -1668,8 +1753,13 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     ai_losses = 0
     top_signal_wins = 0
     top_signal_losses = 0
+
     combined_wins = 0
     combined_losses = 0
+
+    decision_tree_wins = 0
+    decision_tree_losses = 0
+
     per_source_wins = 0
     per_source_losses = 0
 
@@ -1861,6 +1951,16 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                 elif p_out == "loss":
                     combined_losses += 1
 
+        # Check Decision Tree Optimal Plays (Leaf 19 Steam & Leaf 21 Fade)
+        dt_eval = evaluate_decision_tree_game(row, ruleset="default", min_sources=min_src)
+        if dt_eval["qualifies"]:
+            for play in dt_eval.get("plays", []):
+                p_out = play.get("outcome")
+                if p_out == "win":
+                    decision_tree_wins += 1
+                elif p_out == "loss":
+                    decision_tree_losses += 1
+
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
             winning_side = market.get("winning_side")
@@ -1934,6 +2034,9 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
     comb_tot = combined_wins + combined_losses
     combined_pct = f"{(combined_wins / comb_tot * 100):.1f}%" if comb_tot > 0 else "0.0%"
 
+    dt_tot = decision_tree_wins + decision_tree_losses
+    decision_tree_pct = f"{(decision_tree_wins / dt_tot * 100):.1f}%" if dt_tot > 0 else "0.0%"
+
     ps_tot = per_source_wins + per_source_losses
     per_source_pct = f"{(per_source_wins / ps_tot * 100):.1f}%" if ps_tot > 0 else "0.0%"
 
@@ -1967,6 +2070,9 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
         "combined_wins": combined_wins,
         "combined_losses": combined_losses,
         "combined_pct": combined_pct,
+        "decision_tree_wins": decision_tree_wins,
+        "decision_tree_losses": decision_tree_losses,
+        "decision_tree_pct": decision_tree_pct,
         "per_source_wins": per_source_wins,
         "per_source_losses": per_source_losses,
         "per_source_pct": per_source_pct,
@@ -2362,6 +2468,12 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             min_individual_gap=thresh_val,
         )
 
+        dt_eval = evaluate_decision_tree_game(
+            row,
+            ruleset="default",
+            min_sources=min_src,
+        )
+
         for market in markets:
             betsy_sc = market.get("betsy_ai_score")
             vsin_sc = market.get("vsin_ai_score")
@@ -2392,6 +2504,12 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 None
             ) if comb_eval.get("qualifies") else None
 
+            # Check if this market is an active play in dt_eval["plays"]
+            matching_dt_play = next(
+                (p for p in dt_eval.get("plays", []) if p.get("market_key") == m_key),
+                None
+            ) if dt_eval.get("qualifies") else None
+
             # Determine eval_side based on active filter
             eval_side = None
             if active_filter == "top_signal":
@@ -2404,6 +2522,14 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                     eval_side = matching_comb_play["recommended_pick"]
                     market["is_combined_chosen"] = True
                     market["combined_badge"] = matching_comb_play["badge_text"]
+            elif active_filter == "decision_tree":
+                if matching_dt_play:
+                    eval_side = matching_dt_play["recommended_pick"]
+                    market["is_combined_chosen"] = True
+                    market["combined_badge"] = matching_dt_play["badge_text"]
+                    for opt in market.get("pick_options", []):
+                        if opt.get("value") == matching_dt_play["recommended_pick"]:
+                            opt["is_combined_pick"] = True
             elif active_filter == "per_source":
                 if src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
                     req_gap = max(2, src_cnt) * per_source_val
@@ -2428,7 +2554,7 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 elif vsin_side:
                     eval_side = vsin_side
 
-            is_final_outcome = bool(winning_side or (active_filter == "combined" and matching_comb_play and matching_comb_play.get("outcome")))
+            is_final_outcome = bool(winning_side or (active_filter in ("combined", "decision_tree") and (matching_comb_play or matching_dt_play) and ((matching_comb_play and matching_comb_play.get("outcome")) or (matching_dt_play and matching_dt_play.get("outcome")))))
             if is_final_outcome:
                 # 1. VSiN Tally Status
                 if vsin_side and winning_side:
@@ -2461,6 +2587,12 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 # Overall Card Highlighting based on evaluated pick
                 if active_filter == "combined" and matching_comb_play:
                     p_outcome = matching_comb_play.get("outcome")
+                    if p_outcome == "win":
+                        market["is_win"] = True
+                    elif p_outcome == "loss":
+                        market["is_loss"] = True
+                elif active_filter == "decision_tree" and matching_dt_play:
+                    p_outcome = matching_dt_play.get("outcome")
                     if p_outcome == "win":
                         market["is_win"] = True
                     elif p_outcome == "loss":

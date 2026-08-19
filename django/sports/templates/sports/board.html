@@ -247,6 +247,11 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
     {% if is_historical %}
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree&ruleset={{ selected_ruleset|default:'default' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Leaf 19 Steam &ge;71% + Leaf 21 Fade &le;59%)">
+        <div class="metric-label">🌳 Decision Tree Record</div>
+        <div class="metric-value">{{ summary.decision_tree_wins }}W - {{ summary.decision_tree_losses }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong> <small class="font-xs muted">(Side &ge;96, Gap &ge;32, Tix &le;59% | &ge;71%)</small></div>
+    </div>
     <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai{% if is_beta %}&ai_model={{ selected_ai_model }}{% endif %}&ai_thresh={{ selected_ai_thresh|default:7.8 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored games &ge;{{ selected_ai_thresh|default:7.8 }} (sorted highest to lowest)">
         <div class="metric-label"><span class="betsy-icon">B</span> {% if is_beta %}{{ selected_ai_model_label }}{% else %}Betsy AI{% endif %} Record</div>
         <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
@@ -350,7 +355,14 @@ function triggerRefreshScores(btn) {
     {% endif %}
 </section>
 
-{% if is_actionable_filter %}
+{% if is_decision_tree_filter %}
+<div class="notice" style="background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
+    <div>
+        <strong>🌳 Decision Tree Filter (Ruleset: {{ selected_ruleset|upper }}):</strong> Showing ML model optimal plays (Leaf 19 Sharp Steam &ge;71% &amp; Leaf 21 Public Fade &le;59%, Side Gap &ge;96, Market Gap &ge;32).
+    </div>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_actionable_filter %}
 <div class="notice" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.5); color: #fef08a; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
         <strong>⚡ Actionable Games Filter:</strong> Showing actionable games starting within {{ within_minutes }} minutes.
