@@ -1141,7 +1141,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(response.context["is_vsin_filter"])
         self.assertEqual(response.context["selected_sort"], "vsin_count")
         self.assertEqual(response.context["selected_thresh"], 85)
-        self.assertEqual(response.context["selected_top_threshold"], "100_150")
+        self.assertEqual(response.context["selected_top_threshold"], "100_175")
         self.assertContains(response, "Unanimous VSiN Picks Filter")
 
     def test_bovada_ufc_parser_and_fighter_matching(self):
@@ -1344,8 +1344,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "away_team": "Road",
             "home_team": "Host",
             "markets": [
-                {"key": "spread", "combined_gap": -40.0, "source_count": 2},
-                {"key": "moneyline", "combined_gap": -40.0, "source_count": 2},
+                {"key": "spread", "combined_gap": -50.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -50.0, "source_count": 2},
                 {"key": "total", "combined_gap": 80.0, "source_count": 2},
             ],
         }
@@ -1357,8 +1357,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "away_team": "Road",
             "home_team": "Host",
             "markets": [
-                {"key": "spread", "combined_gap": -40.0, "source_count": 2},
-                {"key": "moneyline", "combined_gap": -40.0, "source_count": 2},
+                {"key": "spread", "combined_gap": -50.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -50.0, "source_count": 2},
                 {"key": "total", "combined_gap": -80.0, "source_count": 2},
             ],
         }

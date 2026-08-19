@@ -761,6 +761,52 @@ def build_market(raw, spec):
     sharp_pick = sharp_pick_for_market(spec["key"], combined_gap)
     winning_side = grade_market_outcome(raw, spec["key"], line_value)
 
+    # Line movement percentage from Pikkit (relative to opener)
+    market_key = spec.get("key")
+    raw_lm = None
+    if market_key == "spread":
+        raw_lm = raw.get("lm_spread_change_pk")
+    elif market_key == "total":
+        raw_lm = raw.get("lm_total_change_pk")
+    elif market_key == "moneyline":
+        raw_lm = raw.get("lm_ml_change_pk")
+
+    lm_pct = None
+    lm_label = ""
+    is_lm_highlight = False
+    lm_tooltip = ""
+
+    if raw_lm is not None:
+        try:
+            lm_pct = float(raw_lm)
+            sign = "+" if lm_pct > 0 else ""
+            lm_label = f"{sign}{lm_pct:.1f}% LM" if abs(lm_pct) >= 0.05 else "0.0% LM"
+
+            # Check if |lm_pct| >= 2.0% and against ticket majority (RLM)
+            if abs(lm_pct) >= 1.95 and sources:
+                valid_tickets = [s["tickets"] for s in sources if s.get("tickets") is not None]
+                if valid_tickets:
+                    avg_tix = sum(valid_tickets) / len(valid_tickets)
+                    if market_key == "total":
+                        if avg_tix > 50 and lm_pct <= -1.95:
+                            is_lm_highlight = True
+                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Under against {avg_tix:.0f}% Over tickets"
+                        elif avg_tix < 50 and lm_pct >= 1.95:
+                            is_lm_highlight = True
+                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Over against {100-avg_tix:.0f}% Under tickets"
+                    else:
+                        if avg_tix > 50 and lm_pct >= 1.95:
+                            is_lm_highlight = True
+                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Away against {avg_tix:.0f}% Home tickets"
+                        elif avg_tix < 50 and lm_pct <= -1.95:
+                            is_lm_highlight = True
+                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Home against {100-avg_tix:.0f}% Away tickets"
+            if not lm_tooltip and lm_label:
+                lm_tooltip = f"Pikkit line movement: {lm_label}"
+        except (ValueError, TypeError):
+            lm_pct = None
+            lm_label = ""
+
     return {
         "key": spec["key"],
         "label": spec["label"],
@@ -781,6 +827,10 @@ def build_market(raw, spec):
         "line": line_value,
         "line_label": _format_line(line_value, market_key=spec["key"]),
         "winning_side": winning_side,
+        "lm_pct": lm_pct,
+        "lm_label": lm_label,
+        "is_lm_highlight": is_lm_highlight,
+        "lm_tooltip": lm_tooltip,
         "prediction": "",
         "consensus_label": "No picks",
         "pick_options": [],
@@ -1187,7 +1237,7 @@ def parse_market_line_number(market):
         return 0.0
 
 
-def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1, min_individual_gap=85):
+def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=175, min_sources=1, min_individual_gap=85):
     try:
         min_side_val = float(min_combined_side)
     except (ValueError, TypeError):
@@ -1587,7 +1637,7 @@ class GameSummaryRef(str):
         obj.game_id = game_id
         obj.anchor = f"game-{game_id}"
         return obj
-def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe", top_signal_thresh=None):
+def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=175, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe", top_signal_thresh=None):
     market_count = 0
     strong_count = 0
     watch_count = 0
@@ -2271,13 +2321,11 @@ def apply_vsin_consensus(rows):
                 m["vsin_consensus_label"] = f"VSiN Disagreement ({count} picks)"
 
 
-def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, thresh=85, min_combined_side=100, min_tt=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe"):
+def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, thresh=85, min_combined_side=100, min_tt=175, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe"):
     fetch_betsy_ai_scores(rows, model_type=model_type)
 
-    try:
-        thresh_val = float(thresh)
-    except (ValueError, TypeError):
-        thresh_val = 85.0
+    pos_thresh, neg_thresh = parse_top_signal_threshold(thresh)
+    thresh_val = pos_thresh
 
     try:
         min_side_val = float(min_combined_side)
@@ -2347,8 +2395,10 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             # Determine eval_side based on active filter
             eval_side = None
             if active_filter == "top_signal":
-                if src_cnt >= min_src and gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
-                    eval_side = sharp_pick
+                if src_cnt >= min_src and gap is not None and sharp_pick:
+                    f_gap = float(gap)
+                    if f_gap >= pos_thresh or f_gap <= neg_thresh:
+                        eval_side = sharp_pick
             elif active_filter == "combined":
                 if matching_comb_play:
                     eval_side = matching_comb_play["recommended_pick"]
@@ -2368,9 +2418,11 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 if vsin_side:
                     eval_side = vsin_side
             else:
-                # Default priority: Top Signal >= 85 -> AI >= 7.8 -> VSiN unanimous
-                if src_cnt >= min_src and gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
-                    eval_side = sharp_pick
+                # Default priority: Top Signal -> AI >= 7.8 -> VSiN unanimous
+                if src_cnt >= min_src and gap is not None and sharp_pick:
+                    f_gap = float(gap)
+                    if f_gap >= pos_thresh or f_gap <= neg_thresh:
+                        eval_side = sharp_pick
                 elif betsy_side and betsy_sc is not None and float(betsy_sc) >= ai_thresh_val:
                     eval_side = betsy_side
                 elif vsin_side:
@@ -2397,12 +2449,14 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                     else:
                         market["is_betsy_loss"] = True
 
-                # 3. Gap 85+ Tally Status
-                if gap is not None and abs(float(gap)) >= thresh_val and sharp_pick and winning_side:
-                    if sharp_pick == winning_side:
-                        market["is_gap75_win"] = True
-                    else:
-                        market["is_gap75_loss"] = True
+                # 3. Gap Tally Status
+                if gap is not None and sharp_pick and winning_side:
+                    f_gap = float(gap)
+                    if f_gap >= pos_thresh or f_gap <= neg_thresh:
+                        if sharp_pick == winning_side:
+                            market["is_gap75_win"] = True
+                        else:
+                            market["is_gap75_loss"] = True
 
                 # Overall Card Highlighting based on evaluated pick
                 if active_filter == "combined" and matching_comb_play:

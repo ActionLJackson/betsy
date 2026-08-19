@@ -52,6 +52,7 @@ from .board import (
     is_top_signal_game,
     is_unanimous_vsin_game,
     parse_board_date,
+    parse_top_signal_threshold,
     sort_board_rows,
     summarize_rows,
 )
@@ -321,9 +322,23 @@ def reset_password(request):
     )
 
 
+TOP_SIGNAL_CHOICES = [
+    ("85_85", "Gap: ≥85 / ≤-85 (Default)"),
+    ("80_85", "Gap: ≥+80 / ≤-85 (Sweet Spot)"),
+    ("75_85", "Gap: ≥+75 / ≤-85 (Sweet Spot)"),
+    ("70_85", "Gap: ≥+70 / ≤-85"),
+    ("90_85", "Gap: ≥+90 / ≤-85 (High Conf)"),
+    ("80_80", "Gap: ≥80 / ≤-80"),
+    ("75_80", "Gap: ≥+75 / ≤-80"),
+    ("85_75", "Gap: ≥+85 / ≤-75"),
+    ("75_75", "Gap: ≥75 / ≤-75"),
+    ("70_70", "Gap: ≥70 / ≤-70"),
+    ("100_100", "Gap: ≥100 / ≤-100"),
+]
+
 TOP_THRESHOLD_CHOICES = [
-    ("85_125_150", "Top Signals: Indiv ≥85 / Side ≥125 / TT ≥150"),
     ("85_100_175", "Top Signals: Indiv ≥85 / Side ≥100 / TT ≥175"),
+    ("85_125_150", "Top Signals: Indiv ≥85 / Side ≥125 / TT ≥150"),
     ("75_125_150", "Top Signals: Indiv ≥75 / Side ≥125 / TT ≥150"),
     ("100_125_150", "Top Signals: Indiv ≥100 / Side ≥125 / TT ≥150"),
     ("100_150_200", "Top Signals: Indiv ≥100 / Side ≥150 / TT ≥200"),
@@ -331,11 +346,12 @@ TOP_THRESHOLD_CHOICES = [
 ]
 
 COMBINED_THRESHOLD_CHOICES = [
-    ("100_150", "Side ≥100 / TT ≥150 (Default)"),
-    ("100_175", "Side ≥100 / TT ≥175"),
-    ("125_150", "Side ≥125 / TT ≥150"),
+    ("100_175", "Side ≥100 / TT ≥175 (Default)"),
+    ("100_150", "Side ≥100 / TT ≥150"),
+    ("125_175", "Side ≥125 / TT ≥175"),
     ("125_200", "Side ≥125 / TT ≥200"),
     ("100_200", "Side ≥100 / TT ≥200"),
+    ("125_150", "Side ≥125 / TT ≥150"),
     ("85_125", "Side ≥85 / TT ≥125"),
     ("75_125", "Side ≥75 / TT ≥125"),
     ("50_100", "Side ≥50 / TT ≥100"),
@@ -402,10 +418,10 @@ def _render_board(request, is_historical=False, is_beta=False):
 
     if is_historical:
         threshold_choices = COMBINED_THRESHOLD_CHOICES
-        default_top_thresh = "100_150"
+        default_top_thresh = "100_175"
     else:
         threshold_choices = TOP_THRESHOLD_CHOICES
-        default_top_thresh = "85_125_150"
+        default_top_thresh = "85_100_175"
 
     selected_top_threshold = request.GET.get("top_threshold")
     if not selected_top_threshold:
@@ -450,13 +466,14 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
+        ("14", "Last 14 Days"),
     ]
     start_date = None
     end_date = None
 
     if is_historical:
         days_str = (request.GET.get("days") or "3").strip()
-        if days_str not in ("3", "7", "10"):
+        if days_str not in ("3", "7", "10", "14"):
             days_str = "3"
         days_int = int(days_str)
         selected_days = days_str
@@ -470,7 +487,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             end_date = None
 
         date_choices = []
-        for i in range(11):  # Today (0) down to 10 days ago (10)
+        for i in range(days_int + 1):  # Today (0) down to days_int days ago
             dt_i = today_dt - timedelta(days=i)
             if i == 0:
                 lbl = f"{dt_i.strftime('%B %d')} (Today)"
@@ -500,15 +517,38 @@ def _render_board(request, is_historical=False, is_beta=False):
     # Actionable Filter 'within' param in minutes (default 90 min)
     within_minutes = clamp_int(request.GET.get("within", 90), 90, 5, 1440)
 
-    # Top Signals Filter threshold (default 85 or from top_threshold dropdown)
-    raw_thresh = request.GET.get("thresh")
-    if raw_thresh is not None:
-        selected_thresh = clamp_int(raw_thresh, 85, 1, 500)
-        min_side_gap = selected_thresh
-        min_combined_side_gap = int(round(selected_thresh * (125.0 / 85.0)))
-        min_tt_gap = int(round(selected_thresh * (150.0 / 85.0)))
+    # Top Signals Filter threshold (default 85_85 or from thresh dropdown/query param)
+    raw_thresh = (request.GET.get("thresh") or "85_85").strip()
+    valid_thresh_keys = {c[0] for c in TOP_SIGNAL_CHOICES}
+    if raw_thresh in valid_thresh_keys:
+        selected_thresh_key = raw_thresh
+    elif raw_thresh == "85":
+        selected_thresh_key = "85_85"
+    elif raw_thresh == "80":
+        selected_thresh_key = "80_80"
+    elif raw_thresh == "75":
+        selected_thresh_key = "75_75"
+    elif raw_thresh == "70":
+        selected_thresh_key = "70_70"
+    elif raw_thresh == "100":
+        selected_thresh_key = "100_100"
     else:
-        selected_thresh = min_side_gap
+        try:
+            val_int = int(raw_thresh)
+            pair_key = f"{val_int}_{val_int}"
+            if pair_key in valid_thresh_keys:
+                selected_thresh_key = pair_key
+            else:
+                selected_thresh_key = "85_85"
+        except ValueError:
+            selected_thresh_key = "85_85"
+
+    pos_thresh, neg_thresh = parse_top_signal_threshold(selected_thresh_key)
+    selected_thresh = int(pos_thresh)
+    if pos_thresh == abs(neg_thresh):
+        selected_thresh_label = f"≥{int(pos_thresh)}"
+    else:
+        selected_thresh_label = f"≥+{int(pos_thresh)} / ≤{int(neg_thresh)}"
 
     # Combined Side & TT Filter thresholds (derived from top_threshold dropdown or query params)
     raw_side_thresh = request.GET.get("side_thresh") or request.GET.get("combined_side")
@@ -598,7 +638,7 @@ def _render_board(request, is_historical=False, is_beta=False):
                 user_predictions,
                 count_lookup,
                 active_filter=active_filter_mode,
-                thresh=selected_thresh,
+                thresh=selected_thresh_key,
                 min_combined_side=selected_combined_side,
                 min_tt=selected_combined_tt,
                 per_source_thresh=selected_per_source_thresh,
@@ -617,6 +657,7 @@ def _render_board(request, is_historical=False, is_beta=False):
                 ai_thresh=selected_ai_thresh,
                 min_sources=selected_min_sources,
                 model_type=effective_model,
+                top_signal_thresh=selected_thresh_key,
             )
 
             if is_actionable_filter:
@@ -625,7 +666,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             elif is_ai_filter:
                 rows = [r for r in rows if is_ai_graded_game(r, thresh=selected_ai_thresh, model_type=effective_model)]
             elif is_top_signal_filter:
-                rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh)]
+                rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh_key)]
             elif is_combined_filter:
                 rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt, min_sources=selected_min_sources, min_individual_gap=min_side_gap)]
             elif is_per_source_filter:
@@ -684,6 +725,9 @@ def _render_board(request, is_historical=False, is_beta=False):
         "min_source_choices": MIN_SOURCE_CHOICES,
         "selected_top_threshold": selected_top_threshold,
         "top_threshold_choices": threshold_choices,
+        "selected_thresh_key": selected_thresh_key,
+        "selected_thresh_label": selected_thresh_label,
+        "top_signal_choices": TOP_SIGNAL_CHOICES,
         "selected_per_source_thresh": str(selected_per_source_thresh),
         "per_source_threshold_choices": PER_SOURCE_THRESHOLD_CHOICES,
         "selected_combined_side": selected_combined_side,

@@ -8,17 +8,17 @@
     <div class="hero-brand-wrap">
         <div class="hero-title-group">
             <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
-            <h1>{% if is_beta %}Historical Board (Beta: {{ selected_ai_model_label }}){% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
+            <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
         </div>
+        {% if not is_beta %}
         <p class="hero-copy">
-            {% if is_beta %}
-                Admin-only testing sandbox for evaluating individual AI model thresholds (OpenAI, Gemini, OSS, Claude) and MoE averages against historical outcomes.
-            {% elif is_historical %}
+            {% if is_historical %}
                 Completed games with final scores and graded consensus gap outcomes.
             {% else %}
                 Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
             {% endif %}
         </p>
+        {% endif %}
     </div>
     <form class="filters" method="get">
         {% if is_vip_preview %}
@@ -36,7 +36,7 @@
             {% endif %}
         {% elif is_top_signal_filter %}
             <input type="hidden" name="filter" value="top_signal">
-            <input type="hidden" name="thresh" value="{{ selected_thresh }}">
+            <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
         {% elif is_combined_filter %}
             <input type="hidden" name="filter" value="combined">
         {% elif is_per_source_filter %}
@@ -85,14 +85,33 @@
                 {% endfor %}
             </select>
         </label>
+        {% if is_historical %}
         <label>
-            {% if is_historical %}Combined Thresholds{% else %}Top Signals{% endif %}
+            Top Signals (Gap)
+            <select name="thresh" onchange="submitBoardFilterForm(this)">
+                {% for key, label in top_signal_choices %}
+                    <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Combined Thresholds
             <select name="top_threshold" onchange="submitBoardFilterForm(this)">
                 {% for key, label in top_threshold_choices %}
                     <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </label>
+        {% else %}
+        <label>
+            Top Signals
+            <select name="top_threshold" onchange="submitBoardFilterForm(this)">
+                {% for key, label in top_threshold_choices %}
+                    <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
         <label>
             Avg / Source
             <select name="per_source_thresh" onchange="submitBoardFilterForm(this)">
@@ -233,10 +252,10 @@ function triggerRefreshScores(btn) {
         <div class="metric-value">{{ summary.ai_wins }}W - {{ summary.ai_losses }}L</div>
         <div class="metric-detail">Win Rate: <strong>{{ summary.ai_pct }}</strong> <small class="font-xs muted">({% if is_beta %}{{ selected_ai_model_label }}{% else %}AI score{% endif %} &ge; {{ selected_ai_thresh|default:7.8 }})</small></div>
     </div>
-    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games &ge;{{ selected_thresh|default:85 }} (sorted by largest individual market gap)">
-        <div class="metric-label">🔥 Gap {{ selected_thresh }}+ Record</div>
+    <div class="metric metric-gap-record metric-interactive" onclick="window.location.href='?filter=top_signal&thresh={{ selected_thresh_key|default:selected_thresh|default:85 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42); cursor: pointer;" title="Click to filter Top Signal games {{ selected_thresh_label|default:'≥85' }} (sorted by largest individual market gap)">
+        <div class="metric-label">🔥 Gap {{ selected_thresh_label }} Record</div>
         <div class="metric-value">{{ summary.top_signal_wins }}W - {{ summary.top_signal_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong> <small class="font-xs muted">(Gap &ge; {{ selected_thresh }})</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.top_signal_pct }}</strong> <small class="font-xs muted">({{ selected_thresh_label }})</small></div>
     </div>
     <div class="metric metric-combined-record metric-interactive" onclick="window.location.href='?filter=combined&top_threshold={{ selected_top_threshold }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(59, 130, 246, 0.45); background: rgba(30, 58, 138, 0.35); cursor: pointer;" title="Click to filter Combined Side &ge;{{ selected_combined_side }} and Team Total &ge;{{ selected_combined_tt }} games (sorted by total combined gap)">
         <div class="metric-label">💥 Combined {{ selected_combined_side }}/{{ selected_combined_tt }} Record</div>
@@ -509,7 +528,12 @@ function triggerRefreshScores(btn) {
                                     </div>
                                     <div class="line-row">
                                         <span>{{ market.pressure_label }}</span>
-                                        <span>{{ market.source_count }} sources</span>
+                                        <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                            {% if market.lm_label %}
+                                                <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %}" title="{{ market.lm_tooltip }}">{{ market.lm_label }}</span>
+                                            {% endif %}
+                                            <span>{{ market.source_count }} sources</span>
+                                        </span>
                                     </div>
                                     {% if market.sharp_pick %}
                                         <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">
@@ -647,7 +671,12 @@ function triggerRefreshScores(btn) {
                                 </div>
                                 <div class="line-row">
                                     <span>{{ market.pressure_label }}</span>
-                                    <span>{{ market.source_count }} sources</span>
+                                    <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                        {% if market.lm_label %}
+                                            <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %}" title="{{ market.lm_tooltip }}">{{ market.lm_label }}</span>
+                                        {% endif %}
+                                        <span>{{ market.source_count }} sources</span>
+                                    </span>
                                 </div>
                                 {% if market.sharp_pick %}
                                     <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}">

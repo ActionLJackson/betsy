@@ -624,6 +624,37 @@ select {
     box-shadow: 0 0 14px rgba(168, 85, 247, 0.45);
 }
 
+.pill-lm {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(148, 163, 184, 0.12);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    min-height: auto;
+    letter-spacing: 0.01em;
+}
+
+.pill.pill-lm-highlight,
+.pill-lm.pill-lm-highlight,
+.pill-lm-highlight {
+    background: rgba(234, 179, 8, 0.22) !important;
+    color: #fde047 !important;
+    border: 1px solid rgba(234, 179, 8, 0.75) !important;
+    box-shadow: 0 0 8px rgba(234, 179, 8, 0.45) !important;
+    font-weight: 800 !important;
+    animation: lmPulse 2.5s infinite;
+}
+
+@keyframes lmPulse {
+    0% { box-shadow: 0 0 6px rgba(234, 179, 8, 0.3); }
+    50% { box-shadow: 0 0 12px rgba(234, 179, 8, 0.65); }
+    100% { box-shadow: 0 0 6px rgba(234, 179, 8, 0.3); }
+}
+
 .vsin-pick-list {
     margin-top: 0.35rem;
     padding-top: 0.3rem;
