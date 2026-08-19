@@ -35,3 +35,4 @@ vsin_cookies.pkl
 .auto-pick-watcher.lock
 *.c-python-313.pyc
 *.log
+debug_output.txt
