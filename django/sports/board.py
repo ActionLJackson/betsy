@@ -1525,12 +1525,18 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
         if combined_side_gap >= 95.78 and abs_gap >= 32.0:
             badge_text = ""
             leaf_type = ""
+            leaf_id = None
+            leaf_title = ""
             if sharp_tickets >= 70.87:
-                badge_text = "🌳 DT Leaf 19: Sharp Steam (87% Win)"
+                leaf_id = 19
                 leaf_type = "steam"
+                leaf_title = "Sharp Steam"
+                badge_text = "🌳 🍃 19: Sharp Steam (87% Win)"
             elif sharp_tickets <= 59.31:
-                badge_text = "🌳 DT Leaf 21: Public Fade (89% Win)"
+                leaf_id = 21
                 leaf_type = "fade"
+                leaf_title = "Public Fade"
+                badge_text = "🌳 🍃 21: Public Fade (89% Win)"
             else:
                 continue
 
@@ -1541,7 +1547,10 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
             qualifying_plays.append({
                 "market_key": m_key,
                 "chosen_type": "decision_tree",
+                "leaf_id": leaf_id,
                 "leaf_type": leaf_type,
+                "leaf_title": leaf_title,
+                "leaf_badge": f"🌳 🍃 {leaf_id}",
                 "recommended_pick": sharp,
                 "badge_text": badge_text,
                 "outcome": outcome,
@@ -1555,6 +1564,9 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
             "chosen_market_key": qualifying_plays[0]["market_key"],
             "recommended_pick": qualifying_plays[0]["recommended_pick"],
             "badge_text": qualifying_plays[0]["badge_text"],
+            "leaf_id": qualifying_plays[0]["leaf_id"],
+            "leaf_badge": qualifying_plays[0]["leaf_badge"],
+            "leaf_title": qualifying_plays[0]["leaf_title"],
             "outcome": qualifying_plays[0]["outcome"],
         }
 
@@ -2526,10 +2538,17 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 if matching_dt_play:
                     eval_side = matching_dt_play["recommended_pick"]
                     market["is_combined_chosen"] = True
-                    market["combined_badge"] = matching_dt_play["badge_text"]
+                    market["is_dt_chosen"] = True
+                    market["dt_leaf_id"] = matching_dt_play.get("leaf_id")
+                    market["dt_leaf_title"] = matching_dt_play.get("leaf_title")
+                    market["dt_leaf_badge"] = matching_dt_play.get("leaf_badge")
+                    market["combined_badge"] = matching_dt_play.get("badge_text")
                     for opt in market.get("pick_options", []):
                         if opt.get("value") == matching_dt_play["recommended_pick"]:
                             opt["is_combined_pick"] = True
+                            opt["is_dt_pick"] = True
+                            opt["icon_type"] = "decision_tree"
+                            opt["dt_leaf_id"] = matching_dt_play.get("leaf_id")
             elif active_filter == "per_source":
                 if src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
                     req_gap = max(2, src_cnt) * per_source_val

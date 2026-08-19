@@ -48,7 +48,6 @@ try:
     from sports.auto_alerts import provider_results, successful_scores
 except Exception:
     import datetime
-    from datetime import timezone
     import psycopg2
     from types import ModuleType
     from unittest.mock import MagicMock
@@ -63,6 +62,8 @@ except Exception:
     sys.modules['django.db'] = django_db
     for m in ['django.utils', 'django.utils.timezone', 'django.conf', 'sports.models']:
         sys.modules[m] = MagicMock()
+    timezone = MagicMock()
+    timezone.now = lambda: datetime.datetime.now(datetime.timezone.utc)
     from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game
     ModelAnalysisAttempt = MagicMock()
     def create_snapshot(*args, **kwargs): return MagicMock()
