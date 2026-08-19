@@ -33,5 +33,5 @@ drive_token.json
 vsin_cookies.pkl
 .analysis-execution.lock
 .auto-pick-watcher.lock
-*.pyc
+*.c-python-313.pyc
 *.log
