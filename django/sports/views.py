@@ -627,7 +627,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             elif is_top_signal_filter:
                 rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh)]
             elif is_combined_filter:
-                rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt, min_sources=selected_min_sources)]
+                rows = [r for r in rows if is_combined_signal_game(r, min_combined_side=selected_combined_side, min_tt=selected_combined_tt, min_sources=selected_min_sources, min_individual_gap=min_side_gap)]
             elif is_per_source_filter:
                 rows = [r for r in rows if is_per_source_game(r, thresh=selected_per_source_thresh)]
             elif is_vsin_filter:

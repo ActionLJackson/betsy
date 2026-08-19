@@ -822,6 +822,21 @@ def grade_market_outcome(raw, market_key, line_val):
                 return "home"
             elif cover < 0:
                 return "away"
+
+        sport_up = (raw.get("sport") or "").upper()
+        if sport_up in ("UFC", "MMA"):
+            cover_ml = raw.get("cover_ml")
+            if cover_ml is not None:
+                if cover_ml > 0:
+                    return "home"
+                elif cover_ml < 0:
+                    return "away"
+            if home_score > away_score:
+                return "home"
+            elif away_score > home_score:
+                return "away"
+            return None
+
         try:
             spread_line = float(line_val) if line_val is not None else 0.0
         except (ValueError, TypeError):
@@ -1124,7 +1139,7 @@ def parse_market_line_number(market):
         return 0.0
 
 
-def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1):
+def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1, min_individual_gap=85):
     try:
         min_side_val = float(min_combined_side)
     except (ValueError, TypeError):
@@ -1137,12 +1152,69 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
         min_src = int(min_sources)
     except (ValueError, TypeError):
         min_src = 1
+    try:
+        min_indiv_val = float(min_individual_gap)
+    except (ValueError, TypeError):
+        min_indiv_val = 85.0
 
     markets = row.get("markets", [])
     spread_m = next((m for m in markets if m.get("key") == "spread"), None)
     ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
     total_m = next((m for m in markets if m.get("key") == "total"), None)
 
+    home_team = row.get("home_team") or "Home"
+    away_team = row.get("away_team") or "Away"
+
+    # 1. Check for individual market gaps >= min_indiv_val (default 85)
+    # If any individual gap >= 85, it supercedes combined plays as the main play(s).
+    # If there are two individual >=85s in the same game, both are counted as main plays.
+    indiv_plays = []
+    for m in markets:
+        m_key = m.get("key")
+        gap = m.get("combined_gap")
+        src_cnt = m.get("source_count", 0)
+        sharp_pick = m.get("sharp_pick")
+        winning_side = m.get("winning_side")
+        if gap is not None and abs(float(gap)) >= min_indiv_val and src_cnt >= min_src and sharp_pick:
+            outcome = None
+            if winning_side:
+                outcome = "win" if (sharp_pick == winning_side) else "loss"
+
+            if m_key == "spread":
+                pick_team = home_team if sharp_pick == "home" else away_team
+                badge_text = f"🔥 Top Signal: Spread ({pick_team})"
+            elif m_key == "moneyline":
+                pick_team = home_team if sharp_pick == "home" else away_team
+                badge_text = f"🔥 Top Signal: ML ({pick_team})"
+            elif m_key == "total":
+                badge_text = f"🔥 Top Signal: Total {sharp_pick.upper()}"
+            else:
+                badge_text = f"🔥 Top Signal: {m_key.title()} {sharp_pick}"
+
+            indiv_plays.append({
+                "market_key": m_key,
+                "chosen_type": "individual",
+                "recommended_pick": sharp_pick,
+                "badge_text": badge_text,
+                "outcome": outcome,
+                "gap": float(gap),
+                "source_count": src_cnt,
+            })
+
+    if indiv_plays:
+        indiv_plays.sort(key=lambda x: abs(x["gap"]), reverse=True)
+        primary = indiv_plays[0]
+        return {
+            "qualifies": True,
+            "chosen_type": "individual",
+            "chosen_market_key": primary["market_key"],
+            "recommended_pick": primary["recommended_pick"],
+            "badge_text": primary["badge_text"],
+            "outcome": primary["outcome"],
+            "plays": indiv_plays,
+        }
+
+    # 2. No individual >= 85 gap: Evaluate standard Combined Side & TT signals
     sp_src = spread_m.get("source_count", 0) if spread_m else 0
     ml_src = ml_m.get("source_count", 0) if ml_m else 0
     tot_src = total_m.get("source_count", 0) if total_m else 0
@@ -1183,6 +1255,7 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
             "recommended_pick": None,
             "badge_text": None,
             "outcome": None,
+            "plays": [],
         }
 
     # If both qualify, choose the one that exceeds the threshold more
@@ -1192,9 +1265,6 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
         chosen_type = "tt"
     else:
         chosen_type = "side"
-
-    home_team = row.get("home_team") or "Home"
-    away_team = row.get("away_team") or "Away"
 
     if chosen_type == "side":
         chosen_market_key = "spread"
@@ -1207,6 +1277,13 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
         if spread_winning:
             outcome = "win" if (recommended_pick == spread_winning) else "loss"
 
+        play_obj = {
+            "market_key": chosen_market_key,
+            "chosen_type": "side",
+            "recommended_pick": recommended_pick,
+            "badge_text": badge_text,
+            "outcome": outcome,
+        }
         return {
             "qualifies": True,
             "chosen_type": "side",
@@ -1214,6 +1291,7 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
             "recommended_pick": recommended_pick,
             "badge_text": badge_text,
             "outcome": outcome,
+            "plays": [play_obj],
         }
     else:  # chosen_type == "tt"
         chosen_market_key = "total"
@@ -1276,6 +1354,13 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
             if tot_winning:
                 outcome = "win" if (recommended_pick == tot_winning) else "loss"
 
+        play_obj = {
+            "market_key": chosen_market_key,
+            "chosen_type": "tt",
+            "recommended_pick": recommended_pick,
+            "badge_text": badge_text,
+            "outcome": outcome,
+        }
         return {
             "qualifies": True,
             "chosen_type": "tt",
@@ -1283,15 +1368,17 @@ def evaluate_combined_signal_game(row, min_combined_side=100, min_tt=150, min_so
             "recommended_pick": recommended_pick,
             "badge_text": badge_text,
             "outcome": outcome,
+            "plays": [play_obj],
         }
 
 
-def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1):
+def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=1, min_individual_gap=85):
     return evaluate_combined_signal_game(
         row,
         min_combined_side=min_combined_side,
         min_tt=min_tt,
         min_sources=min_sources,
+        min_individual_gap=min_individual_gap,
     )["qualifies"]
 
 
@@ -1654,18 +1741,21 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                     top_signals_candidates.append((tt_magnitude, GameSummaryRef(label_str, game_id)))
 
 
-        # Check Combined Signal Game (Graded once per game!)
+        # Check Combined Signal Game (Graded per qualifying play!)
         comb_eval = evaluate_combined_signal_game(
             row,
             min_combined_side=min_combined_side_gap,
             min_tt=min_tt_gap,
             min_sources=min_src,
+            min_individual_gap=min_side_gap,
         )
-        if comb_eval["qualifies"] and comb_eval["outcome"] in ("win", "loss"):
-            if comb_eval["outcome"] == "win":
-                combined_wins += 1
-            elif comb_eval["outcome"] == "loss":
-                combined_losses += 1
+        if comb_eval["qualifies"]:
+            for play in comb_eval.get("plays", []):
+                p_out = play.get("outcome")
+                if p_out == "win":
+                    combined_wins += 1
+                elif p_out == "loss":
+                    combined_losses += 1
 
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
@@ -2165,6 +2255,7 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             min_combined_side=min_side_val,
             min_tt=min_tt_val,
             min_sources=min_src,
+            min_individual_gap=thresh_val,
         )
 
         for market in markets:
@@ -2191,16 +2282,22 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
             src_cnt = market.get("source_count", 0)
             m_key = market.get("key")
 
+            # Check if this market is an active play in comb_eval["plays"]
+            matching_comb_play = next(
+                (p for p in comb_eval.get("plays", []) if p.get("market_key") == m_key),
+                None
+            ) if comb_eval.get("qualifies") else None
+
             # Determine eval_side based on active filter
             eval_side = None
             if active_filter == "top_signal":
                 if src_cnt >= min_src and gap is not None and abs(float(gap)) >= thresh_val and sharp_pick:
                     eval_side = sharp_pick
             elif active_filter == "combined":
-                if comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key:
-                    eval_side = comb_eval["recommended_pick"]
+                if matching_comb_play:
+                    eval_side = matching_comb_play["recommended_pick"]
                     market["is_combined_chosen"] = True
-                    market["combined_badge"] = comb_eval["badge_text"]
+                    market["combined_badge"] = matching_comb_play["badge_text"]
             elif active_filter == "per_source":
                 if src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
                     req_gap = max(2, src_cnt) * per_source_val
@@ -2223,7 +2320,7 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 elif vsin_side:
                     eval_side = vsin_side
 
-            is_final_outcome = bool(winning_side or (active_filter == "combined" and comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key and comb_eval["outcome"]))
+            is_final_outcome = bool(winning_side or (active_filter == "combined" and matching_comb_play and matching_comb_play.get("outcome")))
             if is_final_outcome:
                 # 1. VSiN Tally Status
                 if vsin_side and winning_side:
@@ -2252,10 +2349,11 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                         market["is_gap75_loss"] = True
 
                 # Overall Card Highlighting based on evaluated pick
-                if active_filter == "combined" and comb_eval["qualifies"] and comb_eval["chosen_market_key"] == m_key:
-                    if comb_eval["outcome"] == "win":
+                if active_filter == "combined" and matching_comb_play:
+                    p_outcome = matching_comb_play.get("outcome")
+                    if p_outcome == "win":
                         market["is_win"] = True
-                    elif comb_eval["outcome"] == "loss":
+                    elif p_outcome == "loss":
                         market["is_loss"] = True
                 elif eval_side and winning_side:
                     if eval_side == winning_side:

@@ -148,6 +148,34 @@ def get_sofascore_session():
     return cffi_requests.Session()
 
 
+def calculate_mma_fight_duration(det_entity):
+    """
+    Computes fight duration in rounds for UFC / MMA bouts (e.g. 1.63 for R2 3:10 TKO).
+    Returns (round_duration, winner_code, win_type, final_round).
+    """
+    winner_code = det_entity.get('winnerCode')
+    win_type = (det_entity.get('winType') or '').upper().strip()
+    final_round = det_entity.get('finalRound') or 3
+    time_obj = det_entity.get('time') or {}
+
+    is_decision = win_type in ('UD', 'SD', 'MD', 'DEC', 'DECISION')
+    if is_decision:
+        round_duration = float(final_round)
+    else:
+        sec_in_round = time_obj.get(f'period{final_round}')
+        if sec_in_round is None:
+            played_sec = time_obj.get('played')
+            if played_sec is not None:
+                sec_in_round = played_sec % 300
+                if sec_in_round == 0 and played_sec > 0:
+                    sec_in_round = 300
+        if sec_in_round is None:
+            sec_in_round = 150  # default 2:30 half round
+        round_duration = round((int(final_round) - 1) + (float(sec_in_round) / 300.0), 2)
+
+    return round_duration, winner_code, win_type, final_round
+
+
 def search_sofascore(session, home, away, sport, target_date, match_index=0, translations=None):
     clean_h = clean_team_name(home, sport, translations=translations)
     clean_a = clean_team_name(away, sport, translations=translations)
@@ -160,65 +188,44 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     # 2. First 2 words of names (e.g. for "Daniel Merida Aguilar" -> "Daniel Merida")
     h_words = clean_h.split()
     a_words = clean_a.split()
-    if len(h_words) >= 2 and len(a_words) >= 2:
+    if len(h_words) > 2 or len(a_words) > 2:
         candidate_queries.append(f"{' '.join(h_words[:2])} {' '.join(a_words[:2])}")
 
-    # 3. Main words
-    if len(h_words) > 0 and len(a_words) > 0:
+    # 3. First word + last word if different
+    if len(h_words) >= 2 or len(a_words) >= 2:
         candidate_queries.append(f"{h_words[0]} {a_words[0]}")
-    if len(h_words) > 1 and len(a_words) > 1:
-        candidate_queries.append(f"{h_words[-1]} {a_words[-1]}")
 
-    # 4. Trailing 's' fallback (e.g. FK Liepajas -> FK Liepaja)
-    h_nos = re.sub(r's$', '', clean_h)
-    a_nos = re.sub(r's$', '', clean_a)
-    if h_nos != clean_h or a_nos != clean_a:
-        candidate_queries.append(f"{h_nos} {a_nos}")
-
-    # 5. Individual team searches as fallback
-    candidate_queries.append(clean_h)
-    candidate_queries.append(clean_a)
-
-    seen_queries = set()
     matching_events = []
     seen_event_ids = set()
 
     for q in candidate_queries:
-        if not q or q in seen_queries:
-            continue
-        seen_queries.add(q)
-
         url = f"https://api.sofascore.com/api/v1/search/all?q={cffi_requests.utils.quote(q)}"
         try:
-            r = session.get(url, timeout=6)
-            if r.status_code == 200:
-                results = r.json().get('results', [])
+            resp = session.get(url, timeout=5)
+            if resp.status_code == 200:
+                data = resp.json()
+                results = data.get('results', [])
                 for item in results:
                     if item.get('type') == 'event':
                         entity = item.get('entity', {})
-                        ts = entity.get('startTimestamp')
-                        if not ts:
+                        event_id = entity.get('id')
+                        if event_id in seen_event_ids:
                             continue
-                        dt_utc = datetime.datetime.fromtimestamp(ts, tz=datetime.timezone.utc)
-                        dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
-                        
-                        # Match strictly on the target date
-                        if dt_est.date() == target_date:
-                            event_id = entity.get('id')
-                            if event_id and event_id not in seen_event_ids:
-                                seen_event_ids.add(event_id)
+                        seen_event_ids.add(event_id)
+
+                        start_ts = entity.get('startTimestamp')
+                        if start_ts:
+                            dt_utc = datetime.datetime.fromtimestamp(start_ts, tz=datetime.timezone.utc)
+                            dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
+                            
+                            # Check if the date is within +/- 1 day of target_date (accounting for TZ differences)
+                            if abs((dt_est.date() - target_date).days) <= 1:
                                 ev_h = entity.get('homeTeam', {}).get('name', '')
                                 ev_a = entity.get('awayTeam', {}).get('name', '')
 
                                 status_obj = entity.get('status') or {}
                                 status_type = (status_obj.get('type') or '').lower()
-                                is_final = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
-
-                                h_score_obj = entity.get('homeScore') or {}
-                                a_score_obj = entity.get('awayScore') or {}
-                                h_score = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
-                                a_score = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
-
+                                
                                 matching_events.append({
                                     'source': 'sofascore',
                                     'event_id': event_id,
@@ -226,19 +233,10 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                                     'away': ev_a,
                                     'dt_est': dt_est,
                                     'status_type': status_type,
-                                    'is_final': is_final,
-                                    'home_score': h_score,
-                                    'away_score': a_score,
                                     'query': q
                                 })
         except Exception:
             pass
-        
-        # If we already found matching events on the target date, don't blast more queries
-        if matching_events:
-            break
-
-        time.sleep(0.5)
 
     if not matching_events:
         return None
@@ -259,10 +257,31 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
             status_type = (status_obj.get('type') or '').lower()
             target_event['status_type'] = status_type
             target_event['is_final'] = True if status_type in ('finished', 'ended') else (False if status_type in ('notstarted', 'inprogress', 'live', 'in_progress') else None)
-            h_score_obj = det_entity.get('homeScore') or {}
-            a_score_obj = det_entity.get('awayScore') or {}
-            target_event['home_score'] = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
-            target_event['away_score'] = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+            
+            sport_upper = (sport or '').upper()
+            is_mma = sport_upper in ('UFC', 'MMA') or det_entity.get('tournament', {}).get('category', {}).get('slug') == 'mma' or det_entity.get('homeTeam', {}).get('sport', {}).get('slug') == 'mma'
+            
+            if is_mma and target_event.get('is_final'):
+                duration, winner_code, win_type, final_round = calculate_mma_fight_duration(det_entity)
+                if winner_code == 1:
+                    target_event['home_score'] = duration
+                    target_event['away_score'] = 0.0
+                elif winner_code == 2:
+                    target_event['home_score'] = 0.0
+                    target_event['away_score'] = duration
+                elif winner_code == 3:
+                    target_event['home_score'] = 0.0
+                    target_event['away_score'] = 0.0
+                else:
+                    target_event['home_score'] = duration
+                    target_event['away_score'] = 0.0
+                target_event['mma_win_type'] = win_type
+                target_event['mma_final_round'] = final_round
+            else:
+                h_score_obj = det_entity.get('homeScore') or {}
+                a_score_obj = det_entity.get('awayScore') or {}
+                target_event['home_score'] = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                target_event['away_score'] = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
     except Exception:
         pass
 

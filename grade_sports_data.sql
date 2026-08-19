@@ -1,18 +1,18 @@
 -- Ensure columns exist
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cover_ml integer;
-ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_score integer;
-ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_score integer;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_score numeric(6,2);
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_score numeric(6,2);
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_final boolean DEFAULT false;
 ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_overtime boolean DEFAULT false;
-ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_reg_score integer;
-ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_reg_score integer;
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_reg_score numeric(6,2);
+ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_reg_score numeric(6,2);
 
 -- Function to grade a single game in sports.data
 CREATE OR REPLACE FUNCTION grade_sports_data_game(p_game_id integer) RETURNS void AS $FUNC$
 DECLARE
     rec RECORD;
-    v_home_score integer;
-    v_away_score integer;
+    v_home_score numeric;
+    v_away_score numeric;
     v_spread numeric;
     v_total numeric;
     v_cover integer := 0;
@@ -41,13 +41,18 @@ BEGIN
         v_cover_ml := 0;
     END IF;
 
-    -- Cover Spread: home_score + spread vs away_score
-    IF (v_home_score + v_spread) > v_away_score THEN
-        v_cover := 1;
-    ELSIF (v_home_score + v_spread) < v_away_score THEN
-        v_cover := -1;
+    -- Cover Spread:
+    -- In UFC / MMA, fight winner covers spread (avoiding duration - spread subtraction)
+    IF UPPER(COALESCE(rec.sport, '')) IN ('UFC', 'MMA') THEN
+        v_cover := v_cover_ml;
     ELSE
-        v_cover := 0;
+        IF (v_home_score + v_spread) > v_away_score THEN
+            v_cover := 1;
+        ELSIF (v_home_score + v_spread) < v_away_score THEN
+            v_cover := -1;
+        ELSE
+            v_cover := 0;
+        END IF;
     END IF;
 
     -- Cover Total: home_score + away_score vs total

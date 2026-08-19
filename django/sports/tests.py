@@ -1260,8 +1260,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             ],
         }
 
-        # Game B: Team total gap = abs(40 + 30) + abs(-90) = 70 + 90 = 160 (>= 150), side is 70 (< 100)
-        # Side excess = -30, TT excess = 10 -> TT chosen (Away Under TT)
+        # Game B: Team total gap = abs(40 + 40) + abs(-80) = 80 + 80 = 160 (>= 150), side is 80 (< 100), all individual < 85
+        # Side excess = -20, TT excess = 10 -> TT chosen (Away Under TT)
         row_tt_160 = {
             "id": 202,
             "away_team": "Team C",
@@ -1270,8 +1270,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "home_score": 5,
             "markets": [
                 {"key": "spread", "line": -1.5, "combined_gap": 40.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
-                {"key": "moneyline", "combined_gap": 30.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
-                {"key": "total", "line": 8.5, "combined_gap": -90.0, "source_count": 3, "sharp_pick": "under", "winning_side": "under"},
+                {"key": "moneyline", "combined_gap": 40.0, "source_count": 3, "sharp_pick": "home", "winning_side": "away"},
+                {"key": "total", "line": 8.5, "combined_gap": -80.0, "source_count": 3, "sharp_pick": "under", "winning_side": "under"},
             ],
         }
 
@@ -1345,8 +1345,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "home_team": "Host",
             "markets": [
                 {"key": "spread", "combined_gap": -40.0, "source_count": 2},
-                {"key": "moneyline", "combined_gap": -30.0, "source_count": 2},
-                {"key": "total", "combined_gap": 90.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -40.0, "source_count": 2},
+                {"key": "total", "combined_gap": 80.0, "source_count": 2},
             ],
         }
         self.assertIn("Road OVER", evaluate_combined_signal_game(row_pol1)["badge_text"])
@@ -1358,8 +1358,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "home_team": "Host",
             "markets": [
                 {"key": "spread", "combined_gap": -40.0, "source_count": 2},
-                {"key": "moneyline", "combined_gap": -30.0, "source_count": 2},
-                {"key": "total", "combined_gap": -90.0, "source_count": 2},
+                {"key": "moneyline", "combined_gap": -40.0, "source_count": 2},
+                {"key": "total", "combined_gap": -80.0, "source_count": 2},
             ],
         }
         self.assertIn("Host UNDER", evaluate_combined_signal_game(row_pol2)["badge_text"])
@@ -1438,6 +1438,82 @@ class VsinViewsAndPropMatchingTests(TestCase):
         url_main = reverse("board")
         response_main_ai = self.client.get(url_main)
         self.assertEqual(response_main_ai.context["selected_ai_thresh"], 7.8)
+
+    def test_combined_filter_individual_gap_85_supercedes_combined_play(self):
+        from .board import evaluate_combined_signal_game, is_combined_signal_game, summarize_rows, attach_consensus
+
+        # 1. Game with exactly one individual gap >= 85 (e.g. Spread gap = -92.0)
+        # Even though combined side gap is -92 + -40 = -132 (>= 100), the individual Spread play is the main play
+        game_one_85 = {
+            "id": 301,
+            "away_team": "Padres",
+            "home_team": "Mets",
+            "markets": [
+                {"key": "spread", "combined_gap": -92.0, "source_count": 3, "sharp_pick": "away", "winning_side": "away"},
+                {"key": "moneyline", "combined_gap": -40.0, "source_count": 3, "sharp_pick": "away", "winning_side": "away"},
+                {"key": "total", "combined_gap": 15.0, "source_count": 2, "sharp_pick": "over", "winning_side": "under"},
+            ],
+        }
+
+        eval_one = evaluate_combined_signal_game(game_one_85, min_combined_side=100, min_tt=175, min_sources=2, min_individual_gap=85)
+        self.assertTrue(eval_one["qualifies"])
+        self.assertEqual(eval_one["chosen_type"], "individual")
+        self.assertEqual(eval_one["chosen_market_key"], "spread")
+        self.assertEqual(eval_one["recommended_pick"], "away")
+        self.assertIn("Top Signal: Spread (Padres)", eval_one["badge_text"])
+        self.assertEqual(eval_one["outcome"], "win")
+        self.assertEqual(len(eval_one["plays"]), 1)
+
+        # 2. Game with two individual gaps >= 85 (e.g. ML gap = -96.09 (Loss), Total gap = -108.42 (Win))
+        # Both must be counted as main plays (1 Win + 1 Loss)
+        game_two_85s = {
+            "id": 302,
+            "away_team": "Nationals",
+            "home_team": "Rangers",
+            "markets": [
+                {"key": "spread", "combined_gap": 29.09, "source_count": 4, "sharp_pick": "home", "winning_side": "home"},
+                {"key": "moneyline", "combined_gap": -96.09, "source_count": 4, "sharp_pick": "away", "winning_side": "home"},
+                {"key": "total", "combined_gap": -108.42, "source_count": 4, "sharp_pick": "under", "winning_side": "under"},
+            ],
+        }
+
+        eval_two = evaluate_combined_signal_game(game_two_85s, min_combined_side=100, min_tt=175, min_sources=2, min_individual_gap=85)
+        self.assertTrue(eval_two["qualifies"])
+        self.assertEqual(eval_two["chosen_type"], "individual")
+        self.assertEqual(len(eval_two["plays"]), 2)
+        # Check that both individual plays exist: Total (Win) and ML (Loss)
+        play_total = next(p for p in eval_two["plays"] if p["market_key"] == "total")
+        play_ml = next(p for p in eval_two["plays"] if p["market_key"] == "moneyline")
+        self.assertEqual(play_total["outcome"], "win")
+        self.assertEqual(play_ml["outcome"], "loss")
+
+        # summarize_rows must tally BOTH plays from game_two_85s -> 1 Win, 1 Loss
+        summary_two = summarize_rows([game_two_85s], min_side_gap=85, min_combined_side_gap=100, min_tt_gap=175, min_sources=2)
+        self.assertEqual(summary_two["combined_wins"], 1)
+        self.assertEqual(summary_two["combined_losses"], 1)
+
+        # Combined summary with both games: 2 Wins (Padres spread, Nationals total) + 1 Loss (Nationals ML)
+        summary_all = summarize_rows([game_one_85, game_two_85s], min_side_gap=85, min_combined_side_gap=100, min_tt_gap=175, min_sources=2)
+        self.assertEqual(summary_all["combined_wins"], 2)
+        self.assertEqual(summary_all["combined_losses"], 1)
+
+        # attach_consensus with active_filter="combined":
+        # In game_two_85s, BOTH ML (loss) and Total (win) markets must be marked and highlighted!
+        attach_consensus([game_two_85s], {}, {}, active_filter="combined", thresh=85, min_combined_side=100, min_tt=175, min_sources=2)
+        ml_market = next(m for m in game_two_85s["markets"] if m["key"] == "moneyline")
+        tot_market = next(m for m in game_two_85s["markets"] if m["key"] == "total")
+        sp_market = next(m for m in game_two_85s["markets"] if m["key"] == "spread")
+
+        self.assertTrue(ml_market.get("is_combined_chosen"))
+        self.assertTrue(ml_market.get("is_loss"))
+        self.assertIn("Top Signal: ML", ml_market.get("combined_badge", ""))
+
+        self.assertTrue(tot_market.get("is_combined_chosen"))
+        self.assertTrue(tot_market.get("is_win"))
+        self.assertIn("Top Signal: Total UNDER", tot_market.get("combined_badge", ""))
+
+        # Spread had gap 29.09 (< 85), so it should NOT be chosen as a combined play
+        self.assertFalse(sp_market.get("is_combined_chosen", False))
 
     def test_per_source_filter_and_is_per_source_game(self):
         from .board import is_per_source_game, sort_board_rows, summarize_rows, attach_consensus
@@ -1739,6 +1815,86 @@ class VsinViewsAndPropMatchingTests(TestCase):
         data = response.json()
         self.assertEqual(data["status"], "ok")
         self.assertEqual(data["sport"], "MLB")
+
+    def test_mma_fight_duration_and_grading(self):
+        from update_game_start_times import calculate_mma_fight_duration
+        from sports.board import grade_market_outcome
+
+        # 1. Test calculate_mma_fight_duration helper
+        # R1 KO at 0:43 (43 seconds)
+        entity_r1_ko = {
+            "winnerCode": 1,
+            "winType": "KO",
+            "finalRound": 1,
+            "time": {"period1": 43, "played": 43},
+        }
+        dur, wcode, wtype, fround = calculate_mma_fight_duration(entity_r1_ko)
+        self.assertEqual(dur, 0.14)
+        self.assertEqual(wcode, 1)
+        self.assertEqual(wtype, "KO")
+
+        # R2 TKO at 3:10 (190 seconds in R2)
+        entity_r2_tko = {
+            "winnerCode": 1,
+            "winType": "TKO",
+            "finalRound": 2,
+            "time": {"period1": 300, "period2": 190, "played": 490},
+        }
+        dur, wcode, wtype, fround = calculate_mma_fight_duration(entity_r2_tko)
+        self.assertEqual(dur, 1.63)
+        self.assertEqual(wcode, 1)
+
+        # 3-Round Decision (UD)
+        entity_3r_dec = {
+            "winnerCode": 2,
+            "winType": "UD",
+            "finalRound": 3,
+            "time": {"period1": 300, "period2": 300, "period3": 300, "played": 900},
+        }
+        dur, wcode, wtype, fround = calculate_mma_fight_duration(entity_3r_dec)
+        self.assertEqual(dur, 3.0)
+        self.assertEqual(wcode, 2)
+
+        # 2. Test board.py grade_market_outcome with UFC duration scores
+        # R1 KO winner Home (0.14 - 0.0), Total 1.5, Spread -3.5
+        r1_ko_game = {
+            "is_final": True,
+            "sport": "UFC",
+            "home_score": 0.14,
+            "away_score": 0.0,
+            "cover_ml": 1,
+            "cover": 1.0,
+            "cover_t": -1.0,
+        }
+        self.assertEqual(grade_market_outcome(r1_ko_game, "moneyline", None), "home")
+        self.assertEqual(grade_market_outcome(r1_ko_game, "spread", -3.5), "home")
+        self.assertEqual(grade_market_outcome(r1_ko_game, "total", 1.5), "under")
+
+        # R2 TKO winner Home (1.63 - 0.0), Total 1.5, Spread -3.5 (no pre-set cover)
+        r2_tko_game = {
+            "is_final": True,
+            "sport": "UFC",
+            "home_score": 1.63,
+            "away_score": 0.0,
+            "cover_ml": 1,
+        }
+        self.assertEqual(grade_market_outcome(r2_tko_game, "moneyline", None), "home")
+        self.assertEqual(grade_market_outcome(r2_tko_game, "spread", -3.5), "home")
+        self.assertEqual(grade_market_outcome(r2_tko_game, "total", 1.5), "over")
+        self.assertEqual(grade_market_outcome(r2_tko_game, "total", 2.5), "under")
+
+        # 3-Round Decision winner Away (0.0 - 3.0), Total 2.5
+        dec_game = {
+            "is_final": True,
+            "sport": "MMA",
+            "home_score": 0.0,
+            "away_score": 3.0,
+            "cover_ml": -1,
+        }
+        self.assertEqual(grade_market_outcome(dec_game, "moneyline", None), "away")
+        self.assertEqual(grade_market_outcome(dec_game, "spread", 3.5), "away")
+        self.assertEqual(grade_market_outcome(dec_game, "total", 2.5), "over")
+
 
 
 
