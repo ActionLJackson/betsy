@@ -643,7 +643,7 @@ def main():
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
             is_final = COALESCE(%s, is_final),
             home_score = COALESCE(%s, home_score),
             away_score = COALESCE(%s, away_score),
@@ -655,7 +655,7 @@ def main():
         print(f"\n--- Checking games for target date: {target_date} ---")
 
         params = [target_date]
-        sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
+        sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING', 'TEN', 'TENNIS')"]
         if not args.force:
             sql_conditions.append("""
                 (
@@ -673,7 +673,7 @@ def main():
         cur.execute(query, tuple(params))
         games = cur.fetchall()
 
-        print(f"Found {len(games)} non-boxing games to check for {target_date}.\n")
+        print(f"Found {len(games)} eligible games to check for {target_date}.\n")
 
         if not games:
             print(f"No pending/unfinalized games found for {target_date}.")
@@ -695,6 +695,9 @@ def main():
             sport_prefix = (sport or '').upper()
             if sport_prefix in ('BOX', 'BOXING'):
                 print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Boxing)")
+                continue
+            if sport_prefix in ('TEN', 'TENNIS') or sport_prefix.startswith('TEN'):
+                print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Tennis start times sourced exclusively from Pikkit)")
                 continue
 
             is_soccer = sport_prefix in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sport_prefix.startswith('SOC')

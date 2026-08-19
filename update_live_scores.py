@@ -255,7 +255,54 @@ def is_soccer_sport(sport_name):
     return sp in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sp.startswith('SOC')
 
 
-def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
+def has_active_started_games(target_date=None, sport="ALL", conn=None):
+    """
+    Quick SQL-only check to see if any games have started (date <= NOW() + 5m)
+    and are not yet marked final (is_final IS NOT TRUE).
+    """
+    now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
+    if target_date is None:
+        target_date = now_est.date()
+
+    close_conn = False
+    if conn is None:
+        conn = psycopg2.connect(DB_DSN)
+        close_conn = True
+
+    try:
+        cur = conn.cursor()
+        sport_filter = (sport or "ALL").strip().upper()
+        is_all = (sport_filter in ("ALL", "", "NONE"))
+
+        sql_conditions = [
+            "date::date = %s",
+            "date <= NOW() + INTERVAL '5 minutes'",
+            "(is_final IS NOT TRUE)",
+            "UPPER(sport) NOT IN ('BOX', 'BOXING')",
+            "date::time != '23:59:00'",
+        ]
+        params = [target_date]
+
+        if is_all:
+            sql_conditions.append("UPPER(sport) NOT IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') AND LEFT(UPPER(sport), 3) != 'SOC'")
+        else:
+            if is_soccer_sport(sport_filter):
+                sql_conditions.append("(UPPER(sport) IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') OR LEFT(UPPER(sport), 3) = 'SOC')")
+            else:
+                sql_conditions.append("UPPER(sport) = %s")
+                params.append(sport_filter)
+
+        query = f"SELECT COUNT(*) FROM sports.data WHERE {' AND '.join(sql_conditions)};"
+        cur.execute(query, tuple(params))
+        count = cur.fetchone()[0]
+        cur.close()
+        return count > 0
+    finally:
+        if close_conn:
+            conn.close()
+
+
+def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, only_started=False):
     """
     Updates live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore for a given sport and date.
     
@@ -263,6 +310,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
     :param target_date: datetime.date object (defaults to today EST).
     :param dry_run: If True, do not commit to database.
     :param conn: Existing psycopg2 connection or None.
+    :param only_started: If True, only check games that have started (date <= NOW() + 5m) and are not final.
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
@@ -282,7 +330,6 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
     except Exception:
         translations = {}
 
-    session = get_sofascore_session()
     cur = conn.cursor()
 
     sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
@@ -298,8 +345,10 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
 
-    # For today's games, check all games to ensure live scores and finality stay completely in sync
-    if target_date != now_est.date():
+    if only_started:
+        sql_conditions.append("date <= NOW() + INTERVAL '5 minutes' AND (is_final IS NOT TRUE) AND date::time != '23:59:00'")
+    elif target_date != now_est.date():
+        # For past dates, check unfinalized/missing score games
         sql_conditions.append("(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL OR date::time = '00:00:00')")
 
     query = f"""
@@ -312,10 +361,29 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
     cur.execute(query, tuple(params))
     games = cur.fetchall()
 
+    if not games:
+        print(f"=== Live Score Updater ===")
+        print(f"Sport: {sport_filter} (is_all: {is_all}) | Target Date: {target_date}")
+        print(f"No pending/active games to check (only_started={only_started}). Skipping API requests.\n")
+        cur.close()
+        if close_conn:
+            conn.close()
+        return {
+            "status": "skipped",
+            "sport": sport_filter,
+            "target_date": str(target_date),
+            "checked": 0,
+            "matched": 0,
+            "updated": 0,
+            "dry_run": dry_run,
+        }
+
     print(f"=== Live Score Updater ===")
     print(f"Sport: {sport_filter} (is_all: {is_all}) | Target Date: {target_date}")
-    print(f"Pending/Live Games to Check: {len(games)}")
+    print(f"Pending/Live Games to Check: {len(games)} (only_started={only_started})")
     print(f"Dry Run: {dry_run}\n")
+
+    session = get_sofascore_session()
 
     # Pre-fetch sport-specific API batches
     mlb_cache = {}
@@ -337,7 +405,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None):
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
             is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
             home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
@@ -527,6 +595,7 @@ def main():
     parser = argparse.ArgumentParser(description="Update live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore.")
     parser.add_argument("--sport", default="ALL", help="Sport code to update (e.g. MLB, TEN, WNBA, ALL). Defaults to ALL (excludes SOC).")
     parser.add_argument("--date", default=None, help="Target date YYYY-MM-DD (defaults to today EST).")
+    parser.add_argument("--only-started", action="store_true", default=False, help="Only check games that have started (date <= NOW() + 5m) and are not marked final.")
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     args = parser.parse_args()
 
@@ -534,7 +603,7 @@ def main():
     if args.date:
         tdate = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run)
+    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run, only_started=args.only_started)
 
 
 if __name__ == "__main__":

@@ -512,6 +512,9 @@ def main():
                 
                 # Fetch all active candidate games from DB on this calendar date for this sport
                 sport_upper = args.sport.upper()
+                is_tennis = sport_upper in ("TEN", "TENNIS")
+                date_cal = date[:10] if len(date) >= 10 else date
+
                 if sport_upper in ("MLS", "UCL", "SOC", "SOCCER", "EPL", "WC"):
                     dk_pattern = f"%{sport_upper}%"
                     cur.execute("""
@@ -520,7 +523,7 @@ def main():
                         WHERE date::date = %s::date
                           AND (left(sport,3) = 'SOC' OR dk_id ILIKE %s)
                           AND dk_id IS NOT NULL AND dk_id <> ''
-                    """, (date, dk_pattern))
+                    """, (date_cal, dk_pattern))
                 elif sport_upper in ("NFL", "XFB", "UFL"):
                     cur.execute("""
                         SELECT id, home_team, away_team, date
@@ -528,7 +531,14 @@ def main():
                         WHERE date::date = %s::date
                           AND left(sport,3) IN ('NFL', 'XFB', 'UFL')
                           AND dk_id IS NOT NULL AND dk_id <> ''
-                    """, (date,))
+                    """, (date_cal,))
+                elif is_tennis:
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date
+                        FROM sports.data
+                        WHERE date::date = %s::date AND left(sport,3) = 'TEN'
+                          AND dk_id IS NOT NULL AND dk_id <> ''
+                    """, (date_cal,))
                 else:
                     sport_key = sport_upper[:3]
                     cur.execute("""
@@ -536,7 +546,7 @@ def main():
                         FROM sports.data
                         WHERE date::date = %s::date AND left(sport,3) = %s
                           AND dk_id IS NOT NULL AND dk_id <> ''
-                    """, (date, sport_key))
+                    """, (date_cal, sport_key))
                 db_games = cur.fetchall()
                 
                 candidate_teams = list({
@@ -583,8 +593,8 @@ def main():
                     db_id, db_home, db_away, db_date = matched_game
                     
                     query = """
-                        -- NOTE: date / game start timestamp is intentionally NOT updated here to avoid resetting game start times.
                         UPDATE sports.data AS target SET
+                            date = CASE WHEN UPPER(sport) IN ('TEN', 'TENNIS') AND %s IS NOT NULL THEN %s ELSE target.date END,
                             tickets_pk = %s, tickets_pk_t = %s, tickets_pk_ml = %s,
                             cash_pk = %s, cash_pk_t = %s, cash_pk_ml = %s, pk_id = %s,
                             total_wagered_pk = %s, num_bets_pk = %s,
@@ -610,28 +620,34 @@ def main():
                         WHERE target.id = %s
                     """
                     
-                    cur.execute(query, (
-                        tickets_pk, tickets_pk_t, tickets_pk_ml,
-                        cash_pk, cash_pk_t, cash_pk_ml, event_id,
-                        total_wagered_pk, num_bets_pk,
-                        lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
-                        close_spread_pk, close_total_pk, close_ml_pk,
-                        tickets_pk, tickets_pk_t, tickets_pk_ml,
-                        cash_pk, cash_pk_t, cash_pk_ml,
-                        close_spread_pk, close_total_pk, close_ml_pk,
-                        total_wagered_pk, num_bets_pk,
-                        over_total_handle, cover_t, cover,
-                        home_team_points, away_team_points, is_final_bool,
-                        db_id,
-                    ))
-                    if cur.rowcount > 0:
-                        print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {db_date}")
-                        updated += 1
-                        if is_final_bool and home_team_points is not None and away_team_points is not None:
-                            try:
-                                cur.execute("SELECT grade_sports_data_game(%s)", (db_id,))
-                            except Exception as grade_err:
-                                print(f"Error grading game {db_id}: {grade_err}")
+                    pikkit_tennis_dt = csv_dt if (is_tennis and csv_has_time) else None
+                    try:
+                        cur.execute(query, (
+                            pikkit_tennis_dt, pikkit_tennis_dt,
+                            tickets_pk, tickets_pk_t, tickets_pk_ml,
+                            cash_pk, cash_pk_t, cash_pk_ml, event_id,
+                            total_wagered_pk, num_bets_pk,
+                            lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
+                            close_spread_pk, close_total_pk, close_ml_pk,
+                            tickets_pk, tickets_pk_t, tickets_pk_ml,
+                            cash_pk, cash_pk_t, cash_pk_ml,
+                            close_spread_pk, close_total_pk, close_ml_pk,
+                            total_wagered_pk, num_bets_pk,
+                            over_total_handle, cover_t, cover,
+                            home_team_points, away_team_points, is_final_bool,
+                            db_id,
+                        ))
+                        if cur.rowcount > 0:
+                            print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {db_date}")
+                            updated += 1
+                            if is_final_bool and home_team_points is not None and away_team_points is not None:
+                                try:
+                                    cur.execute("SELECT grade_sports_data_game(%s)", (db_id,))
+                                except Exception as grade_err:
+                                    print(f"Error grading game {db_id}: {grade_err}")
+                    except Exception as db_err:
+                        conn.rollback()
+                        print(f"Error updating DB for game {db_id}: {db_err}")
                 else:
                     print(f"Skipping game (not in DB): {away_team_raw} ({away_match}) @ {home_team_raw} ({home_match}) on {date}")
                     

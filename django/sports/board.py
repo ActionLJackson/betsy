@@ -1109,20 +1109,47 @@ def is_unanimous_vsin_game(row):
     return False
 
 
-def is_top_signal_game(row, thresh=85):
+def parse_top_signal_threshold(thresh):
+    """
+    Parses a top signal threshold string or numeric value into (pos_thresh, neg_thresh).
+    Supports:
+    - '80_85' -> (80.0, -85.0)  [meaning gap >= +80 (Home/Over) or gap <= -85 (Away/Under)]
+    - '75_85' -> (75.0, -85.0)
+    - '70_85' -> (70.0, -85.0)
+    - '90_85' -> (90.0, -85.0)
+    - '85_75' -> (85.0, -75.0)
+    - '85_85' or '85' or 85 -> (85.0, -85.0)
+    """
+    if thresh is None:
+        return (85.0, -85.0)
+    str_val = str(thresh).strip()
+    if "_" in str_val:
+        parts = str_val.split("_")
+        try:
+            p_pos = abs(float(parts[0]))
+            p_neg = -abs(float(parts[1]))
+            return (p_pos, p_neg)
+        except (ValueError, IndexError):
+            pass
     try:
-        thresh_val = float(thresh)
+        val = abs(float(thresh))
+        return (val, -val)
     except (ValueError, TypeError):
-        thresh_val = 85.0
+        return (85.0, -85.0)
 
-    min_combined_side = thresh_val * (125.0 / 85.0)
-    min_tt = thresh_val * (150.0 / 85.0)
 
-    # 1. Any individual market gap >= thresh_val
+def is_top_signal_game(row, thresh=85):
+    pos_thresh, neg_thresh = parse_top_signal_threshold(thresh)
+    min_combined_side = pos_thresh * (125.0 / 85.0)
+    min_tt = pos_thresh * (150.0 / 85.0)
+
+    # 1. Any individual market gap >= pos_thresh or <= neg_thresh
     for m in row.get("markets", []):
         gap = m.get("combined_gap")
-        if gap is not None and abs(float(gap)) >= thresh_val:
-            return True
+        if gap is not None:
+            f_gap = float(gap)
+            if f_gap >= pos_thresh or f_gap <= neg_thresh:
+                return True
 
     # 2. Combined side gap or Team total gap
     markets = row.get("markets", [])
@@ -1135,10 +1162,10 @@ def is_top_signal_game(row, thresh=85):
     tot_gap = total_m.get("combined_gap") if total_m else None
 
     if sp_gap is not None and ml_gap is not None:
-        side_mag = abs(float(sp_gap) + float(ml_gap))
-        if side_mag >= min_combined_side:
+        side_sum = float(sp_gap) + float(ml_gap)
+        if side_sum >= min_combined_side or side_sum <= -min_combined_side:
             return True
-        if tot_gap is not None and (side_mag + abs(float(tot_gap))) >= min_tt:
+        if tot_gap is not None and (abs(side_sum) + abs(float(tot_gap))) >= min_tt:
             return True
 
     return False
@@ -1560,7 +1587,7 @@ class GameSummaryRef(str):
         obj.game_id = game_id
         obj.anchor = f"game-{game_id}"
         return obj
-def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe"):
+def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=150, per_source_thresh=25.0, ai_thresh=7.8, min_sources=1, model_type="moe", top_signal_thresh=None):
     market_count = 0
     strong_count = 0
     watch_count = 0
@@ -1577,9 +1604,12 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
 
     ai_picks_gt7_count = 0
 
-    # Top signals (threshold configurable)
+    # Top signals (threshold configurable, supports asymmetric pos/neg)
     top_signals_candidates = []
     seen_top_signal_labels = set()
+    pos_top_thresh, neg_top_thresh = parse_top_signal_threshold(
+        top_signal_thresh if top_signal_thresh is not None else min_side_gap
+    )
 
     # Historical Win/Loss Tally Tracking
     vsin_wins = 0
@@ -1672,13 +1702,16 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                     "display_market": display_market,
                 }
 
-            # Single market top signal check (Spread, Moneyline, or Game Total >= min_side_gap, e.g. >=85)
-            if gap_magnitude >= min_side_gap and market.get("source_count", 0) >= min_src:
-                disp_g, disp_m = format_top_signal_display(row, market)
-                label_str = f"{disp_g} (Gap: {gap_magnitude:g})"
-                if label_str not in seen_top_signal_labels:
-                    seen_top_signal_labels.add(label_str)
-                    top_signals_candidates.append((gap_magnitude, GameSummaryRef(label_str, game_id)))
+            # Single market top signal check (Spread, Moneyline, or Game Total matching pos/neg thresholds)
+            raw_gap = market.get("combined_gap")
+            if raw_gap is not None:
+                f_gap = float(raw_gap)
+                if (f_gap >= pos_top_thresh or f_gap <= neg_top_thresh) and market.get("source_count", 0) >= min_src:
+                    disp_g, disp_m = format_top_signal_display(row, market)
+                    label_str = f"{disp_g} (Gap: {abs(f_gap):g})"
+                    if label_str not in seen_top_signal_labels:
+                        seen_top_signal_labels.add(label_str)
+                        top_signals_candidates.append((abs(f_gap), GameSummaryRef(label_str, game_id)))
 
             # Check actionable games: VSiN pick is on the SAME side as Betsy sharp lean (gap >= 30)
             sharp_side = (market.get("sharp_pick") or market.get("betsy_side") or "").lower()
@@ -1809,11 +1842,13 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
 
             gap = market.get("combined_gap")
             sharp_pick = market.get("sharp_pick")
-            if gap is not None and abs(float(gap)) >= min_side_gap and sharp_pick and market_src_cnt >= min_src:
-                if sharp_pick == winning_side:
-                    top_signal_wins += 1
-                else:
-                    top_signal_losses += 1
+            if gap is not None and sharp_pick and market_src_cnt >= min_src:
+                f_gap = float(gap)
+                if f_gap >= pos_top_thresh or f_gap <= neg_top_thresh:
+                    if sharp_pick == winning_side:
+                        top_signal_wins += 1
+                    else:
+                        top_signal_losses += 1
 
             # Per-Source outcomes (min gap = max(2, market_src_cnt) * per_source_thresh, and market_src_cnt >= min_src)
             if gap is not None and market_src_cnt and market_src_cnt >= min_src and market_src_cnt >= 1 and sharp_pick:

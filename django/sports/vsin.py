@@ -350,6 +350,17 @@ def start_background_vsin_scheduler():
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
 
+            try:
+                # Check SQL for active started games (date <= NOW() and is_final != True) before hitting live score APIs
+                import update_live_scores as uls
+                if uls.has_active_started_games():
+                    print("[vsin-cron] Active started games detected -> running update_live_scores.py...")
+                    uls.update_live_scores(sport="ALL", only_started=True)
+                else:
+                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.")
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled live scores update error: {exc}")
+
             if should_run_all and run_all_script.exists():
                 try:
                     print("[vsin-cron] Running scheduled 15-minute run_all.py market monitors...")

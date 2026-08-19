@@ -21,9 +21,9 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 
 UPDATE_SQL = """
-    -- NOTE: date / game start timestamp is intentionally NOT updated here to avoid resetting game start times.
     UPDATE sports.data
-    SET pk_id = %(event_id)s,
+    SET date = CASE WHEN UPPER(sport) IN ('TEN', 'TENNIS') AND %(tennis_date)s IS NOT NULL THEN %(tennis_date)s ELSE date END,
+        pk_id = %(event_id)s,
         is_final = CASE WHEN %(is_final)s THEN true ELSE is_final END,
         is_overtime = %(is_overtime)s,
         home_score = COALESCE(%(home_score)s, home_score),
@@ -45,7 +45,7 @@ UPDATE_SQL = """
         close_total_pk = COALESCE(%(line_total)s, close_total_pk),
         close_ml_pk = COALESCE(%(line_moneyline)s, close_ml_pk)
     WHERE id = %(sports_data_id)s
-    RETURNING id, away_team, home_team, pk_id, modified_at, is_final, is_overtime, home_score, away_score
+    RETURNING id, away_team, home_team, pk_id, modified_at, is_final, is_overtime, home_score, away_score, date
 """
 
 
@@ -213,10 +213,22 @@ def extract_event_values(event_data, sport_code=""):
     over_total = (breakdowns.get("total") or {}).get("over") or {}
     movement = event_data.get("line_movement") or {}
 
+    start_time = info.get("start_time")
+    tennis_date = None
+    if start_time:
+        try:
+            from zoneinfo import ZoneInfo
+            start_utc = datetime.fromisoformat(start_time.replace('Z', '+00:00'))
+            start_eastern = start_utc.astimezone(ZoneInfo('America/New_York'))
+            tennis_date = start_eastern.replace(tzinfo=None)
+        except Exception:
+            tennis_date = None
+
     values = {
         "event_id": info.get("_id"),
         "home_name": (event_info.get("home") or {}).get("full"),
         "away_name": (event_info.get("away") or {}).get("full"),
+        "tennis_date": tennis_date,
         "tickets_spread": percentage(home_spread.get("bet_pct")),
         "cash_spread": percentage(home_spread.get("handle_pct")),
         "tickets_moneyline": percentage(home_moneyline.get("bet_pct")),
