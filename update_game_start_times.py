@@ -261,6 +261,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
             sport_upper = (sport or '').upper()
             is_mma = sport_upper in ('UFC', 'MMA') or det_entity.get('tournament', {}).get('category', {}).get('slug') == 'mma' or det_entity.get('homeTeam', {}).get('sport', {}).get('slug') == 'mma'
             
+            is_tennis = sport_upper in ('TEN', 'TENNIS') or det_entity.get('tournament', {}).get('category', {}).get('sport', {}).get('name') == 'Tennis' or det_entity.get('homeTeam', {}).get('sport', {}).get('slug') == 'tennis'
+            
             if is_mma and target_event.get('is_final'):
                 duration, winner_code, win_type, final_round = calculate_mma_fight_duration(det_entity)
                 if winner_code == 1:
@@ -277,6 +279,37 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                     target_event['away_score'] = 0.0
                 target_event['mma_win_type'] = win_type
                 target_event['mma_final_round'] = final_round
+            elif is_tennis:
+                h_score_obj = det_entity.get('homeScore') or {}
+                a_score_obj = det_entity.get('awayScore') or {}
+                # Sum period1..period5 games won
+                h_games = sum(h_score_obj.get(f'period{i}', 0) or 0 for i in range(1, 6))
+                a_games = sum(a_score_obj.get(f'period{i}', 0) or 0 for i in range(1, 6))
+                
+                # Check player alignment between queried home/away and SofaScore home/away
+                ev_h = target_event.get('home', '')
+                ev_a = target_event.get('away', '')
+                clean_h_words = set(re.sub(r'[^a-zA-Z\s]', '', home.lower()).split())
+                clean_a_words = set(re.sub(r'[^a-zA-Z\s]', '', away.lower()).split())
+                ev_h_words = set(re.sub(r'[^a-zA-Z\s]', '', ev_h.lower()).split())
+                ev_a_words = set(re.sub(r'[^a-zA-Z\s]', '', ev_a.lower()).split())
+                
+                normal_match = len(clean_h_words & ev_h_words) + len(clean_a_words & ev_a_words)
+                inverted_match = len(clean_h_words & ev_a_words) + len(clean_a_words & ev_h_words)
+                
+                if inverted_match > normal_match:
+                    assigned_h_games, assigned_a_games = a_games, h_games
+                else:
+                    assigned_h_games, assigned_a_games = h_games, a_games
+
+                if assigned_h_games > 0 or assigned_a_games > 0:
+                    target_event['home_score'] = float(assigned_h_games)
+                    target_event['away_score'] = float(assigned_a_games)
+                else:
+                    h_val = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                    a_val = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+                    target_event['home_score'] = float(h_val) if h_val is not None else None
+                    target_event['away_score'] = float(a_val) if a_val is not None else None
             else:
                 h_score_obj = det_entity.get('homeScore') or {}
                 a_score_obj = det_entity.get('awayScore') or {}
