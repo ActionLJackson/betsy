@@ -16,7 +16,15 @@ import psycopg2
 from dk_splits_db import ensure_sbd_split_columns
 
 
-DEFAULT_SPORTS = ["mlb", "nfl", "nhl"]
+DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb"]
+SBD_SPORT_ALIASES = {
+    "cfb": "ncaafb",
+    "ncaaf": "ncaafb",
+    "college-football": "ncaafb",
+    "cbb": "ncaab",
+    "ncaab": "ncaab",
+    "college-basketball": "ncaab",
+}
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 EASTERN = ZoneInfo("America/New_York")
 TEAM_CODE_MAPPING = {
@@ -123,6 +131,26 @@ def clean_team_code(code):
     return TEAM_CODE_MAPPING.get(normalized, normalized)
 
 
+def extract_competitor_aliases(comp):
+    aliases = set()
+    abbr = clean_team_code(comp.get("abbreviation") or comp.get("abbr") or "")
+    if abbr:
+        aliases.add(abbr)
+        for a in get_team_aliases(abbr):
+            aliases.add(a)
+    market = clean_team_code(comp.get("market") or "")
+    if market:
+        aliases.add(market.upper())
+        for a in get_team_aliases(market):
+            aliases.add(a)
+    name = str(comp.get("name") or "").strip()
+    if name:
+        aliases.add(name.upper())
+    if market and name:
+        aliases.add(f"{market} {name}".upper())
+    return [a.upper() for a in aliases if a]
+
+
 def parse_percentage(value):
     if value in (None, ""):
         return None
@@ -140,8 +168,8 @@ def event_values(match, within_minutes=300):
     competitors = match.get("competitors") or {}
     home = competitors.get("home") or {}
     away = competitors.get("away") or {}
-    home_code = clean_team_code(home.get("abbreviation") or home.get("abbr"))
-    away_code = clean_team_code(away.get("abbreviation") or away.get("abbr"))
+    home_code = clean_team_code(home.get("abbreviation") or home.get("abbr") or home.get("market") or "")
+    away_code = clean_team_code(away.get("abbreviation") or away.get("abbr") or away.get("market") or "")
 
     scheduled = match.get("scheduled")
     if not home_code or not away_code or not scheduled:
@@ -174,8 +202,8 @@ def event_values(match, within_minutes=300):
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
         "home_team": home_code,
-        "away_team_aliases": get_team_aliases(away_code),
-        "home_team_aliases": get_team_aliases(home_code),
+        "away_team_aliases": extract_competitor_aliases(away),
+        "home_team_aliases": extract_competitor_aliases(home),
         "game_date": game_date,
         "game_time": game_time,
         "tickets_spread": parse_percentage(away_spread.get("betsPercentage")),
@@ -231,12 +259,13 @@ def main():
         "--sports",
         type=str,
         default=",".join(DEFAULT_SPORTS),
-        help="Comma-separated list of SBD sports (default: mlb,nfl,nhl)",
+        help=f"Comma-separated list of SBD sports (default: {','.join(DEFAULT_SPORTS)})",
     )
     parser.add_argument("--timeout", type=int, default=30, help="HTTP timeout in seconds")
     args = parser.parse_args()
 
-    sports_list = [s.strip().lower() for s in args.sports.split(",") if s.strip()]
+    raw_sports_list = [s.strip().lower() for s in args.sports.split(",") if s.strip()]
+    sports_list = [SBD_SPORT_ALIASES.get(s, s) for s in raw_sports_list]
     parsed_games = []
 
     for sport in sports_list:

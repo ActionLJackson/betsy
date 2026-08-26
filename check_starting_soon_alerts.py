@@ -483,6 +483,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             alert_channel = channel
             if sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN"):
                 alert_channel = "tennis"
+            elif sport_prefix in ("CFB", "NCAAF", "NCAAFB") or sport_prefix.startswith("CFB") or sport_prefix.startswith("NCAAF"):
+                alert_channel = "cfb"
 
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 

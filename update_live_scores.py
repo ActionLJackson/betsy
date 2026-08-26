@@ -58,6 +58,7 @@ SBD_SPORT_MAP = {
     'NFL': 'nfl', 'FOOTBALL': 'nfl',
     'NHL': 'nhl', 'HOCKEY': 'nhl',
     'NBA': 'nba', 'BASKETBALL': 'nba',
+    'CFB': 'ncaafb', 'NCAAF': 'ncaafb', 'NCAAFB': 'ncaafb',
 }
 
 

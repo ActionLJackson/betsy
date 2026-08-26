@@ -420,6 +420,19 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_auto_alert_channel(tennis_cand), "tennis")
         self.assertEqual(resolve_channel(resolve_auto_alert_channel(tennis_cand)), "#tennis")
 
+        # CFB candidate should resolve to 'cfb'
+        cfb_cand = AlertCandidate(
+            sports_data_id=9903,
+            game_start=datetime(2026, 8, 27, 18, 0),
+            market="spread",
+            pick="away",
+            combined_gap=60.0,
+            source_count=2,
+            sport="CFB",
+        )
+        self.assertEqual(resolve_auto_alert_channel(cfb_cand), "cfb")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(cfb_cand)), "#cfb")
+
         # MLB candidate should default to 'betsy'
         mlb_cand = AlertCandidate(
             sports_data_id=9902,
@@ -439,6 +452,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_channel("betsy-bb"), "#betsy-bb")
         self.assertEqual(resolve_channel("#betsy-bb"), "#betsy-bb")
         self.assertEqual(resolve_channel("tennis"), "#tennis")
+        self.assertEqual(resolve_channel("cfb"), "#cfb")
 
     def test_tennis_decision_tree_requires_30k_volume(self):
         from .board import evaluate_decision_tree_game, is_decision_tree_game
@@ -562,7 +576,9 @@ class VsinViewsAndPropMatchingTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(User.objects.filter(username="newsignupuser").exists())
+        new_user = User.objects.filter(username="newsignupuser").first()
+        self.assertIsNotNone(new_user)
+        self.assertEqual(new_user.profile.role, "FREE")
 
     def test_analysis_queue_view_handles_missing_attempts(self):
         snapshot = GameAnalysisSnapshot.objects.create(

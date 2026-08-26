@@ -50,6 +50,8 @@ CHANNEL_ID_MAP = {
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
+slack_client = None
+TOKEN_SOURCE = "unset"
 
 
 def slack_escape(value):
@@ -669,6 +671,7 @@ def print_dry_run_blocks(blocks):
 # ---------------------------------------------------------------------------
 
 def main(argv=None):
+    global slack_client, TOKEN_SOURCE
     load_dotenv(os.path.join(REPO_DIR, ".env"))
     load_dotenv(os.path.join(REPO_DIR, ".env.local"))
     load_dotenv(os.path.join(REPO_DIR, "env.txt"))

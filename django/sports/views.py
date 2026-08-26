@@ -1634,7 +1634,7 @@ def user_management(request):
 
     for u in User.objects.all():
         p = all_profiles.get(u.id)
-        r = p.role if p else ('ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'VIP')
+        r = p.role if p else ('ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'FREE')
         if r == 'ADMIN':
             admin_count += 1
         elif r == 'VIP':
@@ -1646,7 +1646,7 @@ def user_management(request):
     for u in users:
         p = all_profiles.get(u.id)
         if not p:
-            default_r = 'ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'VIP'
+            default_r = 'ADMIN' if (u.is_superuser or u.is_staff or u.username.lower() == 'joe') else 'FREE'
             p, _ = UserProfile.objects.get_or_create(user=u, defaults={'role': default_r})
         u.role_val = p.role
         u.phone_number_val = p.phone_number or ''

@@ -122,6 +122,8 @@ def resolve_auto_alert_channel(candidate, default_channel="betsy"):
     sport_upper = (getattr(candidate, "sport", "") or "").upper()
     if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
         return "tennis"
+    if sport_upper in ("CFB", "NCAAF", "NCAAFB", "COLLEGE_FOOTBALL", "COLLEGE-FOOTBALL") or sport_upper.startswith("CFB") or sport_upper.startswith("NCAAF"):
+        return "cfb"
     return default_channel or "betsy"
 
 
