@@ -79,12 +79,31 @@ def parse_dkid(row):
     return "n/a"
 
 def slack_channel_for_sport(sport_id):
-    if sport_id == "TEN":
+    sport_upper = (sport_id or "").upper()
+    if sport_upper in ("TEN", "TENNIS"):
         return "tennis"
-    elif sport_id == "UFC":
+    elif sport_upper in ("CFB", "NCAAF", "NCAAFB"):
+        return "cfb"
+    elif sport_upper in ("MLB", "BASEBALL"):
+        return "mlb"
+    elif sport_upper in ("NHL", "HOCKEY"):
+        return "hockey"
+    elif sport_upper in ("NFL", "FOOTBALL"):
+        return "nfl"
+    elif sport_upper in ("NBA", "BASKETBALL"):
+        return "nba"
+    elif sport_upper in ("WNBA", "WNB"):
+        return "wnba"
+    elif sport_upper in ("CBB", "NCAAB"):
+        return "cbb"
+    elif sport_upper in ("UFC", "MMA"):
         return "ufc"
-    elif sport_id == "CBASE":
+    elif sport_upper in ("CBASE", "CBA"):
         return "cbase"
+    elif sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP"):
+        return "world-cup"
+    elif sport_upper in ("OLY", "OLYMPICS"):
+        return "olympics"
     else:
         return "general"
 

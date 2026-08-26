@@ -433,7 +433,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_auto_alert_channel(cfb_cand), "cfb")
         self.assertEqual(resolve_channel(resolve_auto_alert_channel(cfb_cand)), "#cfb")
 
-        # MLB candidate should default to 'betsy'
+        # MLB candidate should resolve to 'mlb'
         mlb_cand = AlertCandidate(
             sports_data_id=9902,
             game_start=datetime(2026, 8, 26, 19, 0),
@@ -443,8 +443,99 @@ class AutomatedAlertTests(SimpleTestCase):
             source_count=3,
             sport="MLB",
         )
-        self.assertEqual(resolve_auto_alert_channel(mlb_cand), "betsy")
-        self.assertEqual(resolve_channel(resolve_auto_alert_channel(mlb_cand)), "#betsy")
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand), "mlb")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(mlb_cand)), "#mlb")
+
+        # NHL candidate should resolve to 'hockey'
+        nhl_cand = AlertCandidate(
+            sports_data_id=9905,
+            game_start=datetime(2026, 10, 10, 19, 0),
+            market="moneyline",
+            pick="home",
+            combined_gap=58.0,
+            source_count=3,
+            sport="NHL",
+        )
+        self.assertEqual(resolve_auto_alert_channel(nhl_cand), "hockey")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(nhl_cand)), "#hockey")
+
+        # SOC candidate should resolve to 'world-cup'
+        soc_cand = AlertCandidate(
+            sports_data_id=9906,
+            game_start=datetime(2026, 8, 28, 15, 0),
+            market="moneyline",
+            pick="home",
+            combined_gap=52.0,
+            source_count=2,
+            sport="SOC",
+        )
+        self.assertEqual(resolve_auto_alert_channel(soc_cand), "world-cup")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(soc_cand)), "#world-cup")
+
+        # OLY candidate should resolve to 'olympics'
+        oly_cand = AlertCandidate(
+            sports_data_id=9907,
+            game_start=datetime(2028, 7, 20, 12, 0),
+            market="moneyline",
+            pick="away",
+            combined_gap=60.0,
+            source_count=2,
+            sport="OLY",
+        )
+        self.assertEqual(resolve_auto_alert_channel(oly_cand), "olympics")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(oly_cand)), "#olympics")
+
+        # CBB candidate should resolve to 'cbb'
+        cbb_cand = AlertCandidate(
+            sports_data_id=9908,
+            game_start=datetime(2026, 11, 15, 19, 0),
+            market="spread",
+            pick="home",
+            combined_gap=60.0,
+            source_count=3,
+            sport="CBB",
+        )
+        self.assertEqual(resolve_auto_alert_channel(cbb_cand), "cbb")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(cbb_cand)), "#cbb")
+
+        # BOX candidate should resolve to 'ufc'
+        box_cand = AlertCandidate(
+            sports_data_id=9909,
+            game_start=datetime(2026, 9, 20, 22, 0),
+            market="moneyline",
+            pick="away",
+            combined_gap=55.0,
+            source_count=2,
+            sport="BOX",
+        )
+        self.assertEqual(resolve_auto_alert_channel(box_cand), "ufc")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(box_cand)), "#ufc")
+
+        # CBASE candidate should resolve to 'cbase'
+        cbase_cand = AlertCandidate(
+            sports_data_id=9910,
+            game_start=datetime(2027, 3, 10, 16, 0),
+            market="moneyline",
+            pick="home",
+            combined_gap=50.0,
+            source_count=2,
+            sport="CBASE",
+        )
+        self.assertEqual(resolve_auto_alert_channel(cbase_cand), "cbase")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(cbase_cand)), "#cbase")
+
+        # Unknown sport candidate should default to 'betsy'
+        unknown_cand = AlertCandidate(
+            sports_data_id=9904,
+            game_start=datetime(2026, 8, 26, 19, 0),
+            market="spread",
+            pick="home",
+            combined_gap=55.0,
+            source_count=3,
+            sport="XYZ",
+        )
+        self.assertEqual(resolve_auto_alert_channel(unknown_cand), "betsy")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(unknown_cand)), "#betsy")
 
     def test_resolve_channel_custom_testing_channel(self):
         from .slack_alerts import resolve_channel
@@ -453,6 +544,13 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_channel("#betsy-bb"), "#betsy-bb")
         self.assertEqual(resolve_channel("tennis"), "#tennis")
         self.assertEqual(resolve_channel("cfb"), "#cfb")
+        self.assertEqual(resolve_channel("mlb"), "#mlb")
+        self.assertEqual(resolve_channel("hockey"), "#hockey")
+        self.assertEqual(resolve_channel("world-cup"), "#world-cup")
+        self.assertEqual(resolve_channel("olympics"), "#olympics")
+        self.assertEqual(resolve_channel("cbb"), "#cbb")
+        self.assertEqual(resolve_channel("cbase"), "#cbase")
+        self.assertEqual(resolve_channel("ufc"), "#ufc")
 
     def test_tennis_decision_tree_requires_30k_volume(self):
         from .board import evaluate_decision_tree_game, is_decision_tree_game

@@ -114,7 +114,7 @@ def extract_picks(driver, include_commentary):
                 
     return "\n\n".join(content_output)
 
-def post_to_slack(message, channel="nhl"):
+def post_to_slack(message, channel="hockey"):
     subprocess.run(["./post_slack.py", message, channel])
     return True
 
@@ -145,7 +145,7 @@ def main():
             print("✅ Successfully connected to Chrome using ChromeDriverManager.")
         except Exception as e:
             print("❌ FATAL: Could not initialize WebDriver.")
-            post_to_slack("JD script is broken, something with chromedriver maybe")
+            post_to_slack("JD script is broken, something with chromedriver maybe", "hockey")
             print(e)
             return
         current_url = get_latest_blog_url(driver)
@@ -156,30 +156,25 @@ def main():
             picks_data = extract_picks(driver, args.commentary)
             
             if picks_data:
-                # Write picks to gemini/ so mdconvert can find them
+                # Write picks to gemini/ and todays_splits/ so mdconvert / agy can find them
                 jd_picks_path = os.path.join("gemini", "jd_picks.html")
                 with open(jd_picks_path, "w", encoding="utf-8") as f:
                     f.write(picks_data)
                 subprocess.call(["./mdconvert.py", jd_picks_path])
 
-                post_to_slack(picks_data, "nhl")
+                todays_jd_path = os.path.join("todays_splits", "jd_picks.md")
+                with open(todays_jd_path, "w", encoding="utf-8") as f:
+                    f.write(picks_data)
 
-                # # If jd_approval.md already exists and was written today, skip the
-                # # Gemini API call and just repost the cached analysis.
-                # approval_path = os.path.join("gemini", "jd_approval.md")
-                # if os.path.isfile(approval_path) and \
-                #         date.fromtimestamp(os.path.getmtime(approval_path)) == date.today():
-                #     print("jd_approval.md is from today — skipping Gemini, reposting cached analysis.")
-                #     with open(approval_path, "r", encoding="utf-8") as f:
-                #         cached = f.read().strip()
-                #     if cached:
-                #         subprocess.call(["./post_slack.py", cached, "nhl"])
-        
-                print("Running Gemini for JD picks.")
+                post_to_slack(picks_data, "hockey")
+
+                print("Running AI analysis for JD picks...")
                 message_id = None
                 candidate_files = [
-                    f'slack-msg-ts-nhl.txt',
-                    f'../slack-msg-ts-nhl.txt',
+                    'slack-msg-ts-hockey.txt',
+                    '../slack-msg-ts-hockey.txt',
+                    'slack-msg-ts-nhl.txt',
+                    '../slack-msg-ts-nhl.txt',
                     'slack-msg-ts.txt',
                     '../slack-msg-ts.txt',
                 ]
@@ -191,8 +186,8 @@ def main():
                                 message_id = parts[1]
                         break
 
-                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id], cwd="openai/")
-                subprocess.run(["python3", "gemini-3-free.sh", "jd_picks.md", message_id], cwd="gemini/")
+                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or ""], cwd="openai/")
+                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or ""], cwd="gemini/")
 
                 last_url = current_url
                 with open(args.last_blog, 'wb') as f:
@@ -201,7 +196,7 @@ def main():
             else:
                 err_msg = "Found new blog but could not extract picks yet. Retrying later..."
                 print(err_msg)
-                post_to_slack(err_msg)
+                post_to_slack(err_msg, "hockey")
         else:   
             print(f"Found the same post at the top. Running next cycle")
 

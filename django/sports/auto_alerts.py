@@ -120,10 +120,30 @@ def snapshot_detail_url(base_url, snapshot):
 
 def resolve_auto_alert_channel(candidate, default_channel="betsy"):
     sport_upper = (getattr(candidate, "sport", "") or "").upper()
+    if sport_upper in ("MLB", "BASEBALL") or sport_upper.startswith("MLB"):
+        return "mlb"
     if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
         return "tennis"
     if sport_upper in ("CFB", "NCAAF", "NCAAFB", "COLLEGE_FOOTBALL", "COLLEGE-FOOTBALL") or sport_upper.startswith("CFB") or sport_upper.startswith("NCAAF"):
         return "cfb"
+    if sport_upper in ("NFL", "FOOTBALL") or sport_upper.startswith("NFL"):
+        return "nfl"
+    if sport_upper in ("NHL", "HOCKEY") or sport_upper.startswith("NHL"):
+        return "hockey"
+    if sport_upper in ("NBA", "BASKETBALL") or sport_upper.startswith("NBA"):
+        return "nba"
+    if sport_upper in ("WNBA", "WNB") or sport_upper.startswith("WNB"):
+        return "wnba"
+    if sport_upper in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_upper.startswith("CBB") or sport_upper.startswith("NCAAB"):
+        return "cbb"
+    if sport_upper in ("UFC", "MMA", "BOX", "BOXING") or sport_upper.startswith("UFC") or sport_upper.startswith("BOX"):
+        return "ufc"
+    if sport_upper in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_upper.startswith("CBA"):
+        return "cbase"
+    if sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC"):
+        return "world-cup"
+    if sport_upper in ("OLY", "OLYMPICS") or sport_upper.startswith("OLY"):
+        return "olympics"
     return default_channel or "betsy"
 
 

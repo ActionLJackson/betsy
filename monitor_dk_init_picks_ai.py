@@ -85,6 +85,37 @@ def score_game_gemini(text, use_gemini=True):
     
     
 
+def resolve_pick_slack_channel(sport_code, gameid="", pick=""):
+    combined = f"{sport_code} {gameid} {pick}".upper()
+    if "MLB" in combined or "BASEBALL" in combined:
+        return "mlb"
+    elif "TEN" in combined or "ATP" in combined or "WTA" in combined:
+        return "tennis"
+    elif "CFB" in combined or "NCAAF" in combined:
+        return "cfb"
+    elif "NFL" in combined:
+        return "nfl"
+    elif "NHL" in combined or "HOCKEY" in combined:
+        return "hockey"
+    elif "WNBA" in combined or "WNB" in combined:
+        return "wnba"
+    elif "NBA" in combined:
+        return "nba"
+    elif "CBB" in combined or "NCAAB" in combined:
+        return "cbb"
+    elif "UFC" in combined or "MMA" in combined or "BOX" in combined or "BOXING" in combined:
+        return "ufc"
+    elif "CBASE" in combined or "CBA" in combined:
+        return "cbase"
+    elif "SOC" in combined or "WORLD-CUP" in combined or "SOCCER" in combined:
+        return "world-cup"
+    elif "OLY" in combined or "OLYMPICS" in combined:
+        return "olympics"
+    elif sport_code == "MAJOR":
+        return "mlb"
+    return "ai-service-plays"
+
+
 def slack_ts_file_candidates(channel='ai-service-plays'):
     candidates = [f'slack-msg-ts-{channel}.txt', 'slack-msg-ts.txt']
     override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
@@ -349,12 +380,14 @@ if __name__ == "__main__":
                 # Run pending automatically if within 30 minutes
                 should_run_analysis = (is_failed_pending_openai or is_failed_pending_gemini or is_failed_pending_claude) and (time_until_start is not None and time_until_start <= 30.0)
 
+            target_channel = resolve_pick_slack_channel(sport_code, gameid, item.get('pick') or '')
+
             if is_new or ((is_failed_pending_openai or is_failed_pending_gemini or is_failed_pending_claude) and should_run_analysis):
                 if is_new:
                     message = message + " -- " + item['pick'] + warning_text
                     if skip_ai_expert:
                         print("skipping Dustin and Jensen")
-                        clear_slack_message_ts()
+                        clear_slack_message_ts(target_channel)
                         call([
                             sys.executable, "./post_slack.py",
                             "--expert-name", item['expert'],
@@ -363,9 +396,9 @@ if __name__ == "__main__":
                             "--mid", str(midd),
                             "--game-id", gameid,
                             "--sport", sport_code,
-                            "ai-service-plays"
+                            target_channel
                         ])
-                        slack_msg_ts = get_slack_message_ts()
+                        slack_msg_ts = get_slack_message_ts(target_channel)
                         c.execute(
                             "insert into temp.picks (mid, expert_name, pick_text, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s,%s,%s)",
                             (int(midd), item['expert'], item['pick'], float(5), float(5), float(5), slack_msg_ts, gameid)
@@ -374,7 +407,7 @@ if __name__ == "__main__":
                     
                     elif not should_run_analysis:
                         print("Game starts in > 60 minutes. Posting card with interactive buttons but skipping auto-analysis.")
-                        clear_slack_message_ts()
+                        clear_slack_message_ts(target_channel)
                         # Call post_slack.py to post the card with buttons
                         call([
                             sys.executable, "./post_slack.py",
@@ -384,9 +417,9 @@ if __name__ == "__main__":
                             "--mid", str(midd),
                             "--game-id", gameid,
                             "--sport", sport_code,
-                            "ai-service-plays"
+                            target_channel
                         ])
-                        slack_msg_ts = get_slack_message_ts()
+                        slack_msg_ts = get_slack_message_ts(target_channel)
                         # Insert new pick record in DB with NULL scores (represented as None in Python)
                         c.execute(
                             "insert into temp.picks (mid, expert_name, pick_text, vsingameid, slack_message_id) values (%s,%s,%s,%s,%s)",
@@ -396,7 +429,7 @@ if __name__ == "__main__":
                     
                     else:
                         print(f"Game starts in <= 60 minutes. Running automatic analysis for {gameid}")
-                        clear_slack_message_ts()
+                        clear_slack_message_ts(target_channel)
                         # Post standard block card
                         call([
                             sys.executable, "./post_slack.py",
@@ -406,9 +439,9 @@ if __name__ == "__main__":
                             "--mid", str(midd),
                             "--game-id", gameid,
                             "--sport", sport_code,
-                            "ai-service-plays"
+                            target_channel
                         ])
-                        slack_msg_ts = get_slack_message_ts()
+                        slack_msg_ts = get_slack_message_ts(target_channel)
                         # Insert as pending analysis (score = -1)
                         c.execute("insert into temp.picks (mid, expert_name, pick_text, score_openai, score_gemini, score_claude, slack_message_id, vsingameid) values (%s,%s,%s,%s,%s,%s,%s,%s)", 
                                   (int(midd), item['expert'], item['pick'], float(-1), float(-1), float(-1), slack_msg_ts, gameid))
@@ -427,7 +460,7 @@ if __name__ == "__main__":
                     if slack_msg_ts is None:
                         message = add_bold_encoding(f"{message} -- {item['pick']}{warning_text}")
                         print("Retry row has no Slack parent; posting a fresh parent message before AI replies")
-                        clear_slack_message_ts()
+                        clear_slack_message_ts(target_channel)
                         call([
                             sys.executable, "./post_slack.py",
                             "--expert-name", item['expert'],
@@ -436,9 +469,9 @@ if __name__ == "__main__":
                             "--mid", str(midd),
                             "--game-id", gameid,
                             "--sport", sport_code,
-                            "ai-service-plays"
+                            target_channel
                         ])
-                        slack_msg_ts = get_slack_message_ts()
+                        slack_msg_ts = get_slack_message_ts(target_channel)
                         if slack_msg_ts:
                             c.execute("UPDATE temp.picks SET slack_message_id = %s WHERE mid = %s", (slack_msg_ts, int(midd)))
                         else:
@@ -692,7 +725,7 @@ if __name__ == "__main__":
                     if slack_message_id > 0:
                         # Convert float to exactly 6 decimal places to ensure Slack API accepts it
                         str_ts = f"{slack_message_id:.6f}"
-                        call([sys.executable, "./post_slack.py", "", "ai-service-plays", "--reply-to", str_ts, "--result", str(t)])
+                        call([sys.executable, "./post_slack.py", "", target_channel, "--reply-to", str_ts, "--result", str(t)])
 
         except Exception as e:
             print(e)

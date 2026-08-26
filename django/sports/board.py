@@ -1597,6 +1597,11 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         return {"qualifies": False, "plays": []}
 
     markets = row.get("markets", [])
+    if not markets:
+        norm = normalize_board_row(row)
+        markets = norm.get("markets", [])
+        row = norm
+
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
 

@@ -52,7 +52,7 @@ export API_RESPONSE=$(cat jd_approval.md)
 export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "nhl"
+    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "hockey"
 else
-    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "nhl"
+    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "hockey"
 fi

@@ -346,9 +346,8 @@ def start_background_vsin_scheduler():
         run_all_script = repo_dir / "run_all.py"
 
         while True:
-            time.sleep(900)
             try:
-                print("[vsin-cron] Running scheduled 15-minute VSiN picks refresh...")
+                print("[vsin-cron] Running scheduled VSiN picks refresh...")
                 refresh_vsin_picks_no_slack()
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
@@ -366,12 +365,12 @@ def start_background_vsin_scheduler():
 
             if should_run_all and run_all_script.exists():
                 try:
-                    print("[vsin-cron] Running scheduled 15-minute run_all.py market monitors...")
+                    print("[vsin-cron] Running scheduled run_all.py market monitors & starting-soon alert check...")
                     subprocess.run([sys.executable, str(run_all_script)], cwd=str(repo_dir), check=False)
                 except Exception as exc:
                     print(f"[vsin-cron] Scheduled run_all.py error: {exc}")
 
-            time.sleep(900)
+            time.sleep(300)
 
     thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
     thread.start()

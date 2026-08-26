@@ -24,8 +24,32 @@ SLACK_TOKEN = (
 )
 DEFAULT_CHANNEL = "betsy-bb"
 CHANNEL_ID_MAP = {
+    "world-cup": "C04CE1FSSHE",
+    "soccer": "C04CE1FSSHE",
+    "soc": "C04CE1FSSHE",
+    "olympics": "C0BT3DDB83W",
+    "oly": "C0BT3DDB83W",
+    "mlb": "C0BSVKPPHA9",
+    "baseball": "C0BSVKPPHA9",
+    "tennis": "C0790JSAEA2",
+    "cfb": "C0BT0SXTM5X",
+    "nfl": "C0BSZNJKPR8",
+    "hockey": "C0BTU2YQQ3A",
+    "nhl": "C0BTU2YQQ3A",
+    "nba": "C0BSXP38762",
+    "wnba": "C0BTU2155C0",
+    "cbb": "C0BSJDBTV1D",
+    "ncaab": "C0BSJDBTV1D",
+    "ufc": "C04C2V39H4Z",
+    "mma": "C04C2V39H4Z",
+    "box": "C04C2V39H4Z",
+    "boxing": "C04C2V39H4Z",
+    "cbase": "C08QNSMQYCD",
+    "cba": "C08QNSMQYCD",
     "ai-service-plays": "C0AKB9QPHJ8",
+    "general": "CJCTM9SBA",
     "betsy-bb": "C02TEJGQP6H",
+    "betsy": "CJ6HJ8GAD",
 }
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
 

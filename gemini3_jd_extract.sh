@@ -43,4 +43,4 @@ export API_RESPONSE=$(cat jd-picks-$GATEDATE.html)
 export GATEDATE=$(date +%Y-%m-%d)
 
 # Send it to Python script (pass as argument or read env in Python)
-$(pyenv which python3) post_slack.py "$API_RESPONSE" nhl
+$(pyenv which python3 || which python3) post_slack.py "$API_RESPONSE" hockey

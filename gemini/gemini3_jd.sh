@@ -1,9 +1,53 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${SCRIPT_DIR}"
+
+load_env_file() {
+  local file="$1"
+  [ -f "$file" ] || return 0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [ -z "$line" ] && continue
+    [[ "$line" == \#* ]] && continue
+    [[ "$line" != *=* ]] && continue
+
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    value="${value%\"}"
+    value="${value#\"}"
+    value="${value%\'}"
+    value="${value#\'}"
+
+    case "$key" in
+      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
+        if [ -z "${!key:-}" ]; then
+          export "$key=$value"
+        fi
+        ;;
+    esac
+  done < "$file"
+}
+
+load_env_file "${REPO_DIR}/.env.local"
+load_env_file "${REPO_DIR}/.env"
+load_env_file "${REPO_DIR}/env.txt"
+load_env_file "${SCRIPT_DIR}/.env"
+
+PICKS_FILE=${1:-"jd_picks.md"}
+MESSAGE_ID=${2:-}
+
 SPLITS_DIR=../todays_splits
 SPLITS_CONTEXT=""
 
-# MAJOR.md: load the 5 combined source files
+# NHL splits context
 MAJOR_FILES=("dk.all.md" "circa.all.md" "pikkit_nhl.md")
 for fname in "${MAJOR_FILES[@]}"; do
     f="$SPLITS_DIR/$fname"
@@ -12,16 +56,16 @@ for fname in "${MAJOR_FILES[@]}"; do
     SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
 done
 
-JD_PICKS_FILES=("jd_picks.md")
-for fname in "${JD_PICKS_FILES[@]}"; do
-    f="$SPLITS_DIR/$fname"
-    if [ -f "$f" ]; then
-        content=$(cat"$f")
-        JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${fname}]:\n${content}\n\n"
-    fi
-done
+JD_PICKS_CONTEXT=""
+if [ -f "$PICKS_FILE" ]; then
+    JD_PICKS_CONTEXT=$(cat "$PICKS_FILE")
+elif [ -f "$SPLITS_DIR/$PICKS_FILE" ]; then
+    JD_PICKS_CONTEXT=$(cat "$SPLITS_DIR/$PICKS_FILE")
+elif [ -f "jd_picks.html" ]; then
+    JD_PICKS_CONTEXT=$(cat "jd_picks.html")
+fi
 
-# Build the full prompt (system instruction baked in for web UI)
+# Build the full prompt
 FULL_PROMPT="--- Splits Context ---
 $SPLITS_CONTEXT
 --- End Context ---
@@ -30,41 +74,67 @@ These are Jonathan Davis' best bets for today in NHL:
 $JD_PICKS_CONTEXT
 --- End Context ---
 
-Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits for NHL that are visible via DK, Circa and Pregame. Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered (visible via Pregame), but consider it even more seriously if its significantly higher than average for the day for NHL. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms. If its a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value."
+Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to general side/total betting splits for NHL that are visible via DK, Circa and Pregame. Only take the betting splits seriously if there is at least a 20% gap and over 30K wagered (visible via Pregame), but consider it even more seriously if its significantly higher than average for the day for NHL. Also check general sentiment using other trusted nhl handicapping sources and latest injury news information from beat reporters on X or other social media platforms. If its a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value.
+If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.
+If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end.
+Also rank each analyzed pick on a scale of 0-10 (e.g. 8.5/10) at the end of each section."
 
-python3 gemini-free.py "$FULL_PROMPT"
+# Clean up previous analysis
+rm -f answer_approval.html jd_approval.md
 
-cp -f answer_approval.html jd_approval.md
-export API_RESPONSE=$(cat jd_approval.md)
-perl -i -pe "print \"*== Gemini: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
-# Archive raw response (plain text)
-cp -f jd_approval.md raw_response_${GAME_ID}.txt
-tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
-rm -f raw_response_*.txt
-
-echo "$FULL_PROMPT" > full_prompt_$GAME_ID.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
-rm full_prompt_$GAME_ID.md
-export API_RESPONSE=$(cat jd_approval.md)
-
-# Send analysis to slack
-# Extract score from approval.md so we can add the correct reactions to the original pick
-SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' jd_approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
-if [ -z "$SCORE" ]; then
-    if grep -q "MAD_GOOD_BET" jd_approval.md; then
-        SCORE=8
-    elif grep -q "VERY_BAD_BET" jd_approval.md; then
-        SCORE=2
-    else
-        SCORE=5
-    fi
+# Check if agy CLI executable is available
+AGY_BIN="${AGY_BIN:-agy}"
+if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
+  if [ -x "/Users/joe/.local/bin/agy" ]; then
+    AGY_BIN="/Users/joe/.local/bin/agy"
+  fi
 fi
-export API_RESPONSE=$(cat jd_approval.md)
-SCORE=${SCORE:-5}
-echo "printing to slack (score: $SCORE): $API_RESPONSE"
-if [ -n "$MESSAGE_ID" ]; then
-    ./post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini
+
+if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
+  echo "Using Antigravity CLI (agy) for JD Gemini analysis..."
+  AGY_MODEL="${AGY_MODEL:-gemini-3.7-flash}"
+  AGY_EFFORT="${AGY_EFFORT:-high}"
+  
+  "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
+  python_exit=$?
+  MODEL_LABEL="agy (${AGY_MODEL})"
+elif [ -n "$GEMINI_API_KEY" ]; then
+  echo "Using GEMINI_API_KEY to call Gemini directly..."
+  python3 ./gemini-free.py "$FULL_PROMPT" > answer_approval.html
+  python_exit=$?
+  MODEL_LABEL="Direct API"
 else
-    ./post_slack.py "$API_RESPONSE"  
+  echo "Error: Neither Antigravity CLI (agy) nor GEMINI_API_KEY is configured."
+  exit 1
 fi
-cp -f jd_approval.md ../
+
+if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
+  cp -f answer_approval.html jd_approval.md
+  export API_RESPONSE=$(cat jd_approval.md)
+  perl -i -pe "print \"*== Gemini ${MODEL_LABEL}: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
+
+  # Send analysis to Slack
+  SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' jd_approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+  if [ -z "$SCORE" ]; then
+      if grep -q "MAD_GOOD_BET" jd_approval.md; then
+          SCORE=8
+      elif grep -q "VERY_BAD_BET" jd_approval.md; then
+          SCORE=2
+      else
+          SCORE=5
+      fi
+  fi
+  SCORE=${SCORE:-5}
+
+  export API_RESPONSE=$(cat jd_approval.md)
+  echo "Posting JD Gemini analysis to Slack #hockey (score: $SCORE)..."
+  if [ -n "$MESSAGE_ID" ]; then
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini "hockey"
+  else
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "hockey"
+  fi
+  cp -f jd_approval.md ../
+else
+  echo "Error: Gemini analysis failed or did not generate answer_approval.html"
+  exit 1
+fi
