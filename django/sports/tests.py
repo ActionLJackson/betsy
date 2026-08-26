@@ -3,7 +3,7 @@ import sys
 import subprocess
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -403,6 +403,95 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(button["url"], alert.detail_url)
         self.assertEqual(button["text"]["text"], "View analysis")
 
+    def test_auto_alert_routes_tennis_to_tennis_channel(self):
+        from .auto_alerts import AlertCandidate, prepare_alert, resolve_auto_alert_channel
+        from .slack_alerts import resolve_channel
+
+        # Tennis candidate should resolve to 'tennis'
+        tennis_cand = AlertCandidate(
+            sports_data_id=9901,
+            game_start=datetime(2026, 8, 26, 14, 0),
+            market="moneyline",
+            pick="home",
+            combined_gap=65.0,
+            source_count=2,
+            sport="TEN",
+        )
+        self.assertEqual(resolve_auto_alert_channel(tennis_cand), "tennis")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(tennis_cand)), "#tennis")
+
+        # MLB candidate should default to 'betsy'
+        mlb_cand = AlertCandidate(
+            sports_data_id=9902,
+            game_start=datetime(2026, 8, 26, 19, 0),
+            market="spread",
+            pick="home",
+            combined_gap=55.0,
+            source_count=3,
+            sport="MLB",
+        )
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand), "betsy")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(mlb_cand)), "#betsy")
+
+    def test_resolve_channel_custom_testing_channel(self):
+        from .slack_alerts import resolve_channel
+        # Explicit testing channel
+        self.assertEqual(resolve_channel("betsy-bb"), "#betsy-bb")
+        self.assertEqual(resolve_channel("#betsy-bb"), "#betsy-bb")
+        self.assertEqual(resolve_channel("tennis"), "#tennis")
+
+    def test_tennis_decision_tree_requires_30k_volume(self):
+        from .board import evaluate_decision_tree_game, is_decision_tree_game
+
+        # Tennis game with qualifying gaps (e.g. Rule 1: Underdog Steam) but LOW volume ($10,000)
+        low_vol_game = {
+            "id": 8801,
+            "sport": "TEN",
+            "away_team": "Carlos Alcaraz",
+            "home_team": "Jannik Sinner",
+            "raw_total_wagered_pk": 10000.0,
+            "raw_wager_sum": 0.0,
+            "markets": [
+                {
+                    "key": "moneyline",
+                    "line_label": "+120",
+                    "sources": [
+                        {"key": "pk", "tickets": 40.0, "cash": 60.0}, # gap = +20 on away
+                        {"key": "dk", "tickets": 40.0, "cash": 50.0}, # gap = +10 on away
+                    ],
+                }
+            ],
+            "raw": {
+                "line_moneyline_dk": "+120",
+                "close_ml_pk": "-140",
+                "total_wagered_pk": 10000.0,
+                "tickets_pk_ml": 40.0,
+                "cash_pk_ml": 60.0,
+                "tickets_dk_ml": 40.0,
+                "cash_dk_ml": 50.0,
+            }
+        }
+
+        # Should NOT qualify because volume < $30,000
+        res_low = evaluate_decision_tree_game(low_vol_game)
+        self.assertFalse(res_low["qualifies"])
+        self.assertEqual(res_low["plays"], [])
+        self.assertFalse(is_decision_tree_game(low_vol_game))
+
+        # Same tennis game with HIGH volume ($45,000)
+        high_vol_game = dict(low_vol_game)
+        high_vol_game["raw_total_wagered_pk"] = 45000.0
+        high_vol_game["raw"] = dict(low_vol_game["raw"])
+        high_vol_game["raw"]["total_wagered_pk"] = 45000.0
+
+        # Should qualify for Decision Tree Rule 1
+        res_high = evaluate_decision_tree_game(high_vol_game)
+        self.assertTrue(res_high["qualifies"])
+        self.assertEqual(len(res_high["plays"]), 1)
+        self.assertEqual(res_high["plays"][0]["leaf_id"], 1)
+        self.assertEqual(res_high["plays"][0]["leaf_badge"], "🌳 🎾 1")
+        self.assertTrue(is_decision_tree_game(high_vol_game))
+
 
 class VsinPickParserTests(SimpleTestCase):
     def test_parse_vsin_markdown_pair(self):
@@ -438,7 +527,9 @@ class VsinViewsAndPropMatchingTests(TestCase):
         data = response.json()
         self.assertEqual(data.get("status"), "ok")
 
-    def test_vsin_run_model_endpoint(self):
+    @patch("sports.vsin.subprocess.run")
+    def test_vsin_run_model_endpoint(self, mock_subproc):
+        mock_subproc.return_value = MagicMock(returncode=0)
         url = reverse("vsin_run_model", kwargs={"mid": 1234567})
         response = self.client.post(url)
         self.assertEqual(response.status_code, 200)

@@ -1565,7 +1565,37 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     - High-Volume / Multi-Sport (MLB, NBA, NFL, etc.):
         * Leaf 19 (Sharp Steam Convergence): 🌳 🍃 19 (87% Win)
         * Leaf 21 (Contrarian Public Fade): 🌳 🍃 21 (89% Win)
+    - Tennis Symmetrized Dual-Source Decision Tree:
+        * Rule 1 (Dual Underdog Steam): 🌳 🎾 1 (70% Win, +117% ROI)
+        * Rule 2 (DK Public Fade Dog): 🌳 🎾 2 (71% Win, +72% ROI)
+        * Rule 3 (Unanimous Chalk): 🌳 🎾 3 (91% Win, +15% ROI)
     """
+    # Minimum $30K Volume Filter (matches alert threshold and board actionable filter)
+    raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
+    raw_vol = 0.0
+    for key in ("raw_wager_sum", "wager_sum"):
+        v = row.get(key) if key in row else (raw.get(key) if isinstance(raw, dict) else None)
+        if v is not None:
+            try:
+                raw_vol = float(v)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    pk_vol = 0.0
+    for key in ("raw_total_wagered_pk", "total_wagered_pk"):
+        v = row.get(key) if key in row else (raw.get(key) if isinstance(raw, dict) else None)
+        if v is not None:
+            try:
+                pk_vol = float(v)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    volume = max(raw_vol, pk_vol)
+    if volume < 30000.0:
+        return {"qualifies": False, "plays": []}
+
     markets = row.get("markets", [])
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
@@ -1952,6 +1982,10 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
 
     ai_picks_gt7_count = 0
 
+    decision_tree_games = set()
+    decision_tree_games_list = []
+    seen_decision_tree = set()
+
     # Top signals (threshold configurable, supports asymmetric pos/neg)
     top_signals_candidates = []
     seen_top_signal_labels = set()
@@ -2164,15 +2198,24 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                 elif p_out == "loss":
                     combined_losses += 1
 
-        # Check Decision Tree Optimal Plays (Leaf 19 Steam & Leaf 21 Fade)
+        # Check Decision Tree Optimal Plays (Multi-Sport & Tennis Models)
         dt_eval = evaluate_decision_tree_game(row, ruleset="default", min_sources=min_src)
         if dt_eval["qualifies"]:
+            decision_tree_games.add(game_id)
             for play in dt_eval.get("plays", []):
                 p_out = play.get("outcome")
                 if p_out == "win":
                     decision_tree_wins += 1
                 elif p_out == "loss":
                     decision_tree_losses += 1
+
+                p_mkey = play.get("market_key")
+                m_obj = next((m for m in row.get("markets", []) if m.get("key") == p_mkey), None)
+                disp_g, _ = format_top_signal_display(row, m_obj or {"key": p_mkey}, pick_override=play.get("recommended_pick"))
+                label_str = f"{disp_g} [{play.get('leaf_badge')}]"
+                if label_str not in seen_decision_tree:
+                    seen_decision_tree.add(label_str)
+                    decision_tree_games_list.append(GameSummaryRef(label_str, game_id))
 
         # Tally historical outcomes on finalized markets
         for market in row.get("markets", []):
@@ -2271,6 +2314,11 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
         "ai_graded_game_count": len(ai_graded_games),
         "ai_graded_games_list": ai_graded_games_list,
         "ai_high_consensus_count": ai_picks_gt7_count,
+        "decision_tree_game_count": len(decision_tree_games),
+        "decision_tree_games_list": decision_tree_games_list,
+        "decision_tree_wins": decision_tree_wins,
+        "decision_tree_losses": decision_tree_losses,
+        "decision_tree_pct": decision_tree_pct,
         "vsin_wins": vsin_wins,
         "vsin_losses": vsin_losses,
         "vsin_pct": vsin_pct,

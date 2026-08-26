@@ -10,7 +10,7 @@ if [ -d ".venv" ]; then
 fi
 
 # 1. 2024–2025 Season (CBB, CFB Bowl Season, NBA, NHL, Tennis, Soccer)
-python3 pikkit_get_all.py --start_date 2024-11-01 --end_date 2025-04-10 --append
+python3 pikkit_get_all.py --start_date 2024-11-04 --end_date 2025-04-10 --append
 
 # 2. 2025–2026 Season (CFB, CBB, NBA, NHL, Tennis, Soccer)
 python3 pikkit_get_all.py --start_date 2025-08-20 --end_date 2026-04-15 --append

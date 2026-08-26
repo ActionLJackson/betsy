@@ -480,10 +480,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             msg = " ".join(part for part in msg_parts if part).strip()
 
-            print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT: {msg}")
+            alert_channel = channel
+            if sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN"):
+                alert_channel = "tennis"
+
+            print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 
             post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
-            cmd = [sys.executable, post_slack_py, "--alert", msg, channel]
+            cmd = [sys.executable, post_slack_py, "--alert", msg, alert_channel]
             if dry_run:
                 cmd.append("--dry-run")
 

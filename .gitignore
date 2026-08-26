@@ -11,6 +11,7 @@ gemini/slack-msg-ts-*.txt
 *.html.gz
 *.html2.gz
 *.md
+*.gz
 ._*
 selenium
 pregame_side
@@ -36,3 +37,4 @@ vsin_cookies.pkl
 *.c-python-313.pyc
 *.log
 debug_output.txt
+*.

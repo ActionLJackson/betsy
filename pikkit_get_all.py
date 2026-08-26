@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import csv
+import gzip
 import requests
 import os
 import time
@@ -98,6 +99,59 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
         return {}
 
 
+def save_gzipped_json(filepath_gz: str, data):
+    """Saves data as a gzipped JSON file."""
+    os.makedirs(os.path.dirname(os.path.abspath(filepath_gz)), exist_ok=True)
+    with gzip.open(filepath_gz, "wt", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def load_json_or_gz(base_path: str):
+    """
+    Loads JSON from .json.gz or .json if either exists.
+    Returns (data, path_found) or (None, None).
+    """
+    gz_path = base_path if base_path.endswith(".gz") else f"{base_path}.gz"
+    plain_path = base_path[:-3] if base_path.endswith(".gz") else base_path
+    
+    if os.path.exists(gz_path):
+        try:
+            with gzip.open(gz_path, "rt", encoding="utf-8") as f:
+                return json.load(f), gz_path
+        except Exception as e:
+            print(f"Error reading {gz_path}: {e}")
+            
+    if os.path.exists(plain_path):
+        try:
+            with open(plain_path, "r", encoding="utf-8") as f:
+                return json.load(f), plain_path
+        except Exception as e:
+            print(f"Error reading {plain_path}: {e}")
+            
+    return None, None
+
+
+def find_cached_response_file(event_id: str, cache_dir: str = None):
+    """
+    Searches for response_{event_id}.json.gz or response_{event_id}.json
+    across pikkit_db/clean, ~/tmp/pikkit_db_clean, and cache_dir.
+    Returns existing file path or None.
+    """
+    search_dirs = [
+        os.path.abspath("pikkit_db/clean"),
+        os.path.expanduser("~/tmp/pikkit_db_clean"),
+    ]
+    if cache_dir:
+        search_dirs.append(cache_dir)
+        
+    for sdir in search_dirs:
+        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
+            full_p = os.path.join(sdir, fname)
+            if os.path.exists(full_p) and os.path.getsize(full_p) > 0:
+                return full_p
+    return None
+
+
 def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
     """
     Fetches the list of all events for all sports for a given date.
@@ -177,7 +231,9 @@ if __name__ == "__main__":
         
     # 1. Provide your Session ID
     load_dotenv()
-    session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")   # 2. Setup date range
+    session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
+    
+    # 2. Setup date range
     if args.today:
         start_date = datetime.now().date()
         end_date = start_date
@@ -211,26 +267,26 @@ if __name__ == "__main__":
     while current_date <= end_date:
         date_str = current_date.strftime("%Y-%m-%d")
         
-        events_file = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
-        days_events = []
+        events_file_base = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
+        days_events, found_events_file = load_json_or_gz(events_file_base)
         
         # 1. Fetch or Load all pages for the day
-        if not os.path.exists(events_file):
+        if not days_events:
+            days_events = []
             offset = 0
-            while offset >= 0:
+            while offset is not None and offset >= 0:
                 data = fetch_all_events(session_id, date_str, offset)
                 if not data:
                     break
                 days_events.append(data)
                 offset = data.get("league_offset")
-                if not offset:
+                if offset is None:
                     break
-            # Save the list as a single valid JSON array (use 'w' instead of 'a')
-            with open(events_file, 'w', encoding='utf-8') as f:
-                json.dump(days_events, f)
+            # Save the list as a gzipped JSON array
+            if days_events:
+                save_gzipped_json(f"{events_file_base}.gz", days_events)
         else:
-            with open(events_file, 'r', encoding='utf-8') as f:
-                days_events = json.load(f)
+            print(f"Loaded all events list for {date_str} from cache: {found_events_file}")
 
         # 2. Process each page of events
         for data in days_events:
@@ -258,23 +314,25 @@ if __name__ == "__main__":
                             league_obj = item.get("value", {}).get("event_info", {}).get("league", {})
                             league_name = league_obj.get("short", "unknown").lower()
                         
-                        event_data = None
+                        cached_file = find_cached_response_file(event_id, cache_dir)
                         
-                        # First check the local tar cache if it exists
-                        if cache_dir:
-                            cached_file = os.path.join(cache_dir, f"response_{event_id}.json")
-                            if os.path.exists(cached_file):
-                                print(f"[{league_name.upper()}] Loading {event_id} from tar cache...")
-                                with open(cached_file, 'r') as f:
-                                    event_data = json.load(f)
+                        # In append mode: If already cached, skip it entirely (already exported to CSV)
+                        if args.append and cached_file:
+                            print(f"[{league_name.upper()}] Event {event_id} already cached ({cached_file}) - skipping...")
+                            continue
+                        
+                        event_data = None
+                        if cached_file:
+                            print(f"[{league_name.upper()}] Loading {event_id} from cache: {cached_file}...")
+                            event_data, _ = load_json_or_gz(cached_file)
                         
                         # If not in cache, fallback to the API
                         if not event_data:
                             event_data = fetch_event_foryou(event_id, session_id)
-                            # Only sleep if we actually hit the API
-                            time.sleep(4)
-                            with open(f"pikkit_db/clean/response_{event_id}.json", "w") as f:
-                                json.dump(event_data, f, indent=4)
+                            # 10 second delay between API calls to prevent rate limiting
+                            time.sleep(10)
+                            if event_data:
+                                save_gzipped_json(f"pikkit_db/clean/response_{event_id}.json.gz", event_data)
                             
                         if event_data:
                             try:

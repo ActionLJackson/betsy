@@ -48,6 +48,7 @@ class AlertCandidate:
     pick: str
     combined_gap: float
     source_count: int
+    sport: str = ""
 
 
 def fetch_upcoming_contexts(now=None, window_minutes=30):
@@ -77,6 +78,7 @@ def fetch_upcoming_contexts(now=None, window_minutes=30):
 def qualifying_candidates(context, gap_threshold=50, min_sources=2):
     row = normalize_board_row(context)
     candidates = []
+    sport_name = (context.get("sport") or "").strip()
     for market in row["markets"]:
         directional_gaps = [
             float(source["gap"])
@@ -98,6 +100,7 @@ def qualifying_candidates(context, gap_threshold=50, min_sources=2):
                 pick=market["sharp_pick"],
                 combined_gap=combined_gap,
                 source_count=len(directional_gaps),
+                sport=sport_name,
             )
         )
     return candidates
@@ -115,7 +118,15 @@ def snapshot_detail_url(base_url, snapshot):
     return urljoin(validate_base_url(base_url), path.lstrip("/"))
 
 
-def prepare_alert(candidate, channel="betsy"):
+def resolve_auto_alert_channel(candidate, default_channel="betsy"):
+    sport_upper = (getattr(candidate, "sport", "") or "").upper()
+    if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
+        return "tennis"
+    return default_channel or "betsy"
+
+
+def prepare_alert(candidate, channel=None):
+    effective_channel = resolve_auto_alert_channel(candidate, default_channel=channel or "betsy")
     with transaction.atomic():
         alert, created = AutomatedPickAlert.objects.get_or_create(
             sports_data_id=candidate.sports_data_id,
@@ -126,7 +137,7 @@ def prepare_alert(candidate, channel="betsy"):
                 "detected_combined_gap": candidate.combined_gap,
                 "combined_gap": candidate.combined_gap,
                 "source_count": candidate.source_count,
-                "slack_channel": channel,
+                "slack_channel": effective_channel,
                 "detail_url": "",
             },
         )

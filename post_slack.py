@@ -668,274 +668,243 @@ def print_dry_run_blocks(blocks):
 # Argument parsing
 # ---------------------------------------------------------------------------
 
-load_dotenv(os.path.join(REPO_DIR, ".env"))
-load_dotenv(os.path.join(REPO_DIR, ".env.local"))
-load_dotenv(os.path.join(REPO_DIR, "env.txt"))
+def main(argv=None):
+    load_dotenv(os.path.join(REPO_DIR, ".env"))
+    load_dotenv(os.path.join(REPO_DIR, ".env.local"))
+    load_dotenv(os.path.join(REPO_DIR, "env.txt"))
 
-parser = argparse.ArgumentParser(description='Post a message to Slack')
-parser.add_argument('message',   nargs='?', default='', help='Message text to post')
-parser.add_argument('channel',   nargs='?', default='ai-service-plays',
-                    help='Channel name (default: ai-service-plays)')
-parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
-                    help='Slack message ts (timestamp) to reply to in a thread')
-parser.add_argument('--score',   type=float, default=None,
-                    help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
-parser.add_argument('--result', type=str, default="0",
-                    help='for end of day tracking: 1 = win, -1 = loss')
-parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
-parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
-parser.add_argument('--update-score-db-claude', action='store_true', help='Update the database with the new score for Claude')
-parser.add_argument('--update-score-db-grok', action='store_true', help='Update the database with the new score for Grok')
-parser.add_argument('--update-score-db-kimi', action='store_true', help='Update the database with the new score for Kimi')
-parser.add_argument('--update-score-db-gpt-oss', '--update-score-db-gptoss', action='store_true', help='Update the database with the new score for GPT-OSS')
-parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude', 'grok', 'kimi', 'gpt_oss', 'gpt-oss'), default='pickalerts',
-                    help='Slack token identity to use for this post/reaction')
-parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
-parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
+    parser = argparse.ArgumentParser(description='Post a message to Slack')
+    parser.add_argument('message',   nargs='?', default='', help='Message text to post')
+    parser.add_argument('channel',   nargs='?', default=None,
+                        help='Channel name (default: None, falls back to ENV or ai-service-plays)')
+    parser.add_argument('-c', '--channel', dest='channel_flag', type=str, default=None,
+                        help='Explicit channel name flag')
+    parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
+                        help='Slack message ts (timestamp) to reply to in a thread')
+    parser.add_argument('--score',   type=float, default=None,
+                        help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
+    parser.add_argument('--result', type=str, default="0",
+                        help='for end of day tracking: 1 = win, -1 = loss')
+    parser.add_argument('--update-score-db-openai', action='store_true', help='Update the database with the new score for OpenAI')
+    parser.add_argument('--update-score-db-gemini', action='store_true', help='Update the database with the new score for Gemini')
+    parser.add_argument('--update-score-db-claude', action='store_true', help='Update the database with the new score for Claude')
+    parser.add_argument('--update-score-db-grok', action='store_true', help='Update the database with the new score for Grok')
+    parser.add_argument('--update-score-db-kimi', action='store_true', help='Update the database with the new score for Kimi')
+    parser.add_argument('--update-score-db-gpt-oss', '--update-score-db-gptoss', action='store_true', help='Update the database with the new score for GPT-OSS')
+    parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude', 'grok', 'kimi', 'gpt_oss', 'gpt-oss'), default='pickalerts',
+                        help='Slack token identity to use for this post/reaction')
+    parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
+    parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
 
-# Custom Expert Pick blocks arguments
-parser.add_argument('--expert-name', type=str, default=None, help='Expert name for custom Block Kit pick card')
-parser.add_argument('--pick-text', type=str, default=None, help='Pick text for custom Block Kit pick card')
-parser.add_argument('--game-time', type=str, default=None, help='Game start time for custom Block Kit pick card')
-parser.add_argument('--mid', type=str, default=None, help='Unique database ID for this pick')
-parser.add_argument('--game-id', type=str, default=None, help='Game ID from VSiN')
-parser.add_argument('--sport', type=str, default=None, help='Sport slug')
+    # Custom Expert Pick blocks arguments
+    parser.add_argument('--expert-name', type=str, default=None, help='Expert name for custom Block Kit pick card')
+    parser.add_argument('--pick-text', type=str, default=None, help='Pick text for custom Block Kit pick card')
+    parser.add_argument('--game-time', type=str, default=None, help='Game start time for custom Block Kit pick card')
+    parser.add_argument('--mid', type=str, default=None, help='Unique database ID for this pick')
+    parser.add_argument('--game-id', type=str, default=None, help='Game ID from VSiN')
+    parser.add_argument('--sport', type=str, default=None, help='Sport slug')
 
-args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-message        = args.message.strip().replace("\\n", "\n")
-channel_name   = args.channel
-reply_to_ts    = args.reply_to
+    message        = args.message.strip().replace("\\n", "\n")
+    reply_to_ts    = args.reply_to
+    slack_channel_id = os.getenv("SLACK_CHANNEL_ID")
+    override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
 
-slack_channel_id = os.getenv("SLACK_CHANNEL_ID")
-if slack_channel_id:
-    channel_name = slack_channel_id
+    explicit_channel = args.channel_flag or args.channel
+    if explicit_channel:
+        channel_name = explicit_channel
+    elif override_channel and not (reply_to_ts and slack_channel_id):
+        print(f"SLACK_CHANNEL_OVERRIDE is active. Redirecting channel to '{override_channel}'")
+        channel_name = override_channel
+    elif slack_channel_id:
+        channel_name = slack_channel_id
+    else:
+        channel_name = 'ai-service-plays'
 
-# Channel override for beta testing
-override_channel = os.getenv("SLACK_CHANNEL_OVERRIDE")
-if override_channel and not (reply_to_ts and slack_channel_id):
-    print(f"SLACK_CHANNEL_OVERRIDE is active. Redirecting channel '{channel_name}' to '{override_channel}'")
-    channel_name = override_channel
-elif override_channel and reply_to_ts:
-    print(f"SLACK_CHANNEL_OVERRIDE is active, but preserving Slack event channel '{channel_name}' for threaded reply.")
+    reaction_score = args.score
+    if reaction_score is not None:
+        reaction_score = round_reaction_score(reaction_score)
+    dry_run        = args.dry_run
 
-reaction_score = args.score
-if reaction_score is not None:
-    reaction_score = round_reaction_score(reaction_score)
-dry_run        = args.dry_run
+    # Build blocks based on args
+    if args.expert_name and args.pick_text and args.game_time and args.mid:
+        blocks = build_expert_alert_blocks(
+            args.expert_name, args.pick_text, args.game_time, args.mid, args.game_id or "", args.sport or "MAJOR"
+        )
+    else:
+        blocks = build_alert_blocks(message) if args.alert and message else None
 
-# Build blocks based on args
-if args.expert_name and args.pick_text and args.game_time and args.mid:
-    blocks = build_expert_alert_blocks(
-        args.expert_name, args.pick_text, args.game_time, args.mid, args.game_id or "", args.sport or "MAJOR"
-    )
-else:
-    blocks = build_alert_blocks(message) if args.alert and message else None
+    TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
+    if dry_run:
+        print(f"[dry-run] Slack token source: {TOKEN_SOURCE}")
+    elif not TOKEN:
+        print(
+            "Error: Slack token is not set. Add PICKALERTS_SLACK_TOKEN, "
+            "OPENAI_SLACK_TOKEN, GEMINI_SLACK_TOKEN, or CLAUDE_SLACK_TOKEN to .env."
+        )
+        sys.exit(1)
+    slack_client = WebClient(token=TOKEN or "dry-run-token")
 
-TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
-if dry_run:
-    print(f"[dry-run] Slack token source: {TOKEN_SOURCE}")
-elif not TOKEN:
-    print(
-        "Error: Slack token is not set. Add PICKALERTS_SLACK_TOKEN, "
-        "OPENAI_SLACK_TOKEN, GEMINI_SLACK_TOKEN, or CLAUDE_SLACK_TOKEN to .env."
-    )
-    sys.exit(1)
-slack_client = WebClient(token=TOKEN or "dry-run-token")
+    if not message and not blocks and int(args.result) not in (1, -1) and args.score is None:
+        print('Error: Message is empty. Nothing to send.')
+        sys.exit(0)
 
-if not message and not blocks and int(args.result) not in (1, -1) and args.score is None:
-    print('Error: Message is empty. Nothing to send.')
-    sys.exit(0)
-
-# If thread-reply mode, try to resolve channel from a channel-specific ts file
-if reply_to_ts:
-    # Try channel-specific file first (e.g. slack-msg-ts-ai-service-plays.txt)
-    # then fall back to the generic file, checking both local and parent dirs
-    # candidate_files = [
-    #     f'slack-msg-ts-{channel_name}.txt',
-    #     f'../slack-msg-ts-{channel_name}.txt',
-    #     'slack-msg-ts.txt',
-    #     '../slack-msg-ts.txt',
-    # ]
-    # for id_file in candidate_files:
-    #     if os.path.isfile(id_file):
-    #         with open(id_file) as f:
-    #             parts = f.read().strip().split(':')
-    #             if len(parts) == 2:
-    #                 channel_name = parts[0]
-    #         break
-
-    # Ensure channel name has no leading '#'
-    if channel_name.startswith('#'):
+    if reply_to_ts and channel_name.startswith('#'):
         channel_name = channel_name[1:]
 
-# ---------------------------------------------------------------------------
-# Main logic
-# ---------------------------------------------------------------------------
+    # Resolve channel ID or name for Slack API
+    if channel_name.startswith("C") or channel_name.startswith("D") or channel_name.startswith("G"):
+        resolved_channel = channel_name
+    else:
+        resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
 
-# Resolve channel ID or name for Slack API
-if channel_name.startswith("C") or channel_name.startswith("D") or channel_name.startswith("G"):
-    resolved_channel = channel_name
-else:
-    resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
+    try:
+        if reply_to_ts:
+            
+            # Thread mode — post Gemini analysis as a thread under the pick msg
+            if message:
+                if dry_run:
+                    print(f"[dry-run] Would post thread reply under message {reply_to_ts} in channel {channel_name}:\n{message[:100]}...")
+                    print_dry_run_blocks(blocks)
+                    resolved_channel = "dry-run-channel"
+                else:
+                    response = chat_post_message(
+                        channel=resolved_channel,
+                        text=message,
+                        blocks=blocks,
+                        thread_ts=reply_to_ts,
+                    )
+                    print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
+                    resolved_channel = response["channel"]
 
-try:
-    if reply_to_ts:
-        
-        # Thread mode — post Gemini analysis as a thread under the pick msg
-        if message:
+            # Reactions on the original pick message
+            if reaction_score is not None:
+                rounded_score = round_reaction_score(reaction_score)
+                num_emoji = NUMBER_EMOJI.get(rounded_score)
+                if num_emoji:
+                    if dry_run:
+                        print(f"[dry-run] Would add reaction :{num_emoji}: to {reply_to_ts}")
+                    else:
+                        add_reaction(resolved_channel, num_emoji, reply_to_ts, "number")
+                else:
+                    print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
+
+                if dry_run:
+                    if reaction_score >= 7.5:
+                        print(f"[dry-run] Would add reaction :thumbsup: to {reply_to_ts}")
+                    elif reaction_score <= 2.5:
+                        print(f"[dry-run] Would add reaction :thumbsdown: to {reply_to_ts}")
+                else:
+                    if reaction_score >= 7.5:
+                        add_reaction(resolved_channel, "thumbsup", reply_to_ts, "thumb")
+                    elif reaction_score <= 2.5:
+                        add_reaction(resolved_channel, "thumbsdown", reply_to_ts, "thumb")
+                        
+                print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
+
+            # Win/loss result reaction on original pick message — independent of score
+            result = int(args.result)
+            if result in (1, -1):
+                result_emoji = "white_check_mark" if result == 1 else "x"
+                if dry_run:
+                    print(f"[dry-run] Would add result reaction :{result_emoji}: to {reply_to_ts}")
+                else:
+                    add_reaction(resolved_channel, result_emoji, reply_to_ts, "result")
+
+            # DB update
+            db_updates = []
+            if args.update_score_db_openai:
+                db_updates.append(("score_openai", "prediction_openai_text", "OpenAI"))
+            if args.update_score_db_gemini:
+                db_updates.append(("score_gemini", "prediction_gemini_text", "Gemini"))
+            if args.update_score_db_claude:
+                db_updates.append(("score_claude", "prediction_claude_text", "Claude"))
+            if args.update_score_db_grok:
+                db_updates.append(("score_grok", "prediction_grok_text", "Grok"))
+            if args.update_score_db_kimi:
+                db_updates.append(("score_kimi", "prediction_kimi_text", "Kimi"))
+            if getattr(args, "update_score_db_gpt_oss", False):
+                db_updates.append(("score_gpt_oss", "prediction_gpt_oss_text", "GPT-OSS 120B"))
+                db_updates.append(("gpt_oss_score", "gpt_oss_text", "GPT-OSS 120B"))
+            
+
+            for score_col, text_col, label in db_updates:
+                if dry_run:
+                    print(
+                        f"[dry-run] Would update temp.picks SET {score_col} = {reaction_score}, "
+                        f"{text_col} = <{len(message)} chars> WHERE slack_message_id = {reply_to_ts};"
+                    )
+                else:
+                    update_pick_analysis_db(score_col, text_col, reaction_score, message, reply_to_ts)
+                    print(
+                        f"Updated DB temp.picks with {label} score/text for slack_message_id {reply_to_ts}"
+                    )
+
+        else:
+            # Normal mode — post to the specified channel
             if dry_run:
-                print(f"[dry-run] Would post thread reply under message {reply_to_ts} in channel {channel_name}:\n{message[:100]}...")
+                print(f"[dry-run] Would post to {channel_name}:\n{message[:100]}...")
                 print_dry_run_blocks(blocks)
+                ts = "dry-run-ts"
                 resolved_channel = "dry-run-channel"
             else:
                 response = chat_post_message(
                     channel=resolved_channel,
                     text=message,
                     blocks=blocks,
-                    thread_ts=reply_to_ts,
                 )
-                print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
+                ts = response["ts"]
                 resolved_channel = response["channel"]
+                print(f"Message successfully posted to {channel_name} at ts {ts}.")
 
-        # Reactions on the original pick message
-        if reaction_score is not None:
-            rounded_score = round_reaction_score(reaction_score)
-            num_emoji = NUMBER_EMOJI.get(rounded_score)
-            if num_emoji:
-                if dry_run:
-                    print(f"[dry-run] Would add reaction :{num_emoji}: to {reply_to_ts}")
+                # Save channel_name:ts for downstream thread replies
+                ts_filename = f'slack-msg-ts-{channel_name}.txt'
+                with open(ts_filename, 'w') as f:
+                    f.write(f'{channel_name}:{ts}')
+                print(f'Saved {ts_filename}: {channel_name}:{ts}')
+                with open('slack-msg-ts.txt', 'w') as f:
+                    f.write(f'{channel_name}:{ts}')
+                print(f'Saved slack-msg-ts.txt: {channel_name}:{ts}')
+
+            # Add reactions to the initial post if score is provided
+            if reaction_score is not None:
+                rounded_score = round_reaction_score(reaction_score)
+                num_emoji = NUMBER_EMOJI.get(rounded_score)
+                if num_emoji:
+                    if dry_run:
+                        print(f"[dry-run] Would add reaction :{num_emoji}: to {ts}")
+                    else:
+                        add_reaction(resolved_channel, num_emoji, ts, "number")
                 else:
-                    add_reaction(resolved_channel, num_emoji, reply_to_ts, "number")
-            else:
-                print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
+                    print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
 
-            if dry_run:
-                if reaction_score >= 7.5:
-                    print(f"[dry-run] Would add reaction :thumbsup: to {reply_to_ts}")
-                elif reaction_score <= 2.5:
-                    print(f"[dry-run] Would add reaction :thumbsdown: to {reply_to_ts}")
-            else:
-                if reaction_score >= 7.5:
-                    add_reaction(resolved_channel, "thumbsup", reply_to_ts, "thumb")
-                elif reaction_score <= 2.5:
-                    add_reaction(resolved_channel, "thumbsdown", reply_to_ts, "thumb")
-                    
-            print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
-
-        # Win/loss result reaction on original pick message — independent of score
-        result = int(args.result)
-        if result in (1, -1):
-            result_emoji = "white_check_mark" if result == 1 else "x"
-            if dry_run:
-                print(f"[dry-run] Would add result reaction :{result_emoji}: to {reply_to_ts}")
-            else:
-                add_reaction(resolved_channel, result_emoji, reply_to_ts, "result")
-
-        # DB update
-        db_updates = []
-        if args.update_score_db_openai:
-            db_updates.append(("score_openai", "prediction_openai_text", "OpenAI"))
-        if args.update_score_db_gemini:
-            db_updates.append(("score_gemini", "prediction_gemini_text", "Gemini"))
-        if args.update_score_db_claude:
-            db_updates.append(("score_claude", "prediction_claude_text", "Claude"))
-        if args.update_score_db_grok:
-            db_updates.append(("score_grok", "prediction_grok_text", "Grok"))
-        if args.update_score_db_kimi:
-            db_updates.append(("score_kimi", "prediction_kimi_text", "Kimi"))
-        if getattr(args, "update_score_db_gpt_oss", False):
-            db_updates.append(("score_gpt_oss", "prediction_gpt_oss_text", "GPT-OSS 120B"))
-            db_updates.append(("gpt_oss_score", "gpt_oss_text", "GPT-OSS 120B"))
-        
-
-        for score_col, text_col, label in db_updates:
-            if dry_run:
-                print(
-                    f"[dry-run] Would update temp.picks SET {score_col} = {reaction_score}, "
-                    f"{text_col} = <{len(message)} chars> WHERE slack_message_id = {reply_to_ts};"
-                )
-            else:
-                update_pick_analysis_db(score_col, text_col, reaction_score, message, reply_to_ts)
-                print(
-                    f"Updated DB temp.picks with {label} score/text for slack_message_id {reply_to_ts}"
-                )
-
-    else:
-        # Normal mode — post to the specified channel
-        if dry_run:
-            print(f"[dry-run] Would post to {channel_name}:\n{message[:100]}...")
-            print_dry_run_blocks(blocks)
-            ts = "dry-run-ts"
-            resolved_channel = "dry-run-channel"
-        else:
-            response = chat_post_message(
-                channel=resolved_channel,
-                text=message,
-                blocks=blocks,
-            )
-            ts = response["ts"]
-            resolved_channel = response["channel"]
-            print(f"Message successfully posted to {channel_name} at ts {ts}.")
-
-            # Save channel_name:ts for downstream thread replies
-            # Use a channel-specific filename so different monitors don't overwrite each other
-            ts_filename = f'slack-msg-ts-{channel_name}.txt'
-            with open(ts_filename, 'w') as f:
-                f.write(f'{channel_name}:{ts}')
-            print(f'Saved {ts_filename}: {channel_name}:{ts}')
-            with open('slack-msg-ts.txt', 'w') as f:
-                f.write(f'{channel_name}:{ts}')
-            print(f'Saved slack-msg-ts.txt: {channel_name}:{ts}')
-
-        # Add reactions to the initial post if score is provided
-        if reaction_score is not None:
-            rounded_score = round_reaction_score(reaction_score)
-            num_emoji = NUMBER_EMOJI.get(rounded_score)
-            if num_emoji:
                 if dry_run:
-                    print(f"[dry-run] Would add reaction :{num_emoji}: to {ts}")
+                    if reaction_score >= 7.5:
+                        print(f"[dry-run] Would add reaction :thumbsup: to {ts}")
+                    elif reaction_score <= 2.5:
+                        print(f"[dry-run] Would add reaction :thumbsdown: to {ts}")
                 else:
-                    add_reaction(resolved_channel, num_emoji, ts, "number")
-            else:
-                print(f"No exact score reaction emoji configured for {rounded_score}; skipping number reaction.")
+                    if reaction_score >= 7.5:
+                        add_reaction(resolved_channel, "thumbsup", ts, "thumb")
+                    elif reaction_score <= 2.5:
+                        add_reaction(resolved_channel, "thumbsdown", ts, "thumb")
 
-            if dry_run:
-                if reaction_score >= 7.5:
-                    print(f"[dry-run] Would add reaction :thumbsup: to {ts}")
-                elif reaction_score <= 2.5:
-                    print(f"[dry-run] Would add reaction :thumbsdown: to {ts}")
-            else:
-                if reaction_score >= 7.5:
-                    add_reaction(resolved_channel, "thumbsup", ts, "thumb")
-                elif reaction_score <= 2.5:
-                    add_reaction(resolved_channel, "thumbsdown", ts, "thumb")
+                print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
 
-            print(f'Processed reactions for score: {reaction_score} (mapped to {rounded_score})')
+            # Win/loss result reaction — independent of score
+            result = int(args.result)
+            if result in (1, -1):
+                result_emoji = "white_check_mark" if result == 1 else "x"
+                if dry_run:
+                    print(f"[dry-run] Would add result reaction :{result_emoji}: to {ts}")
+                else:
+                    add_reaction(resolved_channel, result_emoji, ts, "result")
 
-        # Win/loss result reaction — independent of score
-        result = int(args.result)
-        if result in (1, -1):
-            result_emoji = "white_check_mark" if result == 1 else "x"
-            if dry_run:
-                print(f"[dry-run] Would add result reaction :{result_emoji}: to {ts}")
-            else:
-                add_reaction(resolved_channel, result_emoji, ts, "result")
+    except SlackApiError as e:
+        print(f"Error posting message: {describe_slack_error(e)}")
+        sys.exit(1)
 
-        # Try to get permalink
-        # try:
-        #     permalink_response = slack_client.chat_getPermalink(
-        #         channel=resolved_channel,
-        #         message_ts=ts
-        #     )
-        #     if permalink_response["ok"]:
-        #         permalink = permalink_response["permalink"]
-        #         with open("gemini-link.txt", "w") as f:
-        #             f.write(permalink)
-        #         print(f"Link written to gemini-link.txt: {permalink}")
-        # except SlackApiError as e:
-        #     print(f"Could not get permalink: {e}")
 
-except SlackApiError as e:
-    print(f"Error posting message: {describe_slack_error(e)}")
-    sys.exit(1)
+if __name__ == "__main__":
+    main()

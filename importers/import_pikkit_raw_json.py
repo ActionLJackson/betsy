@@ -279,14 +279,18 @@ def collect_pikkit_json_files(sources):
             print(f"📂 Scanning Pikkit directory: {src}...")
             for root, _, files in os.walk(src):
                 for f in files:
-                    if f.endswith('.json') and not f.startswith('.'):
+                    if (f.endswith('.json') or f.endswith('.json.gz')) and not f.startswith('.'):
                         full_p = os.path.join(root, f)
-                        key = f.replace('.json', '')
+                        key = f.replace('.json.gz', '').replace('.json', '')
                         mtime = os.path.getmtime(full_p)
                         
                         def make_reader(p=full_p):
-                            with open(p, 'r') as fp:
-                                return json.load(fp)
+                            if p.endswith('.gz'):
+                                with gzip.open(p, 'rt', encoding='utf-8') as fp:
+                                    return json.load(fp)
+                            else:
+                                with open(p, 'r', encoding='utf-8') as fp:
+                                    return json.load(fp)
 
                         if key not in file_map or mtime > file_map[key]['mtime']:
                             file_map[key] = {

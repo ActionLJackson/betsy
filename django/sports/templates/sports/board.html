@@ -243,7 +243,7 @@ function triggerRefreshScores(btn) {
 }
 </script>
 
-<section class="metric-grid {% if is_historical %}metric-grid-5{% else %}metric-grid-4{% endif %}" aria-label="Board summary">
+<section class="metric-grid metric-grid-5" aria-label="Board summary">
     <div class="metric">
         <div class="metric-label">Games</div>
         <div class="metric-value">{{ summary.game_count }}</div>
@@ -276,6 +276,31 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">Win Rate: <strong>{{ summary.per_source_pct }}</strong> <small class="font-xs muted">(Avg &ge; {{ selected_per_source_thresh }}/src)</small></div>
     </div>
     {% else %}
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
+        <div class="metric-label">🌳 Decision Tree Plays</div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
+            <div class="metric-value">{{ summary.decision_tree_game_count|default:0 }}</div>
+            {% if summary.decision_tree_games_list %}
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
+                {% for item in summary.decision_tree_games_list|slice:":2" %}
+                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
+                {% endfor %}
+                {% if summary.decision_tree_games_list|length > 2 %}
+                    <button type="button" class="metric-see-more-btn" data-open-modal="decision_tree">+{{ summary.decision_tree_games_list|length|add:"-2" }} see more</button>
+                {% endif %}
+            </div>
+            <div class="metric-popover">
+                <div class="metric-popover-title">🌳 Decision Tree Plays ({{ summary.decision_tree_game_count|default:0 }})</div>
+                <div class="metric-popover-list">
+                    {% for item in summary.decision_tree_games_list %}
+                        <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        <div class="metric-detail">Optimal Multi-Sport &amp; Tennis ML Models</div>
+    </div>
     <div class="metric metric-interactive" onclick="window.location.href='?filter=actionable&within=90'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to filter actionable games starting within 90 minutes">
         <div class="metric-label">⚡ Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
@@ -808,6 +833,13 @@ function triggerRefreshScores(btn) {
 </div>
 
 <!-- Embedded JSON Data for Mobile Modals -->
+<script id="decision-tree-games-json" type="application/json">
+[
+    {% for item in summary.decision_tree_games_list %}
+        {"label": "{{ item.label|escapejs }}", "game_id": "{{ item.game_id }}"}{% if not forloop.last %},{% endif %}
+    {% endfor %}
+]
+</script>
 <script id="actionable-games-json" type="application/json">
 [
     {% for item in summary.actionable_games_list %}

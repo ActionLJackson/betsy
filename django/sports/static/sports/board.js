@@ -153,7 +153,10 @@ function openGameListModal(type) {
 
     let jsonScriptId = "actionable-games-json";
     let titleText = "⚡ Actionable Games";
-    if (type === "ai") {
+    if (type === "decision_tree") {
+        jsonScriptId = "decision-tree-games-json";
+        titleText = "🌳 Decision Tree Plays";
+    } else if (type === "ai") {
         jsonScriptId = "ai-games-json";
         titleText = "🤖 AI Graded Games";
     } else if (type === "top_signals") {

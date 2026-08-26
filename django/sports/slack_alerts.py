@@ -34,9 +34,9 @@ def resolve_slack_token():
 
 
 def resolve_channel(channel):
-    override = os.environ.get("SLACK_CHANNEL_OVERRIDE")
-    if override:
-        channel = override
+    if not channel:
+        override = os.environ.get("SLACK_CHANNEL_OVERRIDE")
+        channel = override or "betsy"
     if channel.startswith(("#", "C", "G", "D")):
         return channel
     return f"#{channel}"
