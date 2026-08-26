@@ -641,3 +641,243 @@ def run_data_refresh(refresh_id):
         )
     finally:
         close_old_connections()
+
+
+def build_analysis_queue_model_correlation():
+    """
+    Computes win correlation and record breakdown by AI model and score tier
+    for all finalized GameAnalysisSnapshots.
+    """
+    import math
+    from collections import defaultdict
+
+    snap_qs = GameAnalysisSnapshot.objects.all().values('id', 'sports_data_id', 'market', 'pick')
+    snap_map = {s['id']: s for s in snap_qs}
+    game_ids = list({s['sports_data_id'] for s in snap_map.values()})
+
+    if not game_ids:
+        return {'model_rows': [], 'total_graded': 0}
+
+    games = {}
+    try:
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute('''
+                    SELECT id, is_final, cover, cover_ml, cover_t, sport, away_team, home_team
+                    FROM sports.data
+                    WHERE id = ANY(%s) AND is_final = true;
+                ''', [game_ids])
+                games = {r[0]: {'is_final': r[1], 'cover': r[2], 'cover_ml': r[3], 'cover_t': r[4], 'sport': r[5], 'away': r[6], 'home': r[7]} for r in cur.fetchall()}
+    except Exception:
+        games = {}
+
+    snapshot_results = {}
+    for s_id, s in snap_map.items():
+        g = games.get(s['sports_data_id'])
+        if not g or not g['is_final']:
+            continue
+        mkey = (s['market'] or '').lower()
+        pick = (s['pick'] or '').lower()
+
+        outcome = None
+        if mkey == 'spread':
+            cov = g['cover']
+            if cov == 1.0: outcome = 'win' if pick == 'home' else 'loss'
+            elif cov == 0.0: outcome = 'win' if pick == 'away' else 'loss'
+            elif cov == 0.5: outcome = 'push'
+        elif mkey == 'moneyline':
+            cov = g['cover_ml']
+            if cov == 1.0: outcome = 'win' if pick == 'home' else 'loss'
+            elif cov == 0.0: outcome = 'win' if pick == 'away' else 'loss'
+            elif cov == 0.5: outcome = 'push'
+        elif mkey == 'total':
+            cov = g['cover_t']
+            if cov == 1.0: outcome = 'win' if pick == 'over' else 'loss'
+            elif cov == 0.0: outcome = 'win' if pick == 'under' else 'loss'
+            elif cov == 0.5: outcome = 'push'
+
+        if outcome and outcome != 'push':
+            snapshot_results[s_id] = {
+                'outcome': outcome,
+                'is_win': 1 if outcome == 'win' else 0,
+            }
+
+    provider_labels = {
+        'openai': 'OpenAI',
+        'gemini': 'Gemini',
+        'gpt_oss': 'GPT-OSS 120B',
+        'claude': 'Claude',
+        'grok': 'Grok',
+        'kimi': 'Kimi',
+        'avg': 'Consensus (Avg)',
+    }
+
+    models_data = {}
+    for prov in provider_labels:
+        models_data[prov] = {
+            'provider': prov,
+            'label': provider_labels[prov],
+            'scores': [],
+            'wins': 0,
+            'losses': 0,
+            'tiers': {
+                'high': {'label': '≥ 8.0', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
+                'med_high': {'label': '7.0 - 7.9', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
+                'med': {'label': '6.0 - 6.9', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
+                'low': {'label': '< 6.0', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
+            },
+            'fade_le4': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
+            'fade_le5': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
+            'fade_le6': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
+        }
+
+    attempts = (
+        ModelAnalysisAttempt.objects.filter(snapshot_id__in=list(snapshot_results.keys()), status='complete', score__isnull=False)
+        .values('snapshot_id', 'provider', 'score')
+    )
+
+    attempts_by_snapshot = defaultdict(list)
+    for att in attempts:
+        attempts_by_snapshot[att['snapshot_id']].append(att)
+
+    for s_id, s_info in snapshot_results.items():
+        att_list = attempts_by_snapshot.get(s_id, [])
+        scores_list = []
+        is_win = s_info['is_win']
+
+        for att in att_list:
+            sc = att['score']
+            if sc is None:
+                continue
+            if sc > 10.0:
+                sc = sc / 10.0 if sc <= 100.0 else 10.0
+            prov = att['provider']
+            if prov in models_data:
+                models_data[prov]['scores'].append((sc, is_win))
+                if is_win == 1:
+                    models_data[prov]['wins'] += 1
+                else:
+                    models_data[prov]['losses'] += 1
+
+                tier_k = 'high' if sc >= 8.0 else ('med_high' if sc >= 7.0 else ('med' if sc >= 6.0 else 'low'))
+                t = models_data[prov]['tiers'][tier_k]
+                t['total'] += 1
+                if is_win == 1:
+                    t['wins'] += 1
+                else:
+                    t['losses'] += 1
+
+                # Fade score <= 4.0
+                if sc <= 4.0:
+                    models_data[prov]['fade_le4']['total'] += 1
+                    if is_win == 0:
+                        models_data[prov]['fade_le4']['wins'] += 1
+                    else:
+                        models_data[prov]['fade_le4']['losses'] += 1
+
+                # Fade score <= 5.0
+                if sc <= 5.0:
+                    models_data[prov]['fade_le5']['total'] += 1
+                    if is_win == 0:
+                        models_data[prov]['fade_le5']['wins'] += 1
+                    else:
+                        models_data[prov]['fade_le5']['losses'] += 1
+
+                # Fade score <= 6.0
+                if sc <= 6.0:
+                    models_data[prov]['fade_le6']['total'] += 1
+                    if is_win == 0:
+                        models_data[prov]['fade_le6']['wins'] += 1
+                    else:
+                        models_data[prov]['fade_le6']['losses'] += 1
+
+            scores_list.append(sc)
+
+        if scores_list:
+            avg_sc = sum(scores_list) / len(scores_list)
+            models_data['avg']['scores'].append((avg_sc, is_win))
+            if is_win == 1:
+                models_data['avg']['wins'] += 1
+            else:
+                models_data['avg']['losses'] += 1
+            tier_k = 'high' if avg_sc >= 8.0 else ('med_high' if avg_sc >= 7.0 else ('med' if avg_sc >= 6.0 else 'low'))
+            t = models_data['avg']['tiers'][tier_k]
+            t['total'] += 1
+            if is_win == 1:
+                t['wins'] += 1
+            else:
+                t['losses'] += 1
+
+            if avg_sc <= 4.0:
+                models_data['avg']['fade_le4']['total'] += 1
+                if is_win == 0:
+                    models_data['avg']['fade_le4']['wins'] += 1
+                else:
+                    models_data['avg']['fade_le4']['losses'] += 1
+
+            if avg_sc <= 5.0:
+                models_data['avg']['fade_le5']['total'] += 1
+                if is_win == 0:
+                    models_data['avg']['fade_le5']['wins'] += 1
+                else:
+                    models_data['avg']['fade_le5']['losses'] += 1
+
+            if avg_sc <= 6.0:
+                models_data['avg']['fade_le6']['total'] += 1
+                if is_win == 0:
+                    models_data['avg']['fade_le6']['wins'] += 1
+                else:
+                    models_data['avg']['fade_le6']['losses'] += 1
+
+    def calc_corr(pairs):
+        if len(pairs) < 3:
+            return None
+        n = len(pairs)
+        xs = [p[0] for p in pairs]
+        ys = [p[1] for p in pairs]
+        mean_x = sum(xs) / n
+        mean_y = sum(ys) / n
+        var_x = sum((x - mean_x)**2 for x in xs)
+        var_y = sum((y - mean_y)**2 for y in ys)
+        if var_x == 0 or var_y == 0:
+            return 0.0
+        cov = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+        return cov / math.sqrt(var_x * var_y)
+
+    model_rows = []
+    for prov, d in models_data.items():
+        tot = d['wins'] + d['losses']
+        if tot == 0:
+            continue
+        pct = round(d['wins'] / tot * 100.0, 1)
+        r = calc_corr(d['scores'])
+        r_fmt = f'{r:+.3f}' if r is not None else '-'
+
+        for tk, t in d['tiers'].items():
+            t['pct'] = round(t['wins'] / t['total'] * 100.0, 1) if t['total'] > 0 else 0.0
+            t['record'] = f"{t['wins']}W - {t['losses']}L"
+
+        for fk in ('fade_le4', 'fade_le5', 'fade_le6'):
+            f = d[fk]
+            f['pct'] = round(f['wins'] / f['total'] * 100.0, 1) if f['total'] > 0 else 0.0
+            f['record'] = f"{f['wins']}W - {f['losses']}L"
+
+        model_rows.append({
+            'provider': prov,
+            'label': d['label'],
+            'total': tot,
+            'record': f"{d['wins']}W - {d['losses']}L",
+            'win_pct': pct,
+            'correlation': r,
+            'correlation_str': r_fmt,
+            'tiers': d['tiers'],
+            'fade_le4': d['fade_le4'],
+            'fade_le5': d['fade_le5'],
+            'fade_le6': d['fade_le6'],
+        })
+
+    model_rows.sort(key=lambda x: (x['provider'] == 'avg', x['total']), reverse=True)
+    return {
+        'model_rows': model_rows,
+        'total_graded': len(snapshot_results),
+    }

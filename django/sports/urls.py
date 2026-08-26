@@ -11,6 +11,7 @@ urlpatterns = [
     path('reset-password/', views.reset_password, name='reset_password'),
     path('vip/', views.board, name='board_vip'),
     path('historical/vip/', views.historical_board, name='board_historical_vip'),
+    path('decision-tree/glossary/', views.decision_tree_glossary, name='decision_tree_glossary'),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
     path('vsin/refresh/', views.vsin_refresh_picks, name='vsin_refresh_picks'),

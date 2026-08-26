@@ -229,13 +229,16 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         # Check threshold criteria (all require min_sources >= 2)
         triggers = []
 
-        # 0. 🌳 DECISION TREE ALERT! (Leaf 19 Sharp Steam & Leaf 21 Public Fade - 88.5% Win Rate)
+        # 0. 🌳 DECISION TREE ALERT! (Generalized Leaves 19 & 21, and Tennis Rules 1, 2, 3)
         dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=2)
         if dt_eval.get("qualifies"):
             for play in dt_eval.get("plays", []):
                 p_mkey = play.get("market_key")
                 p_pick = play.get("recommended_pick")
-                p_badge = play.get("badge_text") or "🌳 Decision Tree (88.5% Win)"
+                p_lid = play.get("leaf_id")
+                p_badge = play.get("badge_text") or f"🌳 Decision Tree (Leaf {p_lid})"
+                is_tennis_play = play.get("is_tennis_dt", False)
+                prefix_str = "🌳 🎾 DECISION TREE ALERT!:" if is_tennis_play else "🌳 DECISION TREE ALERT!:"
                 
                 m_obj = markets.get(p_mkey) or {}
                 m_gap = m_obj.get("combined_gap")
@@ -250,14 +253,19 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     market_name = "Spread" if p_mkey == "spread" else ("ML" if p_mkey == "moneyline" else "")
                     target_label = f"{target_team} {market_name} against {vs_team}".strip()
 
+                if is_tennis_play:
+                    detail_str = f"{p_badge}"
+                else:
+                    detail_str = f"{p_badge} | Side Gap: {abs(combined_side_gap or 0):.1f}, {p_mkey.capitalize()} Gap: {gap_mag:.1f}"
+
                 triggers.append({
                     "type": "decision_tree",
-                    "prefix": "🌳 DECISION TREE ALERT!:",
-                    "key": f"{game_id}_dt_{p_mkey}_{p_pick}",
+                    "prefix": prefix_str,
+                    "key": f"{game_id}_dt_{p_mkey}_{p_pick}_{p_lid}",
                     "market_key": p_mkey,
                     "pick_key": p_pick,
                     "instruction": f"Take {target_label}",
-                    "detail": f"{p_badge} | Side Gap: {abs(combined_side_gap or 0):.1f}, {p_mkey.capitalize()} Gap: {gap_mag:.1f}",
+                    "detail": detail_str,
                 })
 
         # 1. Combined Side Gap per Source > 25.0 (min 2 sources)

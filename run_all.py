@@ -99,7 +99,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
     normal_tasks = [
         {
             "name": "Sofascore Game Start Times & Status Update",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py")],
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
             "log": "update_game_start_times.log",
         },
         {

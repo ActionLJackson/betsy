@@ -24,7 +24,7 @@ agy stdout:
 ---
 agy stderr:
 ---
-Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+Error: invalid model selection (--model "gemini-3.7-flash" --effort ""): --model gemini-3.7-flash requires --effort (available: low, medium, high)
 
 ---
 Regex Match: None
@@ -60,7 +60,7 @@ agy stdout:
 ---
 agy stderr:
 ---
-Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+Error: invalid model selection (--model "gemini-3.7-flash" --effort ""): --model gemini-3.7-flash requires --effort (available: low, medium, high)
 
 ---
 Regex Match: None
@@ -77,7 +77,7 @@ agy stdout:
 ---
 agy stderr:
 ---
-Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+Error: invalid model selection (--model "gemini-3.7-flash" --effort ""): --model gemini-3.7-flash requires --effort (available: low, medium, high)
 
 ---
 Regex Match: None
@@ -113,7 +113,7 @@ agy stdout:
 ---
 agy stderr:
 ---
-Error: invalid model selection (--model "gemini-3.6-flash" --effort ""): --model gemini-3.6-flash requires --effort (available: low, medium, high)
+Error: invalid model selection (--model "gemini-3.7-flash" --effort ""): --model gemini-3.7-flash requires --effort (available: low, medium, high)
 
 ---
 Regex Match: None

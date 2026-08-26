@@ -137,7 +137,19 @@ def extract_scores_and_status(event_data, sport_code=""):
     home_reg_score = None
     away_reg_score = None
 
-    if reg_periods and isinstance(home_scoring, list) and isinstance(away_scoring, list) and home_scoring:
+    if sport_upper in ("TEN", "TENNIS"):
+        home_reg_score = home_score  # In Pikkit event_context, 'score' is Sets Won
+        away_reg_score = away_score
+        if home_scoring and away_scoring and isinstance(home_scoring, list) and isinstance(away_scoring, list):
+            try:
+                h_g = sum(int(p.get("score", p) if isinstance(p, dict) else p) for p in home_scoring if isinstance(p, (int, float)) or (isinstance(p, dict) and isinstance(p.get("score"), (int, float))))
+                a_g = sum(int(p.get("score", p) if isinstance(p, dict) else p) for p in away_scoring if isinstance(p, (int, float)) or (isinstance(p, dict) and isinstance(p.get("score"), (int, float))))
+                if h_g > 0 or a_g > 0:
+                    home_score = h_g
+                    away_score = a_g
+            except Exception:
+                pass
+    elif reg_periods and isinstance(home_scoring, list) and isinstance(away_scoring, list) and home_scoring:
         h_reg, a_reg = 0, 0
         max_p = 0
         for idx, p in enumerate(home_scoring, start=1):

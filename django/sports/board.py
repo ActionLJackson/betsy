@@ -157,6 +157,8 @@ BOARD_SQL = """
         d.is_overtime,
         d.away_score,
         d.home_score,
+        d.away_reg_score,
+        d.home_reg_score,
         d.cover,
         d.cover_ml,
         d.cover_t
@@ -236,6 +238,8 @@ BOARD_RANGE_SQL = """
         d.is_overtime,
         d.away_score,
         d.home_score,
+        d.away_reg_score,
+        d.home_reg_score,
         d.cover,
         d.cover_ml,
         d.cover_t
@@ -548,6 +552,7 @@ def normalize_board_row(raw):
 
     raw_sport = (raw.get("sport") or "").upper().strip()
     is_mma = raw_sport in ("UFC", "MMA")
+    is_tennis = raw_sport in ("TEN", "TENNIS") or raw_sport.startswith("TEN")
 
     def _format_display_score(val):
         if val is None:
@@ -565,6 +570,14 @@ def normalize_board_row(raw):
         except (ValueError, TypeError):
             return str(val)
 
+    def _format_sets_score(val):
+        if val is None:
+            return None
+        try:
+            return str(int(round(float(val))))
+        except (ValueError, TypeError):
+            return str(val)
+
     return {
         "id": raw.get("id"),
         "date": date_value,
@@ -573,6 +586,7 @@ def normalize_board_row(raw):
         "time_label": row_date.strftime("%-I:%M %p") if hasattr(row_date, "strftime") else "",
         "sport": raw.get("sport") or "",
         "sport_prefix": (raw.get("sport") or "")[:3].upper(),
+        "is_tennis": is_tennis,
         "away_team": raw.get("away_team") or "Away",
         "home_team": raw.get("home_team") or "Home",
         "rot": raw.get("rot"),
@@ -592,11 +606,21 @@ def normalize_board_row(raw):
         "has_scores": has_scores,
         "away_score": _format_display_score(raw_away_score),
         "home_score": _format_display_score(raw_home_score),
+        "away_sets": _format_sets_score(raw.get("away_reg_score")),
+        "home_sets": _format_sets_score(raw.get("home_reg_score")),
         "raw_away_score": raw_away_score,
         "raw_home_score": raw_home_score,
         "cover": raw.get("cover"),
         "cover_ml": raw.get("cover_ml"),
         "cover_t": raw.get("cover_t"),
+        "home_reg_score": raw.get("home_reg_score"),
+        "away_reg_score": raw.get("away_reg_score"),
+        "close_ml_pk": raw.get("close_ml_pk"),
+        "line_moneyline_dk": raw.get("line_moneyline_dk"),
+        "close_ml": raw.get("close_ml"),
+        "close_spread_pk": raw.get("close_spread_pk"),
+        "close_total_pk": raw.get("close_total_pk"),
+        "raw": raw,
     }
 
 
@@ -795,12 +819,15 @@ def build_market(raw, spec):
                             is_lm_highlight = True
                             lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Over against {100-avg_tix:.0f}% Under tickets"
                     else:
-                        if avg_tix > 50 and lm_pct >= 1.95:
+                        # avg_tix is percentage of tickets on Away Team
+                        # lm_pct > 0 means line moved toward Away
+                        # lm_pct < 0 means line moved toward Home
+                        if avg_tix < 50 and lm_pct >= 1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Away against {avg_tix:.0f}% Home tickets"
-                        elif avg_tix < 50 and lm_pct <= -1.95:
+                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Away against {100-avg_tix:.0f}% Home tickets"
+                        elif avg_tix > 50 and lm_pct <= -1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Home against {100-avg_tix:.0f}% Away tickets"
+                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Home against {avg_tix:.0f}% Away tickets"
             if not lm_tooltip and lm_label:
                 lm_tooltip = f"Pikkit line movement: {lm_label}"
         except (ValueError, TypeError):
@@ -861,6 +888,16 @@ def grade_market_outcome(raw, market_key, line_val):
                 return "home"
             elif cover_ml < 0:
                 return "away"
+        # In Tennis, Moneyline winner is based on Sets Won (home_reg_score vs away_reg_score)
+        sport_str = (raw.get("sport") or "").upper()
+        if sport_str in ("TEN", "TENNIS"):
+            h_reg = raw.get("home_reg_score")
+            a_reg = raw.get("away_reg_score")
+            if h_reg is not None and a_reg is not None and (h_reg > 0 or a_reg > 0):
+                if h_reg > a_reg:
+                    return "home"
+                elif a_reg > h_reg:
+                    return "away"
         if home_score > away_score:
             return "home"
         elif away_score > home_score:
@@ -1480,18 +1517,183 @@ def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=
     )["qualifies"]
 
 
-def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
+def _resolve_game_moneyline_odds(row):
+    raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
+    dk_away = raw.get("line_moneyline_dk")
+    pk_home = raw.get("close_ml_pk")
+    if pk_home is None or pk_home == 0:
+        pk_home = raw.get("close_ml")
+
+    away_odds, home_odds = None, None
+    if pk_home is not None and pk_home != 0:
+        try:
+            val = float(pk_home)
+            if 1.01 <= val <= 20.0:
+                if val < 2.0:
+                    home_odds = - round(100.0 / (val - 1.0))
+                else:
+                    home_odds = round((val - 1.0) * 100.0)
+            else:
+                home_odds = val
+        except (ValueError, TypeError):
+            pass
+
+    if dk_away is not None and dk_away != 0:
+        try:
+            val = float(dk_away)
+            if 1.01 <= val <= 20.0:
+                if val < 2.0:
+                    away_odds = - round(100.0 / (val - 1.0))
+                else:
+                    away_odds = round((val - 1.0) * 100.0)
+            else:
+                away_odds = val
+        except (ValueError, TypeError):
+            pass
+
+    if away_odds is not None and home_odds is None:
+        home_odds = - (away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
+    elif home_odds is not None and away_odds is None:
+        away_odds = - (home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
+
+    return away_odds, home_odds
+
+
+def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     """
     Evaluates games against Decision Tree optimal leaves:
-    - Combined Side Gap >= 95.8 (or 96)
-    - Standalone Market Gap >= 32.0 (Spread, ML, or Total)
-    - Exclude muddy middle (tickets between 60% and 70%):
-        * Leaf 19 (Sharp Steam Convergence): Sharp Tickets >= 70.87% (86.7% Win, +144.0% ROI)
-        * Leaf 21 (Contrarian Public Fade): Sharp Tickets <= 59.31% (89.2% Win, +71.1% ROI)
+    - High-Volume / Multi-Sport (MLB, NBA, NFL, etc.):
+        * Leaf 19 (Sharp Steam Convergence): 🌳 🍃 19 (87% Win)
+        * Leaf 21 (Contrarian Public Fade): 🌳 🍃 21 (89% Win)
     """
     markets = row.get("markets", [])
+    sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
+    is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
+
+    # 🎾 TENNIS SYMMETRIZED DUAL-SOURCE DECISION TREE RULES (1, 2, 3)
+    if is_tennis:
+        ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
+        if not ml_m:
+            return {"qualifies": False, "plays": []}
+
+        sources = ml_m.get("sources", [])
+        pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit")), None)
+        dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings")), None)
+
+        raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
+
+        # In market['sources'], all source tickets/cash percentages are relative to the AWAY player
+        pk_tix_val = (pk_src["tickets"] if pk_src and pk_src.get("tickets") is not None else ((100.0 - float(raw.get("tickets_pk_ml"))) if raw.get("tickets_pk_ml") is not None else None))
+        pk_cash_val = (pk_src["cash"] if pk_src and pk_src.get("cash") is not None else ((100.0 - float(raw.get("cash_pk_ml"))) if raw.get("cash_pk_ml") is not None else None))
+        pk_tix_a = float(pk_tix_val) if pk_tix_val is not None else 50.0
+        pk_cash_a = float(pk_cash_val) if pk_cash_val is not None else 50.0
+        pk_gap_a = pk_cash_a - pk_tix_a
+        pk_tix_h = 100.0 - pk_tix_a
+        pk_cash_h = 100.0 - pk_cash_a
+        pk_gap_h = pk_cash_h - pk_tix_h
+
+        dk_tix_val = (dk_src["tickets"] if dk_src and dk_src.get("tickets") is not None else raw.get("tickets_dk_ml"))
+        dk_cash_val = (dk_src["cash"] if dk_src and dk_src.get("cash") is not None else raw.get("cash_dk_ml"))
+        if dk_tix_val is None or dk_cash_val is None:
+            return {"qualifies": False, "plays": []}
+        dk_tix_a = float(dk_tix_val)
+        dk_cash_a = float(dk_cash_val)
+        if dk_tix_a == 0 and dk_cash_a == 0:
+            return {"qualifies": False, "plays": []}
+        dk_gap_a = dk_cash_a - dk_tix_a
+        dk_tix_h = 100.0 - dk_tix_a
+        dk_cash_h = 100.0 - dk_cash_a
+        dk_gap_h = dk_cash_h - dk_tix_h
+
+        away_odds, home_odds = _resolve_game_moneyline_odds(row)
+        if home_odds is None and away_odds is None:
+            line_lbl = ml_m.get("line_label")
+            if line_lbl and line_lbl != "-":
+                try:
+                    val = float(str(line_lbl).replace("+", "").strip())
+                    home_odds = val
+                    away_odds = - (home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
+                except (ValueError, TypeError):
+                    pass
+        if home_odds is None and away_odds is None:
+            return {"qualifies": False, "plays": []}
+
+        h_odds = home_odds
+        a_odds = away_odds
+
+        win_side = ml_m.get("winning_side")
+
+        # Evaluate both player perspectives symmetrically (neutral court)
+        sides_to_check = [
+            ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h),
+            ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a),
+        ]
+
+        tennis_plays = []
+        for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap in sides_to_check:
+            leaf_id = None
+            leaf_type = ""
+            leaf_title = ""
+            badge_text = ""
+
+            # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
+            if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
+                leaf_id = 1
+                leaf_type = "steam"
+                leaf_title = "Dual Underdog Steam"
+                badge_text = "🌳 🎾 1: Dual Underdog Steam (70% Win, +117% ROI)"
+
+            # Rule 2: DK Public Fade Underdog (70.8% Win, +72.3% ROI)
+            elif odds is not None and (115 <= odds <= 300) and dk_tix <= 35.0 and pk_gap >= 10.0:
+                leaf_id = 2
+                leaf_type = "fade"
+                leaf_title = "DK Public Fade Dog"
+                badge_text = "🌳 🎾 2: DK Public Fade Dog (71% Win, +72% ROI)"
+
+            # Rule 3: Unanimous Super-Favorite (91.0% Win, +14.9% ROI)
+            elif pk_cash >= 90.0 and dk_cash >= 85.0:
+                leaf_id = 3
+                leaf_type = "steam"
+                leaf_title = "Unanimous Chalk"
+                badge_text = "🌳 🎾 3: Unanimous Super-Favorite (91% Win, +15% ROI)"
+
+            if leaf_id is not None:
+                outcome = None
+                if win_side:
+                    outcome = "win" if (side == win_side) else "loss"
+
+                tennis_plays.append({
+                    "market_key": "moneyline",
+                    "chosen_type": "decision_tree",
+                    "leaf_id": leaf_id,
+                    "leaf_type": leaf_type,
+                    "leaf_title": leaf_title,
+                    "leaf_badge": f"🌳 🎾 {leaf_id}",
+                    "recommended_pick": side,
+                    "badge_text": badge_text,
+                    "outcome": outcome,
+                    "is_tennis_dt": True,
+                })
+
+        if tennis_plays:
+            return {
+                "qualifies": True,
+                "chosen_type": "decision_tree",
+                "plays": tennis_plays,
+                "chosen_market_key": tennis_plays[0]["market_key"],
+                "recommended_pick": tennis_plays[0]["recommended_pick"],
+                "badge_text": tennis_plays[0]["badge_text"],
+                "leaf_id": tennis_plays[0]["leaf_id"],
+                "leaf_badge": tennis_plays[0]["leaf_badge"],
+                "leaf_title": tennis_plays[0]["leaf_title"],
+                "outcome": tennis_plays[0]["outcome"],
+            }
+        return {"qualifies": False, "plays": []}
+
+    qualifying_plays = []
+
+    # 🌳 MULTI-SPORT DECISION TREE LEAVES (19, 21)
     sp_m = next((m for m in markets if m.get("key") == "spread"), None)
-    tot_m = next((m for m in markets if m.get("key") == "total"), None)
     ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
 
     sp_gap = float(sp_m.get("combined_gap") or 0.0) if sp_m else 0.0
@@ -1500,7 +1702,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=1):
     side_gaps = [g for g in [sp_gap, ml_gap] if g != 0.0]
     combined_side_gap = abs(sum(side_gaps)) if side_gaps else 0.0
 
-    qualifying_plays = []
     for m in markets:
         m_key = m.get("key")
         gap = m.get("combined_gap")
@@ -2521,6 +2722,13 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 (p for p in dt_eval.get("plays", []) if p.get("market_key") == m_key),
                 None
             ) if dt_eval.get("qualifies") else None
+
+            if matching_dt_play:
+                market["dt_leaf_id"] = matching_dt_play.get("leaf_id")
+                market["dt_leaf_title"] = matching_dt_play.get("leaf_title")
+                market["dt_leaf_badge"] = matching_dt_play.get("leaf_badge")
+                if not market.get("combined_badge"):
+                    market["combined_badge"] = matching_dt_play.get("badge_text")
 
             # Determine eval_side based on active filter
             eval_side = None

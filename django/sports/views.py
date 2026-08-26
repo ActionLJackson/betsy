@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST
 from .analysis import (
     PROVIDERS,
     average_latest_score,
+    build_analysis_queue_model_correlation,
     cancel_snapshot_analysis,
     create_snapshot,
     get_or_create_shared_snapshot,
@@ -398,7 +399,30 @@ def is_admin_user(user):
         return False
 
 
+def is_free_user(user, request=None):
+    if not user or not user.is_authenticated:
+        return True
+    if request:
+        preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
+        if preview == 'free' or '/free' in request.path:
+            return True
+    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+        return False
+    try:
+        profile = getattr(user, 'profile', None)
+        if not profile:
+            profile = UserProfile.objects.filter(user=user).first()
+        if profile and profile.role in ('VIP', 'ADMIN'):
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def _render_board(request, is_historical=False, is_beta=False):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
     selected_date = parse_board_date(request.GET.get("date"))
     selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
@@ -463,9 +487,8 @@ def _render_board(request, is_historical=False, is_beta=False):
         min_tt_gap = 150
 
     today_dt = date.today()
-    selected_days = "today"
+    selected_days = "today_yesterday"
     days_choices = [
-        ("today", "Today (Default)"),
         ("today_yesterday", "Today (final) + Yesterday"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
@@ -477,17 +500,13 @@ def _render_board(request, is_historical=False, is_beta=False):
     end_date = None
 
     if is_historical:
-        days_str = (request.GET.get("days") or "today").strip().lower()
+        days_str = (request.GET.get("days") or "today_yesterday").strip().lower()
         valid_days_keys = {c[0] for c in days_choices}
         if days_str not in valid_days_keys:
-            days_str = "today"
+            days_str = "today_yesterday"
         selected_days = days_str
 
-        if days_str == "today":
-            start_date = today_dt
-            end_date = today_dt
-            lookback_days = 0
-        elif days_str == "today_yesterday":
+        if days_str == "today_yesterday":
             start_date = today_dt - timedelta(days=1)
             end_date = today_dt
             lookback_days = 1
@@ -803,6 +822,9 @@ def historical_board_beta(request):
 
 @login_required
 def vsin_picks(request):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
     selected_tab = (request.GET.get("tab") or "active").lower()
     is_admin = request.user.is_superuser or request.user.is_staff or request.user.username.lower() == 'joe'
@@ -898,7 +920,8 @@ def vsin_picks(request):
     if selected_sport != "ALL":
         historical_rows = [r for r in historical_rows if (r.get("sport") or "").upper() == selected_sport]
 
-    historical_analysis = build_vsin_historical_analysis(historical_rows)
+    selected_model = (request.GET.get("model") or "all").lower().strip()
+    historical_analysis = build_vsin_historical_analysis(historical_rows, selected_model=selected_model)
 
     rows = list(all_rows)
 
@@ -953,6 +976,8 @@ def vsin_picks(request):
         "vsin_date_choices": vsin_date_choices,
         "selected_days": selected_days,
         "vsin_days_choices": vsin_days_choices,
+        "selected_model": selected_model,
+        "selected_model_label": historical_analysis.get("selected_model_label", "All Models (Composite)"),
         "selected_sort": selected_sort,
         "sort_choices": sort_choices,
         "historical_analysis": historical_analysis,
@@ -1009,6 +1034,9 @@ def vsin_run_model(request, mid):
 
 @login_required
 def analysis_queue(request):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
     selected_scope = request.GET.get("scope") or "unstarted"
     selected_sort = request.GET.get("sort") or "score_desc"
 
@@ -1131,6 +1159,8 @@ def analysis_queue(request):
     else:  # score_desc (default)
         queue_rows.sort(key=lambda r: (r['avg_score'] if r['avg_score'] is not None else -1.0, r['snapshot'].created_at or datetime.min), reverse=True)
 
+    correlation_data = build_analysis_queue_model_correlation()
+
     context = {
         'rows': queue_rows[:50],
         'has_active': has_active,
@@ -1138,24 +1168,31 @@ def analysis_queue(request):
         'scope_choices': scope_choices,
         'selected_sort': selected_sort,
         'sort_choices': sort_choices,
+        'correlation_data': correlation_data,
     }
     return render(request, 'sports/analysis_queue.html', context)
 
 
 @login_required
 def my_view_list(request):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     data = MyView.objects.all()
     return render(request, 'sports/table.html', {'data': data})
 
 
 @login_required
 def my_view_list_total(request):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     data = MyViewTotal.objects.all()
     return render(request, 'sports/table_total.html', {'data': data})
 
 
 @login_required
 def my_view_tennis(request):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     data = MyViewTennis.objects.all()
     strdate = date.today().strftime("%Y-%m-%d")
     return render(request, "sports/tennis-" + strdate + ".html", {'data': data})
@@ -1272,6 +1309,8 @@ def analysis_history(snapshot, limit=8):
 
 @login_required
 def game_analysis_detail(request, sports_data_id, market, pick):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     if not validate_analysis_selection(market, pick):
         return render(request, "sports/analysis_invalid.html", status=404)
     try:
@@ -1348,6 +1387,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
 
 @login_required
 def analysis_snapshot_detail(request, snapshot_id):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     return render_analysis_snapshot(request, snapshot, follow_latest=False)
 
@@ -1633,3 +1674,136 @@ def user_management(request):
         }
     }
     return render(request, 'sports/user_management.html', context)
+
+
+def decision_tree_glossary(request):
+    """
+    Renders the Decision Tree Model Glossary with full documentation of
+    all mathematical rules, feature thresholds, historical records, win rates,
+    and ROI for Multi-Sport Generalized Leaves (Leaves 19 & 21).
+    """
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
+    multi_sport_leaves = [
+        {
+            "leaf_id": 19,
+            "badge": "🌳 🍃 19",
+            "title": "Sharp Steam Convergence",
+            "type": "steam",
+            "sport": "Multi-Sport (MLB, NBA, NFL, NHL, etc.)",
+            "markets": "Spread, Moneyline, Total",
+            "win_rate": 86.7,
+            "record": "26W - 4L",
+            "plays_count": 30,
+            "net_units": 43.20,
+            "roi": 144.0,
+            "mean_odds": "+152.4",
+            "rules": [
+                "Minimum Sources >= 2 (DK, Circa, Pikkit, SBD)",
+                "Combined Side Gap >= 95.8% (Spread + ML multi-source divergence)",
+                "Standalone Market Gap >= 32.0%",
+                "Sharp Tickets >= 70.87% (Public & Sharp handle avalanche)",
+            ],
+            "description": "Triggered when massive volume and line movement align with heavy multi-source cash divergence. Sharp money and heavy tickets converge, indicating overwhelming market steam that books cannot balance.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": 21,
+            "badge": "🌳 🍃 21",
+            "title": "Contrarian Public Fade",
+            "type": "fade",
+            "sport": "Multi-Sport (MLB, NBA, NFL, NHL, etc.)",
+            "markets": "Spread, Moneyline, Total",
+            "win_rate": 89.2,
+            "record": "58W - 7L",
+            "plays_count": 65,
+            "net_units": 46.22,
+            "roi": 71.1,
+            "mean_odds": "-108.3",
+            "rules": [
+                "Minimum Sources >= 2 (DK, Circa, Pikkit, SBD)",
+                "Combined Side Gap >= 95.8% (Spread + ML multi-source divergence)",
+                "Standalone Market Gap >= 32.0%",
+                "Sharp Tickets <= 59.31% (Public betting other side)",
+            ],
+            "description": "Triggered when institutional bookmaker handle heavily backs one side while retail tickets remain on the opponent. Pure public fade strategy exploiting mispriced consensus lines.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+    ]
+
+    # 🎾 Tennis Symmetrized Dual-Source Decision Tree Models (Rules 1, 2, 3)
+    tennis_leaves = [
+        {
+            "leaf_id": 1,
+            "badge": "🌳 🎾 1",
+            "title": "Dual-Sharp Underdog Steam",
+            "type": "steam",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline",
+            "win_rate": 70.4,
+            "record": "190W - 80L",
+            "plays_count": 270,
+            "net_units": 315.14,
+            "roi": 116.7,
+            "mean_odds": "+148.5",
+            "rules": [
+                "Underdog Moneyline Odds > +100",
+                "Pikkit Sharp Gap >= +10.0% (Pikkit cash % > ticket %)",
+                "DraftKings Sharp Gap >= +5.0% (DK cash % > ticket %)",
+                "Match Total Volume >= $30,000",
+            ],
+            "description": "Triggered when both DraftKings and Pikkit institutional sharp money simultaneously steam into a plus-money underdog. Symmetrized cross-market consensus provides high closing edge over square money.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": 2,
+            "badge": "🌳 🎾 2",
+            "title": "DK Public Fade Underdog",
+            "type": "fade",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline",
+            "win_rate": 70.8,
+            "record": "192W - 79L",
+            "plays_count": 271,
+            "net_units": 195.96,
+            "roi": 72.3,
+            "mean_odds": "+138.2",
+            "rules": [
+                "Underdog Moneyline Odds between +115 and +300",
+                "DraftKings Tickets <= 35.0% (Retail heavily on favorite opponent)",
+                "Pikkit Sharp Gap >= +10.0% (Sharp syndicates buying underdog)",
+                "Match Total Volume >= $30,000",
+            ],
+            "description": "Triggered when public retail bettors heavily back a favorite on DraftKings, creating artificially inflated plus-money odds on an underdog while Pikkit sharp cash aggressively takes the underdog.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": 3,
+            "badge": "🌳 🎾 3",
+            "title": "Unanimous Super-Favorite",
+            "type": "steam",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline",
+            "win_rate": 91.0,
+            "record": "919W - 91L",
+            "plays_count": 1010,
+            "net_units": 150.41,
+            "roi": 14.9,
+            "mean_odds": "-285.0",
+            "rules": [
+                "Pikkit Handle >= 90.0%",
+                "DraftKings Handle >= 85.0%",
+                "Unanimous Cross-Market Consensus (Zero sharp resistance)",
+            ],
+            "description": "Triggered when overwhelming consensus cash across both DraftKings and Pikkit locks into a heavy favorite with zero sharp resistance across the entire betting market.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+    ]
+
+    context = {
+        "multi_sport_leaves": multi_sport_leaves,
+        "tennis_leaves": tennis_leaves,
+    }
+    return render(request, "sports/decision_tree_glossary.html", context)
+

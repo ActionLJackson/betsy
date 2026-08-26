@@ -239,6 +239,15 @@ for league_info in leagues_to_process:
                         RETURNING id;
                         """
                         cur.execute(query, (t_rl, t_tot, t_ml, h_rl, h_tot, h_ml, date_val.date(), away_team, home_team))
+                        res = cur.fetchone()
+                        if not res:
+                            # Try reversed matchup (home/away inverted)
+                            rev_t_ml = (100 - t_ml) if 0 <= t_ml <= 100 else t_ml
+                            rev_h_ml = (100 - h_ml) if 0 <= h_ml <= 100 else h_ml
+                            rev_t_rl = (100 - t_rl) if 0 <= t_rl <= 100 else t_rl
+                            rev_h_rl = (100 - h_rl) if 0 <= h_rl <= 100 else h_rl
+                            cur.execute(query, (rev_t_rl, t_tot, rev_t_ml, rev_h_rl, h_tot, rev_h_ml, date_val.date(), home_team, away_team))
+                            res = cur.fetchone()
                     else:
                         query = """
                         UPDATE sports.data
@@ -273,8 +282,8 @@ for league_info in leagues_to_process:
                             date_val.date(), sport_id, away_team, home_team,
                             gameid, gameid
                         ))
+                        res = cur.fetchone()
 
-                    res = cur.fetchone()
                     if res:
                         print(f"DB update success: {away_team} @ {home_team} (row {res[0]})")
                     elif print_all:

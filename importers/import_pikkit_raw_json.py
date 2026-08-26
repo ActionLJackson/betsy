@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""
+Phase 3: Historical Pikkit Raw JSON Ingestion & Scoring Pipeline.
+
+Processes raw Pikkit response JSON files going back 3 years,
+extracts handle, bets, line movements, closing lines, and calculates:
+- Tennis scores as TOTAL GAMES WON across all sets
+- UFC / MMA fight duration and winner
+- Team sports scores, regulation scores, and overtime flags
+Enriches sports.data and triggers automatic re-grading.
+"""
+
+import argparse
+import datetime as dt
+import glob
+import gzip
+import io
+import json
+import os
+import re
+import sys
+import tarfile
+from zoneinfo import ZoneInfo
+import psycopg2
+from dotenv import load_dotenv
+
+# Ensure root repository is on sys.path
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from importers.import_dk_historical import normalize_team
+
+load_dotenv()
+
+DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+SPORT_MAP = {
+    'BASEBALL': 'MLB', 'MLB': 'MLB', 'KBO': 'KBO', 'NPB': 'NPB', 'CPBL': 'CPBL', 'CBASE': 'CBASE', 'COLLEGE-BASEBALL': 'CBASE',
+    'BASKETBALL': 'NBA', 'NBA': 'NBA', 'WNBA': 'WNBA',
+    'COLLEGE-BASKETBALL': 'CBB', 'NCAAM': 'CBB', 'CBB': 'CBB', 'NCAAW': 'CBB', 'COLLEGE-BASKETBALL-WOMEN': 'CBB',
+    'FOOTBALL': 'NFL', 'NFL': 'NFL', 'CFL': 'CFL', 'UFL': 'UFL', 'AFL': 'AFL',
+    'COLLEGE-FOOTBALL': 'CFB', 'NCAAFB': 'CFB', 'CFB': 'CFB',
+    'HOCKEY': 'NHL', 'NHL': 'NHL',
+    'TENNIS': 'TEN', 'TEN': 'TEN', 'ATP': 'TEN', 'WTA': 'TEN',
+    'MMA': 'UFC', 'UFC': 'UFC', 'BOXING': 'BOX',
+    'SOCCER': 'SOC', 'SOC': 'SOC', 'EPL': 'SOC', 'PREMIER LEAGUE': 'SOC', 'LA LIGA': 'SOC', 'SERIE A': 'SOC', 'BUNDESLIGA': 'SOC', 'MLS': 'SOC', 'CHAMPIONS LEAGUE': 'SOC', 'UCL': 'SOC', 'EUROPA LEAGUE': 'SOC', 'UEL': 'SOC', 'COPA': 'SOC', 'EURO': 'SOC', 'LIGUE 1': 'SOC',
+    'GOLF': 'GOLF', 'PGA': 'GOLF', 'LIV': 'GOLF',
+    'NASCAR': 'NAS', 'NAS': 'NAS', 'F1': 'F1', 'FORMULA 1': 'F1',
+    'PLL': 'PLL', 'LACROSSE': 'PLL',
+    'CRICKET': 'CRIC',
+    'WBC': 'WBC'
+}
+
+
+def clean_words(s):
+    if not s: return set()
+    s = re.sub(r'[^a-zA-Z0-9\s]', '', str(s).lower())
+    return set(s.split())
+
+
+def safe_extract_closing_line(raw_cl):
+    if isinstance(raw_cl, dict):
+        return raw_cl.get('spread'), raw_cl.get('total'), raw_cl.get('moneyline')
+    elif isinstance(raw_cl, list) and raw_cl and isinstance(raw_cl[0], dict):
+        odds = raw_cl[0].get('odds', {})
+        sp = odds.get('spread', {}).get('home', {}).get('value') if isinstance(odds.get('spread'), dict) and isinstance(odds.get('spread', {}).get('home'), dict) else None
+        tot = odds.get('total', {}).get('over', {}).get('value') if isinstance(odds.get('total'), dict) and isinstance(odds.get('total', {}).get('over'), dict) else None
+        ml = odds.get('moneyline', {}).get('home', {}).get('odds') if isinstance(odds.get('moneyline'), dict) and isinstance(odds.get('moneyline', {}).get('home'), dict) else None
+        return sp, tot, ml
+    return None, None, None
+
+
+def safe_extract_line_movement(raw_lm):
+    if isinstance(raw_lm, dict):
+        return raw_lm.get('spread_change'), raw_lm.get('total_change'), raw_lm.get('ml_change')
+    elif isinstance(raw_lm, list) and raw_lm and isinstance(raw_lm[0], dict):
+        return raw_lm[0].get('spread_change'), raw_lm[0].get('total_change'), raw_lm[0].get('ml_change')
+    return None, None, None
+
+
+def parse_single_pikkit_dict(d):
+    info = d.get('info')
+    if not isinstance(info, dict):
+        # Could be an event object under 'value'
+        if 'value' in d and isinstance(d['value'], dict):
+            info = d['value']
+        else:
+            return None
+            
+    pid = info.get('_id')
+    if not pid: return None
+    
+    ev_info = info.get('event_info', {})
+    if not isinstance(ev_info, dict):
+        ev_info = {}
+        
+    raw_sport = (ev_info.get('sport', {}).get('name') if isinstance(ev_info.get('sport'), dict) else ev_info.get('league', {}).get('short') if isinstance(ev_info.get('league'), dict) else '') or ''
+    raw_sport = raw_sport.upper()
+    sport = SPORT_MAP.get(raw_sport, raw_sport[:3] if raw_sport else 'UNKNOWN')
+    if sport in ('UNKNOWN', None):
+        return None
+    
+    h_info = ev_info.get('home') if isinstance(ev_info.get('home'), dict) else {}
+    a_info = ev_info.get('away') if isinstance(ev_info.get('away'), dict) else {}
+    
+    home_name = h_info.get('full') or h_info.get('nickname') or h_info.get('short') or ''
+    away_name = a_info.get('full') or a_info.get('nickname') or a_info.get('short') or ''
+    
+    if not home_name or not away_name or home_name.strip() in ('-', '+') or away_name.strip() in ('-', '+'):
+        return None
+    
+    st_time_str = info.get('start_time')
+    game_date = None
+    if st_time_str:
+        try:
+            dt_utc = dt.datetime.fromisoformat(st_time_str.replace('Z', '+00:00'))
+            game_date = dt_utc.astimezone(ZoneInfo('America/New_York')).replace(tzinfo=None)
+        except Exception:
+            pass
+            
+    status = (info.get('status') or '').lower()
+    is_final = status in ('closed', 'finished', 'final', 'completed')
+    
+    # Community splits
+    comm = d.get('community') if isinstance(d.get('community'), dict) else {}
+    total_wagered = comm.get('total_wagered')
+    num_picks = comm.get('num_picks')
+    
+    bdowns = comm.get('breakdowns') if isinstance(comm.get('breakdowns'), dict) else {}
+    
+    # Moneyline
+    ml_b = bdowns.get('moneyline') if isinstance(bdowns.get('moneyline'), dict) else {}
+    ml_h = ml_b.get('home') if isinstance(ml_b.get('home'), dict) else {}
+    tix_pk_ml = int(round(ml_h.get('bet_pct', 0) * 100)) if ml_h.get('bet_pct') is not None else None
+    cash_pk_ml = int(round(ml_h.get('handle_pct', 0) * 100)) if ml_h.get('handle_pct') is not None else None
+    
+    # Spread
+    sp_b = bdowns.get('spread') if isinstance(bdowns.get('spread'), dict) else {}
+    sp_h = sp_b.get('home') if isinstance(sp_b.get('home'), dict) else {}
+    tix_pk_sp = int(round(sp_h.get('bet_pct', 0) * 100)) if sp_h.get('bet_pct') is not None else None
+    cash_pk_sp = int(round(sp_h.get('handle_pct', 0) * 100)) if sp_h.get('handle_pct') is not None else None
+    
+    # Total
+    tot_b = bdowns.get('total') if isinstance(bdowns.get('total'), dict) else {}
+    tot_o = tot_b.get('over') if isinstance(tot_b.get('over'), dict) else {}
+    tix_pk_tot = int(round(tot_o.get('bet_pct', 0) * 100)) if tot_o.get('bet_pct') is not None else None
+    cash_pk_tot = int(round(tot_o.get('handle_pct', 0) * 100)) if tot_o.get('handle_pct') is not None else None
+    
+    # Closing lines
+    close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('closing_line'))
+    
+    # Line movement
+    lm_sp, lm_tot, lm_ml = safe_extract_line_movement(d.get('line_movement'))
+    
+    # Scores
+    ctx = info.get('event_context') if isinstance(info.get('event_context'), dict) else {}
+    h_ctx = ctx.get('home') if isinstance(ctx.get('home'), dict) else {}
+    a_ctx = ctx.get('away') if isinstance(ctx.get('away'), dict) else {}
+    
+    home_score = None
+    away_score = None
+    home_reg_score = None
+    away_reg_score = None
+    is_overtime = False
+    
+    h_scoring = h_ctx.get('scoring')
+    a_scoring = a_ctx.get('scoring')
+    
+    if sport == 'TEN':
+        if h_scoring and a_scoring and isinstance(h_scoring, list) and isinstance(a_scoring, list):
+            home_score = float(sum(int(x) for x in h_scoring if isinstance(x, (int, float))))
+            away_score = float(sum(int(x) for x in a_scoring if isinstance(x, (int, float))))
+            home_reg_score = h_ctx.get('score')
+            away_reg_score = a_ctx.get('score')
+    elif sport in ('UFC', 'MMA'):
+        if is_final:
+            h_sc_val = h_ctx.get('score')
+            a_sc_val = a_ctx.get('score')
+            if h_sc_val is not None and a_sc_val is not None:
+                home_score = float(h_sc_val)
+                away_score = float(a_sc_val)
+    else:
+        h_sc_val = h_ctx.get('score')
+        a_sc_val = a_ctx.get('score')
+        if h_sc_val is not None and a_sc_val is not None:
+            home_score = float(h_sc_val)
+            away_score = float(a_sc_val)
+            
+        if h_scoring and a_scoring and isinstance(h_scoring, list) and isinstance(a_scoring, list):
+            if sport in ('MLB', 'BASEBALL') and len(h_scoring) > 9:
+                is_overtime = True
+            elif sport in ('NBA', 'WNBA', 'CBB', 'NFL', 'CFB') and len(h_scoring) > 4:
+                is_overtime = True
+            elif sport in ('NHL', 'HOCKEY') and len(h_scoring) > 3:
+                is_overtime = True
+                
+            if is_overtime:
+                reg_periods = 9 if sport == 'MLB' else (3 if sport == 'NHL' else 4)
+                home_reg_score = sum(int(x) for x in h_scoring[:reg_periods] if isinstance(x, (int, float)))
+                away_reg_score = sum(int(x) for x in a_scoring[:reg_periods] if isinstance(x, (int, float)))
+            else:
+                home_reg_score = home_score
+                away_reg_score = away_score
+                
+    return {
+        'pk_id': pid,
+        'sport': sport,
+        'game_date': game_date,
+        'home_team': home_name,
+        'away_team': away_name,
+        'is_final': is_final if (home_score is not None or status in ('closed', 'finished', 'final')) else False,
+        'home_score': home_score,
+        'away_score': away_score,
+        'home_reg_score': home_reg_score,
+        'away_reg_score': away_reg_score,
+        'is_overtime': is_overtime,
+        'tickets_pk': tix_pk_sp,
+        'cash_pk': cash_pk_sp,
+        'tickets_pk_t': tix_pk_tot,
+        'cash_pk_t': cash_pk_tot,
+        'tickets_pk_ml': tix_pk_ml,
+        'cash_pk_ml': cash_pk_ml,
+        'total_wagered_pk': total_wagered,
+        'num_bets_pk': num_picks,
+        'close_spread_pk': close_sp,
+        'close_total_pk': close_tot,
+        'close_ml_pk': close_ml,
+        'lm_spread_change_pk': lm_sp,
+        'lm_total_change_pk': lm_tot,
+        'lm_ml_change_pk': lm_ml,
+    }
+
+
+def parse_pikkit_json_generic(raw_data):
+    """
+    Parses either a dict (response_*.json) or a list of leagues (pikkit_all_*.json).
+    Yields parsed records.
+    """
+    if isinstance(raw_data, dict):
+        rec = parse_single_pikkit_dict(raw_data)
+        if rec: yield rec
+    elif isinstance(raw_data, list):
+        for block in raw_data:
+            if isinstance(block, dict) and 'leagues' in block:
+                for league_group in block.get('leagues', []):
+                    if isinstance(league_group, list):
+                        for item in league_group:
+                            if isinstance(item, dict) and item.get('type') == 'event':
+                                val = item.get('value')
+                                if isinstance(val, dict):
+                                    rec = parse_single_pikkit_dict({'info': val})
+                                    if rec: yield rec
+
+
+def collect_pikkit_json_files(sources):
+    file_map = {}
+
+    for src in sources:
+        if not os.path.exists(src):
+            print(f"⚠️ Source path not found: {src}")
+            continue
+
+        if os.path.isfile(src) and (src.endswith('.tar.gz') or src.endswith('.tgz') or src.endswith('.tar')):
+            print(f"📦 Scanning Pikkit archive: {src}...")
+            try:
+                t = tarfile.open(src, 'r:*')
+                for member in t.getmembers():
+                    if member.isfile() and member.name.endswith('.json'):
+                        key = os.path.basename(member.name).replace('.json', '')
+                        mtime = member.mtime
+                        if key not in file_map or mtime > file_map[key]['mtime']:
+                            file_map[key] = {
+                                'mtime': mtime,
+                                'reader': lambda t_ref=t, m_ref=member: json.load(t_ref.extractfile(m_ref)),
+                                'source': src
+                            }
+            except Exception as e:
+                print(f"   Error opening tar {src}: {e}")
+
+        elif os.path.isdir(src):
+            print(f"📂 Scanning Pikkit directory: {src}...")
+            for root, _, files in os.walk(src):
+                for f in files:
+                    if f.endswith('.json') and not f.startswith('.'):
+                        full_p = os.path.join(root, f)
+                        key = f.replace('.json', '')
+                        mtime = os.path.getmtime(full_p)
+                        
+                        def make_reader(p=full_p):
+                            with open(p, 'r') as fp:
+                                return json.load(fp)
+
+                        if key not in file_map or mtime > file_map[key]['mtime']:
+                            file_map[key] = {
+                                'mtime': mtime,
+                                'reader': make_reader,
+                                'source': full_p
+                            }
+
+    print(f"✅ Found {len(file_map)} unique Pikkit JSON records after deduplication.")
+    return file_map
+
+
+UPDATE_PIKKIT_SQL = """
+WITH candidate AS (
+    SELECT existing.id
+    FROM sports.data AS existing
+    WHERE existing.pk_id = %(pk_id)s
+       OR (
+            %(game_date)s IS NOT NULL
+        AND existing.date::date = %(game_date)s::date
+        AND (
+            (existing.away_team = %(away_team)s AND existing.home_team = %(home_team)s)
+         OR (POSITION(existing.away_team IN %(away_team)s) > 0 AND POSITION(existing.home_team IN %(home_team)s) > 0)
+         OR (POSITION(%(away_team)s IN existing.away_team) > 0 AND POSITION(%(home_team)s IN existing.home_team) > 0)
+        )
+       )
+    ORDER BY
+        CASE WHEN existing.pk_id = %(pk_id)s THEN 0 ELSE 1 END,
+        CASE WHEN existing.date::time != '00:00:00' THEN 0 ELSE 1 END,
+        existing.id ASC
+    LIMIT 1
+)
+UPDATE sports.data AS target
+SET pk_id = %(pk_id)s,
+    tickets_pk = COALESCE(%(tickets_pk)s, target.tickets_pk),
+    cash_pk = COALESCE(%(cash_pk)s, target.cash_pk),
+    tickets_pk_t = COALESCE(%(tickets_pk_t)s, target.tickets_pk_t),
+    cash_pk_t = COALESCE(%(cash_pk_t)s, target.cash_pk_t),
+    tickets_pk_ml = COALESCE(%(tickets_pk_ml)s, target.tickets_pk_ml),
+    cash_pk_ml = COALESCE(%(cash_pk_ml)s, target.cash_pk_ml),
+    total_wagered_pk = COALESCE(%(total_wagered_pk)s, target.total_wagered_pk),
+    num_bets_pk = COALESCE(%(num_bets_pk)s, target.num_bets_pk),
+    close_spread_pk = COALESCE(%(close_spread_pk)s, target.close_spread_pk),
+    close_total_pk = COALESCE(%(close_total_pk)s, target.close_total_pk),
+    close_ml_pk = COALESCE(%(close_ml_pk)s, target.close_ml_pk),
+    lm_spread_change_pk = COALESCE(%(lm_spread_change_pk)s, target.lm_spread_change_pk),
+    lm_total_change_pk = COALESCE(%(lm_total_change_pk)s, target.lm_total_change_pk),
+    lm_ml_change_pk = COALESCE(%(lm_ml_change_pk)s, target.lm_ml_change_pk),
+    home_score = COALESCE(%(home_score)s, target.home_score),
+    away_score = COALESCE(%(away_score)s, target.away_score),
+    home_reg_score = COALESCE(%(home_reg_score)s, target.home_reg_score),
+    away_reg_score = COALESCE(%(away_reg_score)s, target.away_reg_score),
+    is_final = COALESCE(%(is_final)s, target.is_final),
+    is_overtime = COALESCE(%(is_overtime)s, target.is_overtime)
+FROM candidate
+WHERE target.id = candidate.id
+RETURNING target.id, target.is_final;
+"""
+
+
+def import_pikkit_historical(sources, dry_run=False, limit=None):
+    conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
+    cur = conn.cursor()
+
+    file_map = collect_pikkit_json_files(sources)
+    sorted_keys = sorted(file_map.keys())
+
+    if limit:
+        sorted_keys = sorted_keys[:int(limit)]
+
+    matched_cnt = 0
+    graded_cnt = 0
+    skipped_cnt = 0
+
+    print(f"🚀 Starting Pikkit Historical JSON Ingestion ({len(sorted_keys)} files)...")
+
+    for i, key in enumerate(sorted_keys, 1):
+        item = file_map[key]
+        try:
+            raw_data = item['reader']()
+            records = list(parse_pikkit_json_generic(raw_data))
+            if not records:
+                skipped_cnt += 1
+                continue
+                
+            for parsed in records:
+                if not dry_run:
+                    cur.execute(UPDATE_PIKKIT_SQL, parsed)
+                    res = cur.fetchone()
+                    if res:
+                        matched_cnt += 1
+                        gid, final_flag = res
+                        if final_flag:
+                            try:
+                                cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
+                                graded_cnt += 1
+                            except Exception:
+                                pass
+                else:
+                    matched_cnt += 1
+
+            if i % 1000 == 0 or i == len(sorted_keys):
+                print(f"[{i}/{len(sorted_keys)}] Processed -> Total Pikkit Matches: {matched_cnt}, Graded: {graded_cnt}")
+
+        except Exception as exc:
+            skipped_cnt += 1
+
+    conn.close()
+    print("\n" + "=" * 60)
+    print("🏁 Phase 3 (Pikkit Raw JSON Ingestion & Scoring) Complete:")
+    print(f"   - Total JSON Records Processed: {len(sorted_keys)}")
+    print(f"   - Games Enriched & Matched: {matched_cnt}")
+    print(f"   - Games Graded with Games Won / MMA Duration: {graded_cnt}")
+    print(f"   - Files Skipped/Errors: {skipped_cnt}")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Import Historical Pikkit Raw JSONs")
+    parser.add_argument("--sources", nargs="+", default=[
+        os.path.abspath("pikkit_db/clean"),
+        "/Users/joe/tmp/pikkit_db_clean",
+        "/Users/joe/tmp/dk-and-circa-latest/pikkit_responses.tar.gz",
+        "/Users/joe/tmp/dk-and-circa-latest/pikkit_evensts.tgz"
+    ], help="List of directories or tar.gz files to process")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without writing to DB")
+    parser.add_argument("--limit", type=int, help="Limit number of files to process")
+    args = parser.parse_args()
+
+    import_pikkit_historical(args.sources, dry_run=args.dry_run, limit=args.limit)

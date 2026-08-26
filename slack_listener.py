@@ -259,6 +259,7 @@ def refresh_splits_for_game(gameid, sport_name):
         if check_and_update_ratelimit("UFC"):
             subprocess.run([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename], cwd=REPO_DIR)
             subprocess.run(["cp", filename + ".html", os.path.join(REPO_DIR, "todays_splits/UFC.splits.html")], cwd=REPO_DIR)
+            subprocess.run([sys.executable, "./pikkit_get_league.py", "--sport", "ufc", "--today", "--import_db"], cwd=REPO_DIR)
             did_refresh = True
     elif sport_code == "nba":
         if check_and_update_ratelimit("nba"):

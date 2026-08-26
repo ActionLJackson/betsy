@@ -250,10 +250,10 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
     {% if is_historical %}
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree&ruleset={{ selected_ruleset|default:'default' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Leaf 19 Steam &ge;71% + Leaf 21 Fade &le;59%)">
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree&ruleset={{ selected_ruleset|default:'default' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
         <div class="metric-label">🌳 Decision Tree Record</div>
         <div class="metric-value">{{ summary.decision_tree_wins }}W - {{ summary.decision_tree_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong> <small class="font-xs muted">(Side &ge;96, Gap &ge;32, Tix &le;59% | &ge;71%)</small></div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.decision_tree_pct }}</strong> <small class="font-xs muted">(Multi-Sport &amp; Tennis Models)</small></div>
     </div>
     <div class="metric metric-betsy-record metric-interactive" onclick="window.location.href='?filter=ai{% if is_beta %}&ai_model={{ selected_ai_model }}{% endif %}&ai_thresh={{ selected_ai_thresh|default:7.8 }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored games &ge;{{ selected_ai_thresh|default:7.8 }} (sorted highest to lowest)">
         <div class="metric-label"><span class="betsy-icon">B</span> {% if is_beta %}{{ selected_ai_model_label }}{% else %}Betsy AI{% endif %} Record</div>
@@ -361,9 +361,9 @@ function triggerRefreshScores(btn) {
 {% if is_decision_tree_filter %}
 <div class="notice" style="background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
-        <strong>🌳 Decision Tree Filter (Ruleset: {{ selected_ruleset|upper }}):</strong> Showing ML model optimal plays (Leaf 19 Sharp Steam &ge;71% &amp; Leaf 21 Public Fade &le;59%, Side Gap &ge;96, Market Gap &ge;32).
+        <strong>🌳 Decision Tree Filter:</strong> Showing ML model optimal plays. See the <a href="{% url 'decision_tree_glossary' %}" style="color: #93c5fd; text-decoration: underline; font-weight: 700;">Decision Tree Glossary</a> for more details.
     </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_actionable_filter %}
 <div class="notice" style="background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.5); color: #fef08a; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
@@ -470,7 +470,12 @@ function triggerRefreshScores(btn) {
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                         <span>{{ row.away_team }}</span>
                                         {% if row.has_scores %}
-                                            <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.away_score }}</span>
+                                            <div style="display: flex; align-items: center; gap: 4px;">
+                                                {% if row.is_tennis and row.away_sets is not None %}
+                                                    <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
+                                                {% endif %}
+                                                <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                            </div>
                                         {% endif %}
                                     </div>
                                     <span class="muted">Away</span>
@@ -479,7 +484,12 @@ function triggerRefreshScores(btn) {
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                         <span>{{ row.home_team }}</span>
                                         {% if row.has_scores %}
-                                            <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.home_score }}</span>
+                                            <div style="display: flex; align-items: center; gap: 4px;">
+                                                {% if row.is_tennis and row.home_sets is not None %}
+                                                    <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
+                                                {% endif %}
+                                                <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                            </div>
                                         {% endif %}
                                     </div>
                                     <span class="muted">Home</span>
@@ -526,7 +536,11 @@ function triggerRefreshScores(btn) {
                                      data-pick-label="{{ market.sharp_pick_label|default:market.line_label }}">
                                     {% if market.dt_leaf_badge %}
                                         <div class="dt-corner-badge" title="{{ market.combined_badge }}">
-                                            <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🍃 {{ market.dt_leaf_id }}</span>
+                                            {% if "🎾" in market.dt_leaf_badge %}
+                                                <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🎾 {{ market.dt_leaf_id }}</span>
+                                            {% else %}
+                                                <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🍃 {{ market.dt_leaf_id }}</span>
+                                            {% endif %}
                                             {% if market.dt_leaf_title %}<span class="dt-badge-title">({{ market.dt_leaf_title }})</span>{% endif %}
                                         </div>
                                     {% elif market.combined_badge %}
@@ -628,7 +642,12 @@ function triggerRefreshScores(btn) {
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                 <span class="team-name">{{ row.away_team }}</span>
                                 {% if row.has_scores %}
-                                    <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.away_score }}</span>
+                                    <div style="display: flex; align-items: center; gap: 4px;">
+                                        {% if row.is_tennis and row.away_sets is not None %}
+                                            <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
+                                        {% endif %}
+                                        <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                    </div>
                                 {% endif %}
                             </div>
                             <span class="muted">Away</span>
@@ -637,7 +656,12 @@ function triggerRefreshScores(btn) {
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                 <span class="team-name">{{ row.home_team }}</span>
                                 {% if row.has_scores %}
-                                    <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}">{{ row.home_score }}</span>
+                                    <div style="display: flex; align-items: center; gap: 4px;">
+                                        {% if row.is_tennis and row.home_sets is not None %}
+                                            <span class="pill" style="font-weight: 800; font-size: 11px; padding: 1px 5px; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
+                                        {% endif %}
+                                        <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                    </div>
                                 {% endif %}
                             </div>
                             <span class="muted">Home</span>

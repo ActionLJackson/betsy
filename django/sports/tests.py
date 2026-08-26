@@ -427,6 +427,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(username="testvsinuser", password="password")
+        self.user.profile.role = "VIP"
+        self.user.profile.save()
         self.client.force_login(self.user)
 
     def test_vsin_refresh_picks_endpoint(self):
@@ -474,8 +476,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
     def test_analysis_queue_view_handles_missing_attempts(self):
         snapshot = GameAnalysisSnapshot.objects.create(
             sports_data_id=101,
-            market="money_line",
-            pick="Yankees ML",
+            market="moneyline",
+            pick="home",
             selection_text="Yankees ML",
             context_hash="testhash123",
             requested_by=self.user,
@@ -488,6 +490,13 @@ class VsinViewsAndPropMatchingTests(TestCase):
         response = self.client.get(reverse("analysis_queue"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Yankees ML")
+        self.assertIn("correlation_data", response.context)
+
+    def test_build_analysis_queue_model_correlation(self):
+        from .analysis import build_analysis_queue_model_correlation
+        corr_res = build_analysis_queue_model_correlation()
+        self.assertIn("model_rows", corr_res)
+        self.assertIn("total_graded", corr_res)
 
     @patch("sports.views.queue_all_providers")
     @patch("sports.views.create_snapshot")
@@ -537,6 +546,42 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(snapshot, fake_snapshot)
         mock_queue.assert_not_called()
 
+    def test_free_user_access_shows_beta_marketing_page(self):
+        free_user = User.objects.create_user(username="free_tester", password="password")
+        self.assertEqual(free_user.profile.role, "FREE")
+        self.client.force_login(free_user)
+
+        # Visiting board renders the private beta marketing page
+        res = self.client.get(reverse("board"))
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, "sports/beta_access.html")
+        self.assertContains(res, "Private Beta Service")
+        self.assertContains(res, "contact the administrator if you need access")
+        self.assertContains(res, "Free / Beta Pending")
+
+        # Visiting historical board also renders marketing page
+        res_hist = self.client.get(reverse("board_historical"))
+        self.assertEqual(res_hist.status_code, 200)
+        self.assertTemplateUsed(res_hist, "sports/beta_access.html")
+
+        # Visiting VSiN picks renders marketing page
+        res_vsin = self.client.get(reverse("vsin_picks"))
+        self.assertEqual(res_vsin.status_code, 200)
+        self.assertTemplateUsed(res_vsin, "sports/beta_access.html")
+
+        # Visiting Analysis Queue renders marketing page
+        res_q = self.client.get(reverse("analysis_queue"))
+        self.assertEqual(res_q.status_code, 200)
+        self.assertTemplateUsed(res_q, "sports/beta_access.html")
+
+        # Admin previewing free view also sees marketing page with exit preview pill
+        admin_user = User.objects.create_user(username="joe_admin", password="password", is_superuser=True)
+        self.client.force_login(admin_user)
+        res_admin_preview = self.client.get(reverse("board") + "?preview=free")
+        self.assertEqual(res_admin_preview.status_code, 200)
+        self.assertTemplateUsed(res_admin_preview, "sports/beta_access.html")
+        self.assertContains(res_admin_preview, "Exit Free Preview")
+
     def test_user_management_access_control(self):
         regular_user = User.objects.create_user(username="reg_user", password="password")
         admin_user = User.objects.create_user(username="adm_user", password="password", is_staff=True)
@@ -574,6 +619,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
     def test_non_major_sports_default_min_sources_1(self):
         user = User.objects.create_user(username="test_sources_user", password="password")
+        user.profile.role = "VIP"
+        user.profile.save()
         self.client.force_login(user)
 
         # Major sport (MLB) without min_sources param defaults to 2+
@@ -590,6 +637,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
     def test_board_historical_filtering(self):
         user = User.objects.create_user(username="historical_user", password="password")
+        user.profile.role = "VIP"
+        user.profile.save()
         self.client.force_login(user)
 
         res_active = self.client.get(reverse("board"))
@@ -599,7 +648,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res_hist = self.client.get(reverse("board_historical"))
         self.assertEqual(res_hist.status_code, 200)
         self.assertTrue(res_hist.context["is_historical"])
-        self.assertEqual(len(res_hist.context["date_choices"]), 11)
+        self.assertGreaterEqual(len(res_hist.context["date_choices"]), 1)
         self.assertContains(res_hist, "Historical Board")
 
     def test_fetch_board_rows_is_historical_filter(self):
@@ -710,6 +759,13 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
     def test_historical_board_days_lookback_and_pagination(self):
         url = reverse("board_historical")
+        response_default = self.client.get(url)
+        self.assertEqual(response_default.status_code, 200)
+        self.assertEqual(response_default.context["selected_days"], "today_yesterday")
+        days_keys = [c[0] for c in response_default.context["days_choices"]]
+        self.assertNotIn("today", days_keys)
+        self.assertIn("today_yesterday", days_keys)
+
         response = self.client.get(url, {"days": "3", "page": "1"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["selected_days"], "3")

@@ -409,6 +409,8 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
             home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
+            home_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_reg_score END,
+            away_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_reg_score END,
             modified_at = NOW()
         WHERE id = %s;
     """
@@ -497,6 +499,9 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                     print(f"   -> [Soccer] Final update ignored because start time in DB is 00:00:00.")
                     continue
 
+            h_reg = result.get('home_reg_score')
+            a_reg = result.get('away_reg_score')
+
             matched_count += 1
             source_name = result.get('source', 'SofaScore')
             status_str = f" | Status: {result.get('status_type', 'unknown')}"
@@ -506,7 +511,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
             if not dry_run:
                 try:
-                    cur.execute(update_sql, (new_date_naive, new_date_naive, is_final, is_final, h_score, h_score, a_score, a_score, gid))
+                    cur.execute(update_sql, (new_date_naive, new_date_naive, is_final, is_final, h_score, h_score, a_score, a_score, h_reg, h_reg, a_reg, a_reg, gid))
                     if is_final is True:
                         try:
                             cur.execute("SELECT grade_sports_data_game(%s);", (gid,))

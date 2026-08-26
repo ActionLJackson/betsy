@@ -11,14 +11,11 @@ DECLARE
     v_gap_a_cnt integer := 0;
 BEGIN
     -- SPREAD GAPS (cash - tickets)
-    IF NEW.cash IS NOT NULL AND NEW.tickets IS NOT NULL THEN
-        v_gap := v_gap + (NEW.cash - NEW.tickets);
-        v_gap_cnt := v_gap_cnt + 1;
-    END IF;
-    IF NEW.cash_pk IS NOT NULL AND NEW.tickets_pk IS NOT NULL THEN
-        v_gap := v_gap + (NEW.cash_pk - NEW.tickets_pk);
-        v_gap_cnt := v_gap_cnt + 1;
-    END IF;
+
+    -- IF NEW.cash_pk IS NOT NULL AND NEW.tickets_pk IS NOT NULL THEN
+    --     v_gap := v_gap + (NEW.cash_pk - NEW.tickets_pk);
+    --     v_gap_cnt := v_gap_cnt + 1;
+    -- END IF;
     IF NEW.cash_dk IS NOT NULL AND NEW.tickets_dk IS NOT NULL THEN
         v_gap := v_gap + (NEW.cash_dk - NEW.tickets_dk);
         v_gap_cnt := v_gap_cnt + 1;
@@ -75,10 +72,10 @@ BEGIN
     END IF;
 
     -- MONEYLINE GAPS (cash_ml - tickets_ml)
-    IF NEW.cash_a IS NOT NULL AND NEW.tickets_a IS NOT NULL THEN
-        v_gap_a := v_gap_a + (NEW.cash_a - NEW.tickets_a);
-        v_gap_a_cnt := v_gap_a_cnt + 1;
-    END IF;
+    -- IF NEW.cash_a IS NOT NULL AND NEW.tickets_a IS NOT NULL THEN
+    --     v_gap_a := v_gap_a + (NEW.cash_a - NEW.tickets_a);
+    --     v_gap_a_cnt := v_gap_a_cnt + 1;
+    -- END IF;
     IF NEW.cash_pk_ml IS NOT NULL AND NEW.tickets_pk_ml IS NOT NULL THEN
         v_gap_a := v_gap_a + (NEW.cash_pk_ml - NEW.tickets_pk_ml);
         v_gap_a_cnt := v_gap_a_cnt + 1;

@@ -360,7 +360,7 @@ class UserProfile(models.Model):
     ]
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
-    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='VIP')
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='FREE')
     phone_number = models.CharField(max_length=20, blank=True, null=True)
     phone_carrier = models.CharField(max_length=50, blank=True, null=True, default='google_voice')
     last_activity = models.DateTimeField(null=True, blank=True)
@@ -392,12 +392,47 @@ class PasswordResetCode(models.Model):
         return f"{self.user.username} - {self.code} ({self.delivery_method})"
 
 
+class HealthGrade(models.Model):
+    sports_data_id = models.IntegerField(null=True, blank=True)
+    season = models.IntegerField()
+    week = models.IntegerField()
+    team = models.CharField(max_length=10)
+    team_overall = models.FloatField(null=True, blank=True)
+    offense = models.FloatField(null=True, blank=True)
+    defense = models.FloatField(null=True, blank=True)
+    run_offense = models.FloatField(null=True, blank=True)
+    pass_catchers = models.FloatField(null=True, blank=True)
+    pass_offense = models.FloatField(null=True, blank=True)
+    oline_run = models.FloatField(null=True, blank=True)
+    oline_pass = models.FloatField(null=True, blank=True)
+    pass_defense = models.FloatField(null=True, blank=True)
+    run_defense = models.FloatField(null=True, blank=True)
+    dline_run = models.FloatField(null=True, blank=True)
+    dline_pass = models.FloatField(null=True, blank=True)
+    linebackers_run = models.FloatField(null=True, blank=True)
+    linebackers_pass = models.FloatField(null=True, blank=True)
+    secondary_pass = models.FloatField(null=True, blank=True)
+    cornerbacks = models.FloatField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    modified_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = '"sports"."health_grades"'
+        app_label = 'sports'
+        unique_together = (('season', 'week', 'team'),)
+
+    def __str__(self):
+        return f"{self.season} W{self.week} {self.team} ({self.team_overall})"
+
+
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
 def create_or_update_user_profile(sender, instance, created, **kwargs):
     if created:
-        role = 'ADMIN' if (instance.is_superuser or instance.is_staff) else 'VIP'
+        is_joe = instance.username.lower() == 'joe'
+        role = 'ADMIN' if (instance.is_superuser or instance.is_staff or is_joe) else 'FREE'
         UserProfile.objects.get_or_create(user=instance, defaults={'role': role})
 

@@ -297,19 +297,25 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                 normal_match = len(clean_h_words & ev_h_words) + len(clean_a_words & ev_a_words)
                 inverted_match = len(clean_h_words & ev_a_words) + len(clean_a_words & ev_h_words)
                 
+                h_sets = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                a_sets = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+                
                 if inverted_match > normal_match:
                     assigned_h_games, assigned_a_games = a_games, h_games
+                    assigned_h_sets, assigned_a_sets = a_sets, h_sets
                 else:
                     assigned_h_games, assigned_a_games = h_games, a_games
+                    assigned_h_sets, assigned_a_sets = h_sets, a_sets
 
                 if assigned_h_games > 0 or assigned_a_games > 0:
                     target_event['home_score'] = float(assigned_h_games)
                     target_event['away_score'] = float(assigned_a_games)
                 else:
-                    h_val = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
-                    a_val = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
-                    target_event['home_score'] = float(h_val) if h_val is not None else None
-                    target_event['away_score'] = float(a_val) if a_val is not None else None
+                    target_event['home_score'] = float(assigned_h_sets) if assigned_h_sets is not None else None
+                    target_event['away_score'] = float(assigned_a_sets) if assigned_a_sets is not None else None
+                    
+                target_event['home_reg_score'] = float(assigned_h_sets) if assigned_h_sets is not None else None
+                target_event['away_reg_score'] = float(assigned_a_sets) if assigned_a_sets is not None else None
             else:
                 h_score_obj = det_entity.get('homeScore') or {}
                 a_score_obj = det_entity.get('awayScore') or {}
@@ -688,7 +694,15 @@ def main():
         print(f"\n--- Checking games for target date: {target_date} ---")
 
         params = [target_date]
-        sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING', 'TEN', 'TENNIS')"]
+        sql_conditions = [
+            "date::date = %s",
+            "UPPER(sport) NOT IN ('BOX', 'BOXING', 'TEN', 'TENNIS', 'UNKNOWN')",
+            "sport IS NOT NULL",
+            "home_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
+            "away_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
+            "home_team !~ '^[+-]?[0-9]'",
+            "away_team !~ '^[+-]?[0-9]'"
+        ]
         if not args.force:
             sql_conditions.append("""
                 (

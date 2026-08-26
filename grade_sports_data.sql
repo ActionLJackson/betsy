@@ -32,13 +32,36 @@ BEGIN
     v_spread := COALESCE(rec.close_spread_pk, rec.close, 0.0);
     v_total := COALESCE(rec.close_total_pk, rec.close_t, 0.0);
 
-    -- Cover ML: 1 for Home win, -1 for Away win, 0 for Tie
-    IF v_home_score > v_away_score THEN
-        v_cover_ml := 1;
-    ELSIF v_away_score > v_home_score THEN
-        v_cover_ml := -1;
+    -- Cover ML:
+    -- In Tennis, Moneyline match winner is determined by SETS won (home_reg_score vs away_reg_score),
+    -- which may differ from total games won (home_score vs away_score).
+    IF UPPER(COALESCE(rec.sport, '')) IN ('TEN', 'TENNIS') THEN
+        IF rec.home_reg_score IS NOT NULL AND rec.away_reg_score IS NOT NULL AND (rec.home_reg_score > 0 OR rec.away_reg_score > 0) THEN
+            IF rec.home_reg_score > rec.away_reg_score THEN
+                v_cover_ml := 1;
+            ELSIF rec.away_reg_score > rec.home_reg_score THEN
+                v_cover_ml := -1;
+            ELSE
+                v_cover_ml := 0;
+            END IF;
+        ELSE
+            IF v_home_score > v_away_score THEN
+                v_cover_ml := 1;
+            ELSIF v_away_score > v_home_score THEN
+                v_cover_ml := -1;
+            ELSE
+                v_cover_ml := 0;
+            END IF;
+        END IF;
     ELSE
-        v_cover_ml := 0;
+        -- Standard sports ML
+        IF v_home_score > v_away_score THEN
+            v_cover_ml := 1;
+        ELSIF v_away_score > v_home_score THEN
+            v_cover_ml := -1;
+        ELSE
+            v_cover_ml := 0;
+        END IF;
     END IF;
 
     -- Cover Spread:

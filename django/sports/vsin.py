@@ -218,18 +218,19 @@ def score_class(value):
 
 def provider_rows(db_pick):
     providers = []
-    for label, score_attr, text_attr in (
-        ("OpenAI", "score_openai", "prediction_openai_text"),
-        ("Gemini", "score_gemini", "prediction_gemini_text"),
-        ("GPT-OSS 120B", "score_gpt_oss", "prediction_gpt_oss_text"),
-        # ("Claude", "score_claude", "prediction_claude_text"),
-        ("Grok", "score_grok", "prediction_grok_text"),
-        ("Kimi", "score_kimi", "prediction_kimi_text"),
+    for key, label, score_attr, text_attr in (
+        ("openai", "OpenAI", "score_openai", "prediction_openai_text"),
+        ("gemini", "Gemini", "score_gemini", "prediction_gemini_text"),
+        ("claude", "Claude", "score_claude", "prediction_claude_text"),
+        ("gpt_oss", "GPT-OSS 120B", "score_gpt_oss", "prediction_gpt_oss_text"),
+        ("grok", "Grok", "score_grok", "prediction_grok_text"),
+        ("kimi", "Kimi", "score_kimi", "prediction_kimi_text"),
     ):
         score = getattr(db_pick, score_attr, None) if db_pick else None
         text = getattr(db_pick, text_attr, "") if db_pick else ""
         providers.append(
             {
+                "key": key,
                 "label": label,
                 "score": score,
                 "score_label": score_label(score),
@@ -374,20 +375,57 @@ def start_background_vsin_scheduler():
     thread.start()
 
 
-def build_vsin_historical_analysis(rows):
-    thresholds = {
-        "strong_pick": {"label": "Strong Picks (Score ≥ 7.5)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "neutral": {"label": "Neutral (2.5 – 7.4)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "strong_fade": {"label": "Strong Fades (Score < 2.5)", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-    }
+MODEL_LABELS = {
+    "all": "All Models (Composite)",
+    "openai": "OpenAI",
+    "gemini": "Gemini",
+    "claude": "Claude",
+    "gpt_oss": "GPT-OSS 120B",
+    "grok": "Grok",
+    "kimi": "Kimi",
+}
+
+
+def build_vsin_historical_analysis(rows, selected_model="all"):
+    selected_model = (selected_model or "all").lower().strip()
+    if selected_model not in MODEL_LABELS:
+        selected_model = "all"
+    selected_model_label = MODEL_LABELS.get(selected_model, "All Models (Composite)")
+
+    # 1. Granular Score Gradient Bins (1.0 Step Gradient)
+    gradient_bins = [
+        {"key": "9_10", "label": "9.0 – 10.0 (Elite Agree)", "min": 9.0, "max": 10.1, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "8_9",  "label": "8.0 – 8.9 (Strong Agree)", "min": 8.0, "max": 9.0,  "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "7_8",  "label": "7.0 – 7.9 (Moderate Agree)", "min": 7.0, "max": 8.0, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "6_7",  "label": "6.0 – 6.9 (Lean Agree)", "min": 6.0, "max": 7.0, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "5_6",  "label": "5.0 – 5.9 (Neutral / Slight Agree)", "min": 5.0, "max": 6.0, "type": "neutral", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "4_5",  "label": "4.0 – 4.9 (Neutral / Slight Fade)", "min": 4.0, "max": 5.0, "type": "neutral", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "3_4",  "label": "3.0 – 3.9 (Lean Fade)", "min": 3.0, "max": 4.0, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "2_3",  "label": "2.0 – 2.9 (Moderate Fade)", "min": 2.0, "max": 3.0, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "lt_2", "label": "< 2.0 (Elite Fade)", "min": 0.0, "max": 2.0, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+    ]
+
+    # 2. Cumulative Actionable Cutoffs
+    cumulative_thresholds = [
+        {"key": "gte_85", "label": "Score ≥ 8.5 (Elite Agree)", "op": ">=", "val": 8.5, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "gte_80", "label": "Score ≥ 8.0 (Strong Agree)", "op": ">=", "val": 8.0, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "gte_75", "label": "Score ≥ 7.5 (Standard Agree)", "op": ">=", "val": 7.5, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "gte_70", "label": "Score ≥ 7.0 (Moderate Agree)", "op": ">=", "val": 7.0, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "gte_60", "label": "Score ≥ 6.0 (Lean Agree)", "op": ">=", "val": 6.0, "type": "agree", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "lte_30", "label": "Score ≤ 3.0 (Lean Fade)", "op": "<=", "val": 3.0, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "lte_25", "label": "Score ≤ 2.5 (Standard Fade)", "op": "<=", "val": 2.5, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        {"key": "lte_20", "label": "Score ≤ 2.0 (Elite Fade)", "op": "<=", "val": 2.0, "type": "fade", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+    ]
 
     experts_map = {}
     models_map = {
-        "openai": {"label": "OpenAI", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "gemini": {"label": "Gemini", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "claude": {"label": "Claude", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "grok": {"label": "Grok", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "kimi": {"label": "Kimi", "total": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "all": {"key": "all", "label": "All Models (Composite)", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "openai": {"key": "openai", "label": "OpenAI", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "gemini": {"key": "gemini", "label": "Gemini", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "claude": {"key": "claude", "label": "Claude", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "gpt_oss": {"key": "gpt_oss", "label": "GPT-OSS 120B", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "grok": {"key": "grok", "label": "Grok", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "kimi": {"key": "kimi", "label": "Kimi", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
     }
 
     for row in rows:
@@ -395,23 +433,50 @@ def build_vsin_historical_analysis(rows):
         if not result or result not in {"WIN", "LOSS", "PUSH"}:
             continue
 
+        # Extract provider scores mapping for this row
+        providers_dict = {}
+        for p in row.get("providers", []):
+            pkey = (p.get("key") or "").lower()
+            if not pkey:
+                plabel = (p.get("label") or "").lower()
+                for mk in models_map:
+                    if mk != "all" and (mk in plabel or plabel.startswith(mk)):
+                        pkey = mk
+                        break
+            pscore = valid_score(p.get("score"))
+            if pkey and pscore is not None:
+                providers_dict[pkey] = pscore
+
+        # Composite score
         avg_score = row.get("average_score")
         if avg_score is not None:
-            if avg_score >= 7.5:
-                group = thresholds["strong_pick"]
-            elif avg_score < 2.5:
-                group = thresholds["strong_fade"]
-            else:
-                group = thresholds["neutral"]
+            providers_dict["all"] = float(avg_score)
 
-            group["total"] += 1
+        # Track model leaderboard stats
+        for mkey, mgroup in models_map.items():
+            mscore = providers_dict.get(mkey)
+            if mscore is None:
+                continue
+            mgroup["total"] += 1
             if result == "WIN":
-                group["wins"] += 1
+                mgroup["wins"] += 1
             elif result == "LOSS":
-                group["losses"] += 1
+                mgroup["losses"] += 1
             else:
-                group["pushes"] += 1
+                mgroup["pushes"] += 1
 
+            if mscore >= 7.5:
+                if result == "WIN":
+                    mgroup["agree_w"] += 1
+                elif result == "LOSS":
+                    mgroup["agree_l"] += 1
+            elif mscore <= 2.5:
+                if result == "LOSS":
+                    mgroup["fade_w"] += 1
+                elif result == "WIN":
+                    mgroup["fade_l"] += 1
+
+        # Track expert stats
         expert = row.get("expert_name") or "Unknown Expert"
         if expert not in experts_map:
             experts_map[expert] = {"name": expert, "total": 0, "wins": 0, "losses": 0, "pushes": 0}
@@ -424,42 +489,66 @@ def build_vsin_historical_analysis(rows):
         else:
             exp_group["pushes"] += 1
 
-        for provider in row.get("providers", []):
-            label = (provider.get("label") or "").lower()
-            score = valid_score(provider.get("score"))
-            if score is None or label not in models_map:
-                continue
+        # Evaluate target score for the currently selected model
+        target_score = providers_dict.get(selected_model)
+        if target_score is None:
+            continue
 
-            if score >= 7.5:  # Strong Agree -> Play recommendation
-                mod_group = models_map[label]
-                mod_group["total"] += 1
+        # 1. Add to binned gradient
+        for bin_obj in gradient_bins:
+            if bin_obj["min"] <= target_score < bin_obj["max"]:
+                bin_obj["total"] += 1
                 if result == "WIN":
-                    mod_group["wins"] += 1
+                    bin_obj["wins"] += 1
                 elif result == "LOSS":
-                    mod_group["losses"] += 1
+                    bin_obj["losses"] += 1
                 else:
-                    mod_group["pushes"] += 1
-            elif score <= 2.5:  # Strong Disagree -> Fade recommendation
-                mod_group = models_map[label]
-                mod_group["total"] += 1
-                if result == "LOSS":  # Fade wins when expert pick loses
-                    mod_group["wins"] += 1
-                elif result == "WIN":  # Fade loses when expert pick wins
-                    mod_group["losses"] += 1
+                    bin_obj["pushes"] += 1
+                break
+
+        # 2. Add to cumulative thresholds
+        for cum_obj in cumulative_thresholds:
+            matches_cum = (target_score >= cum_obj["val"]) if cum_obj["op"] == ">=" else (target_score <= cum_obj["val"])
+            if matches_cum:
+                cum_obj["total"] += 1
+                if result == "WIN":
+                    cum_obj["wins"] += 1
+                elif result == "LOSS":
+                    cum_obj["losses"] += 1
                 else:
-                    mod_group["pushes"] += 1
+                    cum_obj["pushes"] += 1
 
     def calc_win_pct(item):
         decided = item["wins"] + item["losses"]
         item["win_pct"] = f"{(item['wins'] / decided * 100):.1f}%" if decided > 0 else "-"
+        item["fade_win_pct"] = f"{(item['losses'] / decided * 100):.1f}%" if decided > 0 else "-"
+        item["is_positive"] = (item["wins"] > item["losses"]) if decided > 0 else False
         return item
 
-    threshold_list = [calc_win_pct(v) for v in thresholds.values()]
+    gradient_list = [calc_win_pct(v) for v in gradient_bins]
+    cumulative_list = [calc_win_pct(v) for v in cumulative_thresholds]
     expert_list = sorted([calc_win_pct(v) for v in experts_map.values()], key=lambda x: x["total"], reverse=True)
-    model_list = [calc_win_pct(v) for v in models_map.values()]
+
+    # Format model list
+    model_list = []
+    for k, v in models_map.items():
+        decided = v["wins"] + v["losses"]
+        v["win_pct"] = f"{(v['wins'] / decided * 100):.1f}%" if decided > 0 else "-"
+        agree_dec = v["agree_w"] + v["agree_l"]
+        v["agree_pct"] = f"{(v['agree_w'] / agree_dec * 100):.1f}%" if agree_dec > 0 else "-"
+        v["agree_record"] = f"{v['agree_w']}-{v['agree_l']}"
+        fade_dec = v["fade_w"] + v["fade_l"]
+        v["fade_pct"] = f"{(v['fade_w'] / fade_dec * 100):.1f}%" if fade_dec > 0 else "-"
+        v["fade_record"] = f"{v['fade_w']}-{v['fade_l']}"
+        v["is_active"] = (k == selected_model)
+        if v["total"] > 0 or k == "all":
+            model_list.append(v)
 
     return {
-        "thresholds": threshold_list,
+        "selected_model": selected_model,
+        "selected_model_label": selected_model_label,
+        "gradient_bins": gradient_list,
+        "cumulative_thresholds": cumulative_list,
         "experts": expert_list,
         "models": model_list,
     }
