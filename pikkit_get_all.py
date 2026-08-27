@@ -224,6 +224,7 @@ if __name__ == "__main__":
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
     parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
     parser.add_argument('--append', action='store_true', help="Append to splits files instead of overwriting")
+    parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
     args = parser.parse_args()
     
     if not args.start_date and not args.today:
@@ -268,7 +269,10 @@ if __name__ == "__main__":
         date_str = current_date.strftime("%Y-%m-%d")
         
         events_file_base = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
-        days_events, found_events_file = load_json_or_gz(events_file_base)
+        if args.refresh_events:
+            days_events, found_events_file = None, None
+        else:
+            days_events, found_events_file = load_json_or_gz(events_file_base)
         
         # 1. Fetch or Load all pages for the day
         if not days_events:
@@ -330,7 +334,7 @@ if __name__ == "__main__":
                         if not event_data:
                             event_data = fetch_event_foryou(event_id, session_id)
                             # 10 second delay between API calls to prevent rate limiting
-                            time.sleep(10)
+                            time.sleep(7.6)
                             if event_data:
                                 save_gzipped_json(f"pikkit_db/clean/response_{event_id}.json.gz", event_data)
                             

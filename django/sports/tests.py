@@ -272,6 +272,8 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(selection_text(game, "moneyline", "home"), "CIN @ SFO - SFO (-125) Moneyline")
         self.assertEqual(selection_text(game, "total", "under"), "CIN @ SFO - Under 8.5 Total")
         self.assertEqual(selection_text(game, "total", "over"), "CIN @ SFO - Over 8.5 Total")
+        self.assertEqual(selection_text(game, "team_total", "home_over"), "CIN @ SFO - SFO Over 5 Team Total")
+        self.assertEqual(selection_text(game, "team_total", "away_under"), "CIN @ SFO - CIN Under 3.5 Team Total")
 
     def test_format_top_signal_display_moneyline_road_flip(self):
         row = {"away_team": "CIN", "home_team": "SFO"}
@@ -325,6 +327,31 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(
             format_alert_pick_instruction("total", "over", "SFO", "CIN", markets=markets),
             "Take OVER 8.5"
+        )
+        # Team Total Home Over: (8.5 - (-1.5)) / 2 = 5.0
+        self.assertEqual(
+            format_alert_pick_instruction("team_total", "home_over", "SFO", "CIN", markets=markets),
+            "Take SFO OVER 5 Team Total"
+        )
+        # Team Total Away Under: (8.5 + (-1.5)) / 2 = 3.5
+        self.assertEqual(
+            format_alert_pick_instruction("team_total", "away_under", "SFO", "CIN", markets=markets),
+            "Take CIN UNDER 3.5 Team Total"
+        )
+        # Team Total with fractional imputed line (Total 9.0, Spread -1.5):
+        # Home TT = (9.0 - (-1.5)) / 2 = 5.25 -> rounded to nearest 0.5 = 5.5
+        # Away TT = (9.0 + (-1.5)) / 2 = 3.75 -> rounded to nearest 0.5 = 4.0
+        markets_9 = {
+            "spread": {"line": -1.5},
+            "total": {"line": 9.0},
+        }
+        self.assertEqual(
+            format_alert_pick_instruction("team_total", "home_over", "SFO", "CIN", markets=markets_9),
+            "Take SFO OVER 5.5 Team Total"
+        )
+        self.assertEqual(
+            format_alert_pick_instruction("team_total", "away_over", "SFO", "CIN", markets=markets_9),
+            "Take CIN OVER 4 Team Total"
         )
 
     def test_analysis_score_parsing(self):

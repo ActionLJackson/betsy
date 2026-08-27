@@ -120,8 +120,8 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
 
 def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset: int = -4, retries: int = 5, retry_delay: float = 5.0):
     """
-    Fetches the list of events (games) for a given date.
-    Returns the decrypted JSON containing eventIDs. Handles HTTP 429 rate limits with retries.
+    Fetches the complete list of events (games) for a given date by paginating offsets.
+    Returns the decrypted list of all events. Handles HTTP 429 rate limits with retries.
     """
     url = "https://prod-website.pikkit.app/league/events"
     
@@ -131,48 +131,74 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
     }
     
-    params = {
-        "league": sport,
-        "date": date_str,
-        "utc_hour_offset": utc_hour_offset,
-        "offset": 0
-    }
+    all_events = []
+    seen_ids = set()
+    offset = 0
     
-    print(f"Fetching event list for {date_str}...")
-    for attempt in range(retries):
-        try:
-            response = requests.get(url, headers=headers, params=params)
-            if response.status_code == 200:
-                encrypted_response = response.text.strip('\"')
-                return decrypt_pikkit_payload(encrypted_response)
-            elif response.status_code == 403:
-                if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event list for {date_str}: HTTP 403 Forbidden"):
-                    new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
-                    headers["Authorization"] = new_session_id
-                    retry_res = requests.get(url, headers=headers, params=params)
-                    if retry_res.status_code == 200:
-                        return decrypt_pikkit_payload(retry_res.text.strip('\"'))
-                print(f"Failed to fetch event list: HTTP 403 Forbidden", file=sys.stderr)
-                return None
-            elif response.status_code == 429:
-                wait_time = retry_delay * (2 ** attempt)
-                print(f"Rate limited (HTTP 429) fetching event list for {date_str}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
-                time.sleep(wait_time)
-            else:
-                print(f"Failed to fetch event list: HTTP {response.status_code}", file=sys.stderr)
-                return None
-        except requests.RequestException as exc:
-            if attempt == retries - 1:
-                print(f"Request error fetching event list: {exc}", file=sys.stderr)
-                return None
-            time.sleep(retry_delay)
-    return None
+    print(f"Fetching complete event list for {date_str} ({sport})...")
+    while True:
+        params = {
+            "league": sport,
+            "date": date_str,
+            "utc_hour_offset": utc_hour_offset,
+            "offset": offset
+        }
+        
+        batch = None
+        for attempt in range(retries):
+            try:
+                response = requests.get(url, headers=headers, params=params)
+                if response.status_code == 200:
+                    encrypted_response = response.text.strip('\"')
+                    batch = decrypt_pikkit_payload(encrypted_response)
+                    break
+                elif response.status_code == 403:
+                    if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event list for {date_str}: HTTP 403 Forbidden"):
+                        new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
+                        headers["Authorization"] = new_session_id
+                        retry_res = requests.get(url, headers=headers, params=params)
+                        if retry_res.status_code == 200:
+                            batch = decrypt_pikkit_payload(retry_res.text.strip('\"'))
+                            break
+                    print(f"Failed to fetch event list: HTTP 403 Forbidden", file=sys.stderr)
+                    return all_events if all_events else None
+                elif response.status_code == 429:
+                    wait_time = retry_delay * (2 ** attempt)
+                    print(f"Rate limited (HTTP 429) at offset {offset}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
+                    time.sleep(wait_time)
+                else:
+                    print(f"Failed to fetch event list: HTTP {response.status_code}", file=sys.stderr)
+                    break
+            except requests.RequestException as exc:
+                if attempt == retries - 1:
+                    print(f"Request error fetching event list: {exc}", file=sys.stderr)
+                    break
+                time.sleep(retry_delay)
+                
+        if not batch or not isinstance(batch, list) or len(batch) == 0:
+            break
+            
+        new_count = 0
+        for item in batch:
+            eid = item.get('_id')
+            if eid and eid not in seen_ids:
+                seen_ids.add(eid)
+                all_events.append(item)
+                new_count += 1
+                
+        if new_count == 0:
+            break
+        offset += len(batch)
+        time.sleep(2.0)
+        
+    print(f"   -> Retrieved {len(all_events)} total events for {date_str}.")
+    return all_events
 
 
-def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retries: int = 5, retry_delay: float = 5.0, delay: float = 2.0):
+def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retries: int = 5, retry_delay: float = 8.0, delay: float = 5.0):
     """
     Fetches the specific event data, including % bets and % tickets. Handles HTTP 429 rate limits with retries.
-    Always sleeps `delay` seconds (default 2.0s) after each request to prevent rate limiting.
+    Always sleeps `delay` seconds (default 5.0s) after each request to prevent rate limiting.
     """
     active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
@@ -203,7 +229,7 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
                 print(f"Failed to fetch event data: HTTP 403 Forbidden", file=sys.stderr)
                 break
             elif response.status_code == 429:
-                wait_time = retry_delay * (2 ** attempt)
+                wait_time = max(retry_delay, 10.0) * (2 ** attempt)
                 print(f"Rate limited (HTTP 429) for event {event_id}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
                 time.sleep(wait_time)
             else:
@@ -237,6 +263,33 @@ def write_md_headers_if_needed(md_filename):
             ]
             f.write("| " + " | ".join(header) + " |\n")
             f.write("|" + "|".join(["---" for _ in header]) + "|\n")
+
+def find_cached_response_file(event_id: str):
+    """
+    Searches for response_{event_id}.json.gz or response_{event_id}.json
+    across pikkit_db/clean, ~/tmp/pikkit_db_clean, and pikkit_splits.
+    Returns (data, file_path) or (None, None).
+    """
+    search_dirs = [
+        os.path.abspath("pikkit_splits"),
+        os.path.abspath("pikkit_db/clean"),
+        os.path.expanduser("~/tmp/pikkit_db_clean"),
+    ]
+    for sdir in search_dirs:
+        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
+            full_p = os.path.join(sdir, fname)
+            if os.path.exists(full_p) and os.path.getsize(full_p) > 0:
+                try:
+                    if full_p.endswith('.gz'):
+                        with gzip.open(full_p, 'rt', encoding='utf-8') as f:
+                            return json.load(f), full_p
+                    else:
+                        with open(full_p, 'r', encoding='utf-8') as f:
+                            return json.load(f), full_p
+                except Exception:
+                    pass
+    return None, None
+
 
 def get_row_list_for_csv(csv_filename, row_dict):
     if os.path.exists(csv_filename) and os.path.getsize(csv_filename) > 0:
@@ -307,6 +360,9 @@ if __name__ == "__main__":
     parser.add_argument('--today', action='store_true', help="Fetch only today's data")
     parser.add_argument('--tom', '--tomorrow', dest='tom', action='store_true', help="Fetch only tomorrow's data")
     parser.add_argument('--cached', action='store_true', help="Use cached response if it exists rather than pulling from the website")
+    parser.add_argument('--clean', action='store_true', help="Output directly to pikkit_db/clean/ (matching pikkit_get_all)")
+    parser.add_argument('--delay', type=float, default=5.0, help="Delay in seconds between API requests to prevent bans (default: 5.0s)")
+    parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
     parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
     
@@ -331,9 +387,14 @@ if __name__ == "__main__":
             
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
     
-    csv_filename = f"pikkit_splits/{args.sport}.csv"
+    if args.clean:
+        csv_filename = f"pikkit_db/clean/pikkit_{args.sport}.csv"
+        os.makedirs("pikkit_db/clean", exist_ok=True)
+    else:
+        csv_filename = f"pikkit_splits/{args.sport}.csv"
+        os.makedirs("pikkit_splits", exist_ok=True)
+
     md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
-    os.makedirs(os.path.dirname(csv_filename), exist_ok=True)
     if not args.append:
         if os.path.exists(csv_filename):
             os.remove(csv_filename)
@@ -351,9 +412,13 @@ if __name__ == "__main__":
    
     # Loop over the days
     for date_str in dates_to_process:
-        events_file = f"./pikkit_splits/pikkit_events_{args.sport}_{date_str}.json.gz"
+        if args.clean:
+            events_file = f"./pikkit_db/clean/pikkit_events_{args.sport}_{date_str}.json.gz"
+        else:
+            events_file = f"./pikkit_splits/pikkit_events_{args.sport}_{date_str}.json.gz"
+
         # 3. Fetch the event list for the day
-        if not os.path.exists(events_file):
+        if not os.path.exists(events_file) or args.refresh_events:
             events_data = fetch_event_list(session_id, date_str, args.sport)
             with gzip.open(events_file, 'wt', encoding='utf-8') as f:
                 json.dump(events_data, f)
@@ -377,22 +442,22 @@ if __name__ == "__main__":
                 # 4. Fetch the specific event data
                 cache_file = f"pikkit_splits/response_{event_id}.json"
                 fetched = False
-                if args.cached and os.path.exists(cache_file):
-                    print(f"Loading cached response for event: {event_id}...")
-                    try:
-                        with open(cache_file, "r") as f:
-                            event_data = json.load(f)
-                    except Exception as e:
-                        print(f"Error reading cache for event {event_id}: {e}. Fetching from API...")
-                        event_data = fetch_event_foryou(event_id, session_id)
-                        fetched = True
+                cached_data, cached_p = find_cached_response_file(event_id)
+                if cached_data:
+                    print(f"Loading cached response for event: {event_id} from {cached_p}...")
+                    event_data = cached_data
+                else:
+                    event_data = fetch_event_foryou(event_id, session_id, delay=args.delay)
+                    fetched = True
+                    if event_data:
                         with open(cache_file, "w") as f:
                             json.dump(event_data, f, indent=4)
-                else:
-                    event_data = fetch_event_foryou(event_id, session_id)
-                    fetched = True
-                    with open(cache_file, "w") as f:
-                        json.dump(event_data, f, indent=4)
+                        try:
+                            clean_gz = f"pikkit_db/clean/response_{event_id}.json.gz"
+                            with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
+                                json.dump(event_data, f_clean)
+                        except Exception:
+                            pass
                 if event_data:
                     # Extract info
                     info = event_data.get('info', {})
@@ -524,7 +589,7 @@ if __name__ == "__main__":
                 
                     # Sleep briefly to avoid getting rate limited by their API
                     if fetched:
-                        time.sleep(7)
+                        time.sleep(args.delay)
         else:
             print(f"No valid event data found for {date_str}.")
             

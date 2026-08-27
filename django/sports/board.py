@@ -1,3 +1,4 @@
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -2184,7 +2185,8 @@ def summarize_rows(rows, min_side_gap=85, min_combined_side_gap=100, min_tt_gap=
                 implied_away_tt = (game_tot + home_sp) / 2.0
 
                 target_tt_line = implied_home_tt if is_home_team else implied_away_tt
-                line_fmt = f"{target_tt_line:g}" if target_tt_line > 0 else ""
+                rounded_tt_line = math.floor(target_tt_line * 2.0 + 0.5) / 2.0
+                line_fmt = f"{rounded_tt_line:g}" if rounded_tt_line > 0 else ""
 
                 label_str = f"{rec_team} Team Total {rec_dir} {line_fmt} (Gap: {tt_magnitude:g})".strip()
                 if label_str not in seen_top_signal_labels:

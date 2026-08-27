@@ -364,19 +364,36 @@ def match_picks(use_llm=True, days=1):
         if matched_gid:
             cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (matched_gid, mid))
         else:
+            # Check if this pick is a long-term season futures / award market
+            pt_low = (pick_text or "").lower()
+            futures_keywords = [
+                'super bowl', 'world series', 'to win', 'champion', 'mvp', 
+                'season wins', 'season win', 'division winner', 'conference winner', 
+                'nba championship', 'stanley cup', 'heisman', 'cy young', 
+                'rookie of the year', 'futures', 'make playoffs', 'miss playoffs'
+            ]
+            if any(kw in pt_low for kw in futures_keywords) and not re.search(r'\b(vs\.?|at|@)\b', pt_low):
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                continue
+
+            # If the match date is today or in the future, leave unlinked for future sync and DO NOT run LLM
+            today_str = str(datetime.now().date())
+            if pdate_str and pdate_str >= today_str:
+                continue
+
             remaining_unlinked.append(pick)
 
     # 3. Intelligent LLM Matching Fallback with agy CLI and codex CLI (luna-5.6)
     llm_matched_count = 0
+    today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = ["/Users/joe/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or "/Users/joe/.local/bin/agy"
         codex_path = shutil.which("codex", path=proc_env["PATH"]) or "/opt/homebrew/bin/codex"
-        today_str = str(datetime.now().date())
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -399,11 +416,8 @@ def match_picks(use_llm=True, days=1):
                 except Exception:
                     candidates = sports_by_date_list.get(pdate_str, [])
             if not candidates:
-                if pdate_str and pdate_str > today_str:
-                    print(f"   [Future Pick] Pick '{pick_text[:40]}' on {pdate_str} has no candidate games yet in sports.data. Left unlinked for future sync.")
-                else:
-                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
-                    print(f"   [Unmatchable] Pick '{pick_text[:40]}' has no candidate games on date {pdate_str}. Marked sports_data_id = -1.")
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                print(f"   [Unmatchable] Pick '{pick_text[:40]}' has no candidate games on date {pdate_str}. Marked sports_data_id = -1.")
                 continue
 
             c_fmt = [f"ID: {c[0]} | Date: {c[1]} | Sport: {c[2]} | Away: {c[3]} | Home: {c[4]}" for c in candidates[:30]]
@@ -462,22 +476,15 @@ def match_picks(use_llm=True, days=1):
                 llm_matched_count += 1
                 print(f"   [{llm_source} Match] Pick '{pick_text[:40]}' -> Game ID {mgid}")
             else:
-                is_future = bool(pdate_str and pdate_str > today_str)
-                if not is_future:
-                    cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
-                    print(f"   [Unmatchable] Pick '{pick_text[:40]}' could not be matched by LLM. Marked sports_data_id = -1.")
-                else:
-                    print(f"   [Future Pick] Pick '{pick_text[:40]}' on {pdate_str} could not be matched yet. Left unlinked for future sync.")
+                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+                print(f"   [Unmatchable] Pick '{pick_text[:40]}' could not be matched by LLM. Marked sports_data_id = -1.")
 
         # Mark any remaining unlinked picks in this batch as -1 (unless future date)
         for unlinked_pick in remaining_unlinked[5:]:
             u_mid = unlinked_pick[0]
-            u_vgid = unlinked_pick[1]
-            u_ptext = unlinked_pick[4]
-            u_created = unlinked_pick[5]
-            u_pdate = extract_match_date(u_vgid, u_ptext, u_created)
-            if not (u_pdate and u_pdate > today_str):
-                cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (u_mid,))
+            cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (u_mid,))
+    else:
+        print("\nStep 4: Skipped LLM matching (no unmatched past/current picks).")
 
     print("\n" + "=" * 50)
     print("Backfill Summary:")

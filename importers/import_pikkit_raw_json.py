@@ -310,7 +310,7 @@ WITH candidate AS (
     WHERE existing.pk_id = %(pk_id)s
        OR (
             %(game_date)s IS NOT NULL
-        AND existing.date::date = %(game_date)s::date
+        AND existing.date::date BETWEEN %(game_date)s::date - 1 AND %(game_date)s::date + 1
         AND (
             (existing.away_team = %(away_team)s AND existing.home_team = %(home_team)s)
          OR (POSITION(existing.away_team IN %(away_team)s) > 0 AND POSITION(existing.home_team IN %(home_team)s) > 0)
@@ -319,35 +319,77 @@ WITH candidate AS (
        )
     ORDER BY
         CASE WHEN existing.pk_id = %(pk_id)s THEN 0 ELSE 1 END,
+        CASE WHEN existing.date::date = %(game_date)s::date THEN 0 ELSE 1 END,
         CASE WHEN existing.date::time != '00:00:00' THEN 0 ELSE 1 END,
         existing.id ASC
     LIMIT 1
 )
 UPDATE sports.data AS target
-SET pk_id = %(pk_id)s,
-    tickets_pk = COALESCE(%(tickets_pk)s, target.tickets_pk),
-    cash_pk = COALESCE(%(cash_pk)s, target.cash_pk),
-    tickets_pk_t = COALESCE(%(tickets_pk_t)s, target.tickets_pk_t),
-    cash_pk_t = COALESCE(%(cash_pk_t)s, target.cash_pk_t),
-    tickets_pk_ml = COALESCE(%(tickets_pk_ml)s, target.tickets_pk_ml),
-    cash_pk_ml = COALESCE(%(cash_pk_ml)s, target.cash_pk_ml),
-    total_wagered_pk = COALESCE(%(total_wagered_pk)s, target.total_wagered_pk),
-    num_bets_pk = COALESCE(%(num_bets_pk)s, target.num_bets_pk),
-    close_spread_pk = COALESCE(%(close_spread_pk)s, target.close_spread_pk),
-    close_total_pk = COALESCE(%(close_total_pk)s, target.close_total_pk),
-    close_ml_pk = COALESCE(%(close_ml_pk)s, target.close_ml_pk),
-    lm_spread_change_pk = COALESCE(%(lm_spread_change_pk)s, target.lm_spread_change_pk),
-    lm_total_change_pk = COALESCE(%(lm_total_change_pk)s, target.lm_total_change_pk),
-    lm_ml_change_pk = COALESCE(%(lm_ml_change_pk)s, target.lm_ml_change_pk),
-    home_score = COALESCE(%(home_score)s, target.home_score),
-    away_score = COALESCE(%(away_score)s, target.away_score),
-    home_reg_score = COALESCE(%(home_reg_score)s, target.home_reg_score),
-    away_reg_score = COALESCE(%(away_reg_score)s, target.away_reg_score),
-    is_final = COALESCE(%(is_final)s, target.is_final),
-    is_overtime = COALESCE(%(is_overtime)s, target.is_overtime)
+SET pk_id = COALESCE(target.pk_id, %(pk_id)s),
+    tickets_pk = COALESCE(target.tickets_pk, %(tickets_pk)s),
+    cash_pk = COALESCE(target.cash_pk, %(cash_pk)s),
+    tickets_pk_t = COALESCE(target.tickets_pk_t, %(tickets_pk_t)s),
+    cash_pk_t = COALESCE(target.cash_pk_t, %(cash_pk_t)s),
+    tickets_pk_ml = COALESCE(target.tickets_pk_ml, %(tickets_pk_ml)s),
+    cash_pk_ml = COALESCE(target.cash_pk_ml, %(cash_pk_ml)s),
+    total_wagered_pk = COALESCE(target.total_wagered_pk, %(total_wagered_pk)s),
+    num_bets_pk = COALESCE(target.num_bets_pk, %(num_bets_pk)s),
+    close_spread_pk = COALESCE(target.close_spread_pk, %(close_spread_pk)s),
+    close_total_pk = COALESCE(target.close_total_pk, %(close_total_pk)s),
+    close_ml_pk = COALESCE(target.close_ml_pk, %(close_ml_pk)s),
+    lm_spread_change_pk = COALESCE(target.lm_spread_change_pk, %(lm_spread_change_pk)s),
+    lm_total_change_pk = COALESCE(target.lm_total_change_pk, %(lm_total_change_pk)s),
+    lm_ml_change_pk = COALESCE(target.lm_ml_change_pk, %(lm_ml_change_pk)s),
+    home_score = COALESCE(target.home_score, %(home_score)s),
+    away_score = COALESCE(target.away_score, %(away_score)s),
+    home_reg_score = COALESCE(target.home_reg_score, %(home_reg_score)s),
+    away_reg_score = COALESCE(target.away_reg_score, %(away_reg_score)s),
+    is_final = COALESCE(target.is_final, %(is_final)s),
+    is_overtime = COALESCE(target.is_overtime, %(is_overtime)s)
 FROM candidate
 WHERE target.id = candidate.id
 RETURNING target.id, target.is_final;
+"""
+
+INSERT_PIKKIT_SQL = """
+INSERT INTO sports.data (
+    pk_id, sport, date, home_team, away_team,
+    close_spread_pk, close_total_pk, close_ml_pk,
+    tickets_pk, cash_pk, tickets_pk_t, cash_pk_t, tickets_pk_ml, cash_pk_ml,
+    total_wagered_pk, num_bets_pk,
+    lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
+    home_score, away_score, home_reg_score, away_reg_score, is_final, is_overtime
+) VALUES (
+    %(pk_id)s, %(sport)s, %(game_date)s, %(home_team)s, %(away_team)s,
+    %(close_spread_pk)s, %(close_total_pk)s, %(close_ml_pk)s,
+    %(tickets_pk)s, %(cash_pk)s, %(tickets_pk_t)s, %(cash_pk_t)s, %(tickets_pk_ml)s, %(cash_pk_ml)s,
+    %(total_wagered_pk)s, %(num_bets_pk)s,
+    %(lm_spread_change_pk)s, %(lm_total_change_pk)s, %(lm_ml_change_pk)s,
+    %(home_score)s, %(away_score)s, %(home_reg_score)s, %(away_reg_score)s, %(is_final)s, %(is_overtime)s
+)
+ON CONFLICT (home_team, away_team, date) DO UPDATE SET
+    pk_id = COALESCE(sports.data.pk_id, EXCLUDED.pk_id),
+    tickets_pk = COALESCE(sports.data.tickets_pk, EXCLUDED.tickets_pk),
+    cash_pk = COALESCE(sports.data.cash_pk, EXCLUDED.cash_pk),
+    tickets_pk_t = COALESCE(sports.data.tickets_pk_t, EXCLUDED.tickets_pk_t),
+    cash_pk_t = COALESCE(sports.data.cash_pk_t, EXCLUDED.cash_pk_t),
+    tickets_pk_ml = COALESCE(sports.data.tickets_pk_ml, EXCLUDED.tickets_pk_ml),
+    cash_pk_ml = COALESCE(sports.data.cash_pk_ml, EXCLUDED.cash_pk_ml),
+    total_wagered_pk = COALESCE(sports.data.total_wagered_pk, EXCLUDED.total_wagered_pk),
+    num_bets_pk = COALESCE(sports.data.num_bets_pk, EXCLUDED.num_bets_pk),
+    close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.close_spread_pk),
+    close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.close_total_pk),
+    close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.close_ml_pk),
+    lm_spread_change_pk = COALESCE(sports.data.lm_spread_change_pk, EXCLUDED.lm_spread_change_pk),
+    lm_total_change_pk = COALESCE(sports.data.lm_total_change_pk, EXCLUDED.lm_total_change_pk),
+    lm_ml_change_pk = COALESCE(sports.data.lm_ml_change_pk, EXCLUDED.lm_ml_change_pk),
+    home_score = COALESCE(sports.data.home_score, EXCLUDED.home_score),
+    away_score = COALESCE(sports.data.away_score, EXCLUDED.away_score),
+    home_reg_score = COALESCE(sports.data.home_reg_score, EXCLUDED.home_reg_score),
+    away_reg_score = COALESCE(sports.data.away_reg_score, EXCLUDED.away_reg_score),
+    is_final = COALESCE(sports.data.is_final, EXCLUDED.is_final),
+    is_overtime = COALESCE(sports.data.is_overtime, EXCLUDED.is_overtime)
+RETURNING id, is_final;
 """
 
 
@@ -363,6 +405,7 @@ def import_pikkit_historical(sources, dry_run=False, limit=None):
         sorted_keys = sorted_keys[:int(limit)]
 
     matched_cnt = 0
+    inserted_cnt = 0
     graded_cnt = 0
     skipped_cnt = 0
 
@@ -384,17 +427,31 @@ def import_pikkit_historical(sources, dry_run=False, limit=None):
                     if res:
                         matched_cnt += 1
                         gid, final_flag = res
-                        if final_flag:
-                            try:
-                                cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
-                                graded_cnt += 1
-                            except Exception:
-                                pass
+                    elif parsed.get('game_date') and parsed.get('home_team') and parsed.get('away_team'):
+                        try:
+                            cur.execute(INSERT_PIKKIT_SQL, parsed)
+                            ins_res = cur.fetchone()
+                            if ins_res:
+                                inserted_cnt += 1
+                                gid, final_flag = ins_res
+                            else:
+                                gid, final_flag = None, False
+                        except Exception:
+                            gid, final_flag = None, False
+                    else:
+                        gid, final_flag = None, False
+
+                    if gid and final_flag:
+                        try:
+                            cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
+                            graded_cnt += 1
+                        except Exception:
+                            pass
                 else:
                     matched_cnt += 1
 
             if i % 1000 == 0 or i == len(sorted_keys):
-                print(f"[{i}/{len(sorted_keys)}] Processed -> Total Pikkit Matches: {matched_cnt}, Graded: {graded_cnt}")
+                print(f"[{i}/{len(sorted_keys)}] Processed -> Matches: {matched_cnt}, New Inserts: {inserted_cnt}, Graded: {graded_cnt}")
 
         except Exception as exc:
             skipped_cnt += 1
@@ -403,8 +460,9 @@ def import_pikkit_historical(sources, dry_run=False, limit=None):
     print("\n" + "=" * 60)
     print("🏁 Phase 3 (Pikkit Raw JSON Ingestion & Scoring) Complete:")
     print(f"   - Total JSON Records Processed: {len(sorted_keys)}")
-    print(f"   - Games Enriched & Matched: {matched_cnt}")
-    print(f"   - Games Graded with Games Won / MMA Duration: {graded_cnt}")
+    print(f"   - Existing Games Enriched: {matched_cnt}")
+    print(f"   - New Games Inserted: {inserted_cnt}")
+    print(f"   - Games Graded: {graded_cnt}")
     print(f"   - Files Skipped/Errors: {skipped_cnt}")
     print("=" * 60)
 

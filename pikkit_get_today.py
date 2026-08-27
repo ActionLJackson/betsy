@@ -245,6 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
     parser.add_argument("--append", action="store_true", help="Append to splits files instead of overwriting")
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
+    parser.add_argument("--delay", type=float, default=8.0, help="Delay in seconds between API requests (default: 8.0s)")
 
     args = parser.parse_args()
 
@@ -343,7 +344,7 @@ if __name__ == "__main__":
                             continue
                         event_data = fetch_event_foryou(event_id, session_id)
                         # Only sleep if we actually hit the API
-                        time.sleep(10)
+                        time.sleep(args.delay)
                         
                         
                     if event_data:

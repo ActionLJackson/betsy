@@ -21,6 +21,7 @@ Deduplicates alerts using sent_starting_soon_alerts.json.
 import sys
 import os
 import json
+import math
 import argparse
 import subprocess
 
@@ -145,6 +146,56 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
             raw_line = raw_game.get("close_ml_pk") or raw_game.get("line_moneyline_dk") or raw_game.get("close_ml")
         elif market_key == "total":
             raw_line = raw_game.get("close_total_pk") or raw_game.get("line_total_dk") or raw_game.get("close_t") or raw_game.get("total")
+
+    if market_key in ("team_total", "tt"):
+        side_lower = (pick_side or "").lower()
+        if "home" in side_lower or pick_side == "home":
+            target_team = home_team
+            is_home = True
+        elif "away" in side_lower or pick_side == "away":
+            target_team = away_team
+            is_home = False
+        else:
+            target_team = home_team
+            is_home = True
+
+        rec_dir = "OVER" if "over" in side_lower else ("UNDER" if "under" in side_lower else "OVER")
+
+        tot_m = (markets or {}).get("total") or {}
+        spd_m = (markets or {}).get("spread") or {}
+
+        tot_val = tot_m.get("line")
+        if tot_val is None and raw_game:
+            tot_val = raw_game.get("close_total_pk") or raw_game.get("line_total_dk") or raw_game.get("close_t") or raw_game.get("total")
+
+        spd_val = spd_m.get("line")
+        if spd_val is None and raw_game:
+            spd_val = raw_game.get("close_spread_pk") or raw_game.get("line_spread_dk") or raw_game.get("close")
+
+        tot_num = None
+        if tot_val is not None:
+            try:
+                tot_num = float(tot_val)
+            except (ValueError, TypeError):
+                pass
+
+        spd_num = 0.0
+        if spd_val is not None:
+            try:
+                spd_num = float(spd_val)
+            except (ValueError, TypeError):
+                pass
+
+        tt_line_str = ""
+        if tot_num is not None and tot_num > 0:
+            implied_home_tt = (tot_num - spd_num) / 2.0
+            implied_away_tt = (tot_num + spd_num) / 2.0
+            target_tt = implied_home_tt if is_home else implied_away_tt
+            rounded_tt = math.floor(target_tt * 2.0 + 0.5) / 2.0
+            if rounded_tt > 0:
+                tt_line_str = f" {rounded_tt:g}"
+
+        return f"Take {target_team} {rec_dir}{tt_line_str} Team Total"
 
     if market_key == "total":
         pick_str = (pick_side or "over").upper()
@@ -374,21 +425,23 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         if combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
             if combined_side_gap is not None and tot_gap is not None:
                 if combined_side_gap < 0 and tot_gap > 0:
-                    rec = f"Take {away} OVER Team Total"
+                    tt_pick_side = "away_over"
                 elif combined_side_gap < 0 and tot_gap < 0:
-                    rec = f"Take {home} UNDER Team Total"
+                    tt_pick_side = "home_under"
                 elif combined_side_gap > 0 and tot_gap > 0:
-                    rec = f"Take {home} OVER Team Total"
+                    tt_pick_side = "home_over"
                 else:
-                    rec = f"Take {away} UNDER Team Total"
+                    tt_pick_side = "away_under"
             else:
-                rec = f"Take {'Home' if (combined_side_gap or 0) > 0 else 'Away'} Team Total"
+                tt_pick_side = "home_over" if (combined_side_gap or 0) > 0 else "away_over"
+
+            rec = format_alert_pick_instruction("team_total", tt_pick_side, home, away, markets=markets, raw_game=raw_game)
 
             triggers.append({
                 "type": "tt",
                 "key": f"{game_id}_tt_35",
                 "market_key": "spread" if (spread_m and sp_src >= 2) else "total",
-                "pick_key": "home" if (combined_side_gap or 0) > 0 else "away",
+                "pick_key": "home" if "home" in tt_pick_side else "away",
                 "instruction": rec,
                 "detail": f"TT Gap/Source: {tt_avg:.1f}% (>35.0%, {tt_sources} sources)",
             })

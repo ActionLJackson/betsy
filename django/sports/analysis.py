@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 import re
 import subprocess
@@ -151,6 +152,38 @@ def selection_text(game, market, pick):
                 line_str = f" ({raw_ml})"
         team_name = home if pick == "home" else away
         return f"{matchup} - {team_name}{line_str} Moneyline"
+    elif market in ("team_total", "tt"):
+        pick_str = str(pick).lower()
+        is_home = "home" in pick_str if ("home" in pick_str or "away" in pick_str) else (pick_str == "home")
+        team_name = home if is_home else away
+        direction = "Over" if "over" in pick_str else ("Under" if "under" in pick_str else pick.title())
+
+        total_line = game.get("close_total_pk") or game.get("line_total_dk") or game.get("close_t") or game.get("total")
+        spread_line = game.get("close_spread_pk") or game.get("line_spread_dk") or game.get("close")
+
+        tot_num = None
+        if total_line not in (None, ""):
+            try:
+                tot_num = float(total_line)
+            except (ValueError, TypeError):
+                pass
+        spd_num = 0.0
+        if spread_line not in (None, ""):
+            try:
+                spd_num = float(spread_line)
+            except (ValueError, TypeError):
+                pass
+
+        line_str = ""
+        if tot_num is not None and tot_num > 0:
+            implied_home_tt = (tot_num - spd_num) / 2.0
+            implied_away_tt = (tot_num + spd_num) / 2.0
+            target_tt = implied_home_tt if is_home else implied_away_tt
+            rounded_tt = math.floor(target_tt * 2.0 + 0.5) / 2.0
+            if rounded_tt > 0:
+                line_str = f" {rounded_tt:g}"
+
+        return f"{matchup} - {team_name} {direction}{line_str} Team Total"
     else:
         selection = pick.title()
         return f"{matchup} - {selection} {market.title()}"
