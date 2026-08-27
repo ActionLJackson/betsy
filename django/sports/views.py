@@ -371,7 +371,7 @@ AI_MODEL_CHOICES = [
     ("moe", "MoE (Average All)"),
     ("openai", "OpenAI"),
     ("gemini", "Gemini"),
-    ("claude", "Claude (Sonnet 4.6)"),
+    ("claude", "Claude (Opus 4.6)"),
     ("oss", "OSS (GPT-OSS 120B)"),
 ]
 

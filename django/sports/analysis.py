@@ -50,7 +50,7 @@ PROVIDERS = {
     #     "default_timeout": 1800,
     # },
     "claude": {
-        "label": "Claude Sonnet 4.6",
+        "label": "Claude Opus 4.6",
         "directory": "claude",
         "script": "claude-agy.sh",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",

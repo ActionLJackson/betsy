@@ -104,7 +104,13 @@ if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
   fi
 fi
 
-CLAUDE_MODEL="${CLAUDE_MODEL:-Claude Sonnet 4.6 (Thinking)}"
+PRIMARY_MODEL="${CLAUDE_MODEL:-Claude Opus 4.6 (Thinking)}"
+FALLBACK_MODEL="${CLAUDE_FALLBACK_MODEL:-Claude Sonnet 4.6 (Thinking)}"
+
+CANDIDATES=("$PRIMARY_MODEL")
+if [ "$PRIMARY_MODEL" != "$FALLBACK_MODEL" ]; then
+  CANDIDATES+=("$FALLBACK_MODEL")
+fi
 
 COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Target Selection: $GAME"$'\n\n'"Here is the context data:"
 for f in "${LOCAL_FILES[@]}"; do
@@ -113,14 +119,29 @@ for f in "${LOCAL_FILES[@]}"; do
   fi
 done
 
-echo "Using Antigravity CLI (agy) with ${CLAUDE_MODEL} for Claude analysis..."
-"$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CLAUDE_MODEL" --dangerously-skip-permissions > answer_approval.html
-agy_exit=$?
+MODEL_SUCCESS=0
+MODEL_USED=""
 
-if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ]; then
+for CANDIDATE in "${CANDIDATES[@]}"; do
+  echo "Using Antigravity CLI (agy) with ${CANDIDATE} (timeout: 5m)..."
+  rm -f answer_approval.html
+
+  "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$CANDIDATE" --print-timeout 5m0s --dangerously-skip-permissions > answer_approval.html
+  agy_exit=$?
+
+  if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ] && ! grep -q "Error:" answer_approval.html; then
+    MODEL_SUCCESS=1
+    MODEL_USED="$CANDIDATE"
+    break
+  else
+    echo "Warning: '${CANDIDATE}' failed (exit code: $agy_exit) or timed out (>5m). Trying fallback..." >&2
+  fi
+done
+
+if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Claude (${CLAUDE_MODEL}): $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Claude (${MODEL_USED}): $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
@@ -156,6 +177,6 @@ if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.ht
   fi
   cp -f approval.md ../
 else
-  echo "Error: Claude Sonnet 4.6 analysis failed or did not generate answer_approval.html"
+  echo "Error: Claude analysis failed across all candidates or did not generate answer_approval.html"
   exit 1
 fi
