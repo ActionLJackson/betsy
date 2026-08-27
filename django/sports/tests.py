@@ -21,7 +21,7 @@ from .auto_alerts import (
     revalidated_candidate,
     successful_scores,
 )
-from .board import consensus_label, normalize_board_row, sort_board_rows, summarize_rows
+from .board import consensus_label, format_top_signal_display, normalize_board_row, sort_board_rows, summarize_rows
 from .slack_alerts import build_auto_alert_blocks
 from .vsin import parse_vsin_picks_markdown
 
@@ -257,6 +257,75 @@ class BoardGapTests(SimpleTestCase):
 
         self.assertEqual(selection_text(game, "spread", "away"), "MIL @ PIT - MIL Spread")
         self.assertEqual(selection_text(game, "total", "under"), "MIL @ PIT - Under Total")
+
+    def test_analysis_selection_text_includes_lines_and_road_flips(self):
+        game = {
+            "away_team": "CIN",
+            "home_team": "SFO",
+            "close": -1.5,
+            "close_ml": -125,
+            "total": 8.5,
+        }
+        self.assertEqual(selection_text(game, "spread", "away"), "CIN @ SFO - CIN (+1.5) Spread")
+        self.assertEqual(selection_text(game, "spread", "home"), "CIN @ SFO - SFO (-1.5) Spread")
+        self.assertEqual(selection_text(game, "moneyline", "away"), "CIN @ SFO - CIN (+125) Moneyline")
+        self.assertEqual(selection_text(game, "moneyline", "home"), "CIN @ SFO - SFO (-125) Moneyline")
+        self.assertEqual(selection_text(game, "total", "under"), "CIN @ SFO - Under 8.5 Total")
+        self.assertEqual(selection_text(game, "total", "over"), "CIN @ SFO - Over 8.5 Total")
+
+    def test_format_top_signal_display_moneyline_road_flip(self):
+        row = {"away_team": "CIN", "home_team": "SFO"}
+        market = {"key": "moneyline", "line": -125, "combined_gap": -30.0}
+        display_game, display_market = format_top_signal_display(row, market, pick_override="away")
+        self.assertEqual(display_game, "CIN +125 @ SFO")
+        self.assertEqual(display_market, "Moneyline CIN +125")
+
+        display_game_home, display_market_home = format_top_signal_display(row, market, pick_override="home")
+        self.assertEqual(display_game_home, "CIN @ SFO -125")
+        self.assertEqual(display_market_home, "Moneyline SFO -125")
+
+    def test_format_alert_pick_instruction(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from check_starting_soon_alerts import format_alert_pick_instruction
+
+        markets = {
+            "spread": {"line": -1.5},
+            "moneyline": {"line": -130},
+            "total": {"line": 8.5},
+        }
+
+        # Road team spread (flipped from -1.5 to +1.5)
+        self.assertEqual(
+            format_alert_pick_instruction("spread", "away", "SFO", "CIN", markets=markets),
+            "Take CIN (+1.5) against SFO"
+        )
+        # Home team spread
+        self.assertEqual(
+            format_alert_pick_instruction("spread", "home", "SFO", "CIN", markets=markets),
+            "Take SFO (-1.5) against CIN"
+        )
+        # Road team moneyline (flipped from -130 to +130)
+        self.assertEqual(
+            format_alert_pick_instruction("moneyline", "away", "SFO", "CIN", markets=markets),
+            "Take CIN (+130) against SFO"
+        )
+        # Home team moneyline
+        self.assertEqual(
+            format_alert_pick_instruction("moneyline", "home", "SFO", "CIN", markets=markets),
+            "Take SFO (-130) against CIN"
+        )
+        # Total Under
+        self.assertEqual(
+            format_alert_pick_instruction("total", "under", "SFO", "CIN", markets=markets),
+            "Take UNDER 8.5"
+        )
+        # Total Over
+        self.assertEqual(
+            format_alert_pick_instruction("total", "over", "SFO", "CIN", markets=markets),
+            "Take OVER 8.5"
+        )
 
     def test_analysis_score_parsing(self):
         self.assertEqual(score_from_text("Confidence 7.5/10"), 7.5)

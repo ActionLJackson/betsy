@@ -118,14 +118,42 @@ def selection_text(game, market, pick):
     home = game.get("home_team") or "Home"
     matchup = f"{away} @ {home}"
     if market == "total":
-        selection = pick.title()
-    elif pick == "away":
-        selection = away
-    elif pick == "home":
-        selection = home
+        total_line = game.get("close_total_pk") or game.get("line_total_dk") or game.get("close_t") or game.get("total")
+        line_str = ""
+        if total_line not in (None, ""):
+            try:
+                line_str = f" {float(total_line):g}"
+            except (ValueError, TypeError):
+                line_str = f" {total_line}"
+        selection = f"{pick.title()}{line_str}"
+        return f"{matchup} - {selection} Total"
+    elif market == "spread":
+        raw_spread = game.get("close_spread_pk") or game.get("line_spread_dk") or game.get("close")
+        line_str = ""
+        if raw_spread not in (None, ""):
+            try:
+                fval = float(raw_spread)
+                team_sp = fval if pick == "home" else -fval
+                line_str = f" ({team_sp:+g})" if team_sp != 0 else " (PK)"
+            except (ValueError, TypeError):
+                line_str = f" ({raw_spread})"
+        team_name = home if pick == "home" else away
+        return f"{matchup} - {team_name}{line_str} Spread"
+    elif market == "moneyline":
+        raw_ml = game.get("close_ml_pk") or game.get("line_moneyline_dk") or game.get("close_ml")
+        line_str = ""
+        if raw_ml not in (None, ""):
+            try:
+                fval = float(raw_ml)
+                team_ml = fval if pick == "home" else -fval
+                line_str = f" ({int(round(team_ml)):+d})"
+            except (ValueError, TypeError):
+                line_str = f" ({raw_ml})"
+        team_name = home if pick == "home" else away
+        return f"{matchup} - {team_name}{line_str} Moneyline"
     else:
         selection = pick.title()
-    return f"{matchup} - {selection} {market.title()}"
+        return f"{matchup} - {selection} {market.title()}"
 
 
 def create_snapshot(sports_data_id, market, pick, requested_by=None):

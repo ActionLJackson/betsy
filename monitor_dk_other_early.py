@@ -252,14 +252,16 @@ for league_info in leagues_to_process:
                                     if (dk_gap) <= 0 and dk_gap_ml <= 0:
                                         take_team = away_team
                                         vs_team = home_team
-                                        # try: 
-                                        #     spread_ml = -int(spread_ml)
-                                        # except:
-                                        #     spread_ml = spread_ml
-                                        # try:
-                                        #     spread_rl = -float(spread_rl)
-                                        # except:
-                                        #     spread_rl = spread_rl
+                                        try: 
+                                            ival = int(float(spread_ml))
+                                            spread_ml = f"{-ival:+d}" if ival != 0 else "0"
+                                        except Exception:
+                                            pass
+                                        try:
+                                            fval = float(spread_rl)
+                                            spread_rl = f"{-fval:+g}" if fval != 0 else "0"
+                                        except Exception:
+                                            pass
 
                                     elif (dk_gap) >= 0 and dk_gap_ml >= 0:
                                         take_team = home_team

@@ -128,6 +128,87 @@ def get_market_averages(board_row, market_keys):
     return avg_cash, avg_tickets
 
 
+def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, markets=None, raw_game=None):
+    """
+    Builds the pick instruction including spread, moneyline, or total line with proper road-team sign flipping.
+    Examples:
+      - Total: "Take UNDER 8.5" or "Take OVER 8.5"
+      - Spread: "Take CIN (+1.5) against SFO" (flipped if away)
+      - Moneyline: "Take CIN (+115) against SFO" (flipped if away)
+    """
+    market_obj = (markets or {}).get(market_key) or {}
+    raw_line = market_obj.get("line")
+    if raw_line is None and raw_game:
+        if market_key == "spread":
+            raw_line = raw_game.get("close_spread_pk") or raw_game.get("line_spread_dk") or raw_game.get("close")
+        elif market_key == "moneyline":
+            raw_line = raw_game.get("close_ml_pk") or raw_game.get("line_moneyline_dk") or raw_game.get("close_ml")
+        elif market_key == "total":
+            raw_line = raw_game.get("close_total_pk") or raw_game.get("line_total_dk") or raw_game.get("close_t") or raw_game.get("total")
+
+    if market_key == "total":
+        pick_str = (pick_side or "over").upper()
+        if pick_str not in ("OVER", "UNDER"):
+            pick_str = "OVER" if pick_side == "over" else "UNDER"
+
+        line_str = ""
+        if raw_line is not None and str(raw_line).strip() not in ("", "None", "nan"):
+            try:
+                fval = float(raw_line)
+                line_str = f"{fval:g}"
+            except (ValueError, TypeError):
+                line_str = str(raw_line).strip()
+
+        if line_str.lower() in ("over", "under", ""):
+            line_str = "Total"
+
+        return f"Take {pick_str} {line_str}".strip()
+
+    is_home = (pick_side == "home")
+    target_team = home_team if is_home else away_team
+    vs_team = away_team if is_home else home_team
+
+    if market_key == "spread":
+        line_str = ""
+        if raw_line is not None and str(raw_line).strip() not in ("", "None", "nan"):
+            try:
+                fval = float(raw_line)
+                # Flip spread for road team
+                team_spread = fval if is_home else -fval
+                if team_spread > 0:
+                    line_str = f"+{team_spread:g}"
+                elif team_spread < 0:
+                    line_str = f"{team_spread:g}"
+                else:
+                    line_str = "PK"
+            except (ValueError, TypeError):
+                line_str = str(raw_line).strip()
+
+        if line_str:
+            return f"Take {target_team} ({line_str}) against {vs_team}"
+        return f"Take {target_team} Spread against {vs_team}"
+
+    elif market_key == "moneyline":
+        ml_str = ""
+        if raw_line is not None and str(raw_line).strip() not in ("", "None", "nan"):
+            try:
+                fval = float(raw_line)
+                # Flip moneyline for road team
+                team_ml = fval if is_home else -fval
+                if team_ml > 0:
+                    ml_str = f"+{int(round(team_ml))}"
+                elif team_ml < 0:
+                    ml_str = f"{int(round(team_ml))}"
+            except (ValueError, TypeError):
+                ml_str = str(raw_line).strip()
+
+        if ml_str:
+            return f"Take {target_team} ({ml_str}) against {vs_team}"
+        return f"Take {target_team} ML against {vs_team}"
+
+    return f"Take {target_team} against {vs_team}"
+
+
 def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     sent_state = load_sent_state()
     now = timezone.now()
@@ -138,13 +219,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         WHERE d.date > NOW() - INTERVAL '2 minutes'
           AND d.date <= NOW() + INTERVAL '30 minutes'
           AND d.is_final = False
-        ORDER BY d.date, d.id;
+        ORDER BY d.date ASC;
     """
 
-    with connection.cursor() as cursor:
-        cursor.execute(sql)
-        cols = [c[0] for c in cursor.description]
-        raw_db_rows = [dict(zip(cols, r)) for r in cursor.fetchall()]
+    with connection.cursor() as cur:
+        cur.execute(sql)
+        desc = cur.description
+        cols = [c[0] for c in desc]
+        raw_db_rows = [dict(zip(cols, r)) for r in cur.fetchall()]
 
     if not raw_db_rows:
         print("No upcoming non-final games starting within < 30 minutes.")
@@ -244,14 +326,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 m_gap = m_obj.get("combined_gap")
                 gap_mag = abs(m_gap) if m_gap is not None else 0.0
                 
-                if p_mkey == "total":
-                    line_val = m_obj.get("sharp_pick_label") or p_pick.upper()
-                    target_label = f"{p_pick.upper()} {line_val}"
-                else:
-                    target_team = home if p_pick == "home" else away
-                    vs_team = away if p_pick == "home" else home
-                    market_name = "Spread" if p_mkey == "spread" else ("ML" if p_mkey == "moneyline" else "")
-                    target_label = f"{target_team} {market_name} against {vs_team}".strip()
+                instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game)
 
                 if is_tennis_play:
                     detail_str = f"{p_badge}"
@@ -264,33 +339,34 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "key": f"{game_id}_dt_{p_mkey}_{p_pick}_{p_lid}",
                     "market_key": p_mkey,
                     "pick_key": p_pick,
-                    "instruction": f"Take {target_label}",
+                    "instruction": instruction_str,
                     "detail": detail_str,
                 })
 
         # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
         if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
-            target_team = home if combined_side_gap > 0 else away
-            vs_team = away if combined_side_gap > 0 else home
+            target_side = "home" if combined_side_gap > 0 else "away"
+            m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
+            instruction_str = format_alert_pick_instruction(m_key, target_side, home, away, markets=markets, raw_game=raw_game)
             triggers.append({
                 "type": "side",
                 "key": f"{game_id}_side_25",
-                "market_key": "spread" if (spread_m and sp_src >= 2) else "moneyline",
-                "pick_key": "home" if combined_side_gap > 0 else "away",
-                "instruction": f"Take {target_team} against {vs_team}",
+                "market_key": m_key,
+                "pick_key": target_side,
+                "instruction": instruction_str,
                 "detail": f"Combined Side Gap/Source: {side_avg:.1f}% (>25.0%, {side_sources} sources)",
             })
 
         # 2. Total Combined Gap per Source > 17.5 (min 2 sources)
         if tot_gap is not None and total_sources >= 2 and tot_avg > 17.5:
-            direction = "OVER" if tot_gap > 0 else "UNDER"
-            line_val = total_m.get("sharp_pick_label") or direction
+            target_direction = "over" if tot_gap > 0 else "under"
+            instruction_str = format_alert_pick_instruction("total", target_direction, home, away, markets=markets, raw_game=raw_game)
             triggers.append({
                 "type": "total",
                 "key": f"{game_id}_total_17.5",
                 "market_key": "total",
-                "pick_key": "over" if tot_gap > 0 else "under",
-                "instruction": f"Take {direction} {line_val}",
+                "pick_key": target_direction,
+                "instruction": instruction_str,
                 "detail": f"Total Gap/Source: {tot_avg:.1f}% (>17.5%, {total_sources} sources)",
             })
 
@@ -319,27 +395,27 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
         # 4. Individual Spread Gap >= 74 (min 2 sources)
         if sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
-            target_team = home if sp_gap > 0 else away
-            vs_team = away if sp_gap > 0 else home
+            target_side = "home" if sp_gap > 0 else "away"
+            instruction_str = format_alert_pick_instruction("spread", target_side, home, away, markets=markets, raw_game=raw_game)
             triggers.append({
                 "type": "spread_74",
                 "key": f"{game_id}_sp_74",
                 "market_key": "spread",
-                "pick_key": "home" if sp_gap > 0 else "away",
-                "instruction": f"Take {target_team} Spread against {vs_team}",
+                "pick_key": target_side,
+                "instruction": instruction_str,
                 "detail": f"Spread Gap: {abs(sp_gap):g} (>=74, {sp_src} sources)",
             })
 
         # 5. Individual Moneyline Gap >= 74 (min 2 sources)
         if ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
-            target_team = home if ml_gap > 0 else away
-            vs_team = away if ml_gap > 0 else home
+            target_side = "home" if ml_gap > 0 else "away"
+            instruction_str = format_alert_pick_instruction("moneyline", target_side, home, away, markets=markets, raw_game=raw_game)
             triggers.append({
                 "type": "ml_74",
                 "key": f"{game_id}_ml_74",
                 "market_key": "moneyline",
-                "pick_key": "home" if ml_gap > 0 else "away",
-                "instruction": f"Take {target_team} ML against {vs_team}",
+                "pick_key": target_side,
+                "instruction": instruction_str,
                 "detail": f"ML Gap: {abs(ml_gap):g} (>=74, {ml_src} sources)",
             })
 
@@ -365,22 +441,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     qualifies = True
 
                 if qualifies:
-                    target_label = ""
-                    if v_side == "home":
-                        target_label = f"{home} against {away}"
-                    elif v_side == "away":
-                        target_label = f"{away} against {home}"
-                    elif v_side == "over":
-                        target_label = f"OVER {m_obj.get('sharp_pick_label') or ''}".strip()
-                    elif v_side == "under":
-                        target_label = f"UNDER {m_obj.get('sharp_pick_label') or ''}".strip()
-
+                    instruction_str = format_alert_pick_instruction(m_key, v_side, home, away, markets=markets, raw_game=raw_game)
                     triggers.append({
                         "type": f"vsin_{m_key}",
                         "key": f"{game_id}_vsin_{m_key}_{v_side}",
                         "market_key": m_key,
                         "pick_key": v_side,
-                        "instruction": f"VSiN Pick ({v_side.upper()}): Take {target_label}",
+                        "instruction": f"VSiN Pick ({v_side.upper()}): {instruction_str}",
                         "detail": f"VSiN + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
                     })
 

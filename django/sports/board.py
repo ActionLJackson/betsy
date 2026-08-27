@@ -1948,13 +1948,14 @@ def format_top_signal_display(row, market, pick_override=None):
         except (ValueError, TypeError):
             line_val = 0.0
 
-        ml_str = f"+{int(line_val)}" if line_val > 0 else f"{int(line_val)}" if line_val < 0 else "ML"
-
         if side == "away":
-            display_game = f"{away} ML {ml_str} @ {home}".strip()
+            away_val = -line_val
+            ml_str = f"+{int(round(away_val))}" if away_val > 0 else f"{int(round(away_val))}" if away_val < 0 else "ML"
+            display_game = f"{away} {ml_str} @ {home}".strip()
             display_market = f"Moneyline {away} {ml_str}".strip()
         else:
-            display_game = f"{away} @ {home} ML {ml_str}".strip()
+            ml_str = f"+{int(round(line_val))}" if line_val > 0 else f"{int(round(line_val))}" if line_val < 0 else "ML"
+            display_game = f"{away} @ {home} {ml_str}".strip()
             display_market = f"Moneyline {home} {ml_str}".strip()
     else:
         display_game = f"{away} @ {home}"
