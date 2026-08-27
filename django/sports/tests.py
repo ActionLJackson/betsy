@@ -2252,6 +2252,49 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(grade_market_outcome(dec_game, "spread", 3.5), "away")
         self.assertEqual(grade_market_outcome(dec_game, "total", 2.5), "over")
 
+    def test_rlm_badge_and_sharp_gap_reverse(self):
+        from .board import build_market, MARKET_SPECS
+
+        spread_spec = next(s for s in MARKET_SPECS if s["key"] == "spread")
+        total_spec = next(s for s in MARKET_SPECS if s["key"] == "total")
+
+        # 1. Normal Line Movement (same direction as tickets & sharp gap) -> displays LM, is_lm_highlight = False
+        raw_normal = {
+            "tickets_dk": 30, "cash_dk": 30,  # 30% Away tickets -> 70% Home tickets
+            "lm_spread_change_pk": 2.5,  # Moved +2.5% Home with 70% Home tickets
+        }
+        res_normal = build_market(raw_normal, spread_spec)
+        self.assertEqual(res_normal["lm_label"], "+2.5% LM")
+        self.assertFalse(res_normal["is_lm_highlight"])
+
+        # 2. Line Movement against Public Tickets but WITH Sharp Gap -> displays glowing LM (is_lm_highlight = True, label = "+16.0% LM")
+        raw_glow_lm = {
+            "tickets_dk": 91, "cash_dk": 7,  # 91% Away tickets (Home tickets 9%), Gap = +84 (Sharp Home)
+            "lm_spread_change_pk": 16.0,  # Moved +16.0% Home (WITH Sharp Gap, but against 91% Away tickets)
+        }
+        res_glow_lm = build_market(raw_glow_lm, spread_spec)
+        self.assertEqual(res_glow_lm["lm_label"], "+16.0% LM")
+        self.assertTrue(res_glow_lm["is_lm_highlight"])
+
+        # 3. Reverse Line Movement against Sharp Gap -> displays RLM (is_reverse_sharp_gap = True, label = "-3.0% RLM")
+        raw_rlm_gap = {
+            "tickets_dk": 50, "cash_dk": 20,  # Gap = +30 (Sharp Home)
+            "lm_spread_change_pk": -3.0,  # Moved -3.0% Away (against Sharp Home lean)
+        }
+        res_rlm_gap = build_market(raw_rlm_gap, spread_spec)
+        self.assertEqual(res_rlm_gap["lm_label"], "-3.0% RLM")
+        self.assertIn("Sharp Home lean", res_rlm_gap["lm_tooltip"])
+
+        # 4. Totals RLM against Sharp Gap (Gap = +25 Sharp Over, LM = -2.0% Under) -> label = "-2.0% RLM"
+        raw_tot_gap = {
+            "tickets_dk_t": 50, "cash_dk_t": 75,  # Cash - Tickets = +25 (Sharp Over)
+            "lm_total_change_pk": -2.0,  # Moved -2.0% Under (against Sharp Over lean)
+        }
+        res_tot_gap = build_market(raw_tot_gap, total_spec)
+        self.assertEqual(res_tot_gap["lm_label"], "-2.0% RLM")
+        self.assertIn("Sharp Over lean", res_tot_gap["lm_tooltip"])
+
+
 
 
 

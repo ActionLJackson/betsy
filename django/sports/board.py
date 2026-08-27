@@ -809,9 +809,8 @@ def build_market(raw, spec):
         try:
             lm_pct = float(raw_lm)
             sign = "+" if lm_pct > 0 else ""
-            lm_label = f"{sign}{lm_pct:.1f}% LM" if abs(lm_pct) >= 0.05 else "0.0% LM"
 
-            # Check if |lm_pct| >= 2.0% and against ticket majority (RLM)
+            # 1. Glowing highlight: Line moved against the average public ticket percentage (< 50% tickets)
             if abs(lm_pct) >= 1.95 and sources:
                 valid_tickets = [s["tickets"] for s in sources if s.get("tickets") is not None]
                 if valid_tickets:
@@ -819,20 +818,45 @@ def build_market(raw, spec):
                     if market_key == "total":
                         if avg_tix > 50 and lm_pct <= -1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Under against {avg_tix:.0f}% Over tickets"
+                            lm_tooltip = f"🔥 Line moved {lm_pct:.1f}% Under against {avg_tix:.0f}% Over tickets"
                         elif avg_tix < 50 and lm_pct >= 1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Over against {100-avg_tix:.0f}% Under tickets"
+                            lm_tooltip = f"🔥 Line moved +{lm_pct:.1f}% Over against {100-avg_tix:.0f}% Under tickets"
                     else:
                         # avg_tix is percentage of tickets on Away Team
-                        # lm_pct > 0 means line moved toward Away
-                        # lm_pct < 0 means line moved toward Home
-                        if avg_tix < 50 and lm_pct >= 1.95:
+                        # lm_pct > 0 means line moved toward Home
+                        # lm_pct < 0 means line moved toward Away
+                        if avg_tix > 50 and lm_pct >= 1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Away against {100-avg_tix:.0f}% Home tickets"
-                        elif avg_tix > 50 and lm_pct <= -1.95:
+                            lm_tooltip = f"🔥 Line moved +{lm_pct:.1f}% Home against {avg_tix:.0f}% Away tickets"
+                        elif avg_tix < 50 and lm_pct <= -1.95:
                             is_lm_highlight = True
-                            lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Home against {avg_tix:.0f}% Away tickets"
+                            lm_tooltip = f"🔥 Line moved {lm_pct:.1f}% Away against {100-avg_tix:.0f}% Home tickets"
+
+            # 2. RLM text: RLM ONLY when line movement is in REVERSE direction of the sharp gap
+            is_reverse_sharp_gap = False
+            if combined_gap is not None and abs(combined_gap) >= 10 and abs(lm_pct) >= 1.95:
+                if market_key == "total":
+                    # combined_gap > 0 is Sharp Over, combined_gap < 0 is Sharp Under
+                    if combined_gap > 0 and lm_pct <= -1.95:
+                        is_reverse_sharp_gap = True
+                        lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Under against Sharp Over lean (Gap {combined_gap:+d})"
+                    elif combined_gap < 0 and lm_pct >= 1.95:
+                        is_reverse_sharp_gap = True
+                        lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Over against Sharp Under lean (Gap {combined_gap:+d})"
+                else:
+                    # combined_gap > 0 is Sharp Home, combined_gap < 0 is Sharp Away
+                    # lm_pct > 0 is Home, lm_pct < 0 is Away
+                    if combined_gap > 0 and lm_pct <= -1.95:
+                        is_reverse_sharp_gap = True
+                        lm_tooltip = f"🔥 RLM: Line moved {lm_pct:.1f}% Away against Sharp Home lean (Gap {combined_gap:+d})"
+                    elif combined_gap < 0 and lm_pct >= 1.95:
+                        is_reverse_sharp_gap = True
+                        lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Home against Sharp Away lean (Gap {combined_gap:+d})"
+
+            tag = "RLM" if is_reverse_sharp_gap else "LM"
+            lm_label = f"{sign}{lm_pct:.1f}% {tag}" if abs(lm_pct) >= 0.05 else f"0.0% {tag}"
+
             if not lm_tooltip and lm_label:
                 lm_tooltip = f"Pikkit line movement: {lm_label}"
         except (ValueError, TypeError):
