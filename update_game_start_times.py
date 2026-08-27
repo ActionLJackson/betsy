@@ -789,6 +789,10 @@ def main():
                 h_score = result.get('home_score')
                 a_score = result.get('away_score')
 
+                if status_type in ('notstarted', 'scheduled', 'preview', 'not_started'):
+                    h_score = None
+                    a_score = None
+
                 # Soccer rules:
                 # 1. Ignore SOC for in-progress games completely
                 # 2. Only update final if the game has a non 00:00:00 start time in DB

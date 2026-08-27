@@ -90,8 +90,6 @@ def fetch_mlb_live_scores(target_date):
     for g in dates[0].get('games', []):
         h_code = normalize_abbr(g['teams']['home']['team'].get('abbreviation'))
         a_code = normalize_abbr(g['teams']['away']['team'].get('abbreviation'))
-        h_score = g['teams']['home'].get('score')
-        a_score = g['teams']['away'].get('score')
         status_code = g['status'].get('statusCode')
         detailed_state = g['status'].get('detailedState', '')
 
@@ -102,6 +100,13 @@ def fetch_mlb_live_scores(target_date):
             status_type = 'inprogress'
         else:
             status_type = 'notstarted'
+
+        if status_type == 'notstarted':
+            h_score = None
+            a_score = None
+        else:
+            h_score = g['teams']['home'].get('score')
+            a_score = g['teams']['away'].get('score')
 
         game_date = g.get('gameDate')
         dt_est = None
@@ -163,11 +168,14 @@ def fetch_espn_live_scores(sport, target_date=None):
 
         status_name = (ev.get('status', {}).get('type', {}).get('name') or '').upper()
         is_final = ev.get('status', {}).get('type', {}).get('completed', False)
-
-        h_score = int(home.get('score')) if home.get('score') is not None and str(home.get('score')).isdigit() else None
-        a_score = int(away.get('score')) if away.get('score') is not None and str(away.get('score')).isdigit() else None
-
         status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in status_name or 'LIVE' in status_name else 'notstarted')
+
+        if status_type == 'notstarted':
+            h_score = None
+            a_score = None
+        else:
+            h_score = int(home.get('score')) if home.get('score') is not None and str(home.get('score')).isdigit() else None
+            a_score = int(away.get('score')) if away.get('score') is not None and str(away.get('score')).isdigit() else None
 
         game_date = ev.get('date')
         dt_est = None
@@ -489,6 +497,10 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             status_type = (result.get('status_type') or '').lower()
             h_score = result.get('home_score')
             a_score = result.get('away_score')
+
+            if status_type in ('notstarted', 'scheduled', 'preview', 'not_started'):
+                h_score = None
+                a_score = None
 
             # Soccer rule check:
             # 1. Ignore in-progress soccer matches

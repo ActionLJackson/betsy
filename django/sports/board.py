@@ -548,7 +548,11 @@ def normalize_board_row(raw):
     raw_home_score = raw.get("home_score")
     is_final = bool(raw.get("is_final"))
     has_scores = raw_away_score is not None and raw_home_score is not None
-    is_live = has_scores and not is_final
+    is_future = False
+    if isinstance(row_date, datetime):
+        now_dt = datetime.now(row_date.tzinfo) if row_date.tzinfo else datetime.now()
+        is_future = (row_date > now_dt + timedelta(minutes=5))
+    is_live = has_scores and not is_final and not is_future
 
     raw_sport = (raw.get("sport") or "").upper().strip()
     is_mma = raw_sport in ("UFC", "MMA")
