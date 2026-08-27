@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+import argparse
+import base64
+import gzip
+import hashlib
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone as tz, timedelta
+from pathlib import Path
+import requests
+from cryptography.hazmat.backends import default_backend
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from pikkit_alert_helper import send_pikkit_403_slack_alert
+
+REPO_DIR = Path(__file__).resolve().parent
+PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
+
+import re
+
+UPDATE_TARGET_GAME_SQL = """
+UPDATE sports.data
+SET pk_id = %(pk_id)s,
+    tickets_pk = COALESCE(%(tickets_pk)s, tickets_pk),
+    cash_pk = COALESCE(%(cash_pk)s, cash_pk),
+    tickets_pk_t = COALESCE(%(tickets_pk_t)s, tickets_pk_t),
+    cash_pk_t = COALESCE(%(cash_pk_t)s, cash_pk_t),
+    tickets_pk_ml = COALESCE(%(tickets_pk_ml)s, tickets_pk_ml),
+    cash_pk_ml = COALESCE(%(cash_pk_ml)s, cash_pk_ml),
+    total_wagered_pk = COALESCE(%(total_wagered_pk)s, total_wagered_pk),
+    num_bets_pk = COALESCE(%(num_bets_pk)s, num_bets_pk),
+    close_spread_pk = COALESCE(%(close_spread_pk)s, close_spread_pk),
+    close_total_pk = COALESCE(%(close_total_pk)s, close_total_pk),
+    close_ml_pk = COALESCE(%(close_ml_pk)s, close_ml_pk),
+    lm_spread_change_pk = COALESCE(%(lm_spread_change_pk)s, lm_spread_change_pk),
+    lm_total_change_pk = COALESCE(%(lm_total_change_pk)s, lm_total_change_pk),
+    lm_ml_change_pk = COALESCE(%(lm_ml_change_pk)s, lm_ml_change_pk)
+WHERE id = %(target_id)s;
+"""
+
+
+def clean_team_tokens(s):
+    s = str(s).lower().replace('-', ' ').replace('.', ' ')
+    replacements = {
+        'c ': 'central ', 'e ': 'eastern ', 'w ': 'western ', 's ': 'southern ', 'n ': 'northern ',
+        'st ': 'state ', 'unc ': 'north carolina ', 'ut ': 'tennessee '
+    }
+    for k, v in replacements.items():
+        s = re.sub(r'\b' + re.escape(k), v, s)
+    s = re.sub(r'[^a-z0-9\s]', '', s)
+    return set(s.split())
+
+
+def team_tokens_match(dk_team, pk_team):
+    t_dk = clean_team_tokens(dk_team)
+    t_pk = clean_team_tokens(pk_team)
+    intersection = t_dk.intersection(t_pk)
+    significant = {w for w in intersection if w not in ('state', 'college', 'university', 'the', 'of', 'at')}
+    return len(significant) > 0
+
+
+def find_matching_dk_game(db_cur, parsed):
+    pk_id = parsed.get('pk_id')
+    game_date = parsed.get('game_date')
+    away_team = parsed.get('away_team') or ''
+    home_team = parsed.get('home_team') or ''
+
+    # 1. Match by existing pk_id if already linked
+    db_cur.execute("SELECT id, away_team, home_team FROM sports.data WHERE pk_id = %s AND dk_id IS NOT NULL LIMIT 1;", (pk_id,))
+    row = db_cur.fetchone()
+    if row:
+        return row[0], row[1], row[2]
+
+    if not game_date:
+        return None, None, None
+
+    # 2. Candidate search around game_date (+/- 1 day)
+    db_cur.execute("""
+        SELECT id, away_team, home_team, date::date 
+        FROM sports.data 
+        WHERE dk_id IS NOT NULL 
+          AND date::date BETWEEN %s::date - 1 AND %s::date + 1;
+    """, (game_date, game_date))
+    candidates = db_cur.fetchall()
+
+    for cid, c_away, c_home, c_date in candidates:
+        if team_tokens_match(c_away, away_team) and team_tokens_match(c_home, home_team):
+            return cid, c_away, c_home
+
+    return None, None, None
+
+
+def load_dotenv():
+    """Loads environment variables from .env.local, .env, and env.txt."""
+    for filename in [".env.local", ".env", "env.txt"]:
+        path = REPO_DIR / filename
+        if not path.is_file():
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    value = value.strip().strip('"').strip("'")
+                    if key:
+                        os.environ.setdefault(key, value)
+        except Exception as e:
+            print(f"Error loading {filename}: {e}", file=sys.stderr)
+
+
+def find_cached_response_file(event_id: str) -> tuple[dict | None, str | None]:
+    """
+    Checks if response_{event_id}.json or response_{event_id}.json.gz exists in cache.
+    Returns (data, file_path) or (None, None).
+    """
+    search_dirs = [
+        REPO_DIR / "pikkit_splits",
+        REPO_DIR / "pikkit_db/clean",
+        Path("~/tmp/pikkit_db_clean").expanduser(),
+    ]
+    for sdir in search_dirs:
+        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
+            full_p = sdir / fname
+            if full_p.is_file() and full_p.stat().st_size > 0:
+                try:
+                    if str(full_p).endswith(".gz"):
+                        with gzip.open(full_p, "rt", encoding="utf-8") as f:
+                            return json.load(f), str(full_p)
+                    else:
+                        with open(full_p, "r", encoding="utf-8") as f:
+                            return json.load(f), str(full_p)
+                except Exception:
+                    pass
+    return None, None
+
+
+def decrypt_pikkit_payload(response_text: str) -> dict:
+    """Decrypts AES-CBC encrypted Pikkit JSON payloads."""
+    if not response_text:
+        return {}
+
+    try:
+        return json.loads(response_text)
+    except json.JSONDecodeError:
+        pass
+
+    try:
+        response_text = response_text.strip('\"')
+        encrypted_bytes = base64.b64decode(response_text)
+        if encrypted_bytes[:8] != b'Salted__':
+            return {}
+
+        salt = encrypted_bytes[8:16]
+        ciphertext = encrypted_bytes[16:]
+
+        key_iv = b''
+        prev = b''
+        while len(key_iv) < 48:
+            prev = hashlib.md5(prev + PIKKIT_AES_PASSPHRASE + salt).digest()
+            key_iv += prev
+
+        key = key_iv[:32]
+        iv = key_iv[32:48]
+
+        cipher = Cipher(algorithms.AES(key), modes.CBC(iv), backend=default_backend())
+        decryptor = cipher.decryptor()
+        padded_plaintext = decryptor.update(ciphertext) + decryptor.finalize()
+        padding_len = padded_plaintext[-1]
+        plaintext = padded_plaintext[:-padding_len]
+        return json.loads(plaintext.decode('utf-8'))
+    except Exception:
+        return {}
+
+
+def fetch_event(event_id: str, session_id: str, delay: float = 7.0, retries: int = 4, retry_delay: float = 8.0) -> tuple[dict | None, int]:
+    """
+    Fetches and decrypts event data for event_id.
+    Returns (event_data, http_status_code). Always sleeps `delay` seconds after request.
+    """
+    active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
+    url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
+    headers = {
+        "Authorization": active_session_id,
+        "Accept": "application/json, text/plain, */*",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    }
+
+    result_data = None
+    result_status = 0
+
+    for attempt in range(retries):
+        try:
+            res = requests.get(url, headers=headers, timeout=12)
+            result_status = res.status_code
+            if res.status_code == 200:
+                result_data = decrypt_pikkit_payload(res.text)
+                break
+            elif res.status_code == 404:
+                result_data = None
+                break
+            elif res.status_code == 403:
+                send_pikkit_403_slack_alert("pikkit_probe_event_range.py", f"HTTP 403 on event {event_id}")
+                new_session = os.environ.get("PIKKIT_SESSION_ID")
+                if new_session and new_session != active_session_id:
+                    active_session_id = new_session
+                    headers["Authorization"] = active_session_id
+                    continue
+                result_data = None
+                break
+            elif res.status_code == 429:
+                wait_time = max(retry_delay, 12.0) * (2 ** attempt)
+                print(f"\n⚠️  Rate limited (HTTP 429). Sleeping {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
+                time.sleep(wait_time)
+            else:
+                result_data = None
+                break
+        except requests.RequestException as e:
+            if attempt == retries - 1:
+                result_data = None
+                result_status = 0
+                break
+            time.sleep(retry_delay)
+
+    if delay > 0:
+        time.sleep(delay)
+
+    return result_data, result_status
+
+
+def parse_counter(val: str) -> int:
+    """Parses integer or hex string like '0xf69d30' or 'f69d30' or '16162096'."""
+    val = val.strip()
+    if len(val) == 24:
+        return int(val[-6:], 16)
+    if val.startswith("0x") or val.startswith("0X"):
+        return int(val, 16)
+    try:
+        return int(val, 16)
+    except ValueError:
+        return int(val)
+
+
+def bisection_find_next_active(
+    curr_counter: int,
+    end_counter: int,
+    prefix: str,
+    session_id: str,
+    delay: float
+) -> int | None:
+    """
+    Given an empty/error region starting at curr_counter, performs bisection / jump probes
+    to quickly locate any active 200/cached event between curr_counter and end_counter.
+    Once a hit is found, binary searches backwards to find the exact start of the active cluster.
+    """
+    gap = end_counter - curr_counter
+    if gap <= 1:
+        return None
+
+    print(f"\n⚡ [Smart Jump] Status 500 / Empty space detected. Initiating bisection search across 0x{curr_counter:06x} -> 0x{end_counter:06x}...")
+
+    # 1. Sample jump checkpoints across the interval
+    checkpoints = []
+    for step in [16, 64, 256, 1024]:
+        if curr_counter + step < end_counter:
+            checkpoints.append(curr_counter + step)
+
+    for frac in [0.25, 0.50, 0.75]:
+        pt = curr_counter + int(gap * frac)
+        if curr_counter < pt < end_counter and pt not in checkpoints:
+            checkpoints.append(pt)
+
+    checkpoints.sort()
+
+    found_hit = None
+    for pt in checkpoints:
+        event_id = f"{prefix}{pt:06x}"
+        cached_data, _ = find_cached_response_file(event_id)
+        if cached_data:
+            print(f"   ↳ Jump checkpoint 0x{pt:06x} [Cached] -> HIT!")
+            found_hit = pt
+            break
+
+        sys.stdout.write(f"   ↳ Jump checkpoint 0x{pt:06x} ({event_id})... ")
+        sys.stdout.flush()
+        ev_data, st = fetch_event(event_id, session_id, delay=delay)
+        if st == 200 and ev_data:
+            print("HIT (200 OK)!")
+            found_hit = pt
+            break
+        else:
+            print(f"Empty (Status {st})")
+
+    if found_hit is None:
+        mid = (curr_counter + end_counter) // 2
+        if mid not in checkpoints and mid < end_counter:
+            sys.stdout.write(f"   ↳ Midpoint probe at 0x{mid:06x}... ")
+            sys.stdout.flush()
+            ev_data, st = fetch_event(f"{prefix}{mid:06x}", session_id, delay=delay)
+            if st == 200 and ev_data:
+                print("HIT (200 OK)!")
+                found_hit = mid
+            else:
+                print(f"Empty (Status {st})")
+
+    if found_hit is None:
+        print(f"   ❌ No active events detected across remaining range 0x{curr_counter:06x} -> 0x{end_counter:06x}.\n")
+        return None
+
+    # 2. Binary search backwards from found_hit down to curr_counter to find the EXACT start
+    print(f"   🎯 Active cluster detected near 0x{found_hit:06x}! Binary searching left edge (0x{curr_counter:06x} -> 0x{found_hit:06x})...")
+    low = curr_counter + 1
+    high = found_hit
+    first_valid = found_hit
+
+    while low <= high:
+        mid = (low + high) // 2
+        mid_id = f"{prefix}{mid:06x}"
+        cached_data, _ = find_cached_response_file(mid_id)
+        if cached_data:
+            first_valid = mid
+            high = mid - 1
+            continue
+
+        sys.stdout.write(f"      [Bisection] Checking 0x{mid:06x}... ")
+        sys.stdout.flush()
+        ev_data, st = fetch_event(mid_id, session_id, delay=delay)
+        if st == 200 and ev_data:
+            print("200 OK (Searching earlier)")
+            first_valid = mid
+            high = mid - 1
+        else:
+            print(f"Empty ({st}) (Searching later)")
+            low = mid + 1
+
+    print(f"   🚀 Cluster start identified at 0x{first_valid:06x} ({prefix}{first_valid:06x})! Resuming sequential scan...\n")
+    return first_valid
+
+
+def get_target_date_dk_status(db_cur, target_date: str, sport: str = None) -> list[dict]:
+    """Retrieves all DK-seeded games for target_date and their enrichment status."""
+    query = """
+        SELECT id, away_team, home_team, sport, pk_id
+        FROM sports.data
+        WHERE dk_id IS NOT NULL AND date::date = %s::date
+    """
+    params = [target_date]
+    if sport:
+        query += " AND (sport ILIKE %s OR sport ILIKE %s)"
+        params.extend([f"%{sport}%", f"%{sport[:3]}%"])
+    query += " ORDER BY id ASC;"
+    db_cur.execute(query, params)
+    rows = db_cur.fetchall()
+    return [
+        {
+            "id": r[0],
+            "away_team": r[1],
+            "home_team": r[2],
+            "sport": r[3],
+            "pk_id": r[4],
+            "is_enriched": bool(r[4])
+        }
+        for r in rows
+    ]
+
+
+def main():
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    parser = argparse.ArgumentParser(description="Probe sequential Pikkit event IDs to discover unlisted/hidden games.")
+    parser.add_argument("--prefix", default="6a2fcd5ee5287fb776", help="18-hex character MongoDB ObjectId prefix (default: 6a2fcd5ee5287fb776)")
+    parser.add_argument("--start", default="f69d30", help="Start counter (hex or full ID, default: f69d30)")
+    parser.add_argument("--end", default="f69dc0", help="End counter (hex or full ID, default: f69dc0)")
+    parser.add_argument("--delay", type=float, default=7.0, help="Delay in seconds between network requests (default: 7.0)")
+    parser.add_argument("--session-id", default="", help="Optional PIKKIT_SESSION_ID override")
+    parser.add_argument("--target-date", default=today_str, help=f"Target date to track/enrich DK games (default: today {today_str})")
+    parser.add_argument("--target-sport", default="", help="Optional sport filter (e.g. ncaafb, cfb, baseball)")
+    parser.add_argument("--save-cache", action="store_true", default=True, help="Save valid responses to pikkit_splits/ (default: True)")
+    parser.add_argument("--import-db", action="store_true", help="Only enrich existing sports.data records that have a dk_id already filled out")
+    parser.add_argument("--no-stop-when-done", action="store_true", help="Keep scanning full range even after all target day DK games are enriched")
+    parser.add_argument("--out-csv", default="discovered_pikkit_events.csv", help="CSV filename to save discovered games")
+    args = parser.parse_args()
+
+    target_date = args.target_date or today_str
+    load_dotenv()
+    session_id = args.session_id or os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
+
+    db_conn = None
+    db_cur = None
+    dk_target_games = []
+    if args.import_db:
+        try:
+            import psycopg2
+            from importers.import_pikkit_raw_json import DB_DSN
+            db_conn = psycopg2.connect(DB_DSN)
+            db_conn.autocommit = True
+            db_cur = db_conn.cursor()
+            print("🗄️  Connected to PostgreSQL (sports.data) for live enrichment of existing DK-seeded games.")
+            dk_target_games = get_target_date_dk_status(db_cur, target_date, args.target_sport)
+            enriched_cnt = sum(1 for g in dk_target_games if g["is_enriched"])
+            total_dk = len(dk_target_games)
+            print(f"🎯 Target Date [{target_date}]: {enriched_cnt}/{total_dk} DK games currently enriched.")
+            if total_dk > 0 and enriched_cnt < total_dk:
+                pending = [f"{g['away_team']} @ {g['home_team']} (ID: {g['id']})" for g in dk_target_games if not g["is_enriched"]]
+                print("   ⏳ Still pending enrichment:")
+                for p in pending:
+                    print(f"      - {p}")
+        except Exception as e:
+            print(f"Warning: Could not connect to DB: {e}", file=sys.stderr)
+
+    prefix = args.prefix.strip()
+    if len(prefix) > 18:
+        prefix = prefix[:18]
+
+    start_num = parse_counter(args.start)
+    end_num = parse_counter(args.end)
+
+    if start_num > end_num:
+        start_num, end_num = end_num, start_num
+
+    total_ids = (end_num - start_num) + 1
+    est_minutes = (total_ids * args.delay) / 60.0
+
+    print("=" * 70)
+    print("🔍 Pikkit Event ID Sequential Probe (with Smart Bisection Jump)")
+    print(f"Prefix:       {prefix}")
+    print(f"Range:        0x{start_num:06x} -> 0x{end_num:06x} ({total_ids} IDs)")
+    print(f"Delay:        {args.delay:.1f}s (applied only on uncached network calls)")
+    print(f"Target Date:  {target_date}")
+    if args.target_sport:
+        print(f"Target Sport: {args.target_sport}")
+    print("=" * 70 + "\n")
+
+    os.makedirs(REPO_DIR / "pikkit_splits", exist_ok=True)
+    os.makedirs(REPO_DIR / "pikkit_db/clean", exist_ok=True)
+
+    found_events = []
+    scanned = 0
+    cached_hits = 0
+    stopped_early = False
+
+    counter = start_num
+    try:
+        while counter <= end_num:
+            scanned += 1
+            event_id = f"{prefix}{counter:06x}"
+
+            # 1. Check local cache first: skip network & skip sleep!
+            cached_data, cached_path = find_cached_response_file(event_id)
+            if cached_data:
+                cached_hits += 1
+                event_data = cached_data
+                is_cached = True
+                status_code = 200
+            else:
+                sys.stdout.write(f"[{scanned}/{total_ids}] Probing {event_id} (0x{counter:06x})... ")
+                sys.stdout.flush()
+                event_data, status_code = fetch_event(event_id, session_id, delay=args.delay)
+                is_cached = False
+
+            if event_data:
+                info = event_data.get("info", {})
+                event_info = info.get("event_info", {})
+                home_team = event_info.get("home", {}).get("full", "")
+                away_team = event_info.get("away", {}).get("full", "")
+
+                league_info = event_info.get("league", {}) or {}
+                league = (league_info.get("short") or league_info.get("name") or "").upper()
+                sport_info = event_info.get("sport", {}) or {}
+                sport = (sport_info.get("short") or sport_info.get("name") or "").upper()
+
+                community = event_data.get("community", {}) or {}
+                total_wagered = community.get("total_wagered", 0)
+                num_picks = community.get("num_picks", 0)
+
+                # Date & Time resolution with UTC -> local (EDT -4) conversion
+                raw_time = info.get("start_time") or info.get("date") or event_info.get("start_date") or ""
+                local_date_str = ""
+                time_display = ""
+                if raw_time:
+                    try:
+                        clean_t = str(raw_time).replace("Z", "+00:00")
+                        dt_obj = datetime.fromisoformat(clean_t)
+                        if dt_obj.tzinfo:
+                            edt_tz = tz(timedelta(hours=-4))
+                            local_dt = dt_obj.astimezone(edt_tz)
+                        else:
+                            local_dt = dt_obj - timedelta(hours=4)
+                        local_date_str = local_dt.strftime("%Y-%m-%d")
+                        time_display = local_dt.strftime("%I:%M %p ET")
+                    except Exception:
+                        local_date_str = str(raw_time)[:10]
+
+                is_today = (local_date_str == target_date) or (target_date in str(raw_time))
+                today_flag = f"🔥 [{target_date}] " if is_today else ""
+                cache_flag = "[Cached] " if is_cached else ""
+
+                print(f"[{scanned}/{total_ids}] {cache_flag}✅ FOUND! {today_flag}{away_team} @ {home_team} | {league or sport} | {local_date_str} {time_display} | Vol: ${total_wagered:,.0f} ({num_picks} bets)")
+
+                # Save raw json cache if fetched over network
+                if not is_cached and args.save_cache:
+                    cache_file = REPO_DIR / f"pikkit_splits/response_{event_id}.json"
+                    with open(cache_file, "w", encoding="utf-8") as f:
+                        json.dump(event_data, f, indent=2)
+                    clean_gz = REPO_DIR / f"pikkit_db/clean/response_{event_id}.json.gz"
+                    with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
+                        json.dump(event_data, f_clean)
+
+                # Live DB Enrichment (ONLY for existing games that have dk_id filled out)
+                if db_cur and event_data:
+                    try:
+                        from importers.import_pikkit_raw_json import parse_single_pikkit_dict
+                        parsed = parse_single_pikkit_dict(event_data)
+                        if parsed:
+                            matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed)
+                            if matched_id:
+                                parsed["target_id"] = matched_id
+                                db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
+                                print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home}")
+                                # Mark in target list
+                                for g in dk_target_games:
+                                    if g["id"] == matched_id:
+                                        g["is_enriched"] = True
+                                        g["pk_id"] = event_id
+
+                                # Check if all target games for target_date are complete!
+                                if dk_target_games and not args.no_stop_when_done:
+                                    all_done = all(g["is_enriched"] for g in dk_target_games)
+                                    if all_done:
+                                        print(f"\n🎉 [COMPLETE] All {len(dk_target_games)} DraftKings games for {target_date} are now enriched with Pikkit data!")
+                                        print("Stopping probe early as requested.\n")
+                                        stopped_early = True
+                                        found_events.append({
+                                            "event_id": event_id,
+                                            "date": local_date_str or raw_time,
+                                            "time": time_display,
+                                            "raw_start_time": raw_time,
+                                            "league": league,
+                                            "sport": sport,
+                                            "away_team": away_team,
+                                            "home_team": home_team,
+                                            "total_wagered": total_wagered,
+                                            "num_picks": num_picks,
+                                        })
+                                        break
+                    except Exception as db_err:
+                        print(f"   ↳ [DB Error]: {db_err}", file=sys.stderr)
+
+                found_events.append({
+                    "event_id": event_id,
+                    "date": local_date_str or raw_time,
+                    "time": time_display,
+                    "raw_start_time": raw_time,
+                    "league": league,
+                    "sport": sport,
+                    "away_team": away_team,
+                    "home_team": home_team,
+                    "total_wagered": total_wagered,
+                    "num_picks": num_picks,
+                })
+                counter += 1
+            elif not is_cached:
+                if status_code == 500:
+                    print("⚠️ Status 500 (Unallocated Space)")
+                    if counter < end_num:
+                        next_active = bisection_find_next_active(counter, end_num, prefix, session_id, args.delay)
+                        if next_active is not None:
+                            counter = next_active
+                            continue
+                        else:
+                            break
+                    counter += 1
+                elif status_code == 404:
+                    print("❌ 404 Not Found")
+                    counter += 1
+                elif status_code == 403:
+                    print("⛔ 403 Forbidden (Check PIKKIT_SESSION_ID)")
+                    counter += 1
+                else:
+                    print(f"⚠️ Status {status_code}")
+                    counter += 1
+
+    except KeyboardInterrupt:
+        print("\n\n⏹️  Probe paused by user. Saving discovered events so far...")
+
+    if db_conn and db_cur:
+        # Final status report for target_date
+        print("\n" + "=" * 60)
+        print(f"📊 DraftKings Games Status for {target_date}:")
+        final_status = get_target_date_dk_status(db_cur, target_date, args.target_sport)
+        enriched_count = sum(1 for g in final_status if g["is_enriched"])
+        total_count = len(final_status)
+        for g in final_status:
+            status_tag = f"✅ [ENRICHED] (PK: {g['pk_id']})" if g["is_enriched"] else "⏳ [PENDING]"
+            print(f"  - {status_tag:<32} {g['away_team']} @ {g['home_team']} (ID: {g['id']})")
+        print(f"\nTotal Enriched for {target_date}: {enriched_count}/{total_count}")
+        print("=" * 60)
+        db_conn.close()
+
+    if db_conn:
+        db_conn.close()
+
+    # Write CSV summary
+    if found_events:
+        import csv
+        csv_path = REPO_DIR / args.out_csv
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=["event_id", "date", "time", "raw_start_time", "league", "sport", "away_team", "home_team", "total_wagered", "num_picks"])
+            writer.writeheader()
+            writer.writerows(found_events)
+        print(f"\n📁 Saved {len(found_events)} discovered events to {csv_path}")
+
+    print("\n" + "=" * 50)
+    print("Probe Summary:")
+    print(f"  IDs Scanned:       {scanned}/{total_ids}")
+    print(f"  Cached Fast-Hits:  {cached_hits}")
+    print(f"  Events Discovered: {len(found_events)}")
+    if args.target_date:
+        matching_date = sum(1 for e in found_events if args.target_date in e["date"])
+        print(f"  Matching '{args.target_date}': {matching_date}")
+    print("=" * 50)
+
+
+if __name__ == "__main__":
+    main()
+
