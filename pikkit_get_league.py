@@ -139,8 +139,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
     while True:
         params = {
             "league": sport,
-            # "date": date_str,
-            "date": "1",
+            "date": date_str,
             "utc_hour_offset": utc_hour_offset,
             "offset": offset
         }

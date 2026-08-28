@@ -379,6 +379,7 @@ def main():
     parser.add_argument("--target-date", default=today_str, help=f"Target date to track/enrich DK games (default: today {today_str})")
     parser.add_argument("--target-sport", default="", help="Optional sport filter (e.g. ncaafb, cfb, baseball)")
     parser.add_argument("--save-cache", action="store_true", default=True, help="Save valid responses to pikkit_splits/ (default: True)")
+    parser.add_argument("--linear", "--no-jump", dest="linear", action="store_true", help="Scan sequentially ID-by-ID without bisection jumps")
     parser.add_argument("--import-db", action="store_true", help="Only enrich existing sports.data records that have a dk_id already filled out")
     parser.add_argument("--no-stop-when-done", action="store_true", help="Keep scanning full range even after all target day DK games are enriched")
     parser.add_argument("--out-csv", default="discovered_pikkit_events.csv", help="CSV filename to save discovered games")
@@ -565,7 +566,7 @@ def main():
             elif not is_cached:
                 if status_code == 500:
                     print("⚠️ Status 500 (Unallocated Space)")
-                    if counter < end_num:
+                    if not args.linear and (end_num - counter) > 200:
                         next_active = bisection_find_next_active(counter, end_num, prefix, session_id, args.delay)
                         if next_active is not None:
                             counter = next_active

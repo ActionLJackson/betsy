@@ -131,23 +131,34 @@ def clean_team_code(code):
     return TEAM_CODE_MAPPING.get(normalized, normalized)
 
 
-def extract_competitor_aliases(comp):
+from cfb_team_map import generate_dynamic_cfb_aliases
+
+
+def extract_competitor_aliases(comp, sport=""):
     aliases = set()
     abbr = clean_team_code(comp.get("abbreviation") or comp.get("abbr") or "")
+    market = clean_team_code(comp.get("market") or "")
+    name = str(comp.get("name") or "").strip()
+
     if abbr:
         aliases.add(abbr)
         for a in get_team_aliases(abbr):
             aliases.add(a)
-    market = clean_team_code(comp.get("market") or "")
     if market:
         aliases.add(market.upper())
         for a in get_team_aliases(market):
             aliases.add(a)
-    name = str(comp.get("name") or "").strip()
     if name:
         aliases.add(name.upper())
     if market and name:
         aliases.add(f"{market} {name}".upper())
+
+    # If College Football, generate full dynamic and translation aliases
+    if str(sport).lower() in ("ncaafb", "cfb", "ncaaf", "college-football"):
+        cfb_aliases = generate_dynamic_cfb_aliases(market, name, abbr)
+        for a in cfb_aliases:
+            aliases.add(a.upper())
+
     return [a.upper() for a in aliases if a]
 
 
@@ -163,7 +174,7 @@ def parse_percentage(value):
     return percentage
 
 
-def event_values(match, within_minutes=300):
+def event_values(match, within_minutes=300, sport=""):
     sbd_id = match.get("id")
     competitors = match.get("competitors") or {}
     home = competitors.get("home") or {}
@@ -202,8 +213,8 @@ def event_values(match, within_minutes=300):
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
         "home_team": home_code,
-        "away_team_aliases": extract_competitor_aliases(away),
-        "home_team_aliases": extract_competitor_aliases(home),
+        "away_team_aliases": extract_competitor_aliases(away, sport=sport),
+        "home_team_aliases": extract_competitor_aliases(home, sport=sport),
         "game_date": game_date,
         "game_time": game_time,
         "tickets_spread": parse_percentage(away_spread.get("betsPercentage")),
@@ -276,7 +287,7 @@ def main():
             sport_parsed = 0
             for match in matches:
                 try:
-                    vals = event_values(match, within_minutes=args.within_minutes)
+                    vals = event_values(match, within_minutes=args.within_minutes, sport=sport)
                     if vals:
                         vals["within_minutes"] = args.within_minutes
                         parsed_games.append(vals)

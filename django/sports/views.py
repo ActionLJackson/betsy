@@ -1106,7 +1106,7 @@ def analysis_queue(request):
         total_score = 0.0
         scored_count = 0
 
-        for provider in ['openai', 'gemini', 'gpt_oss', 'grok', 'kimi']:
+        for provider in ['openai', 'gemini', 'claude', 'gpt_oss', 'grok', 'kimi']:
             attempt = attempts_by_provider.get(provider)
             status = 'not_started'
             score = None

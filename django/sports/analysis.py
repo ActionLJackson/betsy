@@ -768,7 +768,7 @@ def build_analysis_queue_model_correlation():
         'openai': 'OpenAI',
         'gemini': 'Gemini',
         'gpt_oss': 'GPT-OSS 120B',
-        'claude': 'Claude',
+        'claude': 'Claude Opus 4.6',
         'grok': 'Grok',
         'kimi': 'Kimi',
         'avg': 'Consensus (Avg)',

@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""
+Comprehensive College Football (CFB / NCAAF) Team Translations & Dynamic Alias Generator
+========================================================================================
+Maps SBD 3/4-letter abbreviations, full market names, mascots, and sports betting conventions
+(e.g., DraftKings, Circa, Pikkit, VSiN) into a unified set of matchable aliases.
+"""
+
+import re
+
+# Comprehensive custom dictionary for FBS, FCS, and common Betting Naming Conventions
+CFB_CUSTOM_MAP = {
+    # SEC
+    "ALA": ["ALABAMA", "CRIMSON TIDE", "BAMA", "ALA", "UA"],
+    "UGA": ["GEORGIA", "BULLDOGS", "DAWGS", "UGA"],
+    "TEX": ["TEXAS", "LONGHORNS", "HORNS", "TEX", "UT"],
+    "OU": ["OKLAHOMA", "SOONERS", "OKLA", "OU"],
+    "LSU": ["LSU", "LOUISIANA STATE", "TIGERS", "BAYOU BENGALS"],
+    "TENN": ["TENNESSEE", "VOLUNTEERS", "VOLS", "TENN", "UT"],
+    "AUB": ["AUBURN", "TIGERS", "WAR EAGLE", "AUB"],
+    "FLA": ["FLORIDA", "GATORS", "FLA", "UF"],
+    "TAMU": ["TEXAS A&M", "TEXAS A&M AGGIES", "AGGIES", "TAMU", "TX A&M", "TEXAS A & M"],
+    "MSU": ["MISSISSIPPI STATE", "MISSISSIPPI ST", "MISS ST", "BULLDOGS", "MSU"],
+    "MISS": ["MISSISSIPPI", "OLE MISS", "REBELS", "MISS"],
+    "MIZ": ["MISSOURI", "TIGERS", "MIZZOU", "MIZ"],
+    "UK": ["KENTUCKY", "WILDCATS", "UK"],
+    "SCAR": ["SOUTH CAROLINA", "S CAROLINA", "GAMECOCKS", "SCAR", "USC"],
+    "ARK": ["ARKANSAS", "RAZORBACKS", "HOGS", "ARK"],
+    "VAND": ["VANDERBILT", "COMMODORES", "VANDY", "VAN", "VAND"],
+
+    # Big Ten
+    "OSU": ["OHIO STATE", "OHIO ST", "BUCKEYES", "OSU"],
+    "MICH": ["MICHIGAN", "WOLVERINES", "MICH", "U-M"],
+    "PSU": ["PENN STATE", "PENN ST", "NITTANY LIONS", "PSU"],
+    "ORE": ["OREGON", "DUCKS", "ORE", "UO"],
+    "USC": ["USC", "SOUTHERN CALIFORNIA", "TROJANS"],
+    "WASH": ["WASHINGTON", "WASHINGTON U", "HUSKIES", "UW", "WASH"],
+    "WIS": ["WISCONSIN", "BADGERS", "WISC", "WIS", "UW"],
+    "IOWA": ["IOWA", "HAWKEYES", "IOWA", "UI"],
+    "NEB": ["NEBRASKA", "CORNHUSKERS", "HUSKERS", "NEB"],
+    "MINN": ["MINNESOTA", "GOLDEN GOPHERS", "MINN"],
+    "ILL": ["ILLINOIS", "FIGHTING ILLINI", "ILL", "UIUC"],
+    "PUR": ["PURDUE", "BOILERMAKERS", "PUR"],
+    "IND": ["INDIANA", "INDIANA U", "HOOSIERS", "IND", "IU"],
+    "NW": ["NORTHWESTERN", "WILDCATS", "NW", "NU"],
+    "MICHST": ["MICHIGAN STATE", "MICHIGAN ST", "SPARTANS", "MSU"],
+    "MARY": ["MARYLAND", "TERRAPINS", "TERPS", "MD", "MARY", "UMD"],
+    "RUTG": ["RUTGERS", "SCARLET KNIGHTS", "RUTG", "RU"],
+    "UCLA": ["UCLA", "BRUINS", "UCLA"],
+
+    # ACC & Notre Dame
+    "ND": ["NOTRE DAME", "FIGHTING IRISH", "ND"],
+    "FSU": ["FLORIDA STATE", "FLORIDA ST", "SEMINOLES", "NOLES", "FSU"],
+    "CLEM": ["CLEMSON", "TIGERS", "CLEM"],
+    "MIA": ["MIAMI", "MIAMI (FL)", "MIAMI FL", "MIAMI FLORIDA", "HURRICANES", "CANES", "MIA", "UM"],
+    "UNC": ["NORTH CAROLINA", "N CAROLINA", "TAR HEELS", "UNC"],
+    "NCST": ["NORTH CAROLINA STATE", "NORTH CAROLINA ST", "NC STATE", "NC ST", "WOLFPACK", "NCST"],
+    "DUKE": ["DUKE", "BLUE DEVILS", "DUKE"],
+    "WAKE": ["WAKE FOREST", "DEMON DEACONS", "WAKE", "WF"],
+    "VA": ["VIRGINIA", "CAVALIERS", "HOOS", "VA", "UVA"],
+    "VT": ["VIRGINIA TECH", "HOKIES", "VT"],
+    "PITT": ["PITTSBURGH", "PITTSBURGH U", "PANTHERS", "PITT"],
+    "GT": ["GEORGIA TECH", "YELLOW JACKETS", "GT"],
+    "LOU": ["LOUISVILLE", "CARDINALS", "CARDS", "LOU"],
+    "BC": ["BOSTON COLLEGE", "EAGLES", "BC"],
+    "SYR": ["SYRACUSE", "ORANGE", "SYR"],
+    "SMU": ["SMU", "SOUTHERN METHODIST", "MUSTANGS"],
+    "STAN": ["STANFORD", "CARDINAL", "STAN"],
+    "CAL": ["CALIFORNIA", "GOLDEN BEARS", "CAL"],
+
+    # Big 12
+    "UTAH": ["UTAH", "UTES", "UTAH"],
+    "COLO": ["COLORADO", "BUFFALOES", "BUFFS", "COLO", "CU"],
+    "ARIZ": ["ARIZONA", "WILDCATS", "ARIZ", "UA"],
+    "ASU": ["ARIZONA STATE", "ARIZONA ST", "SUN DEVILS", "ASU"],
+    "KSU": ["KANSAS STATE", "KANSAS ST", "WILDCATS", "KSU"],
+    "KU": ["KANSAS", "JAYHAWKS", "KU"],
+    "ISU": ["IOWA STATE", "IOWA ST", "CYCLONES", "ISU"],
+    "OKST": ["OKLAHOMA STATE", "OKLAHOMA ST", "COWBOYS", "OKST", "OSU"],
+    "TCU": ["TCU", "TEXAS CHRISTIAN", "HORNED FROGS"],
+    "BAY": ["BAYLOR", "BEARS", "BAY"],
+    "TTU": ["TEXAS TECH", "RED RAIDERS", "TTU"],
+    "WVU": ["WEST VIRGINIA", "W VIRGINIA", "MOUNTAINEERS", "WVU"],
+    "CIN": ["CINCINNATI", "CINCINNATI U", "BEARCATS", "CIN", "UC"],
+    "HOU": ["HOUSTON", "HOUSTON U", "COUGARS", "HOU", "UH"],
+    "UCF": ["UCF", "CENTRAL FLORIDA", "C FLORIDA", "KNIGHTS"],
+    "BYU": ["BYU", "BRIGHAM YOUNG", "COUGARS"],
+
+    # Group of 5 & Pac-12
+    "ORST": ["OREGON STATE", "OREGON ST", "BEAVERS", "ORST", "OSU"],
+    "WSU": ["WASHINGTON STATE", "WASHINGTON ST", "COUGARS", "WSU", "WAZZU"],
+    "BSU": ["BOISE STATE", "BOISE ST", "BRONCOS", "BSU"],
+    "FRES": ["FRESNO STATE", "FRESNO ST", "BULLDOGS", "FRES", "FS"],
+    "SDSU": ["SAN DIEGO STATE", "SAN DIEGO ST", "AZTECS", "SDSU"],
+    "SJSU": ["SAN JOSE STATE", "SAN JOSE ST", "SPARTANS", "SJSU"],
+    "UNLV": ["UNLV", "NEVADA LAS VEGAS", "REBELS"],
+    "NEV": ["NEVADA", "WOLF PACK", "NEV"],
+    "USU": ["UTAH STATE", "UTAH ST", "AGGIES", "USU"],
+    "WYO": ["WYOMING", "COWBOYS", "WYO"],
+    "HAW": ["HAWAII", "RAINBOW WARRIORS", "HAW", "UH"],
+    "CSU": ["COLORADO STATE", "COLORADO ST", "RAMS", "CSU"],
+    "UNM": ["NEW MEXICO", "LOBOS", "UNM"],
+    "AFA": ["AIR FORCE", "FALCONS", "AFA"],
+    "MEM": ["MEMPHIS", "TIGERS", "MEM"],
+    "TULN": ["TULANE", "GREEN WAVE", "TULN", "TU"],
+    "UTSA": ["UTSA", "TEXAS-SAN ANTONIO", "TEXAS SAN ANTONIO", "TX SAN ANTONIO", "ROADRUNNERS"],
+    "USF": ["USF", "SOUTH FLORIDA", "S FLORIDA", "BULLS"],
+    "FAU": ["FAU", "FLORIDA ATLANTIC", "FL ATLANTIC", "OWLS"],
+    "ECU": ["EAST CAROLINA", "E CAROLINA", "PIRATES", "ECU"],
+    "TEM": ["TEMPLE", "OWLS", "TEM"],
+    "TUL": ["TULSA", "GOLDEN HURRICANE", "TUL"],
+    "UAB": ["UAB", "ALABAMA-BIRMINGHAM", "ALABAMA BIRMINGHAM", "BLAZERS"],
+    "UNT": ["NORTH TEXAS", "N TEXAS", "MEAN GREEN", "UNT"],
+    "RICE": ["RICE", "OWLS", "RICE"],
+    "CLT": ["CHARLOTTE", "49ERS", "CLT"],
+    "APP": ["APP STATE", "APPALACHIAN STATE", "APPALACHIAN ST", "APP ST", "MOUNTAINEERS", "APP"],
+    "CCU": ["COASTAL CAROLINA", "COASTAL CAR", "CHANTICLEERS", "CCU"],
+    "JMU": ["JAMES MADISON", "DUKES", "JMU"],
+    "MRSH": ["MARSHALL", "THUNDERING HERD", "MRSH", "MU"],
+    "GASO": ["GEORGIA SOUTHERN", "GA SOUTHERN", "EAGLES", "GASO"],
+    "GAST": ["GEORGIA STATE", "GEORGIA ST", "GA STATE", "PANTHERS", "GAST"],
+    "ODU": ["OLD DOMINION", "MONARCHS", "ODU"],
+    "TROY": ["TROY", "TROJANS", "TROY"],
+    "USA": ["SOUTH ALABAMA", "S ALABAMA", "JAGUARS", "USA"],
+    "ULL": ["LOUISIANA", "LOUISIANA-LAFAYETTE", "UL LAFAYETTE", "LA LAFAYETTE", "RAGIN CAJUNS", "ULL", "LA"],
+    "ULM": ["LOUISIANA-MONROE", "UL MONROE", "LA MONROE", "WARHAWKS", "ULM"],
+    "TXST": ["TEXAS STATE", "TEXAS ST", "BOBCATS", "TXST"],
+    "ARST": ["ARKANSAS STATE", "ARKANSAS ST", "RED WOLVES", "ARST", "ASU"],
+    "SO-MS": ["SOUTHERN MISS", "SOUTHERN MISSISSIPPI", "S MISSISSIPPI", "S MISS", "GOLDEN EAGLES", "USM", "SO-MS"],
+    "LIB": ["LIBERTY", "FLAMES", "LIB"],
+    "WKU": ["WESTERN KENTUCKY", "WESTERN KY", "W KENTUCKY", "HILLTOPPERS", "WKU"],
+    "MTSU": ["MIDDLE TENNESSEE", "MIDDLE TENN ST", "MIDDLE TENNESSEE ST", "BLUE RAIDERS", "MTSU", "MT"],
+    "LT": ["LOUISIANA TECH", "LA TECH", "BULLDOGS", "LT", "LATECH"],
+    "UTEP": ["UTEP", "TEXAS-EL PASO", "TEXAS EL PASO", "TX EL PASO", "MINERS"],
+    "NMSU": ["NEW MEXICO STATE", "NEW MEXICO ST", "AGGIES", "NMSU"],
+    "SHSU": ["SAM HOUSTON", "SAM HOUSTON STATE", "SAM HOUSTON ST", "BEARKATS", "SHSU"],
+    "JSU": ["JACKSONVILLE STATE", "JACKSONVILLE ST", "GAMECOCKS", "JSU"],
+    "KSU_GA": ["KENNESAW STATE", "KENNESAW ST", "OWLS", "KSU"],
+    "FIU": ["FIU", "FLORIDA INTERNATIONAL", "FL INTERNATIONAL", "FLORIDA INTL", "FL INTL", "PANTHERS"],
+    "TOL": ["TOLEDO", "ROCKETS", "TOL"],
+    "M-OH": ["MIAMI (OH)", "MIAMI OH", "MIAMI (OHIO)", "MIAMI OHIO", "REDHAWKS", "M-OH"],
+    "OHIO": ["OHIO", "OHIO U", "BOBCATS", "OHIO"],
+    "BGSU": ["BOWLING GREEN", "FALCONS", "BGSU", "BG"],
+    "AKR": ["AKRON", "ZIPS", "AKR"],
+    "BUFF": ["BUFFALO", "BULLS", "BUFF", "UB"],
+    "NIU": ["NORTHERN ILLINOIS", "NORTHERN IL", "NO ILLINOIS", "N ILLINOIS", "HUSKIES", "NIU"],
+    "WMU": ["WESTERN MICHIGAN", "W MICHIGAN", "BRONCOS", "WMU"],
+    "CMU": ["CENTRAL MICHIGAN", "C MICHIGAN", "CHIPPEWAS", "CMU"],
+    "EMU": ["EASTERN MICHIGAN", "E MICHIGAN", "EAGLES", "EMU"],
+    "BALL": ["BALL STATE", "BALL ST", "CARDINALS", "BALL", "BSU"],
+    "KENT": ["KENT STATE", "KENT ST", "GOLDEN FLASHES", "KENT", "KSU"],
+    "CONN": ["UCONN", "CONNECTICUT", "HUSKIES", "CONN"],
+    "MASS": ["UMASS", "MASSACHUSETTS", "MINUTEMEN", "MASS"],
+    "ARMY": ["ARMY", "BLACK KNIGHTS", "ARMY WEST POINT", "ARMY"],
+    "NAVY": ["NAVY", "MIDSHIPMEN", "NAVY"],
+
+    # FCS Schools
+    "NDSU": ["NORTH DAKOTA STATE", "NORTH DAKOTA ST", "BISON", "NDSU"],
+    "SDSU_FCS": ["SOUTH DAKOTA STATE", "SOUTH DAKOTA ST", "JACKRABBITS", "SDSU"],
+    "UND": ["NORTH DAKOTA", "FIGHTING HAWKS", "UND"],
+    "USD": ["SOUTH DAKOTA", "COYOTES", "USD"],
+    "MONT": ["MONTANA", "GRIZZLIES", "GRIZ", "MONT"],
+    "MTST": ["MONTANA STATE", "MONTANA ST", "BOBCATS", "MTST"],
+    "IDHO": ["IDAHO", "VANDALS", "IDHO", "UI"],
+    "IDST": ["IDAHO STATE", "IDAHO ST", "BENGALS", "IDST", "ISU"],
+    "WEB": ["WEBER STATE", "WEBER ST", "WILDCATS", "WEB", "WSU"],
+    "SAC": ["SACRAMENTO STATE", "SACRAMENTO ST", "SAC STATE", "CS SACRAMENTO", "CAL STATE SACRAMENTO", "HORNETS", "SAC"],
+    "UCD": ["UC DAVIS", "AGGIES", "UCD"],
+    "EWU": ["EASTERN WASHINGTON", "E WASHINGTON", "EAGLES", "EWU"],
+    "NAU": ["NORTHERN ARIZONA", "N ARIZONA", "LUMBERJACKS", "NAU"],
+    "UNCO": ["NORTHERN COLORADO", "N COLORADO", "BEARS", "UNCO", "UNC"],
+    "PRST": ["PORTLAND STATE", "PORTLAND ST", "VIKINGS", "PRST", "PSU"],
+    "CP": ["CAL POLY", "MUSTANGS", "CP"],
+    "SUU": ["SOUTHERN UTAH", "S UTAH", "THUNDERBIRDS", "SUU"],
+    "UTU": ["UTAH TECH", "TRAILBLAZERS", "UTU"],
+    "TAR": ["TARLETON STATE", "TARLETON ST", "TARLETON", "TEXANS", "TAR"],
+    "ACU": ["ABILENE CHRISTIAN", "ABILENE CHR", "WILDCATS", "ACU"],
+    "SFA": ["STEPHEN F. AUSTIN", "STEPHEN F AUSTIN", "LUMBERJACKS", "SFA"],
+    "CARK": ["CENTRAL ARKANSAS", "C ARKANSAS", "BEARS", "CARK", "UCA"],
+    "EKU": ["EASTERN KENTUCKY", "E KENTUCKY", "COLONELS", "EKU"],
+    "APSU": ["AUSTIN PEAY", "GOVERNORS", "APSU", "PEAY"],
+    "UNA": ["NORTH ALABAMA", "N ALABAMA", "LIONS", "UNA"],
+    "UTM": ["TENNESSEE-MARTIN", "TENNESSEE MARTIN", "UT MARTIN", "UT-MARTIN", "SKYHAWKS", "UTM"],
+    "SEMO": ["SOUTHEAST MISSOURI", "SOUTHEAST MISSOURI STATE", "SE MISSOURI", "SEMO", "REDHAWKS"],
+    "EIU": ["EASTERN ILLINOIS", "E ILLINOIS", "PANTHERS", "EIU"],
+    "SIU": ["SOUTHERN ILLINOIS", "S ILLINOIS", "SALUKIS", "SIU"],
+    "ILST": ["ILLINOIS STATE", "ILLINOIS ST", "REDBIRDS", "ILST", "ISU"],
+    "INST": ["INDIANA STATE", "INDIANA ST", "SYCAMORES", "INST", "ISU"],
+    "MOST": ["MISSOURI STATE", "MISSOURI ST", "BEARS", "MOST", "MSU"],
+    "MURR": ["MURRAY STATE", "MURRAY ST", "RACERS", "MURR"],
+    "YSU": ["YOUNGSTOWN STATE", "YOUNGSTOWN ST", "PENGUINS", "YSU"],
+    "UNI": ["NORTHERN IOWA", "N IOWA", "PANTHERS", "UNI"],
+    "WIU": ["WESTERN ILLINOIS", "W ILLINOIS", "LEATHERNECKS", "WIU"],
+    "CHAT": ["CHATTANOOGA", "MOCS", "CHAT", "UTC"],
+    "ETSU": ["ETSU", "EAST TENNESSEE STATE", "E TENNESSEE ST", "BUCCANEERS"],
+    "FUR": ["FURMAN", "PALADINS", "FUR"],
+    "MER": ["MERCER", "BEARS", "MER"],
+    "SAM": ["SAMFORD", "BULLDOGS", "SAM"],
+    "CIT": ["THE CITADEL", "CITADEL", "BULLDOGS", "CIT"],
+    "WOF": ["WOFFORD", "TERRIERS", "WOF"],
+    "WCU": ["WESTERN CAROLINA", "W CAROLINA", "CATAMOUNTS", "WCU"],
+    "VMI": ["VMI", "KEYDETS", "VMI"],
+    "VILL": ["VILLANOVA", "WILDCATS", "VILL"],
+    "ALBY": ["ALBANY", "UNIVERSITY AT ALBANY", "GREAT DANES", "ALBY"],
+    "UNH": ["NEW HAMPSHIRE", "WILDCATS", "UNH"],
+    "URI": ["RHODE ISLAND", "RAMS", "URI"],
+    "ME": ["MAINE", "BLACK BEARS", "ME"],
+    "TOWS": ["TOWSON", "TIGERS", "TOWS"],
+    "STON": ["STONY BROOK", "SEAWOLVES", "STON"],
+    "MONM": ["MONMOUTH", "HAWKS", "MONM"],
+    "ELON": ["ELON", "PHOENIX", "ELON"],
+    "WM": ["WILLIAM & MARY", "WILLIAM AND MARY", "TRIBE", "WM", "W&M"],
+    "RICH": ["RICHMOND", "SPIDERS", "RICH", "UR"],
+    "DEL": ["DELAWARE", "FIGHTING BLUE HENS", "DEL", "UD"],
+    "HAMP": ["HAMPTON", "PIRATES", "HAMP"],
+    "NCAT": ["NORTH CAROLINA A&T", "N CAROLINA A&T", "NC A&T", "AGGIES", "NCAT"],
+    "CAMP": ["CAMPBELL", "FIGHTING CAMELS", "CAMP"],
+    "LAF": ["LAFAYETTE", "LEOPARDS", "LAF"],
+    "LEH": ["LEHIGH", "MOUNTAIN HAWKS", "LEH"],
+    "HOLY": ["HOLY CROSS", "CRUSADERS", "HC", "HOLY"],
+    "COLG": ["COLGATE", "RAIDERS", "COLG"],
+    "FOR": ["FORDHAM", "RAMS", "FOR"],
+    "BUCK": ["BUCKNELL", "BISON", "BUCK"],
+    "GTWN": ["GEORGETOWN", "HOYAS", "GTWN"],
+    "HCU": ["HOUSTON CHRISTIAN", "HUSKIES", "HCU"],
+    "SELA": ["SOUTHEASTERN LOUISIANA", "SE LOUISIANA", "LIONS", "SELA"],
+    "MCN": ["MCNEESE", "MCNEESE STATE", "MCNEESE ST", "COWBOYS", "MCN"],
+    "NICH": ["NICHOLLS", "NICHOLLS STATE", "NICHOLLS ST", "COLONELS", "NICH"],
+    "NWST": ["NORTHWESTERN STATE", "NORTHWESTERN ST", "NW STATE", "NW ST", "DEMONS", "NWST"],
+    "UIW": ["INCARNATE WORD", "CARDINALS", "UIW"],
+    "LAM": ["LAMAR", "CARDINALS", "LAM"],
+    "TAMUC": ["TEXAS A&M-COMMERCE", "TEXAS A&M COMMERCE", "EAST TEXAS A&M", "LIONS", "TAMUC"],
+    "WEBB": ["GARDNER-WEBB", "GARDNER WEBB", "RUNNIN' BULLDOGS", "RUNNIN BULLDOGS", "WEBB", "GWU"],
+    "CHSO": ["CHARLESTON SOUTHERN", "BUCCANEERS", "CHSO", "CSU"],
+    "LINW": ["LINDENWOOD", "LIONS", "LINW"],
+    "MHU": ["MERCY HURST", "MERCYHURST", "LAKERS", "MHU"],
+    "MVSU": ["MISSISSIPPI VALLEY STATE", "MISS VALLEY ST", "MISS VALLEY STATE", "MISSISSIPPI VALLEY ST", "DELTA DEVILS", "MVSU"],
+    "UWGA": ["WEST GEORGIA", "W GEORGIA", "W. GEORGIA", "WOLVES", "UWGA"],
+    "WFA": ["WEST FLORIDA", "W FLORIDA", "W. FLORIDA", "ARGONAUTS", "WFA"],
+    "DSU": ["DELAWARE STATE", "DELAWARE ST", "HORNETS", "DSU"],
+}
+
+
+def generate_dynamic_cfb_aliases(market, name, abbr):
+    """
+    Generates all plausible string representations of a CFB team given market, mascot name, and abbreviation.
+    """
+    aliases = set()
+    abbr_clean = str(abbr or "").upper().strip()
+    market_clean = str(market or "").upper().strip()
+    name_clean = str(name or "").upper().strip()
+
+    if abbr_clean:
+        aliases.add(abbr_clean)
+
+    if market_clean:
+        aliases.add(market_clean)
+        clean_m = re.sub(r"[^\w\s]", " ", market_clean)
+        clean_m = " ".join(clean_m.split())
+        aliases.add(clean_m)
+
+        # State abbreviations
+        if " STATE" in market_clean:
+            aliases.add(market_clean.replace(" STATE", " ST"))
+            aliases.add(market_clean.replace(" STATE", " ST."))
+            aliases.add(market_clean.replace(" STATE", " St"))
+        if " ST" in market_clean:
+            aliases.add(market_clean.replace(" ST", " STATE"))
+
+        # Directional abbreviations
+        dir_maps = [
+            ("EASTERN ", "E "), ("WESTERN ", "W "), ("SOUTHERN ", "S "),
+            ("NORTHERN ", "N "), ("CENTRAL ", "C "), ("SOUTHEASTERN ", "SE "),
+            ("NORTHWESTERN ", "NW "), ("NORTHEASTERN ", "NE "), ("SOUTHWESTERN ", "SW "),
+            ("EAST ", "E "), ("WEST ", "W "), ("SOUTH ", "S "), ("NORTH ", "N ")
+        ]
+        for full_dir, short_dir in dir_maps:
+            if full_dir in market_clean:
+                s_name = market_clean.replace(full_dir, short_dir)
+                aliases.add(s_name)
+                if " STATE" in market_clean:
+                    aliases.add(s_name.replace(" STATE", " ST"))
+                    aliases.add(s_name.replace(" STATE", " ST."))
+            if short_dir in market_clean:
+                l_name = market_clean.replace(short_dir, full_dir)
+                aliases.add(l_name)
+                if " ST" in market_clean:
+                    aliases.add(l_name.replace(" ST", " STATE"))
+
+        # Hyphens, ampersands, punctuation
+        if "-" in market_clean:
+            aliases.add(market_clean.replace("-", " "))
+        if "&" in market_clean:
+            aliases.add(market_clean.replace("&", "AND"))
+            aliases.add(market_clean.replace("&", " "))
+
+    if name_clean:
+        aliases.add(name_clean)
+        clean_n = re.sub(r"[^\w\s]", " ", name_clean)
+        aliases.add(" ".join(clean_n.split()))
+
+    if market_clean and name_clean:
+        aliases.add(f"{market_clean} {name_clean}")
+        if " STATE" in market_clean:
+            aliases.add(f"{market_clean.replace(' STATE', ' ST')} {name_clean}")
+
+    # Check custom CFB mappings
+    for k, custom_list in CFB_CUSTOM_MAP.items():
+        if abbr_clean and abbr_clean == k:
+            for item in custom_list:
+                aliases.add(item.upper())
+        elif market_clean and any(item.upper() in market_clean or market_clean in item.upper() for item in custom_list):
+            for item in custom_list:
+                aliases.add(item.upper())
+
+    return [a for a in aliases if a]
