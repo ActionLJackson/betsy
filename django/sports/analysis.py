@@ -42,13 +42,6 @@ PROVIDERS = {
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
         "default_timeout": 900,
     },
-    # "gpt_oss": {
-    #     "label": "GPT-OSS 120B",
-    #     "directory": "gpt-oss",
-    #     "script": "gpt-oss-120b.sh",
-    #     "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
-    #     "default_timeout": 1800,
-    # },
     "claude": {
         "label": "Claude Opus 4.6",
         "directory": "claude",
@@ -56,7 +49,13 @@ PROVIDERS = {
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
-    
+    "grok": {
+        "label": "Grok 4.6",
+        "directory": "grok",
+        "script": "grok-4.5.sh",
+        "timeout_env": "GROK_ANALYSIS_TIMEOUT",
+        "default_timeout": 900,
+    },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
 ACTIVE_STATUSES = (

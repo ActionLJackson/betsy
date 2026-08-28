@@ -1498,10 +1498,15 @@ select {
     font-size: 1.2rem;
 }
 
-.raw-market-grid,
-.model-analysis-grid {
+.raw-market-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.model-analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.75rem;
 }
 

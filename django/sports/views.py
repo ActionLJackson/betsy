@@ -495,6 +495,8 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("10", "Last 10 Days"),
         ("14", "Last 14 Days"),
         ("30", "Last 30 Days"),
+        ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
+        ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
     start_date = None
     end_date = None
@@ -506,7 +508,17 @@ def _render_board(request, is_historical=False, is_beta=False):
             days_str = "today_yesterday"
         selected_days = days_str
 
-        if days_str == "today_yesterday":
+        if days_str == "2025_health_nfl_nba":
+            selected_date = date(2025, 12, 14)
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str == "2025_health_dec07":
+            selected_date = date(2025, 12, 7)
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str == "today_yesterday":
             start_date = today_dt - timedelta(days=1)
             end_date = today_dt
             lookback_days = 1
@@ -521,7 +533,10 @@ def _render_board(request, is_historical=False, is_beta=False):
             start_date = None
             end_date = None
 
-        date_choices = []
+        date_choices = [
+            ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
+            ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
+        ]
         max_dt_choices = max(lookback_days, 3)
         for i in range(max_dt_choices + 1):  # Today (0) down to max_dt_choices days ago
             dt_i = today_dt - timedelta(days=i)

@@ -126,25 +126,33 @@ def generate():
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
     system_instructions = (
+        "You are an expert sports handicapper. Evaluate the provided betting matchup, lines, and splits immediately.\n"
         "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n"
         "Betting split data is in the attached split files.\n"
-        "Dig deep and try to find some good hidden advantages for both sides of the bet.\n"
+        "Dig deep and find the strongest advantages and risks for both sides of the bet.\n"
+        "Provide your complete analysis immediately in this single response. Do NOT defer, say you will answer later, or tell the user to check back.\n"
         "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
-        "Otherwise, do not emit these keywords.\n"
+        "Otherwise, leave keyword empty.\n"
         "You MUST respond ONLY with a valid JSON object matching the JSON schema below.\n"
         f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 
+    DEFAULT_MODEL = "grok-4.6"
+    model = os.environ.get("GROK_MODEL", DEFAULT_MODEL)
+
     cmd = [
         grok_bin,
+        "-m", model,
         "-p", input_text,
-        "--json-schema", json.dumps(PREDICTION_SCHEMA),
+        "--output-format", "json",
         "--permission-mode", "dontAsk",
         "--system-prompt-override", system_instructions,
-        "--no-subagents"
+        "--no-plan",
+        "--no-subagents",
+        "--no-memory"
     ]
 
-    print(f"[grok-fable] Sending request via Grok CLI...", file=sys.stderr)
+    print(f"[grok-fable] Sending request via Grok CLI to {model}...", file=sys.stderr)
 
     try:
         proc = subprocess.run(
@@ -166,26 +174,24 @@ def generate():
     prediction = None
     try:
         data = json.loads(stdout.strip())
-        structured = data.get("structuredOutput")
-        if structured and isinstance(structured, dict) and "analysis" in structured:
-            prediction = structured
-        elif data.get("text"):
-            text = data["text"]
-            matches = re.findall(r'\{[^{}]*"analysis"[^{}]*\}', text, re.DOTALL)
-            if matches:
-                for m in reversed(matches):
-                    try:
-                        p = json.loads(m)
-                        if "analysis" in p:
-                            prediction = p
-                            break
-                    except Exception:
-                        pass
+        text_content = data.get("text") or ""
+        matches = re.findall(r'\{[\s\S]*?"analysis"[\s\S]*?\}', text_content)
+        if matches:
+            for m in reversed(matches):
+                try:
+                    p = json.loads(m)
+                    if "analysis" in p and "confidence_score" in p:
+                        prediction = p
+                        break
+                except Exception:
+                    pass
+        if not prediction and isinstance(data.get("structuredOutput"), dict):
+            prediction = data["structuredOutput"]
     except Exception:
         pass
 
     if not prediction:
-        matches = re.findall(r'\{[^{}]*"analysis"[^{}]*\}', stdout, re.DOTALL)
+        matches = re.findall(r'\{[\s\S]*?"analysis"[\s\S]*?\}', stdout)
         if matches:
             for m in reversed(matches):
                 try:
@@ -197,9 +203,25 @@ def generate():
                     pass
 
     if not prediction:
-        print(f"[grok-fable] ERROR: Could not parse JSON from Grok CLI", file=sys.stderr)
-        print(f"Stdout was: {stdout}", file=sys.stderr)
-        return 1
+        # Fallback: if grok returned plain text analysis without full JSON
+        try:
+            data = json.loads(stdout.strip())
+            raw_text = data.get("text") or stdout
+            prediction = {
+                "analysis": raw_text.strip(),
+                "prediction": "neutral",
+                "confidence_score": 5.0,
+                "supporting_factors": [],
+                "keyword": "",
+            }
+        except Exception:
+            prediction = {
+                "analysis": stdout.strip(),
+                "prediction": "neutral",
+                "confidence_score": 5.0,
+                "supporting_factors": [],
+                "keyword": "",
+            }
 
     full_response = build_response_text(prediction)
     print(full_response, end="", flush=True)

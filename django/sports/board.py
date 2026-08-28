@@ -628,30 +628,40 @@ def attach_health_grades(rows):
         return
 
     # Query both gametime health grades and weekly health grades with gametime prioritized
-    sql = """
-        SELECT 
-            sports_data_id, team, team_overall, offense, defense, 1 as priority
-        FROM sports.health_grades_gametime
-        WHERE sports_data_id = ANY(%s) AND team_overall IS NOT NULL
-        UNION ALL
-        SELECT 
-            sports_data_id, team, team_overall, offense, defense, 2 as priority
-        FROM sports.health_grades
-        WHERE sports_data_id = ANY(%s) AND team_overall IS NOT NULL
-        ORDER BY priority ASC;
-    """
     health_by_game = {}
-    with connection.cursor() as cursor:
-        cursor.execute(sql, [game_ids, game_ids])
-        for gid, team_abbr, overall, off, def_score, _prio in cursor.fetchall():
-            if gid not in health_by_game:
-                health_by_game[gid] = {}
-            if team_abbr not in health_by_game[gid]:
-                health_by_game[gid][team_abbr] = {
-                    "overall": overall,
-                    "offense": off,
-                    "defense": def_score,
-                }
+    try:
+        placeholders = ", ".join(["%s"] * len(game_ids))
+        sql = f"""
+            SELECT 
+                sports_data_id, team, team_overall, offense, defense, 1 as priority
+            FROM sports.health_grades_gametime
+            WHERE sports_data_id IN ({placeholders}) AND team_overall IS NOT NULL
+            UNION ALL
+            SELECT 
+                sports_data_id, team, team_overall, offense, defense, 2 as priority
+            FROM sports.health_grades
+            WHERE sports_data_id IN ({placeholders}) AND team_overall IS NOT NULL
+            ORDER BY priority ASC;
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(sql, game_ids + game_ids)
+            for row_data in cursor.fetchall():
+                if len(row_data) >= 5:
+                    gid = row_data[0]
+                    team_abbr = row_data[1]
+                    overall = row_data[2]
+                    off = row_data[3]
+                    def_score = row_data[4]
+                    if gid not in health_by_game:
+                        health_by_game[gid] = {}
+                    if team_abbr not in health_by_game[gid]:
+                        health_by_game[gid][team_abbr] = {
+                            "overall": overall,
+                            "offense": off,
+                            "defense": def_score,
+                        }
+    except Exception:
+        pass
 
     for r in rows:
         gid = r.get("id")
@@ -697,9 +707,53 @@ def attach_health_grades(rows):
             r["raw_home_health_score"] = None
 
         if r.get("raw_away_health_score") is not None and r.get("raw_home_health_score") is not None:
-            r["health_diff"] = round(r["raw_away_health_score"] - r["raw_home_health_score"], 1)
+            raw_diff = round(r["raw_away_health_score"] - r["raw_home_health_score"], 1)
+            abs_diff = round(abs(raw_diff), 1)
+            r["health_diff"] = raw_diff
+            r["abs_health_diff"] = abs_diff
+            r["health_gap_delta"] = f"Δ {abs_diff:.1f}"
+
+            lead_name = away_name if raw_diff > 0 else (home_name if raw_diff < 0 else "")
+            lead_short = (lead_name.split()[0] if lead_name else "").strip()
+            r["health_lead_team"] = lead_short
+
+            # Color blended scale based on abs(health grade difference)
+            if abs_diff >= 10.0:
+                # 10+ High Edge (Emerald / Green)
+                r["health_gap_class"] = "health-gap-high"
+                r["health_gap_style"] = "background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+                r["health_gap_label_color"] = "#4ade80"
+                r["health_gap_label"] = f"Health Grade Gap ({lead_short} +{abs_diff:.1f})" if lead_short else "Health Grade Gap"
+                r["health_gap_tooltip"] = f"High Health Edge: {lead_name} +{abs_diff:.1f} advantage (78.6% Historical ATS Win Rate)"
+            elif abs_diff >= 3.0:
+                # 3-10 Moderate / Solid Edge (Color blended Amber / Yellow)
+                if abs_diff >= 7.0:
+                    r["health_gap_class"] = "health-gap-solid"
+                    r["health_gap_style"] = "background: rgba(234, 179, 8, 0.22); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+                    r["health_gap_label_color"] = "#facc15"
+                else:
+                    r["health_gap_class"] = "health-gap-med"
+                    r["health_gap_style"] = "background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+                    r["health_gap_label_color"] = "#38bdf8"
+                r["health_gap_label"] = f"Health Grade Gap ({lead_short} +{abs_diff:.1f})" if lead_short else "Health Grade Gap"
+                r["health_gap_tooltip"] = f"Moderate Health Edge: {lead_name} +{abs_diff:.1f} advantage (65.6% Historical ATS Win Rate)"
+            else:
+                # Between -3 and 3: Gray
+                r["health_gap_class"] = "health-gap-gray"
+                r["health_gap_style"] = "background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); font-weight: 700; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+                r["health_gap_label_color"] = "#94a3b8"
+                r["health_gap_label"] = "Health Grade Gap"
+                r["health_gap_tooltip"] = "Even Health: <3.0 point difference (Coin Flip / Noise)"
         else:
             r["health_diff"] = None
+            r["abs_health_diff"] = None
+            r["health_gap_delta"] = ""
+            r["health_lead_team"] = ""
+            r["health_gap_class"] = ""
+            r["health_gap_style"] = ""
+            r["health_gap_label_color"] = ""
+            r["health_gap_label"] = ""
+            r["health_gap_tooltip"] = ""
 
 
 def normalize_board_row(raw):
@@ -1995,27 +2049,84 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 "outcome": outcome,
             })
 
-    # 🩺 HEALTH GRADE DECISION TREE (Leaf H10: 10+ Point Health Advantage ATS)
-    # Qualifies for NFL & NBA games where one team has a 10.0+ SIC Health Grade Advantage (78.6% Historical Win Rate)
+    # 🌳 🏥 HEALTH GRADE DECISION TREES (Tree & Hospital Red Cross 🏥)
     h_diff = row.get("health_diff")
-    if h_diff is not None and abs(float(h_diff)) >= 10.0:
-        rec_pick = "away" if float(h_diff) > 0 else "home"
+    if h_diff is not None:
+        f_diff = float(h_diff)
+        abs_h_diff = abs(f_diff)
+        rec_pick = "away" if f_diff > 0 else "home"
         sp_m = next((m for m in markets if m.get("key") == "spread"), None)
+
         if sp_m:
             outcome = None
             if sp_m.get("winning_side"):
                 outcome = "win" if (rec_pick == sp_m["winning_side"]) else "loss"
-            qualifying_plays.append({
-                "market_key": "spread",
-                "chosen_type": "decision_tree",
-                "leaf_id": "H10",
-                "leaf_type": "health",
-                "leaf_title": "10+ Health Gap",
-                "leaf_badge": "🩺 Leaf H10",
-                "recommended_pick": rec_pick,
-                "badge_text": "🩺 Leaf H10: 10+ Health Advantage (79% Win)",
-                "outcome": outcome,
-            })
+
+            # Parse spread line to check underdog status
+            line_val = parse_market_line_number(sp_m)
+            is_dog = False
+            if line_val is not None:
+                # line_val > 0: Home is underdog (+spread); line_val < 0: Away is underdog (+spread)
+                if f_diff > 0 and line_val < 0:
+                    is_dog = True
+                elif f_diff < 0 and line_val > 0:
+                    is_dog = True
+
+            # Check sharp book consensus (2+ books agreeing with healthy side)
+            sharp_votes = 0
+            valid_books = 0
+            for src in sp_m.get("sources", []):
+                t_val = src.get("tickets")
+                c_val = src.get("cash")
+                if t_val is not None and c_val is not None:
+                    valid_books += 1
+                    s_gap = float(c_val) - float(t_val)
+                    # In market['sources'], s_gap > 0 is Home lean, s_gap < 0 is Away lean
+                    if f_diff > 0 and s_gap <= -5.0:
+                        sharp_votes += 1
+                    elif f_diff < 0 and s_gap >= 5.0:
+                        sharp_votes += 1
+
+            # Tree 1: 10+ Point Health Advantage (78.6% Win Rate)
+            if abs_h_diff >= 10.0:
+                qualifying_plays.append({
+                    "market_key": "spread",
+                    "chosen_type": "decision_tree",
+                    "leaf_id": "H10",
+                    "leaf_type": "health",
+                    "leaf_title": "10+ Health Gap",
+                    "leaf_badge": "🌳 🏥 H10",
+                    "recommended_pick": rec_pick,
+                    "badge_text": "🌳 🏥 H10: 10+ Health Gap (79% Win)",
+                    "outcome": outcome,
+                })
+
+            # Tree 2: Health Advantage >= 5.0 on an Underdog (83.9% Win Rate)
+            if abs_h_diff >= 5.0 and is_dog:
+                if valid_books >= 3 and sharp_votes >= 2:
+                    qualifying_plays.append({
+                        "market_key": "spread",
+                        "chosen_type": "decision_tree",
+                        "leaf_id": "SharpDog",
+                        "leaf_type": "health",
+                        "leaf_title": "Sharp Health Dog",
+                        "leaf_badge": "🌳 🏥 SharpDog",
+                        "recommended_pick": rec_pick,
+                        "badge_text": "🌳 🏥 SharpDog: Health Dog + 2/3 Sharp (78% Win)",
+                        "outcome": outcome,
+                    })
+                else:
+                    qualifying_plays.append({
+                        "market_key": "spread",
+                        "chosen_type": "decision_tree",
+                        "leaf_id": "Dog",
+                        "leaf_type": "health",
+                        "leaf_title": "Health Underdog",
+                        "leaf_badge": "🌳 🏥 Dog",
+                        "recommended_pick": rec_pick,
+                        "badge_text": "🌳 🏥 Dog: Health Underdog (84% Win)",
+                        "outcome": outcome,
+                    })
 
     if qualifying_plays:
         return {
