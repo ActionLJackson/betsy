@@ -1716,9 +1716,19 @@ select {
     color: var(--muted);
 }
 
-@media (max-width: 1050px) {
+@media (max-width: 1280px) {
+    .model-analysis-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
 
-    .raw-market-grid,
+@media (max-width: 1050px) {
+    .raw-market-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 768px) {
     .model-analysis-grid {
         grid-template-columns: 1fr;
     }
