@@ -297,6 +297,7 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
         board_rows = [r for r in board_rows if not r.get("is_final")]
     attach_vsin_picks(board_rows, model_type=ai_model)
     apply_vsin_consensus(board_rows)
+    attach_health_grades(board_rows)
     return board_rows
 
 
@@ -527,6 +528,178 @@ def attach_vsin_picks(rows, model_type="moe"):
             r["vsin_tooltip"] = "\n".join(tooltip_lines)
         else:
             r["vsin_tooltip"] = ""
+
+
+NFL_HEALTH_TEAMS = {
+    "ARI": "Cardinals", "ATL": "Falcons", "BAL": "Ravens", "BUF": "Bills",
+    "CAR": "Panthers", "CHI": "Bears", "CIN": "Bengals", "CLE": "Browns",
+    "DAL": "Cowboys", "DEN": "Broncos", "DET": "Lions", "GB": "Packers",
+    "HOU": "Texans", "IND": "Colts", "JAX": "Jaguars", "KC": "Chiefs",
+    "LAC": "Chargers", "LAR": "Rams", "LV": "Raiders", "MIA": "Dolphins",
+    "MIN": "Vikings", "NE": "Patriots", "NO": "Saints", "NYG": "Giants",
+    "NYJ": "Jets", "PHI": "Eagles", "PIT": "Steelers", "SEA": "Seahawks",
+    "SF": "49ers", "TB": "Buccaneers", "TEN": "Titans", "WAS": "Commanders"
+}
+
+NBA_HEALTH_TEAMS = {
+    "ATL": "Hawks", "BOS": "Celtics", "BKN": "Nets", "CHA": "Hornets",
+    "CHI": "Bulls", "CLE": "Cavaliers", "DAL": "Mavericks", "DEN": "Nuggets",
+    "DET": "Pistons", "GSW": "Warriors", "HOU": "Rockets", "IND": "Pacers",
+    "LAC": "Clippers", "LAL": "Lakers", "MEM": "Grizzlies", "MIA": "Heat",
+    "MIL": "Bucks", "MIN": "Timberwolves", "NOP": "Pelicans", "NYK": "Knicks",
+    "OKC": "Thunder", "ORL": "Magic", "PHI": "76ers", "PHX": "Suns",
+    "POR": "Trailblazers", "SAC": "Kings", "SAS": "Spurs", "TOR": "Raptors",
+    "UTA": "Jazz", "WAS": "Wizards"
+}
+
+
+def team_matches_health(data_team_str, team_abbr, sport):
+    if not data_team_str or not team_abbr:
+        return False
+    s = str(data_team_str).lower()
+    abbr = team_abbr.lower()
+    if abbr in s.split():
+        return True
+    if abbr == "was" and ("commander" in s or "washington" in s or "wizards" in s):
+        return True
+    if abbr == "ne" and ("patriot" in s or "england" in s):
+        return True
+    if abbr == "no" and ("saint" in s or "orleans" in s or "pelican" in s):
+        return True
+    if abbr == "gb" and ("packer" in s or "green bay" in s):
+        return True
+    if abbr == "kc" and ("chief" in s or "kansas" in s):
+        return True
+    if abbr == "lv" and ("raider" in s or "vegas" in s):
+        return True
+    if abbr == "tb" and ("buccaneer" in s or "tampa" in s):
+        return True
+    if abbr == "sf" and ("49er" in s or "francisco" in s):
+        return True
+    if abbr in ("lac", "lar") and "los angeles" in s:
+        if abbr == "lac" and ("charger" in s or "clipper" in s):
+            return True
+        if abbr == "lar" and "ram" in s:
+            return True
+    if abbr in ("nyg", "nyj", "nyk") and "new york" in s:
+        if abbr == "nyg" and "giant" in s:
+            return True
+        if abbr == "nyj" and "jet" in s:
+            return True
+        if abbr == "nyk" and "knick" in s:
+            return True
+    mapping = NFL_HEALTH_TEAMS if "nfl" in str(sport).lower() else NBA_HEALTH_TEAMS
+    mascot = mapping.get(team_abbr.upper(), "").lower()
+    if mascot and mascot in s:
+        return True
+    return False
+
+
+def get_health_badge_meta(score, offense=None, defense=None):
+    if score is None:
+        return None, "", "", ""
+    try:
+        f_score = round(float(score), 1)
+    except (ValueError, TypeError):
+        return None, "", "", ""
+
+    score_str = f"{f_score:.1f}" if f_score < 100 else f"{int(f_score)}"
+    if f_score >= 90.0:
+        h_class = "health-green"
+        h_style = "background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800; font-size: 11px; padding: 1px 5px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;"
+    elif f_score >= 80.0:
+        h_class = "health-yellow"
+        h_style = "background: rgba(234, 179, 8, 0.22); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.5); font-weight: 800; font-size: 11px; padding: 1px 5px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;"
+    else:
+        h_class = "health-red"
+        h_style = "background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); font-weight: 800; font-size: 11px; padding: 1px 5px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;"
+
+    off_str = f"{float(offense):.1f}" if offense is not None else "-"
+    def_str = f"{float(defense):.1f}" if defense is not None else "-"
+    h_title = f"SIC Health Score: {score_str} (Offense: {off_str}, Defense: {def_str})"
+    return score_str, h_class, h_style, h_title
+
+
+def attach_health_grades(rows):
+    if not rows:
+        return
+    game_ids = [r["id"] for r in rows if r.get("id")]
+    if not game_ids:
+        return
+
+    # Query both gametime health grades and weekly health grades with gametime prioritized
+    sql = """
+        SELECT 
+            sports_data_id, team, team_overall, offense, defense, 1 as priority
+        FROM sports.health_grades_gametime
+        WHERE sports_data_id = ANY(%s) AND team_overall IS NOT NULL
+        UNION ALL
+        SELECT 
+            sports_data_id, team, team_overall, offense, defense, 2 as priority
+        FROM sports.health_grades
+        WHERE sports_data_id = ANY(%s) AND team_overall IS NOT NULL
+        ORDER BY priority ASC;
+    """
+    health_by_game = {}
+    with connection.cursor() as cursor:
+        cursor.execute(sql, [game_ids, game_ids])
+        for gid, team_abbr, overall, off, def_score, _prio in cursor.fetchall():
+            if gid not in health_by_game:
+                health_by_game[gid] = {}
+            if team_abbr not in health_by_game[gid]:
+                health_by_game[gid][team_abbr] = {
+                    "overall": overall,
+                    "offense": off,
+                    "defense": def_score,
+                }
+
+    for r in rows:
+        gid = r.get("id")
+        sport = (r.get("sport") or r.get("sport_prefix") or "").upper()
+        h_dict = health_by_game.get(gid, {})
+        away_name = r.get("away_team") or ""
+        home_name = r.get("home_team") or ""
+
+        away_h = None
+        home_h = None
+        for abbr, h_info in h_dict.items():
+            if team_matches_health(away_name, abbr, sport):
+                away_h = h_info
+            elif team_matches_health(home_name, abbr, sport):
+                home_h = h_info
+
+        if away_h:
+            sc_str, h_cls, h_sty, h_ttl = get_health_badge_meta(away_h["overall"], away_h.get("offense"), away_h.get("defense"))
+            r["away_health_score"] = sc_str
+            r["away_health_class"] = h_cls
+            r["away_health_style"] = h_sty
+            r["away_health_title"] = h_ttl
+            r["raw_away_health_score"] = float(away_h["overall"])
+        else:
+            r["away_health_score"] = None
+            r["away_health_class"] = ""
+            r["away_health_style"] = ""
+            r["away_health_title"] = ""
+            r["raw_away_health_score"] = None
+
+        if home_h:
+            sc_str, h_cls, h_sty, h_ttl = get_health_badge_meta(home_h["overall"], home_h.get("offense"), home_h.get("defense"))
+            r["home_health_score"] = sc_str
+            r["home_health_class"] = h_cls
+            r["home_health_style"] = h_sty
+            r["home_health_title"] = h_ttl
+            r["raw_home_health_score"] = float(home_h["overall"])
+        else:
+            r["home_health_score"] = None
+            r["home_health_class"] = ""
+            r["home_health_style"] = ""
+            r["home_health_title"] = ""
+            r["raw_home_health_score"] = None
+
+        if r.get("raw_away_health_score") is not None and r.get("raw_home_health_score") is not None:
+            r["health_diff"] = round(r["raw_away_health_score"] - r["raw_home_health_score"], 1)
+        else:
+            r["health_diff"] = None
 
 
 def normalize_board_row(raw):
@@ -1622,7 +1795,8 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 pass
 
     volume = max(raw_vol, pk_vol)
-    if volume < 30000.0:
+    has_health_edge = (row.get("health_diff") is not None and abs(float(row["health_diff"])) >= 10.0)
+    if volume < 30000.0 and not has_health_edge:
         return {"qualifies": False, "plays": []}
 
     markets = row.get("markets", [])
@@ -1818,6 +1992,28 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 "leaf_badge": f"🌳 🍃 {leaf_id}",
                 "recommended_pick": sharp,
                 "badge_text": badge_text,
+                "outcome": outcome,
+            })
+
+    # 🩺 HEALTH GRADE DECISION TREE (Leaf H10: 10+ Point Health Advantage ATS)
+    # Qualifies for NFL & NBA games where one team has a 10.0+ SIC Health Grade Advantage (78.6% Historical Win Rate)
+    h_diff = row.get("health_diff")
+    if h_diff is not None and abs(float(h_diff)) >= 10.0:
+        rec_pick = "away" if float(h_diff) > 0 else "home"
+        sp_m = next((m for m in markets if m.get("key") == "spread"), None)
+        if sp_m:
+            outcome = None
+            if sp_m.get("winning_side"):
+                outcome = "win" if (rec_pick == sp_m["winning_side"]) else "loss"
+            qualifying_plays.append({
+                "market_key": "spread",
+                "chosen_type": "decision_tree",
+                "leaf_id": "H10",
+                "leaf_type": "health",
+                "leaf_title": "10+ Health Gap",
+                "leaf_badge": "🩺 Leaf H10",
+                "recommended_pick": rec_pick,
+                "badge_text": "🩺 Leaf H10: 10+ Health Advantage (79% Win)",
                 "outcome": outcome,
             })
 

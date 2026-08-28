@@ -1,0 +1,663 @@
+#!/usr/bin/env bash
+# Wrapper to make directly executable
+"exec" "python3" "$0" "$@"
+"""
+Targeted SICScore NFL & NBA Gametime Health Grades Monitor & Updater
+====================================================================
+Designed for automated execution in run_all.py.
+
+Rules:
+1. NFL: Looks ahead up to 8 days.
+   - Triggers scrape if an NFL game in sports.data has NO linked health_grades_gametime record.
+   - OR if the game starts within 12 hours and hasn't been refreshed in the last 1 hour.
+2. NBA: Looks ahead up to 4 days.
+   - Triggers scrape if an NBA game in sports.data has NO linked health_grades_gametime record.
+   - OR if the game starts within 12 hours and hasn't been refreshed in the last 1 hour.
+3. If no games qualify, exits immediately in < 0.1s.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(line_buffering=True)
+
+from bs4 import BeautifulSoup
+from curl_cffi import requests
+from dotenv import load_dotenv
+
+REPO_DIR = Path(__file__).resolve().parent
+COOKIES_FILE = REPO_DIR / "sicscore_cookies.json"
+DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+# NFL Team Mapping
+NFL_TEAM_CODE_TO_NAMES = {
+    'ARI': ['arizona cardinals', 'az cardinals', 'cardinals'],
+    'ATL': ['atlanta falcons', 'atl falcons', 'falcons'],
+    'BAL': ['baltimore ravens', 'bal ravens', 'ravens'],
+    'BUF': ['buffalo bills', 'buf bills', 'bills'],
+    'CAR': ['carolina panthers', 'car panthers', 'panthers'],
+    'CHI': ['chicago bears', 'chi bears', 'bears'],
+    'CIN': ['cincinnati bengals', 'cin bengals', 'bengals'],
+    'CLE': ['cleveland browns', 'cle browns', 'browns'],
+    'DAL': ['dallas cowboys', 'dal cowboys', 'cowboys'],
+    'DEN': ['denver broncos', 'den broncos', 'broncos'],
+    'DET': ['detroit lions', 'det lions', 'lions'],
+    'GB':  ['green bay packers', 'gb packers', 'packers'],
+    'HOU': ['houston texans', 'hou texans', 'texans'],
+    'IND': ['indianapolis colts', 'ind colts', 'colts'],
+    'JAX': ['jacksonville jaguars', 'jax jaguars', 'jaguars'],
+    'KC':  ['kansas city chiefs', 'kc chiefs', 'chiefs'],
+    'LAC': ['los angeles chargers', 'la chargers', 'lac chargers', 'chargers'],
+    'LAR': ['los angeles rams', 'la rams', 'lar rams', 'rams'],
+    'LV':  ['las vegas raiders', 'lv raiders', 'oakland raiders', 'raiders'],
+    'MIA': ['miami dolphins', 'mia dolphins', 'dolphins'],
+    'MIN': ['minnesota vikings', 'min vikings', 'vikings'],
+    'NE':  ['new england patriots', 'ne patriots', 'patriots'],
+    'NO':  ['new orleans saints', 'no saints', 'saints'],
+    'NYG': ['new york giants', 'ny giants', 'nyg giants', 'giants'],
+    'NYJ': ['new york jets', 'ny jets', 'nyj jets', 'jets'],
+    'PHI': ['philadelphia eagles', 'phi eagles', 'eagles'],
+    'PIT': ['pittsburgh steelers', 'pit steelers', 'steelers'],
+    'SEA': ['seattle seahawks', 'sea seahawks', 'seahawks'],
+    'SF':  ['san francisco 49ers', 'sf 49ers', '49ers', 'niners', 'forty niners'],
+    'TB':  ['tampa bay buccaneers', 'tb buccaneers', 'bucs', 'buccaneers'],
+    'TEN': ['tennessee titans', 'ten titans', 'titans'],
+    'WAS': ['washington commanders', 'wash commanders', 'washington football', 'commanders', 'redskins']
+}
+
+NFL_NAME_TO_CODE = {}
+for code, aliases in NFL_TEAM_CODE_TO_NAMES.items():
+    NFL_NAME_TO_CODE[code.lower()] = code
+    for a in aliases:
+        NFL_NAME_TO_CODE[a.lower()] = code
+
+# NBA Team Mapping
+NBA_TEAM_MAP = {
+    "atlanta hawks": "ATL", "hawks": "ATL", "atl": "ATL",
+    "boston celtics": "BOS", "celtics": "BOS", "bos": "BOS",
+    "brooklyn nets": "BKN", "nets": "BKN", "bkn": "BKN",
+    "charlotte hornets": "CHA", "hornets": "CHA", "cha": "CHA",
+    "chicago bulls": "CHI", "bulls": "CHI", "chi": "CHI",
+    "cleveland cavaliers": "CLE", "cavaliers": "CLE", "cavs": "CLE", "cle": "CLE",
+    "dallas mavericks": "DAL", "mavericks": "DAL", "mavs": "DAL", "dal": "DAL",
+    "denver nuggets": "DEN", "nuggets": "DEN", "den": "DEN",
+    "detroit pistons": "DET", "pistons": "DET", "det": "DET",
+    "golden state warriors": "GSW", "warriors": "GSW", "gsw": "GSW",
+    "houston rockets": "HOU", "rockets": "HOU", "hou": "HOU",
+    "indiana pacers": "IND", "pacers": "IND", "ind": "IND",
+    "la clippers": "LAC", "los angeles clippers": "LAC", "clippers": "LAC", "lac": "LAC",
+    "la lakers": "LAL", "los angeles lakers": "LAL", "lakers": "LAL", "lal": "LAL",
+    "memphis grizzlies": "MEM", "grizzlies": "MEM", "mem": "MEM",
+    "miami heat": "MIA", "heat": "MIA", "mia": "MIA",
+    "milwaukee bucks": "MIL", "bucks": "MIL", "mil": "MIL",
+    "minnesota timberwolves": "MIN", "timberwolves": "MIN", "wolves": "MIN", "min": "MIN",
+    "new orleans pelicans": "NOP", "pelicans": "NOP", "nop": "NOP",
+    "new york knicks": "NYK", "knicks": "NYK", "nyk": "NYK",
+    "oklahoma city thunder": "OKC", "thunder": "OKC", "okc": "OKC",
+    "orlando magic": "ORL", "magic": "ORL", "orl": "ORL",
+    "philadelphia 76ers": "PHI", "76ers": "PHI", "sixers": "PHI", "phi": "PHI",
+    "phoenix suns": "PHX", "suns": "PHX", "phx": "PHX",
+    "portland trail blazers": "POR", "trail blazers": "POR", "blazers": "POR", "por": "POR",
+    "sacramento kings": "SAC", "kings": "SAC", "sac": "SAC",
+    "san antonio spurs": "SAS", "spurs": "SAS", "sas": "SAS",
+    "toronto raptors": "TOR", "raptors": "TOR", "tor": "TOR",
+    "utah jazz": "UTA", "jazz": "UTA", "uta": "UTA",
+    "washington wizards": "WAS", "wizards": "WAS", "was": "WAS"
+}
+
+SEASON_KICKOFF_TUESDAYS = {
+    2021: datetime.date(2021, 9, 7),
+    2022: datetime.date(2022, 9, 6),
+    2023: datetime.date(2023, 9, 5),
+    2024: datetime.date(2024, 9, 3),
+    2025: datetime.date(2025, 9, 2),
+    2026: datetime.date(2026, 9, 8),
+    2027: datetime.date(2027, 9, 7),
+}
+
+
+def normalize_nfl_team(name: str) -> str:
+    if not name: return ''
+    cleaned = re.sub(r'[\(\)]', '', name).strip().lower()
+    if cleaned.upper() in NFL_TEAM_CODE_TO_NAMES:
+        return cleaned.upper()
+    for alias, code in NFL_NAME_TO_CODE.items():
+        if alias in cleaned or cleaned in alias:
+            return code
+    return cleaned.upper()[:3]
+
+
+def normalize_nba_team(name: str) -> str:
+    if not name: return ''
+    cleaned = re.sub(r'[\(\)]', '', name).strip().lower()
+    if cleaned.upper() in NBA_TEAM_MAP.values():
+        return cleaned.upper()
+    for alias, code in NBA_TEAM_MAP.items():
+        if alias in cleaned or cleaned in alias:
+            return code
+    return cleaned.upper()[:3]
+
+
+def get_session():
+    """Initializes curl_cffi session with saved cookies."""
+    session = requests.Session(impersonate="chrome120")
+    if COOKIES_FILE.exists():
+        try:
+            with open(COOKIES_FILE, "r", encoding="utf-8") as f:
+                cookie_list = json.load(f)
+            for c in cookie_list:
+                session.cookies.set(c["name"], c["value"], domain="sicscore.com")
+        except Exception as e:
+            print(f"Warning loading cookies: {e}", file=sys.stderr)
+    return session
+
+
+def to_float_or_none(val):
+    if val is None or str(val).strip() in ('', '-', 'N/A', 'None'):
+        return None
+    try:
+        return float(str(val).replace('+', '').strip())
+    except ValueError:
+        return None
+
+
+def get_nfl_season_and_week(game_date: datetime.date):
+    """Calculates NFL season and week from a game date."""
+    year = game_date.year
+    # If game is in Jan/Feb, season belongs to previous calendar year
+    season = year if game_date.month >= 7 else year - 1
+    kickoff_tue = SEASON_KICKOFF_TUESDAYS.get(season, datetime.date(season, 9, 8))
+    
+    delta_days = (game_date - kickoff_tue).days
+    if delta_days < 0:
+        # Preseason or early Week 1
+        return season, 1, 1
+    
+    week_num = (delta_days // 7) + 1
+    if week_num <= 18:
+        return season, week_num, 1
+    else:
+        # Postseason
+        post_week = min(4, week_num - 18)
+        return season, post_week, 3
+
+
+def ensure_gametime_table(cur):
+    """Ensures sports.health_grades_gametime schema is configured."""
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS sports.health_grades_gametime (
+            id SERIAL PRIMARY KEY,
+            sports_data_id INTEGER REFERENCES sports.data(id) ON DELETE SET NULL,
+            sport VARCHAR(10) NOT NULL DEFAULT 'NFL',
+            season INTEGER NOT NULL,
+            season_type INTEGER NOT NULL DEFAULT 1,
+            week INTEGER NOT NULL,
+            team VARCHAR(10) NOT NULL,
+            team_overall NUMERIC(5,2),
+            offense NUMERIC(5,2),
+            defense NUMERIC(5,2),
+            run_offense NUMERIC(5,2),
+            pass_offense NUMERIC(5,2),
+            run_defense NUMERIC(5,2),
+            pass_defense NUMERIC(5,2),
+            sic_edge NUMERIC(5,2),
+            spread VARCHAR(20),
+            moneyline VARCHAR(20),
+            over_under VARCHAR(20),
+            game_datetime VARCHAR(100),
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            modified_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            CONSTRAINT uq_health_grades_gametime UNIQUE (sport, season, season_type, week, team)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_hg_gt_sports_data_id ON sports.health_grades_gametime (sports_data_id);
+        CREATE INDEX IF NOT EXISTS idx_hg_gt_season_week ON sports.health_grades_gametime (sport, season, season_type, week);
+        CREATE INDEX IF NOT EXISTS idx_hg_gt_team ON sports.health_grades_gametime (team);
+    """)
+
+
+def check_qualifying_games(cur, force_all=False):
+    """
+    Checks if there are NFL (next 8 days) or NBA (next 4 days) games requiring scrape.
+    Returns: (nfl_needs_scrape, nfl_target_weeks, nba_needs_scrape, nba_target_dates)
+    """
+    ensure_gametime_table(cur)
+
+    # 1. Check NFL
+    cur.execute("""
+        SELECT 
+            d.id, d.date::date, d.date, d.away_team, d.home_team,
+            COUNT(h.id) as h_count,
+            MAX(h.modified_at) as last_mod
+        FROM sports.data d
+        LEFT JOIN sports.health_grades_gametime h 
+          ON h.sports_data_id = d.id AND h.sport = 'NFL'
+        WHERE UPPER(d.sport) = 'NFL'
+          AND d.date::date >= CURRENT_DATE - INTERVAL '1 day'
+          AND d.date::date <= CURRENT_DATE + INTERVAL '8 days'
+        GROUP BY d.id, d.date, d.away_team, d.home_team
+        ORDER BY d.date ASC;
+    """)
+    nfl_games = cur.fetchall()
+
+    nfl_targets = set()
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+
+    for gid, gdate, gdatetime, away, home, h_count, last_mod in nfl_games:
+        needs_update = False
+        if force_all or h_count == 0:
+            needs_update = True
+        elif gdatetime:
+            # Check 12-hour window
+            hours_to_game = (gdatetime - now_utc).total_seconds() / 3600.0
+            if -4.0 <= hours_to_game <= 12.0:
+                # Refresh if older than 1 hour
+                if not last_mod or (now_utc - last_mod).total_seconds() > 3600:
+                    needs_update = True
+
+        if needs_update and gdate:
+            season, week, stype = get_nfl_season_and_week(gdate)
+            nfl_targets.add((season, week, stype))
+
+    # 2. Check NBA
+    cur.execute("""
+        SELECT 
+            d.id, d.date::date, d.date, d.away_team, d.home_team,
+            COUNT(h.id) as h_count,
+            MAX(h.modified_at) as last_mod
+        FROM sports.data d
+        LEFT JOIN sports.health_grades_gametime h 
+          ON h.sports_data_id = d.id AND h.sport = 'NBA'
+        WHERE UPPER(d.sport) = 'NBA'
+          AND d.date::date >= CURRENT_DATE - INTERVAL '1 day'
+          AND d.date::date <= CURRENT_DATE + INTERVAL '4 days'
+        GROUP BY d.id, d.date, d.away_team, d.home_team
+        ORDER BY d.date ASC;
+    """)
+    nba_games = cur.fetchall()
+
+    nba_targets = set()
+    for gid, gdate, gdatetime, away, home, h_count, last_mod in nba_games:
+        needs_update = False
+        if force_all or h_count == 0:
+            needs_update = True
+        elif gdatetime:
+            hours_to_game = (gdatetime - now_utc).total_seconds() / 3600.0
+            if -4.0 <= hours_to_game <= 12.0:
+                if not last_mod or (now_utc - last_mod).total_seconds() > 3600:
+                    needs_update = True
+
+        if needs_update and gdate:
+            nba_targets.add(gdate.strftime("%Y-%m-%d"))
+
+    return bool(nfl_targets), list(nfl_targets), bool(nba_targets), sorted(list(nba_targets))
+
+
+def scrape_nfl_matchups(session, season: int, week: int, season_type: int = 1) -> list[dict]:
+    """Scrapes NFL week from dashboard/match-ups."""
+    session.cookies.set("league", "nfl", domain="sicscore.com")
+    url = f"https://sicscore.com/dashboard/match-ups?tab=game-matchups&season={season}&week={week}&season_type={season_type}"
+    try:
+        r = session.get(url, timeout=15)
+        if r.status_code != 200:
+            return []
+        soup = BeautifulSoup(r.text, "html.parser")
+        tables = soup.find_all("table")
+        games = []
+        step = 4 if len(tables) >= 4 else 1
+
+        for idx in range(0, len(tables), step):
+            target_table = tables[idx + 3] if (step == 4 and idx + 3 < len(tables)) else tables[idx]
+            card_parent = target_table.find_parent("div")
+            while card_parent and not card_parent.find(string=re.compile(r"Gametime:|AM|PM|vs")):
+                if card_parent.parent: card_parent = card_parent.parent
+                else: break
+
+            game_dt_str = ""
+            if card_parent:
+                dt_match = re.search(r"Gametime:\s*([A-Za-z]+,\s+[A-Za-z]+\s+\d+,\s+\d+:\d+\s*[AP]M)", card_parent.get_text())
+                if dt_match:
+                    game_dt_str = dt_match.group(1).strip()
+
+            rows = target_table.find_all("tr")
+            if len(rows) < 3: continue
+
+            a_clean = [c.get_text(strip=True) for c in rows[1].find_all(["th", "td"])]
+            h_clean = [c.get_text(strip=True) for c in rows[2].find_all(["th", "td"])]
+
+            away_raw = a_clean[0] if len(a_clean) > 0 else ""
+            home_raw = h_clean[0] if len(h_clean) > 0 else ""
+            away_abbr = normalize_nfl_team(away_raw)
+            home_abbr = normalize_nfl_team(home_raw)
+
+            if len(a_clean) >= 12 and len(h_clean) >= 12:
+                away_edge = a_clean[1]
+                home_edge = h_clean[1]
+                away_score = to_float_or_none(a_clean[2])
+                home_score = to_float_or_none(h_clean[2])
+                away_off = to_float_or_none(a_clean[3])
+                home_off = to_float_or_none(h_clean[3])
+                away_def = to_float_or_none(a_clean[5] if a_clean[4] == '' else a_clean[4])
+                home_def = to_float_or_none(h_clean[4] if h_clean[4] != '' else h_clean[5])
+                away_off_run = to_float_or_none(a_clean[6])
+                home_off_run = to_float_or_none(h_clean[5] if len(h_clean)>5 else None)
+                away_def_run = to_float_or_none(a_clean[8] if len(a_clean)>8 else None)
+                home_def_run = to_float_or_none(h_clean[6] if len(h_clean)>6 else None)
+                away_off_pass = to_float_or_none(a_clean[9] if len(a_clean)>9 else None)
+                home_off_pass = to_float_or_none(h_clean[7] if len(h_clean)>7 else None)
+                away_def_pass = to_float_or_none(a_clean[11] if len(a_clean)>11 else None)
+                home_def_pass = to_float_or_none(h_clean[8] if len(h_clean)>8 else None)
+                away_spread = a_clean[12] if len(a_clean) > 12 else ""
+                home_spread = h_clean[9] if len(h_clean) > 9 else ""
+                away_ml = a_clean[13] if len(a_clean) > 13 else ""
+                home_ml = h_clean[10] if len(h_clean) > 10 else ""
+                over_under = h_clean[11] if len(h_clean) > 11 else ""
+            else:
+                away_edge = a_clean[1] if len(a_clean) > 1 else ""
+                home_edge = h_clean[1] if len(h_clean) > 1 else ""
+                away_score = to_float_or_none(a_clean[2] if len(a_clean) > 2 else None)
+                home_score = to_float_or_none(h_clean[2] if len(h_clean) > 2 else None)
+                away_off = to_float_or_none(a_clean[3] if len(a_clean) > 3 else None)
+                home_off = to_float_or_none(h_clean[3] if len(h_clean) > 3 else None)
+                away_def = to_float_or_none(a_clean[4] if len(a_clean) > 4 else None)
+                home_def = to_float_or_none(h_clean[4] if len(h_clean) > 4 else None)
+                away_off_run = home_off_run = away_def_run = home_def_run = None
+                away_off_pass = home_off_pass = away_def_pass = home_def_pass = None
+                away_spread = home_spread = away_ml = home_ml = over_under = ""
+
+            sic_edge_val = to_float_or_none(away_edge) or to_float_or_none(home_edge)
+
+            games.append({
+                "sport": "NFL",
+                "season": season,
+                "season_type": season_type,
+                "week": week,
+                "game_datetime": game_dt_str,
+                "away_team": away_abbr,
+                "away_score": away_score,
+                "away_offense": away_off,
+                "away_defense": away_def,
+                "away_off_run": away_off_run,
+                "away_def_run": away_def_run,
+                "away_off_pass": away_off_pass,
+                "away_def_pass": away_def_pass,
+                "away_spread": away_spread,
+                "away_ml": away_ml,
+                "home_team": home_abbr,
+                "home_score": home_score,
+                "home_offense": home_off,
+                "home_defense": home_def,
+                "home_off_run": home_off_run,
+                "home_def_run": home_def_run,
+                "home_off_pass": home_off_pass,
+                "home_def_pass": home_def_pass,
+                "home_spread": home_spread,
+                "home_ml": home_ml,
+                "over_under": over_under,
+                "sic_edge": sic_edge_val
+            })
+        return games
+    except Exception as e:
+        print(f"Error scraping NFL week {week}: {e}", file=sys.stderr)
+        return []
+
+
+def scrape_nba_date(session, date_str: str, season: int) -> list[dict]:
+    """Scrapes NBA game health cards for a date."""
+    session.cookies.set("league", "nba", domain="sicscore.com")
+    url = f"https://sicscore.com/dashboard/game-views?season={season}&date={date_str}&timezone=America%2FNew_York"
+    try:
+        r = session.get(url, timeout=15)
+        if r.status_code != 200:
+            return []
+        soup = BeautifulSoup(r.text, "html.parser")
+        tables = soup.find_all("table")
+        games = []
+
+        for t in tables:
+            rows = t.find_all("tr")
+            if len(rows) < 3: continue
+            a_cols = [c.get_text(strip=True) for c in rows[1].find_all(["th", "td"])]
+            h_cols = [c.get_text(strip=True) for c in rows[2].find_all(["th", "td"])]
+            if len(a_cols) < 3 or len(h_cols) < 3: continue
+
+            away_raw = a_cols[0].replace("(", "").replace(")", "").strip()
+            away_edge = a_cols[1].strip() if len(a_cols) > 1 else ""
+            away_score = to_float_or_none(a_cols[2])
+            away_spread = a_cols[3] if len(a_cols) > 3 else ""
+            away_ml = a_cols[4] if len(a_cols) > 4 else ""
+
+            home_raw = h_cols[0].replace("(", "").replace(")", "").strip()
+            home_edge = h_cols[1].strip() if len(h_cols) > 1 else ""
+            home_score = to_float_or_none(h_cols[2])
+            home_spread = h_cols[3] if len(h_cols) > 3 else ""
+            home_ml = h_cols[4] if len(h_cols) > 4 else ""
+            ou_total = h_cols[5] if len(h_cols) > 5 else ""
+
+            away_abbr = normalize_nba_team(away_raw)
+            home_abbr = normalize_nba_team(home_raw)
+            sic_edge_val = to_float_or_none(away_edge) or to_float_or_none(home_edge)
+
+            week_int = int(date_str.replace("-", ""))
+
+            games.append({
+                "sport": "NBA",
+                "season": season,
+                "season_type": 1,
+                "week": week_int,
+                "date_str": date_str,
+                "game_datetime": date_str,
+                "away_team": away_abbr,
+                "away_score": away_score,
+                "away_offense": None,
+                "away_defense": None,
+                "away_off_run": None,
+                "away_def_run": None,
+                "away_off_pass": None,
+                "away_def_pass": None,
+                "away_spread": away_spread,
+                "away_ml": away_ml,
+                "home_team": home_abbr,
+                "home_score": home_score,
+                "home_offense": None,
+                "home_defense": None,
+                "home_off_run": None,
+                "home_def_run": None,
+                "home_off_pass": None,
+                "home_def_pass": None,
+                "home_spread": home_spread,
+                "home_ml": home_ml,
+                "over_under": ou_total,
+                "sic_edge": sic_edge_val
+            })
+        return games
+    except Exception as e:
+        print(f"Error scraping NBA date {date_str}: {e}", file=sys.stderr)
+        return []
+
+
+def upsert_games_db(cur, games: list[dict]):
+    """Matches games to sports.data and upserts into sports.health_grades_gametime."""
+    upsert_sql = """
+        INSERT INTO sports.health_grades_gametime (
+            sports_data_id, sport, season, season_type, week, team, team_overall, offense, defense,
+            run_offense, pass_offense, run_defense, pass_defense,
+            sic_edge, spread, moneyline, over_under, game_datetime, created_at, modified_at
+        ) VALUES (
+            %(sports_data_id)s, %(sport)s, %(season)s, %(season_type)s, %(week)s, %(team)s, %(team_overall)s,
+            %(offense)s, %(defense)s, %(run_offense)s, %(pass_offense)s, %(run_defense)s, %(pass_defense)s,
+            %(sic_edge)s, %(spread)s, %(moneyline)s, %(over_under)s, %(game_datetime)s, NOW(), NOW()
+        )
+        ON CONFLICT (sport, season, season_type, week, team) DO UPDATE SET
+            sports_data_id = EXCLUDED.sports_data_id,
+            team_overall = EXCLUDED.team_overall,
+            offense = EXCLUDED.offense,
+            defense = EXCLUDED.defense,
+            run_offense = EXCLUDED.run_offense,
+            pass_offense = EXCLUDED.pass_offense,
+            run_defense = EXCLUDED.run_defense,
+            pass_defense = EXCLUDED.pass_defense,
+            sic_edge = EXCLUDED.sic_edge,
+            spread = EXCLUDED.spread,
+            moneyline = EXCLUDED.moneyline,
+            over_under = EXCLUDED.over_under,
+            game_datetime = EXCLUDED.game_datetime,
+            modified_at = NOW();
+    """
+
+    inserted = 0
+    matched = 0
+
+    for g in games:
+        sport = g["sport"]
+        gid = None
+
+        if sport == "NFL":
+            # Match NFL game
+            cur.execute("""
+                SELECT id FROM sports.data
+                WHERE UPPER(sport) = 'NFL'
+                  AND (away_team ILIKE %s OR home_team ILIKE %s)
+                  AND date::date >= CURRENT_DATE - INTERVAL '14 days'
+                  AND date::date <= CURRENT_DATE + INTERVAL '14 days'
+                ORDER BY date ASC LIMIT 1;
+            """, (f"%{g['away_team']}%", f"%{g['home_team']}%"))
+            row = cur.fetchone()
+            gid = row[0] if row else None
+        else:
+            # Match NBA game
+            cur.execute("""
+                SELECT id FROM sports.data
+                WHERE UPPER(sport) = 'NBA'
+                  AND date::date = %s::date
+                  AND (away_team ILIKE %s OR home_team ILIKE %s)
+                LIMIT 1;
+            """, (g.get("date_str", ""), f"%{g['away_team']}%", f"%{g['home_team']}%"))
+            row = cur.fetchone()
+            gid = row[0] if row else None
+
+        if gid: matched += 1
+
+        # Upsert Away
+        if g["away_score"] is not None:
+            cur.execute(upsert_sql, {
+                "sports_data_id": gid,
+                "sport": sport,
+                "season": g["season"],
+                "season_type": g["season_type"],
+                "week": g["week"],
+                "team": g["away_team"],
+                "team_overall": g["away_score"],
+                "offense": g["away_offense"],
+                "defense": g["away_defense"],
+                "run_offense": g["away_off_run"],
+                "pass_offense": g["away_off_pass"],
+                "run_defense": g["away_def_run"],
+                "pass_defense": g["away_def_pass"],
+                "sic_edge": g["sic_edge"],
+                "spread": g["away_spread"],
+                "moneyline": g["away_ml"],
+                "over_under": g["over_under"],
+                "game_datetime": g["game_datetime"]
+            })
+            inserted += 1
+
+        # Upsert Home
+        if g["home_score"] is not None:
+            cur.execute(upsert_sql, {
+                "sports_data_id": gid,
+                "sport": sport,
+                "season": g["season"],
+                "season_type": g["season_type"],
+                "week": g["week"],
+                "team": g["home_team"],
+                "team_overall": g["home_score"],
+                "offense": g["home_offense"],
+                "defense": g["home_defense"],
+                "run_offense": g["home_off_run"],
+                "pass_offense": g["home_off_pass"],
+                "run_defense": g["home_def_run"],
+                "pass_defense": g["home_def_pass"],
+                "sic_edge": g["sic_edge"],
+                "spread": g["home_spread"],
+                "moneyline": g["home_ml"],
+                "over_under": g["over_under"],
+                "game_datetime": g["game_datetime"]
+            })
+            inserted += 1
+
+    return matched, inserted
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Targeted SICScore Gametime Health Grades Updater for run_all.")
+    parser.add_argument("--force", action="store_true", help="Force scrape without checking existing links.")
+    args = parser.parse_args()
+
+    load_dotenv()
+    
+    import psycopg2
+    conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
+    cur = conn.cursor()
+
+    nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
+
+    if not nfl_needs and not nba_needs:
+        print("⚡ [SICScore Gametime Monitor] No upcoming NFL/NBA games requiring health updates (all linked & outside 12h kickoff window).")
+        conn.close()
+        return
+
+    print("=" * 80)
+    print("🏥 SICScore NFL/NBA Gametime Health Updater")
+    print(f"Time: {datetime.datetime.now().strftime('%Y-%m-%d %I:%M:%S %p')}")
+    if nfl_needs:
+        print(f"🏈 NFL Weeks to Scrape: {nfl_weeks} (Next 8 days / <12h kickoff)")
+    if nba_needs:
+        print(f"🏀 NBA Dates to Scrape: {nba_dates} (Next 4 days / <12h tipoff)")
+    print("=" * 80)
+
+    session = get_session()
+    all_mined = []
+
+    # 1. Scrape NFL
+    if nfl_needs:
+        for season, week, stype in nfl_weeks:
+            print(f"Scraping NFL Season {season} Week {week} (type {stype})...")
+            games = scrape_nfl_matchups(session, season, week, season_type=stype)
+            print(f"  ↳ Found {len(games)} games.")
+            all_mined.extend(games)
+            time.sleep(0.2)
+
+    # 2. Scrape NBA
+    if nba_needs:
+        for d_str in nba_dates:
+            year = int(d_str.split("-")[0])
+            season = year if int(d_str.split("-")[1]) >= 10 else year
+            print(f"Scraping NBA Date {d_str} (Season {season})...")
+            games = scrape_nba_date(session, d_str, season)
+            print(f"  ↳ Found {len(games)} games.")
+            all_mined.extend(games)
+            time.sleep(0.2)
+
+    if all_mined:
+        matched, inserted = upsert_games_db(cur, all_mined)
+        print(f"✅ Upsert Complete: {matched} games matched to sports.data, {inserted} team health grade records updated.")
+    else:
+        print("⚠️ No health records found from scraper.")
+
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()

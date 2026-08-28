@@ -117,6 +117,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
             "log": "monitor_sbd_all.log",
         },
+        {
+            "name": "SICScore Gametime Health Grades Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sicscore_gametime.py")],
+            "log": "update_sicscore_gametime.log",
+        },
     ]
 
     print("Running normal monitor tasks in parallel:")

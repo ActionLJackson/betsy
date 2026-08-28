@@ -379,7 +379,11 @@ def main():
     parser.add_argument("--target-date", default=today_str, help=f"Target date to track/enrich DK games (default: today {today_str})")
     parser.add_argument("--target-sport", default="", help="Optional sport filter (e.g. ncaafb, cfb, baseball)")
     parser.add_argument("--save-cache", action="store_true", default=True, help="Save valid responses to pikkit_splits/ (default: True)")
+    parser.add_argument("--probabilistic", "--priority", dest="probabilistic", action="store_true", help="Probe using empirical priority delta offsets from last confirmed hit")
     parser.add_argument("--linear", "--no-jump", dest="linear", action="store_true", help="Scan sequentially ID-by-ID without bisection jumps")
+    parser.add_argument("--stride", type=int, default=1, help="Advance counter by N IDs immediately after finding a valid game (e.g. --stride 4 to skip empty trailing slots)")
+    parser.add_argument("--jump", "--bisection", dest="force_jump", action="store_true", help="Enable/force smart bisection jumps on empty IDs regardless of range size")
+    parser.add_argument("--jump-threshold", dest="jump_threshold", type=int, default=30, help="Minimum remaining IDs to trigger bisection jump (default: 30)")
     parser.add_argument("--import-db", action="store_true", help="Only enrich existing sports.data records that have a dk_id already filled out")
     parser.add_argument("--no-stop-when-done", action="store_true", help="Keep scanning full range even after all target day DK games are enriched")
     parser.add_argument("--out-csv", default="discovered_pikkit_events.csv", help="CSV filename to save discovered games")
@@ -443,14 +447,155 @@ def main():
     cached_hits = 0
     stopped_early = False
 
+    def process_event_hit(event_id, event_data, is_cached, current_scanned):
+        nonlocal stopped_early
+        info = event_data.get("info", {})
+        event_info = info.get("event_info", {})
+        home_team = event_info.get("home", {}).get("full", "")
+        away_team = event_info.get("away", {}).get("full", "")
+
+        league_info = event_info.get("league", {}) or {}
+        league = (league_info.get("short") or league_info.get("name") or "").upper()
+        sport_info = event_info.get("sport", {}) or {}
+        sport = (sport_info.get("short") or sport_info.get("name") or "").upper()
+
+        community = event_data.get("community", {}) or {}
+        total_wagered = community.get("total_wagered", 0)
+        num_picks = community.get("num_picks", 0)
+
+        # Date & Time resolution with UTC -> local (EDT -4) conversion
+        raw_time = info.get("start_time") or info.get("date") or event_info.get("start_date") or ""
+        local_date_str = ""
+        time_display = ""
+        if raw_time:
+            try:
+                clean_t = str(raw_time).replace("Z", "+00:00")
+                dt_obj = datetime.fromisoformat(clean_t)
+                if dt_obj.tzinfo:
+                    edt_tz = tz(timedelta(hours=-4))
+                    local_dt = dt_obj.astimezone(edt_tz)
+                else:
+                    local_dt = dt_obj - timedelta(hours=4)
+                local_date_str = local_dt.strftime("%Y-%m-%d")
+                time_display = local_dt.strftime("%I:%M %p ET")
+            except Exception:
+                local_date_str = str(raw_time)[:10]
+
+        is_today = (local_date_str == target_date) or (target_date in str(raw_time))
+        today_flag = f"🔥 [{target_date}] " if is_today else ""
+        cache_flag = "[Cached] " if is_cached else ""
+
+        print(f"[{current_scanned}/{total_ids}] {cache_flag}✅ FOUND! {today_flag}{away_team} @ {home_team} | {league or sport} | {local_date_str} {time_display} | Vol: ${total_wagered:,.0f} ({num_picks} bets)")
+
+        # Save raw json cache if fetched over network
+        if not is_cached and args.save_cache:
+            cache_file = REPO_DIR / f"pikkit_splits/response_{event_id}.json"
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump(event_data, f, indent=2)
+            clean_gz = REPO_DIR / f"pikkit_db/clean/response_{event_id}.json.gz"
+            with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
+                json.dump(event_data, f_clean)
+
+        # Live DB Enrichment
+        if db_cur and event_data:
+            try:
+                from importers.import_pikkit_raw_json import parse_single_pikkit_dict
+                parsed = parse_single_pikkit_dict(event_data)
+                if parsed:
+                    matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed)
+                    if matched_id:
+                        parsed["target_id"] = matched_id
+                        db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
+                        print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home}")
+                        for g in dk_target_games:
+                            if g["id"] == matched_id:
+                                g["is_enriched"] = True
+                                g["pk_id"] = event_id
+
+                        if dk_target_games and not args.no_stop_when_done:
+                            if all(g["is_enriched"] for g in dk_target_games):
+                                print(f"\n🎉 [COMPLETE] All {len(dk_target_games)} DraftKings games for {target_date} are now enriched with Pikkit data!\n")
+                                stopped_early = True
+            except Exception as db_err:
+                print(f"   ↳ [DB Error]: {db_err}", file=sys.stderr)
+
+        found_events.append({
+            "event_id": event_id,
+            "date": local_date_str or raw_time,
+            "time": time_display,
+            "raw_start_time": raw_time,
+            "league": league,
+            "sport": sport,
+            "away_team": away_team,
+            "home_team": home_team,
+            "total_wagered": total_wagered,
+            "num_picks": num_picks,
+        })
+
+    PRIORITY_OFFSETS = [7, 9, 10, 6, 5, 11, 8, 4, 14, 12, 13, 15, 16]
+    probed_set = set()
+    last_hit = None
+
     counter = start_num
     try:
-        while counter <= end_num:
+        while counter <= end_num and not stopped_early:
+            if counter in probed_set:
+                counter += 1
+                continue
+
+            # Probabilistic Priority Jumps from Last Confirmed Hit
+            if args.probabilistic and last_hit is not None:
+                priority_hit = False
+                for delta in PRIORITY_OFFSETS:
+                    cand = last_hit + delta
+                    if cand > end_num or cand in probed_set:
+                        continue
+                    probed_set.add(cand)
+                    scanned += 1
+                    event_id = f"{prefix}{cand:06x}"
+                    cached_data, _ = find_cached_response_file(event_id)
+                    if cached_data:
+                        cached_hits += 1
+                        event_data = cached_data
+                        is_cached = True
+                        status_code = 200
+                    else:
+                        sys.stdout.write(f"[{scanned}/{total_ids}] Probing {event_id} (0x{cand:06x}, +{delta} priority)... ")
+                        sys.stdout.flush()
+                        event_data, status_code = fetch_event(event_id, session_id, delay=args.delay)
+                        is_cached = False
+
+                    if event_data:
+                        process_event_hit(event_id, event_data, is_cached, scanned)
+                        last_hit = cand
+                        counter = cand
+                        priority_hit = True
+                        break
+                    elif not is_cached:
+                        if status_code == 500:
+                            print("⚠️ Status 500 (Unallocated Space)")
+                        elif status_code == 404:
+                            print("❌ 404 Not Found")
+                        elif status_code == 403:
+                            print("⛔ 403 Forbidden (Check PIKKIT_SESSION_ID)")
+                        else:
+                            print(f"⚠️ Status {status_code}")
+
+                if priority_hit:
+                    continue
+                else:
+                    # All top priority offsets missed (cluster boundary / bye dates)
+                    # Advance to anchor sweep without skipping potential games
+                    counter = last_hit + 4
+                    last_hit = None
+                    continue
+
+            # Standard Anchor / Sweep probing
+            probed_set.add(counter)
             scanned += 1
             event_id = f"{prefix}{counter:06x}"
 
-            # 1. Check local cache first: skip network & skip sleep!
-            cached_data, cached_path = find_cached_response_file(event_id)
+            cached_data, _ = find_cached_response_file(event_id)
             if cached_data:
                 cached_hits += 1
                 event_data = cached_data
@@ -463,126 +608,29 @@ def main():
                 is_cached = False
 
             if event_data:
-                info = event_data.get("info", {})
-                event_info = info.get("event_info", {})
-                home_team = event_info.get("home", {}).get("full", "")
-                away_team = event_info.get("away", {}).get("full", "")
-
-                league_info = event_info.get("league", {}) or {}
-                league = (league_info.get("short") or league_info.get("name") or "").upper()
-                sport_info = event_info.get("sport", {}) or {}
-                sport = (sport_info.get("short") or sport_info.get("name") or "").upper()
-
-                community = event_data.get("community", {}) or {}
-                total_wagered = community.get("total_wagered", 0)
-                num_picks = community.get("num_picks", 0)
-
-                # Date & Time resolution with UTC -> local (EDT -4) conversion
-                raw_time = info.get("start_time") or info.get("date") or event_info.get("start_date") or ""
-                local_date_str = ""
-                time_display = ""
-                if raw_time:
-                    try:
-                        clean_t = str(raw_time).replace("Z", "+00:00")
-                        dt_obj = datetime.fromisoformat(clean_t)
-                        if dt_obj.tzinfo:
-                            edt_tz = tz(timedelta(hours=-4))
-                            local_dt = dt_obj.astimezone(edt_tz)
-                        else:
-                            local_dt = dt_obj - timedelta(hours=4)
-                        local_date_str = local_dt.strftime("%Y-%m-%d")
-                        time_display = local_dt.strftime("%I:%M %p ET")
-                    except Exception:
-                        local_date_str = str(raw_time)[:10]
-
-                is_today = (local_date_str == target_date) or (target_date in str(raw_time))
-                today_flag = f"🔥 [{target_date}] " if is_today else ""
-                cache_flag = "[Cached] " if is_cached else ""
-
-                print(f"[{scanned}/{total_ids}] {cache_flag}✅ FOUND! {today_flag}{away_team} @ {home_team} | {league or sport} | {local_date_str} {time_display} | Vol: ${total_wagered:,.0f} ({num_picks} bets)")
-
-                # Save raw json cache if fetched over network
-                if not is_cached and args.save_cache:
-                    cache_file = REPO_DIR / f"pikkit_splits/response_{event_id}.json"
-                    with open(cache_file, "w", encoding="utf-8") as f:
-                        json.dump(event_data, f, indent=2)
-                    clean_gz = REPO_DIR / f"pikkit_db/clean/response_{event_id}.json.gz"
-                    with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
-                        json.dump(event_data, f_clean)
-
-                # Live DB Enrichment (ONLY for existing games that have dk_id filled out)
-                if db_cur and event_data:
-                    try:
-                        from importers.import_pikkit_raw_json import parse_single_pikkit_dict
-                        parsed = parse_single_pikkit_dict(event_data)
-                        if parsed:
-                            matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed)
-                            if matched_id:
-                                parsed["target_id"] = matched_id
-                                db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
-                                print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home}")
-                                # Mark in target list
-                                for g in dk_target_games:
-                                    if g["id"] == matched_id:
-                                        g["is_enriched"] = True
-                                        g["pk_id"] = event_id
-
-                                # Check if all target games for target_date are complete!
-                                if dk_target_games and not args.no_stop_when_done:
-                                    all_done = all(g["is_enriched"] for g in dk_target_games)
-                                    if all_done:
-                                        print(f"\n🎉 [COMPLETE] All {len(dk_target_games)} DraftKings games for {target_date} are now enriched with Pikkit data!")
-                                        print("Stopping probe early as requested.\n")
-                                        stopped_early = True
-                                        found_events.append({
-                                            "event_id": event_id,
-                                            "date": local_date_str or raw_time,
-                                            "time": time_display,
-                                            "raw_start_time": raw_time,
-                                            "league": league,
-                                            "sport": sport,
-                                            "away_team": away_team,
-                                            "home_team": home_team,
-                                            "total_wagered": total_wagered,
-                                            "num_picks": num_picks,
-                                        })
-                                        break
-                    except Exception as db_err:
-                        print(f"   ↳ [DB Error]: {db_err}", file=sys.stderr)
-
-                found_events.append({
-                    "event_id": event_id,
-                    "date": local_date_str or raw_time,
-                    "time": time_display,
-                    "raw_start_time": raw_time,
-                    "league": league,
-                    "sport": sport,
-                    "away_team": away_team,
-                    "home_team": home_team,
-                    "total_wagered": total_wagered,
-                    "num_picks": num_picks,
-                })
-                counter += 1
+                process_event_hit(event_id, event_data, is_cached, scanned)
+                last_hit = counter
+                if not args.probabilistic:
+                    counter += max(args.stride, 1)
             elif not is_cached:
                 if status_code == 500:
                     print("⚠️ Status 500 (Unallocated Space)")
-                    if not args.linear and (end_num - counter) > 200:
+                    should_jump = (args.force_jump or (end_num - counter) >= args.jump_threshold) and not args.linear and not args.probabilistic
+                    if should_jump:
                         next_active = bisection_find_next_active(counter, end_num, prefix, session_id, args.delay)
                         if next_active is not None:
                             counter = next_active
                             continue
-                        else:
-                            break
-                    counter += 1
+                    counter += max(args.stride, 1) if not args.probabilistic else 1
                 elif status_code == 404:
                     print("❌ 404 Not Found")
-                    counter += 1
+                    counter += max(args.stride, 1) if not args.probabilistic else 1
                 elif status_code == 403:
                     print("⛔ 403 Forbidden (Check PIKKIT_SESSION_ID)")
                     counter += 1
                 else:
                     print(f"⚠️ Status {status_code}")
-                    counter += 1
+                    counter += max(args.stride, 1) if not args.probabilistic else 1
 
     except KeyboardInterrupt:
         print("\n\n⏹️  Probe paused by user. Saving discovered events so far...")

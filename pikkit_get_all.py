@@ -152,6 +152,33 @@ def find_cached_response_file(event_id: str, cache_dir: str = None):
     return None
 
 
+def estimate_cfb_week(date_val) -> str:
+    """
+    Estimates the College Football (NCAAFB) or NFL week number (1..18) from a date string or week input.
+    Examples:
+      - '1' -> '1'
+      - '2024-08-24' (Week 0/1) -> '1'
+      - '2024-08-31' (Week 1/2) -> '2'
+      - '2024-09-07' (Week 2/3) -> '3'
+      - '2024-11-30' (Week 14/15) -> '15'
+    """
+    s = str(date_val).strip()
+    if s.isdigit() and 1 <= int(s) <= 25:
+        return str(int(s))
+    try:
+        from datetime import datetime, date
+        dt = datetime.strptime(s, "%Y-%m-%d").date()
+        year = dt.year
+        week1_start = date(year, 8, 24)
+        if dt < week1_start:
+            return "1"
+        days_diff = (dt - week1_start).days
+        week_num = (days_diff // 7) + 1
+        return str(min(max(week_num, 1), 18))
+    except Exception:
+        return "1"
+
+
 def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
     """
     Fetches the list of all events for all sports for a given date.
@@ -161,6 +188,8 @@ def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
     
     headers = {
         "Authorization": session_id,
+        "Origin": "https://app.pikkit.com",
+        "Referer": "https://app.pikkit.com/",
         "Accept": "application/json, text/plain, */*",
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
     }
@@ -220,31 +249,49 @@ def write_csv_headers_if_needed(csv_filename, include_event_id=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch and decrypt ALL Pikkit events across all sports.")
-    parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format")
+    parser.add_argument('--sport', type=str, help="Filter to specific sport (e.g. ncaafb, nfl, mlb)")
+    parser.add_argument('--week', type=str, help="Specific week number (1..18) or range (e.g. 1-15) for football")
+    parser.add_argument('--start_date', type=str, help="Start date in YYYY-MM-DD format (or week number for football)")
     parser.add_argument('--end_date', type=str, help="End date in YYYY-MM-DD format (defaults to yesterday)")
     parser.add_argument('--today', action='store_true', help="Fetch only today's data and omit the event ID column")
     parser.add_argument('--append', action='store_true', help="Append to splits files instead of overwriting")
     parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
     args = parser.parse_args()
     
-    if not args.start_date and not args.today:
-        parser.error("Either --start_date or --today must be provided.")
+    if not args.start_date and not args.today and not args.week:
+        parser.error("Either --start_date, --week, or --today must be provided.")
         
     # 1. Provide your Session ID
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
     
     # 2. Setup date range
-    if args.today:
-        start_date = datetime.now().date()
-        end_date = start_date
-    else:
-        if args.end_date:
-            end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+    dates_to_process = []
+    if args.week:
+        if '-' in args.week:
+            s_w, e_w = args.week.split('-')
+            dates_to_process = [str(w) for w in range(int(s_w), int(e_w) + 1)]
         else:
-            end_date = (datetime.now() - timedelta(days=1)).date()
-            
-        start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
+            dates_to_process = [args.week.strip()]
+    elif args.today:
+        start_date = datetime.now().date()
+        dates_to_process = [start_date.strftime("%Y-%m-%d")]
+    else:
+        if args.start_date and args.start_date.isdigit() and int(args.start_date) <= 25:
+            s_w = int(args.start_date)
+            e_w = int(args.end_date) if (args.end_date and args.end_date.isdigit()) else s_w
+            dates_to_process = [str(w) for w in range(s_w, e_w + 1)]
+        else:
+            if args.end_date:
+                end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
+            else:
+                end_date = (datetime.now() - timedelta(days=1)).date()
+                
+            start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
+            current_date = start_date
+            while current_date <= end_date:
+                dates_to_process.append(current_date.strftime("%Y-%m-%d"))
+                current_date += timedelta(days=1)
         
     os.makedirs("/Users/joe/git/betsy/pikkit_db/clean", exist_ok=True)
     cleared_leagues = set()
@@ -262,11 +309,7 @@ if __name__ == "__main__":
         
         with tarfile.open(tar_path, "r:*") as tar:
             tar.extractall(path=cache_dir)
-        print("Tar archive extraction complete.")
-        
-    current_date = start_date
-    while current_date <= end_date:
-        date_str = current_date.strftime("%Y-%m-%d")
+    for date_str in dates_to_process:
         
         events_file_base = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
         if args.refresh_events:
