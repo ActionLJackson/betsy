@@ -337,8 +337,13 @@ def scrape_and_insert_all_splits(cur, dry_run=False):
                 home_team_link = home_row.find('a', class_='sp-team-link')
                 if not away_team_link or not home_team_link: continue
 
-                away_team = away_team_link.text.strip()
-                home_team = home_team_link.text.strip()
+                for btn in away_team_link.find_all(['button', 'span']):
+                    btn.extract()
+                for btn in home_team_link.find_all(['button', 'span']):
+                    btn.extract()
+
+                away_team = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", away_team_link.text.strip(), flags=re.IGNORECASE)
+                home_team = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", home_team_link.text.strip(), flags=re.IGNORECASE)
 
                 if sport_id in ["NFL", "NBA"]:
                     away_team = away_team.split()[-1]

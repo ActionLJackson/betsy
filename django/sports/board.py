@@ -810,6 +810,14 @@ def normalize_board_row(raw):
         except (ValueError, TypeError):
             return str(val)
 
+    def _clean_team_name(val):
+        if not val:
+            return ""
+        s = str(val)
+        s = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s{2,}", " ", s)
+        return s.strip()
+
     return {
         "id": raw.get("id"),
         "date": date_value,
@@ -819,8 +827,8 @@ def normalize_board_row(raw):
         "sport": raw.get("sport") or "",
         "sport_prefix": (raw.get("sport") or "")[:3].upper(),
         "is_tennis": is_tennis,
-        "away_team": raw.get("away_team") or "Away",
-        "home_team": raw.get("home_team") or "Home",
+        "away_team": _clean_team_name(raw.get("away_team")) or "Away",
+        "home_team": _clean_team_name(raw.get("home_team")) or "Home",
         "rot": raw.get("rot"),
         "dk_id": raw.get("dk_id"),
         "pk_id": raw.get("pk_id"),
