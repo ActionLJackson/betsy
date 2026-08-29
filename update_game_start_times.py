@@ -176,6 +176,66 @@ def calculate_mma_fight_duration(det_entity):
     return round_duration, winner_code, win_type, final_round
 
 
+SOFASCORE_SPORT_MAP = {
+    # American Football
+    'CFB': {'american-football'},
+    'NCAAF': {'american-football'},
+    'NCAAFB': {'american-football'},
+    'NFL': {'american-football'},
+    # Basketball
+    'CBB': {'basketball'},
+    'NCAAB': {'basketball'},
+    'NBA': {'basketball'},
+    'WNBA': {'basketball'},
+    # Baseball
+    'MLB': {'baseball'},
+    'BASEBALL': {'baseball'},
+    'KBO': {'baseball'},
+    'NPB': {'baseball'},
+    # Hockey
+    'NHL': {'ice-hockey', 'hockey'},
+    'HOCKEY': {'ice-hockey', 'hockey'},
+    # Tennis
+    'TEN': {'tennis'},
+    'TENNIS': {'tennis'},
+    'ATP': {'tennis'},
+    'WTA': {'tennis'},
+    # Combat
+    'UFC': {'mma', 'martial-arts', 'boxing'},
+    'MMA': {'mma', 'martial-arts', 'boxing'},
+    'BOX': {'boxing', 'mma'},
+    'BOXING': {'boxing', 'mma'},
+    # Soccer
+    'SOC': {'football'},
+    'SOCCER': {'football'},
+}
+
+SOFASCORE_STOPWORDS = {
+    "st", "state", "university", "fc", "sc", "club", "the", "of", "and",
+    "women", "men", "city", "de", "la", "san", "santa", "los", "united"
+}
+
+
+def teams_match_sofascore(clean_h, clean_a, ev_h, ev_a):
+    h_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (clean_h or "").lower()).split()) - SOFASCORE_STOPWORDS
+    a_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (clean_a or "").lower()).split()) - SOFASCORE_STOPWORDS
+    ev_h_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (ev_h or "").lower()).split()) - SOFASCORE_STOPWORDS
+    ev_a_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (ev_a or "").lower()).split()) - SOFASCORE_STOPWORDS
+
+    if not h_tokens:
+        h_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (clean_h or "").lower()).split())
+    if not a_tokens:
+        a_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (clean_a or "").lower()).split())
+    if not ev_h_tokens:
+        ev_h_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (ev_h or "").lower()).split())
+    if not ev_a_tokens:
+        ev_a_tokens = set(re.sub(r"[^a-zA-Z0-9\s]", "", (ev_a or "").lower()).split())
+
+    normal = bool(h_tokens & ev_h_tokens) and bool(a_tokens & ev_a_tokens)
+    inverted = bool(h_tokens & ev_a_tokens) and bool(a_tokens & ev_h_tokens)
+    return normal or inverted
+
+
 def search_sofascore(session, home, away, sport, target_date, match_index=0, translations=None):
     clean_h = clean_team_name(home, sport, translations=translations)
     clean_a = clean_team_name(away, sport, translations=translations)
@@ -213,15 +273,30 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                             continue
                         seen_event_ids.add(event_id)
 
+                        # Enforce sport validation if sport is recognized
+                        sport_slug = (
+                            entity.get('tournament', {}).get('category', {}).get('sport', {}).get('slug')
+                            or entity.get('homeTeam', {}).get('sport', {}).get('slug')
+                        )
+                        sp_upper = (sport or '').upper().strip()
+                        if sp_upper in SOFASCORE_SPORT_MAP and sport_slug:
+                            if sport_slug not in SOFASCORE_SPORT_MAP[sp_upper]:
+                                continue
+
                         start_ts = entity.get('startTimestamp')
                         if start_ts:
                             dt_utc = datetime.datetime.fromtimestamp(start_ts, tz=datetime.timezone.utc)
                             dt_est = dt_utc.astimezone(ZoneInfo('America/New_York'))
                             
                             # Check if the date is within +/- 1 day of target_date (accounting for TZ differences)
-                            if abs((dt_est.date() - target_date).days) <= 1:
+                            day_diff = abs((dt_est.date() - target_date).days)
+                            if day_diff <= 1:
                                 ev_h = entity.get('homeTeam', {}).get('name', '')
                                 ev_a = entity.get('awayTeam', {}).get('name', '')
+
+                                # Enforce bidirectional team name match
+                                if not teams_match_sofascore(clean_h, clean_a, ev_h, ev_a):
+                                    continue
 
                                 status_obj = entity.get('status') or {}
                                 status_type = (status_obj.get('type') or '').lower()
@@ -233,7 +308,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                                     'away': ev_a,
                                     'dt_est': dt_est,
                                     'status_type': status_type,
-                                    'query': q
+                                    'query': q,
+                                    'day_diff': day_diff
                                 })
         except Exception:
             pass
@@ -241,8 +317,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     if not matching_events:
         return None
 
-    # Sort matching events by start time so doubleheaders map Game 1 -> index 0, Game 2 -> index 1
-    matching_events.sort(key=lambda x: x['dt_est'])
+    # Sort matching events primarily by exact day matching, then start time
+    matching_events.sort(key=lambda x: (x.get('day_diff', 0), x['dt_est']))
 
     idx = min(match_index, len(matching_events) - 1)
     target_event = matching_events[idx]

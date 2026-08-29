@@ -5,19 +5,20 @@ import os
 from subprocess import call
 from google import genai
 
-client = genai.Client(api_key="AIzaSyACaYx6o_Ee-bKFMkp6Gzdd4lG4ccGynSE")
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY", "AIzaSyACaYx6o_Ee-bKFMkp6Gzdd4lG4ccGynSE"))
 
-response = client.models.generate_content(
-    model="gemini-2.5-flash", contents="Dig deep and try to find some good hidden advantages in the following match: " + sys.argv[1]
-)
-print((response.text))
+        response = client.models.generate_content(
+            model="gemini-2.5-flash", contents="Dig deep and try to find some good hidden advantages in the following match: " + sys.argv[1]
+        )
+        print((response.text))
 
-response = requests.request("POST", url, json=payload, headers=headers)
+        call(["./post_slack.py", response.text.encode('utf-8'), "perplexity"])
 
-call(["./post_slack.py", response.text.encode('utf-8'), "perplexity"])
-
-try:
-    with open(sys.argv[2], 'w') as f:
-        f.write(response.text.encode('utf-8'))
-except Exception as e:
-    print(e)
+        if len(sys.argv) > 2:
+            try:
+                with open(sys.argv[2], 'w') as f:
+                    f.write(response.text)
+            except Exception as e:
+                print(e)

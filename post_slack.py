@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import hashlib
+from collections import Counter
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
@@ -55,6 +56,9 @@ CHANNEL_ID_MAP = {
     "tennis": "C0790JSAEA2",
     "cfb": "C0BT0SXTM5X",
     "nfl": "C0BSZNJKPR8",
+    "xfb": "C0BSZNJKPR8",
+    "ufl": "C0BSZNJKPR8",
+    "xfl": "C0BSZNJKPR8",
     "hockey": "C0BTU2YQQ3A",
     "nhl": "C0BTU2YQQ3A",
     "nba": "C0BSXP38762",
@@ -277,44 +281,55 @@ def parse_alert_line(line):
 
     line_match = re.match(
         r"^(?P<signals>(?::[a-z0-9_+-]+:\s*)*)"
-        r"(?P<gametime>\d{1,2}:\d{2}\s+[AP]M|Soon|\S+)\s+"
-        r"(?P<sport>\S+)\s+"
+        r"(?:(?P<gametime>\d{1,2}:\d{2}\s+[AP]M|Soon|[0-9]{1,2}:[0-9]{2})\s+)?"
+        r"(?:(?P<sport>(?!Take\b|VSiN\b)[A-Za-z0-9_+-]+)\s+)?"
         r"(?P<rest>.+)$",
         cleaned,
-        re.IGNORECASE,
+        re.IGNORECASE | re.DOTALL,
     )
     if not line_match:
         return parsed
 
-    parsed.update({k: line_match.group(k).strip() for k in ("signals", "gametime", "sport")})
+    parsed.update({k: (line_match.group(k) or "").strip() for k in ("signals", "gametime", "sport")})
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
         r"(?=\s+(?:rotation number:|threshold:|matchup:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
-        r"ai_score:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
+        r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
     )
 
     side_match = re.match(
-        r"(?P<instruction>Take\s+(?P<take_team>.+?)\s+against\s+(?P<vs_team>.+?))"
+        r"(?P<instruction>Take\s+(?P<take_team>.+?)\s+against\s+(?!(?:threshold:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<vs_team>.+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
-        re.IGNORECASE,
+        re.IGNORECASE | re.DOTALL,
+    )
+    total_match = re.match(
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+.+?\s+in\s+(?!(?:threshold:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<matchup>.+?))"
+        + DELIMITER_LOOKAHEAD
+        + r"\s*(?P<body>.*)$",
+        rest,
+        re.IGNORECASE | re.DOTALL,
     )
     inst_match = re.match(
         r"(?P<instruction>(?:Take|VSiN Pick)\s+.+?)"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
-        re.IGNORECASE,
+        re.IGNORECASE | re.DOTALL,
     )
 
     if side_match:
         parsed["instruction"] = side_match.group("instruction").strip()
         parsed["matchup"] = f"{side_match.group('take_team')} vs {side_match.group('vs_team')}".strip()
         body = side_match.group("body")
+    elif total_match:
+        parsed["instruction"] = total_match.group("instruction").strip()
+        parsed["matchup"] = total_match.group("matchup").strip()
+        body = total_match.group("body")
     elif inst_match:
         parsed["instruction"] = inst_match.group("instruction").strip()
         body = inst_match.group("body")
@@ -349,6 +364,7 @@ def parse_alert_line(line):
         "avg_tickets_total": r"\bavg_tickets_total:\s*(?P<value>[-\d,.%]+)",
         "vsin": r"\bvsin:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "ai_score": r"\bai_score:\s*(?P<value>\S+)",
+        "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "dk_pct": r"\bdk%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -371,15 +387,71 @@ def parse_alert_line(line):
     return parsed
 
 
+def format_alert_card_title(pick):
+    inst = (pick.get("instruction") or "").strip()
+    matchup = (pick.get("matchup") or "").strip()
+    gametime = (pick.get("gametime") or "").strip()
+    rotation = (pick.get("rotation") or "").strip()
+    signals = (pick.get("signals") or "").strip()
+
+    # Extract base instruction before matchup if matchup was appended to instruction
+    if " in " in inst:
+        base_inst = inst.split(" in ", 1)[0] + " in"
+        if not matchup:
+            matchup = inst.split(" in ", 1)[1].strip()
+    elif " against " in inst:
+        base_inst = inst.split(" against ", 1)[0] + " against"
+        if not matchup:
+            matchup = inst.split(" against ", 1)[1].strip()
+    else:
+        base_inst = inst
+
+    # Unbold Take, bold the core play, keep trailing "in" / "against" unbolded
+    m = re.match(
+        r"^(?P<prefix>(?:VSiN Pick(?:\s*\([^)]+\))?:\s*)?Take\s+)(?P<play>.+?)(?P<suffix>\s+(?:in|against))?$",
+        base_inst,
+        re.IGNORECASE,
+    )
+    if m:
+        prefix = m.group("prefix")
+        play = m.group("play").strip()
+        suffix = m.group("suffix") or ""
+
+        # If total, uppercase OVER/UNDER and units like ROUNDS/POINTS/GAMES
+        if re.match(r"^(?:OVER|UNDER)\b", play, re.IGNORECASE):
+            play = play.upper()
+
+        line1 = f"{prefix}*{slack_escape(play)}*{suffix}"
+    else:
+        line1 = f"*{slack_escape(inst)}*"
+
+    if signals:
+        line1 = f"{slack_escape(signals)} {line1}"
+
+    lines = [line1]
+    if matchup:
+        clean_matchup = re.sub(r"\s+(?:vs|VS|@)\s+", " @ ", matchup.strip())
+        lines.append(f"*Matchup:* {slack_escape(clean_matchup)}")
+
+    time_parts = []
+    if gametime:
+        time_parts.append(f"Time: {gametime}")
+    if rotation:
+        time_parts.append(f"#{rotation}")
+    if time_parts:
+        lines.append(" | ".join(time_parts))
+
+    return "\n".join(lines)
+
+
 def build_pick_fields(pick):
     fields = []
 
     def add_field(label, value):
         if value:
-            fields.append(field_mrkdwn(f"*{label}:*\n{slack_escape(value)}"))
+            # Inline formatting without newline for space efficiency
+            fields.append(field_mrkdwn(f"*{label}:* {slack_escape(value)}"))
 
-    add_field("Game", pick["matchup"])
-    add_field("Time", pick["gametime"])
     add_field("Threshold", pick.get("threshold"))
     add_field("Volume", pick.get("volume"))
 
@@ -392,7 +464,7 @@ def build_pick_fields(pick):
             side_parts.append(f"Cash: {pick['avg_cash_side']}")
         if pick.get("avg_tickets_side"):
             side_parts.append(f"Tickets: {pick['avg_tickets_side']}")
-        add_field("Side Splits", " | ".join(side_parts))
+        add_field("Side Splits (on the away side)", " | ".join(side_parts))
 
     if pick.get("avg_cash_total") or pick.get("avg_tickets_total"):
         tot_parts = []
@@ -400,7 +472,7 @@ def build_pick_fields(pick):
             tot_parts.append(f"Cash: {pick['avg_cash_total']}")
         if pick.get("avg_tickets_total"):
             tot_parts.append(f"Tickets: {pick['avg_tickets_total']}")
-        add_field("Total Splits", " | ".join(tot_parts))
+        add_field("Total Splits (on the OVER)", " | ".join(tot_parts))
 
     if not pick.get("avg_cash_side") and not pick.get("avg_cash_total"):
         avg_splits_val = ""
@@ -410,9 +482,13 @@ def build_pick_fields(pick):
             avg_splits_val = f"Cash: {pick['avg_cash']}"
         elif pick.get("avg_tickets"):
             avg_splits_val = f"Tickets: {pick['avg_tickets']}"
-        add_field("Avg Splits", avg_splits_val)
-
-    add_field("Avg AI Score", pick.get("ai_score"))
+        if avg_splits_val:
+            inst_upper = pick.get("instruction", "").upper()
+            if "OVER" in inst_upper or "UNDER" in inst_upper or "TOTAL" in inst_upper:
+                split_label = "Avg Splits (on the OVER)"
+            else:
+                split_label = "Avg Splits (on the away side)"
+            add_field(split_label, avg_splits_val)
 
     add_field("Spread cash" if pick["spread_cash"] else "Cash", pick["spread_cash"] or pick["cash"])
     add_field("Total cash", pick["total_cash"])
@@ -431,6 +507,54 @@ def build_pick_fields(pick):
     add_field("Max bet", pick["max_bet"])
 
     return fields[:14]
+
+
+def format_vsin_picks_alert(raw_vsin, url=""):
+    """
+    Formats attached VSiN picks for Slack alert cards:
+    - If > 5 picks, displays first 5 and appends 'click for more'.
+    - Bolds any pick duplicated by multiple handicappers.
+    """
+    if not raw_vsin:
+        return ""
+
+    if " | " in raw_vsin and not raw_vsin.startswith("•"):
+        parts = [p.strip() for p in raw_vsin.split(" | ") if p.strip()]
+    else:
+        parts = [p.strip() for p in raw_vsin.splitlines() if p.strip()]
+
+    parsed_items = []
+    pick_counts = Counter()
+    for p in parts:
+        p_clean = p.lstrip("• ").strip()
+        if ":" in p_clean:
+            expert, rest = p_clean.split(":", 1)
+            expert = expert.strip()
+            rest = rest.strip()
+        else:
+            expert = ""
+            rest = p_clean
+        norm_rest = re.sub(r'\[.*?\]', '', rest).strip().lower()
+        pick_counts[norm_rest] += 1
+        parsed_items.append((expert, rest, norm_rest))
+
+    bullets = []
+    max_vsin = 5
+    for expert, rest, norm_rest in parsed_items[:max_vsin]:
+        is_dup = pick_counts[norm_rest] > 1
+        pick_display = f"*{rest}*" if is_dup else rest
+        if expert:
+            bullets.append(f"• *{expert}*: {pick_display}")
+        else:
+            bullets.append(f"• {pick_display}")
+
+    if len(parsed_items) > max_vsin:
+        if url:
+            bullets.append(f"• <{url}|_click for more_>")
+        else:
+            bullets.append("• _click for more_")
+
+    return "\n".join(bullets)
 
 
 def split_alert_message(message):
@@ -455,7 +579,14 @@ def split_alert_message(message):
             body = body[len(prefix):].strip()
             break
 
-    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
+    lines = []
+    for line in raw_lines:
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick)', line, re.I)):
+            lines[-1] += "\n" + line
+        else:
+            lines.append(line)
+
     return title, lines
 
 
@@ -549,14 +680,14 @@ def build_alert_analysis_actions(pick, line):
     if pick.get("url"):
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "📊 View Full Analysis", "emoji": True},
+            "text": {"type": "plain_text", "text": "📊 View Analysis", "emoji": True},
             "url": pick["url"],
             "action_id": f"view_analysis_{mid}",
             "style": "primary",
         })
     elements.append({
         "type": "button",
-        "text": {"type": "plain_text", "text": "⚡ Actionable Board", "emoji": True},
+        "text": {"type": "plain_text", "text": "⚡ Actionable Alerts", "emoji": True},
         "url": "https://betsy.gpt-bet.com/?filter=actionable&within=30",
         "action_id": f"view_board_{mid}",
     })
@@ -583,8 +714,8 @@ def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, s
         {
             "type": "section",
             "fields": [
-                field_mrkdwn(f"*Time:*\n{game_time}"),
-                field_mrkdwn(f"*ID:*\n#{mid}")
+                field_mrkdwn(f"*Time:* {game_time}"),
+                field_mrkdwn(f"*ID:* #{mid}")
             ]
         },
         build_pick_actions(pick_text, mid, game_id, expert_name, sport),
@@ -596,29 +727,27 @@ def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, s
 def build_alert_blocks(message):
     title, lines = split_alert_message(message)
     count = len(lines)
-    blocks = [
-        {
+
+    is_decision_tree = bool(
+        re.search(r"\b(?:decision\s*tree|dt|leaf)\b|🌳|🌲", message, re.IGNORECASE)
+    )
+
+    blocks = []
+    if is_decision_tree:
+        blocks.append({
             "type": "header",
             "text": {
                 "type": "plain_text",
-                "text": f"{title} - {count} pick{'s' if count != 1 else ''}"[:150],
+                "text": "🌲 Decision Tree Alert",
                 "emoji": True,
             },
-        }
-    ]
+        })
 
     max_lines = min(count, 16)
     for index, line in enumerate(lines[:max_lines]):
         pick = parse_alert_line(line)
         if pick["instruction"]:
-            context = " - ".join(
-                part for part in [pick["sport"], f"#{pick['rotation']}" if pick["rotation"] else ""] if part
-            )
-            signal_text = f"{pick['signals']} " if pick["signals"] else ""
-            title_text = f"{slack_escape(signal_text)}*{slack_escape(pick['instruction'])}*"
-            if context:
-                title_text = f"{title_text}\n{slack_escape(context)}"
-            
+            title_text = format_alert_card_title(pick)
             fields = build_pick_fields(pick)
             card_section = {
                 "type": "section",
@@ -628,21 +757,22 @@ def build_alert_blocks(message):
                 card_section["fields"] = fields
             blocks.append(card_section)
 
-            if pick.get("vsin"):
-                raw_vsin = pick["vsin"]
-                if " | " in raw_vsin and not raw_vsin.startswith("•"):
-                    parts = [p.strip() for p in raw_vsin.split(" | ") if p.strip()]
-                    bullets = []
-                    for p in parts:
-                        if ":" in p:
-                            expert, rest = p.split(":", 1)
-                            bullets.append(f"• *{expert.strip()}*: {rest.strip()}")
-                        else:
-                            bullets.append(f"• {p}")
-                    vsin_text = "\n".join(bullets)
-                else:
-                    vsin_text = raw_vsin
+            # Average AI & Analysis block
+            ai_score = pick.get("ai_score")
+            ai_summary = pick.get("ai_summary")
+            if ai_score or ai_summary:
+                analysis_lines = []
+                score_tag = f" {ai_score}" if ai_score else ""
+                analysis_lines.append(f"*Average AI & Analysis:*{score_tag}")
+                if ai_summary:
+                    analysis_lines.append(ai_summary)
+                blocks.append({
+                    "type": "section",
+                    "text": mrkdwn("\n".join(analysis_lines))
+                })
 
+            if pick.get("vsin"):
+                vsin_text = format_vsin_picks_alert(pick["vsin"], url=pick.get("url", ""))
                 blocks.append({
                     "type": "section",
                     "text": mrkdwn(f"*⚡ VSiN Picks:*\n{vsin_text}")

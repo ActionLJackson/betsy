@@ -127,6 +127,7 @@ class GameAnalysisSnapshot(models.Model):
     context_hash = models.CharField(max_length=64, db_index=True)
     context_markdown = models.TextField()
     raw_data = models.JSONField(default=dict)
+    ai_summary = models.TextField(blank=True, default="")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

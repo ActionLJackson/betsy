@@ -126,7 +126,7 @@ def resolve_auto_alert_channel(candidate, default_channel="betsy"):
         return "tennis"
     if sport_upper in ("CFB", "NCAAF", "NCAAFB", "COLLEGE_FOOTBALL", "COLLEGE-FOOTBALL") or sport_upper.startswith("CFB") or sport_upper.startswith("NCAAF"):
         return "cfb"
-    if sport_upper in ("NFL", "FOOTBALL") or sport_upper.startswith("NFL"):
+    if sport_upper in ("NFL", "FOOTBALL", "XFB", "UFL", "XFL") or sport_upper.startswith("NFL") or sport_upper.startswith("XFB") or sport_upper.startswith("UFL"):
         return "nfl"
     if sport_upper in ("NHL", "HOCKEY") or sport_upper.startswith("NHL"):
         return "hockey"

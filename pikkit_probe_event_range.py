@@ -42,10 +42,11 @@ WHERE id = %(target_id)s;
 
 
 def clean_team_tokens(s):
-    s = str(s).lower().replace('-', ' ').replace('.', ' ')
+    s = str(s).lower().replace('-', ' ').replace('.', ' ') + ' '
     replacements = {
         'c ': 'central ', 'e ': 'eastern ', 'w ': 'western ', 's ': 'southern ', 'n ': 'northern ',
-        'st ': 'state ', 'unc ': 'north carolina ', 'ut ': 'tennessee '
+        'st ': 'state ', 'unc ': 'north carolina ', 'ut ': 'tennessee ', 'vmi ': 'virginia military institute ',
+        'nc ': 'north carolina '
     }
     for k, v in replacements.items():
         s = re.sub(r'\b' + re.escape(k), v, s)
@@ -378,6 +379,7 @@ def main():
     parser.add_argument("--session-id", default="", help="Optional PIKKIT_SESSION_ID override")
     parser.add_argument("--target-date", default=today_str, help=f"Target date to track/enrich DK games (default: today {today_str})")
     parser.add_argument("--target-sport", default="", help="Optional sport filter (e.g. ncaafb, cfb, baseball)")
+    parser.add_argument("--refresh", "--refresh-cached", dest="refresh_cached", action="store_true", help="Always fetch latest live splits over network even if cached response exists")
     parser.add_argument("--save-cache", action="store_true", default=True, help="Save valid responses to pikkit_splits/ (default: True)")
     parser.add_argument("--probabilistic", "--priority", dest="probabilistic", action="store_true", help="Probe using empirical priority delta offsets from last confirmed hit")
     parser.add_argument("--linear", "--no-jump", dest="linear", action="store_true", help="Scan sequentially ID-by-ID without bisection jumps")
@@ -596,7 +598,7 @@ def main():
             event_id = f"{prefix}{counter:06x}"
 
             cached_data, _ = find_cached_response_file(event_id)
-            if cached_data:
+            if cached_data and not args.refresh_cached and cached_data.get("community"):
                 cached_hits += 1
                 event_data = cached_data
                 is_cached = True

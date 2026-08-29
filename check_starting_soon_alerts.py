@@ -44,6 +44,7 @@ try:
         create_attempt,
         latest_attempts,
         run_attempts,
+        generate_and_save_ai_summary,
         PROVIDER_ORDER,
     )
     from sports.auto_alerts import provider_results, successful_scores
@@ -129,14 +130,24 @@ def get_market_averages(board_row, market_keys):
     return avg_cash, avg_tickets
 
 
-def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, markets=None, raw_game=None):
+def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, markets=None, raw_game=None, sport_prefix=""):
     """
-    Builds the pick instruction including spread, moneyline, or total line with proper road-team sign flipping.
+    Builds the pick instruction including spread, moneyline, or total line with proper road-team sign flipping and sport units.
     Examples:
-      - Total: "Take UNDER 8.5" or "Take OVER 8.5"
-      - Spread: "Take CIN (+1.5) against SFO" (flipped if away)
-      - Moneyline: "Take CIN (+115) against SFO" (flipped if away)
+      - Total: "Take OVER 1.5 Rounds in Sean Woodson vs Jack Jenkins"
+      - Spread: "Take CIN (+1.5 Points) against SFO"
+      - Moneyline: "Take CIN (+115) ML against SFO"
     """
+    sport_upper = (sport_prefix or "").upper()
+    if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
+        unit = "Games"
+    elif sport_upper in ("UFC", "MMA", "BOX", "BOXING") or sport_upper.startswith("UFC") or sport_upper.startswith("BOX"):
+        unit = "Rounds"
+    else:
+        unit = "Points"
+
+    matchup_str = f"{away_team} vs {home_team}"
+
     market_obj = (markets or {}).get(market_key) or {}
     raw_line = market_obj.get("line")
     if raw_line is None and raw_game:
@@ -151,12 +162,15 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
         side_lower = (pick_side or "").lower()
         if "home" in side_lower or pick_side == "home":
             target_team = home_team
+            vs_team = away_team
             is_home = True
         elif "away" in side_lower or pick_side == "away":
             target_team = away_team
+            vs_team = home_team
             is_home = False
         else:
             target_team = home_team
+            vs_team = away_team
             is_home = True
 
         rec_dir = "OVER" if "over" in side_lower else ("UNDER" if "under" in side_lower else "OVER")
@@ -195,12 +209,12 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
             if rounded_tt > 0:
                 tt_line_str = f" {rounded_tt:g}"
 
-        return f"Take {target_team} {rec_dir}{tt_line_str} Team Total"
+        return f"Take {target_team} {rec_dir}{tt_line_str} Team Total {unit} against"
 
     if market_key == "total":
         pick_str = (pick_side or "over").upper()
         if pick_str not in ("OVER", "UNDER"):
-            pick_str = "OVER" if pick_side == "over" else "UNDER"
+            pick_str = "OVER" if "over" in str(pick_side).lower() else "UNDER"
 
         line_str = ""
         if raw_line is not None and str(raw_line).strip() not in ("", "None", "nan"):
@@ -210,14 +224,13 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
             except (ValueError, TypeError):
                 line_str = str(raw_line).strip()
 
-        if line_str.lower() in ("over", "under", ""):
-            line_str = "Total"
-
-        return f"Take {pick_str} {line_str}".strip()
+        if line_str and line_str.lower() not in ("over", "under", "total"):
+            return f"Take {pick_str} {line_str} {unit} in".strip()
+        else:
+            return f"Take {pick_str} {unit} in".strip()
 
     is_home = (pick_side == "home")
     target_team = home_team if is_home else away_team
-    vs_team = away_team if is_home else home_team
 
     if market_key == "spread":
         line_str = ""
@@ -235,9 +248,11 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
             except (ValueError, TypeError):
                 line_str = str(raw_line).strip()
 
-        if line_str:
-            return f"Take {target_team} ({line_str}) against {vs_team}"
-        return f"Take {target_team} Spread against {vs_team}"
+        if line_str and line_str != "PK":
+            return f"Take {target_team} ({line_str} {unit}) against"
+        elif line_str == "PK":
+            return f"Take {target_team} PK against"
+        return f"Take {target_team} Spread against"
 
     elif market_key == "moneyline":
         ml_str = ""
@@ -254,10 +269,10 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
                 ml_str = str(raw_line).strip()
 
         if ml_str:
-            return f"Take {target_team} ({ml_str}) against {vs_team}"
-        return f"Take {target_team} ML against {vs_team}"
+            return f"Take {target_team} ({ml_str}) ML against"
+        return f"Take {target_team} ML against"
 
-    return f"Take {target_team} against {vs_team}"
+    return f"Take {target_team} against"
 
 
 def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
@@ -369,7 +384,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 p_mkey = play.get("market_key")
                 p_pick = play.get("recommended_pick")
                 p_lid = play.get("leaf_id")
-                p_badge = play.get("badge_text") or f"🌳 Decision Tree (Leaf {p_lid})"
+                p_badge = play.get("badge_text") or f"Decision Tree (Leaf {p_lid})"
                 is_tennis_play = play.get("is_tennis_dt", False)
                 prefix_str = "🌳 🎾 DECISION TREE ALERT!:" if is_tennis_play else "🌳 DECISION TREE ALERT!:"
                 
@@ -377,12 +392,12 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 m_gap = m_obj.get("combined_gap")
                 gap_mag = abs(m_gap) if m_gap is not None else 0.0
                 
-                instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game)
+                instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
 
                 if is_tennis_play:
-                    detail_str = f"{p_badge}"
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/glossary#tennis-decision-tree|{p_badge}>"
                 else:
-                    detail_str = f"{p_badge} | Side Gap: {abs(combined_side_gap or 0):.1f}, {p_mkey.capitalize()} Gap: {gap_mag:.1f}"
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/glossary#decision-trees|{p_badge}>"
 
                 triggers.append({
                     "type": "decision_tree",
@@ -398,27 +413,27 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
             target_side = "home" if combined_side_gap > 0 else "away"
             m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
-            instruction_str = format_alert_pick_instruction(m_key, target_side, home, away, markets=markets, raw_game=raw_game)
+            instruction_str = format_alert_pick_instruction(m_key, target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "side",
                 "key": f"{game_id}_side_25",
                 "market_key": m_key,
                 "pick_key": target_side,
                 "instruction": instruction_str,
-                "detail": f"Combined Side Gap/Source: {side_avg:.1f}% (>25.0%, {side_sources} sources)",
+                "detail": f">25.0 Gap/Source (Combined Side Gap: {abs(combined_side_gap or 0):.1f}, {side_sources} sources)",
             })
 
         # 2. Total Combined Gap per Source > 17.5 (min 2 sources)
         if tot_gap is not None and total_sources >= 2 and tot_avg > 17.5:
             target_direction = "over" if tot_gap > 0 else "under"
-            instruction_str = format_alert_pick_instruction("total", target_direction, home, away, markets=markets, raw_game=raw_game)
+            instruction_str = format_alert_pick_instruction("total", target_direction, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "total",
                 "key": f"{game_id}_total_17.5",
                 "market_key": "total",
                 "pick_key": target_direction,
                 "instruction": instruction_str,
-                "detail": f"Total Gap/Source: {tot_avg:.1f}% (>17.5%, {total_sources} sources)",
+                "detail": f">17.5 Gap/Source (Combined Total Gap: {abs(tot_gap or 0):.1f}, {total_sources} sources)",
             })
 
         # 3. Combined TT Gap per Source > 35.0 (min 2 sources)
@@ -435,7 +450,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             else:
                 tt_pick_side = "home_over" if (combined_side_gap or 0) > 0 else "away_over"
 
-            rec = format_alert_pick_instruction("team_total", tt_pick_side, home, away, markets=markets, raw_game=raw_game)
+            rec = format_alert_pick_instruction("team_total", tt_pick_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
 
             triggers.append({
                 "type": "tt",
@@ -443,13 +458,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "market_key": "spread" if (spread_m and sp_src >= 2) else "total",
                 "pick_key": "home" if "home" in tt_pick_side else "away",
                 "instruction": rec,
-                "detail": f"TT Gap/Source: {tt_avg:.1f}% (>35.0%, {tt_sources} sources)",
+                "detail": f">35.0 TT Gap/Source (Combined TT Gap: {combined_tt_gap:.1f}, {tt_sources} sources)",
             })
 
         # 4. Individual Spread Gap >= 74 (min 2 sources)
         if sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
             target_side = "home" if sp_gap > 0 else "away"
-            instruction_str = format_alert_pick_instruction("spread", target_side, home, away, markets=markets, raw_game=raw_game)
+            instruction_str = format_alert_pick_instruction("spread", target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "spread_74",
                 "key": f"{game_id}_sp_74",
@@ -462,7 +477,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         # 5. Individual Moneyline Gap >= 74 (min 2 sources)
         if ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
             target_side = "home" if ml_gap > 0 else "away"
-            instruction_str = format_alert_pick_instruction("moneyline", target_side, home, away, markets=markets, raw_game=raw_game)
+            instruction_str = format_alert_pick_instruction("moneyline", target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "ml_74",
                 "key": f"{game_id}_ml_74",
@@ -494,14 +509,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     qualifies = True
 
                 if qualifies:
-                    instruction_str = format_alert_pick_instruction(m_key, v_side, home, away, markets=markets, raw_game=raw_game)
+                    instruction_str = format_alert_pick_instruction(m_key, v_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
                     triggers.append({
                         "type": f"vsin_{m_key}",
                         "key": f"{game_id}_vsin_{m_key}_{v_side}",
                         "market_key": m_key,
                         "pick_key": v_side,
                         "instruction": f"VSiN Pick ({v_side.upper()}): {instruction_str}",
-                        "detail": f"VSiN + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
+                        "detail": f"VSiN Consensus + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
                     })
 
         for trig in triggers:
@@ -536,6 +551,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     avg_val = sum(scores) / len(scores)
                     avg_score_str = f"{avg_val:.1f}/10"
 
+                summary_text = getattr(snapshot, "ai_summary", "")
+                if not summary_text and not dry_run:
+                    try:
+                        summary_text = generate_and_save_ai_summary(snapshot)
+                    except Exception as sum_exc:
+                        print(f"Warning: AI summary generation failed: {sum_exc}")
+
                 analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
@@ -569,7 +591,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             msg_parts = [
                 f"{alert_prefix} {time_lbl} {sport_prefix} {trig['instruction']} {rot_str}",
                 f"threshold: {trig['detail']}",
-                f"matchup: {away} vs {home}",
+                f"matchup: {away} @ {home}",
             ]
             if vol_str:
                 msg_parts.append(vol_str)
@@ -593,6 +615,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             if avg_score_str:
                 msg_parts.append(f"ai_score: {avg_score_str}")
+            if summary_text:
+                msg_parts.append(f"ai_summary: {summary_text}")
             if analysis_url:
                 msg_parts.append(f"url: {analysis_url}")
             if vsin_str:

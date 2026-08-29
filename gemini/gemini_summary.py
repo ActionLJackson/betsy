@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""
+gemini_summary.py
+
+Summarizes multi-model AI analyses (OpenAI, Gemini, Claude, Grok, Kimi, GPT-OSS)
+at the end of a prediction run using the Antigravity (agy) CLI.
+
+Prompt logic:
+- Pulls out highest-value nuggets.
+- Notes strong revenge angles or birthdays if found.
+- Detects narrative / derivative consensus across models.
+- If average score <= 6.0 and majority disagree, explains why to stay away.
+- Outputs short bullet points (absence of info is omitted).
+"""
+
+import sys
+import os
+import re
+import json
+import shutil
+import subprocess
+
+REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or "/Users/joe/.local/bin/agy"
+
+SYSTEM_PROMPT = """You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from multiple AI models (OpenAI, Gemini, Claude, Grok, Kimi, etc.) for a specific sports betting pick.
+
+Your task is to summarize all the AI texts into a concise executive takeaway:
+- Pull out the highest value nuggets from these analyses.
+- Do NOT mention the market data as that is already in the alert text above (average gaps, volume, splits, ticket percentages, handle, etc.) and is the basis of the alert itself. Focus strictly on matchups, player dynamics, tactical/schematic advantages, revenge/birthday angles, model narrative consensus, derivative recommendations, or reasons to stay away.
+- Note if there's a strong revenge angle or birthday found.
+- See if any of the models all agree on a specific narrative or derivative that's the best expression of this bet.
+- The summary should be just a few small bullet points, shorter the better (2 to 4 bullet points max, each 1 sentence).
+- If no revenge/birthday angle found you do not need to say it, just omit that. The absence of information is good enough.
+- If the majority of models disagree with the pick and the average score is 6 or less, summarize why it's considered to be a bad pick and you should stay away.
+- Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks.
+"""
+
+
+def clean_summary_output(text):
+    if not text:
+        return ""
+    lines = []
+    for line in text.strip().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        # Strip code fences or markdown block markers
+        if line.startswith("```") or line.endswith("```"):
+            continue
+        if line.startswith(("- ", "* ", "• ")):
+            clean_line = "• " + line[2:].strip()
+            lines.append(clean_line)
+        elif line.startswith(("1. ", "2. ", "3. ", "4. ", "5. ")):
+            clean_line = "• " + line[3:].strip()
+            lines.append(clean_line)
+        else:
+            lines.append("• " + line)
+    return "\n".join(lines)
+
+
+def summarize_analyses(selection_text, model_data_list, average_score=None):
+    """
+    model_data_list: list of dicts [{'provider': 'OpenAI', 'score': 8.5, 'text': '...'}]
+    """
+    if not model_data_list:
+        return ""
+
+    analyses_text = []
+    for item in model_data_list:
+        provider = item.get("provider", "Model")
+        score = item.get("score")
+        score_str = f" (Score: {score}/10)" if score is not None else ""
+        text = (item.get("text") or item.get("analysis_text") or "").strip()
+        if text:
+            analyses_text.append(f"=== {provider}{score_str} ===\n{text}")
+
+    if not analyses_text:
+        return ""
+
+    avg_str = f"Average Score: {average_score:.1f}/10\n" if average_score is not None else ""
+    user_prompt = f"""Pick: {selection_text}
+{avg_str}
+{chr(10).join(analyses_text)}
+
+Synthesize these model analyses according to your instructions. Output only clean bullet points."""
+
+    combined_input = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
+
+    # 1. Try agy CLI first
+    if os.path.exists(AGY_BIN):
+        try:
+            model_candidate = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-3.7-flash")
+            cmd = [
+                AGY_BIN,
+                "--print",
+                combined_input,
+                f"--model={model_candidate}",
+                "--effort=low",
+                "--print-timeout",
+                "2m0s",
+                "--dangerously-skip-permissions",
+            ]
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                clean = clean_summary_output(result.stdout.strip())
+                if clean:
+                    return clean
+        except Exception as e:
+            print(f"[gemini_summary] Warning: agy CLI call failed: {e}", file=sys.stderr)
+
+    # 2. Fallback: Vertex AI or direct GenerativeModel
+    try:
+        import vertexai
+        from vertexai.generative_models import GenerativeModel, Content, Part
+        project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT")
+        location = os.environ.get("GOOGLE_CLOUD_LOCATION") or "us-central1"
+        try:
+            from vertex_adc import init_vertexai_with_adc
+            init_vertexai_with_adc(vertexai, project, location, "gemini-summary")
+        except Exception:
+            vertexai.init(project=project, location=location)
+
+        model = GenerativeModel("gemini-2.5-flash", system_instruction=SYSTEM_PROMPT)
+        resp = model.generate_content(user_prompt)
+        if resp and resp.text:
+            return clean_summary_output(resp.text)
+    except Exception as e:
+        print(f"[gemini_summary] Warning: Vertex fallback failed: {e}", file=sys.stderr)
+
+    # 3. Simple heuristic fallback if AI APIs fail
+    if average_score is not None and average_score <= 6.0:
+        return f"• Majority of models lean against this pick (Average score {average_score:.1f}/10); risk profile suggests staying away."
+    elif average_score is not None and average_score >= 7.5:
+        return f"• Consensus backing across multiple models (Average score {average_score:.1f}/10) with favorable market setup."
+    return ""
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: gemini_summary.py <selection_text> [analyses_json_file or prompt_file]")
+        sys.exit(1)
+
+    selection_text = sys.argv[1]
+    model_data_list = []
+    avg_score = None
+
+    if len(sys.argv) >= 3 and os.path.isfile(sys.argv[2]):
+        with open(sys.argv[2], "r", encoding="utf-8") as f:
+            content = f.read().strip()
+            try:
+                data = json.loads(content)
+                if isinstance(data, dict):
+                    model_data_list = data.get("models", [])
+                    avg_score = data.get("average_score")
+                elif isinstance(data, list):
+                    model_data_list = data
+            except Exception:
+                model_data_list = [{"provider": "Analyses", "text": content}]
+    elif not sys.stdin.isatty():
+        content = sys.stdin.read().strip()
+        if content:
+            try:
+                data = json.loads(content)
+                if isinstance(data, dict):
+                    model_data_list = data.get("models", [])
+                    avg_score = data.get("average_score")
+                elif isinstance(data, list):
+                    model_data_list = data
+            except Exception:
+                model_data_list = [{"provider": "Analyses", "text": content}]
+
+    summary = summarize_analyses(selection_text, model_data_list, average_score=avg_score)
+    print(summary)
+
+
+if __name__ == "__main__":
+    main()

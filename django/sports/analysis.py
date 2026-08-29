@@ -54,7 +54,7 @@ PROVIDERS = {
         "directory": "grok",
         "script": "grok-4.5.sh",
         "timeout_env": "GROK_ANALYSIS_TIMEOUT",
-        "default_timeout": 900,
+        "default_timeout": 1800,
     },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
@@ -460,6 +460,18 @@ def run_attempt(attempt_id):
                 error_message="",
                 completed_at=timezone.now(),
             )
+            
+            # Check if all attempts for this snapshot are now finished
+            active_left = ModelAnalysisAttempt.objects.filter(
+                snapshot_id=attempt.snapshot_id,
+                status__in=ACTIVE_STATUSES
+            ).exists()
+            if not active_left:
+                try:
+                    generate_and_save_ai_summary(attempt.snapshot)
+                except Exception as sum_exc:
+                    print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
+
     except Exception as exc:
         current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
         if current_status in ACTIVE_STATUSES:
@@ -473,6 +485,57 @@ def run_attempt(attempt_id):
             context_path.unlink()
         except FileNotFoundError:
             pass
+
+
+def generate_and_save_ai_summary(snapshot):
+    """
+    Synthesizes completed model attempts for a GameAnalysisSnapshot using gemini_summary
+    and saves the resulting bullet points to snapshot.ai_summary, temp.picks.ai_summary,
+    and sports.predictions.ai_summary.
+    """
+    try:
+        from gemini.gemini_summary import summarize_analyses
+    except ImportError:
+        sys.path.insert(0, str(REPO_DIR / "gemini"))
+        from gemini_summary import summarize_analyses
+
+    attempts = snapshot.attempts.filter(
+        status=ModelAnalysisAttempt.STATUS_COMPLETE
+    ).order_by("created_at")
+
+    model_data_list = []
+    for att in attempts:
+        if att.analysis_text:
+            model_data_list.append({
+                "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
+                "score": att.score,
+                "text": att.analysis_text,
+            })
+
+    if not model_data_list:
+        return ""
+
+    avg_score = average_latest_score(snapshot)
+    summary = summarize_analyses(snapshot.selection_text, model_data_list, average_score=avg_score)
+    if summary:
+        GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(ai_summary=summary)
+        snapshot.ai_summary = summary
+
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cur:
+                    cur.execute(
+                        "UPDATE temp.picks SET ai_summary = %s WHERE sports_data_id = %s;",
+                        (summary, snapshot.sports_data_id),
+                    )
+                    cur.execute(
+                        "UPDATE sports.predictions SET ai_summary = %s WHERE game_id = %s;",
+                        (summary, snapshot.sports_data_id),
+                    )
+        except Exception:
+            pass
+
+    return summary
 
 
 def cancel_snapshot_analysis(snapshot):

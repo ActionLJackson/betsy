@@ -298,45 +298,55 @@ class BoardGapTests(SimpleTestCase):
             "total": {"line": 8.5},
         }
 
-        # Road team spread (flipped from -1.5 to +1.5)
+        # Road team spread (flipped from -1.5 to +1.5 with Points unit)
         self.assertEqual(
             format_alert_pick_instruction("spread", "away", "SFO", "CIN", markets=markets),
-            "Take CIN (+1.5) against SFO"
+            "Take CIN (+1.5 Points) against"
         )
         # Home team spread
         self.assertEqual(
             format_alert_pick_instruction("spread", "home", "SFO", "CIN", markets=markets),
-            "Take SFO (-1.5) against CIN"
+            "Take SFO (-1.5 Points) against"
         )
-        # Road team moneyline (flipped from -130 to +130)
+        # Road team moneyline (flipped from -130 to +130 with ML tag)
         self.assertEqual(
             format_alert_pick_instruction("moneyline", "away", "SFO", "CIN", markets=markets),
-            "Take CIN (+130) against SFO"
+            "Take CIN (+130) ML against"
         )
         # Home team moneyline
         self.assertEqual(
             format_alert_pick_instruction("moneyline", "home", "SFO", "CIN", markets=markets),
-            "Take SFO (-130) against CIN"
+            "Take SFO (-130) ML against"
         )
         # Total Under
         self.assertEqual(
             format_alert_pick_instruction("total", "under", "SFO", "CIN", markets=markets),
-            "Take UNDER 8.5"
+            "Take UNDER 8.5 Points in"
         )
         # Total Over
         self.assertEqual(
             format_alert_pick_instruction("total", "over", "SFO", "CIN", markets=markets),
-            "Take OVER 8.5"
+            "Take OVER 8.5 Points in"
+        )
+        # Tennis Total (Games)
+        self.assertEqual(
+            format_alert_pick_instruction("total", "over", "Alcaraz", "Sinner", markets={"total": {"line": 22.5}}, sport_prefix="TEN"),
+            "Take OVER 22.5 Games in"
+        )
+        # UFC Total (Rounds)
+        self.assertEqual(
+            format_alert_pick_instruction("total", "over", "Jenkins", "Woodson", markets={"total": {"line": 1.5}}, sport_prefix="UFC"),
+            "Take OVER 1.5 Rounds in"
         )
         # Team Total Home Over: (8.5 - (-1.5)) / 2 = 5.0
         self.assertEqual(
             format_alert_pick_instruction("team_total", "home_over", "SFO", "CIN", markets=markets),
-            "Take SFO OVER 5 Team Total"
+            "Take SFO OVER 5 Team Total Points against"
         )
         # Team Total Away Under: (8.5 + (-1.5)) / 2 = 3.5
         self.assertEqual(
             format_alert_pick_instruction("team_total", "away_under", "SFO", "CIN", markets=markets),
-            "Take CIN UNDER 3.5 Team Total"
+            "Take CIN UNDER 3.5 Team Total Points against"
         )
         # Team Total with fractional imputed line (Total 9.0, Spread -1.5):
         # Home TT = (9.0 - (-1.5)) / 2 = 5.25 -> rounded to nearest 0.5 = 5.5
@@ -347,11 +357,11 @@ class BoardGapTests(SimpleTestCase):
         }
         self.assertEqual(
             format_alert_pick_instruction("team_total", "home_over", "SFO", "CIN", markets=markets_9),
-            "Take SFO OVER 5.5 Team Total"
+            "Take SFO OVER 5.5 Team Total Points against"
         )
         self.assertEqual(
             format_alert_pick_instruction("team_total", "away_over", "SFO", "CIN", markets=markets_9),
-            "Take CIN OVER 4 Team Total"
+            "Take CIN OVER 4 Team Total Points against"
         )
 
     def test_analysis_score_parsing(self):
@@ -528,6 +538,19 @@ class AutomatedAlertTests(SimpleTestCase):
         )
         self.assertEqual(resolve_auto_alert_channel(cfb_cand), "cfb")
         self.assertEqual(resolve_channel(resolve_auto_alert_channel(cfb_cand)), "#cfb")
+
+        # XFB (NFL Preseason / Spring Football) candidate should resolve to 'nfl'
+        xfb_cand = AlertCandidate(
+            sports_data_id=9911,
+            game_start=datetime(2026, 8, 28, 20, 0),
+            market="spread",
+            pick="home",
+            combined_gap=62.0,
+            source_count=2,
+            sport="XFB",
+        )
+        self.assertEqual(resolve_auto_alert_channel(xfb_cand), "nfl")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(xfb_cand)), "#nfl")
 
         # MLB candidate should resolve to 'mlb'
         mlb_cand = AlertCandidate(
@@ -1114,29 +1137,38 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
         blocks = build_alert_blocks(msg)
         self.assertTrue(len(blocks) >= 2)
-        self.assertEqual(blocks[0]["type"], "header")
-        self.assertIn("30 Min Warning", blocks[0]["text"]["text"])
-
-        # Check section card
-        section = blocks[1]
+        # Standard alerts do not have a header block; first block is the main section card
+        section = blocks[0]
         self.assertEqual(section["type"], "section")
-        self.assertIn("Take New York Yankees OVER Team Total", section["text"]["text"])
+        self.assertIn("TAKE *NEW YORK YANKEES OVER TEAM TOTAL*", section["text"]["text"].upper())
+        self.assertIn("*Matchup:* New York Yankees @ Boston Red Sox", section["text"]["text"])
+        self.assertIn("Time: Soon", section["text"]["text"])
 
         # Check fields
         field_texts = [f["text"] for f in section.get("fields", [])]
-        self.assertTrue(any("Side Splits" in t and "68%" in t for t in field_texts))
-        self.assertTrue(any("Total Splits" in t and "75%" in t for t in field_texts))
-        self.assertTrue(any("8.2/10" in t for t in field_texts))
+        self.assertTrue(any("Side Splits (on the away side)" in t and "68%" in t for t in field_texts))
+        self.assertTrue(any("Total Splits (on the OVER)" in t and "75%" in t for t in field_texts))
 
-        # Check action buttons (Run all models should be removed; View analysis and Actionable Board should be present)
+        # Check Decision Tree alert header presence
+        dt_msg = "🌳 DECISION TREE ALERT!: Soon MLB Take NYY against BOS threshold: Leaf 19"
+        dt_blocks = build_alert_blocks(dt_msg)
+        self.assertEqual(dt_blocks[0]["type"], "header")
+        self.assertIn("Decision Tree", dt_blocks[0]["text"]["text"])
+
+        # Check Average AI & Analysis block
+        analysis_blocks = [b for b in blocks if b.get("type") == "section" and "Average AI & Analysis" in b.get("text", {}).get("text", "")]
+        self.assertTrue(len(analysis_blocks) >= 1)
+        self.assertIn("8.2/10", analysis_blocks[0]["text"]["text"])
+
+        # Check action buttons (Run all models should be removed; View analysis and Actionable Alerts should be present)
         action_block = next((b for b in blocks if b["type"] == "actions"), None)
         self.assertIsNotNone(action_block)
         btn_texts = [e["text"]["text"] for e in action_block["elements"]]
         self.assertNotIn("Run all models", btn_texts)
-        self.assertTrue(any("View Full Analysis" in t for t in btn_texts))
-        self.assertTrue(any("Actionable Board" in t for t in btn_texts))
+        self.assertTrue(any("View Analysis" in t for t in btn_texts))
+        self.assertTrue(any("Actionable Alerts" in t for t in btn_texts))
 
-        board_btn = next((e for e in action_block["elements"] if "Actionable Board" in e["text"]["text"]), None)
+        board_btn = next((e for e in action_block["elements"] if "Actionable Alerts" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
         self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=actionable&within=30")
 
@@ -2293,6 +2325,107 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res_tot_gap = build_market(raw_tot_gap, total_spec)
         self.assertEqual(res_tot_gap["lm_label"], "-2.0% RLM")
         self.assertIn("Sharp Over lean", res_tot_gap["lm_tooltip"])
+
+    def test_decision_tree_glossary_rendering(self):
+        self.client.force_login(self.user)
+        url = reverse("decision_tree_glossary")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Decision Tree Model Glossary")
+        self.assertContains(response, "🌳 Multi-Sport High-Volume Model")
+        self.assertContains(response, "NFL & NBA Health-Advantage Decision Tree Models")
+        self.assertContains(response, "🌳 🏥 H10")
+        self.assertContains(response, "🌳 🏥 Dog")
+        self.assertContains(response, "🌳 🏥 SharpDog")
+        self.assertContains(response, "78.6%")
+        self.assertContains(response, "83.9%")
+        self.assertContains(response, "77.9%")
+
+    @patch("gemini.gemini_summary.summarize_analyses", return_value="• High-level wrestling control edge noted.\n• Best expression is ML.")
+    def test_ai_summary_generation_and_persistence(self, mock_summary):
+        from sports.analysis import generate_and_save_ai_summary
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=778899,
+            market="moneyline",
+            pick="home",
+            selection_text="Pereira vs Ankalaev - Magomed Ankalaev ML",
+            context_hash="testhash123",
+            context_markdown="# Splits",
+            raw_data={"game": {"id": 778899, "away_team": "Pereira", "home_team": "Ankalaev", "sport": "UFC"}},
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="openai",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=8.5,
+            analysis_text="Strong ground control advantage and takedown defense. Prediction: strong_agree Confidence: 8.5/10",
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="gemini",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=8.0,
+            analysis_text="Elite wrestling pace will neutralize striking. Prediction: strong_agree Confidence: 8.0/10",
+        )
+
+        summary = generate_and_save_ai_summary(snap)
+        self.assertTrue(bool(summary))
+        self.assertTrue(summary.startswith("•"))
+        snap.refresh_from_db()
+        self.assertEqual(snap.ai_summary, summary)
+
+    def test_vsin_alert_formatting_bold_duplicates_and_truncation(self):
+        import sys
+        from pathlib import Path
+        repo_dir = Path(__file__).resolve().parents[2]
+        if str(repo_dir) not in sys.path:
+            sys.path.insert(0, str(repo_dir))
+        from post_slack import format_vsin_picks_alert
+
+        raw_vsin = (
+            "Wes Reynolds: Under 46.5 | Dave Tuley: Under 46.5 | "
+            "Matt Youmans: Cowboys -3.5 | Gill Alexander: Under 46.5 | "
+            "Brent Musburger: Eagles +3.5 | Stormy Buonantony: Over 46.5 | "
+            "Patrick Meagher: Cowboys ML"
+        )
+        formatted = format_vsin_picks_alert(raw_vsin, url="https://betsy.gpt-bet.com/betsy/analysis/123")
+        lines = formatted.splitlines()
+
+        # Should cap at 5 expert lines + 1 'click for more' line = 6 lines
+        self.assertEqual(len(lines), 6)
+        # Duplicate pick 'Under 46.5' should be bolded (*Under 46.5*)
+        self.assertIn("*Under 46.5*", lines[0])
+        self.assertIn("*Under 46.5*", lines[1])
+        # Non-duplicate pick 'Cowboys -3.5' should NOT be bolded
+        self.assertNotIn("*Cowboys -3.5*", lines[2])
+        # Click for more link should be present
+        self.assertIn("_click for more_", lines[5])
+        self.assertIn("https://betsy.gpt-bet.com/betsy/analysis/123", lines[5])
+
+    @patch("sports.views.attach_vsin_picks")
+    def test_game_analysis_detail_view_renders_summary_and_vsin_picks(self, mock_attach):
+        from sports.models import GameAnalysisSnapshot
+
+        self.client.force_login(self.user)
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=778899,
+            market="moneyline",
+            pick="home",
+            selection_text="Pereira vs Ankalaev - Magomed Ankalaev ML",
+            context_hash="testhash123",
+            context_markdown="# Splits",
+            ai_summary="• High-level wrestling control edge noted across models.\n• Best expression is ML.",
+            raw_data={"game": {"id": 778899, "away_team": "Pereira", "home_team": "Ankalaev", "sport": "UFC", "markets": []}},
+        )
+
+        url = reverse("analysis_snapshot_detail", args=[snap.id])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Summary:")
+        self.assertContains(response, "High-level wrestling control edge")
+
 
 
 

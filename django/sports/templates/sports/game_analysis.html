@@ -51,13 +51,48 @@
             {% if refresh %}Refresh: {{ refresh.status_label }}{% else %}Market data ready{% endif %}
         </span>
     </div>
-    {% if not follow_latest %}
-        <div class="archived-snapshot">
-            <span>Viewing an archived snapshot.</span>
-            <a href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open latest shared analysis</a>
+    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not snapshot.ai_summary %}hidden{% endif %} style="flex-direction: column; gap: 0.5rem;">
+        {% if not follow_latest %}
+            <div style="display: flex; justify-content: space-between; gap: 1rem; width: 100%;">
+                <span>Viewing an archived snapshot.</span>
+                <a href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open latest shared analysis</a>
+            </div>
+        {% endif %}
+        <div class="snapshot-summary-box" style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not snapshot.ai_summary %}hidden{% endif %}>
+            <strong style="color: #ffd074;">Summary:</strong> <span data-ai-summary>{{ snapshot.ai_summary }}</span>
         </div>
-    {% endif %}
+    </div>
     <div class="analysis-notice" data-page-message hidden></div>
+
+    {% if vsin_picks %}
+    <section class="detail-section" aria-labelledby="vsin-picks-heading">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Expert Consensus</p>
+                <h2 id="vsin-picks-heading">⚡ VSiN Picks</h2>
+            </div>
+            <div class="section-meta">{{ vsin_picks|length }} pick{{ vsin_picks|length|pluralize }}</div>
+        </div>
+        <div class="vsin-picks-card" style="background: rgba(242, 184, 75, 0.05); border: 1px solid rgba(242, 184, 75, 0.2); border-radius: 6px; padding: 0.85rem 1rem;">
+            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">
+                {% for pick in vsin_picks %}
+                    <li style="display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.88rem;">
+                        <span style="color: #ffd074;">•</span>
+                        {% if pick.expert_name %}
+                            <strong style="color: var(--text);">{{ pick.expert_name }}:</strong>
+                        {% endif %}
+                        <span style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %}">
+                            {{ pick.pick_text }}
+                        </span>
+                        {% if pick.average_score %}
+                            <span style="font-size: 0.75rem; color: var(--muted); margin-left: auto;">Score: {{ pick.average_score }}</span>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </section>
+    {% endif %}
 
     <section class="detail-section" aria-labelledby="raw-data-heading">
         <div class="section-heading">

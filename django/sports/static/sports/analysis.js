@@ -97,6 +97,17 @@ async function pollAnalysis() {
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
 
+        if (data.ai_summary) {
+            const summaryNode = document.querySelector("[data-ai-summary]");
+            if (summaryNode) {
+                summaryNode.textContent = data.ai_summary;
+                const container = summaryNode.closest("[data-ai-summary-container]");
+                if (container) container.hidden = false;
+                const box = summaryNode.closest(".snapshot-summary-box");
+                if (box) box.hidden = false;
+            }
+        }
+
         const hasActiveModel = Object.values(data.providers).some(
             (p) => p.status === "pending" || p.status === "running"
         );

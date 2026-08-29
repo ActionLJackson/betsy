@@ -88,7 +88,7 @@ def slack_channel_for_sport(sport_id):
         return "mlb"
     elif sport_upper in ("NHL", "HOCKEY"):
         return "hockey"
-    elif sport_upper in ("NFL", "FOOTBALL"):
+    elif sport_upper in ("NFL", "FOOTBALL", "XFB", "UFL", "XFL") or sport_upper.startswith("XFB"):
         return "nfl"
     elif sport_upper in ("NBA", "BASKETBALL"):
         return "nba"

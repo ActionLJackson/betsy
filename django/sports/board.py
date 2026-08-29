@@ -343,6 +343,69 @@ def resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_
     return avg_score
 
 
+def is_total_or_prop_vsin_pick(text, is_prop_db=False):
+    if not text:
+        return False
+    txt = text.upper()
+    if "OVER" in txt or "UNDER" in txt:
+        return True
+    if re.search(r"\b(TT|TEAM TOTAL|TOTALS?)\b", txt):
+        return True
+    prop_stat_keywords = [
+        "STRIKEOUTS", "REBOUNDS", "ASSISTS", "POINTS", "OUTS", "H+R+RBI", "TOTAL BASES",
+        "EARNED RUNS", "HOME RUNS", "ANYTIME TOUCHDOWN", "PASSING YARDS", "RUSHING YARDS",
+        "RECEIVING YARDS", "TOUCHDOWNS", "TD", "TDS", "GOALS", "SAVES", "SHOTS", "CLEAN SHEET"
+    ]
+    for kw in prop_stat_keywords:
+        if re.search(r"\b" + re.escape(kw) + r"\b", txt) or f"[{kw}]" in txt:
+            return True
+    if re.search(r"\([+-]\d+(?:\.\d+)?\)", txt) or "MONEYLINE" in txt or " ML" in txt or "RUN LINE" in txt or "PUCK LINE" in txt:
+        return False
+    return bool(is_prop_db)
+
+
+def shorten_vsin_pick_display_text(text):
+    if not text:
+        return ""
+    txt = text.strip()
+    # Strip edge/powered-by suffix if present
+    txt = re.sub(r"\s*\|\s*\d+(?:\.\d+)?%\s+Edge.*$", "", txt, flags=re.IGNORECASE).strip()
+
+    # Strip league / tournament prefix before market name if any (e.g. "ATP Cincinnati - Money Line - Pablo Carreno Busta ( +104 ) vs Tomas Machac [ 1.5 units ]")
+    txt = re.sub(r"^(?:ATP|WTA|ITF|Challenger)\s+[A-Za-z0-9\s/.]+\s*[-–—:]\s*(?:Money\s*Line|ML|Spread|Sets?|Total|Totals)?\s*[-–—:]\s*", "", txt, flags=re.IGNORECASE).strip()
+
+    # Strip embedded matchup before closing units or odds (e.g. "Pablo Carreno Busta ( +104 ) vs Tomas Machac [ 1.5 units ]" or "USC Team Total OVER 48.5 vs San Jose State (-110)")
+    txt = re.sub(r"\s+(?:vs\.?|at|@)\s+[A-Za-z0-9\s/.]+\s*(?=\[\s*\d+(?:\.\d+)?\s+units?\s*\])", " ", txt, flags=re.IGNORECASE).strip()
+    txt = re.sub(r"\s+(?:vs\.?|at|@)\s+[A-Za-z0-9\s/.]+\s*(?=\([+-]?\d+\))", " ", txt, flags=re.IGNORECASE).strip()
+
+    # 1. Total/prop pick with matchup prefix (e.g. "Team A vs Team B - UNDER (47.5) (-125) [ 1.5 units ]")
+    m_tot = re.search(r"^(?:.+?\s+(?:vs\.?|at|@)\s+.+?)\s*(?:[-–—:]\s*)(.*(?:OVER|UNDER|TEAM TOTAL|TT).*)", txt, flags=re.IGNORECASE)
+    if m_tot:
+        return m_tot.group(1).strip()
+
+    # 2. Side pick with spread suffix (e.g. "TCU (-8) (-108) vs North Carolina" or "Cowboys (+1.5) (-118) at Cardinals")
+    m_side = re.search(r"^(.*?\([+-]?\d+(?:\.\d+)?\)(?:\s*\([+-]?\d+\))?)\s+(?:vs\.?|at|@)\s+.*$", txt, flags=re.IGNORECASE)
+    if m_side:
+        return m_side.group(1).strip()
+
+    # 3. Moneyline / Line pick with matchup suffix (e.g. "Dodgers ML (-150) vs Giants" or "Pablo (+1.5 Sets) (-130) vs Tomas")
+    m_ml = re.search(r"^(.*?(?:ML|MONEYLINE|RUN LINE|PUCK LINE|SETS?)(?:\s*\([+-]?\d+\))?)\s+(?:vs\.?|at|@)\s+.*$", txt, flags=re.IGNORECASE)
+    if m_ml:
+        return m_ml.group(1).strip()
+
+    # 4. Matchup prefix before dash for sides (e.g. "Yankees vs Red Sox - Red Sox ML (+120)")
+    m_dash = re.search(r"^.+?\s+(?:vs\.?|at|@)\s+.+?\s*[-–—:]\s*(.+)$", txt, flags=re.IGNORECASE)
+    if m_dash:
+        return m_dash.group(1).strip()
+
+    # 5. General "vs Team" / "at Team" at the end of the text if nothing else matched
+    m_end_vs = re.search(r"^(.*?)\s+(?:vs\.?|at|@)\s+[A-Za-z0-9\s/.]+$", txt, flags=re.IGNORECASE)
+    if m_end_vs and len(m_end_vs.group(1).strip()) >= 3:
+        return m_end_vs.group(1).strip()
+
+    return txt
+
+
 def attach_vsin_picks(rows, model_type="moe"):
     if not rows:
         return
@@ -412,11 +475,13 @@ def attach_vsin_picks(rows, model_type="moe"):
                 is_prop_flag = is_derivative_or_prop(clean_text, is_prop)
                 resolved_sc = resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
 
+                shortened_text = shorten_vsin_pick_display_text(clean_text)
                 picks_by_game[gid].append({
                     "mid": mid,
                     "expert": expert_clean,
-                    "text": clean_text or "",
+                    "text": shortened_text or "",
                     "raw_text": pick_text or "",
+                    "full_text": clean_text or "",
                     "score": resolved_sc,
                     "is_prop": is_prop_flag,
                     "vsingameid": vsingameid or "",
@@ -495,13 +560,16 @@ def attach_vsin_picks(rows, model_type="moe"):
                         if dedup_key not in seen_keys:
                             seen_keys.add(dedup_key)
                             resolved_sc = resolve_pick_score(p_avg, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
+                            shortened_ptext = shorten_vsin_pick_display_text(clean_ptext)
+                            is_prop_flag = is_derivative_or_prop(clean_ptext, p_prop)
                             picks_by_game[gid].append({
                                 "mid": p_mid,
                                 "expert": expert_clean,
-                                "text": clean_ptext or "",
+                                "text": shortened_ptext or "",
                                 "raw_text": p_text or "",
+                                "full_text": clean_ptext or "",
                                 "score": resolved_sc,
-                                "is_prop": is_derivative_or_prop(clean_ptext, p_prop),
+                                "is_prop": is_prop_flag,
                                 "vsingameid": p_vsid or "",
                             })
                             # Persist sports_data_id so future SQL joins find it immediately
@@ -519,6 +587,17 @@ def attach_vsin_picks(rows, model_type="moe"):
         r["vsin_count"] = len(picks)
         r["vsin_picks"] = picks
         r["vsin_has_overlap"] = bool(picks)
+
+        side_picks = []
+        total_picks = []
+        for p in picks:
+            if is_total_or_prop_vsin_pick(p.get("text"), p.get("is_prop")):
+                total_picks.append(p)
+            else:
+                side_picks.append(p)
+        r["vsin_side_picks"] = side_picks
+        r["vsin_total_picks"] = total_picks
+
         if picks:
             tooltip_lines = [f"{len(picks)} VSiN Expert Pick{'s' if len(picks) > 1 else ''}:"]
             for p in picks:
@@ -2752,7 +2831,16 @@ def _format_line(value, market_key=None):
 
     if market_key == "moneyline":
         try:
-            ival = int(round(float(value)))
+            fval = float(value)
+            if 1.01 <= abs(fval) <= 99.0:
+                if fval >= 2.0:
+                    ival = int(round((fval - 1.0) * 100.0))
+                elif fval > 1.0:
+                    ival = int(round(-100.0 / (fval - 1.0)))
+                else:
+                    ival = int(round(fval))
+            else:
+                ival = int(round(fval))
             return f"{ival:+d}" if ival != 0 else "0"
         except (ValueError, TypeError):
             return str(value)

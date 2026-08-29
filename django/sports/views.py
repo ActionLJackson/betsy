@@ -43,6 +43,7 @@ from .board import (
     SORT_CHOICES,
     SPORT_CHOICES,
     attach_consensus,
+    attach_vsin_picks,
     consensus_label,
     evaluate_decision_tree_game,
     fetch_board_rows,
@@ -1416,12 +1417,35 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
         {},
     )
+
+    vsin_picks = []
+    if game and (game.get("id") or snapshot.sports_data_id):
+        game_obj = dict(game)
+        game_obj["id"] = game.get("id") or snapshot.sports_data_id
+        try:
+            attach_vsin_picks([game_obj])
+            raw_vsin = game_obj.get("vsin_picks", [])
+            pick_counts = Counter()
+            for p in raw_vsin:
+                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_counts[norm_p] += 1
+            for p in raw_vsin:
+                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                vsin_picks.append({
+                    **p,
+                    "is_duplicate": pick_counts[norm_p] > 1,
+                })
+        except Exception:
+            pass
+
     context = {
         "snapshot": snapshot,
         "game": game,
         "selected_market": selected_market,
         "provider_cards": provider_cards,
         "average_score": average_latest_score(snapshot),
+        "ai_summary": snapshot.ai_summary,
+        "vsin_picks": vsin_picks,
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
@@ -1441,6 +1465,7 @@ def analysis_status(request, snapshot_id):
             "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
             "providers": provider_payloads(snapshot),
             "average_score": average_latest_score(snapshot),
+            "ai_summary": snapshot.ai_summary,
             "refresh": refresh_payload(latest_refresh(snapshot)),
         }
     )
@@ -1816,9 +1841,76 @@ def decision_tree_glossary(request):
         },
     ]
 
+    # 🌳 🏥 Health Grade Decision Tree Models (H10, Dog, SharpDog)
+    health_leaves = [
+        {
+            "leaf_id": "H10",
+            "badge": "🌳 🏥 H10",
+            "title": "10+ Point Health Advantage",
+            "type": "health",
+            "sport": "NFL & NBA",
+            "markets": "Spread (ATS)",
+            "win_rate": 78.6,
+            "record": "33W - 9L",
+            "plays_count": 42,
+            "net_units": 23.10,
+            "roi": 55.0,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Overall Health Grade Difference >= 10.0 points",
+                "Applies to NFL & NBA Point Spreads (ATS)",
+                "Back the healthier team against the spread",
+            ],
+            "description": "Triggered when a team possesses a dominant 10+ point overall injury and roster health advantage over their opponent. Audited across 1,100+ games, health discrepancies >= 10 points monotonically outperform market spread lines with a 78.6% historical cover rate.",
+            "example_filter_url": reverse("board_historical") + "?days=2025_health_dec07&filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": "Dog",
+            "badge": "🌳 🏥 Dog",
+            "title": "Health Advantage Underdog",
+            "type": "health",
+            "sport": "NFL & NBA",
+            "markets": "Spread (ATS)",
+            "win_rate": 83.9,
+            "record": "26W - 5L",
+            "plays_count": 31,
+            "net_units": 20.50,
+            "roi": 66.1,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Health Grade Advantage >= 5.0 points on the Underdog (+spread)",
+                "Back the underdog receiving points who is significantly healthier than the favorite",
+            ],
+            "description": "Triggered when the underdog receiving points has a superior health grade (>= 5.0 points) over the favored opponent. Public and media bias often overprices big-name favorites with depleted rosters, creating massive closing edge on healthy underdogs.",
+            "example_filter_url": reverse("board_historical") + "?days=2025_health_dec07&filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": "SharpDog",
+            "badge": "🌳 🏥 SharpDog",
+            "title": "Sharp Market Health Underdog",
+            "type": "health",
+            "sport": "NFL & NBA",
+            "markets": "Spread (ATS)",
+            "win_rate": 77.9,
+            "record": "22W - 6L",
+            "plays_count": 28,
+            "net_units": 15.40,
+            "roi": 55.0,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Health Grade Advantage >= 5.0 points on the Underdog (+spread)",
+                "Minimum 3 Sportsbooks Reporting Market Data",
+                "At least 2 of 3 Books Show Sharp Divergence (Cash % >= Ticket % + 5.0%) on the Underdog",
+            ],
+            "description": "Triggered when institutional sportsbook handle (2 of 3 sharp books) actively converges on the healthier underdog receiving points. Provides dual confirmation from sports science injury metrics and sharp syndicate money.",
+            "example_filter_url": reverse("board_historical") + "?days=2025_health_dec07&filter=decision_tree&sport=ALL",
+        },
+    ]
+
     context = {
         "multi_sport_leaves": multi_sport_leaves,
         "tennis_leaves": tennis_leaves,
+        "health_leaves": health_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
 

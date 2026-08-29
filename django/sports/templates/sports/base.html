@@ -5,7 +5,25 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Betsy Board{% endblock %}</title>
-    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260819-dt-leaf-2">
+
+    <!-- Icons & Favicons -->
+    <link rel="icon" type="image/x-icon" href="{% static 'sports/favicon.ico' %}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'sports/favicon-32x32.png' %}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'sports/favicon-16x16.png' %}">
+    <link rel="icon" type="image/svg+xml" href="{% static 'sports/icon.svg' %}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'sports/apple-touch-icon.png' %}">
+    <link rel="apple-touch-icon" href="{% static 'sports/apple-touch-icon.png' %}">
+    <link rel="apple-touch-icon-precomposed" href="{% static 'sports/apple-touch-icon-precomposed.png' %}">
+    <link rel="manifest" href="{% static 'sports/site.webmanifest' %}">
+
+    <!-- iOS Web App & Mobile Config -->
+    <meta name="apple-mobile-web-app-title" content="Betsy">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="application-name" content="Betsy">
+    <meta name="theme-color" content="#0b0f19">
+
+    <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20260829-vsin-2col-v7">
     {% block extra_head %}{% endblock %}
 </head>
 <body data-consensus-url="{% url 'consensus_update' %}">

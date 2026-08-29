@@ -15,19 +15,43 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+import os
 from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import RedirectView
-from django.http import HttpResponse
+from django.http import FileResponse, Http404
+from django.conf import settings
 
 from sports import views as sports_views
+
+
+def serve_static_icon(filename, content_type='image/png'):
+    filepath = os.path.join(settings.BASE_DIR, 'sports', 'static', 'sports', filename)
+    if os.path.exists(filepath):
+        return FileResponse(open(filepath, 'rb'), content_type=content_type)
+    raise Http404()
+
 
 urlpatterns = [
     path('', RedirectView.as_view(pattern_name='board', permanent=False)),
     path('signup/', sports_views.signup, name='signup'),
     path('forgot-password/', sports_views.forgot_password, name='forgot_password'),
     path('reset-password/', sports_views.reset_password, name='reset_password'),
-    path('favicon.ico', lambda request: HttpResponse(status=204)),
+    
+    # Root icon and web app endpoints
+    path('favicon.ico', lambda r: serve_static_icon('favicon.ico', 'image/x-icon')),
+    path('apple-touch-icon.png', lambda r: serve_static_icon('apple-touch-icon.png', 'image/png')),
+    path('apple-touch-icon-precomposed.png', lambda r: serve_static_icon('apple-touch-icon-precomposed.png', 'image/png')),
+    path('apple-touch-icon-120x120.png', lambda r: serve_static_icon('apple-touch-icon.png', 'image/png')),
+    path('apple-touch-icon-120x120-precomposed.png', lambda r: serve_static_icon('apple-touch-icon-precomposed.png', 'image/png')),
+    path('apple-touch-icon-152x152.png', lambda r: serve_static_icon('apple-touch-icon.png', 'image/png')),
+    path('apple-touch-icon-152x152-precomposed.png', lambda r: serve_static_icon('apple-touch-icon-precomposed.png', 'image/png')),
+    path('apple-touch-icon-180x180.png', lambda r: serve_static_icon('apple-touch-icon.png', 'image/png')),
+    path('apple-touch-icon-180x180-precomposed.png', lambda r: serve_static_icon('apple-touch-icon-precomposed.png', 'image/png')),
+    path('icon.svg', lambda r: serve_static_icon('icon.svg', 'image/svg+xml')),
+    path('site.webmanifest', lambda r: serve_static_icon('site.webmanifest', 'application/manifest+json')),
+    path('manifest.json', lambda r: serve_static_icon('site.webmanifest', 'application/manifest+json')),
+
     path('admin/', admin.site.urls),
     path('accounts/signup/', sports_views.signup),
     path('accounts/forgot-password/', sports_views.forgot_password),
@@ -35,3 +59,4 @@ urlpatterns = [
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
 ]
+

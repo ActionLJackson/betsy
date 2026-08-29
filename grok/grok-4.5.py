@@ -125,17 +125,19 @@ def generate():
     grok_bin = os.environ.get("GROK_BIN") or shutil.which("grok") or "/Users/joe/.local/bin/grok"
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
-    system_instructions = (
-        "You are an expert sports handicapper. Evaluate the provided betting matchup, lines, and splits immediately.\n"
-        "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n"
-        "Betting split data is in the attached split files.\n"
-        "Dig deep and find the strongest advantages and risks for both sides of the bet.\n"
-        "Provide your complete analysis immediately in this single response. Do NOT defer, say you will answer later, or tell the user to check back.\n"
-        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
-        "Otherwise, leave keyword empty.\n"
-        "You MUST respond ONLY with a valid JSON object matching the JSON schema below.\n"
-        f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
+    system_prefix = (
+        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines, and splits.\n"
+        "Look up the latest news, injuries, weather, player form, and line movements.\n"
+        "Dig deep into the matchup dynamics and find the strongest advantages and risks for both sides of the bet.\n"
+        "Provide your complete 2-4 paragraph handicapping analysis in this response.\n"
+        "If you strongly agree this a good value bet, emit the keyword MAD_GOOD_BET at the end.\n"
+        "If you strongly disagree, emit VERY_BAD_BET at the end.\n"
+        "At the very end of your response, output:\n"
+        "Prediction: [agree / lean_agree / neutral / lean_disagree / disagree]\n"
+        "Confidence: [X.X/10] (scale 0-10, where 10 is strongest agreement and 1 is strongest disagreement)\n\n"
     )
+
+    full_input_prompt = system_prefix + input_text
 
     DEFAULT_MODEL = "grok-4.6"
     model = os.environ.get("GROK_MODEL", DEFAULT_MODEL)
@@ -143,22 +145,22 @@ def generate():
     cmd = [
         grok_bin,
         "-m", model,
-        "-p", input_text,
+        "-p", full_input_prompt,
+        "--max-turns", "10",
+        "--permission-mode", "bypassPermissions",
+        "--always-approve",
         "--output-format", "json",
-        "--permission-mode", "dontAsk",
-        "--system-prompt-override", system_instructions,
-        "--no-plan",
-        "--no-subagents",
         "--no-memory"
     ]
 
-    print(f"[grok-fable] Sending request via Grok CLI to {model}...", file=sys.stderr)
+    print(f"[grok-fable] Sending request via Grok CLI to {model} (web search enabled, max turns 10)...", file=sys.stderr)
 
     try:
         proc = subprocess.run(
             cmd,
             text=True,
             capture_output=True,
+            timeout=1800,
             check=True
         )
         stdout = proc.stdout
@@ -169,67 +171,39 @@ def generate():
         print(f"Stderr: {exc.stderr}", file=sys.stderr)
         return 1
 
-    import re
-
-    prediction = None
+    final_text = ""
     try:
         data = json.loads(stdout.strip())
-        text_content = data.get("text") or ""
-        matches = re.findall(r'\{[\s\S]*?"analysis"[\s\S]*?\}', text_content)
-        if matches:
-            for m in reversed(matches):
-                try:
-                    p = json.loads(m)
-                    if "analysis" in p and "confidence_score" in p:
-                        prediction = p
-                        break
-                except Exception:
-                    pass
-        if not prediction and isinstance(data.get("structuredOutput"), dict):
-            prediction = data["structuredOutput"]
+        final_text = (data.get("text") or "").strip()
     except Exception:
-        pass
+        final_text = stdout.strip()
 
-    if not prediction:
-        matches = re.findall(r'\{[\s\S]*?"analysis"[\s\S]*?\}', stdout)
-        if matches:
-            for m in reversed(matches):
-                try:
-                    p = json.loads(m)
-                    if "analysis" in p:
-                        prediction = p
-                        break
-                except Exception:
-                    pass
+    if not final_text:
+        final_text = stdout.strip()
 
-    if not prediction:
-        # Fallback: if grok returned plain text analysis without full JSON
-        try:
-            data = json.loads(stdout.strip())
-            raw_text = data.get("text") or stdout
-            prediction = {
-                "analysis": raw_text.strip(),
-                "prediction": "neutral",
-                "confidence_score": 5.0,
-                "supporting_factors": [],
-                "keyword": "",
-            }
-        except Exception:
-            prediction = {
-                "analysis": stdout.strip(),
-                "prediction": "neutral",
-                "confidence_score": 5.0,
-                "supporting_factors": [],
-                "keyword": "",
-            }
+    # Clean leading meta-planning sentences (e.g. "I have the match context. Next I'll...")
+    import re
+    while re.match(r'^(?:I\'ll|I’ll|I will|I have|Next I\'ll|Next I’ll|Let me)\b', final_text, re.IGNORECASE):
+        cleaned = re.sub(r'^(?:I\'ll|I’ll|I will|I have|Next I\'ll|Next I’ll|Let me)[^.!?\n*]+[.!?]\s*', '', final_text, flags=re.IGNORECASE)
+        if cleaned == final_text:
+            break
+        final_text = cleaned.strip()
 
-    full_response = build_response_text(prediction)
-    print(full_response, end="", flush=True)
+    # Ensure Confidence line is present if missing
+    if not re.search(r'\b(?:Confidence|confidence):\s*\d+(\.\d+)?\s*/\s*10', final_text) and not re.search(r'\d+(\.\d+)?\s*/\s*10', final_text):
+        if "MAD_GOOD_BET" in final_text:
+            final_text += "\n\nPrediction: agree\nConfidence: 8.0/10"
+        elif "VERY_BAD_BET" in final_text:
+            final_text += "\n\nPrediction: disagree\nConfidence: 2.0/10"
+        else:
+            final_text += "\n\nConfidence: 5.0/10"
+
+    print(final_text, flush=True)
 
     out_path = BASE_DIR / "answer_approval.html"
     try:
-        out_path.write_text(full_response, encoding="utf-8")
-        print(f"[grok-fable] Written to {out_path}", file=sys.stdout)
+        out_path.write_text(final_text + "\n", encoding="utf-8")
+        print(f"[grok-fable] Written to {out_path}", file=sys.stderr)
     except Exception as exc:
         print(f"[grok-fable] WARNING: Failed to write output file: {exc}", file=sys.stderr)
 

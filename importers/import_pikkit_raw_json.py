@@ -56,15 +56,30 @@ def clean_words(s):
     return set(s.split())
 
 
+def decimal_to_american(d):
+    if d is None:
+        return None
+    try:
+        f = float(d)
+        if 1.01 <= f <= 50.0:
+            if f >= 2.0:
+                return round((f - 1.0) * 100.0)
+            elif f > 1.0:
+                return round(-100.0 / (f - 1.0))
+        return f
+    except (ValueError, TypeError):
+        return d
+
+
 def safe_extract_closing_line(raw_cl):
     if isinstance(raw_cl, dict):
-        return raw_cl.get('spread'), raw_cl.get('total'), raw_cl.get('moneyline')
+        return raw_cl.get('spread'), raw_cl.get('total'), decimal_to_american(raw_cl.get('moneyline'))
     elif isinstance(raw_cl, list) and raw_cl and isinstance(raw_cl[0], dict):
         odds = raw_cl[0].get('odds', {})
         sp = odds.get('spread', {}).get('home', {}).get('value') if isinstance(odds.get('spread'), dict) and isinstance(odds.get('spread', {}).get('home'), dict) else None
         tot = odds.get('total', {}).get('over', {}).get('value') if isinstance(odds.get('total'), dict) and isinstance(odds.get('total', {}).get('over'), dict) else None
         ml = odds.get('moneyline', {}).get('home', {}).get('odds') if isinstance(odds.get('moneyline'), dict) and isinstance(odds.get('moneyline', {}).get('home'), dict) else None
-        return sp, tot, ml
+        return sp, tot, decimal_to_american(ml)
     return None, None, None
 
 

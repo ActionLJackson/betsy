@@ -106,6 +106,21 @@ def to_float(val):
         return None
 
 
+def decimal_to_american(d):
+    if d is None:
+        return None
+    try:
+        f = float(d)
+        if 1.01 <= f <= 50.0:
+            if f >= 2.0:
+                return round((f - 1.0) * 100.0)
+            elif f > 1.0:
+                return round(-100.0 / (f - 1.0))
+        return f
+    except Exception:
+        return d
+
+
 def to_int(val):
     if val is None or val == '':
         return None
@@ -195,7 +210,7 @@ def import_pikkit_csv_files(csv_dir=None, target_sports=None, dry_run=False, lim
             # Lines
             spread = to_float(row.get('spread'))
             total_line = to_float(row.get('total_line'))
-            ml_home = to_float(row.get('moneyline_home_line'))
+            ml_home = decimal_to_american(to_float(row.get('moneyline_home_line')))
             
             # Volume
             total_wagered = to_float(row.get('total_wagered'))
