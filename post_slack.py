@@ -5,7 +5,7 @@ import argparse
 import json
 import re
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
@@ -83,7 +83,42 @@ TOKEN_SOURCE = "unset"
 
 
 def slack_escape(value):
-    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    if not value:
+        return ""
+    text = str(value)
+    # Match Slack mrkdwn links <https://...|text>, <https://...>, user/channel mentions <@...>, <!subteam^...>, <!date^...>
+    link_pattern = re.compile(r"(<https?://[^>|]+(?:\|[^>]+)?>|<@[A-Z0-9]+>|<![^>]+>)")
+    parts = []
+    last_idx = 0
+    for match in link_pattern.finditer(text):
+        non_link = text[last_idx:match.start()]
+        non_link = non_link.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        parts.append(non_link)
+        parts.append(match.group(0))
+        last_idx = match.end()
+    non_link = text[last_idx:]
+    non_link = non_link.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    parts.append(non_link)
+    return "".join(parts)
+
+
+def format_threshold_link(threshold_val):
+    if not threshold_val:
+        return ""
+    val = str(threshold_val).strip()
+    if "<http" in val:
+        return val
+    m_leaf = re.search(r"(?:Decision Tree\s*\(\s*Leaf\s*(\d+)\s*\)|Decision Tree\s*Leaf\s*(\d+)|Leaf\s*(\d+))", val, re.I)
+    if m_leaf:
+        leaf_num = m_leaf.group(1) or m_leaf.group(2) or m_leaf.group(3)
+        link = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf {leaf_num})>"
+        return (val[:m_leaf.start()] + link + val[m_leaf.end():]).strip()
+    m_tennis = re.search(r"(?:Tennis\s*(?:Decision Tree\s*)?(?:Rule|DT)\s*(\d+)|Tennis\s*Rule\s*(\d+)|Rule\s*(\d+))", val, re.I)
+    if m_tennis:
+        rule_num = m_tennis.group(1) or m_tennis.group(2) or m_tennis.group(3)
+        link = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|Tennis Decision Tree (Rule {rule_num})>"
+        return (val[:m_tennis.start()] + link + val[m_tennis.end():]).strip()
+    return val
 
 
 def strip_slack_emphasis(value):
@@ -245,6 +280,10 @@ def parse_alert_line(line):
         "🌳 DECISION TREE ALERT:",
         "DECISION TREE ALERT!:",
         "DECISION TREE ALERT:",
+        "📢 MANUAL ANALYSIS!:",
+        "📢 MANUAL ANALYSIS:",
+        "MANUAL ANALYSIS!:",
+        "MANUAL ANALYSIS:",
         "30 MIN WARNING:",
         "20 MIN WARNING:",
         "MORNING REPORT:",
@@ -294,28 +333,28 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|matchup:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
     )
 
     side_match = re.match(
-        r"(?P<instruction>Take\s+(?P<take_team>.+?)\s+against\s+(?!(?:threshold:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<vs_team>.+?))"
+        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     total_match = re.match(
-        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+.+?\s+in\s+(?!(?:threshold:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<matchup>.+?))"
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     inst_match = re.match(
-        r"(?P<instruction>(?:Take|VSiN Pick)\s+.+?)"
+        r"(?P<instruction>(?:Take|VSiN Pick)\s+[^:\n]+?)"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
@@ -355,6 +394,7 @@ def parse_alert_line(line):
         "rotation": r"\brotation number:\s+(?P<value>\S+)",
         "volume": r"\bvolume:\s*(?P<value>\$?[0-9][0-9,.]*)",
         "threshold": r"\bthreshold:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "comments": r"\bcomments?:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "pk_move": r"\bpk_move:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "avg_cash": r"\bavg_cash:\s*(?P<value>[-\d,.%]+)",
         "avg_tickets": r"\bavg_tickets:\s*(?P<value>[-\d,.%]+)",
@@ -383,6 +423,9 @@ def parse_alert_line(line):
         match = re.search(pattern, body)
         if match:
             parsed[key] = clean_alert_value(match.groupdict().get("value") or match.groupdict().get("value_from_total"))
+
+    if parsed.get("matchup"):
+        parsed["matchup"] = re.sub(r"^(?:in|against)\s+", "", parsed["matchup"].strip(), flags=re.IGNORECASE).strip()
 
     return parsed
 
@@ -430,7 +473,8 @@ def format_alert_card_title(pick):
 
     lines = [line1]
     if matchup:
-        clean_matchup = re.sub(r"\s+(?:vs|VS|@)\s+", " @ ", matchup.strip())
+        clean_matchup = re.sub(r"^(?:in|against)\s+", "", matchup.strip(), flags=re.IGNORECASE).strip()
+        clean_matchup = re.sub(r"\s+(?:vs|VS|@)\s+", " @ ", clean_matchup)
         lines.append(f"*Matchup:* {slack_escape(clean_matchup)}")
 
     time_parts = []
@@ -440,6 +484,91 @@ def format_alert_card_title(pick):
         time_parts.append(f"#{rotation}")
     if time_parts:
         lines.append(" | ".join(time_parts))
+
+    return "\n".join(lines)
+
+
+def format_alert_card_text(pick):
+    lines = [format_alert_card_title(pick)]
+
+    if pick.get("threshold"):
+        th_val = format_threshold_link(pick["threshold"])
+        lines.append(f"*Threshold:* {slack_escape(th_val)}")
+    if pick.get("comments"):
+        lines.append(f"*Comments:* {slack_escape(pick['comments'])}")
+    if pick.get("volume"):
+        lines.append(f"*Volume:* {slack_escape(pick['volume'])}")
+
+    line_move_val = pick.get("pk_move") or (f"{pick['open']} -> {pick['close']}" if pick.get("open") and pick.get("close") else None)
+    if line_move_val:
+        lines.append(f"*PK Line Movement:* {slack_escape(line_move_val)}")
+
+    if pick.get("avg_cash_side") or pick.get("avg_tickets_side"):
+        side_parts = []
+        if pick.get("avg_cash_side"):
+            side_parts.append(f"Cash: {pick['avg_cash_side']}")
+        if pick.get("avg_tickets_side"):
+            side_parts.append(f"Tickets: {pick['avg_tickets_side']}")
+        lines.append(f"*Side Splits (on the away side):* " + " | ".join(side_parts))
+
+    if pick.get("avg_cash_total") or pick.get("avg_tickets_total"):
+        tot_parts = []
+        if pick.get("avg_cash_total"):
+            tot_parts.append(f"Cash: {pick['avg_cash_total']}")
+        if pick.get("avg_tickets_total"):
+            tot_parts.append(f"Tickets: {pick['avg_tickets_total']}")
+        lines.append(f"*Total Splits (on the OVER):* " + " | ".join(tot_parts))
+
+    if not pick.get("avg_cash_side") and not pick.get("avg_cash_total"):
+        avg_splits_val = ""
+        if pick.get("avg_cash") and pick.get("avg_tickets"):
+            avg_splits_val = f"Cash: {pick['avg_cash']} | Tickets: {pick['avg_tickets']}"
+        elif pick.get("avg_cash"):
+            avg_splits_val = f"Cash: {pick['avg_cash']}"
+        elif pick.get("avg_tickets"):
+            avg_splits_val = f"Tickets: {pick['avg_tickets']}"
+        if avg_splits_val:
+            inst_upper = pick.get("instruction", "").upper()
+            if "OVER" in inst_upper or "UNDER" in inst_upper or "TOTAL" in inst_upper:
+                split_label = "*Avg Splits (on the OVER):*"
+            else:
+                split_label = "*Avg Splits (on the away side):*"
+            lines.append(f"{split_label} {avg_splits_val}")
+
+    if pick.get("spread_cash"):
+        lines.append(f"*Spread cash:* {slack_escape(pick['spread_cash'])}")
+    elif pick.get("cash"):
+        lines.append(f"*Cash:* {slack_escape(pick['cash'])}")
+
+    if pick.get("total_cash"):
+        lines.append(f"*Total cash:* {slack_escape(pick['total_cash'])}")
+
+    if pick.get("pg_gap"):
+        pg_str = f"{pick['pg_pct']}% tickets / {pick['pg_gap']}%" if pick.get("pg_pct") else f"{pick['pg_gap']}%"
+        lines.append(f"*PG gap:* {slack_escape(pg_str)}")
+
+    if pick.get("dk_gap"):
+        dk_str = f"{pick['dk_pct']}% tickets / {pick['dk_gap']}%" if pick.get("dk_pct") else f"{pick['dk_gap']}%"
+        lines.append(f"*DK gap:* {slack_escape(dk_str)}")
+
+    if pick.get("circa_gap"):
+        circa_str = f"{pick['circa_pct']}% tickets / {pick['circa_gap']}%" if pick.get("circa_pct") else f"{pick['circa_gap']}%"
+        lines.append(f"*Circa gap:* {slack_escape(circa_str)}")
+
+    ml_gaps = []
+    if pick.get("pg_gap_ml"):
+        ml_gaps.append(f"PG {pick['pg_gap_ml']}%")
+    if pick.get("dk_gap_ml"):
+        ml_gaps.append(f"DK {pick['dk_gap_ml']}%")
+    if pick.get("circa_gap_ml"):
+        ml_gaps.append(f"Circa {pick['circa_gap_ml']}%")
+    if ml_gaps:
+        lines.append(f"*ML gaps:* " + " / ".join(ml_gaps))
+
+    if pick.get("avg_bet"):
+        lines.append(f"*Avg bet:* {slack_escape(pick['avg_bet'])}")
+    if pick.get("max_bet"):
+        lines.append(f"*Max bet:* {slack_escape(pick['max_bet'])}")
 
     return "\n".join(lines)
 
@@ -512,8 +641,11 @@ def build_pick_fields(pick):
 def format_vsin_picks_alert(raw_vsin, url=""):
     """
     Formats attached VSiN picks for Slack alert cards:
-    - If > 5 picks, displays first 5 and appends 'click for more'.
-    - Bolds any pick duplicated by multiple handicappers.
+    - Groups duplicate picks across multiple experts into:
+      • *# Experts:* *{Pick Text}*
+    - For unique picks with only 1 expert:
+      • *{Expert Name}:* {Pick Text}
+    - Displays first 5/6 unique picks; appends 'click for more' if exceeding limit.
     """
     if not raw_vsin:
         return ""
@@ -523,8 +655,9 @@ def format_vsin_picks_alert(raw_vsin, url=""):
     else:
         parts = [p.strip() for p in raw_vsin.splitlines() if p.strip()]
 
-    parsed_items = []
-    pick_counts = Counter()
+    grouped_picks = defaultdict(list)
+    pick_original_text = {}
+
     for p in parts:
         p_clean = p.lstrip("• ").strip()
         if ":" in p_clean:
@@ -534,21 +667,35 @@ def format_vsin_picks_alert(raw_vsin, url=""):
         else:
             expert = ""
             rest = p_clean
-        norm_rest = re.sub(r'\[.*?\]', '', rest).strip().lower()
-        pick_counts[norm_rest] += 1
-        parsed_items.append((expert, rest, norm_rest))
+
+        norm_key = re.sub(r"\[.*?\]", "", rest).strip().lower()
+        norm_key = re.sub(r"\s+", " ", norm_key)
+
+        grouped_picks[norm_key].append(expert)
+        if norm_key not in pick_original_text:
+            pick_original_text[norm_key] = rest
+
+    # Sort so picks with highest expert count appear at the top
+    sorted_keys = sorted(
+        grouped_picks.keys(),
+        key=lambda k: len(grouped_picks[k]),
+        reverse=True
+    )
 
     bullets = []
-    max_vsin = 5
-    for expert, rest, norm_rest in parsed_items[:max_vsin]:
-        is_dup = pick_counts[norm_rest] > 1
-        pick_display = f"*{rest}*" if is_dup else rest
-        if expert:
-            bullets.append(f"• *{expert}*: {pick_display}")
-        else:
-            bullets.append(f"• {pick_display}")
+    max_vsin = 6
+    for norm_key in sorted_keys[:max_vsin]:
+        experts = grouped_picks[norm_key]
+        count = len(experts)
+        display_text = pick_original_text[norm_key]
 
-    if len(parsed_items) > max_vsin:
+        if count > 1:
+            bullets.append(f"• *{count} Experts:* *{display_text}*")
+        else:
+            single_expert = experts[0] if experts and experts[0] else "VSiN Expert"
+            bullets.append(f"• *{single_expert}:* {display_text}")
+
+    if len(sorted_keys) > max_vsin:
         if url:
             bullets.append(f"• <{url}|_click for more_>")
         else:
@@ -731,6 +878,9 @@ def build_alert_blocks(message):
     is_decision_tree = bool(
         re.search(r"\b(?:decision\s*tree|dt|leaf)\b|🌳|🌲", message, re.IGNORECASE)
     )
+    is_manual_analysis = bool(
+        re.search(r"\b(?:manual\s*analysis)\b|📢|📣", message, re.IGNORECASE)
+    )
 
     blocks = []
     if is_decision_tree:
@@ -742,19 +892,25 @@ def build_alert_blocks(message):
                 "emoji": True,
             },
         })
+    elif is_manual_analysis:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "📢 Manual Analysis",
+                "emoji": True,
+            },
+        })
 
     max_lines = min(count, 16)
     for index, line in enumerate(lines[:max_lines]):
         pick = parse_alert_line(line)
         if pick["instruction"]:
-            title_text = format_alert_card_title(pick)
-            fields = build_pick_fields(pick)
+            card_text = format_alert_card_text(pick)
             card_section = {
                 "type": "section",
-                "text": mrkdwn(title_text),
+                "text": mrkdwn(card_text),
             }
-            if fields:
-                card_section["fields"] = fields
             blocks.append(card_section)
 
             # Average AI & Analysis block

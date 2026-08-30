@@ -403,6 +403,144 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     return target_event
 
 
+ESPN_SPORT_MAP = {
+    'CFB': 'football/college-football',
+    'NCAAF': 'football/college-football',
+    'NCAAFB': 'football/college-football',
+    'NFL': 'football/nfl',
+    'NBA': 'basketball/nba',
+    'WNBA': 'basketball/wnba',
+    'NHL': 'hockey/nhl',
+    'CBB': 'basketball/mens-college-basketball',
+    'NCAAB': 'basketball/mens-college-basketball',
+}
+
+
+def clean_team_name_fuzzy(name):
+    s = re.sub(r'[^\w\s]', ' ', (name or '').lower())
+    s = ' '.join(s.split())
+    s = re.sub(r'\bst\b', 'state', s)
+    s = re.sub(r'\bu\b', 'university', s)
+    s = re.sub(r'\be\b', 'eastern', s)
+    s = re.sub(r'\bw\b', 'western', s)
+    s = re.sub(r'\bn\b', 'northern', s)
+    s = re.sub(r'\bs\b', 'southern', s)
+    s = re.sub(r'\bnc\b', 'north carolina', s)
+    return s
+
+
+def fetch_espn_schedule(sport, target_date):
+    """
+    Fetches full schedule, scores, and exact start times from ESPN API.
+    For CFB/NCAAF, queries both FBS (groups=80) and FCS (groups=81).
+    Fast, public, free, zero rate-limits.
+    """
+    sport_key = (sport or '').upper().strip()
+    espn_path = ESPN_SPORT_MAP.get(sport_key)
+    if not espn_path:
+        return []
+
+    d_str = target_date.strftime('%Y%m%d')
+    s = cffi_requests.Session(impersonate='chrome120') if HAS_CURL_CFFI else cffi_requests.Session()
+
+    group_ids = ["80", "81"] if sport_key in ('CFB', 'NCAAF', 'NCAAFB') else [None]
+    all_events = []
+    seen_ids = set()
+
+    for gid in group_ids:
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/scoreboard?dates={d_str}&limit=200"
+        if gid:
+            url += f"&groups={gid}"
+        try:
+            r = s.get(url, timeout=10)
+            if r.status_code != 200:
+                continue
+            data = r.json()
+            for ev in data.get('events', []):
+                eid = ev.get('id')
+                if eid in seen_ids:
+                    continue
+                seen_ids.add(eid)
+
+                date_utc = ev.get('date')
+                if not date_utc:
+                    continue
+                dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+                comps = ev.get('competitions', [{}])[0].get('competitors', [])
+                home = next((c for c in comps if c.get('homeAway') == 'home'), {})
+                away = next((c for c in comps if c.get('homeAway') == 'away'), {})
+
+                h_name = home.get('team', {}).get('displayName') or home.get('team', {}).get('name') or ''
+                a_name = away.get('team', {}).get('displayName') or away.get('team', {}).get('name') or ''
+                h_abbr = home.get('team', {}).get('abbreviation') or ''
+                a_abbr = away.get('team', {}).get('abbreviation') or ''
+
+                status_name = (ev.get('status', {}).get('type', {}).get('name') or '').upper()
+                is_final = ev.get('status', {}).get('type', {}).get('completed', False)
+                status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in status_name or 'LIVE' in status_name else 'notstarted')
+
+                h_score = int(home.get('score')) if home.get('score') is not None and str(home.get('score')).isdigit() else None
+                a_score = int(away.get('score')) if away.get('score') is not None and str(away.get('score')).isdigit() else None
+
+                all_events.append({
+                    'source': 'ESPN Scoreboard API',
+                    'home': h_name,
+                    'away': a_name,
+                    'home_abbr': h_abbr,
+                    'away_abbr': a_abbr,
+                    'dt_est': dt_est,
+                    'is_final': is_final,
+                    'status_type': status_type,
+                    'home_score': h_score,
+                    'away_score': a_score,
+                })
+        except Exception as e:
+            pass
+
+    return all_events
+
+
+def match_espn_game(home, away, espn_events, sport='CFB'):
+    """
+    Finds the best matching ESPN event for a given (home, away) matchup using fuzzy token matching.
+    """
+    if not espn_events:
+        return None
+    try:
+        from thefuzz import fuzz
+    except ImportError:
+        fuzz = None
+        import difflib
+
+    best_match = None
+    best_score = 0
+    clean_h = clean_team_name_fuzzy(home)
+    clean_a = clean_team_name_fuzzy(away)
+
+    for ev in espn_events:
+        ev_h_clean = clean_team_name_fuzzy(ev['home'])
+        ev_a_clean = clean_team_name_fuzzy(ev['away'])
+
+        if fuzz:
+            h_sc = fuzz.token_set_ratio(clean_h, ev_h_clean)
+            a_sc = fuzz.token_set_ratio(clean_a, ev_a_clean)
+        else:
+            h_sc = int(difflib.SequenceMatcher(None, clean_h, ev_h_clean).ratio() * 100)
+            a_sc = int(difflib.SequenceMatcher(None, clean_a, ev_a_clean).ratio() * 100)
+
+        if ev.get('home_abbr') and home.upper().strip() == ev['home_abbr']:
+            h_sc = max(h_sc, 100)
+        if ev.get('away_abbr') and away.upper().strip() == ev['away_abbr']:
+            a_sc = max(a_sc, 100)
+
+        tot_sc = h_sc + a_sc
+        if h_sc >= 65 and a_sc >= 65 and tot_sc > best_score:
+            best_score = tot_sc
+            best_match = ev
+
+    return best_match
+
+
 def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None):
     prompt = (
         f"Search for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
@@ -780,13 +918,7 @@ def main():
             "away_team !~ '^[+-]?[0-9]'"
         ]
         if not args.force:
-            sql_conditions.append("""
-                (
-                    date::time = '00:00:00'
-                    OR (is_final IS NOT TRUE AND date::time != '23:59:00' AND date <= NOW() + INTERVAL '15 minutes')
-                    OR (is_final IS NOT TRUE AND date::time = '23:59:00' AND date::date < CURRENT_DATE)
-                )
-            """)
+            sql_conditions.append("date::time = '00:00:00'")
         if sport_filter:
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
@@ -813,6 +945,8 @@ def main():
                 mlb_cache = fetch_mlb_live_scores(target_date)
             except Exception:
                 pass
+
+        espn_schedules = {}
 
         for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
             sport_prefix = (sport or '').upper()
@@ -847,14 +981,23 @@ def main():
                 except Exception:
                     pass
 
-            # 2. Sofascore Search (using remembered translations)
+            # 2. Fast ESPN API Schedule for CFB, NFL, NBA, WNBA, NHL, CBB
+            if not result and sport_prefix in ESPN_SPORT_MAP:
+                if sport_prefix not in espn_schedules:
+                    print(f"   [ESPN API] Fetching schedule for {sport_prefix} on {target_date}...")
+                    espn_schedules[sport_prefix] = fetch_espn_schedule(sport_prefix, target_date)
+                events = espn_schedules.get(sport_prefix, [])
+                if events:
+                    result = match_espn_game(home, away, events, sport=sport_prefix)
+
+            # 3. Sofascore Search (for soccer/tennis/MMA or unmapped games)
             if not result:
-                print(f"   [1/2] Searching Sofascore API...")
+                print(f"   [Sofascore] Searching Sofascore API...")
                 result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 3. agy CLI Fallback if Sofascore returns no match (for start times only)
-            if not result:
-                print(f"   [2/2] Sofascore found no match -> Falling back to agy CLI (start time only)...")
+            # 4. agy CLI Fallback ONLY for non-CFB unmapped games
+            if not result and sport_prefix not in ('CFB', 'NCAAF', 'NCAAFB', 'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'CBB', 'NCAAB'):
+                print(f"   [agy CLI] Sofascore found no match -> Falling back to agy CLI (start time only)...")
                 result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations)
 
             if result:

@@ -2908,25 +2908,80 @@ def norm_team(t):
     return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
 
 
+try:
+    from cfb_team_map import CFB_CUSTOM_MAP
+except ImportError:
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+    try:
+        from cfb_team_map import CFB_CUSTOM_MAP
+    except ImportError:
+        CFB_CUSTOM_MAP = {}
+
+CFB_ALIAS_GROUPS = [
+    set(a.upper() for a in alias_list)
+    for alias_list in CFB_CUSTOM_MAP.values()
+]
+
+
+def get_cfb_aliases(team_name):
+    if not team_name:
+        return set()
+    t_clean = team_name.upper().strip()
+    results = set()
+    for grp in CFB_ALIAS_GROUPS:
+        if any(a == t_clean or a in t_clean or t_clean in a for a in grp):
+            results.update(grp)
+    return results
+
+
 def get_team_keywords(t_name):
     if not t_name:
         return []
-    full_name = MLB_MAP.get(t_name.upper(), t_name)
-    words = [w.lower() for w in re.findall(r'[A-Za-z0-9]+', full_name) if len(w) > 2 and w.lower() not in ('the', 'and', 'for', 'city', 'state', 'st')]
-    keywords = [full_name.lower()]
-    if len(words) >= 2:
-        keywords.append(' '.join(words[-2:]))
-    for w in words:
-        if w not in ('new', 'york', 'los', 'angeles', 'san', 'diego', 'francisco', 'bay', 'kansas', 'st', 'louis'):
-            keywords.append(w)
-    return list(set(keywords))
+    keywords = set()
+    full_name = MLB_MAP.get(t_name.upper(), t_name).strip()
+    keywords.add(full_name.lower())
+    keywords.add(t_name.lower().strip())
+
+    # Check CFB custom map
+    for alias in get_cfb_aliases(full_name):
+        keywords.add(alias.lower())
+    for alias in get_cfb_aliases(t_name):
+        keywords.add(alias.lower())
+
+    # Split words
+    tokens = re.findall(r"[A-Za-z0-9&]+", full_name)
+    if len(tokens) >= 2:
+        # School / City without mascot (e.g. "NC State" from "NC State Wolfpack", "New York" from "New York Yankees")
+        keywords.add(" ".join(tokens[:-1]).lower())
+        # Mascot alone (e.g. "Wolfpack", "Cavaliers", "Yankees")
+        keywords.add(tokens[-1].lower())
+        if len(tokens) >= 3:
+            keywords.add(" ".join(tokens[:-2]).lower())
+            keywords.add(" ".join(tokens[-2:]).lower())
+
+    for tok in tokens:
+        tok_lower = tok.lower()
+        if len(tok_lower) >= 3 and tok_lower not in ("the", "and", "for", "city", "state"):
+            keywords.add(tok_lower)
+
+    return [k for k in keywords if k]
 
 
 def team_matches_text(team_name, text):
-    txt_lower = (text or "").lower()
+    if not team_name or not text:
+        return False
+    txt_lower = text.lower()
     for kw in get_team_keywords(team_name):
-        if kw in txt_lower:
-            return True
+        if not kw:
+            continue
+        if len(kw) <= 3:
+            if re.search(r"\b" + re.escape(kw) + r"\b", txt_lower):
+                return True
+        else:
+            if kw in txt_lower:
+                return True
     return False
 
 

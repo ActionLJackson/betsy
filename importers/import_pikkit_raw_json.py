@@ -107,9 +107,15 @@ def parse_single_pikkit_dict(d):
     if not isinstance(ev_info, dict):
         ev_info = {}
         
-    raw_sport = (ev_info.get('sport', {}).get('name') if isinstance(ev_info.get('sport'), dict) else ev_info.get('league', {}).get('short') if isinstance(ev_info.get('league'), dict) else '') or ''
-    raw_sport = raw_sport.upper()
-    sport = SPORT_MAP.get(raw_sport, raw_sport[:3] if raw_sport else 'UNKNOWN')
+    raw_league = (ev_info.get('league', {}).get('short') or ev_info.get('league', {}).get('name') or '') if isinstance(ev_info.get('league'), dict) else ''
+    raw_sport = (ev_info.get('sport', {}).get('name') or ev_info.get('sport', {}).get('short') or '') if isinstance(ev_info.get('sport'), dict) else ''
+    
+    raw_league = raw_league.upper().strip()
+    raw_sport = raw_sport.upper().strip()
+
+    sport = SPORT_MAP.get(raw_league) or SPORT_MAP.get(raw_sport)
+    if not sport and raw_sport:
+        sport = SPORT_MAP.get(raw_sport[:3], raw_sport[:3])
     if sport in ('UNKNOWN', None):
         return None
     
@@ -189,15 +195,19 @@ def parse_single_pikkit_dict(d):
         if is_final:
             h_sc_val = h_ctx.get('score')
             a_sc_val = a_ctx.get('score')
-            if h_sc_val is not None and a_sc_val is not None:
-                home_score = float(h_sc_val)
-                away_score = float(a_sc_val)
+            try:
+                if h_sc_val is not None: home_score = float(h_sc_val)
+                if a_sc_val is not None: away_score = float(a_sc_val)
+            except (ValueError, TypeError):
+                pass
     else:
         h_sc_val = h_ctx.get('score')
         a_sc_val = a_ctx.get('score')
-        if h_sc_val is not None and a_sc_val is not None:
-            home_score = float(h_sc_val)
-            away_score = float(a_sc_val)
+        try:
+            if h_sc_val is not None: home_score = float(h_sc_val)
+            if a_sc_val is not None: away_score = float(a_sc_val)
+        except (ValueError, TypeError):
+            pass
             
         if h_scoring and a_scoring and isinstance(h_scoring, list) and isinstance(a_scoring, list):
             if sport in ('MLB', 'BASEBALL') and len(h_scoring) > 9:
@@ -355,12 +365,12 @@ SET pk_id = COALESCE(target.pk_id, %(pk_id)s),
     lm_spread_change_pk = COALESCE(target.lm_spread_change_pk, %(lm_spread_change_pk)s),
     lm_total_change_pk = COALESCE(target.lm_total_change_pk, %(lm_total_change_pk)s),
     lm_ml_change_pk = COALESCE(target.lm_ml_change_pk, %(lm_ml_change_pk)s),
-    home_score = COALESCE(target.home_score, %(home_score)s),
-    away_score = COALESCE(target.away_score, %(away_score)s),
-    home_reg_score = COALESCE(target.home_reg_score, %(home_reg_score)s),
-    away_reg_score = COALESCE(target.away_reg_score, %(away_reg_score)s),
-    is_final = COALESCE(target.is_final, %(is_final)s),
-    is_overtime = COALESCE(target.is_overtime, %(is_overtime)s)
+    home_score = COALESCE(%(home_score)s, target.home_score),
+    away_score = COALESCE(%(away_score)s, target.away_score),
+    home_reg_score = COALESCE(%(home_reg_score)s, target.home_reg_score),
+    away_reg_score = COALESCE(%(away_reg_score)s, target.away_reg_score),
+    is_final = CASE WHEN %(is_final)s THEN true ELSE target.is_final END,
+    is_overtime = COALESCE(%(is_overtime)s, target.is_overtime)
 FROM candidate
 WHERE target.id = candidate.id
 RETURNING target.id, target.is_final;
@@ -383,27 +393,27 @@ INSERT INTO sports.data (
     %(home_score)s, %(away_score)s, %(home_reg_score)s, %(away_reg_score)s, %(is_final)s, %(is_overtime)s
 )
 ON CONFLICT (home_team, away_team, date) DO UPDATE SET
-    pk_id = COALESCE(sports.data.pk_id, EXCLUDED.pk_id),
-    tickets_pk = COALESCE(sports.data.tickets_pk, EXCLUDED.tickets_pk),
-    cash_pk = COALESCE(sports.data.cash_pk, EXCLUDED.cash_pk),
-    tickets_pk_t = COALESCE(sports.data.tickets_pk_t, EXCLUDED.tickets_pk_t),
-    cash_pk_t = COALESCE(sports.data.cash_pk_t, EXCLUDED.cash_pk_t),
-    tickets_pk_ml = COALESCE(sports.data.tickets_pk_ml, EXCLUDED.tickets_pk_ml),
-    cash_pk_ml = COALESCE(sports.data.cash_pk_ml, EXCLUDED.cash_pk_ml),
-    total_wagered_pk = COALESCE(sports.data.total_wagered_pk, EXCLUDED.total_wagered_pk),
-    num_bets_pk = COALESCE(sports.data.num_bets_pk, EXCLUDED.num_bets_pk),
-    close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.close_spread_pk),
-    close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.close_total_pk),
-    close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.close_ml_pk),
-    lm_spread_change_pk = COALESCE(sports.data.lm_spread_change_pk, EXCLUDED.lm_spread_change_pk),
-    lm_total_change_pk = COALESCE(sports.data.lm_total_change_pk, EXCLUDED.lm_total_change_pk),
-    lm_ml_change_pk = COALESCE(sports.data.lm_ml_change_pk, EXCLUDED.lm_ml_change_pk),
-    home_score = COALESCE(sports.data.home_score, EXCLUDED.home_score),
-    away_score = COALESCE(sports.data.away_score, EXCLUDED.away_score),
-    home_reg_score = COALESCE(sports.data.home_reg_score, EXCLUDED.home_reg_score),
-    away_reg_score = COALESCE(sports.data.away_reg_score, EXCLUDED.away_reg_score),
-    is_final = COALESCE(sports.data.is_final, EXCLUDED.is_final),
-    is_overtime = COALESCE(sports.data.is_overtime, EXCLUDED.is_overtime)
+    pk_id = COALESCE(EXCLUDED.pk_id, sports.data.pk_id),
+    tickets_pk = COALESCE(EXCLUDED.tickets_pk, sports.data.tickets_pk),
+    cash_pk = COALESCE(EXCLUDED.cash_pk, sports.data.cash_pk),
+    tickets_pk_t = COALESCE(EXCLUDED.tickets_pk_t, sports.data.tickets_pk_t),
+    cash_pk_t = COALESCE(EXCLUDED.cash_pk_t, sports.data.cash_pk_t),
+    tickets_pk_ml = COALESCE(EXCLUDED.tickets_pk_ml, sports.data.tickets_pk_ml),
+    cash_pk_ml = COALESCE(EXCLUDED.cash_pk_ml, sports.data.cash_pk_ml),
+    total_wagered_pk = COALESCE(EXCLUDED.total_wagered_pk, sports.data.total_wagered_pk),
+    num_bets_pk = COALESCE(EXCLUDED.num_bets_pk, sports.data.num_bets_pk),
+    close_spread_pk = COALESCE(EXCLUDED.close_spread_pk, sports.data.close_spread_pk),
+    close_total_pk = COALESCE(EXCLUDED.close_total_pk, sports.data.close_total_pk),
+    close_ml_pk = COALESCE(EXCLUDED.close_ml_pk, sports.data.close_ml_pk),
+    lm_spread_change_pk = COALESCE(EXCLUDED.lm_spread_change_pk, sports.data.lm_spread_change_pk),
+    lm_total_change_pk = COALESCE(EXCLUDED.lm_total_change_pk, sports.data.lm_total_change_pk),
+    lm_ml_change_pk = COALESCE(EXCLUDED.lm_ml_change_pk, sports.data.lm_ml_change_pk),
+    home_score = COALESCE(EXCLUDED.home_score, sports.data.home_score),
+    away_score = COALESCE(EXCLUDED.away_score, sports.data.away_score),
+    home_reg_score = COALESCE(EXCLUDED.home_reg_score, sports.data.home_reg_score),
+    away_reg_score = COALESCE(EXCLUDED.away_reg_score, sports.data.away_reg_score),
+    is_final = CASE WHEN EXCLUDED.is_final THEN true ELSE sports.data.is_final END,
+    is_overtime = COALESCE(EXCLUDED.is_overtime, sports.data.is_overtime)
 RETURNING id, is_final;
 """
 

@@ -27,6 +27,7 @@ import sys
 import time
 import unicodedata
 import urllib.request
+from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 import psycopg2
 from dotenv import load_dotenv
@@ -65,6 +66,50 @@ def norm_team(t):
         t = MLB_MAP[t.upper()]
     t = re.sub(r'\[.*?\]', '', t)
     return re.sub(r'[^a-z0-9]', '', remove_accents(t).lower())
+
+
+def is_batch_scheduled_sport(sport_name):
+    if not sport_name:
+        return False
+    sp = (sport_name or '').upper().strip()
+    return (
+        sp in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS', 'EPL', 'UCL', 'UEL', 'WC', 'NAS', 'NASCAR', 'AUTO', 'RACING')
+        or sp.startswith('SOC')
+        or sp.startswith('NAS')
+    )
+
+is_soccer_sport = is_batch_scheduled_sport
+
+
+def is_batch_update_window(now_dt=None):
+    """
+    Soccer (SOC) and NASCAR (NAS) splits update only at:
+    - 11:00 AM Eastern window (11:00 - 11:59)
+    - 4:00 PM Eastern window (16:00 - 16:59)
+    - 11:45 PM Eastern window (23:45 - 23:59)
+    """
+    if now_dt is None:
+        try:
+            now_dt = dt.datetime.now(ZoneInfo("America/New_York"))
+        except Exception:
+            now_dt = dt.datetime.now()
+
+    hour = now_dt.hour
+    minute = now_dt.minute
+
+    # 11am window: 11:00 - 11:59
+    if hour == 11:
+        return True
+    # 4pm window: 16:00 - 16:59
+    if hour == 16:
+        return True
+    # 11:45pm window: 23:45 - 23:59
+    if hour == 23 and minute >= 45:
+        return True
+
+    return False
+
+is_soccer_update_window = is_batch_update_window
 
 
 def resolve_sports_data_id(cur, dk_id=None, away_team=None, home_team=None, game_date=None, sport=None, pick_text=None, use_llm=True):
@@ -280,7 +325,7 @@ def parse_dkid(row):
     return "n/a"
 
 
-def scrape_and_insert_all_splits(cur, dry_run=False):
+def scrape_and_insert_all_splits(cur, dry_run=False, allow_batch=True):
     today_str = dt.datetime.now().strftime("%Y-%m-%d")
     filename = f"selenium/dk-{today_str}.all"
     gz_filepath = filename + ".html.gz"
@@ -319,6 +364,8 @@ def scrape_and_insert_all_splits(cur, dry_run=False):
             date = dt.datetime.now().date()
 
         if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
+            continue
+        if is_batch_scheduled_sport(sport_id) and not allow_batch:
             continue
 
         all_rows = tbody.find_all('tr', class_='sp-row')
@@ -500,6 +547,12 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Print actions without modifying DB or downloading.")
     parser.add_argument("--force", action="store_true", help="Force re-download even if file exists and game is final.")
     parser.add_argument("--skip-main-scrape", action="store_true", help="Skip scraping the main DK page for new games.")
+    parser.add_argument(
+        "--include-soc", "--force-soc", "--include-nas", "--force-nas",
+        action="store_true",
+        dest="include_batch_sports",
+        help="Force updating SOC / NAS splits outside of scheduled windows (11am, 4pm, 11:45pm EST)."
+    )
 
     args = parser.parse_args()
 
@@ -507,11 +560,23 @@ def main():
     conn.autocommit = True
     cur = conn.cursor()
 
+    now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+    in_batch_window = is_batch_update_window(now_est)
+    explicit_batch = is_batch_scheduled_sport(args.sport)
+    allow_batch = args.include_batch_sports or explicit_batch or in_batch_window
+
+    if in_batch_window:
+        print(f"⚽/🏎️ Soccer & NASCAR (SOC / NAS) splits update is ACTIVE (Scheduled window: {now_est.strftime('%I:%M %p')} EST).")
+    elif allow_batch:
+        print(f"⚽/🏎️ Soccer & NASCAR (SOC / NAS) splits update is ACTIVE (Forced / Explicitly requested).")
+    else:
+        print(f"⚽/🏎️ Soccer & NASCAR (SOC / NAS) splits update is SKIPPED (Scheduled for 11:00 AM, 4:00 PM, and 11:45 PM EST; current time: {now_est.strftime('%I:%M %p')} EST).")
+
     # Step 1: Discover and insert any new games from main DK splits page
     if not args.skip_main_scrape:
         print("Scraping main DraftKings splits page to discover/insert new games...")
         ensure_dk_line_columns(cur)
-        inserted_count = scrape_and_insert_all_splits(cur, dry_run=args.dry_run)
+        inserted_count = scrape_and_insert_all_splits(cur, dry_run=args.dry_run, allow_batch=allow_batch)
         print(f"Main splits scrape complete. New games inserted: {inserted_count}")
 
         # Step 2: If new games were inserted, invoke SBD to match and populate sbd_id
@@ -523,8 +588,12 @@ def main():
                 print(f"Warning: Failed to run monitor_sbd_all on new game insertion: {exc}", file=sys.stderr)
 
     # Step 3: Targeted refresh for open games
+    batch_exclude_clause = ""
+    if not allow_batch and not explicit_batch:
+        batch_exclude_clause = "AND LEFT(UPPER(sport), 3) NOT IN ('SOC', 'NAS') AND UPPER(sport) NOT IN ('SOCCER', 'MLS', 'WSOC', 'EPL', 'UCL', 'UEL', 'WC', 'NASCAR', 'AUTO', 'RACING')"
+
     if args.within_minutes >= 0:
-        query = """
+        query = f"""
             SELECT id, sport, date, dk_id, away_team, home_team, is_final
             FROM sports.data
             WHERE dk_id IS NOT NULL AND dk_id <> ''
@@ -533,17 +602,19 @@ def main():
               AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
               AND sport LIKE %s
               AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+              {batch_exclude_clause}
             ORDER BY date ASC, id ASC
         """
         cur.execute(query, (args.within_minutes, args.sport))
     else:
-        query = """
+        query = f"""
             SELECT id, sport, date, dk_id, away_team, home_team, is_final
             FROM sports.data
             WHERE dk_id IS NOT NULL AND dk_id <> ''
               AND (is_final IS NOT TRUE)
               AND sport LIKE %s
               AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+              {batch_exclude_clause}
             ORDER BY date ASC, id ASC
         """
         cur.execute(query, (args.sport,))
@@ -556,6 +627,8 @@ def main():
 
     for game_id, sport, game_date, dk_id, away_team, home_team, is_final in rows:
         if (sport or '').upper() in ('BOX', 'BOXING', 'CBASE'):
+            continue
+        if is_batch_scheduled_sport(sport) and not allow_batch:
             continue
         if args.limit and processed >= args.limit:
             print(f"Limit of {args.limit} reached. Stopping.")

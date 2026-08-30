@@ -472,7 +472,9 @@ def main():
                     pass
 
                 raw_is_final = row[col['is_final']].strip().lower() if 'is_final' in col and col['is_final'] < len(row) else ""
-                is_final_bool = raw_is_final in ("true", "1", "t", "yes", "closed", "final")
+                is_final_bool = raw_is_final in ("true", "1", "t", "yes", "closed", "final", "finished", "completed")
+                home_reg_score = home_team_points
+                away_reg_score = away_team_points
                 
                 # Extract % fields (multiplying by factor to store as int, matching DK style)
                 tickets_pk_ml = parse_perc(row[col['home_bet_pct']], factor)
@@ -616,6 +618,8 @@ def main():
                             cover = %s,
                             home_score = COALESCE(%s, home_score),
                             away_score = COALESCE(%s, away_score),
+                            home_reg_score = COALESCE(%s, home_reg_score),
+                            away_reg_score = COALESCE(%s, away_reg_score),
                             is_final = CASE WHEN %s THEN true ELSE is_final END
                         WHERE target.id = %s
                     """
@@ -634,7 +638,9 @@ def main():
                             close_spread_pk, close_total_pk, close_ml_pk,
                             total_wagered_pk, num_bets_pk,
                             over_total_handle, cover_t, cover,
-                            home_team_points, away_team_points, is_final_bool,
+                            home_team_points, away_team_points,
+                            home_reg_score, away_reg_score,
+                            is_final_bool,
                             db_id,
                         ))
                         if cur.rowcount > 0:

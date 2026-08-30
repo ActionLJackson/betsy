@@ -363,7 +363,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         sql_conditions.append("date <= NOW() + INTERVAL '5 minutes' AND date::time != '23:59:00'")
 
     query = f"""
-        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score
+        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id
         FROM sports.data
         WHERE {' AND '.join(sql_conditions)}
         ORDER BY date ASC, id ASC;
@@ -416,7 +416,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
             is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
             home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
@@ -426,7 +426,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         WHERE id = %s;
     """
 
-    for idx, (gid, g_sport, home, away, current_date, curr_final, curr_h_score, curr_a_score) in enumerate(games, 1):
+    for idx, (gid, g_sport, home, away, current_date, curr_final, curr_h_score, curr_a_score, pk_id) in enumerate(games, 1):
         g_sport_up = (g_sport or '').upper()
         if g_sport_up in ('BOX', 'BOXING'):
             continue
@@ -486,9 +486,30 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 idx_pick = min(match_index, len(candidates) - 1)
                 result = candidates[idx_pick]
 
-        # 4. Fallback to SofaScore
+        # 4. Fallback to SofaScore (Attempt 1)
         if not result:
             result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+
+        # 5. SofaScore Attempt 2 using saved translations (for Tennis & global sports)
+        if not result and translations:
+            h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+            a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+            if h_trans != home or a_trans != away:
+                print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
+                result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
+
+        # 6. Single-Event Pikkit Refresh Fallback (if game has pk_id stored)
+        if not result and pk_id:
+            try:
+                from pikkit_refresh_event import refresh_single_pikkit_event
+                print(f"   -> [Pikkit Fallback] Triggering single Pikkit refresh for pk_id {pk_id} (--set_time)...")
+                pk_ok = refresh_single_pikkit_event(sports_data_id=gid, pk_id=pk_id, set_time=True, dry_run=dry_run, conn=conn)
+                if pk_ok:
+                    matched_count += 1
+                    updated_count += 1
+                    continue
+            except Exception as pk_err:
+                print(f"   -> [Pikkit Fallback] Warning for pk_id {pk_id}: {pk_err}")
 
         if result:
             dt_est = result.get('dt_est')

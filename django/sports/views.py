@@ -1054,7 +1054,12 @@ def analysis_queue(request):
         return render(request, "sports/beta_access.html")
 
     selected_scope = request.GET.get("scope") or "unstarted"
-    selected_sort = request.GET.get("sort") or "score_desc"
+    selected_sort = request.GET.get("sort")
+    if not selected_sort:
+        if selected_scope == "unstarted":
+            selected_sort = "analysis_time_desc"
+        else:
+            selected_sort = "score_desc"
 
     scope_choices = [
         ("unstarted", "Unstarted Games Only"),
@@ -1720,11 +1725,9 @@ def decision_tree_glossary(request):
     """
     Renders the Decision Tree Model Glossary with full documentation of
     all mathematical rules, feature thresholds, historical records, win rates,
-    and ROI for Multi-Sport Generalized Leaves (Leaves 19 & 21).
+    and ROI for Multi-Sport Generalized Leaves (Leaves 19 & 21), Health-Advantage,
+    and Tennis Sets-Graded models.
     """
-    if is_free_user(request.user, request):
-        return render(request, "sports/beta_access.html")
-
     multi_sport_leaves = [
         {
             "leaf_id": 19,

@@ -767,20 +767,26 @@ def run_data_refresh(refresh_id):
         close_old_connections()
 
 
-def build_analysis_queue_model_correlation():
+def build_analysis_queue_model_correlation(days=30):
     """
     Computes win correlation and record breakdown by AI model and score tier
-    for all finalized GameAnalysisSnapshots.
+    for finalized GameAnalysisSnapshots in the last 30 days (or specified days).
     """
     import math
     from collections import defaultdict
+    from datetime import timedelta
 
-    snap_qs = GameAnalysisSnapshot.objects.all().values('id', 'sports_data_id', 'market', 'pick')
+    cutoff = timezone.now() - timedelta(days=days) if days else None
+    if cutoff:
+        snap_qs = GameAnalysisSnapshot.objects.filter(created_at__gte=cutoff).values('id', 'sports_data_id', 'market', 'pick', 'created_at')
+    else:
+        snap_qs = GameAnalysisSnapshot.objects.all().values('id', 'sports_data_id', 'market', 'pick', 'created_at')
+
     snap_map = {s['id']: s for s in snap_qs}
     game_ids = list({s['sports_data_id'] for s in snap_map.values()})
 
     if not game_ids:
-        return {'model_rows': [], 'total_graded': 0}
+        return {'model_rows': [], 'total_graded': 0, 'days': days}
 
     games = {}
     try:
@@ -827,14 +833,18 @@ def build_analysis_queue_model_correlation():
             }
 
     provider_labels = {
+        'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, Grok, OpenAI)',
+        'curr_4_avg': 'Current 4 Models Consensus (Gemini, Claude, Grok, OpenAI)',
+        'avg': 'All-Model Consensus (Historical Avg)',
         'openai': 'OpenAI',
         'gemini': 'Gemini',
-        'gpt_oss': 'GPT-OSS 120B',
         'claude': 'Claude Opus 4.6',
-        'grok': 'Grok',
+        'grok': 'Grok 4.6',
+        'gpt_oss': 'GPT-OSS 120B',
         'kimi': 'Kimi',
-        'avg': 'Consensus (Avg)',
     }
+
+    CURRENT_4_MODELS = {'openai', 'gemini', 'claude', 'grok'}
 
     models_data = {}
     for prov in provider_labels:
@@ -864,9 +874,51 @@ def build_analysis_queue_model_correlation():
     for att in attempts:
         attempts_by_snapshot[att['snapshot_id']].append(att)
 
+    def record_score(prov_key, sc, is_win):
+        d = models_data[prov_key]
+        d['scores'].append((sc, is_win))
+        if is_win == 1:
+            d['wins'] += 1
+        else:
+            d['losses'] += 1
+
+        tier_k = 'high' if sc >= 8.0 else ('med_high' if sc >= 7.0 else ('med' if sc >= 6.0 else 'low'))
+        t = d['tiers'][tier_k]
+        t['total'] += 1
+        if is_win == 1:
+            t['wins'] += 1
+        else:
+            t['losses'] += 1
+
+        # Fade score <= 4.0
+        if sc <= 4.0:
+            d['fade_le4']['total'] += 1
+            if is_win == 0:
+                d['fade_le4']['wins'] += 1
+            else:
+                d['fade_le4']['losses'] += 1
+
+        # Fade score <= 5.0
+        if sc <= 5.0:
+            d['fade_le5']['total'] += 1
+            if is_win == 0:
+                d['fade_le5']['wins'] += 1
+            else:
+                d['fade_le5']['losses'] += 1
+
+        # Fade score <= 6.0
+        if sc <= 6.0:
+            d['fade_le6']['total'] += 1
+            if is_win == 0:
+                d['fade_le6']['wins'] += 1
+            else:
+                d['fade_le6']['losses'] += 1
+
     for s_id, s_info in snapshot_results.items():
         att_list = attempts_by_snapshot.get(s_id, [])
         scores_list = []
+        c4_scores_list = []
+        c4_provs_present = set()
         is_win = s_info['is_win']
 
         for att in att_list:
@@ -877,81 +929,27 @@ def build_analysis_queue_model_correlation():
                 sc = sc / 10.0 if sc <= 100.0 else 10.0
             prov = att['provider']
             if prov in models_data:
-                models_data[prov]['scores'].append((sc, is_win))
-                if is_win == 1:
-                    models_data[prov]['wins'] += 1
-                else:
-                    models_data[prov]['losses'] += 1
-
-                tier_k = 'high' if sc >= 8.0 else ('med_high' if sc >= 7.0 else ('med' if sc >= 6.0 else 'low'))
-                t = models_data[prov]['tiers'][tier_k]
-                t['total'] += 1
-                if is_win == 1:
-                    t['wins'] += 1
-                else:
-                    t['losses'] += 1
-
-                # Fade score <= 4.0
-                if sc <= 4.0:
-                    models_data[prov]['fade_le4']['total'] += 1
-                    if is_win == 0:
-                        models_data[prov]['fade_le4']['wins'] += 1
-                    else:
-                        models_data[prov]['fade_le4']['losses'] += 1
-
-                # Fade score <= 5.0
-                if sc <= 5.0:
-                    models_data[prov]['fade_le5']['total'] += 1
-                    if is_win == 0:
-                        models_data[prov]['fade_le5']['wins'] += 1
-                    else:
-                        models_data[prov]['fade_le5']['losses'] += 1
-
-                # Fade score <= 6.0
-                if sc <= 6.0:
-                    models_data[prov]['fade_le6']['total'] += 1
-                    if is_win == 0:
-                        models_data[prov]['fade_le6']['wins'] += 1
-                    else:
-                        models_data[prov]['fade_le6']['losses'] += 1
+                record_score(prov, sc, is_win)
 
             scores_list.append(sc)
+            if prov in CURRENT_4_MODELS:
+                c4_scores_list.append(sc)
+                c4_provs_present.add(prov)
 
+        # 1. When all 4 current models scored (gemini, claude, grok, openai)
+        if CURRENT_4_MODELS.issubset(c4_provs_present) and len(c4_scores_list) >= 4:
+            avg_c4_all = sum(c4_scores_list) / len(c4_scores_list)
+            record_score('curr_4_all', avg_c4_all, is_win)
+
+        # 2. Average of current 4 models (when at least 1 is present)
+        if c4_scores_list:
+            avg_c4 = sum(c4_scores_list) / len(c4_scores_list)
+            record_score('curr_4_avg', avg_c4, is_win)
+
+        # 3. All models consensus average
         if scores_list:
             avg_sc = sum(scores_list) / len(scores_list)
-            models_data['avg']['scores'].append((avg_sc, is_win))
-            if is_win == 1:
-                models_data['avg']['wins'] += 1
-            else:
-                models_data['avg']['losses'] += 1
-            tier_k = 'high' if avg_sc >= 8.0 else ('med_high' if avg_sc >= 7.0 else ('med' if avg_sc >= 6.0 else 'low'))
-            t = models_data['avg']['tiers'][tier_k]
-            t['total'] += 1
-            if is_win == 1:
-                t['wins'] += 1
-            else:
-                t['losses'] += 1
-
-            if avg_sc <= 4.0:
-                models_data['avg']['fade_le4']['total'] += 1
-                if is_win == 0:
-                    models_data['avg']['fade_le4']['wins'] += 1
-                else:
-                    models_data['avg']['fade_le4']['losses'] += 1
-
-            if avg_sc <= 5.0:
-                models_data['avg']['fade_le5']['total'] += 1
-                if is_win == 0:
-                    models_data['avg']['fade_le5']['wins'] += 1
-                else:
-                    models_data['avg']['fade_le5']['losses'] += 1
-
-            if avg_sc <= 6.0:
-                models_data['avg']['fade_le6']['total'] += 1
-                if is_win == 0:
-                    models_data['avg']['fade_le6']['wins'] += 1
-                else:
-                    models_data['avg']['fade_le6']['losses'] += 1
+            record_score('avg', avg_sc, is_win)
 
     def calc_corr(pairs):
         if len(pairs) < 3:
@@ -1000,8 +998,165 @@ def build_analysis_queue_model_correlation():
             'fade_le6': d['fade_le6'],
         })
 
-    model_rows.sort(key=lambda x: (x['provider'] == 'avg', x['total']), reverse=True)
+    def sort_order(x):
+        if x['provider'] == 'curr_4_all': return (0, -x['total'])
+        if x['provider'] == 'curr_4_avg': return (1, -x['total'])
+        if x['provider'] == 'avg': return (2, -x['total'])
+        return (3, -x['total'])
+
+    model_rows.sort(key=sort_order)
     return {
         'model_rows': model_rows,
         'total_graded': len(snapshot_results),
+        'days': days,
     }
+
+
+def build_manual_analysis_alert_message(snapshot, username="user", comments=None, base_url="https://betsy.gpt-bet.com"):
+    """
+    Builds the formatted Slack alert text string for a Manual Analysis snapshot alert.
+    """
+    from .board import normalize_board_row, attach_vsin_picks
+
+    raw_game = None
+    with connection.cursor() as cur:
+        cur.execute("SELECT * FROM sports.data WHERE id = %s", [snapshot.sports_data_id])
+        desc = cur.description
+        if desc:
+            cols = [c[0] for c in desc]
+            row = cur.fetchone()
+            if row:
+                raw_game = dict(zip(cols, row))
+
+    board_row = normalize_board_row(raw_game) if raw_game else {}
+    if board_row:
+        attach_vsin_picks([board_row])
+
+    markets_by_key = {m["key"]: m for m in board_row.get("markets", [])}
+    sport_prefix = (board_row.get("sport_prefix") or (snapshot.raw_data or {}).get("game", {}).get("sport_prefix") or "SPORTS").upper()
+    away = board_row.get("away_team") or (snapshot.raw_data or {}).get("game", {}).get("away_team", "Away")
+    home = board_row.get("home_team") or (snapshot.raw_data or {}).get("game", {}).get("home_team", "Home")
+    rot = board_row.get("rot") or ""
+    time_lbl = board_row.get("time_label") or ""
+    if not time_lbl or time_lbl == "-":
+        time_lbl = board_row.get("date_label") or ""
+
+    instruction = ""
+    try:
+        from check_starting_soon_alerts import format_alert_pick_instruction
+        instruction = format_alert_pick_instruction(
+            snapshot.market,
+            snapshot.pick,
+            home,
+            away,
+            markets=markets_by_key,
+            raw_game=raw_game,
+            sport_prefix=sport_prefix,
+        )
+    except Exception:
+        pass
+
+    if not instruction:
+        instruction = (snapshot.selection_text or "").strip()
+        if " - " in instruction:
+            instruction = instruction.split(" - ", 1)[1].strip()
+        if not instruction.lower().startswith("take "):
+            instruction = f"Take {instruction}"
+        if not (instruction.endswith(" against") or instruction.endswith(" in")):
+            instruction = f"{instruction} against"
+
+    rot_str = f"rotation number: {rot}" if rot else ""
+    raw_vol = float(raw_game.get("wager_sum") or 0.0) if raw_game else 0.0
+    pk_vol = float(raw_game.get("total_wagered_pk") or 0.0) if raw_game else 0.0
+    wager_volume = max(raw_vol, pk_vol)
+    vol_str = f"volume: ${wager_volume:,.0f}" if wager_volume > 0 else ""
+    pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip() if raw_game else ""
+
+    m_key = snapshot.market
+    m_obj = markets_by_key.get(m_key) or {}
+    cashes = []
+    tickets = []
+    for s in m_obj.get("sources", []):
+        if s.get("cash") is not None:
+            try:
+                cashes.append(float(s["cash"]))
+            except (ValueError, TypeError):
+                pass
+        if s.get("tickets") is not None:
+            try:
+                tickets.append(float(s["tickets"]))
+            except (ValueError, TypeError):
+                pass
+    avg_cash = f"{sum(cashes)/len(cashes):.0f}%" if cashes else ""
+    avg_tix = f"{sum(tickets)/len(tickets):.0f}%" if tickets else ""
+
+    avg_score = average_latest_score(snapshot)
+    avg_score_str = f"{avg_score:.1f}/10" if avg_score is not None else ""
+    ai_summary = (snapshot.ai_summary or "").strip()
+
+    vsin_picks = board_row.get("vsin_picks") or []
+    vsin_str = ""
+    if vsin_picks:
+        items = []
+        for p in vsin_picks:
+            if not p.get("text"):
+                continue
+            prop_tag = " [Prop]" if p.get("is_prop") else ""
+            items.append(f"{p['expert']}: {p['text']}{prop_tag}")
+        if items:
+            vsin_str = "vsin: " + " | ".join(items)
+
+    analysis_url = f"{base_url}/betsy/analysis/{snapshot.pk}"
+
+    head_parts = ["📢 MANUAL ANALYSIS:"]
+    if time_lbl:
+        head_parts.append(time_lbl)
+    if sport_prefix:
+        head_parts.append(sport_prefix)
+    head_parts.append(instruction)
+    if rot_str:
+        head_parts.append(rot_str)
+
+    msg_parts = [
+        " ".join(head_parts).strip(),
+        f"threshold: Triggered by {username}",
+    ]
+    if comments and str(comments).strip():
+        msg_parts.append(f"comments: {str(comments).strip()}")
+    msg_parts.append(f"matchup: {away} @ {home}")
+    if vol_str:
+        msg_parts.append(vol_str)
+    if pk_move_val:
+        msg_parts.append(f"pk_move: {pk_move_val}")
+    if avg_cash and avg_tix:
+        if m_key in ("total", "team_total"):
+            msg_parts.append(f"avg_cash_total: {avg_cash} | avg_tickets_total: {avg_tix}")
+        else:
+            msg_parts.append(f"avg_cash_side: {avg_cash} | avg_tickets_side: {avg_tix}")
+    elif avg_cash:
+        msg_parts.append(f"avg_cash: {avg_cash}")
+    elif avg_tix:
+        msg_parts.append(f"avg_tickets: {avg_tix}")
+    if avg_score_str:
+        msg_parts.append(f"ai_score: {avg_score_str}")
+    if ai_summary:
+        msg_parts.append(f"ai_summary: {ai_summary}")
+    if analysis_url:
+        msg_parts.append(f"url: {analysis_url}")
+    if vsin_str:
+        msg_parts.append(vsin_str)
+
+    return "\n".join(msg_parts)
+
+
+def post_manual_analysis_to_slack(snapshot, username="user", comments=None, channel="betsy", base_url="https://betsy.gpt-bet.com"):
+    message = build_manual_analysis_alert_message(
+        snapshot, username=username, comments=comments, base_url=base_url
+    )
+    script_path = REPO_DIR / "post_slack.py"
+    cmd = [sys.executable, str(script_path), message, channel]
+    res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
+    if res.returncode != 0:
+        raise RuntimeError(f"post_slack failed (code {res.returncode}): {res.stderr or res.stdout}")
+    return {"ok": True, "channel": channel, "output": res.stdout}
+

@@ -71,7 +71,25 @@ def run_tasks_in_parallel(tasks, repo_dir, env):
     print("Parallel task execution complete.")
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
+def start_background_task(task, repo_dir, env):
+    log_path = os.path.join(repo_dir, task["log"])
+    print(f" - [Async Background] {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
+    try:
+        f = open(log_path, "w", encoding="utf-8")
+        proc = subprocess.Popen(
+            task["cmd"],
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            cwd=repo_dir,
+            env=env,
+        )
+        return {"task": task, "proc": proc, "file": f}
+    except Exception as e:
+        print(f"Failed to start background task {task['name']}: {e}")
+        return None
+
+
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -96,7 +114,35 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
 
-    normal_tasks = [
+    # Pikkit Targeted Refresh runs asynchronously in the background so check_starting_soon_alerts.py
+    # does NOT get delayed waiting for rate-limited Pikkit network calls.
+    pikkit_task = {
+        "name": "Pikkit Targeted Event Refresh",
+        "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "120"],
+        "log": "pikkit_refresh_event.log",
+    }
+
+    pikkit_bg = None
+    if bg_state is not None and bg_state.get("pikkit") is not None:
+        pikkit_entry = bg_state["pikkit"]
+        if pikkit_entry["proc"].poll() is None:
+            print(f"\n⚡ Pikkit refresh is already active in background (PID: {pikkit_entry['proc'].pid}). Continuing...")
+        else:
+            ret = pikkit_entry["proc"].poll()
+            print(f"\n⚡ Previous Pikkit refresh finished (Exit Code: {ret}). Starting fresh background pass...")
+            try:
+                pikkit_entry["file"].close()
+            except Exception:
+                pass
+            bg_state["pikkit"] = start_background_task(pikkit_task, repo_dir, env)
+    elif bg_state is not None:
+        print("\n⚡ Starting Pikkit refresh in background...")
+        bg_state["pikkit"] = start_background_task(pikkit_task, repo_dir, env)
+    else:
+        print("\n⚡ Starting Pikkit refresh in background...")
+        pikkit_bg = start_background_task(pikkit_task, repo_dir, env)
+
+    primary_tasks = [
         {
             "name": "Sofascore Game Start Times & Status Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
@@ -106,11 +152,6 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
             "name": "Targeted DraftKings & Circa Splits Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "300"],
             "log": "update_dk_circa_splits.log",
-        },
-        {
-            "name": "Pikkit Targeted Event Refresh",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "120"],
-            "log": "pikkit_refresh_event.log",
         },
         {
             "name": "SportsBettingDime Targeted Monitor",
@@ -124,12 +165,12 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
         },
     ]
 
-    print("Running normal monitor tasks in parallel:")
-    run_tasks_in_parallel(normal_tasks, repo_dir, env)
-    print("All parallel monitor tasks completed.")
+    print("\nRunning primary monitor tasks in parallel:")
+    run_tasks_in_parallel(primary_tasks, repo_dir, env)
+    print("All parallel primary monitor tasks completed.")
 
-    # Execute check_starting_soon_alerts.py at the end after monitor tasks finish
-    print("\nRunning check_starting_soon_alerts.py at the end of all monitor runs...")
+    # Execute check_starting_soon_alerts.py immediately without waiting for Pikkit
+    print("\n🚨 Running check_starting_soon_alerts.py immediately (independent of Pikkit refresh)...")
     alert_script = os.path.join(repo_dir, "check_starting_soon_alerts.py")
     cmd = [sys.executable, "-u", alert_script]
     if dry_run:
@@ -140,6 +181,16 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False):
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
 
+    if wait_for_bg and pikkit_bg:
+        if pikkit_bg["proc"].poll() is None:
+            print("\nWaiting for background Pikkit refresh to finish before exiting...")
+            pikkit_bg["proc"].wait()
+            try:
+                pikkit_bg["file"].close()
+            except Exception:
+                pass
+            print(f"Pikkit refresh completed (Exit Code: {pikkit_bg['proc'].returncode}).")
+
     print("All cycle steps completed.")
 
 
@@ -149,6 +200,7 @@ def main():
     parser.add_argument("--loop", nargs="?", const=15, type=int, default=None, help="Run continuously every N minutes (default: 15).")
     parser.add_argument("--interval", type=int, default=None, help="Interval in minutes when running in a loop.")
     parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
+    parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
     args = parser.parse_args()
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
@@ -160,16 +212,17 @@ def main():
     if interval_minutes is not None:
         interval_seconds = max(30, interval_minutes * 60)
         print(f"\n🔄 Running in continuous loop every {interval_minutes} minutes...")
+        bg_state = {}
         while True:
             cycle_start = time.monotonic()
-            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run)
+            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, bg_state=bg_state)
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
             next_run_time = datetime.datetime.now() + datetime.timedelta(seconds=sleep_duration)
             print(f"\n⏳ Cycle took {elapsed:.1f}s. Sleeping {sleep_duration:.1f}s until next run at {next_run_time.strftime('%I:%M:%S %p')}...\n")
             time.sleep(sleep_duration)
     else:
-        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run)
+        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, wait_for_bg=args.wait_pikkit)
 
 
 if __name__ == "__main__":

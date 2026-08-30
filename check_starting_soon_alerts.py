@@ -395,9 +395,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 instruction_str = format_alert_pick_instruction(p_mkey, p_pick, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
 
                 if is_tennis_play:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/glossary#tennis-decision-tree|{p_badge}>"
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
                 else:
-                    detail_str = f"<https://betsy.gpt-bet.com/betsy/glossary#decision-trees|{p_badge}>"
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
 
                 triggers.append({
                     "type": "decision_tree",

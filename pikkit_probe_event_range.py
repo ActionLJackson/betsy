@@ -44,8 +44,10 @@ WHERE id = %(target_id)s;
 def clean_team_tokens(s):
     s = str(s).lower().replace('-', ' ').replace('.', ' ') + ' '
     replacements = {
+        'ut san antonio': 'utsa',
+        'ut el paso': 'utep',
         'c ': 'central ', 'e ': 'eastern ', 'w ': 'western ', 's ': 'southern ', 'n ': 'northern ',
-        'st ': 'state ', 'unc ': 'north carolina ', 'ut ': 'tennessee ', 'vmi ': 'virginia military institute ',
+        'st ': 'state ', 'unc ': 'north carolina ', 'vmi ': 'virginia military institute ',
         'nc ': 'north carolina '
     }
     for k, v in replacements.items():
@@ -69,19 +71,20 @@ def find_matching_dk_game(db_cur, parsed):
     home_team = parsed.get('home_team') or ''
 
     # 1. Match by existing pk_id if already linked
-    db_cur.execute("SELECT id, away_team, home_team FROM sports.data WHERE pk_id = %s AND dk_id IS NOT NULL LIMIT 1;", (pk_id,))
-    row = db_cur.fetchone()
-    if row:
-        return row[0], row[1], row[2]
+    if pk_id:
+        db_cur.execute("SELECT id, away_team, home_team FROM sports.data WHERE pk_id = %s LIMIT 1;", (pk_id,))
+        row = db_cur.fetchone()
+        if row:
+            return row[0], row[1], row[2]
 
     if not game_date:
         return None, None, None
 
-    # 2. Candidate search around game_date (+/- 1 day)
+    # 2. Candidate search around game_date (+/- 1 day) for games with DK or Circa data
     db_cur.execute("""
         SELECT id, away_team, home_team, date::date 
         FROM sports.data 
-        WHERE dk_id IS NOT NULL 
+        WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1;
     """, (game_date, game_date))
     candidates = db_cur.fetchall()
@@ -347,7 +350,7 @@ def get_target_date_dk_status(db_cur, target_date: str, sport: str = None) -> li
     query = """
         SELECT id, away_team, home_team, sport, pk_id
         FROM sports.data
-        WHERE dk_id IS NOT NULL AND date::date = %s::date
+        WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL) AND date::date = %s::date
     """
     params = [target_date]
     if sport:

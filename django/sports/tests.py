@@ -1144,16 +1144,19 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertIn("*Matchup:* New York Yankees @ Boston Red Sox", section["text"]["text"])
         self.assertIn("Time: Soon", section["text"]["text"])
 
-        # Check fields
-        field_texts = [f["text"] for f in section.get("fields", [])]
-        self.assertTrue(any("Side Splits (on the away side)" in t and "68%" in t for t in field_texts))
-        self.assertTrue(any("Total Splits (on the OVER)" in t and "75%" in t for t in field_texts))
+        # Check metric lines are bolded and present in section text
+        card_text = section["text"]["text"]
+        self.assertIn("*Threshold:* TT Gap/Source: 38.5% (&gt;35.0%)", card_text)
+        self.assertIn("*Volume:* $45,000", card_text)
+        self.assertIn("*Side Splits (on the away side):* Cash: 68% | Tickets: 32%", card_text)
+        self.assertIn("*Total Splits (on the OVER):* Cash: 75% | Tickets: 25%", card_text)
 
-        # Check Decision Tree alert header presence
+        # Check Decision Tree alert header presence and clickable glossary link
         dt_msg = "🌳 DECISION TREE ALERT!: Soon MLB Take NYY against BOS threshold: Leaf 19"
         dt_blocks = build_alert_blocks(dt_msg)
         self.assertEqual(dt_blocks[0]["type"], "header")
         self.assertIn("Decision Tree", dt_blocks[0]["text"]["text"])
+        self.assertIn("<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|Decision Tree (Leaf 19)>", dt_blocks[1]["text"]["text"])
 
         # Check Average AI & Analysis block
         analysis_blocks = [b for b in blocks if b.get("type") == "section" and "Average AI & Analysis" in b.get("text", {}).get("text", "")]
@@ -1171,6 +1174,105 @@ class VsinViewsAndPropMatchingTests(TestCase):
         board_btn = next((e for e in action_block["elements"] if "Actionable Alerts" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
         self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=actionable&within=30")
+
+    def test_alert_card_formatting_and_vsin_grouping(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks, format_vsin_picks_alert
+
+        cfb_msg = (
+            "30 MIN WARNING: 12:00 PM CFB Take UNDER 46.5 Points in "
+            "threshold: >17.5 Gap/Source (Combined Total Gap: 35.0, 2 sources) "
+            "matchup: in North Carolina vs TCU "
+            "volume: $45,000 "
+            "avg_cash: 65% "
+            "avg_tickets: 40% "
+            "vsin: Paul Stone: TCU (-8) (-108) | Colby Dant: North Carolina (+8.5) (-110) | "
+            "Ryan McIntyre: North Carolina (+8.5) (-110) | Jensen Lewis: UNDER (47.5) (-125) [ 1.5 units ] | "
+            "Ian Cameron: UNDER (47.5) (-125) | Zak Bigelow: UNDER (49.5) (-112)"
+        )
+        parsed = parse_alert_line(cfb_msg)
+        self.assertEqual(parsed["instruction"], "Take UNDER 46.5 Points in")
+        self.assertEqual(parsed["matchup"], "North Carolina vs TCU")
+
+        blocks = build_alert_blocks(cfb_msg)
+        card_text = blocks[0]["text"]["text"]
+        lines = card_text.splitlines()
+
+        # Line 1 has 'in' only after the Take play
+        self.assertTrue(lines[0].startswith("Take *UNDER 46.5 POINTS* in"))
+        # Line 2 has clean Matchup with NO 'in'
+        self.assertEqual(lines[1], "*Matchup:* North Carolina @ TCU")
+        self.assertEqual(lines[2], "Time: 12:00 PM")
+        # Separate bolded metric lines
+        self.assertIn("*Threshold:* &gt;17.5 Gap/Source (Combined Total Gap: 35.0, 2 sources)", lines)
+        self.assertIn("*Volume:* $45,000", lines)
+        self.assertIn("*Avg Splits (on the OVER):* Cash: 65% | Tickets: 40%", lines)
+
+        # Check VSiN block duplicate grouping
+        vsin_block = next((b for b in blocks if "VSiN Picks" in b.get("text", {}).get("text", "")), None)
+        self.assertIsNotNone(vsin_block)
+        vsin_text = vsin_block["text"]["text"]
+        self.assertIn("• *2 Experts:* *North Carolina (+8.5) (-110)*", vsin_text)
+        self.assertIn("• *2 Experts:* *UNDER (47.5) (-125) [ 1.5 units ]*", vsin_text)
+        self.assertIn("• *Paul Stone:* TCU (-8) (-108)", vsin_text)
+        self.assertIn("• *Zak Bigelow:* UNDER (49.5) (-112)", vsin_text)
+
+    def test_cfb_team_matching_and_vsin_disagreement(self):
+        from .board import (
+            normalize_board_row,
+            team_matches_text,
+            categorize_vsin_pick,
+            apply_vsin_consensus,
+            attach_consensus,
+        )
+
+        away = "NC State Wolfpack"
+        home = "Virginia Cavaliers"
+
+        # Check team matching for NC State and Virginia
+        self.assertTrue(team_matches_text(away, "NC State (+4) (-115)"))
+        self.assertTrue(team_matches_text(away, "NC State (+5.5) (-106)"))
+        self.assertTrue(team_matches_text(home, "Virginia (-4) (-108)"))
+        self.assertFalse(team_matches_text(away, "Virginia (-4) (-108)"))
+        self.assertFalse(team_matches_text(home, "NC State (+4) (-115)"))
+
+        # Categorization
+        mkey_nc, side_nc = categorize_vsin_pick("NC State (+4) (-115)", away, home)
+        self.assertEqual(mkey_nc, "spread")
+        self.assertEqual(side_nc, "away")
+
+        mkey_va, side_va = categorize_vsin_pick("Virginia (-4) (-108)", away, home)
+        self.assertEqual(mkey_va, "spread")
+        self.assertEqual(side_va, "home")
+
+        # Mixed picks should trigger disagreement, NOT consensus on Virginia
+        now = timezone.now()
+        row = normalize_board_row({
+            "id": 9991,
+            "date": now + timedelta(hours=1),
+            "sport": "CFB",
+            "away_team": away,
+            "home_team": home,
+            "is_final": False,
+        })
+        row["vsin_picks"] = [
+            {"expert": "Chris Fallica", "text": "Virginia (-4) (-108)", "is_prop": False, "score": None},
+            {"expert": "Colby Dant", "text": "NC State (+4) (-115)", "is_prop": False, "score": None},
+            {"expert": "Ryan McIntyre", "text": "NC State (+4) (-115)", "is_prop": False, "score": None},
+        ]
+
+        apply_vsin_consensus([row])
+        attach_consensus([row], {}, {})
+
+        spread_m = next((m for m in row["markets"] if m["key"] == "spread"), None)
+        self.assertIsNotNone(spread_m)
+        self.assertTrue(spread_m.get("vsin_disagreement"))
+        self.assertIsNone(spread_m.get("vsin_consensus_side"))
+        self.assertIsNone(spread_m.get("vsin_consensus"))
+
+        for opt in spread_m.get("pick_options", []):
+            self.assertFalse(opt.get("is_vsin_consensus"))
+            self.assertNotEqual(opt.get("icon_type"), "vsin")
 
     def test_is_actionable_game_criteria(self):
         from .board import is_actionable_game, normalize_board_row
@@ -2388,21 +2490,21 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "Wes Reynolds: Under 46.5 | Dave Tuley: Under 46.5 | "
             "Matt Youmans: Cowboys -3.5 | Gill Alexander: Under 46.5 | "
             "Brent Musburger: Eagles +3.5 | Stormy Buonantony: Over 46.5 | "
-            "Patrick Meagher: Cowboys ML"
+            "Patrick Meagher: Cowboys ML | Femi Abebefe: 1H Under 23.5 | "
+            "Tim Murray: Giants +7"
         )
         formatted = format_vsin_picks_alert(raw_vsin, url="https://betsy.gpt-bet.com/betsy/analysis/123")
         lines = formatted.splitlines()
 
-        # Should cap at 5 expert lines + 1 'click for more' line = 6 lines
-        self.assertEqual(len(lines), 6)
-        # Duplicate pick 'Under 46.5' should be bolded (*Under 46.5*)
-        self.assertIn("*Under 46.5*", lines[0])
-        self.assertIn("*Under 46.5*", lines[1])
-        # Non-duplicate pick 'Cowboys -3.5' should NOT be bolded
-        self.assertNotIn("*Cowboys -3.5*", lines[2])
+        # Should cap at 6 unique pick lines + 1 'click for more' line = 7 lines
+        self.assertEqual(len(lines), 7)
+        # Duplicate pick 'Under 46.5' should be aggregated into '3 Experts' and bolded
+        self.assertIn("• *3 Experts:* *Under 46.5*", lines[0])
+        # Non-duplicate pick should show expert name and unbolded pick
+        self.assertTrue(any("• *Matt Youmans:* Cowboys -3.5" in l for l in lines))
         # Click for more link should be present
-        self.assertIn("_click for more_", lines[5])
-        self.assertIn("https://betsy.gpt-bet.com/betsy/analysis/123", lines[5])
+        self.assertIn("_click for more_", lines[6])
+        self.assertIn("https://betsy.gpt-bet.com/betsy/analysis/123", lines[6])
 
     @patch("sports.views.attach_vsin_picks")
     def test_game_analysis_detail_view_renders_summary_and_vsin_picks(self, mock_attach):
