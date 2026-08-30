@@ -1,0 +1,3 @@
+# Run from the host that owns the three signed-in Chrome profiles.
+# The PostgreSQL advisory lock prevents overlapping one-minute invocations.
+* * * * * cd /Users/joe/git/betsy && /Users/joe/git/betsy/.venv/bin/python ./second_half_deep_think.py >> ./second_half_deep_think.log 2>&1

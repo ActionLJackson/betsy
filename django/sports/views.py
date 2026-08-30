@@ -1496,6 +1496,18 @@ def analysis_status(request, snapshot_id):
             "providers": provider_payloads(snapshot),
             "average_score": average_latest_score(snapshot),
             "ai_summary": snapshot.ai_summary,
+            "second_half_deep_think": {
+                "status": snapshot.second_half_deep_think_status,
+                "status_label": (
+                    snapshot.get_second_half_deep_think_status_display()
+                    if snapshot.second_half_deep_think_status
+                    else "Not run"
+                ),
+                "analysis_text": snapshot.second_half_deep_think_text or "",
+                "error_message": snapshot.second_half_deep_think_error,
+                "chat_url": snapshot.second_half_deep_think_chat_url,
+                "profile": snapshot.second_half_deep_think_profile,
+            },
             "refresh": refresh_payload(latest_refresh(snapshot)),
         }
     )
@@ -2132,4 +2144,3 @@ def decision_tree_glossary(request):
         "health_leaves": health_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
-

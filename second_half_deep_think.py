@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import sys
+from pathlib import Path
+
+
+REPO_DIR = Path(__file__).resolve().parent
+DJANGO_DIR = REPO_DIR / "django"
+if str(DJANGO_DIR) not in sys.path:
+    sys.path.insert(0, str(DJANGO_DIR))
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+
+import django
+
+django.setup()
+
+from sports.second_half_deep_think import preflight, run_once  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Run Gemini Deep Think for NFL/NBA/CFB games at halftime."
+    )
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--game-id", type=int, help="Run one sports.data row for a controlled test.")
+    parser.add_argument(
+        "--allow-in-progress",
+        action="store_true",
+        help="Allow --game-id to run when status is in-progress instead of halftime.",
+    )
+    parser.add_argument("--skip-status-refresh", action="store_true")
+    parser.add_argument("--no-slack", action="store_true")
+    parser.add_argument("--profile", help="Restrict the run/preflight to one configured profile label.")
+    parser.add_argument("--preflight", action="store_true")
+    args = parser.parse_args()
+
+    if args.allow_in_progress and not args.game_id:
+        parser.error("--allow-in-progress requires --game-id")
+    if args.preflight:
+        return preflight(args.profile)
+    return run_once(
+        dry_run=args.dry_run,
+        game_id=args.game_id,
+        allow_in_progress=args.allow_in_progress,
+        skip_status_refresh=args.skip_status_refresh,
+        no_slack=args.no_slack,
+        selected_profile=args.profile,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -17,3 +17,5 @@ google-cloud-aiplatform
 vertexai
 thefuzz
 anthropic
+curl_cffi
+django-axes

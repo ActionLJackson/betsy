@@ -119,6 +119,15 @@ class ConsensusPrediction(models.Model):
 
 
 class GameAnalysisSnapshot(models.Model):
+    SECOND_HALF_STATUS_RUNNING = "running"
+    SECOND_HALF_STATUS_COMPLETE = "complete"
+    SECOND_HALF_STATUS_FAILED = "failed"
+    SECOND_HALF_STATUS_CHOICES = [
+        (SECOND_HALF_STATUS_RUNNING, "Running"),
+        (SECOND_HALF_STATUS_COMPLETE, "Complete"),
+        (SECOND_HALF_STATUS_FAILED, "Failed"),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     sports_data_id = models.IntegerField(db_index=True)
     market = models.CharField(max_length=16, choices=ConsensusPrediction.MARKET_CHOICES)
@@ -128,6 +137,21 @@ class GameAnalysisSnapshot(models.Model):
     context_markdown = models.TextField()
     raw_data = models.JSONField(default=dict)
     ai_summary = models.TextField(blank=True, default="")
+    second_half_deep_think_text = models.TextField(null=True, blank=True)
+    second_half_deep_think_status = models.CharField(
+        max_length=16,
+        choices=SECOND_HALF_STATUS_CHOICES,
+        null=True,
+        blank=True,
+    )
+    second_half_deep_think_error = models.TextField(blank=True, default="")
+    second_half_deep_think_profile = models.CharField(max_length=80, blank=True, default="")
+    second_half_deep_think_chat_url = models.URLField(max_length=500, blank=True, default="")
+    second_half_deep_think_started_at = models.DateTimeField(null=True, blank=True)
+    second_half_deep_think_detected_at = models.DateTimeField(null=True, blank=True)
+    second_half_deep_think_completed_at = models.DateTimeField(null=True, blank=True)
+    second_half_deep_think_slack_ts = models.CharField(max_length=40, blank=True, default="")
+    second_half_deep_think_slack_skipped_at = models.DateTimeField(null=True, blank=True)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -138,6 +162,13 @@ class GameAnalysisSnapshot(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sports_data_id"],
+                condition=models.Q(second_half_deep_think_status__isnull=False),
+                name="unique_second_half_deep_think_per_game",
+            )
+        ]
         indexes = [
             models.Index(fields=["sports_data_id", "market", "pick", "-created_at"]),
         ]
@@ -436,4 +467,3 @@ def create_or_update_user_profile(sender, instance, created, **kwargs):
         is_joe = instance.username.lower() == 'joe'
         role = 'ADMIN' if (instance.is_superuser or instance.is_staff or is_joe) else 'FREE'
         UserProfile.objects.get_or_create(user=instance, defaults={'role': role})
-

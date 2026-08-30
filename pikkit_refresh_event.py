@@ -28,6 +28,13 @@ UPDATE_SQL = """
         END,
         pk_id = %(event_id)s,
         is_final = CASE WHEN %(is_final)s THEN true ELSE is_final END,
+        status_updated_at = CASE
+            WHEN %(status)s IS NOT NULL AND %(status)s <> ''
+                 AND (status IS DISTINCT FROM %(status)s OR status_updated_at IS NULL)
+            THEN NOW()
+            ELSE status_updated_at
+        END,
+        status = COALESCE(NULLIF(%(status)s, ''), status),
         is_overtime = %(is_overtime)s,
         home_score = COALESCE(%(home_score)s, home_score),
         away_score = COALESCE(%(away_score)s, away_score),
@@ -102,8 +109,18 @@ def closing_lines(event_data):
 
 def extract_scores_and_status(event_data, sport_code=""):
     info = event_data.get("info") or {}
-    status = (info.get("status") or "").lower().strip()
-    is_final = status in ("closed", "final", "finished", "completed")
+    raw_status = str(info.get("status") or "").strip().lower()
+    if raw_status in ("halftime", "half_time", "half time"):
+        status = "halftime"
+    elif raw_status in ("closed", "final", "finished", "completed", "ended"):
+        status = "finished"
+    elif raw_status in ("live", "inprogress", "in_progress", "in progress"):
+        status = "inprogress"
+    elif raw_status in ("open", "scheduled", "notstarted", "not_started"):
+        status = "notstarted"
+    else:
+        status = raw_status or None
+    is_final = status == "finished"
 
     ctx = info.get("event_context") or {}
     home_ctx = ctx.get("home") or {}
@@ -209,6 +226,7 @@ def extract_scores_and_status(event_data, sport_code=""):
         away_reg_score = away_score
 
     return {
+        "status": status,
         "is_final": is_final,
         "is_overtime": is_ot,
         "home_score": home_score,
@@ -455,6 +473,8 @@ def main():
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS pk_id text")
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_final boolean DEFAULT false")
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_overtime boolean DEFAULT false")
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status text")
+            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status_updated_at timestamp with time zone")
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_reg_score integer")
             cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_reg_score integer")
 
@@ -547,4 +567,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
