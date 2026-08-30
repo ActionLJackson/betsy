@@ -106,14 +106,40 @@ def make_sr_request(url: str, api_key: str, delay: float = 1.0) -> dict | None:
         return None
 
 
-def fetch_daily_schedule_summaries(target_date: str, api_key: str, delay: float = 1.0) -> list[dict]:
-    """Fetches all sport event summaries for a specific date (YYYY-MM-DD)."""
+def fetch_daily_schedule_summaries(target_date: str, api_key: str, delay: float = 1.0, max_cache_age_seconds: int = 10800) -> list[dict]:
+    """
+    Fetches all sport event summaries for a specific date (YYYY-MM-DD).
+    Caches JSON results to disk in todays_splits/sr_tennis_{target_date}.json to preserve free quota.
+    """
+    cache_dir = REPO_DIR / "todays_splits"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = cache_dir / f"sr_tennis_{target_date}.json"
+
+    if cache_file.is_file():
+        try:
+            mtime = cache_file.stat().st_mtime
+            if (time.time() - mtime) < max_cache_age_seconds:
+                with open(cache_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                summaries = data.get("summaries", [])
+                if summaries:
+                    print(f"📦 Loaded {len(summaries)} Sportradar summaries from disk cache for {target_date}...")
+                    return summaries
+        except Exception:
+            pass
+
     url = f"{SPORTRADAR_BASE_URL}/schedules/{target_date}/summaries.json"
     print(f"📡 Fetching Sportradar daily summaries for {target_date}...")
     data = make_sr_request(url, api_key, delay=delay)
     if not data:
         return []
-    return data.get("summaries", [])
+    summaries = data.get("summaries", [])
+    try:
+        with open(cache_file, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except Exception:
+        pass
+    return summaries
 
 
 def fetch_event_timeline(event_id: str, api_key: str, delay: float = 1.0) -> dict | None:
@@ -186,13 +212,16 @@ def match_and_update_tennis_games(
     min_date = min(dates_to_query)
     max_date = max(dates_to_query)
 
-    # Fetch DB tennis records in the date window
+    # Fetch DB tennis records in the date window plus unconfirmed open games
     cur.execute("""
         SELECT id, away_team, home_team, date, start_time_confirmed, sr_id, dk_id
         FROM sports.data
         WHERE UPPER(sport) IN ('TEN', 'TENNIS', 'ATP', 'WTA')
-          AND date::date BETWEEN %s AND %s;
-    """, (min_date, max_date))
+          AND (
+              date::date BETWEEN %s AND %s
+              OR (start_time_confirmed IS NOT TRUE AND is_final IS NOT TRUE AND date::date BETWEEN %s AND %s)
+          );
+    """, (min_date, max_date, min_date - dt.timedelta(days=4), max_date + dt.timedelta(days=4)))
     db_rows = cur.fetchall()
 
     # Index DB games
@@ -219,8 +248,10 @@ def match_and_update_tennis_games(
         sr_id = pev["sr_id"]
 
         for g in db_games:
-            # Check date proximity (+/- 1 day)
-            if abs((g["date"].date() - pev["game_date"]).days) > 1:
+            # Check date proximity: allow up to 4 days for unconfirmed/zero-time games
+            is_unconf_zero = (not g["confirmed"]) or (g["date"].time() == dt.time(0, 0))
+            max_days = 4 if is_unconf_zero else 1
+            if abs((g["date"].date() - pev["game_date"]).days) > max_days:
                 continue
 
             a_toks = g["away_tokens"]
@@ -385,9 +416,55 @@ def main():
     print(f"  DB Records Updated:     {total_updated_all}")
     print("=" * 50)
 
-    cur.close()
-    conn.close()
+def run_tennis_sportradar_sync(target_date=None, days_ahead=2, days_back=1, conn=None, dry_run=False, api_key=None):
+    """
+    Programmatic entrypoint to sync tennis start times from Sportradar.
+    """
+    if target_date is None:
+        target_date = dt.datetime.now(ZoneInfo("America/New_York")).date()
+    elif isinstance(target_date, str):
+        target_date = dt.datetime.strptime(target_date, "%Y-%m-%d").date()
+
+    if api_key is None:
+        load_dotenv(REPO_DIR / ".env")
+        api_key = os.environ.get("SPORTRADAR_API_KEY", DEFAULT_SR_KEY)
+
+    close_conn = False
+    if conn is None:
+        conn = get_db_connection()
+        close_conn = True
+
+    try:
+        cur = conn.cursor()
+        ensure_db_schema(cur)
+
+        target_dates = []
+        for d in range(-days_back, days_ahead + 1):
+            target_dates.append((target_date + dt.timedelta(days=d)).strftime("%Y-%m-%d"))
+
+        total_events_scanned = 0
+        total_matched = 0
+        total_updated = 0
+
+        for d_str in target_dates:
+            summaries = fetch_daily_schedule_summaries(d_str, api_key, delay=1.0)
+            if summaries:
+                tot, matched, upd = match_and_update_tennis_games(cur, summaries, dry_run=dry_run)
+                total_events_scanned += tot
+                total_matched += matched
+                total_updated += upd
+
+        return {
+            "dates": target_dates,
+            "scanned": total_events_scanned,
+            "matched": total_matched,
+            "updated": total_updated,
+        }
+    finally:
+        if close_conn:
+            conn.close()
 
 
 if __name__ == "__main__":
     main()
+

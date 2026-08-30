@@ -2158,3 +2158,213 @@ tr.game-row-target,
         display: none !important;
     }
 }
+
+/* 📢 Post to #betsy Button & Modal Styling */
+.slack-post-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #0b0f17;
+    border: 1px solid #fbbf24;
+    border-radius: 0.45rem;
+    min-height: 2.55rem;
+    padding: 0 1.15rem;
+    font-size: 0.85rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    box-shadow: 0 0 16px rgba(245, 158, 11, 0.45), 0 2px 6px rgba(0, 0, 0, 0.4);
+    transition: all 0.2s ease-in-out;
+}
+
+.slack-post-button:hover:not(:disabled) {
+    background: linear-gradient(135deg, #fbbf24, #f59e0b);
+    box-shadow: 0 0 24px rgba(245, 158, 11, 0.65), 0 4px 10px rgba(0, 0, 0, 0.5);
+    transform: translateY(-1px);
+}
+
+.slack-post-button:disabled {
+    opacity: 0.45;
+    filter: grayscale(0.85);
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+    background: #374151;
+    color: #9ca3af;
+    border-color: #4b5563;
+}
+
+.slack-modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.78);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 99999;
+    padding: 1rem;
+}
+
+.slack-modal-card {
+    background: #161b22;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85), 0 0 24px rgba(245, 158, 11, 0.25);
+    border-radius: 10px;
+    width: 100%;
+    max-width: 540px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: modalFadeIn 0.18s ease-out;
+}
+
+@keyframes modalFadeIn {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+.slack-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    background: rgba(245, 158, 11, 0.08);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.2);
+}
+
+.slack-modal-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.slack-modal-icon {
+    font-size: 1.2rem;
+}
+
+.slack-modal-title-row h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: #ffd074;
+}
+
+.slack-modal-close {
+    background: transparent;
+    border: none;
+    color: #9ca3af;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0.2rem 0.4rem;
+    border-radius: 4px;
+}
+
+.slack-modal-close:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.slack-modal-body {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.slack-modal-preview {
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    padding: 0.65rem 0.85rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.slack-modal-meta {
+    margin-left: auto;
+    color: #8b949e;
+    font-size: 0.8rem;
+}
+
+.slack-modal-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #c9d1d9;
+}
+
+.slack-modal-textarea {
+    width: 100%;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    color: #c9d1d9;
+    padding: 0.75rem;
+    font-size: 0.85rem;
+    font-family: inherit;
+    resize: vertical;
+    min-height: 95px;
+    box-sizing: border-box;
+    line-height: 1.45;
+}
+
+.slack-modal-textarea:focus {
+    outline: none;
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.slack-modal-textarea::placeholder {
+    color: #6e7681;
+    font-style: italic;
+}
+
+.slack-modal-footer {
+    padding: 0.85rem 1.25rem;
+    background: #0d1117;
+    border-top: 1px solid #21262d;
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+
+.slack-modal-submit {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #0b0f17;
+    border: 1px solid #fbbf24;
+    border-radius: 6px;
+    padding: 0.5rem 1.25rem;
+    font-weight: 700;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.slack-modal-submit:hover:not(:disabled) {
+    background: linear-gradient(135deg, #fbbf24, #f59e0b);
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.5);
+}
+
+.slack-modal-submit:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.slack-modal-error {
+    color: #f87171;
+    font-size: 0.82rem;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+}

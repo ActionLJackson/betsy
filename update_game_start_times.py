@@ -143,9 +143,24 @@ def clean_team_name(name, sport='', translations=None):
 
 
 def get_sofascore_session():
+    proxy = os.environ.get("SOFASCORE_PROXY") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
+    proxies = {"http": proxy, "https": proxy} if proxy else None
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.sofascore.com/",
+        "Origin": "https://www.sofascore.com",
+    }
     if HAS_CURL_CFFI:
-        return cffi_requests.Session(impersonate='chrome')
-    return cffi_requests.Session()
+        sess = cffi_requests.Session(impersonate='chrome120', proxies=proxies, headers=headers)
+    else:
+        sess = cffi_requests.Session()
+        sess.headers.update(headers)
+        if proxies:
+            sess.proxies = proxies
+    sess.is_challenge_blocked = False
+    return sess
 
 
 def calculate_mma_fight_duration(det_entity):
@@ -237,6 +252,9 @@ def teams_match_sofascore(clean_h, clean_a, ev_h, ev_a):
 
 
 def search_sofascore(session, home, away, sport, target_date, match_index=0, translations=None):
+    if getattr(session, "is_challenge_blocked", False):
+        return None
+
     clean_h = clean_team_name(home, sport, translations=translations)
     clean_a = clean_team_name(away, sport, translations=translations)
 
@@ -261,7 +279,12 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     for q in candidate_queries:
         url = f"https://api.sofascore.com/api/v1/search/all?q={cffi_requests.utils.quote(q)}"
         try:
+            time.sleep(0.3)  # Gentle rate limit delay
             resp = session.get(url, timeout=5)
+            if resp.status_code == 403:
+                session.is_challenge_blocked = True
+                print(f"   ⚠️ [SofaScore] 403 Challenge encountered (Rate-limited/Cloudflare). Bypassing further SofaScore queries for this session.")
+                return None
             if resp.status_code == 200:
                 data = resp.json()
                 results = data.get('results', [])
@@ -911,6 +934,7 @@ def main():
         sql_conditions = [
             "date::date = %s",
             "UPPER(sport) NOT IN ('BOX', 'BOXING', 'TEN', 'TENNIS', 'UNKNOWN')",
+            "(status IS NULL OR status != 'unscoreable')",
             "sport IS NOT NULL",
             "home_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
             "away_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
@@ -930,8 +954,18 @@ def main():
 
         print(f"Found {len(games)} eligible games to check for {target_date}.\n")
 
+        # 0. Sportradar Tennis Start Times Sync
+        if not sport_filter or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
+            try:
+                from update_tennis_start_times_sr import run_tennis_sportradar_sync
+                print(f"🎾 [Sportradar] Syncing Tennis start times for {target_date}...")
+                sr_res = run_tennis_sportradar_sync(target_date, days_ahead=2, days_back=1, conn=conn, dry_run=args.dry_run)
+                print(f"   -> [Sportradar] Linked {sr_res.get('matched', 0)} matches, updated {sr_res.get('updated', 0)} records in DB.")
+            except Exception as sr_err:
+                print(f"   -> [Sportradar] Tennis sync error: {sr_err}")
+
         if not games:
-            print(f"No pending/unfinalized games found for {target_date}.")
+            print(f"No other pending/unfinalized games found for {target_date}.")
             continue
 
         matched_count = 0
@@ -995,10 +1029,16 @@ def main():
                 print(f"   [Sofascore] Searching Sofascore API...")
                 result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 4. agy CLI Fallback ONLY for non-CFB unmapped games
-            if not result and sport_prefix not in ('CFB', 'NCAAF', 'NCAAFB', 'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'CBB', 'NCAAB'):
+            # 4. agy CLI Fallback ONLY for non-CFB unmapped games (excluding unsupported Asian baseball)
+            if not result and sport_prefix not in ('CFB', 'NCAAF', 'NCAAFB', 'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'CBB', 'NCAAB', 'KBO', 'NPB', 'CPB', 'CBASE'):
                 print(f"   [agy CLI] Sofascore found no match -> Falling back to agy CLI (start time only)...")
                 result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations)
+
+            if not result and sport_prefix in ('KBO', 'NPB', 'CPB', 'CBASE'):
+                print(f"   -> [Unscoreable] Marking {sport_prefix} game {gid} as 'unscoreable' (no provider available).")
+                if not args.dry_run:
+                    cur.execute("UPDATE sports.data SET status = 'unscoreable', modified_at = NOW() WHERE id = %s;", (gid,))
+                    conn.commit()
 
             if result:
                 dt_est = result['dt_est']

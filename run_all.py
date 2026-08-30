@@ -15,6 +15,8 @@ Then continues running the normal targeted update tasks in parallel:
 2. update_dk_circa_splits.py --within-minutes 300
 3. pikkit_refresh_event.py --all-open --within-minutes 120
 4. monitor_sbd_all.py --within-minutes 1000
+5. update_sicscore_gametime.py
+6. update_live_scores.py --only-started
 
 Finally runs check_starting_soon_alerts.py at the end.
 """
@@ -162,6 +164,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "SICScore Gametime Health Grades Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sicscore_gametime.py")],
             "log": "update_sicscore_gametime.log",
+        },
+        {
+            "name": "Live & In-Progress Scores Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
+            "log": "update_live_scores.log",
         },
     ]
 

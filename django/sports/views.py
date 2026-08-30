@@ -33,6 +33,7 @@ from .analysis import (
     queue_data_refresh,
     queue_provider,
     refresh_payload,
+    post_manual_analysis_to_slack,
 )
 
 from .board import (
@@ -1454,7 +1455,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
-        "run_all_url": reverse("run_all_analysis", args=[snapshot.id]),
+        "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
+        "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -1570,6 +1572,48 @@ def cancel_all_analysis(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     canceled = cancel_snapshot_analysis(snapshot)
     return JsonResponse({"ok": True, "canceled": canceled})
+
+
+@login_required
+@require_POST
+def post_analysis_to_slack(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    if not snapshot.ai_summary:
+        return JsonResponse(
+            {"ok": False, "error": "AI summary must be generated before posting to Slack."},
+            status=400,
+        )
+
+    comments = request.POST.get("comments")
+    channel = request.POST.get("channel") or "betsy"
+    if request.body:
+        try:
+            body_json = json.loads(request.body.decode("utf-8"))
+            if "comments" in body_json and body_json.get("comments"):
+                comments = body_json.get("comments")
+            if "channel" in body_json and body_json.get("channel"):
+                channel = body_json.get("channel")
+        except Exception:
+            pass
+
+    username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
+    base_url = request.build_absolute_uri("/").rstrip("/")
+
+    try:
+        post_manual_analysis_to_slack(
+            snapshot,
+            username=username,
+            comments=comments,
+            channel=channel,
+            base_url=base_url,
+        )
+        return JsonResponse({
+            "ok": True,
+            "message": f"Successfully posted manual analysis to #{channel}!",
+            "channel": channel,
+        })
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
 
 def sports_data_exists(sports_data_id):

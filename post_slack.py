@@ -715,6 +715,10 @@ def split_alert_message(message):
         ("🌳 DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
         ("DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
         ("DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
+        ("📢 MANUAL ANALYSIS!:", "📢 Manual Analysis!"),
+        ("📢 MANUAL ANALYSIS:", "📢 Manual Analysis"),
+        ("MANUAL ANALYSIS!:", "📢 Manual Analysis!"),
+        ("MANUAL ANALYSIS:", "📢 Manual Analysis"),
         (":moneybag:", "Money Alert"),
         ("20 MIN WARNING:", "20 Min Warning"),
         ("30 MIN WARNING:", "30 Min Warning"),
@@ -729,7 +733,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -1046,7 +1050,11 @@ def main(argv=None):
             args.expert_name, args.pick_text, args.game_time, args.mid, args.game_id or "", args.sport or "MAJOR"
         )
     else:
-        blocks = build_alert_blocks(message) if args.alert and message else None
+        is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
+            "🌳", "🌲", "DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
+            "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT"
+        )))
+        blocks = build_alert_blocks(message) if is_alert_msg and message else None
 
     TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
     if dry_run:

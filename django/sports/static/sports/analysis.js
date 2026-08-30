@@ -106,6 +106,13 @@ async function pollAnalysis() {
                 const box = summaryNode.closest(".snapshot-summary-box");
                 if (box) box.hidden = false;
             }
+            const postSlackBtn = document.querySelector("[data-post-slack-trigger]");
+            if (postSlackBtn) {
+                postSlackBtn.disabled = false;
+                if (root.dataset.snapshotId) {
+                    postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${root.dataset.snapshotId}/post-slack/`;
+                }
+            }
         }
 
         const hasActiveModel = Object.values(data.providers).some(
@@ -218,6 +225,11 @@ document.addEventListener("click", async (event) => {
             if (statusBtn) statusBtn.hidden = false;
             const refreshDataBtn = document.querySelector("[data-refresh-data]");
             if (refreshDataBtn) refreshDataBtn.hidden = false;
+            const postSlackBtn = document.querySelector("[data-post-slack-trigger]");
+            if (postSlackBtn) {
+                postSlackBtn.disabled = true;
+                postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${data.new_snapshot_id}/post-slack/`;
+            }
         }
 
         await pollAnalysis();
@@ -226,6 +238,114 @@ document.addEventListener("click", async (event) => {
     } catch (error) {
         button.disabled = false;
         showPageMessage(error.message, true);
+    }
+});
+
+function openSlackModal() {
+    const modal = document.getElementById("slack-post-modal");
+    if (!modal) return;
+    const textarea = document.getElementById("slack-modal-comments");
+    if (textarea) textarea.value = "";
+    const errorBox = modal.querySelector("[data-modal-error]");
+    if (errorBox) {
+        errorBox.hidden = true;
+        errorBox.textContent = "";
+    }
+    const submitBtn = modal.querySelector("[data-modal-submit]");
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Post";
+    }
+    modal.hidden = false;
+    if (textarea) textarea.focus();
+}
+
+function closeSlackModal() {
+    const modal = document.getElementById("slack-post-modal");
+    if (!modal) return;
+    modal.hidden = true;
+}
+
+document.addEventListener("click", async (event) => {
+    const trigger = event.target.closest("[data-post-slack-trigger]");
+    if (trigger) {
+        event.preventDefault();
+        if (trigger.disabled) return;
+        openSlackModal();
+        return;
+    }
+
+    const modalClose = event.target.closest("[data-modal-close], [data-modal-cancel]");
+    if (modalClose) {
+        event.preventDefault();
+        closeSlackModal();
+        return;
+    }
+
+    const modal = document.getElementById("slack-post-modal");
+    if (modal && event.target === modal) {
+        closeSlackModal();
+        return;
+    }
+
+    const submitBtn = event.target.closest("[data-modal-submit]");
+    if (submitBtn) {
+        event.preventDefault();
+        const triggerBtn = document.querySelector("[data-post-slack-trigger]");
+        const root = document.querySelector("[data-analysis-detail]");
+        const postUrl = (triggerBtn && triggerBtn.dataset.postSlackUrl) ||
+            (root && root.dataset.snapshotId ? `/betsy/api/analysis/${root.dataset.snapshotId}/post-slack/` : "");
+
+        if (!postUrl) {
+            const errorBox = modal.querySelector("[data-modal-error]");
+            if (errorBox) {
+                errorBox.textContent = "Post URL unavailable.";
+                errorBox.hidden = false;
+            }
+            return;
+        }
+
+        const textarea = document.getElementById("slack-modal-comments");
+        const comments = textarea ? textarea.value.trim() : "";
+        const errorBox = modal.querySelector("[data-modal-error]");
+        if (errorBox) {
+            errorBox.hidden = true;
+            errorBox.textContent = "";
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Posting...";
+
+        try {
+            const response = await fetch(postUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken")
+                },
+                body: JSON.stringify({ comments: comments })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to post to Slack.");
+            }
+            closeSlackModal();
+            showPageMessage(data.message || "📢 Successfully posted manual analysis to Slack!");
+        } catch (err) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Post";
+            if (errorBox) {
+                errorBox.textContent = err.message || "An unexpected error occurred.";
+                errorBox.hidden = false;
+            }
+        }
+    }
+});
+
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+        closeSlackModal();
     }
 });
 

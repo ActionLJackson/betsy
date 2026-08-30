@@ -267,7 +267,7 @@ def is_soccer_sport(sport_name):
 def has_active_started_games(target_date=None, sport="ALL", conn=None):
     """
     Quick SQL-only check to see if any games have started (date <= NOW() + 5m)
-    and are not yet marked final (is_final IS NOT TRUE).
+    and are not yet marked final (is_final IS NOT TRUE), excluding unconfirmed placeholder 00:00:00 games.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
     if target_date is None:
@@ -289,6 +289,8 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
             "(is_final IS NOT TRUE)",
             "UPPER(sport) NOT IN ('BOX', 'BOXING')",
             "date::time != '23:59:00'",
+            "(date::time != '00:00:00' OR start_time_confirmed IS TRUE)",
+            "(status IS NULL OR status != 'unscoreable')",
         ]
         params = [target_date]
 
@@ -341,8 +343,12 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         translations = {}
 
     cur = conn.cursor()
+    try:
+        cur.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status text;")
+    except Exception:
+        pass
 
-    sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')"]
+    sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')", "(status IS NULL OR status != 'unscoreable')"]
     params = [target_date]
 
     if is_all:
@@ -361,6 +367,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
     if only_started:
         sql_conditions.append("date <= NOW() + INTERVAL '5 minutes' AND date::time != '23:59:00'")
+        sql_conditions.append("(date::time != '00:00:00' OR start_time_confirmed IS TRUE)")
 
     query = f"""
         SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id
@@ -510,6 +517,16 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                     continue
             except Exception as pk_err:
                 print(f"   -> [Pikkit Fallback] Warning for pk_id {pk_id}: {pk_err}")
+
+        if not result:
+            unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
+            if g_sport_up in unsupported_leagues and not pk_id:
+                print(f"   -> [Unscoreable] Marking {g_sport_up} game {gid} as 'unscoreable' (no provider or Pikkit mapping).")
+                if not dry_run:
+                    cur.execute("UPDATE sports.data SET status = 'unscoreable', modified_at = NOW() WHERE id = %s;", (gid,))
+                    conn.commit()
+            else:
+                print("   -> No match found.")
 
         if result:
             dt_est = result.get('dt_est')

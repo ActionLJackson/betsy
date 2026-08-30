@@ -1154,7 +1154,7 @@ def post_manual_analysis_to_slack(snapshot, username="user", comments=None, chan
         snapshot, username=username, comments=comments, base_url=base_url
     )
     script_path = REPO_DIR / "post_slack.py"
-    cmd = [sys.executable, str(script_path), message, channel]
+    cmd = [sys.executable, str(script_path), message, channel, "--alert"]
     res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
     if res.returncode != 0:
         raise RuntimeError(f"post_slack failed (code {res.returncode}): {res.stderr or res.stdout}")

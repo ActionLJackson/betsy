@@ -39,6 +39,13 @@
             <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif %}>Refresh status</button>
             <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif %}>Refresh market data</button>
             <button class="primary-button" type="button" data-run-all>Run all models</button>
+            <button
+                class="slack-post-button"
+                type="button"
+                data-post-slack-trigger
+                data-post-slack-url="{{ post_slack_url }}"
+                {% if not snapshot.ai_summary %}disabled{% endif %}
+            >📢 Post to #betsy</button>
             <button class="danger-button" type="button" data-cancel-all {% if snapshot.id %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}"{% endif %} hidden>Cancel running models</button>
         </div>
     </header>
@@ -206,6 +213,38 @@
             </table>
         </div>
     </section>
+
+    <!-- Slack Post Modal -->
+    <div class="slack-modal-backdrop" id="slack-post-modal" hidden>
+        <div class="slack-modal-card" role="dialog" aria-modal="true" aria-labelledby="slack-modal-title">
+            <header class="slack-modal-header">
+                <div class="slack-modal-title-row">
+                    <span class="slack-modal-icon">📢</span>
+                    <h3 id="slack-modal-title">Post Manual Analysis to #betsy</h3>
+                </div>
+                <button type="button" class="slack-modal-close" data-modal-close aria-label="Close">&times;</button>
+            </header>
+            <div class="slack-modal-body">
+                <div class="slack-modal-preview">
+                    <span class="pill pill-green">{{ game.sport_prefix }}</span>
+                    <strong>{{ snapshot.selection_text }}</strong>
+                    <span class="slack-modal-meta">Triggered by <strong>{{ request.user.get_username|default:"user" }}</strong></span>
+                </div>
+                <label for="slack-modal-comments" class="slack-modal-label">Additional Comments (Optional):</label>
+                <textarea
+                    id="slack-modal-comments"
+                    class="slack-modal-textarea"
+                    rows="4"
+                    placeholder="Type any additional comments you want betsy channel members to see...."
+                ></textarea>
+                <div class="slack-modal-error" data-modal-error hidden></div>
+            </div>
+            <footer class="slack-modal-footer">
+                <button type="button" class="link-button" data-modal-cancel>Cancel</button>
+                <button type="button" class="slack-modal-submit" data-modal-submit>Post</button>
+            </footer>
+        </div>
+    </div>
 </div>
 {% endblock %}
 

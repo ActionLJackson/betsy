@@ -1,5 +1,6 @@
 import os
 import sys
+import json
 import subprocess
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -855,6 +856,49 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(data.get("new_snapshot_id"), str(new_snapshot.id))
         mock_create_snapshot.assert_called_once_with(1, "spread", "home", requested_by=self.user)
         mock_queue_all.assert_called_once_with(new_snapshot, self.user)
+
+    def test_post_analysis_to_slack_requires_summary(self):
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=1,
+            market="spread",
+            pick="home",
+            selection_text="Home Spread",
+            context_hash="hash_no_sum",
+            ai_summary="",
+            requested_by=self.user,
+        )
+        url = reverse("post_analysis_to_slack", args=[snapshot.id])
+        response = self.client.post(url, data=json.dumps({"comments": "Test"}), content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        data = response.json()
+        self.assertFalse(data.get("ok"))
+        self.assertIn("AI summary", data.get("error"))
+
+    @patch("sports.views.post_manual_analysis_to_slack")
+    def test_post_analysis_to_slack_success(self, mock_post_slack):
+        mock_post_slack.return_value = {"ok": True, "channel": "betsy"}
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=1,
+            market="spread",
+            pick="home",
+            selection_text="Take Home Spread against Away",
+            context_hash="hash_sum",
+            ai_summary="• High confidence play.",
+            requested_by=self.user,
+        )
+        url = reverse("post_analysis_to_slack", args=[snapshot.id])
+        response = self.client.post(
+            url,
+            data=json.dumps({"comments": "Great line movement", "channel": "betsy-bb"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data.get("ok"))
+        mock_post_slack.assert_called_once()
+        args, kwargs = mock_post_slack.call_args
+        self.assertEqual(kwargs.get("comments"), "Great line movement")
+        self.assertEqual(kwargs.get("channel"), "betsy-bb")
 
     @patch("sports.analysis.queue_all_providers")
     @patch("sports.analysis.create_snapshot")
