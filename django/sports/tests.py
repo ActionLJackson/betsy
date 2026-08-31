@@ -720,9 +720,132 @@ class AutomatedAlertTests(SimpleTestCase):
         res_high = evaluate_decision_tree_game(high_vol_game)
         self.assertTrue(res_high["qualifies"])
         self.assertEqual(len(res_high["plays"]), 1)
-        self.assertEqual(res_high["plays"][0]["leaf_id"], 1)
-        self.assertEqual(res_high["plays"][0]["leaf_badge"], "🌳 🎾 1")
+        self.assertEqual(res_high["plays"][0]["leaf_id"], "dog_steam")
+        self.assertEqual(res_high["plays"][0]["leaf_badge"], "🌳 🎾 Underdog Steam")
         self.assertTrue(is_decision_tree_game(high_vol_game))
+
+        # Test Tennis Over Steam
+        tennis_total_game = {
+            "id": 8802,
+            "sport": "TEN",
+            "away_team": "Novak Djokovic",
+            "home_team": "Ben Shelton",
+            "raw_total_wagered_pk": 50000.0,
+            "raw_wager_sum": 0.0,
+            "markets": [
+                {
+                    "key": "total",
+                    "line_label": "22.5",
+                    "winning_side": "over",
+                    "sources": [
+                        {"key": "pk", "tickets": 35.0, "cash": 60.0}, # gap = +25% on Over
+                    ],
+                }
+            ],
+            "raw": {
+                "total_wagered_pk": 50000.0,
+                "tickets_pk_t": 35.0,
+                "cash_pk_t": 60.0,
+                "lm_total_change_pk": 0.5,
+                "num_bets_pk": 2500,
+            }
+        }
+        res_tot = evaluate_decision_tree_game(tennis_total_game)
+        self.assertTrue(res_tot["qualifies"])
+        self.assertEqual(res_tot["plays"][0]["leaf_id"], "over_steam")
+        self.assertEqual(res_tot["plays"][0]["leaf_badge"], "🌳 🎾 Over Steam")
+        self.assertEqual(res_tot["plays"][0]["recommended_pick"], "over")
+
+        # Test Chalk rule 3 is disabled
+        chalk_game = {
+            "id": 8803,
+            "sport": "TEN",
+            "away_team": "Player A",
+            "home_team": "Player B",
+            "raw_total_wagered_pk": 50000.0,
+            "markets": [
+                {
+                    "key": "moneyline",
+                    "line_label": "-400",
+                    "sources": [
+                        {"key": "pk", "tickets": 5.0, "cash": 5.0},  # home has 95% cash, 95% tix (chalk)
+                        {"key": "dk", "tickets": 5.0, "cash": 5.0},  # home has 95% cash, 95% tix (chalk)
+                    ],
+                }
+            ],
+            "raw": {
+                "total_wagered_pk": 50000.0,
+                "tickets_pk_ml": 95.0,
+                "cash_pk_ml": 95.0,
+                "tickets_dk_ml": 5.0,
+                "cash_dk_ml": 5.0,
+            }
+        }
+        res_chalk = evaluate_decision_tree_game(chalk_game)
+        # Should not qualify because Rule 3 is commented out
+        self.assertFalse(res_chalk["qualifies"])
+
+        # Test NFL Health Favorite with Sharp Agreement & Football Emoji
+        nfl_fav_game = {
+            "id": 9901,
+            "sport": "NFL",
+            "sport_prefix": "NFL",
+            "away_team": "Kansas City Chiefs",
+            "home_team": "Las Vegas Raiders",
+            "health_diff": 9.0,
+            "abs_health_diff": 9.0,
+            "markets": [
+                {
+                    "key": "spread",
+                    "line": 3.0,
+                    "line_label": "-3.0",  # Away Fav
+                    "sources": [
+                        {"key": "dk", "tickets": 50.0, "cash": 40.0},  # gap = -10 (Away lean)
+                        {"key": "pk", "tickets": 50.0, "cash": 40.0},  # gap = -10 (Away lean)
+                    ],
+                }
+            ],
+            "raw": {
+                "open": 3.0,
+                "close": 3.5,
+            }
+        }
+        res_nfl_fav = evaluate_decision_tree_game(nfl_fav_game)
+        self.assertTrue(res_nfl_fav["qualifies"])
+        self.assertEqual(res_nfl_fav["plays"][0]["leaf_id"], "SharpFav")
+        self.assertEqual(res_nfl_fav["plays"][0]["leaf_badge"], "🏈 🏥 Sharp Health Fav")
+        self.assertIn("🏈", res_nfl_fav["plays"][0]["leaf_badge"])
+
+        # Test NBA Health Dog Steam with Basketball Emoji
+        nba_dog_game = {
+            "id": 9902,
+            "sport": "NBA",
+            "sport_prefix": "NBA",
+            "away_team": "Indiana Pacers",
+            "home_team": "Boston Celtics",
+            "health_diff": 6.0,
+            "abs_health_diff": 6.0,
+            "markets": [
+                {
+                    "key": "spread",
+                    "line": -5.5,  # Boston Fav (-), Indiana Dog (+)
+                    "line_label": "+5.5",
+                    "sources": [
+                        {"key": "pk", "tickets": 40.0, "cash": 30.0},  # gap = -10 (Away Indiana lean)
+                    ],
+                }
+            ],
+            "raw": {
+                "open": -5.5,
+                "close": -5.5,
+            }
+        }
+        res_nba_dog = evaluate_decision_tree_game(nba_dog_game)
+        self.assertTrue(res_nba_dog["qualifies"])
+        self.assertEqual(res_nba_dog["plays"][0]["leaf_id"], "NbaHealthDog")
+        self.assertEqual(res_nba_dog["plays"][0]["leaf_badge"], "🏀 🏥 Health Dog Steam")
+        self.assertIn("🏀", res_nba_dog["plays"][0]["leaf_badge"])
+
 
 
 class VsinPickParserTests(SimpleTestCase):
@@ -2499,9 +2622,11 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "Decision Tree Model Glossary")
         self.assertContains(response, "🌳 Multi-Sport High-Volume Model")
         self.assertContains(response, "NFL & NBA Health-Advantage Decision Tree Models")
-        self.assertContains(response, "🌳 🏥 H10")
-        self.assertContains(response, "🌳 🏥 Dog")
-        self.assertContains(response, "🌳 🏥 SharpDog")
+        self.assertContains(response, "🌳 🏥 Health Gap")
+        self.assertContains(response, "🌳 🏥 Health Dog")
+        self.assertContains(response, "🌳 🏥 Sharp Dog")
+        self.assertContains(response, "🏈 🏥 Sharp Health Fav")
+        self.assertContains(response, "🏀 🏥 Health Dog Steam")
         self.assertContains(response, "78.6%")
         self.assertContains(response, "83.9%")
         self.assertContains(response, "77.9%")

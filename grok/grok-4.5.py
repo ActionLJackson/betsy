@@ -116,8 +116,7 @@ def generate():
     load_dotenv(REPO_DIR / "env.txt")
 
     disabled_marker = REPO_DIR / ".grok_disabled"
-    flag_marker = REPO_DIR / "grok_credits_exhausted.flag"
-    if disabled_marker.is_file() or flag_marker.is_file():
+    if disabled_marker.is_file():
         print("[grok-fable] Grok is disabled via marker file (.grok_disabled). Skipping Grok.", file=sys.stderr)
         return 42
 

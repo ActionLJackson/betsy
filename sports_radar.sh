@@ -19,11 +19,16 @@ cd "$SCRIPT_DIR"
 
 API_KEY="${SPORTRADAR_API_KEY:-AMTh0SlyFBhhmYqjBZF5sJckf7SAcFSLoR1lMrDj}"
 
+PYTHON_BIN="${SCRIPT_DIR}/.venv/bin/python"
+if [ ! -f "$PYTHON_BIN" ]; then
+    PYTHON_BIN="python3"
+fi
+
 # If first argument looks like a Sportradar event ID (numeric or sr:sport_event:*)
 if [[ "$1" =~ ^(sr:sport_event:)?[0-9]+$ ]]; then
     EVENT_ID="$1"
     echo "🎾 Probing single Sportradar event: $EVENT_ID..."
-    python3 update_tennis_start_times_sr.py --event-id "$EVENT_ID" --api-key "$API_KEY" "${@:2}"
+    "$PYTHON_BIN" update_tennis_start_times_sr.py --event-id "$EVENT_ID" --api-key "$API_KEY" "${@:2}"
     exit 0
 fi
 
@@ -38,4 +43,4 @@ if [ ! -f "competitions.json" ] || [ $(find "competitions.json" -mtime +7 2>/dev
 fi
 
 # Execute Python Sportradar Tennis Start Time updater
-python3 update_tennis_start_times_sr.py --api-key "$API_KEY" "$@"
+"$PYTHON_BIN" update_tennis_start_times_sr.py --api-key "$API_KEY" "$@"

@@ -65,11 +65,11 @@ PROVIDERS = {
     },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
-DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "claude", "grok")
+DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "claude", "gpt_oss")
 
 
 def is_grok_disabled():
-    return (REPO_DIR / ".grok_disabled").is_file() or (REPO_DIR / "grok_credits_exhausted.flag").is_file()
+    return (REPO_DIR / ".grok_disabled").is_file()
 
 
 def set_grok_disabled(reason="429 / resources exhausted"):
@@ -518,17 +518,16 @@ def run_attempt(attempt_id):
                     error_message=error,
                     completed_at=timezone.now(),
                 )
-                return
-
-            ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-                status=ModelAnalysisAttempt.STATUS_COMPLETE,
-                score=score_from_text(content),
-                analysis_text=content,
-                error_message="",
-                completed_at=timezone.now(),
-            )
+            else:
+                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+                    status=ModelAnalysisAttempt.STATUS_COMPLETE,
+                    score=score_from_text(content),
+                    analysis_text=content,
+                    error_message="",
+                    completed_at=timezone.now(),
+                )
             
-            # Check if all attempts for this snapshot are now finished
+            # Check if all attempts for this snapshot are now finished (successful or failed)
             active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
                 status__in=ACTIVE_STATUSES
@@ -547,6 +546,15 @@ def run_attempt(attempt_id):
                 error_message=f"{type(exc).__name__}: {exc}",
                 completed_at=timezone.now(),
             )
+            active_left = ModelAnalysisAttempt.objects.filter(
+                snapshot_id=attempt.snapshot_id,
+                status__in=ACTIVE_STATUSES
+            ).exists()
+            if not active_left:
+                try:
+                    generate_and_save_ai_summary(attempt.snapshot)
+                except Exception as sum_exc:
+                    print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
     finally:
         try:
             context_path.unlink()
@@ -1020,17 +1028,17 @@ def build_analysis_queue_model_correlation(days=30):
 
     provider_labels = {
         'avg': 'All-Model Consensus (Historical Avg)',
-        'curr_4_avg': 'Current 4 Models Consensus (Gemini, Claude, Grok, OpenAI)',
-        'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, Grok, OpenAI)',
+        'curr_4_avg': 'Current 4 Models Consensus (Gemini, Claude, GPT-OSS, OpenAI)',
+        'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, GPT-OSS, OpenAI)',
         'openai': 'OpenAI',
         'gemini': 'Gemini',
         'claude': 'Claude Opus 4.6',
-        'grok': 'Grok 4.6',
         'gpt_oss': 'GPT-OSS 120B',
+        'grok': 'Grok 4.6',
         'kimi': 'Kimi',
     }
 
-    CURRENT_4_MODELS = {'openai', 'gemini', 'claude', 'grok'}
+    CURRENT_4_MODELS = {'openai', 'gemini', 'claude', 'gpt_oss'}
 
     models_data = {}
     for prov in provider_labels:

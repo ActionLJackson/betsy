@@ -16,6 +16,7 @@ from .analysis import (
     TERMINAL_STATUSES,
     create_attempt,
     create_snapshot,
+    get_or_create_shared_snapshot,
     fetch_game_context,
     latest_attempts,
     recover_stale_attempts,
@@ -381,7 +382,7 @@ def refresh_and_revalidate_alerts(
             alert.combined_gap = candidate.combined_gap
             alert.source_count = candidate.source_count
             try:
-                snapshot = create_snapshot(sports_data_id, alert.market, alert.pick)
+                snapshot, _ = get_or_create_shared_snapshot(sports_data_id, alert.market, alert.pick)
                 alert.snapshot = snapshot
                 alert.detail_url = snapshot_detail_url(base_url, snapshot)
                 alert.status = AutomatedPickAlert.STATUS_ANALYZING
@@ -398,8 +399,10 @@ def refresh_and_revalidate_alerts(
                         "refreshed_at",
                     ]
                 )
+                attempts = latest_attempts(snapshot)
                 for provider in PROVIDER_ORDER:
-                    create_attempt(snapshot, provider)
+                    if provider not in attempts:
+                        create_attempt(snapshot, provider)
                 ready.append(alert)
             except Exception as exc:
                 fail_refresh(

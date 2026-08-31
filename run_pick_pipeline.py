@@ -324,7 +324,7 @@ def main():
 
         clear_provider_outputs()
         return_codes = {}
-        disabled_grok = (REPO_DIR / ".grok_disabled").is_file() or (REPO_DIR / "grok_credits_exhausted.flag").is_file()
+        disabled_grok = (REPO_DIR / ".grok_disabled").is_file()
         
         active_providers = list(PROVIDERS)
         if disabled_grok:

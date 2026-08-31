@@ -3,6 +3,11 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 
+if [ -f "../.grok_disabled" ] || [ -f ".grok_disabled" ]; then
+  echo "Grok is disabled via marker file (.grok_disabled). Skipping Grok execution."
+  exit 42
+fi
+
 GAME=$1
 GAME_ID=$2
 MESSAGE_ID=$3
@@ -42,11 +47,6 @@ except Exception as e:
       LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${GEN_FN}")
     fi
   fi
-fi
-
-if [ -f "../.grok_disabled" ] || [ -f "../grok_credits_exhausted.flag" ] || [ -f ".grok_disabled" ]; then
-  echo "Grok is disabled via marker file (.grok_disabled). Skipping Grok execution."
-  exit 42
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Provide handicapping analysis. Score based on Expected Value (EV) and ROI relative to odds (do NOT penalize moneyline underdogs for lower raw win probability). Return the complete final answer in this run. Do not say you need to do more work, check back later, or get back to me; if a piece of external information is unavailable, state the assumption and finish the analysis."

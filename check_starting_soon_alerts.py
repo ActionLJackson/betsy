@@ -41,6 +41,7 @@ try:
     from sports.models import ModelAnalysisAttempt
     from sports.analysis import (
         create_snapshot,
+        get_or_create_shared_snapshot,
         create_attempt,
         latest_attempts,
         run_attempts,
@@ -519,19 +520,35 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         "detail": f"VSiN Consensus + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
                     })
 
+        # Group triggers by (market_key, pick_key) to avoid redundant alerts and duplicate model runs
+        grouped_triggers = {}
         for trig in triggers:
-            dedup_key = trig["key"]
-            if dedup_key in sent_state:
+            m_k = trig.get("market_key", "")
+            p_k = trig.get("pick_key", "")
+            g_key = (m_k, p_k)
+            if g_key not in grouped_triggers:
+                grouped_triggers[g_key] = []
+            grouped_triggers[g_key].append(trig)
+
+        for (market_type, pick_key), group in grouped_triggers.items():
+            group_dedup_key = f"{game_id}_{market_type}_{pick_key}"
+            # Check if this exact pick has been alerted or all triggers in the group are already sent
+            if group_dedup_key in sent_state:
+                continue
+            if all(t.get("key") in sent_state for t in group):
                 continue
 
-            market_type = trig["market_key"]
-            pick_key = trig["pick_key"]
+            primary_trig = group[0]
+            # If any trigger is a decision tree, prioritize it as primary
+            dt_trig = next((t for t in group if t.get("type") == "decision_tree"), None)
+            if dt_trig:
+                primary_trig = dt_trig
 
-            # Run all models on candidate if not run already & fetch AI score + clickable snapshot URL
+            # Run all models on candidate (reusing shared snapshot) & fetch AI score + clickable snapshot URL
             avg_score_str = "Pending"
             analysis_url = ""
             try:
-                snapshot = create_snapshot(game_id, market_type, pick_key)
+                snapshot, _ = get_or_create_shared_snapshot(game_id, market_type, pick_key)
                 attempts = latest_attempts(snapshot)
                 for provider in PROVIDER_ORDER:
                     if provider not in attempts:
@@ -552,7 +569,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     avg_score_str = f"{avg_val:.1f}/10"
 
                 summary_text = getattr(snapshot, "ai_summary", "")
-                if not summary_text and not dry_run:
+                if not summary_text and not dry_run and scores:
                     try:
                         summary_text = generate_and_save_ai_summary(snapshot)
                     except Exception as sum_exc:
@@ -563,8 +580,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
 
             # Calculate cash and ticket averages based on trigger market scope
-            trig_type = trig.get("type", "")
-            m_key = trig.get("market_key", "")
+            trig_type = primary_trig.get("type", "")
+            m_key = primary_trig.get("market_key", "")
 
             avg_cash_str = ""
             avg_tickets_str = ""
@@ -585,12 +602,21 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
 
-            alert_prefix = trig.get("prefix") or "30 MIN WARNING:"
+            alert_prefix = primary_trig.get("prefix") or "30 MIN WARNING:"
             rot_str = f"rotation number: {rot}" if rot else ""
             vol_str = f"volume: ${wager_volume:,.0f}" if wager_volume > 0 else ""
+
+            # Combine details across all matched triggers for this pick
+            combined_details = []
+            for t in group:
+                d = t.get("detail", "").strip()
+                if d and d not in combined_details:
+                    combined_details.append(d)
+            detail_str = " • ".join(combined_details) if combined_details else primary_trig.get("detail", "")
+
             msg_parts = [
-                f"{alert_prefix} {time_lbl} {sport_prefix} {trig['instruction']} {rot_str}",
-                f"threshold: {trig['detail']}",
+                f"{alert_prefix} {time_lbl} {sport_prefix} {primary_trig['instruction']} {rot_str}",
+                f"threshold: {detail_str}",
                 f"matchup: {away} @ {home}",
             ]
             if vol_str:
@@ -624,8 +650,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             msg = " ".join(part for part in msg_parts if part).strip()
 
-            # Pure threshold alerts (>17.5 per source, >25 side, >35 TT) go to #betsy-knn; Decision Tree alerts go to sport channels
-            if trig_type in ("side", "total", "tt"):
+            # Decision Tree alerts go to specific sport channels (#tennis, #nfl, #nba, etc.)
+            # Statistical gap threshold alerts (>17.5 total, >25 side, >35 TT, >=74 individual) go to #betsy-knn
+            has_dt = any(t.get("type") == "decision_tree" for t in group)
+
+            if not has_dt:
                 alert_channel = "betsy-knn"
             else:
                 alert_channel = channel
@@ -665,7 +694,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
                 print(f"post_slack output: {res.stdout.strip()}")
                 if res.returncode == 0:
-                    sent_state[dedup_key] = now.isoformat()
+                    sent_state[group_dedup_key] = now.isoformat()
+                    for t in group:
+                        t_key = t.get("key")
+                        if t_key:
+                            sent_state[t_key] = now.isoformat()
                     state_changed = True
                 else:
                     print(f"Error posting slack alert: {res.stderr}")
