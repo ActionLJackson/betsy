@@ -624,9 +624,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             msg = " ".join(part for part in msg_parts if part).strip()
 
-            # Pure threshold alerts (>17.5 per source, >25 side, >35 TT) go to #betsy-bb; Decision Tree alerts go to sport channels
+            # Pure threshold alerts (>17.5 per source, >25 side, >35 TT) go to #betsy-knn; Decision Tree alerts go to sport channels
             if trig_type in ("side", "total", "tt"):
-                alert_channel = "betsy-bb"
+                alert_channel = "betsy-knn"
             else:
                 alert_channel = channel
                 if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):

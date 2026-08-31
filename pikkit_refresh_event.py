@@ -426,10 +426,10 @@ def main():
     parser.add_argument("--pk-id", "--pk_id", help="Pikkit ObjectId (_id) of single row to refresh")
     parser.add_argument("--set-time", "--set_time", action="store_true", help="Always update start time from Pikkit payload")
     parser.add_argument("--all-open", action="store_true", help="Refresh all non-final rows that have a pk_id")
-    parser.add_argument("--within-minutes", type=int, default=30, help="Only fetch unstarted games starting within N minutes of start time (default: 30)")
+    parser.add_argument("--within-minutes", type=int, default=100, help="Only fetch unstarted games starting within N minutes of start time (default: 100)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
-    parser.add_argument("--sleep", "--delay", type=float, default=9.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 9.0s)")
+    parser.add_argument("--sleep", "--delay", type=float, default=10.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -485,7 +485,7 @@ def main():
                     ORDER BY
                         CASE
                             WHEN date >= NOW() - INTERVAL '15 minutes' THEN 0
-                            WHEN date >= NOW() - INTERVAL '12 hours' THEN 1
+                            WHEN date >= NOW() - INTERVAL '100 minutes' THEN 1
                             ELSE 2
                         END ASC,
                         date ASC,
@@ -498,10 +498,10 @@ def main():
                     window_msg = "all open / in-progress games"
                 else:
                     cursor.execute(
-                        f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '7 days') {order_clause}",
+                        f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes') {order_clause}",
                         (args.within_minutes,),
                     )
-                    window_msg = f"starting within {args.within_minutes}m or in-progress / unfinalized (last 7 days)"
+                    window_msg = f"starting within {args.within_minutes}m or in-progress / unfinalized (last 100 minutes)"
 
                 rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
                 print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")

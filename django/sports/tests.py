@@ -660,8 +660,8 @@ class AutomatedAlertTests(SimpleTestCase):
     def test_resolve_channel_custom_testing_channel(self):
         from .slack_alerts import resolve_channel
         # Explicit testing channel
-        self.assertEqual(resolve_channel("betsy-bb"), "#betsy-bb")
-        self.assertEqual(resolve_channel("#betsy-bb"), "#betsy-bb")
+        self.assertEqual(resolve_channel("betsy-knn"), "#betsy-knn")
+        self.assertEqual(resolve_channel("#betsy-knn"), "#betsy-knn")
         self.assertEqual(resolve_channel("tennis"), "#tennis")
         self.assertEqual(resolve_channel("cfb"), "#cfb")
         self.assertEqual(resolve_channel("mlb"), "#mlb")
@@ -899,7 +899,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         url = reverse("post_analysis_to_slack", args=[snapshot.id])
         response = self.client.post(
             url,
-            data=json.dumps({"comments": "Great line movement", "channel": "betsy-bb"}),
+            data=json.dumps({"comments": "Great line movement", "channel": "betsy-knn"}),
             content_type="application/json",
         )
         self.assertEqual(response.status_code, 200)
@@ -908,7 +908,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         mock_post_slack.assert_called_once()
         args, kwargs = mock_post_slack.call_args
         self.assertEqual(kwargs.get("comments"), "Great line movement")
-        self.assertEqual(kwargs.get("channel"), "betsy-bb")
+        self.assertEqual(kwargs.get("channel"), "betsy-knn")
 
     @patch("sports.analysis.queue_all_providers")
     @patch("sports.analysis.create_snapshot")
@@ -1224,19 +1224,19 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertNotIn("Run all models", btn_texts)
         self.assertTrue(any("View Analysis" in t for t in btn_texts))
         self.assertTrue(any("AI-actionable games" in t for t in btn_texts))
-        # Without betsy-bb channel, clone button should not be present
+        # Without betsy-knn channel, clone button should not be present
         self.assertFalse(any("Post to #" in t for t in btn_texts))
 
         board_btn = next((e for e in action_block["elements"] if "AI-actionable games" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
         self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=ai")
 
-        # When channel is betsy-bb, clone button SHOULD be present
-        bb_blocks = build_alert_blocks(msg, channel_name="betsy-bb")
-        bb_action_block = next((b for b in bb_blocks if b["type"] == "actions"), None)
-        self.assertIsNotNone(bb_action_block)
-        bb_btn_texts = [e["text"]["text"] for e in bb_action_block["elements"]]
-        self.assertTrue(any("Post to #mlb" in t for t in bb_btn_texts))
+        # When channel is betsy-knn, clone button SHOULD be present
+        knn_blocks = build_alert_blocks(msg, channel_name="betsy-knn")
+        knn_action_block = next((b for b in knn_blocks if b["type"] == "actions"), None)
+        self.assertIsNotNone(knn_action_block)
+        knn_btn_texts = [e["text"]["text"] for e in knn_action_block["elements"]]
+        self.assertTrue(any("Post to #mlb" in t for t in knn_btn_texts))
 
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))

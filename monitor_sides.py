@@ -708,7 +708,7 @@ print("review\n")
 if print_all:
     print(sum_msg)
     print(sum_pmsg)
-    call(["./post_slack.py", sum_msg, "#betsy-bb"])
+    call(["./post_slack.py", sum_msg, "#betsy-knn"])
     # if (sum_pmsg != ""):
     #     print "sending knn data"
     #     call(["./post_slack.py", sum_pmsg, "betsy-knn"])

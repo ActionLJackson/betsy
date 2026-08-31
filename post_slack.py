@@ -73,7 +73,7 @@ CHANNEL_ID_MAP = {
     "cba": "C08QNSMQYCD",
     "ai-service-plays": "C0AKB9QPHJ8",
     "general": "CJCTM9SBA",
-    "betsy-bb": "C02TEJGQP6H",
+    "betsy-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
 }
 
@@ -843,7 +843,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
         "action_id": f"view_board_{mid}",
     })
 
-    # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-bb for verification
+    # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification
     sport_str = (pick.get("sport") or "").upper()
     sport_chan_map = {
         "MLB": "mlb", "BASEBALL": "mlb",
@@ -861,9 +861,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
     }
     target_chan = sport_chan_map.get(sport_str)
     norm_chan = (channel_name or "").strip().lstrip("#").lower()
-    is_in_betsy_bb = norm_chan in ("betsy-bb", "c02tejgqp6h")
+    is_in_betsy_knn = norm_chan in ("betsy-knn", "c02l4qt5ggz")
 
-    if target_chan and is_in_betsy_bb:
+    if target_chan and is_in_betsy_knn:
         elements.append({
             "type": "button",
             "text": {"type": "plain_text", "text": f"📢 Post to #{target_chan}", "emoji": True},

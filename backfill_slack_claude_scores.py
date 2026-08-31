@@ -43,7 +43,7 @@ CHANNEL_ID_MAP = {
     "cba": "C08QNSMQYCD",
     "ai-service-plays": "C0AKB9QPHJ8",
     "general": "CJCTM9SBA",
-    "betsy-bb": "C02TEJGQP6H",
+    "betsy-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
 }
 

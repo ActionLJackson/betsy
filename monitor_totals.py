@@ -549,7 +549,7 @@ print(total_msg)
 print(text_msg)
 print(sum_pmsg)
 #sum_msg = sum_msg + " testing"
-ch = "betsy-bb"
+ch = "betsy-knn"
 
 if (text_msg != ""):
     print("within 5.. texting!")

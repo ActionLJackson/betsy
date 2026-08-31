@@ -2043,7 +2043,9 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     - Tennis Symmetrized Dual-Source Decision Tree:
         * Rule 1 (Dual Underdog Steam): 🌳 🎾 1 (70% Win, +117% ROI)
         * Rule 2 (DK Public Fade Dog): 🌳 🎾 2 (71% Win, +72% ROI)
-        * Rule 3 (Unanimous Chalk): 🌳 🎾 3 (91% Win, +15% ROI)
+        * Rule 4 (Tennis Over Steam): 🌳 🎾 4 (62-68% Win, +18-30% ROI)
+        * Rule 5 (Contrarian Fade Public Under): 🌳 🎾 5 (61% Win, +17% ROI)
+        # Rule 3 (Unanimous Chalk): Disabled per user request
     """
     # Minimum $30K Volume Filter (matches alert threshold and board actionable filter)
     raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
@@ -2081,110 +2083,156 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
 
-    # 🎾 TENNIS SYMMETRIZED DUAL-SOURCE DECISION TREE RULES (1, 2, 3)
+    # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2 & Totals Rules 4, 5)
     if is_tennis:
-        ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
-        if not ml_m:
-            return {"qualifies": False, "plays": []}
-
-        sources = ml_m.get("sources", [])
-        pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit")), None)
-        dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings")), None)
-
+        tennis_plays = []
         raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
 
-        # In market['sources'], all source tickets/cash percentages are relative to the AWAY player
-        pk_tix_val = (pk_src["tickets"] if pk_src and pk_src.get("tickets") is not None else ((100.0 - float(raw.get("tickets_pk_ml"))) if raw.get("tickets_pk_ml") is not None else None))
-        pk_cash_val = (pk_src["cash"] if pk_src and pk_src.get("cash") is not None else ((100.0 - float(raw.get("cash_pk_ml"))) if raw.get("cash_pk_ml") is not None else None))
-        pk_tix_a = float(pk_tix_val) if pk_tix_val is not None else 50.0
-        pk_cash_a = float(pk_cash_val) if pk_cash_val is not None else 50.0
-        pk_gap_a = pk_cash_a - pk_tix_a
-        pk_tix_h = 100.0 - pk_tix_a
-        pk_cash_h = 100.0 - pk_cash_a
-        pk_gap_h = pk_cash_h - pk_tix_h
+        # --- A. Tennis Moneyline Rules ---
+        ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
+        if ml_m:
+            sources = ml_m.get("sources", [])
+            pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit")), None)
+            dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings")), None)
 
-        dk_tix_val = (dk_src["tickets"] if dk_src and dk_src.get("tickets") is not None else raw.get("tickets_dk_ml"))
-        dk_cash_val = (dk_src["cash"] if dk_src and dk_src.get("cash") is not None else raw.get("cash_dk_ml"))
-        if dk_tix_val is None or dk_cash_val is None:
-            return {"qualifies": False, "plays": []}
-        dk_tix_a = float(dk_tix_val)
-        dk_cash_a = float(dk_cash_val)
-        if dk_tix_a == 0 and dk_cash_a == 0:
-            return {"qualifies": False, "plays": []}
-        dk_gap_a = dk_cash_a - dk_tix_a
-        dk_tix_h = 100.0 - dk_tix_a
-        dk_cash_h = 100.0 - dk_cash_a
-        dk_gap_h = dk_cash_h - dk_tix_h
+            pk_tix_val = (pk_src["tickets"] if pk_src and pk_src.get("tickets") is not None else ((100.0 - float(raw.get("tickets_pk_ml"))) if raw.get("tickets_pk_ml") is not None else None))
+            pk_cash_val = (pk_src["cash"] if pk_src and pk_src.get("cash") is not None else ((100.0 - float(raw.get("cash_pk_ml"))) if raw.get("cash_pk_ml") is not None else None))
+            pk_tix_a = float(pk_tix_val) if pk_tix_val is not None else 50.0
+            pk_cash_a = float(pk_cash_val) if pk_cash_val is not None else 50.0
+            pk_gap_a = pk_cash_a - pk_tix_a
+            pk_tix_h = 100.0 - pk_tix_a
+            pk_cash_h = 100.0 - pk_cash_a
+            pk_gap_h = pk_cash_h - pk_tix_h
 
-        away_odds, home_odds = _resolve_game_moneyline_odds(row)
-        if home_odds is None and away_odds is None:
-            line_lbl = ml_m.get("line_label")
-            if line_lbl and line_lbl != "-":
-                try:
-                    val = float(str(line_lbl).replace("+", "").strip())
-                    home_odds = val
-                    away_odds = - (home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
-                except (ValueError, TypeError):
-                    pass
-        if home_odds is None and away_odds is None:
-            return {"qualifies": False, "plays": []}
+            dk_tix_val = (dk_src["tickets"] if dk_src and dk_src.get("tickets") is not None else raw.get("tickets_dk_ml"))
+            dk_cash_val = (dk_src["cash"] if dk_src and dk_src.get("cash") is not None else raw.get("cash_dk_ml"))
+            dk_tix_a = float(dk_tix_val) if dk_tix_val is not None else 50.0
+            dk_cash_a = float(dk_cash_val) if dk_cash_val is not None else 50.0
+            dk_gap_a = dk_cash_a - dk_tix_a
+            dk_tix_h = 100.0 - dk_tix_a
+            dk_cash_h = 100.0 - dk_cash_a
+            dk_gap_h = dk_cash_h - dk_tix_h
 
-        h_odds = home_odds
-        a_odds = away_odds
+            away_odds, home_odds = _resolve_game_moneyline_odds(row)
+            if home_odds is None and away_odds is None:
+                line_lbl = ml_m.get("line_label")
+                if line_lbl and line_lbl != "-":
+                    try:
+                        val = float(str(line_lbl).replace("+", "").strip())
+                        home_odds = val
+                        away_odds = - (home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
+                    except (ValueError, TypeError):
+                        pass
 
-        win_side = ml_m.get("winning_side")
+            h_odds = home_odds
+            a_odds = away_odds
+            win_side = ml_m.get("winning_side")
 
-        # Evaluate both player perspectives symmetrically (neutral court)
-        sides_to_check = [
-            ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h),
-            ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a),
-        ]
+            sides_to_check = [
+                ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h),
+                ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a),
+            ]
 
-        tennis_plays = []
-        for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap in sides_to_check:
-            leaf_id = None
-            leaf_type = ""
-            leaf_title = ""
-            badge_text = ""
+            for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap in sides_to_check:
+                leaf_id = None
+                leaf_type = ""
+                leaf_title = ""
+                badge_text = ""
 
-            # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
-            if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
-                leaf_id = 1
-                leaf_type = "steam"
-                leaf_title = "Dual Underdog Steam"
-                badge_text = "🌳 🎾 1: Dual Underdog Steam (70% Win, +117% ROI)"
+                # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
+                if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
+                    leaf_id = 1
+                    leaf_type = "steam"
+                    leaf_title = "Dual Underdog Steam"
+                    badge_text = "🌳 🎾 1: Dual Underdog Steam (70% Win, +117% ROI)"
 
-            # Rule 2: DK Public Fade Underdog (70.8% Win, +72.3% ROI)
-            elif odds is not None and (115 <= odds <= 300) and dk_tix <= 35.0 and pk_gap >= 10.0:
-                leaf_id = 2
-                leaf_type = "fade"
-                leaf_title = "DK Public Fade Dog"
-                badge_text = "🌳 🎾 2: DK Public Fade Dog (71% Win, +72% ROI)"
+                # Rule 2: DK Public Fade Underdog (70.8% Win, +72.3% ROI)
+                elif odds is not None and (115 <= odds <= 300) and dk_tix <= 35.0 and pk_gap >= 10.0:
+                    leaf_id = 2
+                    leaf_type = "fade"
+                    leaf_title = "DK Public Fade Dog"
+                    badge_text = "🌳 🎾 2: DK Public Fade Dog (71% Win, +72% ROI)"
 
-            # Rule 3: Unanimous Super-Favorite (91.0% Win, +14.9% ROI)
-            elif pk_cash >= 90.0 and dk_cash >= 85.0:
-                leaf_id = 3
-                leaf_type = "steam"
-                leaf_title = "Unanimous Chalk"
-                badge_text = "🌳 🎾 3: Unanimous Super-Favorite (91% Win, +15% ROI)"
+                # Rule 3: Unanimous Super-Favorite (Commented out per user request)
+                # elif pk_cash >= 90.0 and dk_cash >= 85.0:
+                #     leaf_id = 3
+                #     leaf_type = "steam"
+                #     leaf_title = "Unanimous Chalk"
+                #     badge_text = "🌳 🎾 3: Unanimous Super-Favorite (91% Win, +15% ROI)"
 
-            if leaf_id is not None:
-                outcome = None
-                if win_side:
-                    outcome = "win" if (side == win_side) else "loss"
+                if leaf_id is not None:
+                    outcome = None
+                    if win_side:
+                        outcome = "win" if (side == win_side) else "loss"
 
-                tennis_plays.append({
-                    "market_key": "moneyline",
-                    "chosen_type": "decision_tree",
-                    "leaf_id": leaf_id,
-                    "leaf_type": leaf_type,
-                    "leaf_title": leaf_title,
-                    "leaf_badge": f"🌳 🎾 {leaf_id}",
-                    "recommended_pick": side,
-                    "badge_text": badge_text,
-                    "outcome": outcome,
-                    "is_tennis_dt": True,
-                })
+                    tennis_plays.append({
+                        "market_key": "moneyline",
+                        "chosen_type": "decision_tree",
+                        "leaf_id": leaf_id,
+                        "leaf_type": leaf_type,
+                        "leaf_title": leaf_title,
+                        "leaf_badge": f"🌳 🎾 {leaf_id}",
+                        "recommended_pick": side,
+                        "badge_text": badge_text,
+                        "outcome": outcome,
+                        "is_tennis_dt": True,
+                    })
+
+        # --- B. Tennis Totals Rules ---
+        tot_m = next((m for m in markets if m.get("key") == "total"), None)
+        if tot_m:
+            sources_tot = tot_m.get("sources", [])
+            pk_tot_src = next((s for s in sources_tot if s.get("key") in ("pk", "pikkit")), None)
+
+            pk_tot_tix = pk_tot_src["tickets"] if pk_tot_src and pk_tot_src.get("tickets") is not None else raw.get("tickets_pk_t")
+            pk_tot_cash = pk_tot_src["cash"] if pk_tot_src and pk_tot_src.get("cash") is not None else raw.get("cash_pk_t")
+
+            if pk_tot_tix is not None and pk_tot_cash is not None:
+                pk_t_tix = float(pk_tot_tix)
+                pk_t_cash = float(pk_tot_cash)
+                pk_t_gap = pk_t_cash - pk_t_tix
+                lm_pk = float(raw.get("lm_total_change_pk") or 0.0)
+
+                win_total_side = tot_m.get("winning_side")
+
+                tot_leaf_id = None
+                tot_leaf_type = ""
+                tot_leaf_title = ""
+                tot_badge_text = ""
+
+                # Rule 4: High-Volume Tennis Over Steam + Line Momentum (62-68% Win, +18-30% ROI)
+                # Volume >= 30k, Pikkit Over Gap >= 10%, Line Movement >= 0.0 (holding or steaming up)
+                if pk_t_gap >= 10.0 and lm_pk >= 0.0:
+                    tot_leaf_id = 4
+                    tot_leaf_type = "steam"
+                    tot_leaf_title = "Tennis Over Steam"
+                    tot_badge_text = "🌳 🎾 4: Tennis Over Steam (62-68% Win, +18-30% ROI)"
+
+                # Rule 5: Contrarian Public Fade Over (61% Win, +17% ROI)
+                # Public heavily on Under (Over tickets <= 25%), but sharp cash on Over (gap >= 10%)
+                elif pk_t_tix <= 25.0 and pk_t_gap >= 10.0:
+                    tot_leaf_id = 5
+                    tot_leaf_type = "fade"
+                    tot_leaf_title = "Contrarian Fade Public Under"
+                    tot_badge_text = "🌳 🎾 5: Contrarian Fade Public Under (61% Win, +17% ROI)"
+
+                if tot_leaf_id is not None:
+                    outcome = None
+                    if win_total_side:
+                        outcome = "win" if (win_total_side == "over") else ("push" if win_total_side == "push" else "loss")
+
+                    tennis_plays.append({
+                        "market_key": "total",
+                        "chosen_type": "decision_tree",
+                        "leaf_id": tot_leaf_id,
+                        "leaf_type": tot_leaf_type,
+                        "leaf_title": tot_leaf_title,
+                        "leaf_badge": f"🌳 🎾 {tot_leaf_id}",
+                        "recommended_pick": "over",
+                        "badge_text": tot_badge_text,
+                        "outcome": outcome,
+                        "is_tennis_dt": True,
+                    })
 
         if tennis_plays:
             return {

@@ -22,7 +22,7 @@ SLACK_TOKEN = (
     or os.getenv("SLACK_BOT_TOKEN")
     or "xoxb-624891322981-11327940913696-04UKU7L7QyLW9V1S04emgzT4"
 )
-DEFAULT_CHANNEL = "betsy-bb"
+DEFAULT_CHANNEL = "betsy-knn"
 CHANNEL_ID_MAP = {
     "world-cup": "C04CE1FSSHE",
     "soccer": "C04CE1FSSHE",
@@ -51,7 +51,7 @@ CHANNEL_ID_MAP = {
     "cba": "C08QNSMQYCD",
     "ai-service-plays": "C0AKB9QPHJ8",
     "general": "CJCTM9SBA",
-    "betsy-bb": "C02TEJGQP6H",
+    "betsy-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
 }
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
