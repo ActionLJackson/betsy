@@ -825,7 +825,7 @@ def stable_alert_mid(pick, line):
     return (digits or "0")[:7]
 
 
-def build_alert_analysis_actions(pick, line):
+def build_alert_analysis_actions(pick, line, channel_name=None):
     mid = stable_alert_mid(pick, line)
     elements = []
     if pick.get("url"):
@@ -843,6 +843,7 @@ def build_alert_analysis_actions(pick, line):
         "action_id": f"view_board_{mid}",
     })
 
+    # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-bb for verification
     sport_str = (pick.get("sport") or "").upper()
     sport_chan_map = {
         "MLB": "mlb", "BASEBALL": "mlb",
@@ -859,7 +860,10 @@ def build_alert_analysis_actions(pick, line):
         "OLY": "olympics", "OLYMPICS": "olympics",
     }
     target_chan = sport_chan_map.get(sport_str)
-    if target_chan:
+    norm_chan = (channel_name or "").strip().lstrip("#").lower()
+    is_in_betsy_bb = norm_chan in ("betsy-bb", "c02tejgqp6h")
+
+    if target_chan and is_in_betsy_bb:
         elements.append({
             "type": "button",
             "text": {"type": "plain_text", "text": f"📢 Post to #{target_chan}", "emoji": True},
@@ -899,7 +903,7 @@ def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, s
     return blocks[:50]
 
 
-def build_alert_blocks(message):
+def build_alert_blocks(message, channel_name=None):
     title, lines = split_alert_message(message)
     count = len(lines)
 
@@ -962,7 +966,7 @@ def build_alert_blocks(message):
                     "text": mrkdwn(f"*⚡ VSiN Picks:*\n{vsin_text}")
                 })
 
-            blocks.append(build_alert_analysis_actions(pick, line))
+            blocks.append(build_alert_analysis_actions(pick, line, channel_name=channel_name))
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
 
@@ -1078,7 +1082,7 @@ def main(argv=None):
             "🌳", "🌲", "DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
             "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT"
         )))
-        blocks = build_alert_blocks(message) if is_alert_msg and message else None
+        blocks = build_alert_blocks(message, channel_name=channel_name) if is_alert_msg and message else None
 
     TOKEN, TOKEN_SOURCE = resolve_slack_token(args)
     if dry_run:

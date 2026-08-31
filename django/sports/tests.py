@@ -1217,17 +1217,26 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(len(analysis_blocks) >= 1)
         self.assertIn("8.2/10", analysis_blocks[0]["text"]["text"])
 
-        # Check action buttons (Run all models should be removed; View analysis, AI-actionable games, and clone to sport should be present)
+        # Check action buttons (Run all models should be removed; View analysis and AI-actionable games should be present)
         action_block = next((b for b in blocks if b["type"] == "actions"), None)
         self.assertIsNotNone(action_block)
         btn_texts = [e["text"]["text"] for e in action_block["elements"]]
         self.assertNotIn("Run all models", btn_texts)
         self.assertTrue(any("View Analysis" in t for t in btn_texts))
         self.assertTrue(any("AI-actionable games" in t for t in btn_texts))
+        # Without betsy-bb channel, clone button should not be present
+        self.assertFalse(any("Post to #" in t for t in btn_texts))
 
         board_btn = next((e for e in action_block["elements"] if "AI-actionable games" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
         self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=ai")
+
+        # When channel is betsy-bb, clone button SHOULD be present
+        bb_blocks = build_alert_blocks(msg, channel_name="betsy-bb")
+        bb_action_block = next((b for b in bb_blocks if b["type"] == "actions"), None)
+        self.assertIsNotNone(bb_action_block)
+        bb_btn_texts = [e["text"]["text"] for e in bb_action_block["elements"]]
+        self.assertTrue(any("Post to #mlb" in t for t in bb_btn_texts))
 
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
