@@ -618,17 +618,20 @@ def main():
                 if not args.probabilistic:
                     counter += max(args.stride, 1)
             elif not is_cached:
-                if status_code == 500:
-                    print("⚠️ Status 500 (Unallocated Space)")
-                    should_jump = (args.force_jump or (end_num - counter) >= args.jump_threshold) and not args.linear and not args.probabilistic
+                if status_code in (500, 404):
+                    if status_code == 500:
+                        print("⚠️ Status 500 (Unallocated Space)")
+                    else:
+                        print("❌ 404 Not Found")
+                    should_jump = (args.force_jump or (end_num - counter) >= args.jump_threshold) and not args.linear
                     if should_jump:
                         next_active = bisection_find_next_active(counter, end_num, prefix, session_id, args.delay)
                         if next_active is not None:
                             counter = next_active
                             continue
-                    counter += max(args.stride, 1) if not args.probabilistic else 1
-                elif status_code == 404:
-                    print("❌ 404 Not Found")
+                        else:
+                            print(f"⏩ No active events detected in remaining range 0x{counter:06x} -> 0x{end_num:06x}. Finished range.\n")
+                            break
                     counter += max(args.stride, 1) if not args.probabilistic else 1
                 elif status_code == 403:
                     print("⛔ 403 Forbidden (Check PIKKIT_SESSION_ID)")
