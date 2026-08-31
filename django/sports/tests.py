@@ -819,9 +819,19 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
     def test_build_analysis_queue_model_correlation(self):
         from .analysis import build_analysis_queue_model_correlation
-        corr_res = build_analysis_queue_model_correlation()
+        corr_res = build_analysis_queue_model_correlation(days=14)
         self.assertIn("model_rows", corr_res)
+        self.assertIn("tier_headers", corr_res)
         self.assertIn("total_graded", corr_res)
+        self.assertEqual(corr_res["days"], 14)
+        self.assertTrue(any(th["key"] == "ge_78" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "ge_90" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "86_90" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "82_86" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "78_82" for th in corr_res["tier_headers"]))
+
+        corr_all = build_analysis_queue_model_correlation(days=None)
+        self.assertEqual(corr_all["days_label"], "All Time")
 
     @patch("sports.views.queue_all_providers")
     @patch("sports.views.create_snapshot")
@@ -1129,10 +1139,10 @@ class VsinViewsAndPropMatchingTests(TestCase):
         url = reverse("board_historical")
         response_default = self.client.get(url)
         self.assertEqual(response_default.status_code, 200)
-        self.assertEqual(response_default.context["selected_days"], "today_yesterday")
+        self.assertEqual(response_default.context["selected_days"], "14")
         days_keys = [c[0] for c in response_default.context["days_choices"]]
         self.assertNotIn("today", days_keys)
-        self.assertIn("today_yesterday", days_keys)
+        self.assertIn("14", days_keys)
 
         response = self.client.get(url, {"days": "3", "page": "1"})
         self.assertEqual(response.status_code, 200)
@@ -1207,17 +1217,17 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(len(analysis_blocks) >= 1)
         self.assertIn("8.2/10", analysis_blocks[0]["text"]["text"])
 
-        # Check action buttons (Run all models should be removed; View analysis and Actionable Alerts should be present)
+        # Check action buttons (Run all models should be removed; View analysis, AI-actionable games, and clone to sport should be present)
         action_block = next((b for b in blocks if b["type"] == "actions"), None)
         self.assertIsNotNone(action_block)
         btn_texts = [e["text"]["text"] for e in action_block["elements"]]
         self.assertNotIn("Run all models", btn_texts)
         self.assertTrue(any("View Analysis" in t for t in btn_texts))
-        self.assertTrue(any("Actionable Alerts" in t for t in btn_texts))
+        self.assertTrue(any("AI-actionable games" in t for t in btn_texts))
 
-        board_btn = next((e for e in action_block["elements"] if "Actionable Alerts" in e["text"]["text"]), None)
+        board_btn = next((e for e in action_block["elements"] if "AI-actionable games" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
-        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=actionable&within=30")
+        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=ai")
 
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
@@ -1434,7 +1444,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context["is_ai_filter"])
         self.assertEqual(response.context["selected_sort"], "ai_score")
-        self.assertContains(response, "AI Graded Games Filter")
+        self.assertContains(response, "AI-Actionable Games Filter")
 
     def test_board_view_top_signal_filter_and_sort(self):
         from .board import is_top_signal_game, sort_board_rows
@@ -2571,6 +2581,116 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Summary:")
         self.assertContains(response, "High-level wrestling control edge")
+
+    def test_group_vsin_picks_deduplication_and_expert_counts(self):
+        from sports.board import group_vsin_picks
+
+        raw_picks = [
+            {"expert": "John Doe", "text": "NYY -1.5", "score": 8.0, "is_prop": False},
+            {"expert": "Jane Smith", "text": "NYY -1.5", "score": 8.4, "is_prop": False},
+            {"expert": "Mike Ross", "text": "NYY -1.5", "score": 7.6, "is_prop": False},
+            {"expert": "Solo Expert", "text": "Over 8.5", "score": 7.9, "is_prop": False},
+        ]
+
+        grouped = group_vsin_picks(raw_picks)
+        self.assertEqual(len(grouped), 2)
+
+        # First group: 3 experts on NYY -1.5
+        grp1 = grouped[0]
+        self.assertEqual(grp1["text"], "NYY -1.5")
+        self.assertEqual(grp1["experts_count"], 3)
+        self.assertEqual(grp1["expert_label"], "3 Experts:")
+        self.assertEqual(grp1["experts_csv"], "John Doe, Jane Smith, Mike Ross")
+        self.assertEqual(grp1["score"], 8.0)
+
+        # Second group: 1 expert
+        grp2 = grouped[1]
+        self.assertEqual(grp2["text"], "Over 8.5")
+        self.assertEqual(grp2["experts_count"], 1)
+        self.assertEqual(grp2["expert_label"], "Solo Expert:")
+        self.assertEqual(grp2["experts_csv"], "Solo Expert")
+        self.assertEqual(grp2["score"], 7.9)
+
+    def test_volume_glow_thresholds(self):
+        from sports.board import normalize_board_row
+
+        # Low volume (< 30k)
+        low_row = normalize_board_row({"id": 1, "total_wagered_pk": 15000.0, "away_team": "Team A", "home_team": "Team B"})
+        self.assertEqual(low_row["volume_glow_class"], "volume-glow-none")
+
+        # Medium volume (>= 30k and < 100k)
+        med_row = normalize_board_row({"id": 2, "total_wagered_pk": 45000.0, "away_team": "Team A", "home_team": "Team B"})
+        self.assertEqual(med_row["volume_glow_class"], "volume-glow-30k")
+
+        # High volume (>= 100k and < 1M)
+        high_row = normalize_board_row({"id": 3, "total_wagered_pk": 150000.0, "away_team": "Team A", "home_team": "Team B"})
+        self.assertEqual(high_row["volume_glow_class"], "volume-glow-100k")
+
+        # Mega volume (>= 1M)
+        mega_row = normalize_board_row({"id": 4, "total_wagered_pk": 1250000.0, "away_team": "Team A", "home_team": "Team B"})
+        self.assertEqual(mega_row["volume_glow_class"], "volume-glow-1m")
+
+    def test_prepare_ai_filter_rows_and_777_split(self):
+        from sports.board import prepare_ai_filter_rows
+
+        # Game 1: high total (8.2 >= 7.77) and low spread (7.2 < 7.77) -> should duplicate!
+        game1 = {
+            "id": 1,
+            "away_team": "NYY",
+            "home_team": "BOS",
+            "markets": [
+                {"key": "spread", "betsy_ai_score": 7.2},
+                {"key": "total", "betsy_ai_score": 8.2},
+            ],
+            "vsin_picks": [],
+        }
+
+        # Game 2: high spread only (8.0 >= 7.77)
+        game2 = {
+            "id": 2,
+            "away_team": "LAD",
+            "home_team": "SF",
+            "markets": [
+                {"key": "spread", "betsy_ai_score": 8.0},
+            ],
+            "vsin_picks": [],
+        }
+
+        # Game 3: low total only (6.8 < 7.77)
+        game3 = {
+            "id": 3,
+            "away_team": "CHC",
+            "home_team": "STL",
+            "markets": [
+                {"key": "total", "betsy_ai_score": 6.8},
+            ],
+            "vsin_picks": [],
+        }
+
+        prepared = prepare_ai_filter_rows([game1, game2, game3], threshold=7.77)
+        # Total rows should be 4 (game1 duplicated once above, once below; game2 above; game3 below)
+        self.assertEqual(len(prepared), 4)
+
+        # First 2 rows must be >= 7.77 (top tier), sorted descending (8.2 then 8.0)
+        self.assertEqual(prepared[0]["ai_display_tier"], "top")
+        self.assertEqual(prepared[0]["ai_sort_score"], 8.2)
+        self.assertEqual(prepared[0]["id"], 1)
+
+        self.assertEqual(prepared[1]["ai_display_tier"], "top")
+        self.assertEqual(prepared[1]["ai_sort_score"], 8.0)
+        self.assertEqual(prepared[1]["id"], 2)
+        self.assertTrue(prepared[1].get("is_last_above_ai_line"))
+
+        # Last 2 rows must be < 7.77 (below tier), sorted descending (7.2 then 6.8)
+        self.assertEqual(prepared[2]["ai_display_tier"], "below")
+        self.assertEqual(prepared[2]["ai_sort_score"], 7.2)
+        self.assertEqual(prepared[2]["id"], 1)
+
+        self.assertEqual(prepared[3]["ai_display_tier"], "below")
+        self.assertEqual(prepared[3]["ai_sort_score"], 6.8)
+        self.assertEqual(prepared[3]["id"], 3)
+
+
 
 
 

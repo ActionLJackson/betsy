@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 import subprocess
 import shutil
@@ -30,7 +31,7 @@ PREDICTION_SCHEMA = {
         },
         "confidence_score": {
             "type": "number",
-            "description": "A 0-10 rating, where 10 is strongest agreement and 1 is strongest disagreement.",
+            "description": "A 0-10 rating reflecting the EXPECTED VALUE (+EV) and ROI of the wager relative to the odds, where 10 is strongest positive value / ROI and 1 is strongest negative value. For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; rate based on expected value vs fair price.",
         },
         "supporting_factors": {
             "type": "array",
@@ -114,6 +115,12 @@ def generate():
     load_dotenv(REPO_DIR / ".env")
     load_dotenv(REPO_DIR / "env.txt")
 
+    disabled_marker = REPO_DIR / ".grok_disabled"
+    flag_marker = REPO_DIR / "grok_credits_exhausted.flag"
+    if disabled_marker.is_file() or flag_marker.is_file():
+        print("[grok-fable] Grok is disabled via marker file (.grok_disabled). Skipping Grok.", file=sys.stderr)
+        return 42
+
     prompt = sys.argv[1]
     context_blocks = []
     for arg in sys.argv[2:]:
@@ -129,12 +136,16 @@ def generate():
         "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines, and splits.\n"
         "Look up the latest news, injuries, weather, player form, and line movements.\n"
         "Dig deep into the matchup dynamics and find the strongest advantages and risks for both sides of the bet.\n"
-        "Provide your complete 2-4 paragraph handicapping analysis in this response.\n"
+        "Provide your complete 2-4 paragraph handicapping analysis in this response.\n\n"
+        "CRITICAL INSTRUCTION FOR SCORING & MONEYLINES:\n"
+        "- Your Confidence score (0-10) MUST reflect the EXPECTED VALUE (EV) and RETURN ON INVESTMENT (ROI) of the bet relative to the odds offered, NOT simply the raw probability of winning.\n"
+        "- Do NOT penalize moneyline underdogs (e.g. +150, +250, +400) simply because their win probability is lower; evaluate whether the plus-money payout offers significant positive expected value (+EV) compared to the true fair probability.\n"
+        "- Conversely, a heavy favorite (-300) with a 72% chance to win is negative EV (-4% ROI) and should receive a lower score.\n\n"
         "If you strongly agree this a good value bet, emit the keyword MAD_GOOD_BET at the end.\n"
         "If you strongly disagree, emit VERY_BAD_BET at the end.\n"
         "At the very end of your response, output:\n"
         "Prediction: [agree / lean_agree / neutral / lean_disagree / disagree]\n"
-        "Confidence: [X.X/10] (scale 0-10, where 10 is strongest agreement and 1 is strongest disagreement)\n\n"
+        "Confidence: [X.X/10] (scale 0-10, where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement)\n\n"
     )
 
     full_input_prompt = system_prefix + input_text
@@ -166,9 +177,24 @@ def generate():
         stdout = proc.stdout
         stderr = proc.stderr
     except subprocess.CalledProcessError as exc:
+        err_combined = f"{exc.stdout or ''} {exc.stderr or ''} {exc}"
         print(f"[grok-fable] ERROR: Grok CLI failed: {exc}", file=sys.stderr)
         print(f"Stdout: {exc.stdout}", file=sys.stderr)
         print(f"Stderr: {exc.stderr}", file=sys.stderr)
+        
+        # Check for 429 / resource exhaustion / credit exhaustion
+        err_lower = err_combined.lower()
+        if any(marker in err_lower for marker in ("429", "resource_exhausted", "resourceexhausted", "rate limit", "credits", "quota", "balance", "too many requests")):
+            print("[grok-fable] Grok 429/Credits exhausted detected. Creating .grok_disabled marker file...", file=sys.stderr)
+            try:
+                disabled_marker.write_text(
+                    f"Grok credits exhausted / 429 error occurred at {datetime.now().isoformat()}.\n"
+                    f"Error: {exc}\n\n"
+                    f"To re-enable Grok once credits are added, delete this file: rm .grok_disabled\n",
+                    encoding="utf-8"
+                )
+            except Exception as w_exc:
+                print(f"[grok-fable] Warning: Could not write .grok_disabled: {w_exc}", file=sys.stderr)
         return 1
 
     final_text = ""

@@ -16,13 +16,71 @@
 }
 
 .game-cell {
-    width: 16.5rem !important;
-    min-width: 14rem !important;
+    width: 17.5rem !important;
+    min-width: 15rem !important;
 }
 
-.sources-cell {
-    width: 11.5rem !important;
-    min-width: 9.5rem !important;
+.pill-volume {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    padding: 1px 6px !important;
+    border-radius: 4px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 3px !important;
+    transition: all 0.2s ease-in-out !important;
+}
+
+.volume-glow-none {
+    background: rgba(59, 130, 246, 0.15) !important;
+    color: #93c5fd !important;
+    border: 1px solid rgba(59, 130, 246, 0.3) !important;
+}
+
+.volume-glow-30k {
+    background: rgba(245, 158, 11, 0.14) !important;
+    color: #fde047 !important;
+    border: 1px solid rgba(245, 158, 11, 0.55) !important;
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.25) !important;
+}
+
+.volume-glow-100k {
+    background: rgba(16, 185, 129, 0.16) !important;
+    color: #6ee7b7 !important;
+    border: 1px solid rgba(16, 185, 129, 0.6) !important;
+    box-shadow: 0 0 7px rgba(16, 185, 129, 0.28) !important;
+}
+
+.volume-glow-1m {
+    background: rgba(16, 185, 129, 0.24) !important;
+    color: #a7f3d0 !important;
+    border: 1px solid #10b981 !important;
+    font-weight: 800 !important;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.75), 0 0 24px rgba(16, 185, 129, 0.4), inset 0 0 6px rgba(16, 185, 129, 0.25) !important;
+    text-shadow: 0 0 6px rgba(52, 211, 153, 0.75) !important;
+    animation: volume-full-pulse 2s infinite ease-in-out !important;
+}
+
+@keyframes volume-subtle-pulse {
+    0%, 100% {
+        box-shadow: 0 0 6px rgba(245, 158, 11, 0.35), inset 0 0 3px rgba(245, 158, 11, 0.15);
+        border-color: rgba(245, 158, 11, 0.65);
+    }
+    50% {
+        box-shadow: 0 0 12px rgba(245, 158, 11, 0.65), inset 0 0 5px rgba(245, 158, 11, 0.3);
+        border-color: rgba(251, 191, 36, 0.95);
+    }
+}
+
+@keyframes volume-full-pulse {
+    0%, 100% {
+        box-shadow: 0 0 10px rgba(16, 185, 129, 0.65), 0 0 20px rgba(16, 185, 129, 0.35), inset 0 0 5px rgba(16, 185, 129, 0.2);
+        border-color: #10b981;
+    }
+    50% {
+        box-shadow: 0 0 18px rgba(16, 185, 129, 0.95), 0 0 32px rgba(16, 185, 129, 0.6), inset 0 0 8px rgba(16, 185, 129, 0.4);
+        border-color: #34d399;
+    }
 }
 
 .market-card {
@@ -79,6 +137,53 @@
     font-size: 0.66rem !important;
     display: inline !important;
     margin-right: 3px !important;
+}
+
+.vsin-expert-group {
+    font-weight: 800 !important;
+    color: #e9d5ff !important;
+    background: rgba(168, 85, 247, 0.22) !important;
+    border: 1px solid rgba(168, 85, 247, 0.45) !important;
+    padding: 0 4px !important;
+    border-radius: 3px !important;
+    cursor: help !important;
+    position: relative !important;
+    display: inline-block !important;
+    transition: all 0.15s ease !important;
+}
+
+.vsin-expert-group:hover {
+    background: rgba(168, 85, 247, 0.4) !important;
+    color: #ffffff !important;
+    border-color: #c084fc !important;
+}
+
+.vsin-experts-tooltip {
+    visibility: hidden;
+    opacity: 0;
+    position: absolute;
+    bottom: 125%;
+    left: 0;
+    z-index: 120;
+    background: #0f172a;
+    color: #f1f5f9;
+    border: 1px solid #475569;
+    padding: 5px 9px;
+    border-radius: 5px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: normal;
+    min-width: 170px;
+    max-width: 300px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    line-height: 1.3;
+}
+
+.vsin-expert-group:hover .vsin-experts-tooltip {
+    visibility: visible;
+    opacity: 1;
 }
 
 .vsin-text {
@@ -370,11 +475,6 @@ function triggerRefreshScores(btn) {
         <div class="metric-value">{{ summary.combined_wins }}W - {{ summary.combined_losses }}L</div>
         <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
     </div>
-    <div class="metric metric-per-source-record metric-interactive" onclick="window.location.href='?filter=per_source&per_source_thresh={{ selected_per_source_thresh }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(20, 184, 166, 0.45); background: rgba(13, 75, 68, 0.35); cursor: pointer;" title="Click to filter games with average gap &ge;{{ selected_per_source_thresh }} / source (sorted highest to lowest average gap)">
-        <div class="metric-label">🌐 Avg {{ selected_per_source_thresh }}/Src Record</div>
-        <div class="metric-value">{{ summary.per_source_wins }}W - {{ summary.per_source_losses }}L</div>
-        <div class="metric-detail">Win Rate: <strong>{{ summary.per_source_pct }}</strong> <small class="font-xs muted">(Avg &ge; {{ selected_per_source_thresh }}/src)</small></div>
-    </div>
     {% else %}
     <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
         <div class="metric-label">🌳 Decision Tree Plays</div>
@@ -401,30 +501,30 @@ function triggerRefreshScores(btn) {
         </div>
         <div class="metric-detail">Optimal Multi-Sport &amp; Tennis ML Models</div>
     </div>
-    <div class="metric metric-interactive" onclick="window.location.href='?filter=actionable&within=90'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to filter actionable games starting within 90 minutes">
-        <div class="metric-label">⚡ Actionable Games</div>
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to view AI-actionable graded games">
+        <div class="metric-label">⚡ AI-Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
-            <div class="metric-value">{{ summary.actionable_game_count }}</div>
-            {% if summary.actionable_games_list %}
+            <div class="metric-value">{{ summary.ai_graded_game_count }}</div>
+            {% if summary.ai_graded_games_list %}
             <div class="metric-games-preview" onclick="event.stopPropagation()">
-                {% for item in summary.actionable_games_list|slice:":2" %}
+                {% for item in summary.ai_graded_games_list|slice:":2" %}
                     <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
                 {% endfor %}
-                {% if summary.actionable_games_list|length > 2 %}
-                    <button type="button" class="metric-see-more-btn" data-open-modal="actionable">+{{ summary.actionable_games_list|length|add:"-2" }} see more</button>
+                {% if summary.ai_graded_games_list|length > 2 %}
+                    <button type="button" class="metric-see-more-btn" data-open-modal="ai">+{{ summary.ai_graded_games_list|length|add:"-2" }} see more</button>
                 {% endif %}
             </div>
             <div class="metric-popover">
-                <div class="metric-popover-title">⚡ Actionable Games ({{ summary.actionable_game_count }})</div>
+                <div class="metric-popover-title">⚡ AI-Actionable Games ({{ summary.ai_graded_game_count }})</div>
                 <div class="metric-popover-list">
-                    {% for item in summary.actionable_games_list %}
+                    {% for item in summary.ai_graded_games_list %}
                         <a href="#game-{{ item.game_id }}" class="popover-game-item">{{ item.label }}</a>
                     {% endfor %}
                 </div>
             </div>
             {% endif %}
         </div>
-        <div class="metric-detail">VSiN Consensus + Sharp Lean Same Side &ge;30</div>
+        <div class="metric-detail">All AI Graded Games (7.77 Threshold Separation)</div>
     </div>
     <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42); cursor: pointer;" title="Click to filter AI graded games (sorted highest to lowest)">
         <div class="metric-label">🤖 AI Graded Games</div>
@@ -507,9 +607,9 @@ function triggerRefreshScores(btn) {
 {% elif is_ai_filter %}
 <div class="notice" style="background: rgba(168, 85, 247, 0.15); border: 1px solid rgba(168, 85, 247, 0.5); color: #e9d5ff; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
-        <strong>🤖 AI Graded Games Filter:</strong> Showing games with {% if is_beta %}{{ selected_ai_model_label }}{% else %}AI{% endif %} scored picks &ge; {{ selected_ai_thresh|default:'7.8' }} (sorted highest to lowest).
+        <strong>⚡ AI-Actionable Games Filter:</strong> Showing all games graded by AI sorted by AI score with visible 7.77 threshold separation.
     </div>
-    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days }}&sport={{ selected_sport }}&ai_model={{ selected_ai_model }}{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days }}&sport={{ selected_sport }}{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
 </div>
 {% elif is_top_signal_filter %}
 <div class="notice" style="background: rgba(47, 191, 113, 0.15); border: 1px solid rgba(47, 191, 113, 0.5); color: #bbf7d0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
@@ -564,7 +664,6 @@ function triggerRefreshScores(btn) {
             <thead>
                 <tr>
                     <th>Game</th>
-                    <th>Matched Sources</th>
                     <th>Spread Gap</th>
                     <th>Moneyline Gap</th>
                     <th>Total Gap</th>
@@ -590,7 +689,19 @@ function triggerRefreshScores(btn) {
                                     </a>
                                 {% endif %}
                             </div>
-                            <div class="teams">
+                            <div class="sources" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
+                                {% for source in row.source_badges %}
+                                    <span class="pill">{{ source }}</span>
+                                {% empty %}
+                                    <span class="muted" style="font-size: 11px;">None</span>
+                                {% endfor %}
+                                {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
+                                    <span class="pill pill-volume {{ row.volume_glow_class }}" title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                                        💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                                    </span>
+                                {% endif %}
+                            </div>
+                            <div class="teams" style="margin-top: 6px;">
                                 <div class="team">
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
                                         <span style="display: inline-flex; align-items: center;">
@@ -641,31 +752,39 @@ function triggerRefreshScores(btn) {
                             {% if row.dk_id %}
                                 <div class="metric-detail">DK {{ row.dk_id }}</div>
                             {% endif %}
-                            {% if row.vsin_side_picks %}
+                            {% if row.vsin_side_picks_grouped %}
                                 <div class="vsin-pick-list">
                                     <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
-                                    {% for pick in row.vsin_side_picks %}
-                                        <div class="vsin-pick-item"><span class="vsin-expert">{{ pick.expert }}:</span> <span class="vsin-text">{{ pick.text }}</span>{% if pick.score %} <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>{% endif %}</div>
+                                    {% for pick in row.vsin_side_picks_grouped %}
+                                        <div class="vsin-pick-item">
+                                            {% if pick.experts_count > 1 %}
+                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                            {% else %}
+                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                            {% endif %}
+                                            <span class="vsin-text">{{ pick.text }}</span>
+                                            {% if pick.score %}
+                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                            {% endif %}
+                                        </div>
                                     {% endfor %}
                                 </div>
                             {% endif %}
-                        </td>
-                        <td class="sources-cell">
-                            <div class="sources">
-                                {% for source in row.source_badges %}
-                                    <span class="pill">{{ source }}</span>
-                                {% empty %}
-                                    <span class="muted">None</span>
-                                {% endfor %}
-                            </div>
-                            {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
-                                <div class="metric-detail">Pikkit {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets</div>
-                            {% endif %}
-                            {% if row.vsin_total_picks %}
+                            {% if row.vsin_total_picks_grouped %}
                                 <div class="vsin-pick-list">
                                     <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
-                                    {% for pick in row.vsin_total_picks %}
-                                        <div class="vsin-pick-item"><span class="vsin-expert">{{ pick.expert }}:</span> <span class="vsin-text">{{ pick.text }}</span>{% if pick.score %} <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>{% endif %}</div>
+                                    {% for pick in row.vsin_total_picks_grouped %}
+                                        <div class="vsin-pick-item">
+                                            {% if pick.experts_count > 1 %}
+                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                            {% else %}
+                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                            {% endif %}
+                                            <span class="vsin-text">{{ pick.text }}</span>
+                                            {% if pick.score %}
+                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                            {% endif %}
+                                        </div>
                                     {% endfor %}
                                 </div>
                             {% endif %}
@@ -761,9 +880,23 @@ function triggerRefreshScores(btn) {
                             </td>
                         {% endfor %}
                     </tr>
+                    {% if row.is_last_above_ai_line and is_ai_filter %}
+                        <tr class="ai-divider-row">
+                            <td colspan="4" style="text-align: center; padding: 14px 10px !important; background: rgba(30, 27, 75, 0.45); border-top: 2px dashed rgba(234, 179, 8, 0.7); border-bottom: 2px dashed rgba(234, 179, 8, 0.7);">
+                                <div style="display: flex; align-items: center; justify-content: center; gap: 14px;">
+                                    <span style="height: 1px; flex: 1; background: linear-gradient(90deg, transparent, rgba(234, 179, 8, 0.8));"></span>
+                                    <span style="font-weight: 800; font-size: 13px; color: #facc15; text-transform: uppercase; letter-spacing: 0.06em; display: inline-flex; align-items: center; gap: 8px;">
+                                        ⚡ 7.77 AI Score Threshold Line ⚡
+                                        <span style="color: #cbd5e1; font-weight: 500; font-size: 11px; text-transform: none; background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.3); padding: 1px 8px; border-radius: 4px;">Plays below scored &lt; 7.77</span>
+                                    </span>
+                                    <span style="height: 1px; flex: 1; background: linear-gradient(90deg, rgba(234, 179, 8, 0.8), transparent);"></span>
+                                </div>
+                            </td>
+                        </tr>
+                    {% endif %}
                 {% empty %}
                     <tr>
-                        <td class="empty-state" colspan="5">No board rows for {{ selected_date }}.</td>
+                        <td class="empty-state" colspan="4">No board rows for {{ selected_date }}.</td>
                     </tr>
                 {% endfor %}
             </tbody>
@@ -819,25 +952,47 @@ function triggerRefreshScores(btn) {
                             <span class="muted">Home</span>
                         </div>
                     </div>
-                    <div class="mobile-card-submeta">
+                    <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                         {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}
                         {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
-                            <span class="muted font-xs">Pikkit {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets</span>
+                            <span class="pill pill-volume {{ row.volume_glow_class }}" title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
+                                💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                            </span>
                         {% endif %}
                     </div>
-                    {% if row.vsin_side_picks %}
+                    {% if row.vsin_side_picks_grouped %}
                         <div class="vsin-pick-list">
                             <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
-                            {% for pick in row.vsin_side_picks %}
-                                <div class="vsin-pick-item"><span class="vsin-expert">{{ pick.expert }}:</span> <span class="vsin-text">{{ pick.text }}</span>{% if pick.score %} <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>{% endif %}</div>
+                            {% for pick in row.vsin_side_picks_grouped %}
+                                <div class="vsin-pick-item">
+                                    {% if pick.experts_count > 1 %}
+                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                    {% else %}
+                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                    {% endif %}
+                                    <span class="vsin-text">{{ pick.text }}</span>
+                                    {% if pick.score %}
+                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                    {% endif %}
+                                </div>
                             {% endfor %}
                         </div>
                     {% endif %}
-                    {% if row.vsin_total_picks %}
+                    {% if row.vsin_total_picks_grouped %}
                         <div class="vsin-pick-list">
                             <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
-                            {% for pick in row.vsin_total_picks %}
-                                <div class="vsin-pick-item"><span class="vsin-expert">{{ pick.expert }}:</span> <span class="vsin-text">{{ pick.text }}</span>{% if pick.score %} <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>{% endif %}</div>
+                            {% for pick in row.vsin_total_picks_grouped %}
+                                <div class="vsin-pick-item">
+                                    {% if pick.experts_count > 1 %}
+                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                    {% else %}
+                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                    {% endif %}
+                                    <span class="vsin-text">{{ pick.text }}</span>
+                                    {% if pick.score %}
+                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                    {% endif %}
+                                </div>
                             {% endfor %}
                         </div>
                     {% endif %}
@@ -936,6 +1091,16 @@ function triggerRefreshScores(btn) {
                     {% endfor %}
                 </div>
             </div>
+            {% if row.is_last_above_ai_line and is_ai_filter %}
+                <div class="ai-divider-card" style="margin: 18px 0; text-align: center; padding: 12px 14px; background: rgba(30, 27, 75, 0.55); border: 2px dashed rgba(234, 179, 8, 0.7); border-radius: 8px;">
+                    <div style="font-weight: 800; font-size: 12px; color: #facc15; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                        ⚡ 7.77 AI Score Threshold Line ⚡
+                    </div>
+                    <div style="font-size: 11px; color: #cbd5e1; margin-top: 3px;">
+                        Plays below scored &lt; 7.77
+                    </div>
+                </div>
+            {% endif %}
         {% empty %}
             <div class="empty-state">No historical board rows found.</div>
         {% endfor %}

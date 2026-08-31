@@ -324,10 +324,21 @@ def main():
 
         clear_provider_outputs()
         return_codes = {}
-        for provider, script, timeout_env, default_timeout in PROVIDERS:
+        disabled_grok = (REPO_DIR / ".grok_disabled").is_file() or (REPO_DIR / "grok_credits_exhausted.flag").is_file()
+        
+        active_providers = list(PROVIDERS)
+        if disabled_grok:
+            print("[run_pick_pipeline] Grok is disabled (.grok_disabled present). Substituting with GPT-OSS.")
+            active_providers = [
+                (p, s, t, d) if p != "grok" else ("gpt_oss", "gpt-oss-120b.sh", "GPT_OSS_ANALYSIS_TIMEOUT", 1800)
+                for (p, s, t, d) in active_providers
+            ]
+
+        for provider, script, timeout_env, default_timeout in active_providers:
+            provider_dir_name = "gpt-oss" if provider == "gpt_oss" else provider
             print(f"Running {provider} analysis...")
-            return_codes[provider] = run_provider(
-                provider,
+            code = run_provider(
+                provider_dir_name,
                 script,
                 timeout_env,
                 default_timeout,
@@ -336,11 +347,29 @@ def main():
                 args.slack_message_id,
                 context_file,
             )
+            return_codes[provider] = code
+
+            # If grok failed due to 429/credits exhausted or code 42, trigger GPT-OSS fallback immediately
+            if provider == "grok" and (code == 42 or (REPO_DIR / ".grok_disabled").is_file()):
+                print("[run_pick_pipeline] Grok 429 / disabled. Running GPT-OSS as replacement...")
+                oss_code = run_provider(
+                    "gpt-oss",
+                    "gpt-oss-120b.sh",
+                    "GPT_OSS_ANALYSIS_TIMEOUT",
+                    1800,
+                    args.pick,
+                    mid,
+                    args.slack_message_id,
+                    context_file,
+                )
+                return_codes["gpt_oss"] = oss_code
 
         scores = {}
-        for provider, _, _, _ in PROVIDERS:
-            scores[provider] = score_from_file(REPO_DIR / provider / "approval.md")
-            print(f"{provider} score: {scores[provider][0]}")
+        for p in ("openai", "gemini", "claude", "grok", "gpt_oss", "kimi"):
+            p_dir = "gpt-oss" if p == "gpt_oss" else p
+            scores[p] = score_from_file(REPO_DIR / p_dir / "approval.md")
+            if scores[p][0] is not None:
+                print(f"{p} score: {scores[p][0]}")
 
         cursor.execute(
             """
@@ -350,13 +379,22 @@ def main():
                 score_gemini=COALESCE(%s, score_gemini),
                 prediction_gemini_text=COALESCE(%s, prediction_gemini_text),
                 score_claude=COALESCE(%s, score_claude),
-                prediction_claude_text=COALESCE(%s, prediction_claude_text)
+                prediction_claude_text=COALESCE(%s, prediction_claude_text),
+                score_grok=COALESCE(%s, score_grok),
+                prediction_grok_text=COALESCE(%s, prediction_grok_text),
+                score_gpt_oss=COALESCE(%s, score_gpt_oss),
+                gpt_oss_score=COALESCE(%s, gpt_oss_score),
+                prediction_gpt_oss_text=COALESCE(%s, prediction_gpt_oss_text),
+                gpt_oss_text=COALESCE(%s, gpt_oss_text)
             WHERE mid=%s
             """,
             (
-                scores["openai"][0], scores["openai"][1],
-                scores["gemini"][0], scores["gemini"][1],
-                scores["claude"][0], scores["claude"][1],
+                scores.get("openai", (None, None))[0], scores.get("openai", (None, None))[1],
+                scores.get("gemini", (None, None))[0], scores.get("gemini", (None, None))[1],
+                scores.get("claude", (None, None))[0], scores.get("claude", (None, None))[1],
+                scores.get("grok", (None, None))[0], scores.get("grok", (None, None))[1],
+                scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
+                scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
                 mid,
             ),
         )

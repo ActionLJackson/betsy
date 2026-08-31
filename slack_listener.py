@@ -671,6 +671,22 @@ def process_event(client, req):
             print(f"Error updating DB for PASS: {e}")
             add_slack_reaction(channel_id, message_ts, "warning")
 
+    elif "clone_to_sport" in action_id:
+        val_str = action.get("value") or "{}"
+        try:
+            val_obj = json.loads(val_str)
+            target_chan = val_obj.get("target_channel")
+            alert_line = val_obj.get("line") or ""
+            if target_chan and alert_line:
+                print(f"Cloning alert to #{target_chan}...")
+                post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
+                cmd = [sys.executable, post_slack_py, "--alert", alert_line, target_chan]
+                subprocess.Popen(cmd, cwd=REPO_DIR)
+                add_slack_reaction(channel_id, message_ts, "white_check_mark")
+        except Exception as e:
+            print(f"Error cloning alert to sport channel: {e}")
+            add_slack_reaction(channel_id, message_ts, "warning")
+
 if __name__ == "__main__":
     print("Connecting Socket Mode client to Slack...")
     socket_client.socket_mode_request_listeners.append(process_event)

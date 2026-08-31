@@ -56,8 +56,35 @@ PROVIDERS = {
         "timeout_env": "GROK_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
+    "gpt_oss": {
+        "label": "GPT-OSS 120B",
+        "directory": "gpt-oss",
+        "script": "gpt-oss-120b.sh",
+        "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
+        "default_timeout": 1800,
+    },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
+DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "claude", "grok")
+
+
+def is_grok_disabled():
+    return (REPO_DIR / ".grok_disabled").is_file() or (REPO_DIR / "grok_credits_exhausted.flag").is_file()
+
+
+def set_grok_disabled(reason="429 / resources exhausted"):
+    marker = REPO_DIR / ".grok_disabled"
+    try:
+        marker.write_text(
+            f"Grok disabled due to {reason} at {timezone.now().isoformat()}.\n"
+            f"To re-enable Grok once credits are added, delete this file: rm .grok_disabled\n",
+            encoding="utf-8",
+        )
+        print(f"[grok] Created .grok_disabled marker ({reason}).", file=sys.stderr)
+    except Exception as exc:
+        print(f"[grok] Warning: Failed writing .grok_disabled: {exc}", file=sys.stderr)
+
+
 ACTIVE_STATUSES = (
     ModelAnalysisAttempt.STATUS_PENDING,
     ModelAnalysisAttempt.STATUS_RUNNING,
@@ -269,7 +296,15 @@ def create_attempt(snapshot, provider, requested_by=None):
 
 def queue_all_providers(snapshot, requested_by=None):
     attempt_ids = []
-    for provider in PROVIDER_ORDER:
+    providers_to_queue = list(DEFAULT_ACTIVE_PROVIDERS)
+    if is_grok_disabled():
+        # Fall back from grok to gpt_oss when grok is disabled/exhausted
+        providers_to_queue = [p if p != "grok" else "gpt_oss" for p in providers_to_queue]
+        # Deduplicate
+        seen = set()
+        providers_to_queue = [p for p in providers_to_queue if not (p in seen or seen.add(p))]
+
+    for provider in providers_to_queue:
         attempt, created = create_attempt(snapshot, provider, requested_by)
         if created:
             attempt_ids.append(attempt.pk)
@@ -371,6 +406,25 @@ def run_attempts(attempt_ids):
 def run_attempt(attempt_id):
     attempt = ModelAnalysisAttempt.objects.select_related("snapshot").get(pk=attempt_id)
     provider = PROVIDERS[attempt.provider]
+
+    # If Grok is requested but disabled via marker file, skip and launch GPT-OSS fallback
+    if attempt.provider == "grok" and is_grok_disabled():
+        now = timezone.now()
+        ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+            status=ModelAnalysisAttempt.STATUS_FAILED,
+            started_at=now,
+            completed_at=now,
+            error_message="Grok skipped (.grok_disabled marker active - credits exhausted). Falling back to GPT-OSS.",
+        )
+        # Ensure GPT-OSS is triggered as fallback under its own provider (clean DB isolation)
+        has_oss = ModelAnalysisAttempt.objects.filter(
+            snapshot_id=attempt.snapshot_id,
+            provider="gpt_oss"
+        ).exists()
+        if not has_oss:
+            queue_provider(attempt.snapshot, "gpt_oss", requested_by=attempt.requested_by)
+        return
+
     now = timezone.now()
     ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
         status=ModelAnalysisAttempt.STATUS_RUNNING,
@@ -446,6 +500,19 @@ def run_attempt(attempt_id):
                 content = approval_path.read_text(encoding="utf-8", errors="replace").strip()
             if proc.returncode != 0 or not content:
                 error = output_tail or f"{provider['label']} exited with code {proc.returncode}."
+                
+                # Check for Grok 429 / exhaustion in output
+                if attempt.provider == "grok":
+                    err_lower = (output_tail or "").lower()
+                    if any(m in err_lower for m in ("429", "resource_exhausted", "resourceexhausted", "credits", "quota", "balance", "too many requests")):
+                        set_grok_disabled("429 / resources exhausted")
+                        has_oss = ModelAnalysisAttempt.objects.filter(
+                            snapshot_id=attempt.snapshot_id,
+                            provider="gpt_oss"
+                        ).exists()
+                        if not has_oss:
+                            queue_provider(attempt.snapshot, "gpt_oss", requested_by=attempt.requested_by)
+
                 ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
                     status=ModelAnalysisAttempt.STATUS_FAILED,
                     error_message=error,
@@ -776,6 +843,33 @@ def build_analysis_queue_model_correlation(days=30):
     from collections import defaultdict
     from datetime import timedelta
 
+    SCORE_TIER_SPECS = [
+        ('ge_78', '≥ 7.8', lambda s: s >= 7.8, 'rgba(34, 197, 94, 0.16)', '#4ade80'),
+        ('ge_90', '≥ 9.0', lambda s: s >= 9.0, 'rgba(16, 185, 129, 0.22)', '#34d399'),
+        ('86_90', '8.6 – 8.9', lambda s: 8.6 <= s < 9.0, 'rgba(34, 197, 94, 0.14)', '#4ade80'),
+        ('82_86', '8.2 – 8.5', lambda s: 8.2 <= s < 8.6, 'rgba(34, 197, 94, 0.10)', '#6ee7b7'),
+        ('78_82', '7.8 – 8.1', lambda s: 7.8 <= s < 8.2, 'rgba(34, 197, 94, 0.07)', '#86efac'),
+        ('74_78', '7.4 – 7.7', lambda s: 7.4 <= s < 7.8, 'rgba(34, 197, 94, 0.05)', '#a7f3d0'),
+        ('70_74', '7.0 – 7.3', lambda s: 7.0 <= s < 7.4, 'rgba(59, 130, 246, 0.08)', '#93c5fd'),
+        ('66_70', '6.6 – 6.9', lambda s: 6.6 <= s < 7.0, 'rgba(59, 130, 246, 0.04)', '#bfdbfe'),
+        ('62_66', '6.2 – 6.5', lambda s: 6.2 <= s < 6.6, 'rgba(255, 255, 255, 0.03)', '#cbd5e1'),
+        ('58_62', '5.8 – 6.1', lambda s: 5.8 <= s < 6.2, 'rgba(234, 179, 8, 0.05)', '#fde047'),
+        ('54_58', '5.4 – 5.7', lambda s: 5.4 <= s < 5.8, 'rgba(234, 179, 8, 0.08)', '#fcd34d'),
+        ('50_54', '5.0 – 5.3', lambda s: 5.0 <= s < 5.4, 'rgba(249, 115, 22, 0.08)', '#fb923c'),
+        ('46_50', '4.6 – 4.9', lambda s: 4.6 <= s < 5.0, 'rgba(244, 63, 94, 0.06)', '#f87171'),
+        ('42_46', '4.2 – 4.5', lambda s: 4.2 <= s < 4.6, 'rgba(244, 63, 94, 0.09)', '#ef4444'),
+        ('38_42', '3.8 – 4.1', lambda s: 3.8 <= s < 4.2, 'rgba(239, 68, 68, 0.12)', '#dc2626'),
+        ('34_38', '3.4 – 3.7', lambda s: 3.4 <= s < 3.8, 'rgba(220, 38, 38, 0.15)', '#b91c1c'),
+        ('30_34', '3.0 – 3.3', lambda s: 3.0 <= s < 3.4, 'rgba(185, 28, 28, 0.18)', '#ef4444'),
+        ('le_30', '< 3.0', lambda s: s < 3.0, 'rgba(153, 27, 27, 0.22)', '#fca5a5'),
+    ]
+
+    tier_headers = [
+        {'key': spec[0], 'label': spec[1], 'bg': spec[3], 'color': spec[4]}
+        for spec in SCORE_TIER_SPECS
+    ]
+    days_lbl = 'Last 14 Days' if days == 14 else ('Last 30 Days' if days == 30 else (f'Last {days} Days' if days else 'All Time'))
+
     cutoff = timezone.now() - timedelta(days=days) if days else None
     if cutoff:
         snap_qs = GameAnalysisSnapshot.objects.filter(created_at__gte=cutoff).values('id', 'sports_data_id', 'market', 'pick', 'created_at')
@@ -786,18 +880,45 @@ def build_analysis_queue_model_correlation(days=30):
     game_ids = list({s['sports_data_id'] for s in snap_map.values()})
 
     if not game_ids:
-        return {'model_rows': [], 'total_graded': 0, 'days': days}
+        return {
+            'model_rows': [],
+            'tier_headers': tier_headers,
+            'total_graded': 0,
+            'days': days,
+            'days_label': days_lbl,
+        }
 
     games = {}
     try:
         with transaction.atomic():
             with connection.cursor() as cur:
                 cur.execute('''
-                    SELECT id, is_final, cover, cover_ml, cover_t, sport, away_team, home_team
+                    SELECT id, is_final, cover, cover_ml, cover_t, sport, away_team, home_team,
+                           home_score, away_score, close, close_spread_pk, close_t, close_total_pk,
+                           home_reg_score, away_reg_score
                     FROM sports.data
                     WHERE id = ANY(%s) AND is_final = true;
                 ''', [game_ids])
-                games = {r[0]: {'is_final': r[1], 'cover': r[2], 'cover_ml': r[3], 'cover_t': r[4], 'sport': r[5], 'away': r[6], 'home': r[7]} for r in cur.fetchall()}
+                games = {
+                    r[0]: {
+                        'is_final': r[1],
+                        'cover': r[2],
+                        'cover_ml': r[3],
+                        'cover_t': r[4],
+                        'sport': r[5],
+                        'away': r[6],
+                        'home': r[7],
+                        'home_score': r[8],
+                        'away_score': r[9],
+                        'close': r[10],
+                        'close_spread_pk': r[11],
+                        'close_t': r[12],
+                        'close_total_pk': r[13],
+                        'home_reg_score': r[14],
+                        'away_reg_score': r[15],
+                    }
+                    for r in cur.fetchall()
+                }
     except Exception:
         games = {}
 
@@ -811,20 +932,85 @@ def build_analysis_queue_model_correlation(days=30):
 
         outcome = None
         if mkey == 'spread':
-            cov = g['cover']
-            if cov == 1.0: outcome = 'win' if pick == 'home' else 'loss'
-            elif cov == 0.0: outcome = 'win' if pick == 'away' else 'loss'
-            elif cov == 0.5: outcome = 'push'
+            cov = g.get('cover')
+            if cov is not None:
+                if cov > 0:
+                    outcome = 'win' if pick == 'home' else 'loss'
+                elif cov < 0:
+                    outcome = 'win' if pick == 'away' else 'loss'
+                else:
+                    outcome = 'push'
+            else:
+                h = g.get('home_score')
+                a = g.get('away_score')
+                if h is not None and a is not None:
+                    sp_str = (g.get('sport') or '').upper()
+                    if sp_str in ('UFC', 'MMA'):
+                        if float(h) > float(a):
+                            outcome = 'win' if pick == 'home' else 'loss'
+                        elif float(a) > float(h):
+                            outcome = 'win' if pick == 'away' else 'loss'
+                        else:
+                            outcome = 'push'
+                    else:
+                        sp = float(g.get('close_spread_pk') or g.get('close') or 0.0)
+                        if (float(h) + sp) > float(a):
+                            outcome = 'win' if pick == 'home' else 'loss'
+                        elif (float(h) + sp) < float(a):
+                            outcome = 'win' if pick == 'away' else 'loss'
+                        else:
+                            outcome = 'push'
         elif mkey == 'moneyline':
-            cov = g['cover_ml']
-            if cov == 1.0: outcome = 'win' if pick == 'home' else 'loss'
-            elif cov == 0.0: outcome = 'win' if pick == 'away' else 'loss'
-            elif cov == 0.5: outcome = 'push'
+            cov = g.get('cover_ml')
+            if cov is not None:
+                if cov > 0:
+                    outcome = 'win' if pick == 'home' else 'loss'
+                elif cov < 0:
+                    outcome = 'win' if pick == 'away' else 'loss'
+                else:
+                    outcome = 'push'
+            else:
+                h = g.get('home_score')
+                a = g.get('away_score')
+                if h is not None and a is not None:
+                    sp_str = (g.get('sport') or '').upper()
+                    if sp_str in ('TEN', 'TENNIS'):
+                        hr = g.get('home_reg_score')
+                        ar = g.get('away_reg_score')
+                        if hr is not None and ar is not None and (hr > 0 or ar > 0):
+                            if hr > ar:
+                                outcome = 'win' if pick == 'home' else 'loss'
+                            elif ar > hr:
+                                outcome = 'win' if pick == 'away' else 'loss'
+                            else:
+                                outcome = 'push'
+                    if outcome is None:
+                        if float(h) > float(a):
+                            outcome = 'win' if pick == 'home' else 'loss'
+                        elif float(a) > float(h):
+                            outcome = 'win' if pick == 'away' else 'loss'
+                        else:
+                            outcome = 'push'
         elif mkey == 'total':
-            cov = g['cover_t']
-            if cov == 1.0: outcome = 'win' if pick == 'over' else 'loss'
-            elif cov == 0.0: outcome = 'win' if pick == 'under' else 'loss'
-            elif cov == 0.5: outcome = 'push'
+            cov = g.get('cover_t')
+            if cov is not None:
+                if cov > 0:
+                    outcome = 'win' if pick == 'over' else 'loss'
+                elif cov < 0:
+                    outcome = 'win' if pick == 'under' else 'loss'
+                else:
+                    outcome = 'push'
+            else:
+                h = g.get('home_score')
+                a = g.get('away_score')
+                if h is not None and a is not None:
+                    tot = float(g.get('close_total_pk') or g.get('close_t') or 0.0)
+                    if (float(h) + float(a)) > tot:
+                        outcome = 'win' if pick == 'over' else 'loss'
+                    elif (float(h) + float(a)) < tot:
+                        outcome = 'win' if pick == 'under' else 'loss'
+                    else:
+                        outcome = 'push'
 
         if outcome and outcome != 'push':
             snapshot_results[s_id] = {
@@ -833,9 +1019,9 @@ def build_analysis_queue_model_correlation(days=30):
             }
 
     provider_labels = {
-        'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, Grok, OpenAI)',
-        'curr_4_avg': 'Current 4 Models Consensus (Gemini, Claude, Grok, OpenAI)',
         'avg': 'All-Model Consensus (Historical Avg)',
+        'curr_4_avg': 'Current 4 Models Consensus (Gemini, Claude, Grok, OpenAI)',
+        'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, Grok, OpenAI)',
         'openai': 'OpenAI',
         'gemini': 'Gemini',
         'claude': 'Claude Opus 4.6',
@@ -855,11 +1041,19 @@ def build_analysis_queue_model_correlation(days=30):
             'wins': 0,
             'losses': 0,
             'tiers': {
-                'high': {'label': '≥ 8.0', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
-                'med_high': {'label': '7.0 - 7.9', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
-                'med': {'label': '6.0 - 6.9', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
-                'low': {'label': '< 6.0', 'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0},
+                spec[0]: {
+                    'key': spec[0],
+                    'label': spec[1],
+                    'wins': 0,
+                    'losses': 0,
+                    'total': 0,
+                    'pct': 0.0,
+                    'bg': spec[3],
+                    'color': spec[4],
+                }
+                for spec in SCORE_TIER_SPECS
             },
+            'fade_le3': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
             'fade_le4': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
             'fade_le5': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
             'fade_le6': {'wins': 0, 'losses': 0, 'total': 0, 'pct': 0.0, 'record': '0W - 0L'},
@@ -882,13 +1076,23 @@ def build_analysis_queue_model_correlation(days=30):
         else:
             d['losses'] += 1
 
-        tier_k = 'high' if sc >= 8.0 else ('med_high' if sc >= 7.0 else ('med' if sc >= 6.0 else 'low'))
-        t = d['tiers'][tier_k]
-        t['total'] += 1
-        if is_win == 1:
-            t['wins'] += 1
-        else:
-            t['losses'] += 1
+        for spec in SCORE_TIER_SPECS:
+            tier_k, _, tier_fn, _, _ = spec
+            if tier_fn(sc):
+                t = d['tiers'][tier_k]
+                t['total'] += 1
+                if is_win == 1:
+                    t['wins'] += 1
+                else:
+                    t['losses'] += 1
+
+        # Fade score <= 3.0
+        if sc <= 3.0:
+            d['fade_le3']['total'] += 1
+            if is_win == 0:
+                d['fade_le3']['wins'] += 1
+            else:
+                d['fade_le3']['losses'] += 1
 
         # Fade score <= 4.0
         if sc <= 4.0:
@@ -936,20 +1140,20 @@ def build_analysis_queue_model_correlation(days=30):
                 c4_scores_list.append(sc)
                 c4_provs_present.add(prov)
 
-        # 1. When all 4 current models scored (gemini, claude, grok, openai)
-        if CURRENT_4_MODELS.issubset(c4_provs_present) and len(c4_scores_list) >= 4:
-            avg_c4_all = sum(c4_scores_list) / len(c4_scores_list)
-            record_score('curr_4_all', avg_c4_all, is_win)
+        # 1. Consensus Average across all completed models
+        if scores_list:
+            avg_sc = sum(scores_list) / len(scores_list)
+            record_score('avg', avg_sc, is_win)
 
-        # 2. Average of current 4 models (when at least 1 is present)
+        # 2. Average of current 4 models
         if c4_scores_list:
             avg_c4 = sum(c4_scores_list) / len(c4_scores_list)
             record_score('curr_4_avg', avg_c4, is_win)
 
-        # 3. All models consensus average
-        if scores_list:
-            avg_sc = sum(scores_list) / len(scores_list)
-            record_score('avg', avg_sc, is_win)
+        # 3. All 4 current models present (gemini, claude, grok, openai)
+        if CURRENT_4_MODELS.issubset(c4_provs_present) and len(c4_scores_list) >= 4:
+            avg_c4_all = sum(c4_scores_list) / len(c4_scores_list)
+            record_score('curr_4_all', avg_c4_all, is_win)
 
     def calc_corr(pairs):
         if len(pairs) < 3:
@@ -975,11 +1179,15 @@ def build_analysis_queue_model_correlation(days=30):
         r = calc_corr(d['scores'])
         r_fmt = f'{r:+.3f}' if r is not None else '-'
 
-        for tk, t in d['tiers'].items():
+        tier_list = []
+        for spec in SCORE_TIER_SPECS:
+            tk = spec[0]
+            t = d['tiers'][tk]
             t['pct'] = round(t['wins'] / t['total'] * 100.0, 1) if t['total'] > 0 else 0.0
             t['record'] = f"{t['wins']}W - {t['losses']}L"
+            tier_list.append(t)
 
-        for fk in ('fade_le4', 'fade_le5', 'fade_le6'):
+        for fk in ('fade_le3', 'fade_le4', 'fade_le5', 'fade_le6'):
             f = d[fk]
             f['pct'] = round(f['wins'] / f['total'] * 100.0, 1) if f['total'] > 0 else 0.0
             f['record'] = f"{f['wins']}W - {f['losses']}L"
@@ -992,23 +1200,32 @@ def build_analysis_queue_model_correlation(days=30):
             'win_pct': pct,
             'correlation': r,
             'correlation_str': r_fmt,
+            'tier_list': tier_list,
             'tiers': d['tiers'],
+            'fade_le3': d['fade_le3'],
             'fade_le4': d['fade_le4'],
             'fade_le5': d['fade_le5'],
             'fade_le6': d['fade_le6'],
         })
 
     def sort_order(x):
-        if x['provider'] == 'curr_4_all': return (0, -x['total'])
+        if x['provider'] == 'avg': return (0, -x['total'])
         if x['provider'] == 'curr_4_avg': return (1, -x['total'])
-        if x['provider'] == 'avg': return (2, -x['total'])
+        if x['provider'] == 'curr_4_all': return (2, -x['total'])
         return (3, -x['total'])
 
     model_rows.sort(key=sort_order)
+    tier_headers = [
+        {'key': spec[0], 'label': spec[1], 'bg': spec[3], 'color': spec[4]}
+        for spec in SCORE_TIER_SPECS
+    ]
+    days_lbl = 'Last 14 Days' if days == 14 else ('Last 30 Days' if days == 30 else (f'Last {days} Days' if days else 'All Time'))
     return {
         'model_rows': model_rows,
+        'tier_headers': tier_headers,
         'total_graded': len(snapshot_results),
         'days': days,
+        'days_label': days_lbl,
     }
 
 

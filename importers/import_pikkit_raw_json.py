@@ -85,9 +85,31 @@ def safe_extract_closing_line(raw_cl):
 
 def safe_extract_line_movement(raw_lm):
     if isinstance(raw_lm, dict):
-        return raw_lm.get('spread_change'), raw_lm.get('total_change'), raw_lm.get('ml_change')
+        sp = raw_lm.get('spread_change')
+        if sp is None and isinstance(raw_lm.get('spread'), dict):
+            sp = raw_lm['spread'].get('change')
+            
+        tot = raw_lm.get('total_change')
+        if tot is None and isinstance(raw_lm.get('total'), dict):
+            tot = raw_lm['total'].get('change')
+            
+        ml = raw_lm.get('ml_change') or raw_lm.get('moneyline_change')
+        if ml is None and isinstance(raw_lm.get('moneyline'), dict):
+            ml = raw_lm['moneyline'].get('change')
+            
+        return sp, tot, ml
     elif isinstance(raw_lm, list) and raw_lm and isinstance(raw_lm[0], dict):
-        return raw_lm[0].get('spread_change'), raw_lm[0].get('total_change'), raw_lm[0].get('ml_change')
+        item = raw_lm[0]
+        sp = item.get('spread_change')
+        if sp is None and isinstance(item.get('spread'), dict):
+            sp = item['spread'].get('change')
+        tot = item.get('total_change')
+        if tot is None and isinstance(item.get('total'), dict):
+            tot = item['total'].get('change')
+        ml = item.get('ml_change') or item.get('moneyline_change')
+        if ml is None and isinstance(item.get('moneyline'), dict):
+            ml = item['moneyline'].get('change')
+        return sp, tot, ml
     return None, None, None
 
 

@@ -838,10 +838,34 @@ def build_alert_analysis_actions(pick, line):
         })
     elements.append({
         "type": "button",
-        "text": {"type": "plain_text", "text": "⚡ Actionable Alerts", "emoji": True},
-        "url": "https://betsy.gpt-bet.com/?filter=actionable&within=30",
+        "text": {"type": "plain_text", "text": "⚡ AI-actionable games", "emoji": True},
+        "url": "https://betsy.gpt-bet.com/?filter=ai",
         "action_id": f"view_board_{mid}",
     })
+
+    sport_str = (pick.get("sport") or "").upper()
+    sport_chan_map = {
+        "MLB": "mlb", "BASEBALL": "mlb",
+        "TEN": "tennis", "TENNIS": "tennis", "ATP": "tennis", "WTA": "tennis",
+        "CFB": "cfb", "NCAAF": "cfb", "NCAAFB": "cfb",
+        "NFL": "nfl", "FOOTBALL": "nfl",
+        "NHL": "hockey", "HOCKEY": "hockey",
+        "NBA": "nba", "BASKETBALL": "nba",
+        "WNBA": "wnba", "WNB": "wnba",
+        "CBB": "cbb", "NCAAB": "cbb",
+        "UFC": "ufc", "MMA": "ufc", "BOX": "ufc", "BOXING": "ufc",
+        "CBA": "cbase", "CBASE": "cbase",
+        "SOC": "world-cup", "SOCCER": "world-cup",
+        "OLY": "olympics", "OLYMPICS": "olympics",
+    }
+    target_chan = sport_chan_map.get(sport_str)
+    if target_chan:
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": f"📢 Post to #{target_chan}", "emoji": True},
+            "action_id": f"clone_to_sport_{mid}",
+            "value": json.dumps({"target_channel": target_chan, "line": line}),
+        })
     return {
         "type": "actions",
         "elements": elements

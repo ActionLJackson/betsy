@@ -624,31 +624,35 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             msg = " ".join(part for part in msg_parts if part).strip()
 
-            alert_channel = channel
-            if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
-                alert_channel = "mlb"
-            elif sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN"):
-                alert_channel = "tennis"
-            elif sport_prefix in ("CFB", "NCAAF", "NCAAFB") or sport_prefix.startswith("CFB") or sport_prefix.startswith("NCAAF"):
-                alert_channel = "cfb"
-            elif sport_prefix in ("NFL", "FOOTBALL") or sport_prefix.startswith("NFL"):
-                alert_channel = "nfl"
-            elif sport_prefix in ("NHL", "HOCKEY") or sport_prefix.startswith("NHL"):
-                alert_channel = "hockey"
-            elif sport_prefix in ("NBA", "BASKETBALL") or sport_prefix.startswith("NBA"):
-                alert_channel = "nba"
-            elif sport_prefix in ("WNBA", "WNB") or sport_prefix.startswith("WNB"):
-                alert_channel = "wnba"
-            elif sport_prefix in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_prefix.startswith("CBB") or sport_prefix.startswith("NCAAB"):
-                alert_channel = "cbb"
-            elif sport_prefix in ("UFC", "MMA", "BOX", "BOXING") or sport_prefix.startswith("UFC") or sport_prefix.startswith("BOX"):
-                alert_channel = "ufc"
-            elif sport_prefix in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_prefix.startswith("CBA"):
-                alert_channel = "cbase"
-            elif sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC"):
-                alert_channel = "world-cup"
-            elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
-                alert_channel = "olympics"
+            # Pure threshold alerts (>17.5 per source, >25 side, >35 TT) go to #betsy-bb; Decision Tree alerts go to sport channels
+            if trig_type in ("side", "total", "tt"):
+                alert_channel = "betsy-bb"
+            else:
+                alert_channel = channel
+                if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
+                    alert_channel = "mlb"
+                elif sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN"):
+                    alert_channel = "tennis"
+                elif sport_prefix in ("CFB", "NCAAF", "NCAAFB") or sport_prefix.startswith("CFB") or sport_prefix.startswith("NCAAF"):
+                    alert_channel = "cfb"
+                elif sport_prefix in ("NFL", "FOOTBALL") or sport_prefix.startswith("NFL"):
+                    alert_channel = "nfl"
+                elif sport_prefix in ("NHL", "HOCKEY") or sport_prefix.startswith("NHL"):
+                    alert_channel = "hockey"
+                elif sport_prefix in ("NBA", "BASKETBALL") or sport_prefix.startswith("NBA"):
+                    alert_channel = "nba"
+                elif sport_prefix in ("WNBA", "WNB") or sport_prefix.startswith("WNB"):
+                    alert_channel = "wnba"
+                elif sport_prefix in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_prefix.startswith("CBB") or sport_prefix.startswith("NCAAB"):
+                    alert_channel = "cbb"
+                elif sport_prefix in ("UFC", "MMA", "BOX", "BOXING") or sport_prefix.startswith("UFC") or sport_prefix.startswith("BOX"):
+                    alert_channel = "ufc"
+                elif sport_prefix in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_prefix.startswith("CBA"):
+                    alert_channel = "cbase"
+                elif sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC"):
+                    alert_channel = "world-cup"
+                elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
+                    alert_channel = "olympics"
 
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 

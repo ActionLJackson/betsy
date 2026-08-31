@@ -429,7 +429,7 @@ def main():
     parser.add_argument("--within-minutes", type=int, default=30, help="Only fetch unstarted games starting within N minutes of start time (default: 30)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
-    parser.add_argument("--sleep", "--delay", type=float, default=8.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 2.0)")
+    parser.add_argument("--sleep", "--delay", type=float, default=9.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 9.0s)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

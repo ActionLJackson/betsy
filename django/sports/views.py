@@ -58,6 +58,7 @@ from .board import (
     is_unanimous_vsin_game,
     parse_board_date,
     parse_top_signal_threshold,
+    prepare_ai_filter_rows,
     sort_board_rows,
     summarize_rows,
 )
@@ -489,13 +490,13 @@ def _render_board(request, is_historical=False, is_beta=False):
         min_tt_gap = 150
 
     today_dt = date.today()
-    selected_days = "today_yesterday"
+    selected_days = "14" if is_historical else "today_yesterday"
     days_choices = [
+        ("14", "Last 14 Days"),
         ("today_yesterday", "Today (final) + Yesterday"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
-        ("14", "Last 14 Days"),
         ("30", "Last 30 Days"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
@@ -504,10 +505,10 @@ def _render_board(request, is_historical=False, is_beta=False):
     end_date = None
 
     if is_historical:
-        days_str = (request.GET.get("days") or "today_yesterday").strip().lower()
+        days_str = (request.GET.get("days") or "14").strip().lower()
         valid_days_keys = {c[0] for c in days_choices}
         if days_str not in valid_days_keys:
-            days_str = "today_yesterday"
+            days_str = "14"
         selected_days = days_str
 
         if days_str == "2025_health_nfl_nba":
@@ -726,7 +727,8 @@ def _render_board(request, is_historical=False, is_beta=False):
                 now_dt = timezone.now()
                 rows = [r for r in rows if is_actionable_game(r, window_minutes=within_minutes, now=now_dt)]
             elif is_ai_filter:
-                rows = [r for r in rows if is_ai_graded_game(r, thresh=selected_ai_thresh, model_type=effective_model)]
+                rows = [r for r in rows if is_ai_graded_game(r, thresh=0.0, model_type=effective_model)]
+                rows = prepare_ai_filter_rows(rows, threshold=7.77)
             elif is_top_signal_filter:
                 rows = [r for r in rows if is_top_signal_game(r, thresh=selected_thresh_key)]
             elif is_combined_filter:
@@ -742,7 +744,8 @@ def _render_board(request, is_historical=False, is_beta=False):
                 summary_data["game_count"] = len(rows)
                 summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
 
-            rows = sort_board_rows(rows, selected_sort)
+            if not is_ai_filter:
+                rows = sort_board_rows(rows, selected_sort)
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
 
@@ -1181,7 +1184,25 @@ def analysis_queue(request):
     else:  # score_desc (default)
         queue_rows.sort(key=lambda r: (r['avg_score'] if r['avg_score'] is not None else -1.0, r['snapshot'].created_at or datetime.min), reverse=True)
 
-    correlation_data = build_analysis_queue_model_correlation()
+    selected_days = request.GET.get("days") or "14"
+    if selected_days.lower() in ("all", "all_time", "none"):
+        corr_days = None
+        selected_days = "all"
+    else:
+        try:
+            corr_days = int(selected_days)
+            selected_days = str(corr_days)
+        except (ValueError, TypeError):
+            corr_days = 14
+            selected_days = "14"
+
+    days_choices = [
+        ("14", "Last 14 Days"),
+        ("30", "Last 30 Days"),
+        ("all", "All Time"),
+    ]
+
+    correlation_data = build_analysis_queue_model_correlation(days=corr_days)
 
     context = {
         'rows': queue_rows[:50],
@@ -1190,6 +1211,8 @@ def analysis_queue(request):
         'scope_choices': scope_choices,
         'selected_sort': selected_sort,
         'sort_choices': sort_choices,
+        'selected_days': selected_days,
+        'days_choices': days_choices,
         'correlation_data': correlation_data,
     }
     return render(request, 'sports/analysis_queue.html', context)

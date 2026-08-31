@@ -406,6 +406,61 @@ def shorten_vsin_pick_display_text(text):
     return txt
 
 
+def group_vsin_picks(picks):
+    """
+    Groups duplicate VSiN picks with the same selection/text into a single entry.
+    If multiple experts made the same pick, displays '<N> Experts:' and provides
+    the comma-separated list of expert names in 'experts_csv' for hover expansion.
+    """
+    if not picks:
+        return []
+
+    from collections import OrderedDict
+    grouped = OrderedDict()
+
+    for p in picks:
+        text = (p.get("text") or "").strip()
+        key = text.lower()
+        if key not in grouped:
+            grouped[key] = {
+                "text": text,
+                "experts": [p.get("expert") or "Unknown"],
+                "scores": [p.get("score")] if p.get("score") is not None else [],
+                "is_prop": p.get("is_prop", False),
+            }
+        else:
+            exp = p.get("expert") or "Unknown"
+            if exp not in grouped[key]["experts"]:
+                grouped[key]["experts"].append(exp)
+            if p.get("score") is not None:
+                grouped[key]["scores"].append(p.get("score"))
+
+    result = []
+    for item in grouped.values():
+        experts = item["experts"]
+        scores = item["scores"]
+        avg_score = round(sum(scores) / len(scores), 1) if scores else None
+        experts_count = len(experts)
+        experts_csv = ", ".join(experts)
+
+        if experts_count == 1:
+            expert_label = f"{experts[0]}:"
+        else:
+            expert_label = f"{experts_count} Experts:"
+
+        result.append({
+            "text": item["text"],
+            "expert": experts[0] if experts_count == 1 else f"{experts_count} Experts",
+            "expert_label": expert_label,
+            "experts_count": experts_count,
+            "experts_csv": experts_csv,
+            "experts_list": experts,
+            "score": avg_score,
+            "is_prop": item["is_prop"],
+        })
+    return result
+
+
 def attach_vsin_picks(rows, model_type="moe"):
     if not rows:
         return
@@ -597,6 +652,9 @@ def attach_vsin_picks(rows, model_type="moe"):
                 side_picks.append(p)
         r["vsin_side_picks"] = side_picks
         r["vsin_total_picks"] = total_picks
+        r["vsin_side_picks_grouped"] = group_vsin_picks(side_picks)
+        r["vsin_total_picks_grouped"] = group_vsin_picks(total_picks)
+        r["vsin_picks_grouped"] = group_vsin_picks(picks)
 
         if picks:
             tooltip_lines = [f"{len(picks)} VSiN Expert Pick{'s' if len(picks) > 1 else ''}:"]
@@ -914,6 +972,7 @@ def normalize_board_row(raw):
         "tickets_pk": raw.get("tickets_pk"),
         "raw_wager_sum": float(raw.get("wager_sum") or 0.0),
         "raw_total_wagered_pk": float(raw.get("total_wagered_pk") or 0.0),
+        "volume_glow_class": "volume-glow-1m" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 1000000.0 else ("volume-glow-100k" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 100000.0 else ("volume-glow-30k" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 30000.0 else "volume-glow-none")),
         "markets": markets,
         "source_badges": source_badges,
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
@@ -1537,6 +1596,79 @@ def is_unanimous_vsin_game(row):
         if cons and cons.get("agrees") and m.get("vsin_consensus_side"):
             return True
     return False
+
+
+def prepare_ai_filter_rows(rows, threshold=7.77):
+    """
+    When filter=ai is active:
+    1. Keeps all games that have at least one AI grade (> 0).
+    2. If a game has plays on opposite sides of 7.77 (e.g. Total >= 7.77 and Spread < 7.77),
+       duplicates the row so one copy is shown in the >= 7.77 group and one copy is shown
+       in the < 7.77 group.
+    3. Sorts each group descending by AI score.
+    4. Marks is_last_above_ai_line on the last row of the >= 7.77 group.
+    """
+    top_rows = []
+    below_rows = []
+
+    for r in rows:
+        high_scores = []
+        low_scores = []
+        for m in r.get("markets", []):
+            for k in ("betsy_ai_score", "vsin_ai_score"):
+                v = m.get(k)
+                if v is not None:
+                    try:
+                        f_v = float(v)
+                        if f_v >= threshold:
+                            high_scores.append(f_v)
+                        elif f_v > 0:
+                            low_scores.append(f_v)
+                    except (ValueError, TypeError):
+                        pass
+
+        for p in r.get("vsin_picks", []):
+            s = p.get("score")
+            if s is not None and s != "-":
+                try:
+                    f_s = float(s)
+                    if f_s >= threshold:
+                        high_scores.append(f_s)
+                    elif f_s > 0:
+                        low_scores.append(f_s)
+                except (ValueError, TypeError):
+                    pass
+
+        if high_scores and low_scores:
+            r_top = dict(r)
+            r_top["ai_sort_score"] = max(high_scores)
+            r_top["ai_is_duplicate"] = True
+            r_top["ai_display_tier"] = "top"
+            top_rows.append(r_top)
+
+            r_below = dict(r)
+            r_below["ai_sort_score"] = max(low_scores)
+            r_below["ai_is_duplicate"] = True
+            r_below["ai_display_tier"] = "below"
+            below_rows.append(r_below)
+        elif high_scores:
+            r_top = dict(r)
+            r_top["ai_sort_score"] = max(high_scores)
+            r_top["ai_display_tier"] = "top"
+            top_rows.append(r_top)
+        elif low_scores:
+            r_below = dict(r)
+            r_below["ai_sort_score"] = max(low_scores)
+            r_below["ai_display_tier"] = "below"
+            below_rows.append(r_below)
+
+    top_rows.sort(key=lambda x: -x.get("ai_sort_score", 0.0))
+    below_rows.sort(key=lambda x: -x.get("ai_sort_score", 0.0))
+
+    if top_rows and below_rows:
+        top_rows[-1]["is_last_above_ai_line"] = True
+
+    return top_rows + below_rows
 
 
 def parse_top_signal_threshold(thresh):
@@ -3305,9 +3437,9 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                     if abs(float(gap)) >= req_gap:
                         eval_side = sharp_pick
             elif active_filter == "ai":
-                if betsy_side and betsy_sc is not None and float(betsy_sc) >= ai_thresh_val:
+                if betsy_side and betsy_sc is not None and float(betsy_sc) > 0:
                     eval_side = betsy_side
-                elif vsin_side and vsin_sc is not None and float(vsin_sc) >= ai_thresh_val:
+                elif vsin_side and vsin_sc is not None and float(vsin_sc) > 0:
                     eval_side = vsin_side
             elif active_filter == "vsin":
                 if vsin_side:
@@ -3334,9 +3466,9 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
 
                 # 2. Betsy AI Tally Status
                 ai_tally_pick = None
-                if betsy_side and betsy_sc is not None and float(betsy_sc) >= ai_thresh_val:
+                if betsy_side and betsy_sc is not None and (float(betsy_sc) > 0 if active_filter == "ai" else float(betsy_sc) >= ai_thresh_val):
                     ai_tally_pick = betsy_side
-                elif vsin_side and vsin_sc is not None and float(vsin_sc) >= ai_thresh_val:
+                elif vsin_side and vsin_sc is not None and (float(vsin_sc) > 0 if active_filter == "ai" else float(vsin_sc) >= ai_thresh_val):
                     ai_tally_pick = vsin_side
                 if ai_tally_pick and winning_side:
                     if ai_tally_pick == winning_side:

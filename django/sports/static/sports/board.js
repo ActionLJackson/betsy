@@ -417,6 +417,18 @@ function updateInMemoryPagination() {
         card.style.display = (i >= startIdx && i < endIdx) ? "" : "none";
     });
 
+    const dividerRows = document.querySelectorAll(".ai-divider-row");
+    dividerRows.forEach(divRow => {
+        const prev = divRow.previousElementSibling;
+        divRow.style.display = (prev && prev.style.display !== "none") ? "" : "none";
+    });
+
+    const dividerCards = document.querySelectorAll(".ai-divider-card");
+    dividerCards.forEach(divCard => {
+        const prev = divCard.previousElementSibling;
+        divCard.style.display = (prev && prev.style.display !== "none") ? "" : "none";
+    });
+
     const startText = document.getElementById("pagination-start-text");
     const totalText = document.getElementById("pagination-total-text");
     const pageText = document.getElementById("pagination-page-text");
