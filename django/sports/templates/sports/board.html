@@ -805,14 +805,7 @@ function triggerRefreshScores(btn) {
                                      data-pick-label="{{ market.sharp_pick_label|default:market.line_label }}">
                                     {% if market.dt_leaf_badge %}
                                         <div class="dt-corner-badge" title="{{ market.combined_badge }}">
-                                            {% if "🎾" in market.dt_leaf_badge %}
-                                                <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🎾 {{ market.dt_leaf_id }}</span>
-                                            {% elif "🏥" in market.dt_leaf_badge or "H10" in market.dt_leaf_badge or "Dog" in market.dt_leaf_badge %}
-                                                <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🏥 {{ market.dt_leaf_id }}</span>
-                                            {% else %}
-                                                <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🍃 {{ market.dt_leaf_id }}</span>
-                                            {% endif %}
-                                            {% if market.dt_leaf_title %}<span class="dt-badge-title">({{ market.dt_leaf_title }})</span>{% endif %}
+                                            {{ market.dt_leaf_badge }}
                                         </div>
                                     {% elif market.combined_badge %}
                                         <div class="combined-signal-badge" style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">
@@ -1021,8 +1014,7 @@ function triggerRefreshScores(btn) {
                                  data-gap75-win="{% if market.is_gap75_win %}1{% elif market.is_gap75_loss %}0{% endif %}">
                                 {% if market.dt_leaf_badge %}
                                     <div class="dt-corner-badge" title="{{ market.combined_badge }}">
-                                        <span class="dt-badge-tree">🌳</span> <span class="dt-badge-leaf">🍃 {{ market.dt_leaf_id }}</span>
-                                        {% if market.dt_leaf_title %}<span class="dt-badge-title">({{ market.dt_leaf_title }})</span>{% endif %}
+                                        {{ market.dt_leaf_badge }}
                                     </div>
                                 {% elif market.combined_badge %}
                                     <div class="combined-signal-badge" style="font-size: 0.73rem; font-weight: 800; color: #facc15; background: rgba(234, 179, 8, 0.18); border: 1px solid rgba(234, 179, 8, 0.45); border-radius: 4px; padding: 2px 6px; margin-bottom: 6px; display: inline-block;">

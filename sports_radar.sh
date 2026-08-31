@@ -28,7 +28,7 @@ fi
 if [[ "$1" =~ ^(sr:sport_event:)?[0-9]+$ ]]; then
     EVENT_ID="$1"
     echo "🎾 Probing single Sportradar event: $EVENT_ID..."
-    "$PYTHON_BIN" update_tennis_start_times_sr.py --event-id "$EVENT_ID" --api-key "$API_KEY" "${@:2}"
+    "$PYTHON_BIN" sportradar_tennis.py --event-id "$EVENT_ID" --api-key "$API_KEY" "${@:2}"
     exit 0
 fi
 
@@ -42,5 +42,5 @@ if [ ! -f "competitions.json" ] || [ $(find "competitions.json" -mtime +7 2>/dev
     echo "✅ Saved competitions.json ($(wc -c < competitions.json) bytes)"
 fi
 
-# Execute Python Sportradar Tennis Start Time updater
-"$PYTHON_BIN" update_tennis_start_times_sr.py --api-key "$API_KEY" "$@"
+# Execute Python Sportradar Tennis Pipeline
+"$PYTHON_BIN" sportradar_tennis.py --api-key "$API_KEY" "$@"
