@@ -1387,18 +1387,22 @@ def get_todays_halftime_targets(target_date=None):
     with connection.cursor() as cursor:
         cursor.execute(
             """
-            SELECT id, sport, away_team, home_team, date, status, second_half_deep_think_text
-            FROM sports.data
-            WHERE UPPER(sport) IN ('NFL', 'CFB', 'NBA')
-              AND date::date = %s
-            ORDER BY date ASC, id ASC
+            SELECT d.id, d.sport, d.away_team, d.home_team, d.date, d.status,
+                   EXISTS (
+                       SELECT 1 FROM sports_gameanalysissnapshot s
+                       WHERE s.sports_data_id = d.id AND s.second_half_deep_think_text IS NOT NULL
+                   ) AS has_deep_think
+            FROM sports.data d
+            WHERE UPPER(d.sport) IN ('NFL', 'CFB', 'NBA')
+              AND d.date::date = %s
+            ORDER BY d.date ASC, d.id ASC
             """,
             [target_date],
         )
         rows = cursor.fetchall()
 
     games = []
-    for gid, sport, away, home, gdate, status, dt_text in rows:
+    for gid, sport, away, home, gdate, status, has_dt in rows:
         games.append({
             "id": gid,
             "sport": sport.upper(),
@@ -1406,7 +1410,7 @@ def get_todays_halftime_targets(target_date=None):
             "home_team": home,
             "date": gdate,
             "status": (status or "").lower(),
-            "has_deep_think": bool(dt_text),
+            "has_deep_think": bool(has_dt),
         })
     return games
 
