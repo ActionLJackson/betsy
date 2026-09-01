@@ -132,9 +132,9 @@ def generate():
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
     system_prefix = (
-        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines, and splits.\n"
-        "Look up the latest news, injuries, weather, player form, and line movements.\n"
-        "Dig deep into the matchup dynamics and find the strongest advantages and risks for both sides of the bet.\n"
+        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines/line movement, and splits.\n"
+        "Look up the latest news, injuries, weather, player form, and social media rumor mill on X or other sites.\n"
+        "Dig deep into the matchup dynamics and find the strongest advantages (weight them more if they are subtle or hidden from most average bettors and likely not baked into the line) and risks for both sides of the bet.\n"
         "Provide your complete 2-4 paragraph handicapping analysis in this response.\n\n"
         "CRITICAL INSTRUCTION FOR SCORING & MONEYLINES:\n"
         "- Your Confidence score (0-10) MUST reflect the EXPECTED VALUE (EV) and RETURN ON INVESTMENT (ROI) of the bet relative to the odds offered, NOT simply the raw probability of winning.\n"
@@ -143,8 +143,8 @@ def generate():
         "If you strongly agree this a good value bet, emit the keyword MAD_GOOD_BET at the end.\n"
         "If you strongly disagree, emit VERY_BAD_BET at the end.\n"
         "At the very end of your response, output:\n"
-        "Prediction: [agree / lean_agree / neutral / lean_disagree / disagree]\n"
-        "Confidence: [X.X/10] (scale 0-10, where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement)\n\n"
+        "Confidence: [strong / medium-high / small lean / neutral / very little to no confidence in this prediction]\n"
+        "Playablity Score: [X.X/10] (scale 0-10, where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement play the opposite aggressively)\n\n"
     )
 
     full_input_prompt = system_prefix + input_text
