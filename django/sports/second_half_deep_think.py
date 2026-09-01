@@ -6,11 +6,13 @@ import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
+import requests
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
+from thefuzz import fuzz
 
 from .analysis import create_snapshot
 from .models import GameAnalysisSnapshot
@@ -30,6 +32,21 @@ PENDING_RESPONSE_MARKERS = (
     "check back later",
     "generating your response",
     "responses with deep think can take some time",
+)
+OPTICODDS_BASE_URL = "https://api.opticodds.com/api/v3"
+OPTICODDS_SPORT_MAP = {
+    "NFL": ("football", "nfl"),
+    "CFB": ("football", "ncaaf"),
+    "NCAAF": ("football", "ncaaf"),
+    "NCAAFB": ("football", "ncaaf"),
+    "NBA": ("basketball", "nba"),
+}
+DEFAULT_OPTICODDS_SPORTSBOOKS = (
+    "DraftKings",
+    "FanDuel",
+    "BetMGM",
+    "Caesars",
+    "ESPN BET",
 )
 
 
@@ -68,7 +85,305 @@ def load_environment():
         load_dotenv(REPO_DIR / filename, override=False)
 
 
-def build_prompt(candidate, in_progress=False):
+def _payload_items(payload):
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("data", [])
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("fixtures", "items", "results"):
+            if isinstance(data.get(key), list):
+                return data[key]
+    return []
+
+
+def _opticodds_sportsbooks():
+    raw = os.environ.get("OPTICODDS_SPORTSBOOKS", "")
+    requested = [item.strip() for item in raw.split(",") if item.strip()]
+    return tuple(requested or DEFAULT_OPTICODDS_SPORTSBOOKS)[:5]
+
+
+def _opticodds_get(session, path, api_key, params):
+    response = session.get(
+        f"{os.environ.get('OPTICODDS_BASE_URL', OPTICODDS_BASE_URL).rstrip('/')}{path}",
+        headers={"X-Api-Key": api_key},
+        params=params,
+        timeout=12,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _fixture_team_name(fixture, side):
+    display = fixture.get(f"{side}_team_display")
+    if display:
+        return str(display)
+    competitors = fixture.get(f"{side}_competitors") or []
+    if competitors and isinstance(competitors[0], dict):
+        return str(competitors[0].get("name") or competitors[0].get("abbreviation") or "")
+    team = fixture.get(f"{side}_team")
+    if isinstance(team, dict):
+        return str(team.get("name") or team.get("display_name") or "")
+    return str(team or "")
+
+
+def _parse_fixture_datetime(value):
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            return None
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
+
+
+def _fixture_match_score(candidate, fixture):
+    away = fuzz.token_set_ratio(candidate.away_team, _fixture_team_name(fixture, "away"))
+    home = fuzz.token_set_ratio(candidate.home_team, _fixture_team_name(fixture, "home"))
+    if away < 55 or home < 55:
+        return -1
+    score = away + home
+    fixture_start = _parse_fixture_datetime(fixture.get("start_date"))
+    game_start = _parse_fixture_datetime(candidate.game_start)
+    if not fixture_start or not game_start:
+        return -1
+    fixture_start, game_start = _normalize_pair(fixture_start, game_start)
+    minutes_apart = abs((fixture_start - game_start).total_seconds()) / 60
+    if minutes_apart > 15:
+        return -1
+    score -= minutes_apart / 3
+    return score
+
+
+def find_opticodds_fixture(candidate, fixtures):
+    ranked = sorted(
+        ((_fixture_match_score(candidate, fixture), fixture) for fixture in fixtures),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    return ranked[0][1] if ranked and ranked[0][0] >= 120 else None
+
+
+def discover_second_half_markets(payload):
+    discovered = []
+    for market in _payload_items(payload):
+        if not isinstance(market, dict):
+            continue
+        market_id = str(market.get("id") or "").strip()
+        label = f"{market_id} {market.get('name') or ''}".lower().replace("_", " ")
+        is_second_half = "2nd half" in label or "second half" in label
+        is_target = any(term in label for term in ("moneyline", "point spread", "total points"))
+        if market_id and is_second_half and is_target and market_id not in discovered:
+            discovered.append(market_id)
+    return discovered
+
+
+def _normalized_odds(payload, market_ids):
+    lines = []
+    for fixture in _payload_items(payload):
+        if not isinstance(fixture, dict):
+            continue
+        odds = fixture.get("odds") if isinstance(fixture.get("odds"), list) else []
+        for odd in odds:
+            if not isinstance(odd, dict) or odd.get("market_id") not in market_ids:
+                continue
+            lines.append(
+                {
+                    "sportsbook": odd.get("sportsbook"),
+                    "market_id": odd.get("market_id"),
+                    "market": odd.get("market"),
+                    "selection": odd.get("selection") or odd.get("name"),
+                    "points": odd.get("points"),
+                    "price": odd.get("price"),
+                    "timestamp": odd.get("timestamp"),
+                }
+            )
+    return lines
+
+
+def opticodds_fixture_status(status):
+    normalized = str(status or "").strip().lower()
+    if normalized == "half":
+        return "halftime"
+    if normalized in ("live", "inprogress", "in_progress"):
+        return "inprogress"
+    if normalized in ("completed", "finished"):
+        return "finished"
+    return normalized
+
+
+def _fixture_params(candidate):
+    sport, league = OPTICODDS_SPORT_MAP[candidate.sport]
+    now = timezone.now()
+    return [
+        ("sport", sport),
+        ("league", league),
+        ("is_live", "true"),
+        ("start_date_after", (now - timedelta(hours=4)).isoformat()),
+        ("start_date_before", (now + timedelta(minutes=15)).isoformat()),
+    ]
+
+
+def fetch_opticodds_context(candidate, session=None, api_key=None, fixtures=None):
+    api_key = api_key or os.environ.get("OPTICODDS_API_KEY", "")
+    if not api_key:
+        return {
+            "status": "missing_api_key",
+            "fixture_id": None,
+            "message": "2H odds unavailable: OPTICODDS_API_KEY is not configured.",
+        }
+    if candidate.sport not in OPTICODDS_SPORT_MAP:
+        return {
+            "status": "unsupported_sport",
+            "fixture_id": None,
+            "message": f"Unsupported sport {candidate.sport}.",
+        }
+
+    session = session or requests.Session()
+    sportsbooks = _opticodds_sportsbooks()
+    fixture_id = None
+    try:
+        if fixtures is None:
+            fixtures = _payload_items(
+                _opticodds_get(session, "/fixtures", api_key, _fixture_params(candidate))
+            )
+        fixture = find_opticodds_fixture(candidate, fixtures)
+        if fixture is None:
+            return {
+                "status": "fixture_not_found",
+                "fixture_id": None,
+                "message": "2H odds unavailable: the matching OpticOdds fixture was not found.",
+            }
+
+        fixture_id = fixture.get("id")
+        fixture_status = str(fixture.get("status") or "")
+        common_params = [("fixture_id", fixture_id)] + [
+            ("sportsbook", sportsbook) for sportsbook in sportsbooks
+        ]
+        markets_payload = _opticodds_get(
+            session,
+            "/markets/active",
+            api_key,
+            common_params,
+        )
+        market_ids = discover_second_half_markets(markets_payload)
+        base_context = {
+            "fixture_id": fixture_id,
+            "fixture_status": fixture_status,
+            "normalized_fixture_status": opticodds_fixture_status(fixture_status),
+            "sportsbooks": list(sportsbooks),
+            "market_ids": market_ids,
+        }
+        if not market_ids:
+            return {
+                **base_context,
+                "status": "markets_not_live",
+                "message": "2H odds unavailable: OpticOdds does not currently list the target 2H markets.",
+            }
+
+        odds_params = common_params + [("market", market_id) for market_id in market_ids]
+        odds_params.extend((("is_main", "true"), ("odds_format", "AMERICAN")))
+        odds_payload = _opticodds_get(
+            session,
+            "/fixtures/odds",
+            api_key,
+            odds_params,
+        )
+        lines = _normalized_odds(odds_payload, set(market_ids))
+        if not lines:
+            return {
+                **base_context,
+                "status": "markets_not_live",
+                "message": "2H odds unavailable: the discovered markets have no live main lines.",
+            }
+        return {**base_context, "status": "ready", "odds": lines}
+    except Exception as exc:
+        return {
+            "status": "error",
+            "fixture_id": fixture_id,
+            "message": f"2H odds unavailable: OpticOdds request failed: {type(exc).__name__}: {exc}"[:1000],
+        }
+
+
+def render_opticodds_prompt_context(context):
+    context = context or {}
+    if context.get("status") != "ready":
+        detail = context.get("message") or "OpticOdds 2H markets were not available."
+        return (
+            "\n\nCURRENT 2H ODDS: "
+            f"{detail} Web-source the current 2H point spread, total, and moneyline, "
+            "and label the source and observation time. Do not substitute pregame lines for "
+            "current 2H prices.\n"
+        )
+
+    rendered = []
+    for odd in context.get("odds", [])[:30]:
+        points = "" if odd.get("points") is None else f" {odd['points']:+g}"
+        price = "" if odd.get("price") is None else f" ({odd['price']:+g})"
+        rendered.append(
+            f"- {odd.get('sportsbook') or 'Sportsbook'} | "
+            f"{odd.get('market') or odd.get('market_id')} | "
+            f"{odd.get('selection') or 'selection'}{points}{price}"
+        )
+    return "\n\nCURRENT OPTICODDS 2H LINES (live, not pregame):\n" + "\n".join(rendered) + "\n"
+
+
+PREGAME_CONTEXT_FIELDS = (
+    "close_spread_pk", "line_spread_dk", "close_total_pk", "line_total_dk",
+    "close_ml_pk", "line_moneyline_dk", "total_wagered_pk", "num_bets_pk",
+    "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
+    "tickets_dk", "cash_dk", "tickets_dk_ml", "cash_dk_ml", "tickets_dk_t",
+    "cash_dk_t", "tickets_circa", "cash_circa", "tickets_circa_ml", "cash_circa_ml",
+    "tickets_circa_t", "cash_circa_t", "tickets_pk", "cash_pk", "tickets_pk_ml",
+    "cash_pk_ml", "tickets_pk_t", "cash_pk_t", "tickets_sbd", "cash_sbd",
+    "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
+)
+
+
+def render_pregame_prompt_context(snapshot):
+    raw_data = snapshot.raw_data if isinstance(snapshot.raw_data, dict) else {}
+    database = raw_data.get("database") if isinstance(raw_data.get("database"), dict) else {}
+    values = [
+        f"- {field}: {database[field]}"
+        for field in PREGAME_CONTEXT_FIELDS
+        if database.get(field) not in (None, "")
+    ]
+    if not values:
+        values.append("- No stored split, volume, or closing-line fields were available.")
+
+    ai_summary = re.sub(
+        r"\n*2H Deep Think:[\s\S]*$", "", (snapshot.ai_summary or "").strip()
+    )
+    summary_section = (
+        f"\nSAVED PREGAME AI HANDICAP:\n{ai_summary[:3000]}"
+        if ai_summary
+        else "\nSAVED PREGAME AI HANDICAP: None was run for this game."
+    )
+    return (
+        "\n\nPREGAME MARKET SNAPSHOT (not current 2H pricing):\n"
+        + "\n".join(values)
+        + summary_section
+        + "\nUse these pregame splits and volume to identify any sharp spread, moneyline, or "
+        "total lean. Note whether the pregame handicap expected a slow start or expressed "
+        "consensus on 1H, 2H, or live derivatives, and whether current play plus current 2H "
+        "prices confirm or invalidate the initial market lean and AI handicap.\n"
+    )
+
+
+def build_prompt(
+    candidate,
+    in_progress=False,
+    opticodds_context=None,
+    pregame_context="",
+):
     state = "IN-PROGRESS LIVE" if in_progress else "HALFTIME"
     score = ""
     if candidate.away_score is not None and candidate.home_score is not None:
@@ -76,11 +391,13 @@ def build_prompt(candidate, in_progress=False):
             f" The current score is {candidate.away_team} {candidate.away_score}, "
             f"{candidate.home_team} {candidate.home_score}."
         )
+    market_context = render_opticodds_prompt_context(opticodds_context)
     return (
         f"{candidate.away_team} vs {candidate.home_team}: handicap the 1H and predict the 2H. "
         f"This is a {state} analysis.{score} Analyze the play thus far using current first-half "
         "score, team and player statistics, injuries, pace, efficiency, weather when relevant, "
-        "and the pregame market. Give a prioritized second-half spread, total, moneyline, and any "
+        f"and the pregame market.{pregame_context}{market_context} Give a prioritized second-half "
+        "spread, total, moneyline, and any "
         "strong player-prop angles. Clearly state the best 2H bet, a projected 2H score, a projected "
         "final score, and the main risks. Do not use Deep Research."
     )
@@ -251,10 +568,34 @@ def fetch_current_game(sports_data_id):
     return rows[0] if rows else None
 
 
+class CandidateClaimUnavailable(Exception):
+    pass
+
+
+def _mark_candidate_processing(candidate):
+    if candidate.status != "halftime":
+        return
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+                UPDATE sports.data
+                SET status = 'processing_deep_think', status_updated_at = NOW()
+                WHERE id = %s
+                  AND LOWER(COALESCE(status, '')) = 'halftime'
+                  AND is_final IS NOT TRUE
+                RETURNING id
+            """,
+            [candidate.sports_data_id],
+        )
+        if cursor.fetchone() is None:
+            raise CandidateClaimUnavailable
+
+
 def claim_candidate(candidate, profile_label):
     stale_before = timezone.now() - timedelta(minutes=60)
     try:
         with transaction.atomic():
+            _mark_candidate_processing(candidate)
             designated = (
                 GameAnalysisSnapshot.objects.select_for_update()
                 .filter(
@@ -266,14 +607,14 @@ def claim_candidate(candidate, profile_label):
             )
             if designated:
                 if designated.second_half_deep_think_text:
-                    return None
+                    raise CandidateClaimUnavailable
                 if (
                     designated.second_half_deep_think_status
                     == GameAnalysisSnapshot.SECOND_HALF_STATUS_RUNNING
                     and designated.second_half_deep_think_started_at
                     and designated.second_half_deep_think_started_at > stale_before
                 ):
-                    return None
+                    raise CandidateClaimUnavailable
                 snapshot = designated
             else:
                 snapshot = (
@@ -313,7 +654,7 @@ def claim_candidate(candidate, profile_label):
                 ]
             )
             return snapshot
-    except IntegrityError:
+    except (CandidateClaimUnavailable, IntegrityError):
         return None
 
 
@@ -324,12 +665,43 @@ def record_chat_url(snapshot_id, chat_url):
         )
 
 
+def record_opticodds_context(snapshot_id, context):
+    with transaction.atomic():
+        snapshot = GameAnalysisSnapshot.objects.select_for_update().get(pk=snapshot_id)
+        raw_data = dict(snapshot.raw_data or {})
+        second_half = dict(raw_data.get("second_half_deep_think") or {})
+        second_half["opticodds"] = context
+        raw_data["second_half_deep_think"] = second_half
+        snapshot.raw_data = raw_data
+        snapshot.optic_fixture_id = context.get("fixture_id") or None
+        snapshot.save(update_fields=["raw_data", "optic_fixture_id"])
+        return snapshot
+
+
 def record_failure(snapshot_id, error):
-    GameAnalysisSnapshot.objects.filter(pk=snapshot_id).update(
-        second_half_deep_think_status=GameAnalysisSnapshot.SECOND_HALF_STATUS_FAILED,
-        second_half_deep_think_error=str(error)[:4000],
-        second_half_deep_think_completed_at=timezone.now(),
-    )
+    with transaction.atomic():
+        snapshot = GameAnalysisSnapshot.objects.select_for_update().get(pk=snapshot_id)
+        snapshot.second_half_deep_think_status = GameAnalysisSnapshot.SECOND_HALF_STATUS_FAILED
+        snapshot.second_half_deep_think_error = str(error)[:4000]
+        snapshot.second_half_deep_think_completed_at = timezone.now()
+        snapshot.save(
+            update_fields=[
+                "second_half_deep_think_status",
+                "second_half_deep_think_error",
+                "second_half_deep_think_completed_at",
+            ]
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                    UPDATE sports.data
+                    SET status = 'halftime', status_updated_at = NOW()
+                    WHERE id = %s
+                      AND LOWER(COALESCE(status, '')) = 'processing_deep_think'
+                      AND is_final IS NOT TRUE
+                """,
+                [snapshot.sports_data_id],
+            )
 
 
 def record_completion(snapshot_id, analysis_text, chat_url):
@@ -410,6 +782,141 @@ def post_ready_slack(no_slack=False, sports_data_id=None):
             print(f"[2h-deep-think] Slack retry pending for {snapshot.sports_data_id}: {exc}")
 
 
+def _espn_events(cache):
+    seen = set()
+    for candidates in cache.values():
+        for event in candidates:
+            marker = (
+                event.get("h_name"),
+                event.get("a_name"),
+                event.get("dt_est"),
+                event.get("status_type"),
+            )
+            if marker not in seen:
+                seen.add(marker)
+                yield event
+
+
+def find_espn_status(candidate, cache):
+    best = None
+    best_score = -1
+    game_start = _parse_fixture_datetime(candidate.game_start)
+    for event in _espn_events(cache):
+        event_start = _parse_fixture_datetime(event.get("dt_est"))
+        if not game_start or not event_start:
+            continue
+        event_start, normalized_start = _normalize_pair(event_start, game_start)
+        if abs((event_start - normalized_start).total_seconds()) > 15 * 60:
+            continue
+        home_score = fuzz.token_set_ratio(candidate.home_team, event.get("h_name") or "")
+        away_score = fuzz.token_set_ratio(candidate.away_team, event.get("a_name") or "")
+        score = home_score + away_score
+        if home_score >= 55 and away_score >= 55 and score > best_score:
+            best = event.get("status_type")
+            best_score = score
+    return best
+
+
+def _secondary_trigger_candidates():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+                SELECT id, sport, away_team, home_team, date, away_score, home_score,
+                       dk_id, status, status_updated_at
+                FROM sports.data
+                WHERE UPPER(sport) IN ('NFL', 'NBA', 'CFB', 'NCAAF', 'NCAAFB')
+                  AND date BETWEEN NOW() - INTERVAL '4 hours' AND NOW() + INTERVAL '5 minutes'
+                  AND is_final IS NOT TRUE
+                  AND LOWER(COALESCE(status, '')) NOT IN (
+                      'finished', 'completed', 'final', 'post', 'halftime',
+                      'processing_deep_think'
+                  )
+            """
+        )
+        return [candidate_from_row(row) for row in _dict_rows(cursor)]
+
+
+def refresh_opticodds_halftime_statuses(dry_run=False):
+    api_key = os.environ.get("OPTICODDS_API_KEY", "")
+    if not api_key:
+        return 0
+
+    from update_live_scores import fetch_espn_live_scores
+
+    candidates = _secondary_trigger_candidates()
+    if not candidates:
+        return 0
+
+    session = requests.Session()
+    now = timezone.now()
+    updated = 0
+    for sport in sorted({candidate.sport for candidate in candidates}):
+        sport_candidates = [candidate for candidate in candidates if candidate.sport == sport]
+        espn_sport = "CFB" if sport in ("CFB", "NCAAF", "NCAAFB") else sport
+        espn_cache = {}
+        for target_date in sorted({candidate.game_start.date() for candidate in sport_candidates}):
+            try:
+                fetched = fetch_espn_live_scores(espn_sport, target_date=target_date)
+                for key, events in fetched.items():
+                    espn_cache.setdefault(key, []).extend(events)
+            except Exception as exc:
+                print(f"[2h-deep-think] ESPN secondary-trigger check failed: {exc}")
+
+        try:
+            fixtures = _payload_items(
+                _opticodds_get(
+                    session,
+                    "/fixtures",
+                    api_key,
+                    _fixture_params(sport_candidates[0]),
+                )
+            )
+        except Exception as exc:
+            print(f"[2h-deep-think] OpticOdds halftime fallback warning for {sport}: {exc}")
+            continue
+
+        for candidate in sport_candidates:
+            espn_status = find_espn_status(candidate, espn_cache)
+            if espn_status is not None:
+                # ESPN is authoritative whenever it has the same matchup and kickoff.
+                continue
+            fixture = find_opticodds_fixture(candidate, fixtures)
+            fixture_start = _parse_fixture_datetime(fixture.get("start_date")) if fixture else None
+            if not fixture or opticodds_fixture_status(fixture.get("status")) != "halftime":
+                continue
+            fixture_start, normalized_now = _normalize_pair(fixture_start, now)
+            if not fixture_start or fixture_start < normalized_now - timedelta(hours=4):
+                continue
+            if dry_run:
+                print(
+                    f"[2h-deep-think] OpticOdds would mark {candidate.sports_data_id} halftime "
+                    f"from fixture {fixture.get('id')}."
+                )
+                continue
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                        UPDATE sports.data
+                        SET status = 'halftime', status_updated_at = NOW()
+                        WHERE id = %s
+                          AND is_final IS NOT TRUE
+                          AND LOWER(COALESCE(status, '')) NOT IN (
+                              'finished', 'completed', 'final', 'post',
+                              'halftime', 'processing_deep_think'
+                          )
+                        RETURNING id
+                    """,
+                    [candidate.sports_data_id],
+                )
+                if cursor.fetchone():
+                    updated += 1
+                    print(
+                        f"[2h-deep-think] OpticOdds secondary trigger marked "
+                        f"{candidate.sports_data_id} halftime ({fixture.get('id')})."
+                    )
+    return updated
+
+
 def refresh_target_statuses(dry_run=False):
     from update_live_scores import update_live_scores
 
@@ -428,6 +935,7 @@ def refresh_target_statuses(dry_run=False):
                 )
             except Exception as exc:
                 print(f"[2h-deep-think] {sport} status refresh warning: {type(exc).__name__}: {exc}")
+    refresh_opticodds_halftime_statuses(dry_run=dry_run)
 
 
 def parse_profile_spec(raw=None):
@@ -785,8 +1293,15 @@ def run_once(
                     snapshot = claim_candidate(candidate, profile.label)
                     if snapshot is None:
                         continue
-                    prompt = build_prompt(candidate, in_progress=allow_in_progress)
                     try:
+                        opticodds_context = fetch_opticodds_context(candidate)
+                        snapshot = record_opticodds_context(snapshot.pk, opticodds_context)
+                        prompt = build_prompt(
+                            candidate,
+                            in_progress=allow_in_progress,
+                            opticodds_context=opticodds_context,
+                            pregame_context=render_pregame_prompt_context(snapshot),
+                        )
                         handle, baseline, chat_url = profile.submit(prompt)
                         submitted = time.monotonic()
                         record_chat_url(snapshot.pk, chat_url)

@@ -145,6 +145,7 @@ class GameAnalysisSnapshot(models.Model):
         blank=True,
     )
     second_half_deep_think_error = models.TextField(blank=True, default="")
+    optic_fixture_id = models.CharField(max_length=80, null=True, blank=True)
     second_half_deep_think_profile = models.CharField(max_length=80, blank=True, default="")
     second_half_deep_think_chat_url = models.URLField(max_length=500, blank=True, default="")
     second_half_deep_think_started_at = models.DateTimeField(null=True, blank=True)

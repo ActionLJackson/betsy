@@ -1,9 +1,12 @@
 # Second-half Gemini Deep Think worker
 
-The one-minute worker refreshes ESPN status for NFL, NBA, and CFB, selects games whose
-`sports.data.status` is exactly `halftime` and whose start is within two hours, and ignores
-games that already have `second_half_deep_think_text`. A PostgreSQL advisory lock prevents
-overlapping cron runs.
+The one-minute worker refreshes ESPN status for NFL, NBA, and CFB, then uses OpticOdds
+`status=half` only as a secondary trigger when ESPN has no matching game state. OpticOdds
+matches require the same league, normalized home/away names, and kickoff within 15 minutes;
+fixtures older than four hours are rejected. ESPN always wins a disagreement. Eligible games
+must have `sports.data.status = halftime`, start within two hours, and lack an existing
+`second_half_deep_think_text`. Claiming atomically changes the game status to
+`processing_deep_think`, while a PostgreSQL advisory lock also prevents overlapping cron runs.
 
 ## One-time setup
 
@@ -15,8 +18,21 @@ overlapping cron runs.
    ```
 2. Run `./launch_gemini_chrome_profiles.sh` once. By default it creates three dedicated Chrome
    data directories; sign them into Joe, Joey, and Joseph and keep those processes running.
-   If you already have non-default Chrome data directories with those sessions, point the
-   launcher at them instead:
+   The Chrome profiles found on this host are:
+
+   - Joe: `/Users/joe/Library/Application Support/Google/Chrome/Profile 1`
+   - Joey: `/Users/joe/Library/Application Support/Google/Chrome/Profile 2`
+   - Joseph: `/Users/joe/Library/Application Support/Google/Chrome/Default`
+
+   Those profiles share Chrome's protected default user-data root, so Chrome 152 will not expose
+   remote debugging from them. The launcher therefore uses these automation-safe directories:
+
+   - `/Users/joe/.betsy-gemini-chrome/Joe`
+   - `/Users/joe/.betsy-gemini-chrome/Joey`
+   - `/Users/joe/.betsy-gemini-chrome/Joseph`
+
+   Sign in once in each automation profile. If another already-signed-in, non-default Chrome
+   user-data directory exists, point the launcher at it instead:
 
    ```sh
    GEMINI_JOE_USER_DATA_DIR='/path/to/joe-chrome-data' \
@@ -35,13 +51,26 @@ overlapping cron runs.
    cannot be reused directly. Use a non-default, automation-safe data directory instead; this
    is a [Chrome security restriction](https://developer.chrome.com/blog/remote-debugging-port/),
    not a Selenium limitation.
-3. Verify all profiles without submitting a query:
+3. Configure OpticOdds in `.env`. The API key is sent only in the `X-Api-Key` header. Sportsbooks are
+   optional and limited to five; defaults are DraftKings, FanDuel, BetMGM, Caesars, and ESPN BET.
+
+   ```dotenv
+   OPTICODDS_API_KEY=...
+   OPTICODDS_SPORTSBOOKS=DraftKings,FanDuel,BetMGM,Caesars,ESPN BET
+   ```
+
+   League mappings are `football/nfl`, `football/ncaaf`, and `basketball/nba`. The worker
+   discovers active 2H market IDs at runtime and never hardcodes them. It stores the matched
+   `optic_fixture_id` on the analysis snapshot. If the fixture or live 2H market is unavailable,
+   the internal snapshot records that state and the Gemini prompt explicitly requests
+   web-sourced current 2H lines.
+4. Verify all profiles without submitting a query:
 
    ```sh
    /Users/joe/git/betsy/.venv/bin/python second_half_deep_think.py --preflight
    ```
 
-4. Install `halftime-deep-think.cron` in the host crontab after the PR is merged into
+5. Install `halftime-deep-think.cron` in the host crontab after the PR is merged into
    `/Users/joe/git/betsy`.
 
 The default browser pool is:

@@ -12,13 +12,18 @@ from .second_half_deep_think import (
     DEFAULT_PROFILE_SPEC,
     GameCandidate,
     build_prompt,
+    discover_second_half_markets,
     fallback_summary,
+    fetch_opticodds_context,
+    find_opticodds_fixture,
     is_pending_response,
     merge_summary,
+    opticodds_fixture_status,
     parse_profile_spec,
     poll_interval_seconds,
     post_ready_slack,
     record_completion,
+    render_pregame_prompt_context,
     slack_deadline_passed,
 )
 from .slack_alerts import build_second_half_alert_blocks, sport_alert_channel
@@ -45,6 +50,120 @@ class HalftimeDeepThinkHelperTests(SimpleTestCase):
         self.assertIn("Buffalo Bills 17, New York Jets 10", prompt)
         self.assertIn("best 2H bet", prompt)
         self.assertIn("Do not use Deep Research", prompt)
+
+    def test_second_half_markets_are_discovered_from_runtime_payload(self):
+        payload = {
+            "data": [
+                {"id": "runtime_spread_2h", "name": "2nd Half Point Spread"},
+                {"id": "runtime_total_2h", "name": "Second Half Total Points"},
+                {"id": "full_game_ml", "name": "Moneyline"},
+            ]
+        }
+
+        self.assertEqual(
+            discover_second_half_markets(payload),
+            ["runtime_spread_2h", "runtime_total_2h"],
+        )
+
+    def test_opticodds_context_fetches_discovered_markets_and_live_lines(self):
+        now = timezone.now()
+        candidate = GameCandidate(
+            sports_data_id=43,
+            sport="NFL",
+            away_team="Buffalo Bills",
+            home_team="New York Jets",
+            game_start=now,
+        )
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+        class FakeSession:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                if url.endswith("/fixtures"):
+                    return FakeResponse({"data": [{
+                        "id": "fixture-runtime-1",
+                        "start_date": now.isoformat(),
+                        "away_team_display": "Buffalo Bills",
+                        "home_team_display": "New York Jets",
+                        "status": "half",
+                    }]})
+                if url.endswith("/markets/active"):
+                    return FakeResponse({"data": [
+                        {"id": "runtime_2h_spread", "name": "2nd Half Point Spread"},
+                        {"id": "runtime_2h_total", "name": "2nd Half Total Points"},
+                    ]})
+                return FakeResponse({"data": [{
+                    "id": "fixture-runtime-1",
+                    "odds": [{
+                        "sportsbook": "DraftKings",
+                        "market": "2nd Half Point Spread",
+                        "market_id": "runtime_2h_spread",
+                        "selection": "Buffalo Bills",
+                        "points": 1.5,
+                        "price": -110,
+                    }],
+                }]})
+
+        session = FakeSession()
+        context = fetch_opticodds_context(candidate, session=session, api_key="test-key")
+
+        self.assertEqual(context["status"], "ready")
+        self.assertEqual(context["fixture_id"], "fixture-runtime-1")
+        self.assertEqual(context["market_ids"], ["runtime_2h_spread", "runtime_2h_total"])
+        odds_params = session.calls[-1][1]["params"]
+        self.assertIn(("market", "runtime_2h_spread"), odds_params)
+
+    def test_opticodds_fixture_match_requires_kickoff_within_fifteen_minutes(self):
+        now = timezone.now()
+        candidate = GameCandidate(44, "NBA", "Celtics", "Knicks", now)
+        close = {
+            "id": "close",
+            "start_date": (now + timedelta(minutes=14)).isoformat(),
+            "away_team_display": "Boston Celtics",
+            "home_team_display": "New York Knicks",
+        }
+        stale = {**close, "id": "stale", "start_date": (now - timedelta(minutes=16)).isoformat()}
+
+        self.assertEqual(find_opticodds_fixture(candidate, [stale, close])["id"], "close")
+        self.assertIsNone(find_opticodds_fixture(candidate, [stale]))
+        self.assertEqual(opticodds_fixture_status("half"), "halftime")
+
+    def test_prompt_labels_pregame_context_and_web_sources_missing_2h_odds(self):
+        snapshot = SimpleNamespace(
+            raw_data={"database": {
+                "tickets_dk": 72,
+                "cash_dk": 41,
+                "total_wagered_pk": 125000,
+                "close_spread_pk": -3.5,
+            }},
+            ai_summary="Sharp pregame lean: favorite spread; expected slow start.",
+        )
+        candidate = GameCandidate(45, "CFB", "Away", "Home", timezone.now())
+        prompt = build_prompt(
+            candidate,
+            opticodds_context={
+                "status": "markets_not_live",
+                "message": "2H odds unavailable",
+            },
+            pregame_context=render_pregame_prompt_context(snapshot),
+        )
+
+        self.assertIn("PREGAME MARKET SNAPSHOT (not current 2H pricing)", prompt)
+        self.assertIn("total_wagered_pk: 125000", prompt)
+        self.assertIn("expected slow start", prompt)
+        self.assertIn("Web-source the current 2H point spread", prompt)
 
     def test_polling_cadence_matches_requested_windows(self):
         self.assertEqual(poll_interval_seconds(0), 180)
