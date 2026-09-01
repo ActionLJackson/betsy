@@ -678,50 +678,87 @@ def refresh_vsin_picks_no_slack():
     today_str = datetime.now().strftime("%Y-%m-%d")
     picks_filename = f"selenium/vsin.picks"
     os.makedirs(repo_dir / "selenium", exist_ok=True)
-
-    # 1. Fetch active VSiN picks using scraper
-    fetch_cmd = [
-        sys.executable,
-        str(repo_dir / "test_dk_gz_cookie.py"),
-        "https://data.vsin.com/propicks/active/?",
-        picks_filename,
-    ]
-    try:
-        subprocess.run(fetch_cmd, cwd=repo_dir, timeout=120, check=False)
-    except Exception as exc:
-        print(f"[vsin] Fetch scraper warning: {exc}")
-
-    # 2. Copy html to todays_splits/vsin.picks.html
-    html_src = repo_dir / f"{picks_filename}.html"
-    gz_src = repo_dir / f"{picks_filename}.html.gz"
-    html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
-    gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
-
     os.makedirs(repo_dir / "todays_splits", exist_ok=True)
-    raw_html = None
-    if gz_src.exists():
-        try:
-            import gzip
-            with gzip.open(gz_src, "rb") as f_in:
-                raw_html = f_in.read()
-        except Exception as exc:
-            print(f"[vsin] GZ read warning: {exc}")
-    elif html_src.exists():
-        try:
-            raw_html = html_src.read_bytes()
-        except Exception as exc:
-            print(f"[vsin] HTML read warning: {exc}")
 
-    if raw_html:
-        # Verify if raw_html has table content
-        has_tables = b"<table" in raw_html.lower() or b"vsinexpertid=" in raw_html.lower()
-        if has_tables:
-            html_dest.write_bytes(raw_html)
-            if gz_src.exists():
-                gz_dest.write_bytes(gz_src.read_bytes())
-            print(f"[vsin] Copied valid HTML to todays_splits ({len(raw_html)} bytes)")
-        else:
-            print("[vsin] Warning: Scraped HTML has no pick tables. Preserving existing todays_splits HTML.")
+    # 1. Direct requests fast path using saved cookies (no chromedriver/browser needed)
+    fetched_direct = False
+    cookie_path = repo_dir / "vsin_cookies.pkl"
+    if cookie_path.exists():
+        try:
+            import pickle
+            import gzip
+            import requests
+            with open(cookie_path, "rb") as f:
+                c_list = pickle.load(f)
+                cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Referer": "https://data.vsin.com/",
+            }
+            resp = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookies, headers=headers, timeout=12)
+            if resp.status_code == 200 and len(resp.content) > 100:
+                raw_lower = resp.text.lower()
+                if "<table" in raw_lower or "vsinexpertid=" in raw_lower or "sp-table" in raw_lower:
+                    html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
+                    gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
+                    html_dest.write_bytes(resp.content)
+                    with gzip.open(gz_dest, "wb") as gz_f:
+                        gz_f.write(resp.content)
+                    # Also keep selenium copy updated
+                    html_src = repo_dir / f"{picks_filename}.html"
+                    gz_src = repo_dir / f"{picks_filename}.html.gz"
+                    html_src.write_bytes(resp.content)
+                    with gzip.open(gz_src, "wb") as gz_f:
+                        gz_f.write(resp.content)
+                    fetched_direct = True
+                    print(f"[vsin] Fetched active picks via direct requests ({len(resp.content):,} bytes).")
+        except Exception as req_exc:
+            print(f"[vsin] Direct requests fast path warning: {req_exc}")
+
+    # Fallback to test_dk_gz_cookie scraper if direct requests did not succeed
+    if not fetched_direct:
+        fetch_cmd = [
+            sys.executable,
+            str(repo_dir / "test_dk_gz_cookie.py"),
+            "https://data.vsin.com/propicks/active/?",
+            picks_filename,
+        ]
+        try:
+            subprocess.run(fetch_cmd, cwd=repo_dir, timeout=120, check=False)
+        except Exception as exc:
+            print(f"[vsin] Fetch scraper warning: {exc}")
+
+        # Copy html to todays_splits/vsin.picks.html
+        html_src = repo_dir / f"{picks_filename}.html"
+        gz_src = repo_dir / f"{picks_filename}.html.gz"
+        html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
+        gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
+
+        raw_html = None
+        if gz_src.exists():
+            try:
+                import gzip
+                with gzip.open(gz_src, "rb") as f_in:
+                    raw_html = f_in.read()
+            except Exception as exc:
+                print(f"[vsin] GZ read warning: {exc}")
+        elif html_src.exists():
+            try:
+                raw_html = html_src.read_bytes()
+            except Exception as exc:
+                print(f"[vsin] HTML read warning: {exc}")
+
+        if raw_html:
+            has_tables = b"<table" in raw_html.lower() or b"vsinexpertid=" in raw_html.lower()
+            if has_tables:
+                html_dest.write_bytes(raw_html)
+                if gz_src.exists():
+                    gz_dest.write_bytes(gz_src.read_bytes())
+                print(f"[vsin] Copied valid HTML to todays_splits ({len(raw_html)} bytes)")
+            else:
+                print("[vsin] Warning: Scraped HTML has no pick tables. Preserving existing todays_splits HTML.")
 
     # 3. Convert HTML to markdown via mdconvert.py
     md_cmd = [sys.executable, str(repo_dir / "mdconvert.py")]
