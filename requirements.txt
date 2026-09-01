@@ -2,6 +2,7 @@ Django>=5.2,<5.3
 django-allow-cidr
 bs4
 selenium
+requests
 slack_sdk
 psycopg2-binary
 markdownify
@@ -17,3 +18,5 @@ google-cloud-aiplatform
 vertexai
 thefuzz
 anthropic
+curl_cffi
+django-axes

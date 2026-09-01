@@ -53,6 +53,19 @@ ESPN_SPORT_MAP = {
     'NCAAB': 'basketball/mens-college-basketball',
 }
 
+
+def normalize_espn_status(status_name="", status_detail="", completed=False):
+    """Map ESPN's status variants without collapsing halftime into in-progress."""
+    if completed:
+        return "finished"
+
+    combined = f"{status_name or ''} {status_detail or ''}".upper()
+    if "HALFTIME" in combined or "HALF TIME" in combined:
+        return "halftime"
+    if any(token in combined for token in ("IN_PROGRESS", "IN PROGRESS", "LIVE")):
+        return "inprogress"
+    return "notstarted"
+
 SBD_SPORT_MAP = {
     'MLB': 'mlb', 'BASEBALL': 'mlb',
     'NFL': 'nfl', 'FOOTBALL': 'nfl',
@@ -166,9 +179,16 @@ def fetch_espn_live_scores(sport, target_date=None, session=None):
         h_abbr = (home.get('team', {}).get('abbreviation') or '').upper().strip()
         a_abbr = (away.get('team', {}).get('abbreviation') or '').upper().strip()
 
-        status_name = (ev.get('status', {}).get('type', {}).get('name') or '').upper()
-        is_final = ev.get('status', {}).get('type', {}).get('completed', False)
-        status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in status_name or 'LIVE' in status_name else 'notstarted')
+        status_info = ev.get('status', {}).get('type', {}) or {}
+        status_name = status_info.get('name') or ''
+        status_detail = (
+            status_info.get('shortDetail')
+            or status_info.get('detail')
+            or status_info.get('description')
+            or ''
+        )
+        is_final = bool(status_info.get('completed', False))
+        status_type = normalize_espn_status(status_name, status_detail, is_final)
 
         if status_type == 'notstarted':
             h_score = None
@@ -189,6 +209,7 @@ def fetch_espn_live_scores(sport, target_date=None, session=None):
             'source': 'ESPN',
             'dt_est': dt_est,
             'status_type': status_type,
+            'detailed_state': status_detail,
             'is_final': is_final,
             'home_score': h_score,
             'away_score': a_score,
@@ -449,6 +470,13 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
             home_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_reg_score END,
             away_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_reg_score END,
+            status_updated_at = CASE
+                WHEN %s IS NOT NULL AND %s <> ''
+                     AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
+                THEN NOW()
+                ELSE status_updated_at
+            END,
+            status = CASE WHEN %s IS NOT NULL AND %s <> '' THEN %s ELSE status END,
             modified_at = NOW()
         WHERE id = %s;
     """
@@ -636,7 +664,20 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
             if not dry_run:
                 try:
-                    cur.execute(update_sql, (new_date_naive, new_date_naive, is_final, is_final, h_score, h_score, a_score, a_score, h_reg, h_reg, a_reg, a_reg, gid))
+                    cur.execute(
+                        update_sql,
+                        (
+                            new_date_naive, new_date_naive,
+                            is_final, is_final,
+                            h_score, h_score,
+                            a_score, a_score,
+                            h_reg, h_reg,
+                            a_reg, a_reg,
+                            status_type, status_type, status_type,
+                            status_type, status_type, status_type,
+                            gid,
+                        ),
+                    )
                     if is_final is True:
                         try:
                             cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
@@ -675,12 +716,24 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                                     is_final = COALESCE(%s, t.is_final, s.is_final),
                                     home_score = COALESCE(%s, t.home_score, s.home_score),
                                     away_score = COALESCE(%s, t.away_score, s.away_score)
+                                    ,status_updated_at = CASE
+                                        WHEN %s IS NOT NULL AND %s <> ''
+                                             AND (t.status IS DISTINCT FROM %s OR t.status_updated_at IS NULL)
+                                        THEN NOW()
+                                        ELSE t.status_updated_at
+                                    END
+                                    ,status = COALESCE(NULLIF(%s, ''), t.status, s.status)
                                 FROM sports.data s, target_game tg
                                 WHERE t.id = tg.id AND s.id = %s
                                 RETURNING t.id
                             )
                             DELETE FROM sports.data WHERE id = %s AND EXISTS (SELECT 1 FROM merged) RETURNING id;
-                        """, (home, away, new_date_naive, gid, gid, is_final, h_score, a_score, gid, gid))
+                        """, (
+                            home, away, new_date_naive, gid, gid,
+                            is_final, h_score, a_score,
+                            status_type, status_type, status_type, status_type,
+                            gid, gid,
+                        ))
                         if is_final is True:
                             cur.execute("SELECT grade_sports_data_game(id) FROM sports.data WHERE home_team = %s AND away_team = %s AND date = %s LIMIT 1;", (home, away, new_date_naive))
                         conn.commit()

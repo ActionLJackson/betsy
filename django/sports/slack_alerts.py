@@ -126,3 +126,82 @@ def post_auto_alert(alert, snapshot, provider_results):
         blocks=build_auto_alert_blocks(alert, snapshot, provider_results),
     )
     return response["ts"]
+
+
+def sport_alert_channel(sport):
+    sport = (sport or "").upper().strip()
+    if sport in ("CFB", "NCAAF", "NCAAFB"):
+        return "cfb"
+    if sport == "NFL":
+        return "nfl"
+    if sport == "NBA":
+        return "nba"
+    return "ai-service-plays"
+
+
+def build_second_half_alert_blocks(snapshot, game):
+    away = game.get("away_team") or "Away"
+    home = game.get("home_team") or "Home"
+    sport = (game.get("sport") or "SPORTS").upper()
+    away_score = game.get("away_score")
+    home_score = game.get("home_score")
+    score_text = "Halftime score unavailable"
+    if away_score is not None and home_score is not None:
+        score_text = f"{away} {away_score} - {home} {home_score}"
+
+    summary = (snapshot.ai_summary or "").strip()
+    detail_root = os.environ.get(
+        "BETSY_ANALYSIS_BASE_URL",
+        "https://betsy.gpt-bet.com/betsy/analysis",
+    ).rstrip("/")
+    detail_url = f"{detail_root}/{snapshot.pk}"
+
+    blocks = [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": f"{sport} halftime Deep Think", "emoji": True},
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"*{away} @ {home}*\n*Halftime:* {score_text}",
+            },
+        },
+    ]
+    if summary:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*2H recommendation*\n{summary[:2800]}"},
+            }
+        )
+    blocks.append(
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "View Deep Think analysis", "emoji": True},
+                    "url": detail_url,
+                    "style": "primary",
+                    "action_id": f"view_second_half_deep_think_{snapshot.pk}",
+                }
+            ],
+        }
+    )
+    return blocks, detail_url
+
+
+def post_second_half_alert(snapshot, game):
+    blocks, detail_url = build_second_half_alert_blocks(snapshot, game)
+    away = game.get("away_team") or "Away"
+    home = game.get("home_team") or "Home"
+    sport = (game.get("sport") or "SPORTS").upper()
+    summary = (snapshot.ai_summary or "Second-half analysis is ready.").strip()
+    response = WebClient(token=resolve_slack_token()).chat_postMessage(
+        channel=resolve_channel(sport_alert_channel(sport)),
+        text=f"{sport} halftime Deep Think: {away} @ {home} - {summary[:500]} {detail_url}",
+        blocks=blocks,
+    )
+    return response["ts"]

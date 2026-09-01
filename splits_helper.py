@@ -197,6 +197,7 @@ CONTEXT_COLUMNS = (
     "close_spread_pk", "close_total_pk", "close_ml_pk",
     "line_spread_dk", "line_total_dk", "line_moneyline_dk",
     "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
+    "status", "status_updated_at", "home_score", "away_score", "is_final",
 )
 
 

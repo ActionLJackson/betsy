@@ -69,6 +69,36 @@
             <strong style="color: #ffd074;">Summary:</strong> <span data-ai-summary>{{ snapshot.ai_summary }}</span>
         </div>
     </div>
+    {% if snapshot.second_half_deep_think_status %}
+    <section class="detail-section" aria-labelledby="second-half-deep-think-heading">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow">Live game analysis</p>
+                <h2 id="second-half-deep-think-heading">Gemini Deep Think - Second Half</h2>
+            </div>
+            <div class="section-meta">
+                {{ snapshot.get_second_half_deep_think_status_display }}
+                {% if snapshot.second_half_deep_think_profile %} via {{ snapshot.second_half_deep_think_profile }}{% endif %}
+            </div>
+        </div>
+        {% if snapshot.second_half_deep_think_error %}
+            <div class="model-error">{{ snapshot.second_half_deep_think_error }}</div>
+        {% endif %}
+        {% if snapshot.second_half_deep_think_text %}
+            <pre class="model-analysis-text">{{ snapshot.second_half_deep_think_text }}</pre>
+        {% else %}
+            <div class="model-progress">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>Deep Think analysis is in progress</span>
+            </div>
+        {% endif %}
+        {% if snapshot.second_half_deep_think_chat_url %}
+            <div style="margin-top: 0.75rem;">
+                <a class="link-button" href="{{ snapshot.second_half_deep_think_chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
+            </div>
+        {% endif %}
+    </section>
+    {% endif %}
     <div class="analysis-notice" data-page-message hidden></div>
 
     {% if vsin_picks %}

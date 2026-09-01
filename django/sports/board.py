@@ -979,6 +979,8 @@ def normalize_board_row(raw):
         "num_bets_pk": _format_count(raw.get("num_bets_pk")),
         "best_signal": best_signal(markets),
         "is_final": is_final,
+        "status": (raw.get("status") or "").lower(),
+        "status_updated_at": raw.get("status_updated_at"),
         "is_overtime": bool(raw.get("is_overtime")),
         "is_live": is_live,
         "has_scores": has_scores,
