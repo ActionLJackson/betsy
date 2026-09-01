@@ -27,10 +27,15 @@ import sys
 import time
 import unicodedata
 import urllib.request
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
+import pickle
 import psycopg2
+import requests
 from dotenv import load_dotenv
+
+REPO_DIR = Path(__file__).resolve().parent
 
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
 from download_splits_history import is_circa_sport, scrape_latest_split
@@ -196,25 +201,74 @@ def parse_splits_picks_html(html, dk_id):
     return picks
 
 
+def load_vsin_cookies(cookie_file="vsin_cookies.pkl"):
+    cookie_path = os.path.join(REPO_DIR, cookie_file)
+    if not os.path.exists(cookie_path):
+        return {}
+    try:
+        with open(cookie_path, "rb") as f:
+            c_list = pickle.load(f)
+            return {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+    except Exception as exc:
+        print(f"Warning loading {cookie_file}: {exc}")
+        return {}
+
+
+def fetch_vsin_page_requests(url, output_base=None, timeout=15, allow_fallback=True):
+    """
+    Fetches VSiN split pages using requests with saved cookies directly.
+    If cookies expire or content lacks tables, falls back to test_dk_gz_cookie.py to refresh.
+    """
+    cookies = load_vsin_cookies()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://data.vsin.com/",
+    }
+
+    try:
+        resp = requests.get(url, cookies=cookies, headers=headers, timeout=timeout)
+        is_valid = resp.status_code == 200 and ("sp-table-wrap" in resp.text or "<table" in resp.text.lower())
+        if is_valid:
+            if output_base:
+                gz_path = output_base if output_base.endswith(".gz") else output_base + ".html.gz"
+                html_path = output_base if output_base.endswith(".html") else output_base + ".html"
+                os.makedirs(os.path.dirname(gz_path), exist_ok=True)
+                with gzip.open(gz_path, "wb") as f:
+                    f.write(resp.content)
+                if not output_base.endswith(".gz"):
+                    with open(html_path, "wb") as f:
+                        f.write(resp.content)
+            return resp.content
+    except Exception as exc:
+        print(f"[vsin-requests] Requests exception for {url}: {exc}")
+
+    if allow_fallback:
+        print(f"[vsin-requests] Cookies missing or expired. Falling back to browser refresh for {url}...")
+        try:
+            cmd = [str(REPO_DIR / "test_dk_gz_cookie.py"), url, output_base or f"selenium/temp_{int(time.time())}"]
+            subprocess.call(cmd)
+            gz_path = output_base if output_base.endswith(".gz") else (output_base + ".html.gz" if output_base else None)
+            if gz_path and os.path.exists(gz_path):
+                with gzip.open(gz_path, "rb") as fp:
+                    return fp.read()
+        except Exception as exc:
+            print(f"[vsin-requests] Fallback browser refresh failed: {exc}")
+
+    return None
+
+
 def fetch_and_store_vsin_picks(cur, dk_id, away_team=None, home_team=None, game_date=None, sport=None, use_llm=True):
     if not dk_id:
         return 0
 
     url = f"https://data.vsin.com/betting-splits/splits_picks.php?gamecode={dk_id}"
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-    }
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            html = resp.read().decode('utf-8')
-    except Exception as exc:
-        print(f"Error fetching VSiN picks for {dk_id}: {exc}")
+    content = fetch_vsin_page_requests(url, timeout=15, allow_fallback=False)
+    if not content:
         return 0
 
+    html = content.decode("utf-8", errors="ignore")
     picks = parse_splits_picks_html(html, dk_id)
     if not picks:
         return 0
@@ -331,7 +385,7 @@ def scrape_and_insert_all_splits(cur, dry_run=False, allow_batch=True):
     gz_filepath = filename + ".html.gz"
 
     if not dry_run:
-        subprocess.call(["./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK", filename])
+        fetch_vsin_page_requests("https://data.vsin.com/betting-splits/?source=DK", filename)
         try:
             os.makedirs("todays_splits", exist_ok=True)
             subprocess.call(["cp", filename + ".html", "todays_splits/dk.all.html"], stderr=subprocess.DEVNULL)
@@ -463,22 +517,9 @@ def scrape_and_insert_all_splits(cur, dry_run=False, allow_batch=True):
 
 
 def fetch_and_save_split_gz(url, output_gz_path, timeout=15):
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
-    }
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        content = resp.read()
-
+    content = fetch_vsin_page_requests(url, output_base=output_gz_path, timeout=timeout, allow_fallback=False)
     if not content or len(content) < 50 or b"<table" not in content.lower():
         return False
-
-    os.makedirs(os.path.dirname(output_gz_path), exist_ok=True)
-    with gzip.open(output_gz_path, "wb") as f:
-        f.write(content)
     return True
 
 

@@ -98,17 +98,8 @@ def fetch_event_list(session_id: str, week: str, sport: str, utc_hour_offset: in
     Returns the decrypted JSON containing eventIDs.
     """
     url = "https://prod-website.pikkit.app/league/events"
-    
-    headers = {
-        "Authorization": session_id,
-        "Origin": "https://app.pikkit.com",
-        "Referer": "https://app.pikkit.com/",
-        "Accept": "application/json, text/plain, */*",
-        "Sec-Ch-Ua": "\"Chromium\";v=\"147\", \"Google Chrome\";v=\"147\", \"Not_A Brand\";v=\"99\"",
-        "Sec-Ch-Ua-Mobile": "?0",
-        "Sec-Ch-Ua-Platform": "\"macOS\"",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
-    }
+    from pikkit_get_league import get_pikkit_headers
+    headers = get_pikkit_headers(session_id)
     
     params = {
         "league": sport,
@@ -117,7 +108,6 @@ def fetch_event_list(session_id: str, week: str, sport: str, utc_hour_offset: in
         "offset": 0
     }
 
-    
     print(f"Fetching event list for week {week}...")
     response = requests.get(url, headers=headers, params=params)
     
@@ -133,12 +123,8 @@ def fetch_event_foryou(event_id: str, session_id: str):
     Fetches the specific event data, including % bets and % tickets.
     """
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
-    
-    headers = {
-        "Authorization": session_id,
-        "Accept": "application/json, text/plain, */*",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
-    }
+    from pikkit_get_league import get_pikkit_headers
+    headers = get_pikkit_headers(session_id)
     
     print(f"Fetching data for event: {event_id}...")
     response = requests.get(url, headers=headers)

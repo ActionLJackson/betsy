@@ -133,7 +133,7 @@ def fetch_mlb_live_scores(target_date):
     return events_by_matchup
 
 
-def fetch_espn_live_scores(sport, target_date=None):
+def fetch_espn_live_scores(sport, target_date=None, session=None):
     """
     Fetches live scores, statuses, and game times from ESPN Scoreboard API.
     """
@@ -146,7 +146,7 @@ def fetch_espn_live_scores(sport, target_date=None):
     if target_date:
         url += f"?dates={target_date.strftime('%Y%m%d')}"
 
-    s = cffi_requests.Session(impersonate='chrome120')
+    s = session or cffi_requests.Session(impersonate='chrome120')
     try:
         r = s.get(url, timeout=10)
         if r.status_code != 200:
@@ -396,29 +396,34 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             "dry_run": dry_run,
         }
 
-    print(f"=== Live Score Updater ===")
-    print(f"Sport: {sport_filter} (is_all: {is_all}) | Target Date: {target_date}")
-    print(f"Pending/Live Games to Check: {len(games)} (only_started={only_started})")
-    print(f"Dry Run: {dry_run}\n")
+    print(f"=== Live Score Updater ===", flush=True)
+    print(f"Sport: {sport_filter} (is_all: {is_all}) | Target Date: {target_date}", flush=True)
+    print(f"Pending/Live Games to Check: {len(games)} (only_started={only_started})", flush=True)
+    print(f"Dry Run: {dry_run}\n", flush=True)
+
+    # Detect distinct sports present in candidate games
+    active_sports = {g[1].upper().strip() for g in games if g[1]}
 
     session = get_sofascore_session()
 
-    # Pre-fetch sport-specific API batches
+    # Pre-fetch sport-specific API batches (only for sports with pending games)
     mlb_cache = {}
-    if is_all or sport_filter in ('MLB', 'BASEBALL'):
+    if any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL'):
         mlb_cache = fetch_mlb_live_scores(target_date)
 
     espn_caches = {}
-    sports_to_fetch_espn = set(ESPN_SPORT_MAP.keys()) if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
-    for esp_sport in sports_to_fetch_espn:
-        espn_caches[esp_sport] = fetch_espn_live_scores(esp_sport, target_date)
+    sports_to_fetch_espn = {s for s in active_sports if s in ESPN_SPORT_MAP} if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
+    if sports_to_fetch_espn:
+        espn_session = cffi_requests.Session(impersonate='chrome120')
+        for esp_sport in sports_to_fetch_espn:
+            espn_caches[esp_sport] = fetch_espn_live_scores(esp_sport, target_date, session=espn_session)
 
     sbd_cache = {}
     if not is_all and sport_filter in SBD_SPORT_MAP:
         sbd_cache = fetch_sbd_events(sport_filter)
 
     sr_tennis_events = []
-    if is_all or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
+    if any(s in ('TEN', 'TENNIS', 'ATP', 'WTA') for s in active_sports) or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
         try:
             from sportradar_tennis import fetch_daily_schedule_summaries, fetch_live_summaries, DEFAULT_SR_KEY
             sr_key = os.environ.get("SPORTRADAR_API_KEY", DEFAULT_SR_KEY)
@@ -428,9 +433,9 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 sr_tennis_events.extend(fetch_live_summaries(sr_key))
             except Exception:
                 pass
-            print(f"🎾 [Sportradar] Pre-loaded {len(sr_tennis_events)} tennis event summaries for live scoring.")
+            print(f"🎾 [Sportradar] Pre-loaded {len(sr_tennis_events)} tennis event summaries for live scoring.", flush=True)
         except Exception as sr_err:
-            print(f"   [Sportradar] Warning: {sr_err}")
+            print(f"   [Sportradar] Warning: {sr_err}", flush=True)
 
     matched_count = 0
     updated_count = 0

@@ -16,6 +16,7 @@ Features:
 
 import argparse
 import datetime as dt
+import gzip
 import json
 import os
 import re
@@ -110,24 +111,30 @@ def make_sr_request(url: str, api_key: str, delay: float = 1.0) -> dict | None:
 def fetch_daily_schedule_summaries(target_date: str, api_key: str, delay: float = 1.0, max_cache_age_seconds: int = 10800) -> list[dict]:
     """
     Fetches all sport event summaries for a specific date (YYYY-MM-DD).
-    Caches JSON results to disk in todays_splits/sr_tennis_{target_date}.json to preserve free quota.
+    Caches JSON results to disk in todays_splits/sr_tennis_{target_date}.json.gz to preserve free quota.
     """
     cache_dir = REPO_DIR / "todays_splits"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = cache_dir / f"sr_tennis_{target_date}.json"
+    cache_gz = cache_dir / f"sr_tennis_{target_date}.json.gz"
+    cache_json = cache_dir / f"sr_tennis_{target_date}.json"
 
-    if cache_file.is_file():
-        try:
-            mtime = cache_file.stat().st_mtime
-            if (time.time() - mtime) < max_cache_age_seconds:
-                with open(cache_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                summaries = data.get("summaries", [])
-                if summaries:
-                    print(f"📦 Loaded {len(summaries)} Sportradar summaries from disk cache for {target_date}...")
-                    return summaries
-        except Exception:
-            pass
+    for cpath in (cache_gz, cache_json):
+        if cpath.is_file():
+            try:
+                mtime = cpath.stat().st_mtime
+                if (time.time() - mtime) < max_cache_age_seconds:
+                    if str(cpath).endswith(".gz"):
+                        with gzip.open(cpath, "rt", encoding="utf-8") as f:
+                            data = json.load(f)
+                    else:
+                        with open(cpath, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                    summaries = data.get("summaries", [])
+                    if summaries:
+                        print(f"📦 Loaded {len(summaries)} Sportradar summaries from disk cache for {target_date}...")
+                        return summaries
+            except Exception:
+                pass
 
     url = f"{SPORTRADAR_BASE_URL}/schedules/{target_date}/summaries.json"
     print(f"📡 Fetching Sportradar daily summaries for {target_date}...")
@@ -136,7 +143,7 @@ def fetch_daily_schedule_summaries(target_date: str, api_key: str, delay: float 
         return []
     summaries = data.get("summaries", [])
     try:
-        with open(cache_file, "w", encoding="utf-8") as f:
+        with gzip.open(cache_gz, "wt", encoding="utf-8") as f:
             json.dump(data, f)
     except Exception:
         pass

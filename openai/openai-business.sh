@@ -45,7 +45,7 @@ except Exception as e:
   fi
 fi
 
-FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com.\n\nAt the end of your analysis, state your overall stance (e.g. 'Prediction: strong_agree' or 'Prediction: lean_agree') and rank your confidence on a 0-10 scale formatted as 'Confidence: X/10' (e.g. 'Confidence: 8.5/10'). If you strongly agree the play is valuable (confidence >= 7.5), emit MAD_GOOD_BET at the end. If you strongly disagree (confidence <= 2.5), emit VERY_BAD_BET."
+FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com.\n\nDo NOT run shell commands or search the local disk. Immediately analyze the matchup using the provided data.\n\nAt the end of your analysis, state your overall stance (e.g. 'Prediction: strong_agree' or 'Prediction: lean_agree') and rank your confidence on a 0-10 scale formatted as 'Confidence: X/10' (e.g. 'Confidence: 8.5/10'). If you strongly agree the play is valuable (confidence >= 7.5), emit MAD_GOOD_BET at the end. If you strongly disagree (confidence <= 2.5), emit VERY_BAD_BET."
 rm -f answer_approval.html approval.md ../approval.md
 
 # Find the local Codex CLI. The app bundle path changed from Codex.app to
@@ -54,6 +54,8 @@ CODEX_BIN="${CODEX_BIN:-codex}"
 if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
   if [ -x "/Applications/ChatGPT.app/Contents/Resources/codex" ]; then
     CODEX_BIN="/Applications/ChatGPT.app/Contents/Resources/codex"
+  elif [ -x "/opt/homebrew/bin/codex" ]; then
+    CODEX_BIN="/opt/homebrew/bin/codex"
   elif [ -x "/Applications/Codex.app/Contents/Resources/codex" ]; then
     CODEX_BIN="/Applications/Codex.app/Contents/Resources/codex"
   fi
@@ -74,6 +76,26 @@ done
 
 # Use the exact lowercase slugs exposed by the local Codex model catalog.
 DEFAULT_MODEL_CANDIDATES="gpt-5.6-sol,gpt-5.6-luna,gpt-5.6-terra"
+
+# Normalize reasoning effort to valid OpenAI Codex enum values
+case "${OPENAI_REASONING_EFFORT:-high}" in
+  h|hi|high) REASONING_EFFORT="high" ;;
+  m|med|medium) REASONING_EFFORT="medium" ;;
+  l|low) REASONING_EFFORT="low" ;;
+  min|minimal) REASONING_EFFORT="minimal" ;;
+  xh|xhigh) REASONING_EFFORT="xhigh" ;;
+  max) REASONING_EFFORT="max" ;;
+  none|off|disabled) REASONING_EFFORT="none" ;;
+  *) REASONING_EFFORT="high" ;;
+esac
+
+WEB_SEARCH_MODE="${OPENAI_WEB_SEARCH:-disabled}"
+SEARCH_FLAG=""
+if [ "${OPENAI_ENABLE_SEARCH:-0}" = "1" ]; then
+  SEARCH_FLAG="--search"
+  WEB_SEARCH_MODE="live"
+fi
+
 if [ -n "${OPENAI_MODEL_CANDIDATES:-}" ]; then
   MODEL_LIST="$OPENAI_MODEL_CANDIDATES"
 elif [ -n "${OPENAI_MODEL:-}" ]; then
@@ -89,9 +111,9 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   MODEL="${MODEL%"${MODEL##*[![:space:]]}"}"
   [ -n "$MODEL" ] || continue
 
-  echo "Trying OpenAI Codex model: $MODEL"
+  echo "Trying OpenAI Codex model: $MODEL (reasoning: $REASONING_EFFORT, web_search: $WEB_SEARCH_MODE)"
   rm -f answer_approval.html
-  if echo "$COMBINED_PROMPT" | "$CODEX_BIN" --search exec -m "$MODEL" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
+  if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
     if [ -s answer_approval.html ]; then
       MODEL_USED="$MODEL"
       break

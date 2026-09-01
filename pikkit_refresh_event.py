@@ -485,7 +485,7 @@ def main():
                     ORDER BY
                         CASE
                             WHEN date >= NOW() - INTERVAL '15 minutes' THEN 0
-                            WHEN date >= NOW() - INTERVAL '100 minutes' THEN 1
+                            WHEN date >= NOW() - INTERVAL '30 minutes' THEN 1
                             ELSE 2
                         END ASC,
                         date ASC,
@@ -501,7 +501,7 @@ def main():
                         f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes') {order_clause}",
                         (args.within_minutes,),
                     )
-                    window_msg = f"starting within {args.within_minutes}m or in-progress / unfinalized (last 100 minutes)"
+                    window_msg = f"starting within {args.within_minutes}m or in-progress / unfinalized (last 30 minutes)"
 
                 rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
                 print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
@@ -513,15 +513,15 @@ def main():
                     except Exception as exc:
                         print(f"Row {r.get('id')}: Refresh error: {exc}", file=sys.stderr)
 
-                # End of script: re-update games starting within 30 minutes for freshest pre-game lines
+                # End of script: re-update games starting within 20 minutes for freshest pre-game lines
                 cursor.execute(
                     """
                     SELECT id, pk_id, sport, away_team, home_team, date
                     FROM sports.data
                     WHERE pk_id IS NOT NULL AND pk_id <> ''
                       AND (is_final IS NOT TRUE)
-                      AND date >= (NOW() - INTERVAL '10 minutes')
-                      AND date <= (NOW() + INTERVAL '30 minutes')
+                      AND date >= (NOW() - INTERVAL '15 minutes')
+                      AND date <= (NOW() + INTERVAL '5 minutes')
                     ORDER BY date ASC, id ASC
                     """
                 )

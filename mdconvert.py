@@ -62,7 +62,7 @@ def combine_markdown_files(markdown_list, output_name):
 
 
 if one_file:
-    with open(one_file, 'r', encoding='utf-8') as f:
+    with open(one_file, 'r', encoding='utf-8', errors='ignore') as f:
         html_content = f.read()
     destination_name = os.path.splitext(one_file)[0] + '.md'
     markdown_content = extract_tables_as_markdown(html_content)
@@ -72,7 +72,7 @@ if one_file:
     sys.exit(0)
 else:
     for local_html_path in glob.glob(os.path.join(folder_path, '*.html')):
-        with open(local_html_path, 'r', encoding='utf-8') as f:
+        with open(local_html_path, 'r', encoding='utf-8', errors='ignore') as f:
             html_content = f.read()
 
         markdown_content = extract_tables_as_markdown(html_content)

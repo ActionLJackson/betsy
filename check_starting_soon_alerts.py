@@ -548,34 +548,72 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             avg_score_str = "Pending"
             analysis_url = ""
             try:
-                snapshot, _ = get_or_create_shared_snapshot(game_id, market_type, pick_key)
-                attempts = latest_attempts(snapshot)
-                for provider in PROVIDER_ORDER:
-                    if provider not in attempts:
-                        create_attempt(snapshot, provider)
-                attempts = latest_attempts(snapshot)
-                runnable_ids = [
-                    attempt.pk for attempt in attempts.values()
-                    if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
-                ]
-                if runnable_ids and not dry_run:
-                    print(f"Running models for game {game_id} ({market_type} {pick_key})...")
-                    run_attempts(runnable_ids)
+                # 1. First check if an analysis was ALREADY completed for this game
+                existing_snapshot = None
+                existing_scores = []
+                try:
+                    from sports.models import GameAnalysisSnapshot
+                    # Check exact market/pick first
+                    exact_snap = GameAnalysisSnapshot.objects.filter(sports_data_id=game_id, market=market_type, pick=pick_key).order_by("-created_at").first()
+                    if exact_snap:
+                        s_scores = successful_scores(provider_results(exact_snap))
+                        if s_scores:
+                            existing_snapshot = exact_snap
+                            existing_scores = s_scores
+                    
+                    # If not found, check if ANY snapshot for this game has completed scores
+                    if not existing_snapshot:
+                        for g_snap in GameAnalysisSnapshot.objects.filter(sports_data_id=game_id).order_by("-created_at"):
+                            s_scores = successful_scores(provider_results(g_snap))
+                            if s_scores:
+                                existing_snapshot = g_snap
+                                existing_scores = s_scores
+                                break
+                except Exception:
+                    pass
 
-                results = provider_results(snapshot)
-                scores = successful_scores(results)
-                if scores:
-                    avg_val = sum(scores) / len(scores)
+                if existing_snapshot and existing_scores:
+                    # Analysis was already done for the game! Do NOT trigger a new one.
+                    snapshot = existing_snapshot
+                    avg_val = sum(existing_scores) / len(existing_scores)
                     avg_score_str = f"{avg_val:.1f}/10"
+                    summary_text = getattr(snapshot, "ai_summary", "")
+                    if not summary_text and not dry_run:
+                        try:
+                            summary_text = generate_and_save_ai_summary(snapshot)
+                        except Exception:
+                            pass
+                    analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+                else:
+                    # No completed analysis exists yet: create/get shared snapshot and run pending models
+                    snapshot, _ = get_or_create_shared_snapshot(game_id, market_type, pick_key)
+                    attempts = latest_attempts(snapshot)
+                    for provider in PROVIDER_ORDER:
+                        if provider not in attempts:
+                            create_attempt(snapshot, provider)
+                    attempts = latest_attempts(snapshot)
+                    runnable_ids = [
+                        attempt.pk for attempt in attempts.values()
+                        if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
+                    ]
+                    if runnable_ids and not dry_run:
+                        print(f"Running models for game {game_id} ({market_type} {pick_key})...")
+                        run_attempts(runnable_ids)
 
-                summary_text = getattr(snapshot, "ai_summary", "")
-                if not summary_text and not dry_run and scores:
-                    try:
-                        summary_text = generate_and_save_ai_summary(snapshot)
-                    except Exception as sum_exc:
-                        print(f"Warning: AI summary generation failed: {sum_exc}")
+                    results = provider_results(snapshot)
+                    scores = successful_scores(results)
+                    if scores:
+                        avg_val = sum(scores) / len(scores)
+                        avg_score_str = f"{avg_val:.1f}/10"
 
-                analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+                    summary_text = getattr(snapshot, "ai_summary", "")
+                    if not summary_text and not dry_run and scores:
+                        try:
+                            summary_text = generate_and_save_ai_summary(snapshot)
+                        except Exception as sum_exc:
+                            print(f"Warning: AI summary generation failed: {sum_exc}")
+
+                    analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
 

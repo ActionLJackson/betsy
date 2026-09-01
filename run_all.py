@@ -120,7 +120,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     # does NOT get delayed waiting for rate-limited Pikkit network calls.
     pikkit_task = {
         "name": "Pikkit Targeted Event Refresh",
-        "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "120"],
+        "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "60"],
         "log": "pikkit_refresh_event.log",
     }
 

@@ -38,6 +38,8 @@ def load_dotenv():
         except Exception as e:
             print(f"Error loading {filename}: {e}")
 
+load_dotenv()
+
 
 def normalize_dict_or_list(data):
     """
@@ -145,20 +147,33 @@ def estimate_cfb_week(date_val) -> str:
         return "1"
 
 
+def get_pikkit_headers(session_id: str | None = None) -> dict:
+    """Constructs complete browser headers to prevent HTTP 403 Forbidden from Pikkit API."""
+    active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id or "964ff20b8978c5bc17d14cf2"
+    return {
+        "Authorization": active_session_id,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://app.pikkit.com",
+        "Referer": "https://app.pikkit.com/",
+        "Sec-Ch-Ua": '"Chromium";v="152", "Not?A_Brand";v="24", "Google Chrome";v="152"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"macOS"',
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "cross-site",
+        "Priority": "u=1, i",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
+    }
+
+
 def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset: int = -4, retries: int = 5, retry_delay: float = 5.0):
     """
     Fetches the complete list of events (games) for a given date or estimated week by paginating offsets.
     Returns the decrypted list of all events. Handles HTTP 429 rate limits with retries.
     """
     url = "https://prod-website.pikkit.app/league/events"
-    
-    headers = {
-        "Authorization": session_id,
-        "Origin": "https://app.pikkit.com",
-        "Referer": "https://app.pikkit.com/",
-        "Accept": "application/json, text/plain, */*",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
-    }
+    headers = get_pikkit_headers(session_id)
     
     sport_lower = (sport or "").lower().strip()
     api_league = "ncaafb" if sport_lower in ("cfb", "ncaaf", "ncaafb", "college_football") else sport
@@ -184,6 +199,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
         batch = None
         for attempt in range(retries):
             try:
+                headers = get_pikkit_headers(session_id)
                 response = requests.get(url, headers=headers, params=params)
                 if response.status_code == 200:
                     encrypted_response = response.text.strip('\"')
@@ -192,7 +208,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
                 elif response.status_code == 403:
                     if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event list for {date_str}: HTTP 403 Forbidden"):
                         new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
-                        headers["Authorization"] = new_session_id
+                        headers = get_pikkit_headers(new_session_id)
                         retry_res = requests.get(url, headers=headers, params=params)
                         if retry_res.status_code == 200:
                             batch = decrypt_pikkit_payload(retry_res.text.strip('\"'))
@@ -237,19 +253,14 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
     Fetches the specific event data, including % bets and % tickets. Handles HTTP 429 rate limits with retries.
     Always sleeps `delay` seconds (default 5.0s) after each request to prevent rate limiting.
     """
-    active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
-    
-    headers = {
-        "Authorization": active_session_id,
-        "Accept": "application/json, text/plain, */*",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
-    }
+    headers = get_pikkit_headers(session_id)
     
     print(f"Fetching data for event: {event_id}...")
     result = None
     for attempt in range(retries):
         try:
+            headers = get_pikkit_headers(session_id)
             response = requests.get(url, headers=headers, timeout=timeout)
             if response.status_code == 200:
                 encrypted_response = response.text.strip('\"')
@@ -257,8 +268,8 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
                 break
             elif response.status_code == 403:
                 if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event {event_id}: HTTP 403 Forbidden"):
-                    new_session_id = os.environ.get("PIKKIT_SESSION_ID", active_session_id)
-                    headers["Authorization"] = new_session_id
+                    new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
+                    headers = get_pikkit_headers(new_session_id)
                     retry_res = requests.get(url, headers=headers, timeout=timeout)
                     if retry_res.status_code == 200:
                         result = decrypt_pikkit_payload(retry_res.text.strip('\"'))
@@ -266,8 +277,8 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
                 print(f"Failed to fetch event data: HTTP 403 Forbidden", file=sys.stderr)
                 break
             elif response.status_code == 429:
-                wait_time = max(retry_delay, 10.0) * (2 ** attempt)
-                print(f"Rate limited (HTTP 429) for event {event_id}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
+                wait_time = retry_delay * (2 ** attempt)
+                print(f"Rate limited (HTTP 429) fetching {event_id}. Retrying in {wait_time:.1f}s (attempt {attempt + 1}/{retries})...", file=sys.stderr)
                 time.sleep(wait_time)
             else:
                 print(f"Failed to fetch event data: HTTP {response.status_code}", file=sys.stderr)
@@ -277,9 +288,8 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
                 print(f"Request error fetching event {event_id}: {exc}", file=sys.stderr)
                 break
             time.sleep(retry_delay)
-
-    if delay > 0:
-        time.sleep(delay)
+            
+    time.sleep(delay)
     return result
 
 def write_md_headers_if_needed(md_filename):

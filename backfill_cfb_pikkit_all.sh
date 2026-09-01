@@ -55,50 +55,6 @@ echo "Timestamp: $(date)"
 echo "======================================================================"
 
 
-# ----------------------------------------------------------------------
-# ZONE 3: 2024 Late October (Oct 19 - Nov 02, Weeks 8 - 10)
-# ----------------------------------------------------------------------
-if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "3" ]; then
-    echo "----------------------------------------------------------------------"
-    echo "▶️ [3/10] 2024 Late October Slate: Oct 19 - Nov 02 (Weeks 8 - 10)"
-    echo "    Prefix: $PREFIX_2024_DF"
-    echo "    Range:  0xa22000 -> 0xa22400"
-    echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
-        --prefix "$PREFIX_2024_DF" \
-        --start a22000 \
-        --end a22400 \
-        --target-sport CFB \
-        --stride "$STRIDE" \
-        --delay "$DELAY" \
-        --probabilistic \
-        --import-db
-    echo "✅ Zone 3 complete: $(date)"
-    echo ""
-fi
-
-# ----------------------------------------------------------------------
-# ZONE 4: 2024 November & Rivalry (Nov 09 - Nov 30, Weeks 11 - 14)
-# 🔥 KEY TARGET: 66 games with both DK and Circa needing Pikkit
-# ----------------------------------------------------------------------
-if [ "$TARGET_ZONE" = "ALL" ] || [ "$TARGET_ZONE" = "4" ]; then
-    echo "----------------------------------------------------------------------"
-    echo "▶️ [4/10] 2024 November / Rivalry Slate: Nov 09 - Nov 30 (Weeks 11 - 14)"
-    echo "    Prefix: $PREFIX_2024_DF"
-    echo "    Range:  0xa22400 -> 0xa22980 [🔥 66 Games with DK + Circa]"
-    echo "----------------------------------------------------------------------"
-    python3 pikkit_probe_event_range.py \
-        --prefix "$PREFIX_2024_DF" \
-        --start a22400 \
-        --end a22980 \
-        --target-sport CFB \
-        --stride "$STRIDE" \
-        --delay "$DELAY" \
-        --probabilistic \
-        --import-db
-    echo "✅ Zone 4 complete: $(date)"
-    echo ""
-fi
 
 # ----------------------------------------------------------------------
 # ZONE 5: 2024 Postseason & Bowls (Dec 20, 2024 - Jan 02, 2025)
