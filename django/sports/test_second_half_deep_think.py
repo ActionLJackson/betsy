@@ -12,10 +12,12 @@ from .second_half_deep_think import (
     DEFAULT_PROFILE_SPEC,
     GameCandidate,
     build_prompt,
+    calculate_game_halftime_window,
     discover_second_half_markets,
     fallback_summary,
     fetch_opticodds_context,
     find_opticodds_fixture,
+    has_placeholder_start_times,
     is_pending_response,
     merge_summary,
     opticodds_fixture_status,
@@ -24,7 +26,9 @@ from .second_half_deep_think import (
     post_ready_slack,
     record_completion,
     render_pregame_prompt_context,
+    run_halftime_scheduler,
     slack_deadline_passed,
+    wait_for_start_times_if_needed,
 )
 from .slack_alerts import build_second_half_alert_blocks, sport_alert_channel
 from pikkit_refresh_event import extract_scores_and_status
@@ -32,6 +36,43 @@ from update_live_scores import normalize_espn_status
 
 
 class HalftimeDeepThinkHelperTests(SimpleTestCase):
+    def test_has_placeholder_start_times_detects_midnight_times(self):
+        now = timezone.now()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        regular = now.replace(hour=19, minute=30, second=0, microsecond=0)
+
+        self.assertTrue(has_placeholder_start_times([{"date": midnight}, {"date": regular}]))
+        self.assertFalse(has_placeholder_start_times([{"date": regular}]))
+        self.assertFalse(has_placeholder_start_times([]))
+
+    def test_calculate_game_halftime_window_starts_one_hour_post_kickoff(self):
+        now = timezone.now()
+        poll_start, poll_end = calculate_game_halftime_window(now)
+
+        self.assertEqual(poll_start, now + timedelta(hours=1.0))
+        self.assertEqual(poll_end, now + timedelta(hours=3.5))
+
+    def test_wait_for_start_times_if_needed_pauses_and_resolves(self):
+        now = timezone.now()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        populated = now.replace(hour=20, minute=0, second=0, microsecond=0)
+
+        calls = []
+        def mock_sleeper(seconds):
+            calls.append(seconds)
+
+        pass_results = [
+            [{"id": 1, "sport": "NFL", "away_team": "Chiefs", "home_team": "Ravens", "date": midnight, "status": "scheduled", "has_deep_think": False}],
+            [{"id": 1, "sport": "NFL", "away_team": "Chiefs", "home_team": "Ravens", "date": populated, "status": "scheduled", "has_deep_think": False}],
+        ]
+
+        with patch("sports.second_half_deep_think.get_todays_halftime_targets", side_effect=pass_results):
+            games = wait_for_start_times_if_needed(pause_seconds=900, sleeper=mock_sleeper)
+
+        self.assertEqual(len(games), 1)
+        self.assertEqual(games[0]["date"], populated)
+        self.assertEqual(calls, [900])
+
     def test_prompt_contains_live_context_and_required_second_half_outputs(self):
         candidate = GameCandidate(
             sports_data_id=42,

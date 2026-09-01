@@ -70,8 +70,18 @@ must have `sports.data.status = halftime`, start within two hours, and lack an e
    /Users/joe/git/betsy/.venv/bin/python second_half_deep_think.py --preflight
    ```
 
-5. Install `halftime-deep-think.cron` in the host crontab after the PR is merged into
-   `/Users/joe/git/betsy`.
+5. Run the Halftime Deep Think Watcher:
+   - Via Django Management Command:
+     ```sh
+     /Users/joe/git/betsy/.venv/bin/python django/manage.py watch_halftime_deep_think
+     ```
+   - Or via root watcher script:
+     ```sh
+     /Users/joe/git/betsy/.venv/bin/python second_half_deep_think.py --watch
+     ```
+   - Automatically executed alongside scheduled game monitoring via `update_sicscore_gametime.py` during standard `run_all.py` cycles.
+
+   The runner checks for NFL, CFB, and NBA games today. If games have placeholder `00:00:00` start times, it pauses for 15 minutes to allow `update_start_times` to populate kickoff/tipoff times. Once valid start times are gathered, it schedules 30-second polling windows beginning safely 1 hour post-kickoff for games entering halftime.
 
 The default browser pool is:
 
@@ -104,3 +114,4 @@ Run one known live game for browser validation without requiring halftime:
 /Users/joe/git/betsy/.venv/bin/python second_half_deep_think.py \
   --game-id SPORTS_DATA_ID --allow-in-progress --no-slack
 ```
+

@@ -599,9 +599,112 @@ def upsert_games_db(cur, games: list[dict]):
     return matched, inserted
 
 
+def check_todays_halftime_schedule(
+    cur,
+    pause_if_placeholder: bool = True,
+    pause_seconds: int = 900,
+    max_wait_seconds: int = 3600,
+    sleeper=time.sleep,
+) -> list[dict]:
+    """
+    Checks if there are any NFL, CFB, or NBA games today and determines their start times.
+    If start time is 00:00:00, pauses for 15 minutes and re-checks as it may be filled out later.
+    Calculates the expected halftime window starting 1 hour after kickoff/tipoff.
+    """
+    total_waited = 0
+
+    while True:
+        cur.execute("""
+            SELECT id, sport, away_team, home_team, date, status, second_half_deep_think_text
+            FROM sports.data
+            WHERE UPPER(sport) IN ('NFL', 'CFB', 'NBA')
+              AND date::date = CURRENT_DATE
+            ORDER BY date ASC, id ASC;
+        """)
+        rows = cur.fetchall()
+
+        games = []
+        has_placeholder = False
+        for gid, sport, away, home, gdate, status, dt_text in rows:
+            is_placeholder = False
+            if gdate and hasattr(gdate, "hour"):
+                if gdate.hour == 0 and gdate.minute == 0 and gdate.second == 0:
+                    is_placeholder = True
+                    has_placeholder = True
+
+            poll_start = (gdate + datetime.timedelta(hours=1.0)) if gdate else None
+            poll_end = (gdate + datetime.timedelta(hours=3.5)) if gdate else None
+            in_window = False
+            if poll_start and poll_end and not is_placeholder:
+                g_tz = gdate.tzinfo or datetime.timezone.utc
+                now_comp = datetime.datetime.now(g_tz)
+                in_window = (poll_start <= now_comp <= poll_end)
+
+            games.append({
+                "id": gid,
+                "sport": sport.upper(),
+                "away_team": away,
+                "home_team": home,
+                "date": gdate,
+                "status": (status or "").lower(),
+                "has_deep_think": bool(dt_text),
+                "is_placeholder": is_placeholder,
+                "poll_start": poll_start,
+                "poll_end": poll_end,
+                "in_window": in_window,
+            })
+
+        if not games or not has_placeholder or not pause_if_placeholder:
+            return games
+
+        if total_waited >= max_wait_seconds:
+            print(f"[Halftime Schedule] Waited {total_waited // 60}m for 00:00:00 start times to populate; proceeding.")
+            return games
+
+        print(f"[Halftime Schedule] Found games today with placeholder 00:00:00 start time. Pausing {pause_seconds // 60}m for update_start_times...")
+        sleeper(pause_seconds)
+        total_waited += pause_seconds
+
+
+def poll_halftime_deep_think_if_active(cur, dry_run: bool = False, poll_interval: int = 30) -> int:
+    """
+    Checks today's NFL/CFB/NBA games and if any are in their 1-hour post-kickoff window,
+    triggers second-half Deep Think analysis.
+    """
+    games = check_todays_halftime_schedule(cur, pause_if_placeholder=False)
+    in_window_games = [
+        g for g in games
+        if g.get("in_window") and not g.get("has_deep_think") and g.get("status") != "final"
+    ]
+    if not in_window_games:
+        return 0
+
+    print(f"\n⚡ [Halftime Deep Think] Found {len(in_window_games)} game(s) in active halftime window:")
+    for g in in_window_games:
+        print(f"  • [{g['sport']}] {g['away_team']} @ {g['home_team']} (Status: {g['status']})")
+
+    try:
+        django_dir = REPO_DIR / "django"
+        if str(django_dir) not in sys.path:
+            sys.path.insert(0, str(django_dir))
+        if str(REPO_DIR) not in sys.path:
+            sys.path.insert(0, str(REPO_DIR))
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+        import django
+        django.setup()
+        from sports.second_half_deep_think import run_once
+        return run_once(dry_run=dry_run)
+    except Exception as e:
+        print(f"[Halftime Deep Think] Error executing deep think run: {e}", file=sys.stderr)
+        return 1
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Targeted SICScore Gametime Health Grades Updater for run_all.")
+    parser = argparse.ArgumentParser(description="Targeted SICScore Gametime Health Grades Updater & Halftime Monitor for run_all.")
     parser.add_argument("--force", action="store_true", help="Force scrape without checking existing links.")
+    parser.add_argument("--halftime-only", action="store_true", help="Only run halftime schedule & deep-think check.")
+    parser.add_argument("--watch-halftime", action="store_true", help="Continuously poll halftime windows for today's NFL/CFB/NBA games.")
+    parser.add_argument("--dry-run", action="store_true", help="Dry run for halftime deep think.")
     args = parser.parse_args()
 
     load_dotenv()
@@ -610,6 +713,29 @@ def main():
     conn = psycopg2.connect(DB_DSN)
     conn.autocommit = True
     cur = conn.cursor()
+
+    if args.watch_halftime:
+        print("🏈 Starting continuous Halftime Deep Think schedule watcher...")
+        django_dir = REPO_DIR / "django"
+        if str(django_dir) not in sys.path:
+            sys.path.insert(0, str(django_dir))
+        if str(REPO_DIR) not in sys.path:
+            sys.path.insert(0, str(REPO_DIR))
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+        import django
+        django.setup()
+        from sports.second_half_deep_think import run_halftime_scheduler
+        ret = run_halftime_scheduler(dry_run=args.dry_run)
+        conn.close()
+        return ret
+
+    if args.halftime_only:
+        ret = poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
+        conn.close()
+        return ret
+
+    # Check and trigger any active halftime games
+    poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
 
     nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
 
@@ -661,3 +787,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -18,7 +18,11 @@ import django
 
 django.setup()
 
-from sports.second_half_deep_think import preflight, run_once  # noqa: E402
+from sports.second_half_deep_think import (  # noqa: E402
+    preflight,
+    run_halftime_scheduler,
+    run_once,
+)
 
 
 def main():
@@ -36,12 +40,29 @@ def main():
     parser.add_argument("--no-slack", action="store_true")
     parser.add_argument("--profile", help="Restrict the run/preflight to one configured profile label.")
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument(
+        "--watch",
+        "--schedule",
+        action="store_true",
+        help="Schedule and monitor today's NFL/CFB/NBA games in 30s halftime windows starting 1 hour post-kickoff.",
+    )
+    parser.add_argument(
+        "--poll-interval",
+        type=int,
+        default=30,
+        help="Polling interval in seconds during active halftime windows (default: 30).",
+    )
     args = parser.parse_args()
 
     if args.allow_in_progress and not args.game_id:
         parser.error("--allow-in-progress requires --game-id")
     if args.preflight:
         return preflight(args.profile)
+    if args.watch:
+        return run_halftime_scheduler(
+            poll_interval=args.poll_interval,
+            dry_run=args.dry_run,
+        )
     return run_once(
         dry_run=args.dry_run,
         game_id=args.game_id,
@@ -54,3 +75,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

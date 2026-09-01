@@ -1375,3 +1375,171 @@ def run_once(
                     print(f"[2h-deep-think] Polling failed for {query.candidate.sports_data_id}: {exc}")
 
             time.sleep(2)
+
+
+def get_todays_halftime_targets(target_date=None):
+    """
+    Returns all NFL, CFB, and NBA games scheduled for target_date (default: today).
+    """
+    if target_date is None:
+        target_date = timezone.localdate() if hasattr(timezone, "localdate") else timezone.now().date()
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT id, sport, away_team, home_team, date, status, second_half_deep_think_text
+            FROM sports.data
+            WHERE UPPER(sport) IN ('NFL', 'CFB', 'NBA')
+              AND date::date = %s
+            ORDER BY date ASC, id ASC
+            """,
+            [target_date],
+        )
+        rows = cursor.fetchall()
+
+    games = []
+    for gid, sport, away, home, gdate, status, dt_text in rows:
+        games.append({
+            "id": gid,
+            "sport": sport.upper(),
+            "away_team": away,
+            "home_team": home,
+            "date": gdate,
+            "status": (status or "").lower(),
+            "has_deep_think": bool(dt_text),
+        })
+    return games
+
+
+def has_placeholder_start_times(games):
+    """
+    Returns True if any game has a 00:00:00 start time (placeholder time).
+    """
+    for g in games:
+        gdate = g.get("date")
+        if gdate and hasattr(gdate, "hour"):
+            if gdate.hour == 0 and gdate.minute == 0 and gdate.second == 0:
+                return True
+    return False
+
+
+def calculate_game_halftime_window(game_start, lead_hours=1.0, max_hours=3.5):
+    """
+    Calculates the expected halftime polling window:
+    Begins safely 1 hour after game start time, and spans up to 3.5 hours post-kickoff/tipoff.
+    """
+    poll_start = game_start + timedelta(hours=lead_hours)
+    poll_end = game_start + timedelta(hours=max_hours)
+    return poll_start, poll_end
+
+
+
+def wait_for_start_times_if_needed(
+    target_date=None,
+    pause_seconds=900,
+    max_wait_seconds=3600,
+    sleeper=time.sleep,
+):
+    """
+    Collects games for today. If any game has a 00:00:00 start time, pauses for
+    15 minutes (or pause_seconds) and re-checks as update_start_times may populate it.
+    """
+    total_waited = 0
+    while True:
+        games = get_todays_halftime_targets(target_date=target_date)
+        if not games:
+            return games
+        if not has_placeholder_start_times(games):
+            return games
+
+        if total_waited >= max_wait_seconds:
+            print(
+                f"[2h-deep-think] Waited {total_waited // 60}m for 00:00:00 start times to populate; "
+                "proceeding with available schedule."
+            )
+            return games
+
+        placeholder_count = sum(
+            1 for g in games
+            if g.get("date") and g["date"].hour == 0 and g["date"].minute == 0 and g["date"].second == 0
+        )
+        print(
+            f"[2h-deep-think] Found {placeholder_count} game(s) with placeholder 00:00:00 start time. "
+            f"Pausing for {pause_seconds // 60}m to allow update_start_times to populate..."
+        )
+        sleeper(pause_seconds)
+        total_waited += pause_seconds
+
+
+def run_halftime_scheduler(
+    *,
+    target_date=None,
+    poll_interval=30,
+    once=False,
+    dry_run=False,
+    sleeper=time.sleep,
+):
+    """
+    Gathers today's NFL/CFB/NBA games (waiting 15m if placeholder 00:00:00 times exist),
+    determines active halftime windows (starting 1 hour after kickoff/tipoff),
+    and polls on a 30-second interval for games entering halftime.
+    """
+    games = wait_for_start_times_if_needed(target_date=target_date, sleeper=sleeper)
+    if not games:
+        print("[2h-deep-think] No NFL, CFB, or NBA games scheduled today.")
+        return 0
+
+    print(f"[2h-deep-think] Found {len(games)} NFL/CFB/NBA game(s) for today:")
+    now = timezone.now()
+    active_windows = []
+    for g in games:
+        gdate = g["date"]
+        p_start, p_end = calculate_game_halftime_window(gdate)
+        active_windows.append((g, p_start, p_end))
+        print(
+            f"  • [{g['sport']}] {g['away_team']} @ {g['home_team']} "
+            f"(Start: {gdate.strftime('%I:%M %p')}, Halftime Poll: {p_start.strftime('%I:%M %p')} - {p_end.strftime('%I:%M %p')})"
+        )
+
+    if once:
+        in_window = [
+            g for g, p_start, p_end in active_windows
+            if p_start <= now <= p_end and not g["has_deep_think"] and g["status"] != "final"
+        ]
+        if in_window:
+            print(f"[2h-deep-think] {len(in_window)} game(s) in active halftime polling window. Running one pass...")
+            return run_once(dry_run=dry_run)
+        else:
+            print("[2h-deep-think] No games currently in active halftime window.")
+            return 0
+
+    while True:
+        now = timezone.now()
+        current_games = get_todays_halftime_targets(target_date=target_date)
+        pending_in_window = []
+        future_windows = []
+        for g in current_games:
+            if g["has_deep_think"] or g["status"] == "final":
+                continue
+            gdate = g["date"]
+            p_start, p_end = calculate_game_halftime_window(gdate)
+            if p_start <= now <= p_end:
+                pending_in_window.append(g)
+            elif now < p_start:
+                future_windows.append((g, p_start))
+
+        if pending_in_window:
+            print(f"[2h-deep-think] Polling {len(pending_in_window)} game(s) in halftime window (30s interval)...")
+            run_once(dry_run=dry_run)
+            sleeper(poll_interval)
+        elif future_windows:
+            earliest_next = min(p_start for _, p_start in future_windows)
+            wait_seconds = max(10, min(300, (earliest_next - now).total_seconds()))
+            print(f"[2h-deep-think] Next halftime window opens at {earliest_next.strftime('%I:%M %p')}. Sleeping {wait_seconds:.0f}s...")
+            sleeper(wait_seconds)
+        else:
+            print("[2h-deep-think] All today's NFL/CFB/NBA games have finished or passed their halftime windows. Exiting.")
+            break
+
+    return 0
+
