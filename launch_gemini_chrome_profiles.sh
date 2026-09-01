@@ -23,7 +23,7 @@ launch_profile() {
   echo "Started $label on port $port using $data_dir"
 }
 
-launch_profile "Joe" 9222
+launch_profile "Joe" 9225
 launch_profile "Joey" 9223
 launch_profile "Joseph" 9224
 

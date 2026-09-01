@@ -26,7 +26,7 @@ overlapping cron runs.
 
 The default browser pool is:
 
-- `Joe=127.0.0.1:9222:1`
+- `Joe=127.0.0.1:9225:1`
 - `Joey=127.0.0.1:9223:1`
 - `Joseph=127.0.0.1:9224:2`
 
@@ -34,7 +34,7 @@ Override it with `GEMINI_CHROME_PROFILES`. The final number is the per-profile t
 For example:
 
 ```sh
-GEMINI_CHROME_PROFILES='Joe=127.0.0.1:9222:1,Joey=127.0.0.1:9223:1,Joseph=127.0.0.1:9224:2'
+GEMINI_CHROME_PROFILES='Joe=127.0.0.1:9225:1,Joey=127.0.0.1:9223:1,Joseph=127.0.0.1:9224:2'
 ```
 
 Gemini polling begins after three minutes, runs every 60 seconds through minute 10, every

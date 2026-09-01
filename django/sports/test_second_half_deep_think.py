@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from .models import GameAnalysisSnapshot
 from .second_half_deep_think import (
+    DEFAULT_PROFILE_SPEC,
     GameCandidate,
     build_prompt,
     fallback_summary,
@@ -66,10 +67,9 @@ class HalftimeDeepThinkHelperTests(SimpleTestCase):
         )
 
     def test_profile_defaults_provide_three_profiles_and_four_tabs(self):
-        profiles = parse_profile_spec(
-            "Joe=127.0.0.1:9222:1,Joey=127.0.0.1:9223:1,Joseph=127.0.0.1:9224:2"
-        )
+        profiles = parse_profile_spec(DEFAULT_PROFILE_SPEC)
         self.assertEqual([profile.label for profile in profiles], ["Joe", "Joey", "Joseph"])
+        self.assertEqual([profile.port for profile in profiles], [9225, 9223, 9224])
         self.assertEqual(sum(profile.capacity for profile in profiles), 4)
 
     def test_summary_fallback_and_merge_preserve_pregame_summary(self):

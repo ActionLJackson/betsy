@@ -21,7 +21,7 @@ REPO_DIR = Path(__file__).resolve().parents[2]
 GEMINI_URL = "https://gemini.google.com/app"
 ADVISORY_LOCK_ID = 864209731
 DEFAULT_PROFILE_SPEC = (
-    "Joe=127.0.0.1:9222:1,"
+    "Joe=127.0.0.1:9225:1,"
     "Joey=127.0.0.1:9223:1,"
     "Joseph=127.0.0.1:9224:2"
 )
@@ -438,7 +438,7 @@ def parse_profile_spec(raw=None):
         match = re.fullmatch(r"([^=]+)=([^:]+):(\d+)(?::(\d+))?", item)
         if not match:
             raise ValueError(
-                "GEMINI_CHROME_PROFILES entries must look like Joe=127.0.0.1:9222:1"
+                "GEMINI_CHROME_PROFILES entries must look like Joe=127.0.0.1:9225:1"
             )
         label, host, port, capacity = match.groups()
         profiles.append(
