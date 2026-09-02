@@ -71,6 +71,28 @@ def build_auto_alert_blocks(alert, snapshot, provider_results):
     if failures:
         context_text += f" | Unavailable: {', '.join(failures)}"
 
+    fields = [
+        {
+            "type": "mrkdwn",
+            "text": f"*Refreshed gap*\n{gap} (detected {detected_gap})",
+        },
+        {"type": "mrkdwn", "text": f"*Site agreement*\n{alert.source_count} sources"},
+        {"type": "mrkdwn", "text": f"*Average score*\n{average}"},
+        {"type": "mrkdwn", "text": f"*Models complete*\n{complete}/{len(provider_results)}"},
+    ]
+    super_score = getattr(snapshot, "super_grok_fable_avg_score", None)
+    if super_score is None:
+        try:
+            from sports.analysis import super_grok_fable_average_score
+            super_score = super_grok_fable_average_score(snapshot)
+        except Exception:
+            super_score = None
+    if super_score is not None:
+        fields.append({
+            "type": "mrkdwn",
+            "text": f"*Super Grok/Fable*\n{super_score:.1f}/10",
+        })
+
     return [
         {
             "type": "header",
@@ -85,15 +107,7 @@ def build_auto_alert_blocks(alert, snapshot, provider_results):
         },
         {
             "type": "section",
-            "fields": [
-                {
-                    "type": "mrkdwn",
-                    "text": f"*Refreshed gap*\n{gap} (detected {detected_gap})",
-                },
-                {"type": "mrkdwn", "text": f"*Site agreement*\n{alert.source_count} sources"},
-                {"type": "mrkdwn", "text": f"*Average score*\n{average}"},
-                {"type": "mrkdwn", "text": f"*Models complete*\n{complete}/{len(provider_results)}"},
-            ],
+            "fields": fields,
         },
         {
             "type": "context",

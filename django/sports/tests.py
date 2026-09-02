@@ -417,6 +417,68 @@ class AnalysisModelAveragingTests(TestCase):
 
         self.assertEqual(average_latest_score(snapshot), 7.0)
 
+    def test_super_grok_fable_average_score(self):
+        from sports.analysis import super_grok_fable_average_score
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=99992,
+            market="spread",
+            pick="away",
+            selection_text="Away +4.5",
+        )
+        # Claude (8.0), Grok (6.0) -> Average = 7.0
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="claude",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=8.0,
+            analysis_text="Claude handicap analysis",
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="grok",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=6.0,
+            analysis_text="Grok handicap analysis",
+        )
+        self.assertEqual(super_grok_fable_average_score(snapshot), 7.0)
+
+    @patch("gemini.gemini_summary.summarize_super_grok_fable")
+    @patch("gemini.gemini_summary.summarize_full_5_models")
+    def test_super_grok_fable_and_full_summary_generation(self, mock_full, mock_super):
+        from sports.analysis import (
+            generate_and_save_super_grok_fable_summary,
+            generate_and_save_full_summary,
+        )
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        mock_super.return_value = "• Super Grok and Fable agreement on derivative ML."
+        mock_full.return_value = "• 5-Model consensus: strong advantage on away spread."
+
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=99993,
+            market="total",
+            pick="under",
+            selection_text="Under 215.5",
+        )
+        for provider in ("openai", "gemini", "gpt_oss", "claude", "grok"):
+            ModelAnalysisAttempt.objects.create(
+                snapshot=snapshot,
+                provider=provider,
+                status=ModelAnalysisAttempt.STATUS_COMPLETE,
+                score=7.5,
+                analysis_text=f"{provider} analysis text",
+            )
+
+        super_sum = generate_and_save_super_grok_fable_summary(snapshot)
+        full_sum = generate_and_save_full_summary(snapshot)
+
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.super_grok_fable_summary_text, super_sum)
+        self.assertEqual(snapshot.super_grok_fable_avg_score, 7.5)
+        self.assertEqual(snapshot.full_summary_text, full_sum)
+
 
 class AutomatedAlertTests(SimpleTestCase):
     def test_qualifies_unanimous_side_and_total_markets(self):
@@ -556,6 +618,12 @@ class AutomatedAlertTests(SimpleTestCase):
 
         self.assertEqual(button["url"], alert.detail_url)
         self.assertEqual(button["text"]["text"], "View analysis")
+
+        # When super_grok_fable_avg_score is present, it is included in fields
+        snapshot.super_grok_fable_avg_score = 8.5
+        blocks_with_super = build_auto_alert_blocks(alert, snapshot, results)
+        fields = blocks_with_super[2]["fields"]
+        self.assertTrue(any("Super Grok/Fable" in f["text"] and "8.5/10" in f["text"] for f in fields))
 
     def test_auto_alert_routes_tennis_to_tennis_channel(self):
         from .auto_alerts import AlertCandidate, prepare_alert, resolve_auto_alert_channel

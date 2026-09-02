@@ -137,6 +137,9 @@ class GameAnalysisSnapshot(models.Model):
     context_markdown = models.TextField()
     raw_data = models.JSONField(default=dict)
     ai_summary = models.TextField(blank=True, default="")
+    super_grok_fable_avg_score = models.FloatField(null=True, blank=True)
+    super_grok_fable_summary_text = models.TextField(null=True, blank=True)
+    full_summary_text = models.TextField(null=True, blank=True)
     second_half_deep_think_text = models.TextField(null=True, blank=True)
     second_half_deep_think_status = models.CharField(
         max_length=16,

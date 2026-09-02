@@ -530,7 +530,7 @@ def run_attempt(attempt_id):
                     completed_at=timezone.now(),
                 )
             
-            # Check if all 3 main models (OpenAI, Gemini, GPT-OSS) are finished (or if this is a main provider)
+            # 1. Main 3 models completion trigger -> generate AI summary immediately (do not wait for Grok or Fable)
             main_active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
                 provider__in=MAIN_PROVIDERS,
@@ -541,6 +541,29 @@ def run_attempt(attempt_id):
                     generate_and_save_ai_summary(attempt.snapshot)
                 except Exception as sum_exc:
                     print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
+
+            # 2. Secondary models completion trigger (Grok & Claude Fable) -> generate super_grok_fable_summary
+            sec_active_left = ModelAnalysisAttempt.objects.filter(
+                snapshot_id=attempt.snapshot_id,
+                provider__in=SECONDARY_PROVIDERS,
+                status__in=ACTIVE_STATUSES
+            ).exists()
+            if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
+                try:
+                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
+                except Exception as sec_exc:
+                    print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
+
+            # 3. All 5 models completion trigger -> generate full 5-model summary with Gemini 3.7
+            all_active_left = ModelAnalysisAttempt.objects.filter(
+                snapshot_id=attempt.snapshot_id,
+                status__in=ACTIVE_STATUSES
+            ).exists()
+            if not all_active_left:
+                try:
+                    generate_and_save_full_summary(attempt.snapshot)
+                except Exception as full_exc:
+                    print(f"[analysis] Warning: Auto full 5-model summary failed: {full_exc}", file=sys.stderr)
 
     except Exception as exc:
         current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
@@ -560,6 +583,17 @@ def run_attempt(attempt_id):
                     generate_and_save_ai_summary(attempt.snapshot)
                 except Exception as sum_exc:
                     print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
+            
+            sec_active_left = ModelAnalysisAttempt.objects.filter(
+                snapshot_id=attempt.snapshot_id,
+                provider__in=SECONDARY_PROVIDERS,
+                status__in=ACTIVE_STATUSES
+            ).exists()
+            if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
+                try:
+                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
+                except Exception as sec_exc:
+                    print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
     finally:
         try:
             context_path.unlink()
@@ -617,6 +651,101 @@ def generate_and_save_ai_summary(snapshot):
                     )
         except Exception:
             pass
+
+    return summary
+
+
+def super_grok_fable_average_score(snapshot):
+    """
+    Computes average score for Grok 4.6 and Claude Fable.
+    Returns float or None if neither model has completed with a score.
+    """
+    payloads = provider_payloads(snapshot)
+    scores = [
+        payloads[p]["score"]
+        for p in SECONDARY_PROVIDERS
+        if p in payloads and payloads[p]["status"] == "complete" and payloads[p]["score"] is not None
+    ]
+    return round(sum(scores) / len(scores), 1) if scores else None
+
+
+def generate_and_save_super_grok_fable_summary(snapshot):
+    """
+    Synthesizes Grok 4.6 and Claude Fable 5.1 analyses using Claude Fable (medium effort)
+    and saves to snapshot.super_grok_fable_summary_text and snapshot.super_grok_fable_avg_score.
+    """
+    try:
+        from gemini.gemini_summary import summarize_super_grok_fable
+    except ImportError:
+        sys.path.insert(0, str(REPO_DIR / "gemini"))
+        from gemini_summary import summarize_super_grok_fable
+
+    attempts = snapshot.attempts.filter(
+        provider__in=SECONDARY_PROVIDERS,
+        status=ModelAnalysisAttempt.STATUS_COMPLETE
+    ).order_by("created_at")
+
+    model_data_list = []
+    for att in attempts:
+        if att.analysis_text:
+            model_data_list.append({
+                "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
+                "score": att.score,
+                "text": att.analysis_text,
+            })
+
+    avg_score = super_grok_fable_average_score(snapshot)
+    if avg_score is not None:
+        GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(super_grok_fable_avg_score=avg_score)
+        snapshot.super_grok_fable_avg_score = avg_score
+
+    if not model_data_list:
+        return ""
+
+    summary = summarize_super_grok_fable(snapshot.selection_text, model_data_list, average_score=avg_score)
+    if summary:
+        GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(
+            super_grok_fable_summary_text=summary,
+            super_grok_fable_avg_score=avg_score,
+        )
+        snapshot.super_grok_fable_summary_text = summary
+
+    return summary
+
+
+def generate_and_save_full_summary(snapshot):
+    """
+    Synthesizes all 5 model analyses (OpenAI, Gemini, GPT-OSS, Claude Fable, Grok)
+    using Gemini 3.7 with high effort and no web search,
+    and saves to snapshot.full_summary_text.
+    """
+    try:
+        from gemini.gemini_summary import summarize_full_5_models
+    except ImportError:
+        sys.path.insert(0, str(REPO_DIR / "gemini"))
+        from gemini_summary import summarize_full_5_models
+
+    attempts = snapshot.attempts.filter(
+        status=ModelAnalysisAttempt.STATUS_COMPLETE
+    ).order_by("created_at")
+
+    model_data_list = []
+    for att in attempts:
+        if att.analysis_text:
+            model_data_list.append({
+                "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
+                "score": att.score,
+                "text": att.analysis_text,
+            })
+
+    if not model_data_list:
+        return ""
+
+    avg_score = average_latest_score(snapshot)
+    summary = summarize_full_5_models(snapshot.selection_text, model_data_list, average_score=avg_score)
+    if summary:
+        GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(full_summary_text=summary)
+        snapshot.full_summary_text = summary
 
     return summary
 

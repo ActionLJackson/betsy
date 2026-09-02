@@ -142,6 +142,126 @@ Synthesize these model analyses according to your instructions. Output only clea
     return ""
 
 
+def summarize_super_grok_fable(selection_text, model_data_list, average_score=None):
+    """
+    Summarizes the handicap analyses from Grok 4.6 and Claude Fable 5.1
+    using Claude Fable with medium effort and no extra tools.
+    """
+    if not model_data_list:
+        return ""
+
+    analyses_text = []
+    for item in model_data_list:
+        provider = item.get("provider", "Model")
+        score = item.get("score")
+        score_str = f" (Score: {score}/10)" if score is not None else ""
+        text = (item.get("text") or item.get("analysis_text") or "").strip()
+        if text:
+            analyses_text.append(f"=== {provider}{score_str} ===\n{text}")
+
+    if not analyses_text:
+        return ""
+
+    avg_str = f"Super Grok/Fable Average Score: {average_score:.1f}/10\n" if average_score is not None else ""
+    user_prompt = f"""Pick: {selection_text}
+{avg_str}
+{chr(10).join(analyses_text)}
+
+You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from Grok 4.6 and Claude Fable 5.1 for the pick above.
+Summarize the key insights, shared viewpoints, and sharp angles from these two models into 2-3 concise bullet points.
+Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
+
+    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
+    if os.path.exists(claude_bin):
+        try:
+            cmd = [
+                claude_bin,
+                "--print",
+                "--model", "fable",
+                "--effort", "medium",
+                "--tools", "",
+                "--no-session-persistence",
+                user_prompt,
+            ]
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                clean = clean_summary_output(result.stdout.strip())
+                if clean:
+                    return clean
+        except Exception as e:
+            print(f"[gemini_summary] Warning: claude CLI super grok/fable summary failed: {e}", file=sys.stderr)
+
+    return ""
+
+
+def summarize_full_5_models(selection_text, model_data_list, average_score=None):
+    """
+    Summarizes all 5 models (OpenAI, Gemini, GPT-OSS, Claude Fable, Grok)
+    using Gemini 3.7 with high effort and no websearch.
+    """
+    if not model_data_list:
+        return ""
+
+    analyses_text = []
+    for item in model_data_list:
+        provider = item.get("provider", "Model")
+        score = item.get("score")
+        score_str = f" (Score: {score}/10)" if score is not None else ""
+        text = (item.get("text") or item.get("analysis_text") or "").strip()
+        if text:
+            analyses_text.append(f"=== {provider}{score_str} ===\n{text}")
+
+    if not analyses_text:
+        return ""
+
+    avg_str = f"Composite Average Score: {average_score:.1f}/10\n" if average_score is not None else ""
+    full_prompt = f"""Pick: {selection_text}
+{avg_str}
+{chr(10).join(analyses_text)}
+
+You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from all 5 AI models (OpenAI, Gemini, GPT-OSS, Claude Fable 5.1, and Grok 4.6) for the pick above.
+Synthesize all 5 models into a comprehensive 3-5 bullet point executive summary:
+- Pull out the highest-value insights, tactical matchup keys, and derivative value angles.
+- Highlight where the models are unanimous vs where key divergences occur.
+- Note any specific sharp money alignments or contrarian arguments.
+Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
+
+    if os.path.exists(AGY_BIN):
+        try:
+            model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-3.7-flash-high")
+            cmd = [
+                AGY_BIN,
+                "--print",
+                full_prompt,
+                f"--model={model_candidate}",
+                "--effort=high",
+                "--disable-slash-commands",
+                "--print-timeout", "3m0s",
+                "--dangerously-skip-permissions",
+            ]
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                clean = clean_summary_output(result.stdout.strip())
+                if clean:
+                    return clean
+        except Exception as e:
+            print(f"[gemini_summary] Warning: agy CLI full 5-model summary failed: {e}", file=sys.stderr)
+
+    return ""
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: gemini_summary.py <selection_text> [analyses_json_file or prompt_file]")

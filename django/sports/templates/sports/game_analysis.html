@@ -58,15 +58,21 @@
             {% if refresh %}Refresh: {{ refresh.status_label }}{% else %}Market data ready{% endif %}
         </span>
     </div>
-    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not snapshot.ai_summary %}hidden{% endif %} style="flex-direction: column; gap: 0.5rem;">
+    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %} style="flex-direction: column; gap: 0.65rem;">
         {% if not follow_latest %}
             <div style="display: flex; justify-content: space-between; gap: 1rem; width: 100%;">
                 <span>Viewing an archived snapshot.</span>
                 <a href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open latest shared analysis</a>
             </div>
         {% endif %}
-        <div class="snapshot-summary-box" style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not snapshot.ai_summary %}hidden{% endif %}>
-            <strong style="color: #ffd074;">Summary:</strong> <span data-ai-summary>{{ snapshot.ai_summary }}</span>
+        <div class="snapshot-summary-box" data-main-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not ai_summary %}hidden{% endif %}>
+            <strong style="color: #60a5fa;">Summary:</strong> <span data-ai-summary>{{ ai_summary }}</span>
+        </div>
+        <div class="snapshot-summary-box" data-super-grok-fable-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(242, 184, 75, 0.3); background: rgba(242, 184, 75, 0.04);" {% if not super_grok_fable_summary_text %}hidden{% endif %}>
+            <strong style="color: #ffd074;">⚡ Super Grok & Fable Summary (Claude Fable 5.1):</strong> <span data-super-grok-fable-summary>{{ super_grok_fable_summary_text }}</span>
+        </div>
+        <div class="snapshot-summary-box" data-full-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.04);" {% if not full_summary_text %}hidden{% endif %}>
+            <strong style="color: #c084fc;">🌟 Full 5-Model Synthesis (Gemini 3.7 High):</strong> <span data-full-summary>{{ full_summary_text }}</span>
         </div>
     </div>
     {% if snapshot.second_half_deep_think_status %}
@@ -155,7 +161,12 @@
                 <p class="eyebrow">Shared Results</p>
                 <h2 id="model-analysis-heading">Model analysis</h2>
             </div>
-            <div class="average-score">Average <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+            <div class="average-score" style="display: flex; gap: 1.25rem; align-items: baseline; flex-wrap: wrap;">
+                <div>Main 3 Avg <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+                <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score == None %}hidden{% endif %} style="color: #ffd074; font-size: 0.88rem;">
+                    Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{ super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
+                </div>
+            </div>
         </div>
 
         <div class="model-analysis-grid">

@@ -97,14 +97,24 @@ async function pollAnalysis() {
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
 
+        const superScoreContainer = document.querySelector("[data-super-grok-fable-score-container]");
+        const superScoreNode = document.querySelector("[data-super-grok-fable-score]");
+        if (superScoreContainer && superScoreNode) {
+            if (data.super_grok_fable_avg_score != null) {
+                superScoreNode.textContent = `${data.super_grok_fable_avg_score}/10`;
+                superScoreContainer.hidden = false;
+            }
+        }
+
+        const summaryContainer = document.querySelector("[data-ai-summary-container]");
+
         if (data.ai_summary) {
             const summaryNode = document.querySelector("[data-ai-summary]");
             if (summaryNode) {
                 summaryNode.textContent = data.ai_summary;
-                const container = summaryNode.closest("[data-ai-summary-container]");
-                if (container) container.hidden = false;
-                const box = summaryNode.closest(".snapshot-summary-box");
+                const box = document.querySelector("[data-main-summary-box]");
                 if (box) box.hidden = false;
+                if (summaryContainer) summaryContainer.hidden = false;
             }
             const postSlackBtn = document.querySelector("[data-post-slack-trigger]");
             if (postSlackBtn) {
@@ -112,6 +122,26 @@ async function pollAnalysis() {
                 if (root.dataset.snapshotId) {
                     postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${root.dataset.snapshotId}/post-slack/`;
                 }
+            }
+        }
+
+        if (data.super_grok_fable_summary_text) {
+            const superSummaryNode = document.querySelector("[data-super-grok-fable-summary]");
+            if (superSummaryNode) {
+                superSummaryNode.textContent = data.super_grok_fable_summary_text;
+                const box = document.querySelector("[data-super-grok-fable-summary-box]");
+                if (box) box.hidden = false;
+                if (summaryContainer) summaryContainer.hidden = false;
+            }
+        }
+
+        if (data.full_summary_text) {
+            const fullSummaryNode = document.querySelector("[data-full-summary]");
+            if (fullSummaryNode) {
+                fullSummaryNode.textContent = data.full_summary_text;
+                const box = document.querySelector("[data-full-summary-box]");
+                if (box) box.hidden = false;
+                if (summaryContainer) summaryContainer.hidden = false;
             }
         }
 

@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST
 from .analysis import (
     PROVIDERS,
     average_latest_score,
+    super_grok_fable_average_score,
     build_analysis_queue_model_correlation,
     cancel_snapshot_analysis,
     create_snapshot,
@@ -1494,7 +1495,10 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "selected_market": selected_market,
         "provider_cards": provider_cards,
         "average_score": average_latest_score(snapshot),
+        "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),
         "ai_summary": snapshot.ai_summary,
+        "super_grok_fable_summary_text": snapshot.super_grok_fable_summary_text or "",
+        "full_summary_text": snapshot.full_summary_text or "",
         "vsin_picks": vsin_picks,
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
@@ -1516,7 +1520,10 @@ def analysis_status(request, snapshot_id):
             "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
             "providers": provider_payloads(snapshot),
             "average_score": average_latest_score(snapshot),
+            "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),
             "ai_summary": snapshot.ai_summary,
+            "super_grok_fable_summary_text": snapshot.super_grok_fable_summary_text or "",
+            "full_summary_text": snapshot.full_summary_text or "",
             "second_half_deep_think": {
                 "status": snapshot.second_half_deep_think_status,
                 "status_label": (
