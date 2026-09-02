@@ -92,7 +92,7 @@ fi
 
 if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   echo "Using Antigravity CLI (agy) for JD Gemini analysis..."
-  AGY_MODEL="${AGY_MODEL:-gemini-3.7-flash}"
+  AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
   AGY_EFFORT="${AGY_EFFORT:-high}"
   
   "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html

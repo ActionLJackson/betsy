@@ -90,7 +90,7 @@ Synthesize these model analyses according to your instructions. Output only clea
     # 1. Try agy CLI first
     if os.path.exists(AGY_BIN):
         try:
-            model_candidate = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-3.7-flash")
+            model_candidate = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-3.8-flash")
             cmd = [
                 AGY_BIN,
                 "--print",
@@ -203,7 +203,7 @@ Output ONLY bullet points starting with '• '. Do not include introductory or c
 def summarize_full_5_models(selection_text, model_data_list, average_score=None):
     """
     Summarizes all 5 models (OpenAI, Gemini, GPT-OSS, Claude Fable, Grok)
-    using Gemini 3.7 with high effort and no websearch.
+    using Gemini 3.8 with high effort and no websearch.
     """
     if not model_data_list:
         return ""
@@ -234,7 +234,7 @@ Output ONLY bullet points starting with '• '. Do not include introductory or c
 
     if os.path.exists(AGY_BIN):
         try:
-            model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-3.7-flash-high")
+            model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-3.8-flash-high")
             cmd = [
                 AGY_BIN,
                 "--print",

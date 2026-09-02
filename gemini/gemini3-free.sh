@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -132,7 +132,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     fi
   done
   
-  AGY_MODEL="${AGY_MODEL:-gemini-3.7-flash}"
+  AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
   AGY_EFFORT="${AGY_EFFORT:-high}"
   
   "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html

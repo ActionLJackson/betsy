@@ -554,7 +554,7 @@ def run_attempt(attempt_id):
                 except Exception as sec_exc:
                     print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
 
-            # 3. All 5 models completion trigger -> generate full 5-model summary with Gemini 3.7
+            # 3. All 5 models completion trigger -> generate full 5-model summary with Gemini 3.8
             all_active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
                 status__in=ACTIVE_STATUSES
@@ -716,7 +716,7 @@ def generate_and_save_super_grok_fable_summary(snapshot):
 def generate_and_save_full_summary(snapshot):
     """
     Synthesizes all 5 model analyses (OpenAI, Gemini, GPT-OSS, Claude Fable, Grok)
-    using Gemini 3.7 with high effort and no web search,
+    using Gemini 3.8 with high effort and no web search,
     and saves to snapshot.full_summary_text.
     """
     try:

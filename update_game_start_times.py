@@ -588,7 +588,7 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
 
     try:
         res = subprocess.run(
-            [agy_path, "--print", prompt, "--model=gemini-3.7-flash", "--effort=low", "--dangerously-skip-permissions"],
+            [agy_path, "--print", prompt, "--model=gemini-3.8-flash", "--effort=low", "--dangerously-skip-permissions"],
             capture_output=True, text=True, timeout=25
         )
         text = (res.stdout or "").strip()
