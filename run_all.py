@@ -150,12 +150,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "sportradar_tennis.py")],
             "log": "sportradar_tennis.log",
         },
-        # Sofascore Game Start Times commented out during Sportradar trial:
-        # {
-        #     "name": "Sofascore Game Start Times & Status Update",
-        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
-        #     "log": "update_game_start_times.log",
-        # },
+        {
+            "name": "Game Start Times & Status Update",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
+            "log": "update_game_start_times.log",
+        },
         {
             "name": "Targeted DraftKings & Circa Splits Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "300"],
