@@ -3005,6 +3005,79 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(prepared[3]["id"], 3)
 
 
+class LiveInPlayTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="inplay_user", password="secret_password")
+        self.snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=987654,
+            market="moneyline",
+            pick="away",
+            selection_text="Atlanta Braves ML",
+            context_markdown="# Splits\nDK: 70% cash",
+            full_summary_text="Full 5-Model Synthesis: Braves have edge.",
+            super_grok_fable_summary_text="Super Grok/Fable: Lean Braves.",
+            ai_summary="Core AI: Agree Braves.",
+            raw_data={"game": {"id": 987654, "away_team": "Atlanta Braves", "home_team": "Washington Nationals"}},
+        )
+
+    def test_live_in_play_analysis_model(self):
+        from sports.models import LiveInPlayAnalysis
+        analysis = LiveInPlayAnalysis.objects.create(
+            snapshot=self.snapshot,
+            sports_data_id=987654,
+            provider=LiveInPlayAnalysis.PROVIDER_DEEP_THINK,
+            provider_label="Gemini Deep Think",
+            live_score="Atlanta Braves 4 - Washington Nationals 2 (Top 5th)",
+            status=LiveInPlayAnalysis.STATUS_COMPLETE,
+            analysis_text="Great live value on Braves bullpen.",
+        )
+        self.assertEqual(analysis.provider, "deep_think")
+        self.assertEqual(analysis.status, "complete")
+        self.assertIn("Atlanta Braves 4", analysis.live_score)
+
+    def test_build_in_play_prompt_includes_health_grades_and_context(self):
+        from sports.live_in_play import build_in_play_prompt
+        game_data = {
+            "away_team": "Atlanta Braves",
+            "home_team": "Washington Nationals",
+            "live_score_str": "Atlanta Braves 4 - Washington Nationals 2 (Top 5th)",
+            "health_grades_text": "Atlanta Braves Health: 88.5, Washington Nationals Health: 72.1, Gap: +16.4 (Large Advantage Braves)",
+        }
+        prompt = build_in_play_prompt(game_data, self.snapshot)
+        self.assertIn("This game is currently Atlanta Braves 4 - Washington Nationals 2 (Top 5th).", prompt)
+        self.assertIn("Atlanta Braves Health: 88.5", prompt)
+        self.assertIn("Full 5-Model Synthesis: Braves have edge.", prompt)
+        self.assertIn("Super Grok / Fable Summary:", prompt)
+        self.assertIn("DK: 70% cash", prompt)
+        self.assertIn("evaluate if there are any LIVE bets that could have high expected VALUE/ROI", prompt)
+
+    @patch("sports.live_in_play.run_live_in_play_analysis")
+    def test_run_live_in_play_endpoint(self, mock_run):
+        client = Client()
+        client.force_login(self.user)
+        url = reverse("run_live_in_play", args=[self.snapshot.id])
+        response = client.post(
+            url,
+            data=json.dumps({"model": "claude_fable"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["provider"], "claude_fable")
+        self.assertEqual(payload["provider_label"], "Claude Fable 5.1")
+        self.assertEqual(payload["status"], "pending")
+
+        # Verify status endpoint returns live in play payload
+        status_url = reverse("analysis_status", args=[self.snapshot.id])
+        status_res = client.get(status_url)
+        self.assertEqual(status_res.status_code, 200)
+        status_payload = status_res.json()
+        self.assertIn("live_in_play_analyses", status_payload)
+        self.assertEqual(len(status_payload["live_in_play_analyses"]), 1)
+        self.assertEqual(status_payload["live_in_play_analyses"][0]["provider"], "claude_fable")
+
+
 
 
 

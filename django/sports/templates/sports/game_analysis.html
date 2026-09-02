@@ -35,7 +35,7 @@
                 {% endif %}
             </div>
         </div>
-        <div class="detail-actions">
+        <div class="detail-actions" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
             <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif %}>Refresh status</button>
             <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif %}>Refresh market data</button>
             <button class="primary-button" type="button" data-run-all>Run all models</button>
@@ -47,6 +47,26 @@
                 {% if not snapshot.ai_summary %}disabled{% endif %}
             >📢 Post to #betsy</button>
             <button class="danger-button" type="button" data-cancel-all {% if snapshot.id %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}"{% endif %} hidden>Cancel running models</button>
+
+            <!-- Live In-Play Controls: Dropdown + Single Button -->
+            <div class="live-in-play-controls" style="display: inline-flex; align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
+                <select id="in-play-model-select" class="in-play-select" style="background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(168, 85, 247, 0.5); border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; outline: none;">
+                    <option value="deep_think" selected>🧠 Gemini Deep Think (Default)</option>
+                    <option value="gemini_38">🌟 Gemini 3.8</option>
+                    <option value="gpt_sol_56">⚡ GPT Sol 5.6</option>
+                    <option value="claude_fable">🎭 Claude Fable 5.1</option>
+                    <option value="grok_46">🚀 Grok 4.6</option>
+                    <option value="gpt_oss_120b">🤖 GPT-OSS 120B</option>
+                </select>
+                <button
+                    class="primary-button in-play-button"
+                    type="button"
+                    id="btn-run-in-play"
+                    data-run-in-play
+                    data-run-in-play-url="{{ run_in_play_url }}"
+                    style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; box-shadow: 0 0 12px rgba(147, 51, 234, 0.35);"
+                >⚡ Run with live in-play context</button>
+            </div>
         </div>
     </header>
 
@@ -106,6 +126,63 @@
     </section>
     {% endif %}
     <div class="analysis-notice" data-page-message hidden></div>
+
+    <!-- Live In-Play Analysis Section -->
+    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not live_in_play_analyses %}style="display: none;"{% endif %}>
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow" style="color: #c084fc;">⚡ Live In-Play Handicapping</p>
+                <h2 id="live-in-play-heading">In-Play Context & Live Value Analysis</h2>
+            </div>
+            <div class="section-meta" id="live-in-play-count">
+                {{ live_in_play_analyses|length }} in-play run(s)
+            </div>
+        </div>
+
+        <div class="live-in-play-grid" id="live-in-play-container" style="display: flex; flex-direction: column; gap: 1rem;">
+            {% for item in live_in_play_analyses %}
+                <article class="live-in-play-card" data-live-analysis-id="{{ item.id }}" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 8px; padding: 1rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.5rem;">
+                        <div style="display: flex; align-items: center; gap: 0.6rem;">
+                            <span class="pill" style="background: rgba(147, 51, 234, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 800;">
+                                {{ item.get_provider_display|default:item.provider }}
+                            </span>
+                            <span style="font-size: 0.82rem; font-weight: 700; color: #ffd074;">
+                                {{ item.live_score|default:"Live in-play" }}
+                            </span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 0.6rem;">
+                            <span class="model-status" style="text-transform: capitalize; font-size: 0.75rem;">
+                                {{ item.status }}
+                            </span>
+                            <span style="font-size: 0.75rem; color: var(--muted);">
+                                {{ item.created_at|date:"g:i A" }}
+                            </span>
+                        </div>
+                    </div>
+
+                    {% if item.status == "running" or item.status == "pending" %}
+                        <div class="model-progress" style="margin: 1rem 0;">
+                            <span class="spinner" aria-hidden="true"></span>
+                            <span>Generating live in-play handicap with refreshed score and context...</span>
+                        </div>
+                    {% elif item.error_message %}
+                        <div class="model-error" style="margin-top: 0.5rem;">{{ item.error_message }}</div>
+                    {% endif %}
+
+                    {% if item.analysis_text %}
+                        <pre class="model-analysis-text" style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">{{ item.analysis_text }}</pre>
+                    {% endif %}
+
+                    {% if item.chat_url %}
+                        <div style="margin-top: 0.75rem;">
+                            <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
+                        </div>
+                    {% endif %}
+                </article>
+            {% endfor %}
+        </div>
+    </section>
 
     <section class="detail-section" aria-labelledby="raw-data-heading">
         <div class="section-heading">

@@ -71,4 +71,14 @@ urlpatterns = [
         views.post_analysis_to_slack,
         name='post_analysis_to_slack',
     ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/run-live-in-play/',
+        views.run_live_in_play,
+        name='run_live_in_play',
+    ),
+    path(
+        'api/games/<int:sports_data_id>/run-live-in-play/',
+        views.run_live_in_play_game,
+        name='run_live_in_play_game',
+    ),
 ]

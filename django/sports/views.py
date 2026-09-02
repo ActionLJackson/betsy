@@ -1450,11 +1450,15 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "provider_cards": provider_cards,
         "average_score": None,
         "vsin_picks": vsin_picks,
+        "live_in_play_analyses": list(
+            LiveInPlayAnalysis.objects.filter(sports_data_id=sports_data_id).order_by("-created_at")
+        ),
         "history": [],
         "refresh": None,
         "follow_latest": True,
         "is_preview": True,
         "run_all_url": reverse("create_and_run_analysis", args=[sports_data_id, market, pick]),
+        "run_in_play_url": reverse("run_live_in_play_game", args=[sports_data_id]),
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -1501,6 +1505,13 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to snapshot: {exc}", file=sys.stderr)
 
+    from sports.models import LiveInPlayAnalysis
+    live_in_play_analyses = list(
+        LiveInPlayAnalysis.objects.filter(
+            Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
+        ).order_by("-created_at")
+    ) if snapshot and snapshot.id else []
+
     context = {
         "snapshot": snapshot,
         "game": game,
@@ -1512,10 +1523,12 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "super_grok_fable_summary_text": snapshot.super_grok_fable_summary_text or "",
         "full_summary_text": snapshot.full_summary_text or "",
         "vsin_picks": vsin_picks,
+        "live_in_play_analyses": live_in_play_analyses,
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
+        "run_in_play_url": reverse("run_live_in_play", args=[snapshot.id]) if snapshot.id else "",
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
     }
     return render(request, "sports/game_analysis.html", context)
@@ -1525,6 +1538,24 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
 def analysis_status(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     current = latest_snapshot(snapshot.sports_data_id, snapshot.market, snapshot.pick)
+    from sports.models import LiveInPlayAnalysis
+    live_in_play_qs = LiveInPlayAnalysis.objects.filter(
+        Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
+    ).order_by("-created_at")
+    live_in_play_payload = [
+        {
+            "id": str(item.id),
+            "provider": item.provider,
+            "provider_label": item.get_provider_display() if hasattr(item, "get_provider_display") else item.provider,
+            "live_score": item.live_score,
+            "status": item.status,
+            "analysis_text": item.analysis_text or "",
+            "error_message": item.error_message or "",
+            "chat_url": item.chat_url or "",
+            "created_at": item.created_at.strftime("%I:%M %p") if item.created_at else "",
+        }
+        for item in live_in_play_qs
+    ]
     return JsonResponse(
         {
             "ok": True,
@@ -1548,6 +1579,7 @@ def analysis_status(request, snapshot_id):
                 "chat_url": snapshot.second_half_deep_think_chat_url,
                 "profile": snapshot.second_half_deep_think_profile,
             },
+            "live_in_play_analyses": live_in_play_payload,
             "refresh": refresh_payload(latest_refresh(snapshot)),
         }
     )
@@ -1689,6 +1721,93 @@ def post_analysis_to_slack(request, snapshot_id):
         })
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
+def run_live_in_play(request, snapshot_id):
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    try:
+        data = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except Exception:
+        data = request.POST or {}
+
+    model_choice = (data.get("model") or "deep_think").strip().lower()
+
+    from sports.models import LiveInPlayAnalysis
+    from sports.live_in_play import run_live_in_play_analysis
+    import threading
+
+    live_obj = LiveInPlayAnalysis.objects.create(
+        snapshot=snapshot,
+        sports_data_id=snapshot.sports_data_id,
+        provider=model_choice,
+        provider_label=dict(LiveInPlayAnalysis.PROVIDER_CHOICES).get(model_choice, model_choice),
+        status=LiveInPlayAnalysis.STATUS_PENDING,
+        requested_by=request.user,
+    )
+
+    worker_thread = threading.Thread(
+        target=run_live_in_play_analysis,
+        args=(live_obj.id,),
+        daemon=True,
+    )
+    worker_thread.start()
+
+    return JsonResponse({
+        "ok": True,
+        "analysis_id": str(live_obj.id),
+        "status": live_obj.status,
+        "provider": live_obj.provider,
+        "provider_label": live_obj.provider_label,
+    })
+
+
+@login_required
+@require_POST
+def run_live_in_play_game(request, sports_data_id):
+    try:
+        data = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except Exception:
+        data = request.POST or {}
+
+    model_choice = (data.get("model") or "deep_think").strip().lower()
+    market = data.get("market") or "moneyline"
+    pick = data.get("pick") or "away"
+
+    from sports.analysis import latest_snapshot, create_snapshot
+    snapshot = latest_snapshot(sports_data_id, market, pick)
+    if not snapshot:
+        snapshot = create_snapshot(sports_data_id, market, pick, requested_by=request.user)
+
+    from sports.models import LiveInPlayAnalysis
+    from sports.live_in_play import run_live_in_play_analysis
+    import threading
+
+    live_obj = LiveInPlayAnalysis.objects.create(
+        snapshot=snapshot,
+        sports_data_id=sports_data_id,
+        provider=model_choice,
+        provider_label=dict(LiveInPlayAnalysis.PROVIDER_CHOICES).get(model_choice, model_choice),
+        status=LiveInPlayAnalysis.STATUS_PENDING,
+        requested_by=request.user,
+    )
+
+    worker_thread = threading.Thread(
+        target=run_live_in_play_analysis,
+        args=(live_obj.id,),
+        daemon=True,
+    )
+    worker_thread.start()
+
+    return JsonResponse({
+        "ok": True,
+        "analysis_id": str(live_obj.id),
+        "snapshot_id": str(snapshot.id) if snapshot else None,
+        "status": live_obj.status,
+        "provider": live_obj.provider,
+        "provider_label": live_obj.provider_label,
+    })
 
 
 def sports_data_exists(sports_data_id):

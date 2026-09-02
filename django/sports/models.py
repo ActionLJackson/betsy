@@ -181,6 +181,75 @@ class GameAnalysisSnapshot(models.Model):
         return f"{self.sports_data_id} {self.market} {self.pick} @ {self.created_at}"
 
 
+class LiveInPlayAnalysis(models.Model):
+    PROVIDER_DEEP_THINK = "deep_think"
+    PROVIDER_GEMINI_38 = "gemini_38"
+    PROVIDER_GPT_SOL_56 = "gpt_sol_56"
+    PROVIDER_CLAUDE_FABLE = "claude_fable"
+    PROVIDER_GROK_46 = "grok_46"
+    PROVIDER_GPT_OSS_120B = "gpt_oss_120b"
+
+    PROVIDER_CHOICES = [
+        (PROVIDER_DEEP_THINK, "Gemini Deep Think"),
+        (PROVIDER_GEMINI_38, "Gemini 3.8"),
+        (PROVIDER_GPT_SOL_56, "GPT Sol 5.6"),
+        (PROVIDER_CLAUDE_FABLE, "Claude Fable 5.1"),
+        (PROVIDER_GROK_46, "Grok 4.6"),
+        (PROVIDER_GPT_OSS_120B, "GPT-OSS 120B"),
+    ]
+
+    STATUS_PENDING = "pending"
+    STATUS_RUNNING = "running"
+    STATUS_COMPLETE = "complete"
+    STATUS_FAILED = "failed"
+    STATUS_TIMED_OUT = "timed_out"
+
+    STATUS_CHOICES = [
+        (STATUS_PENDING, "Pending"),
+        (STATUS_RUNNING, "Running"),
+        (STATUS_COMPLETE, "Complete"),
+        (STATUS_FAILED, "Failed"),
+        (STATUS_TIMED_OUT, "Timed Out"),
+    ]
+
+    snapshot = models.ForeignKey(
+        GameAnalysisSnapshot,
+        on_delete=models.CASCADE,
+        related_name="live_in_play_analyses",
+        null=True,
+        blank=True,
+    )
+    sports_data_id = models.IntegerField(db_index=True)
+    provider = models.CharField(max_length=32, choices=PROVIDER_CHOICES, default=PROVIDER_DEEP_THINK)
+    provider_label = models.CharField(max_length=64, blank=True, default="")
+    live_score = models.CharField(max_length=80, blank=True, default="")
+    away_score = models.IntegerField(null=True, blank=True)
+    home_score = models.IntegerField(null=True, blank=True)
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    analysis_text = models.TextField(null=True, blank=True)
+    error_message = models.TextField(blank=True, default="")
+    chat_url = models.URLField(max_length=500, blank=True, default="")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="requested_live_in_play_analyses",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["sports_data_id", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"Live In-Play {self.provider} for {self.sports_data_id} ({self.live_score}) - {self.status}"
+
+
 class ModelAnalysisAttempt(models.Model):
     PROVIDER_OPENAI = "openai"
     PROVIDER_GEMINI = "gemini"

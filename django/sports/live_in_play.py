@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""
+Live In-Play Analysis Orchestration module for Betsy.
+Handles refreshing live scores via Pikkit/stats APIs, compiling pregame
+splits + AI summaries + pregame health grades into customized in-play prompts,
+and executing the chosen AI model (Deep Think, Gemini 3.8, GPT Sol 5.6, Claude Fable, Grok 4.6, GPT-OSS).
+"""
+
+from datetime import datetime, timezone
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from django.conf import settings
+from django.utils import timezone as dj_timezone
+import psycopg2
+
+logger = logging.getLogger(__name__)
+
+REPO_DIR = Path(settings.BASE_DIR).resolve().parent
+
+MODEL_PROVIDERS = {
+    "deep_think": {
+        "label": "Gemini Deep Think",
+        "directory": "gemini",
+        "script": "gemini3-free.sh",
+        "timeout": 900,
+    },
+    "gemini_38": {
+        "label": "Gemini 3.8",
+        "directory": "gemini",
+        "script": "gemini3-free.sh",
+        "timeout": 900,
+    },
+    "gpt_sol_56": {
+        "label": "GPT Sol 5.6",
+        "directory": "openai",
+        "script": "openai-business.sh",
+        "timeout": 900,
+    },
+    "claude_fable": {
+        "label": "Claude Fable 5.1",
+        "directory": "claude",
+        "script": "claude-fable.sh",
+        "timeout": 1200,
+    },
+    "grok_46": {
+        "label": "Grok 4.6",
+        "directory": "grok",
+        "script": "grok-4.5.sh",
+        "timeout": 1200,
+    },
+    "gpt_oss_120b": {
+        "label": "GPT-OSS 120B",
+        "directory": "gpt-oss",
+        "script": "gpt-oss-120b.sh",
+        "timeout": 1200,
+    },
+}
+
+
+def refresh_live_game_score(sports_data_id):
+    """
+    Refreshes the live score for a given sports_data_id by executing
+    pikkit_refresh_event.py and querying sports.data for current status,
+    scores, and health grades.
+    """
+    refresh_script = REPO_DIR / "pikkit_refresh_event.py"
+    if refresh_script.exists():
+        try:
+            subprocess.run(
+                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "8"],
+                cwd=REPO_DIR,
+                timeout=12,
+                capture_output=True,
+                check=False,
+            )
+        except Exception as exc:
+            logger.warning(f"[live_in_play] pikkit_refresh_event warning for {sports_data_id}: {exc}")
+
+    # Query current state from database
+    db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+    row_data = {}
+    try:
+        conn = psycopg2.connect(db_dsn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, sport, away_team, home_team, date, is_final, is_overtime,
+                       away_score, home_score, status, away_sets, home_sets,
+                       away_health_score, home_health_score, health_diff, health_gap_delta, health_gap_label
+                FROM sports.data
+                WHERE id = %s
+                """,
+                (sports_data_id,),
+            )
+            res = cur.fetchone()
+            if res:
+                cols = [
+                    "id", "sport", "away_team", "home_team", "date", "is_final", "is_overtime",
+                    "away_score", "home_score", "status", "away_sets", "home_sets",
+                    "away_health_score", "home_health_score", "health_diff", "health_gap_delta", "health_gap_label"
+                ]
+                row_data = dict(zip(cols, res))
+        conn.close()
+    except Exception as exc:
+        logger.error(f"[live_in_play] Error reading sports.data for {sports_data_id}: {exc}")
+
+    away_team = row_data.get("away_team") or "Away"
+    home_team = row_data.get("home_team") or "Home"
+    away_score = row_data.get("away_score")
+    home_score = row_data.get("home_score")
+    status = row_data.get("status") or ""
+    sport = (row_data.get("sport") or "").upper()
+
+    score_display = ""
+    if away_score is not None and home_score is not None:
+        if "TEN" in sport and row_data.get("away_sets") is not None and row_data.get("home_sets") is not None:
+            score_display = f"{away_team} {away_score}g ({row_data['away_sets']}s) - {home_team} {home_score}g ({row_data['home_sets']}s)"
+        else:
+            score_display = f"{away_team} {away_score} - {home_team} {home_score}"
+        if status:
+            score_display += f" ({status})"
+    elif status:
+        score_display = f"{away_team} vs {home_team} ({status})"
+    else:
+        score_display = f"{away_team} vs {home_team} (Pre-game / Live)"
+
+    # Format pregame health grades
+    health_text = ""
+    away_health = row_data.get("away_health_score")
+    home_health = row_data.get("home_health_score")
+    gap_delta = row_data.get("health_gap_delta")
+    gap_label = row_data.get("health_gap_label")
+
+    if away_health or home_health:
+        health_parts = []
+        if away_health:
+            health_parts.append(f"{away_team} Health: {away_health}")
+        if home_health:
+            health_parts.append(f"{home_team} Health: {home_health}")
+        if gap_delta or gap_label:
+            gap_str = f"Gap: {gap_delta or ''} ({gap_label or ''})".strip()
+            health_parts.append(gap_str)
+        health_text = ", ".join(health_parts)
+
+    return {
+        "sports_data_id": sports_data_id,
+        "away_team": away_team,
+        "home_team": home_team,
+        "sport": sport,
+        "away_score": away_score,
+        "home_score": home_score,
+        "status": status,
+        "live_score_str": score_display,
+        "health_grades_text": health_text,
+        "raw_row": row_data,
+    }
+
+
+def build_in_play_prompt(game_data, snapshot=None):
+    """
+    Builds the comprehensive live in-play handicapping prompt incorporating:
+    - Live score and game status
+    - Pregame health grades (if available)
+    - User's specific in-play valuation guidelines (momentum, deficits, bullpen/pitch counts, value/ROI)
+    - Pregame AI handicap summaries (5-model synthesis, super grok/fable, core 3)
+    - Pregame betting splits & sharp consensus gaps
+    """
+    away_team = game_data.get("away_team", "Away")
+    home_team = game_data.get("home_team", "Home")
+    live_score_str = game_data.get("live_score_str", "")
+    health_grades_text = game_data.get("health_grades_text", "")
+
+    # Live score sentence
+    score_line = f"This game is currently {live_score_str}."
+
+    # Pregame Health Grades sentence
+    health_context = ""
+    if health_grades_text:
+        health_context = f"\n\n[PREGAME INJURY / HEALTH CONTEXT]:\n{health_grades_text}"
+
+    # Pregame AI summaries context
+    ai_summaries_section = ""
+    splits_section = ""
+    if snapshot:
+        summaries = []
+        if getattr(snapshot, "full_summary_text", None):
+            summaries.append(f"### Full 5-Model Synthesis:\n{snapshot.full_summary_text.strip()}")
+        if getattr(snapshot, "super_grok_fable_summary_text", None):
+            summaries.append(f"### Super Grok / Fable Summary:\n{snapshot.super_grok_fable_summary_text.strip()}")
+        if getattr(snapshot, "ai_summary", None):
+            summaries.append(f"### Core AI Consensus Summary:\n{snapshot.ai_summary.strip()}")
+        elif getattr(snapshot, "prediction_summary_text", None):
+            summaries.append(f"### Core AI Consensus Summary:\n{snapshot.prediction_summary_text.strip()}")
+
+        # Individual model predictions if available
+        attempts = []
+        try:
+            for att in snapshot.attempts.filter(status="complete"):
+                if att.prediction_text:
+                    attempts.append(f"- **{att.get_provider_display()}** (Score: {att.confidence_score or 'N/A'}): {att.prediction_text[:300]}...")
+        except Exception:
+            pass
+        if attempts:
+            summaries.append("### Individual Model Handicaps:\n" + "\n".join(attempts))
+
+        if summaries:
+            ai_summaries_section = "\n\n[PREGAME AI HANDICAPS & SUMMARIES CONTEXT]:\n" + "\n\n".join(summaries)
+
+        splits = getattr(snapshot, "context_markdown", None) or getattr(snapshot, "splits_markdown", None)
+        if splits and splits.strip():
+            splits_section = f"\n\n[PREGAME BETTING SPLITS & CONSENSUS GAPS]:\n{splits.strip()}"
+
+    # User's core in-play handicapping instructions verbatim
+    instructions = (
+        f"{score_line}{health_context}\n\n"
+        "Analyze the current game flow and most up to date information about weather, injuries, sentiment pre-game to handicap the rest of the game and evaluate if there are any LIVE bets that could have high expected VALUE/ROI based on the odds pregame and the current situation in the game and potential past history of said player or team of coming back from deficits in the past or vice versa ability to avoid letting the other side get back into the game with a lead or have a high propensity to play more conservatively and possibly conserve energy when they have a lead.\n\n"
+        "Evaluate any pre-game handicap that is playing out. For example, a starting pitcher playing well but has 80 pitches so may be pulled soon and bullpen is taxed so the opposite side could be a good value or the OVER. The opposite could be also true if bullpen is better than the starter so UNDER or under TT of the opponent is a good value bet.\n\n"
+        "Weigh heavily getting a good value line for a game that it already was strongly leaning toward pre-game based on the AI score/handicap text and the consensus sharp gaps provided below."
+        f"{ai_summaries_section}"
+        f"{splits_section}\n\n"
+        "Provide a clear, actionable in-play recommendation with:\n"
+        "1. Current Game Dynamic & Rest-of-Game Projection\n"
+        "2. Best In-Play Value/ROI Bets (Live Spread, Live Total, Live Moneyline, or In-Play Props)\n"
+        "3. Expected Value Justification (how pregame leans align with the live game situation)\n"
+        "4. Key Risks & In-Play Momentum Flags"
+    )
+
+    return instructions.strip()
+
+
+def run_live_in_play_analysis(live_analysis_id):
+    """
+    Background worker that runs live in-play analysis for a given LiveInPlayAnalysis record ID.
+    Updates status through running -> complete or failed.
+    """
+    from sports.models import LiveInPlayAnalysis
+
+    try:
+        live_obj = LiveInPlayAnalysis.objects.get(id=live_analysis_id)
+    except LiveInPlayAnalysis.DoesNotExist:
+        logger.error(f"[live_in_play] LiveInPlayAnalysis {live_analysis_id} not found.")
+        return
+
+    try:
+        live_obj.status = LiveInPlayAnalysis.STATUS_RUNNING
+        live_obj.save(update_fields=["status", "updated_at"])
+
+        # 1. Refresh live score
+        game_data = refresh_live_game_score(live_obj.sports_data_id)
+        live_obj.live_score = game_data.get("live_score_str", "")
+        live_obj.away_score = game_data.get("away_score")
+        live_obj.home_score = game_data.get("home_score")
+        live_obj.save(update_fields=["live_score", "away_score", "home_score", "updated_at"])
+
+        # 2. Build in-play prompt
+        snapshot = live_obj.snapshot
+        prompt = build_in_play_prompt(game_data, snapshot)
+
+        # 3. Execute chosen model
+        provider = live_obj.provider
+        analysis_text = ""
+        chat_url = ""
+
+        if provider == LiveInPlayAnalysis.PROVIDER_DEEP_THINK:
+            analysis_text, chat_url = _execute_deep_think(live_obj, prompt)
+        else:
+            analysis_text = _execute_cli_model(provider, prompt)
+
+        if not analysis_text:
+            raise ValueError(f"No analysis text returned from {provider}.")
+
+        live_obj.analysis_text = analysis_text
+        live_obj.chat_url = chat_url
+        live_obj.status = LiveInPlayAnalysis.STATUS_COMPLETE
+        live_obj.completed_at = dj_timezone.now()
+        live_obj.save(update_fields=["analysis_text", "chat_url", "status", "completed_at", "updated_at"])
+        logger.info(f"[live_in_play] Completed {provider} analysis for ID {live_analysis_id}")
+
+    except Exception as exc:
+        logger.exception(f"[live_in_play] Error running analysis {live_analysis_id}: {exc}")
+        live_obj.status = LiveInPlayAnalysis.STATUS_FAILED
+        live_obj.error_message = str(exc)
+        live_obj.save(update_fields=["status", "error_message", "updated_at"])
+
+
+def _execute_cli_model(provider, prompt):
+    """
+    Executes one of the standard CLI/script AI providers (Gemini 3.8, GPT Sol 5.6, Claude Fable, Grok 4.6, GPT-OSS).
+    """
+    provider_info = MODEL_PROVIDERS.get(provider)
+    if not provider_info:
+        raise ValueError(f"Unknown provider: {provider}")
+
+    provider_dir = REPO_DIR / provider_info["directory"]
+    script_path = provider_dir / provider_info["script"]
+
+    # Write prompt to a temporary file in provider dir
+    prompt_file = provider_dir / f"live_prompt_{os.getpid()}.md"
+    try:
+        prompt_file.write_text(prompt, encoding="utf-8")
+        timeout = provider_info.get("timeout", 900)
+
+        cmd = [str(script_path), prompt]
+        env = dict(os.environ)
+
+        # Provider specific flags / model overrides
+        if provider == "gemini_38":
+            env["AGY_MODEL"] = "gemini-3.8-flash"
+        elif provider == "gpt_sol_56":
+            env["OPENAI_MODEL"] = "gpt-5.6-sol"
+        elif provider == "claude_fable":
+            env["CLAUDE_MODEL"] = "claude-fable-5"
+        elif provider == "grok_46":
+            env["GROK_MODEL"] = "grok-4.6"
+
+        proc = subprocess.run(
+            cmd,
+            cwd=provider_dir,
+            env=env,
+            timeout=timeout,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        output = proc.stdout or proc.stderr or ""
+        approval_file = provider_dir / "approval.md"
+
+        # Check approval.md if written by the script
+        if approval_file.exists() and approval_file.stat().st_size > 50:
+            try:
+                candidate_text = approval_file.read_text(encoding="utf-8", errors="replace")
+                if candidate_text.strip():
+                    return candidate_text.strip()
+            except Exception:
+                pass
+
+        if proc.returncode != 0 and not output.strip():
+            raise RuntimeError(f"Process {script_path} failed with return code {proc.returncode}")
+
+        # Parse JSON or structured text if returned
+        return output.strip() or "Analysis complete."
+
+    finally:
+        if prompt_file.exists():
+            try:
+                prompt_file.unlink()
+            except Exception:
+                pass
+
+
+def _execute_deep_think(live_obj, prompt):
+    """
+    Executes Gemini Deep Think workflow via ProfileWorker if available,
+    falling back to gemini3-free.sh with deep think prompt.
+    """
+    try:
+        from sports.second_half_deep_think import parse_profile_spec
+        profiles = parse_profile_spec()
+        available_worker = None
+        for p in profiles:
+            if p.available():
+                available_worker = p
+                break
+
+        if available_worker and available_worker.connect():
+            if available_worker.ensure_deep_think():
+                chat_url = available_worker.submit(prompt)
+                # Poll for completion up to 180 seconds in background
+                import time
+                t0 = time.time()
+                while time.time() - t0 < 300:
+                    time.sleep(10)
+                    state = available_worker._response_state()
+                    if state.get("done") and state.get("text"):
+                        return state["text"], chat_url
+                # If still generating after initial poll, return url with status
+                return "Deep Think analysis initiated in browser profile. Generating response...", chat_url
+    except Exception as dt_exc:
+        logger.warning(f"[live_in_play] ProfileWorker Deep Think fallback due to: {dt_exc}")
+
+    # Fallback to gemini3-free.sh
+    output = _execute_cli_model("gemini_38", f"[GEMINI DEEP THINK IN-PLAY ANALYSIS]\n\n{prompt}")
+    return output, ""

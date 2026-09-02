@@ -145,7 +145,14 @@ async function pollAnalysis() {
             }
         }
 
+        if (data.live_in_play_analyses) {
+            renderLiveInPlayAnalyses(data.live_in_play_analyses);
+        }
+
         const hasActiveModel = Object.values(data.providers).some(
+            (p) => p.status === "pending" || p.status === "running"
+        );
+        const hasActiveLiveInPlay = (data.live_in_play_analyses || []).some(
             (p) => p.status === "pending" || p.status === "running"
         );
         const cancelButton = document.querySelector("[data-cancel-all]");
@@ -167,12 +174,79 @@ async function pollAnalysis() {
             refreshButton.disabled = false;
         }
 
-        if (!hasActiveModel) {
+        if (!hasActiveModel && !hasActiveLiveInPlay) {
             stopPolling();
         }
     } catch (error) {
         showPageMessage(error.message, true);
     }
+}
+
+function renderLiveInPlayAnalyses(analyses) {
+    const section = document.getElementById("live-in-play-section");
+    const container = document.getElementById("live-in-play-container");
+    const countNode = document.getElementById("live-in-play-count");
+    if (!section || !container) return;
+
+    if (!analyses || analyses.length === 0) {
+        return;
+    }
+
+    section.style.display = "block";
+    if (countNode) {
+        countNode.textContent = `${analyses.length} in-play run(s)`;
+    }
+
+    container.innerHTML = analyses.map(item => {
+        const isActive = item.status === "pending" || item.status === "running";
+        let progressHtml = "";
+        if (isActive) {
+            progressHtml = `
+                <div class="model-progress" style="margin: 1rem 0;">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <span>Generating live in-play handicap with refreshed score and context...</span>
+                </div>
+            `;
+        } else if (item.error_message) {
+            progressHtml = `<div class="model-error" style="margin-top: 0.5rem;">${item.error_message}</div>`;
+        }
+
+        const textHtml = item.analysis_text ? `
+            <pre class="model-analysis-text" style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">${item.analysis_text}</pre>
+        ` : '';
+
+        const chatUrlHtml = item.chat_url ? `
+            <div style="margin-top: 0.75rem;">
+                <a class="link-button" href="${item.chat_url}" target="_blank" rel="noopener">Open Gemini conversation</a>
+            </div>
+        ` : '';
+
+        return `
+            <article class="live-in-play-card" data-live-analysis-id="${item.id}" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 8px; padding: 1rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.5rem;">
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span class="pill" style="background: rgba(147, 51, 234, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 800;">
+                            ${item.provider_label || item.provider}
+                        </span>
+                        <span style="font-size: 0.82rem; font-weight: 700; color: #ffd074;">
+                            ${item.live_score || "Live in-play"}
+                        </span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span class="model-status" style="text-transform: capitalize; font-size: 0.75rem;">
+                            ${item.status}
+                        </span>
+                        <span style="font-size: 0.75rem; color: var(--muted);">
+                            ${item.created_at || ""}
+                        </span>
+                    </div>
+                </div>
+                ${progressHtml}
+                ${textHtml}
+                ${chatUrlHtml}
+            </article>
+        `;
+    }).join("");
 }
 
 function getPollInterval() {
@@ -297,6 +371,54 @@ function closeSlackModal() {
 }
 
 document.addEventListener("click", async (event) => {
+    const runInPlayBtn = event.target.closest("[data-run-in-play]");
+    if (runInPlayBtn) {
+        event.preventDefault();
+        const select = document.getElementById("in-play-model-select");
+        const model = select ? select.value : "deep_think";
+        const root = document.querySelector("[data-analysis-detail]");
+        let url = runInPlayBtn.dataset.runInPlayUrl;
+        if (!url && root && root.dataset.snapshotId) {
+            url = `/betsy/api/analysis/${root.dataset.snapshotId}/run-live-in-play/`;
+        }
+        if (!url) {
+            showPageMessage("In-play run URL is unavailable.", true);
+            return;
+        }
+
+        runInPlayBtn.disabled = true;
+        const originalText = runInPlayBtn.textContent;
+        runInPlayBtn.textContent = "Initiating...";
+
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken"),
+                },
+                body: JSON.stringify({ model: model }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to start live in-play analysis.");
+            }
+
+            const section = document.getElementById("live-in-play-section");
+            if (section) section.style.display = "block";
+            showPageMessage(`⚡ Initiated live in-play analysis (${data.provider_label || model}). Refreshing score...`);
+            startPolling();
+            pollAnalysis();
+        } catch (err) {
+            showPageMessage(err.message, true);
+        } finally {
+            runInPlayBtn.disabled = false;
+            runInPlayBtn.textContent = originalText;
+        }
+        return;
+    }
+
     const trigger = event.target.closest("[data-post-slack-trigger]");
     if (trigger) {
         event.preventDefault();
