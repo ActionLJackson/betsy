@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
+import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
 
@@ -1425,16 +1427,21 @@ def render_preview_analysis(request, sports_data_id, market, pick):
             raw_vsin = game_obj.get("vsin_picks", [])
             pick_counts = Counter()
             for p in raw_vsin:
-                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
                 pick_counts[norm_p] += 1
             for p in raw_vsin:
-                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
                 vsin_picks.append({
                     **p,
+                    "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
+                    "pick_text": pick_str,
+                    "average_score": p.get("average_score") or p.get("score"),
                     "is_duplicate": pick_counts[norm_p] > 1,
                 })
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[analysis] Warning: Failed attaching vsin picks to preview: {exc}", file=sys.stderr)
 
     context = {
         "snapshot": dummy_snapshot,
@@ -1478,16 +1485,21 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
             raw_vsin = game_obj.get("vsin_picks", [])
             pick_counts = Counter()
             for p in raw_vsin:
-                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
                 pick_counts[norm_p] += 1
             for p in raw_vsin:
-                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
                 vsin_picks.append({
                     **p,
+                    "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
+                    "pick_text": pick_str,
+                    "average_score": p.get("average_score") or p.get("score"),
                     "is_duplicate": pick_counts[norm_p] > 1,
                 })
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[analysis] Warning: Failed attaching vsin picks to snapshot: {exc}", file=sys.stderr)
 
     context = {
         "snapshot": snapshot,

@@ -212,15 +212,15 @@
                             {% for pick in vsin_picks %}
                                 <li style="display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.82rem; border-bottom: 1px solid rgba(214, 221, 231, 0.06); padding-bottom: 0.45rem;">
                                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                                        {% if pick.expert_name %}
-                                            <strong style="color: #ffd074; font-size: 0.8rem;">{{ pick.expert_name }}</strong>
+                                        {% if pick.expert_name or pick.expert %}
+                                            <strong style="color: #ffd074; font-size: 0.8rem;">{{ pick.expert_name|default:pick.expert }}</strong>
                                         {% endif %}
-                                        {% if pick.average_score %}
-                                            <span style="font-size: 0.72rem; color: var(--muted);">Score: {{ pick.average_score }}</span>
+                                        {% if pick.average_score or pick.score %}
+                                            <span style="font-size: 0.72rem; color: var(--muted);">Score: {{ pick.average_score|default:pick.score }}</span>
                                         {% endif %}
                                     </div>
                                     <span style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %} line-height: 1.35;">
-                                        {{ pick.pick_text }}
+                                        {{ pick.pick_text|default:pick.full_text|default:pick.text }}
                                     </span>
                                 </li>
                             {% endfor %}
