@@ -3077,6 +3077,26 @@ class LiveInPlayTests(TestCase):
         self.assertEqual(len(status_payload["live_in_play_analyses"]), 1)
         self.assertEqual(status_payload["live_in_play_analyses"][0]["provider"], "claude_fable")
 
+    @patch("sports.views.is_free_user", return_value=False)
+    @patch("sports.analysis.fetch_game_context")
+    def test_render_preview_analysis_page(self, mock_fetch, mock_free):
+        mock_fetch.return_value = {
+            "id": 987654,
+            "sport": "MLB",
+            "away_team": "Atlanta Braves",
+            "home_team": "Washington Nationals",
+            "date": "2026-09-02",
+            "tickets": 100,
+            "cash": 100,
+        }
+        client = Client()
+        client.force_login(self.user)
+        url = reverse("game_analysis_detail", args=[987654, "spread", "away"])
+        res = client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Run with live in-play context", res.content.decode("utf-8"))
+        self.assertIn("in-play-model-select", res.content.decode("utf-8"))
+
 
 
 

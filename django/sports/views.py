@@ -70,6 +70,7 @@ from django.core.mail import send_mail
 from .models import (
     ConsensusPrediction,
     GameAnalysisSnapshot,
+    LiveInPlayAnalysis,
     ModelAnalysisAttempt,
     MyView,
     MyViewTennis,
@@ -1423,23 +1424,24 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         game_obj = dict(game)
         game_obj["id"] = game.get("id") or sports_data_id
         try:
-            attach_vsin_picks([game_obj])
-            raw_vsin = game_obj.get("vsin_picks", [])
-            pick_counts = Counter()
-            for p in raw_vsin:
-                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
-                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
-                pick_counts[norm_p] += 1
-            for p in raw_vsin:
-                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
-                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
-                vsin_picks.append({
-                    **p,
-                    "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
-                    "pick_text": pick_str,
-                    "average_score": p.get("average_score") or p.get("score"),
-                    "is_duplicate": pick_counts[norm_p] > 1,
-                })
+            with transaction.atomic():
+                attach_vsin_picks([game_obj])
+                raw_vsin = game_obj.get("vsin_picks", [])
+                pick_counts = Counter()
+                for p in raw_vsin:
+                    pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                    norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
+                    pick_counts[norm_p] += 1
+                for p in raw_vsin:
+                    pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                    norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
+                    vsin_picks.append({
+                        **p,
+                        "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
+                        "pick_text": pick_str,
+                        "average_score": p.get("average_score") or p.get("score"),
+                        "is_duplicate": pick_counts[norm_p] > 1,
+                    })
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to preview: {exc}", file=sys.stderr)
 
@@ -1485,27 +1487,27 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         game_obj = dict(game)
         game_obj["id"] = game.get("id") or snapshot.sports_data_id
         try:
-            attach_vsin_picks([game_obj])
-            raw_vsin = game_obj.get("vsin_picks", [])
-            pick_counts = Counter()
-            for p in raw_vsin:
-                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
-                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
-                pick_counts[norm_p] += 1
-            for p in raw_vsin:
-                pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
-                norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
-                vsin_picks.append({
-                    **p,
-                    "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
-                    "pick_text": pick_str,
-                    "average_score": p.get("average_score") or p.get("score"),
-                    "is_duplicate": pick_counts[norm_p] > 1,
-                })
+            with transaction.atomic():
+                attach_vsin_picks([game_obj])
+                raw_vsin = game_obj.get("vsin_picks", [])
+                pick_counts = Counter()
+                for p in raw_vsin:
+                    pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                    norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
+                    pick_counts[norm_p] += 1
+                for p in raw_vsin:
+                    pick_str = p.get("full_text") or p.get("text") or p.get("pick_text") or p.get("raw_text") or ""
+                    norm_p = re.sub(r'\[.*?\]', '', pick_str).strip().lower()
+                    vsin_picks.append({
+                        **p,
+                        "expert_name": p.get("expert_name") or p.get("expert") or "VSiN Expert",
+                        "pick_text": pick_str,
+                        "average_score": p.get("average_score") or p.get("score"),
+                        "is_duplicate": pick_counts[norm_p] > 1,
+                    })
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to snapshot: {exc}", file=sys.stderr)
 
-    from sports.models import LiveInPlayAnalysis
     live_in_play_analyses = list(
         LiveInPlayAnalysis.objects.filter(
             Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
@@ -1538,7 +1540,6 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
 def analysis_status(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     current = latest_snapshot(snapshot.sports_data_id, snapshot.market, snapshot.pick)
-    from sports.models import LiveInPlayAnalysis
     live_in_play_qs = LiveInPlayAnalysis.objects.filter(
         Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
     ).order_by("-created_at")
@@ -1734,7 +1735,6 @@ def run_live_in_play(request, snapshot_id):
 
     model_choice = (data.get("model") or "deep_think").strip().lower()
 
-    from sports.models import LiveInPlayAnalysis
     from sports.live_in_play import run_live_in_play_analysis
     import threading
 
@@ -1780,7 +1780,6 @@ def run_live_in_play_game(request, sports_data_id):
     if not snapshot:
         snapshot = create_snapshot(sports_data_id, market, pick, requested_by=request.user)
 
-    from sports.models import LiveInPlayAnalysis
     from sports.live_in_play import run_live_in_play_analysis
     import threading
 
