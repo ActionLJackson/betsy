@@ -9,7 +9,7 @@ import shutil
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = "grok-4.5"
+DEFAULT_MODEL = "grok-4.6"
 
 PREDICTION_SCHEMA = {
     "type": "object",

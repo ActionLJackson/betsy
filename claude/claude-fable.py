@@ -109,6 +109,25 @@ def build_response_text(prediction):
         lines.extend(["", keyword])
     return "\n".join(line for line in lines if line is not None).strip() + "\n"
 
+def resolve_effort(state_file: Path) -> str:
+    env_effort = os.environ.get("CLAUDE_EFFORT", "").lower().strip()
+    if env_effort:
+        if env_effort in ("extra", "xhigh", "extra_high"):
+            return "xhigh"
+        if env_effort in ("high", "medium", "low", "max"):
+            return env_effort
+
+    if state_file.is_file():
+        try:
+            last_state = state_file.read_text(encoding="utf-8").strip()
+            if last_state == "timeout_xhigh":
+                print("[claude-fable] Previous run timed out with effort 'xhigh'; falling back to 'high'.", file=sys.stderr)
+                return "high"
+        except Exception:
+            pass
+
+    return "xhigh"
+
 def generate():
     if len(sys.argv) < 2:
         print("Usage: python3 claude-fable.py <prompt> [context-file ...]", file=sys.stderr)
@@ -146,6 +165,10 @@ def generate():
         f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 
+    effort_state_file = BASE_DIR / ".claude_effort_state"
+    effort = resolve_effort(effort_state_file)
+    timeout_sec = int(os.environ.get("CLAUDE_ANALYSIS_TIMEOUT", "1800"))
+
     cmd = [
         claude_bin,
         "--print",
@@ -155,11 +178,11 @@ def generate():
         "--permission-mode", "dontAsk",
         "--model", model,
         "--no-session-persistence",
-        "--effort", "max",
+        "--effort", effort,
         "--system-prompt", system_instructions
     ]
 
-    print(f"[claude-fable] Sending request via Claude CLI to {model}...", file=sys.stderr)
+    print(f"[claude-fable] Sending request via Claude CLI to {model} (effort: {effort})...", file=sys.stderr)
 
     try:
         proc = subprocess.run(
@@ -167,14 +190,38 @@ def generate():
             input=input_text,
             text=True,
             capture_output=True,
+            timeout=timeout_sec,
             check=True
         )
         stdout = proc.stdout
         stderr = proc.stderr
+        # On successful completion, clear any previous timeout fallback state
+        if effort_state_file.is_file():
+            try:
+                effort_state_file.unlink()
+            except Exception:
+                pass
+    except subprocess.TimeoutExpired as exc:
+        print(f"[claude-fable] ERROR: Claude CLI timed out after {timeout_sec}s with effort '{effort}'", file=sys.stderr)
+        if effort in ("xhigh", "extra", "max"):
+            try:
+                effort_state_file.write_text("timeout_xhigh", encoding="utf-8")
+                print("[claude-fable] Recorded timeout for 'xhigh'. Will automatically fallback to effort 'high' on next attempt.", file=sys.stderr)
+            except Exception:
+                pass
+        return 1
     except subprocess.CalledProcessError as exc:
+        err_out = f"{exc.stdout or ''} {exc.stderr or ''}"
         print(f"[claude-fable] ERROR: Claude CLI failed: {exc}", file=sys.stderr)
         print(f"Stdout: {exc.stdout}", file=sys.stderr)
         print(f"Stderr: {exc.stderr}", file=sys.stderr)
+        if any(w in err_out.lower() for w in ("timeout", "timed out", "deadline")):
+            if effort in ("xhigh", "extra", "max"):
+                try:
+                    effort_state_file.write_text("timeout_xhigh", encoding="utf-8")
+                    print("[claude-fable] Recorded timeout error. Will fallback to effort 'high' on next attempt.", file=sys.stderr)
+                except Exception:
+                    pass
         return 1
 
     # Extract parsed response from JSON output
