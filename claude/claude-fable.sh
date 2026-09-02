@@ -40,7 +40,7 @@ if [ -f answer_approval.html ]; then
   tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_$GAME_ID.md
   rm full_prompt_$GAME_ID.md
 
-  SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+  SCORE=$(python3 -c "import re; t=open('approval.md').read(); m=re.search(r'(?:confidence|rating|score)\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10', t, re.I) or re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', t); print(m.group(1) if m else '')" 2>/dev/null)
   if [ -z "$SCORE" ]; then
       if grep -q "MAD_GOOD_BET" approval.md; then
           SCORE=8
