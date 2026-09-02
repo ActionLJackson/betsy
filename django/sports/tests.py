@@ -772,6 +772,71 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_auto_alert_channel(unknown_cand), "betsy")
         self.assertEqual(resolve_channel(resolve_auto_alert_channel(unknown_cand)), "#betsy")
 
+    def test_auto_alert_routing_based_on_ai_score_7_11_threshold(self):
+        from .auto_alerts import AlertCandidate, resolve_auto_alert_channel
+        from .slack_alerts import resolve_channel
+
+        mlb_cand = AlertCandidate(
+            sports_data_id=9902,
+            game_start=datetime(2026, 8, 26, 19, 0),
+            market="spread",
+            pick="home",
+            combined_gap=55.0,
+            source_count=3,
+            sport="MLB",
+        )
+        # Average score >= 7.11 -> sport channel (#mlb)
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand, average_score=7.11), "mlb")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(mlb_cand, average_score=7.11)), "#mlb")
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand, average_score=8.50), "mlb")
+
+        # Average score < 7.11 -> #betsy-knn
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand, average_score=7.10), "betsy-knn")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(mlb_cand, average_score=7.10)), "#betsy-knn")
+        self.assertEqual(resolve_auto_alert_channel(mlb_cand, average_score=6.00), "betsy-knn")
+
+    def test_auto_alert_blocks_in_betsy_knn_has_post_to_sport_button(self):
+        from .auto_alerts import AutomatedPickAlert
+        from .slack_alerts import build_auto_alert_blocks
+
+        alert = AutomatedPickAlert(
+            pk=105,
+            sports_data_id=105,
+            market="spread",
+            pick="home",
+            game_start=datetime(2026, 7, 13, 21, 30),
+            combined_gap=72.5,
+            detected_combined_gap=72.5,
+            average_score=6.80,
+            source_count=3,
+            detail_url="https://betsy.example.com/betsy/games/105/spread/home/",
+            slack_channel="betsy-knn",
+        )
+        snapshot = SimpleNamespace(
+            pk=105,
+            selection_text="Away @ Home - Home Spread",
+            raw_data={"game": {"away_team": "Away", "home_team": "Home", "sport": "MLB"}},
+        )
+        results = [
+            {"label": "OpenAI", "status": "complete"},
+            {"label": "Gemini", "status": "complete"},
+            {"label": "GPT-OSS", "status": "complete"},
+        ]
+
+        # In #betsy-knn, action buttons include View analysis AND Post to #mlb
+        knn_blocks = build_auto_alert_blocks(alert, snapshot, results)
+        action_elements = knn_blocks[-1]["elements"]
+        self.assertEqual(len(action_elements), 2)
+        self.assertEqual(action_elements[0]["text"]["text"], "View analysis")
+        self.assertEqual(action_elements[1]["text"]["text"], "📢 Post to #mlb")
+
+        # In direct #mlb channel, action buttons ONLY include View analysis
+        alert.slack_channel = "mlb"
+        mlb_blocks = build_auto_alert_blocks(alert, snapshot, results)
+        mlb_action_elements = mlb_blocks[-1]["elements"]
+        self.assertEqual(len(mlb_action_elements), 1)
+        self.assertEqual(mlb_action_elements[0]["text"]["text"], "View analysis")
+
     def test_resolve_channel_custom_testing_channel(self):
         from .slack_alerts import resolve_channel
         # Explicit testing channel

@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -93,6 +94,27 @@ def build_auto_alert_blocks(alert, snapshot, provider_results):
             "text": f"*Super Grok/Fable*\n{super_score:.1f}/10",
         })
 
+    actions = [
+        {
+            "type": "button",
+            "text": {"type": "plain_text", "text": "View analysis", "emoji": True},
+            "url": alert.detail_url,
+            "style": "primary",
+            "action_id": f"view_auto_analysis_{alert.pk}",
+        }
+    ]
+
+    # If alert is in #betsy-knn, provide option to post to its sport channel
+    norm_chan = (getattr(alert, "slack_channel", "") or "").strip().lstrip("#").lower()
+    sport_chan = sport_alert_channel(sport)
+    if norm_chan in ("betsy-knn", "c02l4qt5ggz") and sport_chan and sport_chan != "betsy-knn":
+        actions.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": f"📢 Post to #{sport_chan}", "emoji": True},
+            "action_id": f"clone_to_sport_{alert.pk}",
+            "value": json.dumps({"target_channel": sport_chan, "alert_id": alert.pk, "snapshot_id": str(getattr(snapshot, "pk", ""))}),
+        })
+
     return [
         {
             "type": "header",
@@ -115,15 +137,7 @@ def build_auto_alert_blocks(alert, snapshot, provider_results):
         },
         {
             "type": "actions",
-            "elements": [
-                {
-                    "type": "button",
-                    "text": {"type": "plain_text", "text": "View analysis", "emoji": True},
-                    "url": alert.detail_url,
-                    "style": "primary",
-                    "action_id": f"view_auto_analysis_{alert.pk}",
-                }
-            ],
+            "elements": actions,
         },
     ]
 
@@ -143,14 +157,32 @@ def post_auto_alert(alert, snapshot, provider_results):
 
 
 def sport_alert_channel(sport):
-    sport = (sport or "").upper().strip()
-    if sport in ("CFB", "NCAAF", "NCAAFB"):
+    sport_upper = (sport or "").upper().strip()
+    if sport_upper in ("MLB", "BASEBALL") or sport_upper.startswith("MLB"):
+        return "mlb"
+    if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
+        return "tennis"
+    if sport_upper in ("CFB", "NCAAF", "NCAAFB", "COLLEGE_FOOTBALL", "COLLEGE-FOOTBALL") or sport_upper.startswith("CFB") or sport_upper.startswith("NCAAF"):
         return "cfb"
-    if sport == "NFL":
+    if sport_upper in ("NFL", "FOOTBALL", "XFB", "UFL", "XFL") or sport_upper.startswith("NFL") or sport_upper.startswith("XFB") or sport_upper.startswith("UFL"):
         return "nfl"
-    if sport == "NBA":
+    if sport_upper in ("NHL", "HOCKEY") or sport_upper.startswith("NHL"):
+        return "hockey"
+    if sport_upper in ("NBA", "BASKETBALL") or sport_upper.startswith("NBA"):
         return "nba"
-    return "ai-service-plays"
+    if sport_upper in ("WNBA", "WNB") or sport_upper.startswith("WNB"):
+        return "wnba"
+    if sport_upper in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_upper.startswith("CBB") or sport_upper.startswith("NCAAB"):
+        return "cbb"
+    if sport_upper in ("UFC", "MMA", "BOX", "BOXING") or sport_upper.startswith("UFC") or sport_upper.startswith("BOX"):
+        return "ufc"
+    if sport_upper in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_upper.startswith("CBA"):
+        return "cbase"
+    if sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC"):
+        return "world-cup"
+    if sport_upper in ("OLY", "OLYMPICS") or sport_upper.startswith("OLY"):
+        return "olympics"
+    return "betsy"
 
 
 def build_second_half_alert_blocks(snapshot, game):

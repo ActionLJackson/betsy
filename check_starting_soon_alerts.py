@@ -545,8 +545,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 primary_trig = dt_trig
 
             # Run all models on candidate (reusing shared snapshot) & fetch AI score + clickable snapshot URL
-            avg_score_str = "Pending"
+            avg_score_str = ""
+            avg_score_num = None
+            super_score_str = ""
+            summary_text = ""
             analysis_url = ""
+            snapshot = None
+            selection_text = primary_trig.get("instruction")
+
             try:
                 # 1. First check if an analysis was ALREADY completed for this game
                 existing_snapshot = None
@@ -576,6 +582,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     # Analysis was already done for the game! Do NOT trigger a new one.
                     snapshot = existing_snapshot
                     avg_val = sum(existing_scores) / len(existing_scores)
+                    avg_score_num = avg_val
                     avg_score_str = f"{avg_val:.1f}/10"
                     summary_text = getattr(snapshot, "ai_summary", "")
                     if not summary_text and not dry_run:
@@ -586,34 +593,54 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
                 else:
                     # No completed analysis exists yet: create/get shared snapshot and run pending models
-                    snapshot, _ = get_or_create_shared_snapshot(game_id, market_type, pick_key)
-                    attempts = latest_attempts(snapshot)
-                    for provider in PROVIDER_ORDER:
-                        if provider not in attempts:
-                            create_attempt(snapshot, provider)
-                    attempts = latest_attempts(snapshot)
-                    runnable_ids = [
-                        attempt.pk for attempt in attempts.values()
-                        if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
-                    ]
-                    if runnable_ids and not dry_run:
-                        print(f"Running models for game {game_id} ({market_type} {pick_key})...")
-                        run_attempts(runnable_ids)
+                    if market_type and pick_key and game_id:
+                        snapshot = get_or_create_shared_snapshot(
+                            sports_data_id=game_id,
+                            market=market_type,
+                            pick=pick_key,
+                            selection_text=selection_text,
+                            raw_data={"game": raw_game},
+                            requested_by=None,
+                        )
+                        attempts = latest_attempts(snapshot)
+                        for provider in PROVIDER_ORDER:
+                            if provider not in attempts:
+                                create_attempt(snapshot, provider)
+                        attempts = latest_attempts(snapshot)
+                        runnable_ids = [
+                            attempt.pk for attempt in attempts.values()
+                            if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
+                        ]
+                        if runnable_ids and not dry_run:
+                            print(f"Running models for game {game_id} ({market_type} {pick_key})...")
+                            run_attempts(runnable_ids)
 
-                    results = provider_results(snapshot)
-                    scores = successful_scores(results)
-                    if scores:
-                        avg_val = sum(scores) / len(scores)
-                        avg_score_str = f"{avg_val:.1f}/10"
+                        results = provider_results(snapshot)
+                        scores = successful_scores(results)
+                        if scores:
+                            avg_val = sum(scores) / len(scores)
+                            avg_score_num = avg_val
+                            avg_score_str = f"{avg_val:.1f}/10"
 
-                    summary_text = getattr(snapshot, "ai_summary", "")
-                    if not summary_text and not dry_run and scores:
+                        summary_text = getattr(snapshot, "ai_summary", "")
+                        if not summary_text and not dry_run and scores:
+                            try:
+                                summary_text = generate_and_save_ai_summary(snapshot)
+                            except Exception as sum_exc:
+                                print(f"Warning: AI summary generation failed: {sum_exc}")
+
+                        analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+
+                if snapshot:
+                    super_val = getattr(snapshot, "super_grok_fable_avg_score", None)
+                    if super_val is None:
                         try:
-                            summary_text = generate_and_save_ai_summary(snapshot)
-                        except Exception as sum_exc:
-                            print(f"Warning: AI summary generation failed: {sum_exc}")
-
-                    analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
+                            from sports.analysis import super_grok_fable_average_score
+                            super_val = super_grok_fable_average_score(snapshot)
+                        except Exception:
+                            super_val = None
+                    if super_val is not None:
+                        super_score_str = f"{super_val:.1f}/10"
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
 
@@ -679,6 +706,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             if avg_score_str:
                 msg_parts.append(f"ai_score: {avg_score_str}")
+            if super_score_str:
+                msg_parts.append(f"super_ai_score: {super_score_str}")
             if summary_text:
                 msg_parts.append(f"ai_summary: {summary_text}")
             if analysis_url:
@@ -688,13 +717,10 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             msg = " ".join(part for part in msg_parts if part).strip()
 
-            # Decision Tree alerts go to specific sport channels (#tennis, #nfl, #nba, etc.)
-            # Statistical gap threshold alerts (>17.5 total, >25 side, >35 TT, >=74 individual) go to #betsy-knn
-            has_dt = any(t.get("type") == "decision_tree" for t in group)
-
-            if not has_dt:
-                alert_channel = "betsy-knn"
-            else:
+            # Channel routing:
+            # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
+            # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
+            if avg_score_num is not None and avg_score_num >= 7.11:
                 alert_channel = channel
                 if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
                     alert_channel = "mlb"
@@ -720,6 +746,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     alert_channel = "world-cup"
                 elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
                     alert_channel = "olympics"
+            else:
+                alert_channel = "betsy-knn"
 
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 

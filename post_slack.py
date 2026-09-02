@@ -404,6 +404,7 @@ def parse_alert_line(line):
         "avg_tickets_total": r"\bavg_tickets_total:\s*(?P<value>[-\d,.%]+)",
         "vsin": r"\bvsin:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "ai_score": r"\bai_score:\s*(?P<value>\S+)",
+        "super_ai_score": r"\b(?:super_ai_score|super_grok_fable_score|super_grok_fable_avg_score|super_score):\s*(?P<value>\S+)",
         "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -947,10 +948,13 @@ def build_alert_blocks(message, channel_name=None):
 
             # Average AI & Analysis block
             ai_score = pick.get("ai_score")
+            super_ai_score = pick.get("super_ai_score")
             ai_summary = pick.get("ai_summary")
-            if ai_score or ai_summary:
+            if ai_score or super_ai_score or ai_summary:
                 analysis_lines = []
                 score_tag = f" {ai_score}" if ai_score else ""
+                if super_ai_score:
+                    score_tag += f" | *Super Grok/Fable:* {super_ai_score}"
                 analysis_lines.append(f"*Average AI & Analysis:*{score_tag}")
                 if ai_summary:
                     analysis_lines.append(ai_summary)

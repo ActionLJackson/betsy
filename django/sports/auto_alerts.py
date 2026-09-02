@@ -120,8 +120,11 @@ def snapshot_detail_url(base_url, snapshot):
     return urljoin(validate_base_url(base_url), path.lstrip("/"))
 
 
-def resolve_auto_alert_channel(candidate, default_channel="betsy"):
-    sport_upper = (getattr(candidate, "sport", "") or "").upper()
+def resolve_auto_alert_channel(candidate, default_channel="betsy", average_score=None):
+    if average_score is not None and average_score < 7.11:
+        return "betsy-knn"
+    sport_val = getattr(candidate, "sport", None) or (candidate.get("sport") if isinstance(candidate, dict) else "") or (candidate.get("sport_prefix") if isinstance(candidate, dict) else "")
+    sport_upper = (sport_val or "").upper()
     if sport_upper in ("MLB", "BASEBALL") or sport_upper.startswith("MLB"):
         return "mlb"
     if sport_upper in ("TEN", "TENNIS", "ATP", "WTA") or sport_upper.startswith("TEN"):
@@ -495,6 +498,14 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
         )
         return alert
 
+    # Route channel:
+    # If average AI score >= 7.11 -> send to sport channel (#mlb, #cfb, #nfl, etc.)
+    # If average AI score < 7.11 -> send to #betsy-knn with option to post to sport channel
+    if alert.average_score is not None and alert.average_score >= 7.11:
+        alert.slack_channel = resolve_auto_alert_channel(snapshot.raw_data.get("game") or alert, default_channel="betsy", average_score=alert.average_score)
+    else:
+        alert.slack_channel = "betsy-knn"
+
     try:
         alert.slack_message_ts = post_auto_alert(alert, snapshot, results)
         alert.status = AutomatedPickAlert.STATUS_POSTED
@@ -506,6 +517,7 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
         update_fields=[
             "successful_models",
             "average_score",
+            "slack_channel",
             "slack_message_ts",
             "status",
             "error_message",
