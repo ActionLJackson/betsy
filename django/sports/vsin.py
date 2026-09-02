@@ -153,15 +153,25 @@ def load_vsin_markdown_stream(limit=500):
             except Exception as exc:
                 print(f"[vsin] Error decompressing gz: {exc}")
 
-    if html_path.exists() and html_path.stat().st_size > 0:
-        if not md_path.exists() or md_path.stat().st_size == 0:
-            try:
-                import subprocess
-                import sys
-                subprocess.run([sys.executable, str(repo_dir / "mdconvert.py")], cwd=repo_dir, check=False)
-                print(f"[vsin] Converted {html_path} -> {md_path}")
-            except Exception as exc:
-                print(f"[vsin] Error converting html to md: {exc}")
+    should_convert = False
+    if not md_path.exists() or md_path.stat().st_size == 0:
+        should_convert = True
+    else:
+        try:
+            sample_rows = parse_vsin_picks_markdown(md_path.read_text(encoding="utf-8", errors="replace"), limit=5)
+            if not sample_rows:
+                should_convert = True
+        except Exception:
+            should_convert = True
+
+    if html_path.exists() and html_path.stat().st_size > 0 and should_convert:
+        try:
+            import subprocess
+            import sys
+            subprocess.run([sys.executable, str(repo_dir / "mdconvert.py")], cwd=repo_dir, check=False)
+            print(f"[vsin] Converted {html_path} -> {md_path}")
+        except Exception as exc:
+            print(f"[vsin] Error converting html to md: {exc}")
 
     paths = list(candidate_vsin_pick_paths())
     for path in paths:

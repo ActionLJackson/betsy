@@ -7,13 +7,23 @@ from bs4 import BeautifulSoup
 from markdownify import markdownify as md
 
 
+import re
+
 def extract_tables_as_markdown(html_content):
     """
     Parse the HTML, pull out every <table> element, and convert only
     those to markdown.  Falls back to full-page conversion if no tables
     are found (shouldn't normally happen).
     """
-    soup = BeautifulSoup(html_content, "html.parser")
+    # Pre-clean orphaned <td> tags that VSiN emits without <tr>
+    html_content = re.sub(r'(?i)(</tr>\s*)(<td class="text-center no-bottom-border)', r'\1<tr>\2', html_content)
+
+    # Use lxml for robust parsing of malformed HTML tables, fallback to html.parser
+    try:
+        soup = BeautifulSoup(html_content, "lxml")
+    except Exception:
+        soup = BeautifulSoup(html_content, "html.parser")
+
     tables = soup.find_all("table")
 
     if not tables:
@@ -90,7 +100,8 @@ else:
         else:
             with open(destination_name, 'w', encoding='utf-8') as f:
                 f.write(markdown_content)
-            call(["rm", local_html_path])
+            if "vsin.picks" not in destination_name:
+                call(["rm", local_html_path])
 
         print(f"Saved {destination_name}")
 
