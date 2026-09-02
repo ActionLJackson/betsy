@@ -371,6 +371,53 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(score_from_text("VERY_BAD_BET"), 2.0)
 
 
+class AnalysisModelAveragingTests(TestCase):
+    def test_average_latest_score_uses_only_three_main_models(self):
+        from sports.analysis import average_latest_score
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=99991,
+            market="spread",
+            pick="home",
+            selection_text="Home -3.5",
+        )
+        # Main 3 models: OpenAI (8.0), Gemini (6.0), GPT-OSS (7.0) -> Average = 7.0
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="openai",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=8.0,
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="gemini",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=6.0,
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="gpt_oss",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=7.0,
+        )
+        # Secondary models: Claude (1.0), Grok (10.0) -> Should NOT affect average score
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="claude",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=1.0,
+        )
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snapshot,
+            provider="grok",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=10.0,
+        )
+
+        self.assertEqual(average_latest_score(snapshot), 7.0)
+
+
 class AutomatedAlertTests(SimpleTestCase):
     def test_qualifies_unanimous_side_and_total_markets(self):
         candidates = qualifying_candidates(

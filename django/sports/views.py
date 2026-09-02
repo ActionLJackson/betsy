@@ -1415,12 +1415,33 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "is_preview": True,
     }
 
+    vsin_picks = []
+    if game and (game.get("id") or sports_data_id):
+        game_obj = dict(game)
+        game_obj["id"] = game.get("id") or sports_data_id
+        try:
+            attach_vsin_picks([game_obj])
+            raw_vsin = game_obj.get("vsin_picks", [])
+            pick_counts = Counter()
+            for p in raw_vsin:
+                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                pick_counts[norm_p] += 1
+            for p in raw_vsin:
+                norm_p = re.sub(r'\[.*?\]', '', p.get("pick_text", "")).strip().lower()
+                vsin_picks.append({
+                    **p,
+                    "is_duplicate": pick_counts[norm_p] > 1,
+                })
+        except Exception:
+            pass
+
     context = {
         "snapshot": dummy_snapshot,
         "game": game,
         "selected_market": selected_market,
         "provider_cards": provider_cards,
         "average_score": None,
+        "vsin_picks": vsin_picks,
         "history": [],
         "refresh": None,
         "follow_latest": True,

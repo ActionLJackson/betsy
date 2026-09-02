@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from .analysis import (
     CONTEXT_COLUMNS,
+    MAIN_PROVIDERS,
     PROVIDER_ORDER,
     PROVIDERS,
     TERMINAL_STATUSES,
@@ -430,7 +431,9 @@ def successful_scores(results):
     return [
         float(result["score"])
         for result in results
-        if result["status"] == "complete" and result["score"] is not None
+        if result.get("status") == "complete"
+        and result.get("score") is not None
+        and result.get("provider", "openai") in MAIN_PROVIDERS
     ]
 
 
@@ -454,9 +457,10 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
         run_attempts(runnable_ids)
 
     results = provider_results(snapshot)
-    active = [result for result in results if result["status"] not in TERMINAL_STATUSES]
+    main_results = [r for r in results if r.get("provider") in MAIN_PROVIDERS]
+    active = [result for result in main_results if result["status"] not in TERMINAL_STATUSES]
     if active:
-        raise RuntimeError("One or more model attempts did not reach a terminal state.")
+        raise RuntimeError("One or more main model attempts did not reach a terminal state.")
 
     scores = successful_scores(results)
     alert.successful_models = len(scores)
@@ -466,7 +470,7 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
     if len(scores) < min_successful_models:
         alert.status = AutomatedPickAlert.STATUS_FAILED
         alert.error_message = (
-            f"Only {len(scores)} of {len(PROVIDER_ORDER)} models completed successfully."
+            f"Only {len(scores)} of {len(MAIN_PROVIDERS)} main models completed successfully."
         )
         alert.save(
             update_fields=[

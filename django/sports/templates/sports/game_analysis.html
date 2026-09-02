@@ -101,36 +101,6 @@
     {% endif %}
     <div class="analysis-notice" data-page-message hidden></div>
 
-    {% if vsin_picks %}
-    <section class="detail-section" aria-labelledby="vsin-picks-heading">
-        <div class="section-heading">
-            <div>
-                <p class="eyebrow">Expert Consensus</p>
-                <h2 id="vsin-picks-heading">⚡ VSiN Picks</h2>
-            </div>
-            <div class="section-meta">{{ vsin_picks|length }} pick{{ vsin_picks|length|pluralize }}</div>
-        </div>
-        <div class="vsin-picks-card" style="background: rgba(242, 184, 75, 0.05); border: 1px solid rgba(242, 184, 75, 0.2); border-radius: 6px; padding: 0.85rem 1rem;">
-            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem;">
-                {% for pick in vsin_picks %}
-                    <li style="display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.88rem;">
-                        <span style="color: #ffd074;">•</span>
-                        {% if pick.expert_name %}
-                            <strong style="color: var(--text);">{{ pick.expert_name }}:</strong>
-                        {% endif %}
-                        <span style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %}">
-                            {{ pick.pick_text }}
-                        </span>
-                        {% if pick.average_score %}
-                            <span style="font-size: 0.75rem; color: var(--muted); margin-left: auto;">Score: {{ pick.average_score }}</span>
-                        {% endif %}
-                    </li>
-                {% endfor %}
-            </ul>
-        </div>
-    </section>
-    {% endif %}
-
     <section class="detail-section" aria-labelledby="raw-data-heading">
         <div class="section-heading">
             <div>
@@ -216,6 +186,44 @@
                     </footer>
                 </article>
             {% endfor %}
+
+            <article class="model-analysis-card vsin-picks-analysis-card" data-vsin-picks-card>
+                <header>
+                    <div>
+                        <h3>⚡ VSiN Picks</h3>
+                        <span class="model-status">{% if vsin_picks %}{{ vsin_picks|length }} pick{{ vsin_picks|length|pluralize }}{% else %}Consensus{% endif %}</span>
+                    </div>
+                    <div class="model-score" style="font-size: 0.82rem; color: #ffd074;">Consensus</div>
+                </header>
+                <div class="vsin-card-body" style="padding: 0.75rem 0.85rem; overflow-y: auto; flex: 1; min-height: 12rem; max-height: 24rem;">
+                    {% if vsin_picks %}
+                        <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem;">
+                            {% for pick in vsin_picks %}
+                                <li style="display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.82rem; border-bottom: 1px solid rgba(214, 221, 231, 0.06); padding-bottom: 0.45rem;">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                                        {% if pick.expert_name %}
+                                            <strong style="color: #ffd074; font-size: 0.8rem;">{{ pick.expert_name }}</strong>
+                                        {% endif %}
+                                        {% if pick.average_score %}
+                                            <span style="font-size: 0.72rem; color: var(--muted);">Score: {{ pick.average_score }}</span>
+                                        {% endif %}
+                                    </div>
+                                    <span style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %} line-height: 1.35;">
+                                        {{ pick.pick_text }}
+                                    </span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
+                        <div style="color: var(--muted); font-size: 0.82rem; padding: 1.5rem 0.5rem; text-align: center;">
+                            No consensus expert picks recorded for this game.
+                        </div>
+                    {% endif %}
+                </div>
+                <footer>
+                    <span>VSiN Expert Consensus</span>
+                </footer>
+            </article>
         </div>
     </section>
 

@@ -1538,16 +1538,27 @@ select {
 
 .model-analysis-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
 }
 
 .raw-market,
 .model-analysis-card {
     min-width: 0;
+    display: flex;
+    flex-direction: column;
     border: 1px solid rgba(214, 221, 231, 0.11);
     border-radius: 0.5rem;
     background: rgba(21, 26, 36, 0.86);
+}
+
+.vsin-picks-analysis-card {
+    border-color: rgba(242, 184, 75, 0.22);
+    background: rgba(26, 24, 18, 0.88);
+}
+
+.vsin-picks-analysis-card header h3 {
+    color: #ffd074;
 }
 
 .raw-market.is-selected-market {

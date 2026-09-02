@@ -27,6 +27,9 @@ from .board import MARKET_PICK_OPTIONS, normalize_board_row
 from .models import GameAnalysisSnapshot, GameDataRefresh, ModelAnalysisAttempt
 
 
+MAIN_PROVIDERS = ("openai", "gemini", "gpt_oss")
+SECONDARY_PROVIDERS = ("claude", "grok")
+
 PROVIDERS = {
     "openai": {
         "label": "OpenAI",
@@ -42,6 +45,13 @@ PROVIDERS = {
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
         "default_timeout": 900,
     },
+    "gpt_oss": {
+        "label": "GPT-OSS 120B",
+        "directory": "gpt-oss",
+        "script": "gpt-oss-120b.sh",
+        "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
+        "default_timeout": 1800,
+    },
     "claude": {
         "label": "Claude Opus 4.6",
         "directory": "claude",
@@ -56,16 +66,9 @@ PROVIDERS = {
         "timeout_env": "GROK_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
-    "gpt_oss": {
-        "label": "GPT-OSS 120B",
-        "directory": "gpt-oss",
-        "script": "gpt-oss-120b.sh",
-        "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
-        "default_timeout": 1800,
-    },
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
-DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "claude", "gpt_oss")
+DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "gpt_oss", "claude", "grok")
 
 
 def is_grok_disabled():
@@ -527,12 +530,13 @@ def run_attempt(attempt_id):
                     completed_at=timezone.now(),
                 )
             
-            # Check if all attempts for this snapshot are now finished (successful or failed)
-            active_left = ModelAnalysisAttempt.objects.filter(
+            # Check if all 3 main models (OpenAI, Gemini, GPT-OSS) are finished (or if this is a main provider)
+            main_active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
+                provider__in=MAIN_PROVIDERS,
                 status__in=ACTIVE_STATUSES
             ).exists()
-            if not active_left:
+            if not main_active_left and attempt.provider in MAIN_PROVIDERS:
                 try:
                     generate_and_save_ai_summary(attempt.snapshot)
                 except Exception as sum_exc:
@@ -546,11 +550,12 @@ def run_attempt(attempt_id):
                 error_message=f"{type(exc).__name__}: {exc}",
                 completed_at=timezone.now(),
             )
-            active_left = ModelAnalysisAttempt.objects.filter(
+            main_active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
+                provider__in=MAIN_PROVIDERS,
                 status__in=ACTIVE_STATUSES
             ).exists()
-            if not active_left:
+            if not main_active_left and attempt.provider in MAIN_PROVIDERS:
                 try:
                     generate_and_save_ai_summary(attempt.snapshot)
                 except Exception as sum_exc:
@@ -567,6 +572,7 @@ def generate_and_save_ai_summary(snapshot):
     Synthesizes completed model attempts for a GameAnalysisSnapshot using gemini_summary
     and saves the resulting bullet points to snapshot.ai_summary, temp.picks.ai_summary,
     and sports.predictions.ai_summary.
+    Uses ONLY the 3 main models (OpenAI, Gemini, GPT-OSS).
     """
     try:
         from gemini.gemini_summary import summarize_analyses
@@ -574,7 +580,9 @@ def generate_and_save_ai_summary(snapshot):
         sys.path.insert(0, str(REPO_DIR / "gemini"))
         from gemini_summary import summarize_analyses
 
+    # Only include completed attempts from the 3 main models
     attempts = snapshot.attempts.filter(
+        provider__in=MAIN_PROVIDERS,
         status=ModelAnalysisAttempt.STATUS_COMPLETE
     ).order_by("created_at")
 
@@ -709,8 +717,12 @@ def provider_payloads(snapshot):
 
 
 def average_latest_score(snapshot):
-    payloads = provider_payloads(snapshot).values()
-    scores = [item["score"] for item in payloads if item["status"] == "complete" and item["score"] is not None]
+    payloads = provider_payloads(snapshot)
+    scores = [
+        payloads[p]["score"]
+        for p in MAIN_PROVIDERS
+        if p in payloads and payloads[p]["status"] == "complete" and payloads[p]["score"] is not None
+    ]
     return round(sum(scores) / len(scores), 1) if scores else None
 
 
