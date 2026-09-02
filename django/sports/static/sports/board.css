@@ -535,9 +535,12 @@ select {
     background: rgba(255, 255, 255, 0.025);
 }
 
+.board-table th:first-child,
+.board-table td.game-cell,
 .game-cell {
-    width: 16.5rem;
-    min-width: 14rem;
+    width: 17.5rem;
+    min-width: 15rem;
+    max-width: clamp(15rem, calc(100vw - 42.5rem), 50rem);
 }
 
 .sources-cell {
@@ -683,17 +686,17 @@ select {
 .vsin-pick-item {
     display: block;
     font-size: 0.67rem;
-    line-height: 1.3;
+    line-height: 1.35;
     color: #e2e8f0;
     background: rgba(147, 51, 234, 0.14);
     border-left: 3px solid #a855f7;
     box-shadow: 0 2px 6px rgba(147, 51, 234, 0.22);
-    padding: 0.2rem 0.45rem;
+    padding: 0.25rem 0.45rem;
     border-radius: 0 4px 4px 0;
     transition: all 0.15s ease;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: break-word;
 }
 
 .vsin-pick-item:hover {
