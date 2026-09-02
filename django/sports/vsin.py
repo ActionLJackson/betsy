@@ -380,8 +380,8 @@ MODEL_LABELS = {
     "all": "All Models (Composite)",
     "openai": "OpenAI",
     "gemini": "Gemini",
-    "claude": "Claude (Opus 4.6)",
     "gpt_oss": "GPT-OSS 120B",
+    "claude": "Claude (Fable 5.1)",
     "grok": "Grok",
     "kimi": "Kimi",
 }

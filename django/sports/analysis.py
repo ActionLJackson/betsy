@@ -53,9 +53,9 @@ PROVIDERS = {
         "default_timeout": 1800,
     },
     "claude": {
-        "label": "Claude Opus 4.6",
+        "label": "Claude (Fable 5.1)",
         "directory": "claude",
-        "script": "claude-agy.sh",
+        "script": "claude-fable.sh",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
