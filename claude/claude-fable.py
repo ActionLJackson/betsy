@@ -30,7 +30,7 @@ PREDICTION_SCHEMA = {
         },
         "confidence_score": {
             "type": "number",
-            "description": "A 0-10 rating, where 10 is strongest agreement and 1 is strongest disagreement.",
+            "description": "A 0-10 rating reflecting the EXPECTED VALUE (+EV) and ROI of the wager relative to the odds, where 10 is strongest positive value / ROI and 1 is strongest negative value. For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; rate based on expected value vs fair price.",
         },
         "supporting_factors": {
             "type": "array",
@@ -99,8 +99,8 @@ def build_response_text(prediction):
     lines = [
         prediction.get("analysis", "").strip(),
         "",
-        f"Prediction: {prediction.get('prediction', 'neutral')}",
         f"Confidence: {score}/10",
+        f"Prediction: {prediction.get('prediction', 'neutral')}",
     ]
     if factors:
         lines.extend(["", "Supporting factors:"])
@@ -132,11 +132,16 @@ def generate():
     print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
 
     system_instructions = (
-        "If the play is within 8 hours of start time, you can use the combined betting split data as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n"
-        "Betting split data is in the attached split files.\n"
-        "Dig deep and try to find some good hidden advantages for both sides of the bet.\n"
-        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
-        "Otherwise, do not emit these keywords.\n"
+        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines/line movement, and splits.\n"
+        "Look up the latest news, injuries, weather, player form, and social media rumor mill on X or other sites.\n"
+        "Dig deep into the matchup dynamics and find the strongest advantages (weight them more if they are subtle or hidden from most average bettors and likely not baked into the line) and risks for both sides of the bet.\n"
+        "If the play is within 8 hours of start time, you can use the combined betting split data in attached files as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n\n"
+        "CRITICAL INSTRUCTION FOR SCORING & MONEYLINES:\n"
+        "- Your Confidence score (0-10) MUST reflect the EXPECTED VALUE (EV) and RETURN ON INVESTMENT (ROI) of the bet relative to the odds offered, NOT simply the raw probability of winning.\n"
+        "- Do NOT penalize moneyline underdogs (e.g. +150, +250, +400) simply because their win probability is lower; evaluate whether the plus-money payout offers significant positive expected value (+EV) compared to the true fair probability.\n"
+        "- Conversely, a heavy favorite (-300) with a 72% chance to win is negative EV (-4% ROI) and should receive a lower score.\n\n"
+        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (+EV / high ROI, confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
+        "Otherwise, leave keyword empty.\n\n"
         "You MUST respond ONLY with a valid JSON object matching the JSON schema below. Do not wrap the JSON in markdown code blocks or backticks, and do not include any other text.\n"
         f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
