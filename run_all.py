@@ -145,11 +145,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         pikkit_bg = start_background_task(pikkit_task, repo_dir, env)
 
     primary_tasks = [
-        {
-            "name": "Sportradar Tennis Start Times & Live Scoring",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "sportradar_tennis.py")],
-            "log": "sportradar_tennis.log",
-        },
+        # {
+        #     "name": "Sportradar Tennis Start Times & Live Scoring",
+        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "sportradar_tennis.py")],
+        #     "log": "sportradar_tennis.log",
+        # },
         {
             "name": "Game Start Times & Status Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],

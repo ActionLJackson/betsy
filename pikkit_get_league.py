@@ -409,7 +409,7 @@ if __name__ == "__main__":
     parser.add_argument('--tom', '--tomorrow', dest='tom', action='store_true', help="Fetch only tomorrow's data")
     parser.add_argument('--cached', action='store_true', help="Use cached response if it exists rather than pulling from the website")
     parser.add_argument('--clean', action='store_true', help="Output directly to pikkit_db/clean/ (matching pikkit_get_all)")
-    parser.add_argument('--delay', type=float, default=5.0, help="Delay in seconds between API requests to prevent bans (default: 5.0s)")
+    parser.add_argument('--delay', type=float, default=10.0, help="Delay in seconds between API requests to prevent bans (default: 5.0s)")
     parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
     parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
