@@ -269,7 +269,7 @@ class BoardGapTests(SimpleTestCase):
         }
         self.assertEqual(selection_text(game, "spread", "away"), "CIN @ SFO - CIN (+1.5) Spread")
         self.assertEqual(selection_text(game, "spread", "home"), "CIN @ SFO - SFO (-1.5) Spread")
-        self.assertEqual(selection_text(game, "moneyline", "away"), "CIN @ SFO - CIN (+125) Moneyline")
+        self.assertEqual(selection_text(game, "moneyline", "away"), "CIN @ SFO - CIN (+112) Moneyline")
         self.assertEqual(selection_text(game, "moneyline", "home"), "CIN @ SFO - SFO (-125) Moneyline")
         self.assertEqual(selection_text(game, "total", "under"), "CIN @ SFO - Under 8.5 Total")
         self.assertEqual(selection_text(game, "total", "over"), "CIN @ SFO - Over 8.5 Total")
@@ -280,8 +280,8 @@ class BoardGapTests(SimpleTestCase):
         row = {"away_team": "CIN", "home_team": "SFO"}
         market = {"key": "moneyline", "line": -125, "combined_gap": -30.0}
         display_game, display_market = format_top_signal_display(row, market, pick_override="away")
-        self.assertEqual(display_game, "CIN +125 @ SFO")
-        self.assertEqual(display_market, "Moneyline CIN +125")
+        self.assertEqual(display_game, "CIN +112 @ SFO")
+        self.assertEqual(display_market, "Moneyline CIN +112")
 
         display_game_home, display_market_home = format_top_signal_display(row, market, pick_override="home")
         self.assertEqual(display_game_home, "CIN @ SFO -125")
@@ -3093,9 +3093,27 @@ class LiveInPlayTests(TestCase):
         client.force_login(self.user)
         url = reverse("game_analysis_detail", args=[987654, "spread", "away"])
         res = client.get(url)
-        self.assertEqual(res.status_code, 200)
-        self.assertIn("Run with live in-play context", res.content.decode("utf-8"))
-        self.assertIn("in-play-model-select", res.content.decode("utf-8"))
+        content = res.content.decode("utf-8")
+        self.assertIn("Run with live in-play context", content)
+        self.assertIn("in-play-model-select", content)
+        self.assertIn('value="claude_fable" selected>🎭 Claude Fable 5.1 (Default)', content)
+        self.assertIn('value="deep_think">🧠 Gemini Deep Think', content)
+
+    @patch("sports.live_in_play.run_live_in_play_analysis")
+    def test_run_live_in_play_default_model(self, mock_run):
+        client = Client()
+        client.force_login(self.user)
+        url = reverse("run_live_in_play", args=[self.snapshot.id])
+        response = client.post(
+            url,
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["provider"], "claude_fable")
+        self.assertEqual(payload["provider_label"], "Claude Fable 5.1")
 
     def test_delete_analysis_snapshot_admin(self):
         admin = User.objects.create_superuser(username="admin_test", password="password", email="admin2@example.com")
@@ -3260,6 +3278,25 @@ class DKHomeLinesTestCase(TestCase):
         away_tt, home_tt = calculate_implied_team_totals(context)
         self.assertEqual(home_tt, 28.5)
         self.assertEqual(away_tt, 22.0)
+
+    def test_selection_text_away_moneyline_10pct_vig(self):
+        from sports.analysis import selection_text
+
+        game = {
+            "away_team": "Colorado Buffaloes",
+            "home_team": "Georgia Tech Yellow Jackets",
+            "close_ml_pk": -195.0,
+        }
+        # Home selection
+        self.assertEqual(
+            selection_text(game, "moneyline", "home"),
+            "Colorado Buffaloes @ Georgia Tech Yellow Jackets - Georgia Tech Yellow Jackets (-195) Moneyline"
+        )
+        # Away selection with 10% vig (-195 -> +175)
+        self.assertEqual(
+            selection_text(game, "moneyline", "away"),
+            "Colorado Buffaloes @ Georgia Tech Yellow Jackets - Colorado Buffaloes (+175) Moneyline"
+        )
 
 
 

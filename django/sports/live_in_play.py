@@ -24,11 +24,11 @@ logger = logging.getLogger(__name__)
 REPO_DIR = Path(settings.BASE_DIR).resolve().parent
 
 MODEL_PROVIDERS = {
-    "deep_think": {
-        "label": "Gemini Deep Think",
-        "directory": "gemini",
-        "script": "gemini3-free.sh",
-        "timeout": 900,
+    "claude_fable": {
+        "label": "Claude Fable 5.1",
+        "directory": "claude",
+        "script": "claude-fable.sh",
+        "timeout": 1200,
     },
     "gemini_38": {
         "label": "Gemini 3.8",
@@ -42,12 +42,6 @@ MODEL_PROVIDERS = {
         "script": "openai-business.sh",
         "timeout": 900,
     },
-    "claude_fable": {
-        "label": "Claude Fable 5.1",
-        "directory": "claude",
-        "script": "claude-fable.sh",
-        "timeout": 1200,
-    },
     "grok_46": {
         "label": "Grok 4.6",
         "directory": "grok",
@@ -58,7 +52,13 @@ MODEL_PROVIDERS = {
         "label": "GPT-OSS 120B",
         "directory": "gpt-oss",
         "script": "gpt-oss-120b.sh",
-        "timeout": 1200,
+        "timeout": 900,
+    },
+    "deep_think": {
+        "label": "Gemini Deep Think",
+        "directory": "gemini",
+        "script": "gemini3-free.sh",
+        "timeout": 900,
     },
 }
 

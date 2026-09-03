@@ -1742,7 +1742,7 @@ def run_live_in_play(request, snapshot_id):
     except Exception:
         data = request.POST or {}
 
-    model_choice = (data.get("model") or "deep_think").strip().lower()
+    model_choice = (data.get("model") or "claude_fable").strip().lower()
 
     from sports.live_in_play import run_live_in_play_analysis
     import threading
@@ -1780,7 +1780,7 @@ def run_live_in_play_game(request, sports_data_id):
     except Exception:
         data = request.POST or {}
 
-    model_choice = (data.get("model") or "deep_think").strip().lower()
+    model_choice = (data.get("model") or "claude_fable").strip().lower()
     market = data.get("market") or "moneyline"
     pick = data.get("pick") or "away"
 

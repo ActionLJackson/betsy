@@ -46,9 +46,17 @@ def clean_team_tokens(s):
     replacements = {
         'ut san antonio': 'utsa',
         'ut el paso': 'utep',
-        'c ': 'central ', 'e ': 'eastern ', 'w ': 'western ', 's ': 'southern ', 'n ': 'northern ',
+        'c ': 'central ', 'central ': 'central ',
+        'e ': 'east ', 'eastern ': 'east ',
+        'w ': 'west ', 'western ': 'west ',
+        's ': 'south ', 'southern ': 'south ',
+        'so ': 'south ',
+        'n ': 'north ', 'northern ': 'north ',
+        'no ': 'north ',
         'st ': 'state ', 'unc ': 'north carolina ', 'vmi ': 'virginia military institute ',
-        'nc ': 'north carolina '
+        'nc ': 'north carolina ',
+        'ark ': 'arkansas ', 'fla ': 'florida ', 'mass ': 'massachusetts ',
+        'wash ': 'washington ', 'pitt ': 'pittsburgh ', 'ole miss': 'mississippi ',
     }
     for k, v in replacements.items():
         s = re.sub(r'\b' + re.escape(k), v, s)
@@ -117,11 +125,17 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     home_team = parsed.get('home_team') or ''
     sport = (parsed.get('sport') or '').upper()
 
-    # 1. Match by existing pk_id if already linked
+    # 1. Match by existing pk_id if already linked to an active row with dk_id
     if pk_id:
-        db_cur.execute("SELECT id, away_team, home_team FROM sports.data WHERE pk_id = %s LIMIT 1;", (pk_id,))
+        db_cur.execute("""
+            SELECT id, away_team, home_team, dk_id 
+            FROM sports.data 
+            WHERE pk_id = %s 
+            ORDER BY CASE WHEN dk_id IS NOT NULL THEN 0 ELSE 1 END, id DESC 
+            LIMIT 1;
+        """, (pk_id,))
         row = db_cur.fetchone()
-        if row:
+        if row and row[3] is not None:
             return row[0], row[1], row[2]
 
     if not game_date:
@@ -134,20 +148,22 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
     # 2. Candidate search around game_date (+/- 1 day) for games with DK or Circa data
-    # Order candidates: exact date first, unclaimed pk_id first, closest time
+    # Order candidates: exact date first, active dk_id first, unclaimed pk_id first, closest time
     db_cur.execute("""
-        SELECT id, away_team, home_team, date, UPPER(sport), pk_id 
+        SELECT id, away_team, home_team, date, UPPER(sport), pk_id, dk_id 
         FROM sports.data 
         WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1
         ORDER BY
           CASE WHEN date::date = %s::date THEN 0 ELSE 1 END,
+          CASE WHEN dk_id IS NOT NULL THEN 0 ELSE 1 END,
           CASE WHEN pk_id IS NULL OR pk_id = %s THEN 0 ELSE 1 END,
           ABS(EXTRACT(EPOCH FROM (date - %s::timestamp))) ASC;
     """, (game_date, game_date, game_date, pk_id, game_date))
     candidates = db_cur.fetchall()
 
-    for cid, c_away, c_home, c_date, c_sport, c_pk in candidates:
+    for cand in candidates:
+        cid, c_away, c_home, c_date, c_sport, c_pk = cand[:6]
         if sport and c_sport and sport != c_sport:
             continue
         cand_away = resolve_team_alias(c_away, c_sport or sport, translations)

@@ -182,20 +182,20 @@ class GameAnalysisSnapshot(models.Model):
 
 
 class LiveInPlayAnalysis(models.Model):
-    PROVIDER_DEEP_THINK = "deep_think"
+    PROVIDER_CLAUDE_FABLE = "claude_fable"
     PROVIDER_GEMINI_38 = "gemini_38"
     PROVIDER_GPT_SOL_56 = "gpt_sol_56"
-    PROVIDER_CLAUDE_FABLE = "claude_fable"
     PROVIDER_GROK_46 = "grok_46"
     PROVIDER_GPT_OSS_120B = "gpt_oss_120b"
+    PROVIDER_DEEP_THINK = "deep_think"
 
     PROVIDER_CHOICES = [
-        (PROVIDER_DEEP_THINK, "Gemini Deep Think"),
+        (PROVIDER_CLAUDE_FABLE, "Claude Fable 5.1"),
         (PROVIDER_GEMINI_38, "Gemini 3.8"),
         (PROVIDER_GPT_SOL_56, "GPT Sol 5.6"),
-        (PROVIDER_CLAUDE_FABLE, "Claude Fable 5.1"),
         (PROVIDER_GROK_46, "Grok 4.6"),
         (PROVIDER_GPT_OSS_120B, "GPT-OSS 120B"),
+        (PROVIDER_DEEP_THINK, "Gemini Deep Think"),
     ]
 
     STATUS_PENDING = "pending"
@@ -220,7 +220,7 @@ class LiveInPlayAnalysis(models.Model):
         blank=True,
     )
     sports_data_id = models.IntegerField(db_index=True)
-    provider = models.CharField(max_length=32, choices=PROVIDER_CHOICES, default=PROVIDER_DEEP_THINK)
+    provider = models.CharField(max_length=32, choices=PROVIDER_CHOICES, default=PROVIDER_CLAUDE_FABLE)
     provider_label = models.CharField(max_length=64, blank=True, default="")
     live_score = models.CharField(max_length=80, blank=True, default="")
     away_score = models.IntegerField(null=True, blank=True)

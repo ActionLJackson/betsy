@@ -176,7 +176,20 @@ def selection_text(game, market, pick):
         if raw_ml not in (None, ""):
             try:
                 fval = float(raw_ml)
-                team_ml = fval if pick == "home" else -fval
+                if pick == "home":
+                    team_ml = fval
+                else:
+                    # Away moneyline: add 10% vig
+                    if fval < 0:
+                        # Home is favorite (-X) -> Away is dog (+), payout reduced by 10% vig (e.g. -195 -> +175)
+                        team_ml = abs(fval) * 0.90
+                        if abs(fval * 0.90 - int(fval * 0.90)) == 0.5:
+                            team_ml = int(abs(fval) * 0.90)
+                    elif fval > 0:
+                        # Home is dog (+X) -> Away is favorite (-), risk increased by 10% vig (e.g. +150 -> -165)
+                        team_ml = - (fval * 1.10)
+                    else:
+                        team_ml = 0.0
                 line_str = f" ({int(round(team_ml)):+d})"
             except (ValueError, TypeError):
                 line_str = f" ({raw_ml})"

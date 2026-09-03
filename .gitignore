@@ -19,7 +19,11 @@ pregame_total
 pregame_ml
 pregame
 *.backup
-__pycache__
+*.py[cod]
+*$py.class
+*.pyc
+__pycache__/
+**/__pycache__/
 venv
 answer.txt
 test.txt

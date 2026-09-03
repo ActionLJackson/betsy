@@ -2038,18 +2038,22 @@ def _resolve_game_moneyline_odds(row):
         elif abs(home_odds) <= 105:
             away_odds = -home_odds
         elif home_odds > 0:
-            away_odds = - (home_odds + 20)
+            # Home is underdog (+X), away is favorite (-) with 10% vig
+            away_odds = - round(home_odds * 1.10)
         else:
-            away_odds = abs(home_odds) - 20 if abs(home_odds) > 120 else -home_odds
+            # Home is favorite (-X), away is underdog (+) with 10% vig (e.g. -195 -> +175)
+            val = abs(home_odds) * 0.90
+            away_odds = float(int(val)) if (val - int(val) == 0.5) else float(round(val))
     elif away_odds is not None and home_odds is None:
         if away_odds == 0:
             home_odds = 0
         elif abs(away_odds) <= 105:
             home_odds = -away_odds
         elif away_odds > 0:
-            home_odds = - (away_odds + 20)
+            home_odds = - float(round(away_odds * 1.10))
         else:
-            home_odds = abs(away_odds) - 20 if abs(away_odds) > 120 else -away_odds
+            val = abs(away_odds) * 0.90
+            home_odds = float(int(val)) if (val - int(val) == 0.5) else float(round(val))
 
     return away_odds, home_odds
 
@@ -2735,7 +2739,14 @@ def format_top_signal_display(row, market, pick_override=None):
             line_val = 0.0
 
         if side == "away":
-            away_val = -line_val
+            if line_val < 0:
+                away_val = abs(line_val) * 0.90
+                if abs(line_val * 0.90 - int(abs(line_val) * 0.90)) == 0.5:
+                    away_val = int(abs(line_val) * 0.90)
+            elif line_val > 0:
+                away_val = - (line_val * 1.10)
+            else:
+                away_val = 0.0
             ml_str = f"+{int(round(away_val))}" if away_val > 0 else f"{int(round(away_val))}" if away_val < 0 else "ML"
             display_game = f"{away} {ml_str} @ {home}".strip()
             display_market = f"Moneyline {away} {ml_str}".strip()

@@ -393,7 +393,7 @@ document.addEventListener("click", async (event) => {
     if (runInPlayBtn) {
         event.preventDefault();
         const select = document.getElementById("in-play-model-select");
-        const model = select ? select.value : "deep_think";
+        const model = select ? select.value : "claude_fable";
         const root = document.querySelector("[data-analysis-detail]");
         let url = runInPlayBtn.dataset.runInPlayUrl;
         if (!url && root && root.dataset.snapshotId) {
