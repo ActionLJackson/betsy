@@ -444,19 +444,20 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         sbd_cache = fetch_sbd_events(sport_filter)
 
     sr_tennis_events = []
-    if any(s in ('TEN', 'TENNIS', 'ATP', 'WTA') for s in active_sports) or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
-        try:
-            from sportradar_tennis import fetch_daily_schedule_summaries, fetch_live_summaries, DEFAULT_SR_KEY
-            sr_key = os.environ.get("SPORTRADAR_API_KEY", DEFAULT_SR_KEY)
-            d_str = target_date.strftime("%Y-%m-%d")
-            sr_tennis_events.extend(fetch_daily_schedule_summaries(d_str, sr_key))
-            try:
-                sr_tennis_events.extend(fetch_live_summaries(sr_key))
-            except Exception:
-                pass
-            print(f"🎾 [Sportradar] Pre-loaded {len(sr_tennis_events)} tennis event summaries for live scoring.", flush=True)
-        except Exception as sr_err:
-            print(f"   [Sportradar] Warning: {sr_err}", flush=True)
+    # SPORT RADAR DISABLED FOR NOW: Use SofaScore and StatsAPI
+    # if any(s in ('TEN', 'TENNIS', 'ATP', 'WTA') for s in active_sports) or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
+    #     try:
+    #         from sportradar_tennis import fetch_daily_schedule_summaries, fetch_live_summaries, DEFAULT_SR_KEY
+    #         sr_key = os.environ.get("SPORTRADAR_API_KEY", DEFAULT_SR_KEY)
+    #         d_str = target_date.strftime("%Y-%m-%d")
+    #         sr_tennis_events.extend(fetch_daily_schedule_summaries(d_str, sr_key))
+    #         try:
+    #             sr_tennis_events.extend(fetch_live_summaries(sr_key))
+    #         except Exception:
+    #             pass
+    #         print(f"🎾 [Sportradar] Pre-loaded {len(sr_tennis_events)} tennis event summaries for live scoring.", flush=True)
+    #     except Exception as sr_err:
+    #         print(f"   [Sportradar] Warning: {sr_err}", flush=True)
 
     matched_count = 0
     updated_count = 0
@@ -500,54 +501,54 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
         result = None
 
-        # 0. Check Sportradar Tennis cache
-        if g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA') and sr_tennis_events:
-            from sportradar_tennis import normalize_competitor_name
-            h_toks = normalize_competitor_name(home)
-            a_toks = normalize_competitor_name(away)
-            for ev in sr_tennis_events:
-                se = ev.get("sport_event", {})
-                comps = se.get("competitors", [])
-                if len(comps) < 2:
-                    continue
-                c1 = normalize_competitor_name(comps[0].get("name", ""))
-                c2 = normalize_competitor_name(comps[1].get("name", ""))
-                m_dir = bool(c1 & a_toks) and bool(c2 & h_toks)
-                m_rev = bool(c1 & h_toks) and bool(c2 & a_toks)
-                if m_dir or m_rev:
-                    st = ev.get("sport_event_status", {})
-                    st_status = st.get("status")
-                    m_status = st.get("match_status")
-                    periods = st.get("period_scores", [])
-                    is_fin = st_status in ("closed", "ended") or m_status == "ended"
-
-                    c1_games = sum(p.get("home_score", 0) for p in periods)
-                    c2_games = sum(p.get("away_score", 0) for p in periods)
-                    a_games = c1_games if m_dir else c2_games
-                    h_games = c2_games if m_dir else c1_games
-                    a_sets = st.get("home_score") if m_dir else st.get("away_score")
-                    h_sets = st.get("away_score") if m_dir else st.get("home_score")
-
-                    raw_time = se.get("start_time")
-                    dt_est = None
-                    if raw_time:
-                        try:
-                            dt_utc = datetime.datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
-                            dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
-                        except Exception:
-                            pass
-
-                    result = {
-                        "source": "Sportradar",
-                        "status_type": "finished" if is_fin else "inprogress",
-                        "is_final": is_fin,
-                        "home_score": h_games,
-                        "away_score": a_games,
-                        "home_reg_score": h_sets,
-                        "away_reg_score": a_sets,
-                        "dt_est": dt_est,
-                    }
-                    break
+        # 0. Check Sportradar Tennis cache (DISABLED FOR NOW)
+        # if g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA') and sr_tennis_events:
+        #     from sportradar_tennis import normalize_competitor_name
+        #     h_toks = normalize_competitor_name(home)
+        #     a_toks = normalize_competitor_name(away)
+        #     for ev in sr_tennis_events:
+        #         se = ev.get("sport_event", {})
+        #         comps = se.get("competitors", [])
+        #         if len(comps) < 2:
+        #             continue
+        #         c1 = normalize_competitor_name(comps[0].get("name", ""))
+        #         c2 = normalize_competitor_name(comps[1].get("name", ""))
+        #         m_dir = bool(c1 & a_toks) and bool(c2 & h_toks)
+        #         m_rev = bool(c1 & h_toks) and bool(c2 & a_toks)
+        #         if m_dir or m_rev:
+        #             st = ev.get("sport_event_status", {})
+        #             st_status = st.get("status")
+        #             m_status = st.get("match_status")
+        #             periods = st.get("period_scores", [])
+        #             is_fin = st_status in ("closed", "ended") or m_status == "ended"
+        #
+        #             c1_games = sum(p.get("home_score", 0) for p in periods)
+        #             c2_games = sum(p.get("away_score", 0) for p in periods)
+        #             a_games = c1_games if m_dir else c2_games
+        #             h_games = c2_games if m_dir else c1_games
+        #             a_sets = st.get("home_score") if m_dir else st.get("away_score")
+        #             h_sets = st.get("away_score") if m_dir else st.get("home_score")
+        #
+        #             raw_time = se.get("start_time")
+        #             dt_est = None
+        #             if raw_time:
+        #                 try:
+        #                     dt_utc = datetime.datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        #                     dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
+        #                 except Exception:
+        #                     pass
+        #
+        #             result = {
+        #                 "source": "Sportradar",
+        #                 "status_type": "finished" if is_fin else "inprogress",
+        #                 "is_final": is_fin,
+        #                 "home_score": h_games,
+        #                 "away_score": a_games,
+        #                 "home_reg_score": h_sets,
+        #                 "away_reg_score": a_sets,
+        #                 "dt_est": dt_est,
+        #             }
+        #             break
 
         # 1. Check MLB StatsAPI for Baseball
         if not result and g_sport_up in ('MLB', 'BASEBALL'):
@@ -590,17 +591,17 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 idx_pick = min(match_index, len(candidates) - 1)
                 result = candidates[idx_pick]
 
-        # 4. Fallback to SofaScore (Attempt 1) - COMMENTED OUT DURING SPORTRADAR TRIAL
-        # if not result:
-        #     result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+        # 4. Fallback to SofaScore (Attempt 1)
+        if not result:
+            result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 5. SofaScore Attempt 2 using saved translations - COMMENTED OUT DURING SPORTRADAR TRIAL
-        # if not result and translations:
-        #     h_trans = translations.get((g_sport_up, home.lower().strip()), home)
-        #     a_trans = translations.get((g_sport_up, away.lower().strip()), away)
-        #     if h_trans != home or a_trans != away:
-        #         print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
-        #         result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
+        # 5. SofaScore Attempt 2 using saved translations
+        if not result and translations:
+            h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+            a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+            if h_trans != home or a_trans != away:
+                print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
+                result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
         # 6. Single-Event Pikkit Refresh Fallback (if game has pk_id stored)
         if not result and pk_id:

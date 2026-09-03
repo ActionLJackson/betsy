@@ -954,15 +954,15 @@ def main():
 
         print(f"Found {len(games)} eligible games to check for {target_date}.\n")
 
-        # 0. Sportradar Tennis Start Times Sync
-        if not sport_filter or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
-            try:
-                from update_tennis_start_times_sr import run_tennis_sportradar_sync
-                print(f"🎾 [Sportradar] Syncing Tennis start times for {target_date}...")
-                sr_res = run_tennis_sportradar_sync(target_date, days_ahead=2, days_back=1, conn=conn, dry_run=args.dry_run)
-                print(f"   -> [Sportradar] Linked {sr_res.get('matched', 0)} matches, updated {sr_res.get('updated', 0)} records in DB.")
-            except Exception as sr_err:
-                print(f"   -> [Sportradar] Tennis sync error: {sr_err}")
+        # 0. Sportradar Tennis Start Times Sync (DISABLED FOR NOW)
+        # if not sport_filter or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
+        #     try:
+        #         from update_tennis_start_times_sr import run_tennis_sportradar_sync
+        #         print(f"🎾 [Sportradar] Syncing Tennis start times for {target_date}...")
+        #         sr_res = run_tennis_sportradar_sync(target_date, days_ahead=2, days_back=1, conn=conn, dry_run=args.dry_run)
+        #         print(f"   -> [Sportradar] Linked {sr_res.get('matched', 0)} matches, updated {sr_res.get('updated', 0)} records in DB.")
+        #     except Exception as sr_err:
+        #         print(f"   -> [Sportradar] Tennis sync error: {sr_err}")
 
         if not games:
             print(f"No other pending/unfinalized games found for {target_date}.")
