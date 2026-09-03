@@ -8,6 +8,7 @@
 .board-table {
     min-width: 100% !important;
     width: 100% !important;
+    table-layout: auto !important;
 }
 
 .board-table th,
@@ -17,9 +18,16 @@
 
 .board-table th:first-child,
 .board-table td.game-cell {
-    width: 17.5rem !important;
-    min-width: 15rem !important;
-    max-width: clamp(15rem, calc(100vw - 42.5rem), 50rem) !important;
+    width: auto !important;
+    min-width: 22rem !important;
+    max-width: min(54rem, calc(100vw - 42.5rem)) !important;
+}
+
+.board-table th:not(:first-child),
+.board-table td:not(.game-cell) {
+    width: 12.5rem !important;
+    min-width: 12rem !important;
+    max-width: 14rem !important;
 }
 
 .pill-volume {
@@ -110,7 +118,11 @@
 }
 
 .vsin-pick-item {
-    display: block !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
     font-size: 0.67rem !important;
     line-height: 1.35 !important;
     color: #e2e8f0 !important;
@@ -121,7 +133,7 @@
     border-radius: 0 4px 4px 0 !important;
     transition: all 0.15s ease !important;
     white-space: normal !important;
-    word-break: break-word !important;
+    word-break: normal !important;
     overflow-wrap: break-word !important;
 }
 
@@ -129,8 +141,8 @@
     background: rgba(147, 51, 234, 0.32) !important;
     border-left-color: #d8b4fe !important;
     box-shadow: 0 4px 14px rgba(147, 51, 234, 0.45) !important;
-    white-space: normal !important;
-    word-break: break-word !important;
+    -webkit-line-clamp: unset !important;
+    overflow: visible !important;
 }
 
 .vsin-expert {
@@ -192,7 +204,7 @@
     color: #f1f5f9 !important;
     font-size: 0.67rem !important;
     display: inline !important;
-    word-break: break-word !important;
+    word-break: normal !important;
 }
 
 .vsin-ai-badge {
