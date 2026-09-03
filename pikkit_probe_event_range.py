@@ -64,11 +64,58 @@ def team_tokens_match(dk_team, pk_team):
     return len(significant) > 0
 
 
-def find_matching_dk_game(db_cur, parsed):
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'CUB': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
+    'LA': 'Los Angeles Dodgers', 'SD': 'San Diego Padres', 'SDG': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'SFO': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks',
+    'AZ': 'Arizona Diamondbacks', 'COL': 'Colorado Rockies', 'NYY': 'New York Yankees',
+    'BAL': 'Baltimore Orioles', 'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays',
+    'TAM': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'CHW': 'Chicago White Sox', 'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals',
+    'KAN': 'Kansas City Royals', 'HOU': 'Houston Astros', 'TEX': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics',
+    'LAA': 'Los Angeles Angels'
+}
+
+
+def load_team_translations_map(db_cur):
+    try:
+        db_cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
+        translations = {}
+        for sp, raw_n, trans_n in db_cur.fetchall():
+            translations[(sp, raw_n.lower().strip())] = trans_n.strip()
+        return translations
+    except Exception:
+        return {}
+
+
+def resolve_team_alias(name, sport='', translations=None):
+    if not name:
+        return ''
+    s_name = str(name).strip()
+    sp = (sport or '').upper()
+    if sp == 'MLB' or s_name.upper() in MLB_MAP:
+        return MLB_MAP.get(s_name.upper(), s_name)
+    if translations:
+        key = (sp, s_name.lower())
+        if key in translations:
+            return translations[key]
+        key_any = ('', s_name.lower())
+        if key_any in translations:
+            return translations[key_any]
+    return s_name
+
+
+def find_matching_dk_game(db_cur, parsed, translations=None):
     pk_id = parsed.get('pk_id')
     game_date = parsed.get('game_date')
     away_team = parsed.get('away_team') or ''
     home_team = parsed.get('home_team') or ''
+    sport = (parsed.get('sport') or '').upper()
 
     # 1. Match by existing pk_id if already linked
     if pk_id:
@@ -80,17 +127,32 @@ def find_matching_dk_game(db_cur, parsed):
     if not game_date:
         return None, None, None
 
+    if translations is None:
+        translations = load_team_translations_map(db_cur)
+
+    norm_parsed_away = resolve_team_alias(away_team, sport, translations)
+    norm_parsed_home = resolve_team_alias(home_team, sport, translations)
+
     # 2. Candidate search around game_date (+/- 1 day) for games with DK or Circa data
+    # Order candidates: exact date first, unclaimed pk_id first, closest time
     db_cur.execute("""
-        SELECT id, away_team, home_team, date::date 
+        SELECT id, away_team, home_team, date, UPPER(sport), pk_id 
         FROM sports.data 
         WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
-          AND date::date BETWEEN %s::date - 1 AND %s::date + 1;
-    """, (game_date, game_date))
+          AND date::date BETWEEN %s::date - 1 AND %s::date + 1
+        ORDER BY
+          CASE WHEN date::date = %s::date THEN 0 ELSE 1 END,
+          CASE WHEN pk_id IS NULL OR pk_id = %s THEN 0 ELSE 1 END,
+          ABS(EXTRACT(EPOCH FROM (date - %s::timestamp))) ASC;
+    """, (game_date, game_date, game_date, pk_id, game_date))
     candidates = db_cur.fetchall()
 
-    for cid, c_away, c_home, c_date in candidates:
-        if team_tokens_match(c_away, away_team) and team_tokens_match(c_home, home_team):
+    for cid, c_away, c_home, c_date, c_sport, c_pk in candidates:
+        if sport and c_sport and sport != c_sport:
+            continue
+        cand_away = resolve_team_alias(c_away, c_sport or sport, translations)
+        cand_home = resolve_team_alias(c_home, c_sport or sport, translations)
+        if team_tokens_match(cand_away, norm_parsed_away) and team_tokens_match(cand_home, norm_parsed_home):
             return cid, c_away, c_home
 
     return None, None, None

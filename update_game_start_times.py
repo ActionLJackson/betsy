@@ -94,6 +94,12 @@ def load_team_translations(conn, sport=None):
 def save_team_translation(conn, sport, raw_name, translated_name, source='agy'):
     if not raw_name or not translated_name or raw_name.strip().lower() == translated_name.strip().lower():
         return
+    raw_clean = raw_name.strip()
+    if raw_clean in ('-', '+', '+1.5', '-1.5') or re.match(r'^[0-9.+-]+$', raw_clean):
+        return
+    sp_upper = (sport or '').upper().strip()
+    if sp_upper == 'MLB' and raw_clean.upper() in MLB_MAP:
+        return
     cur = conn.cursor()
     try:
         cur.execute("""
@@ -130,10 +136,10 @@ def clean_team_name(name, sport='', translations=None):
     if not name:
         return ''
     sp = (sport or '').upper()
-    if translations and (sp, name.lower().strip()) in translations:
-        return translations[(sp, name.lower().strip())]
     if sp == 'MLB' and name in MLB_MAP:
         return MLB_MAP[name]
+    if translations and (sp, name.lower().strip()) in translations:
+        return translations[(sp, name.lower().strip())]
     name = re.sub(r'\[.*?\]', '', name).strip()
     name = remove_accents(name)
     name = re.sub(r'\bSaint\b', 'St.', name, flags=re.IGNORECASE)

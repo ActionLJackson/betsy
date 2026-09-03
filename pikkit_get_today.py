@@ -19,7 +19,7 @@ import psycopg2
 
 from pikkit_alert_helper import send_pikkit_403_slack_alert
 from importers.import_pikkit_raw_json import parse_single_pikkit_dict, DB_DSN
-from pikkit_probe_event_range import find_matching_dk_game, UPDATE_TARGET_GAME_SQL
+from pikkit_probe_event_range import find_matching_dk_game, UPDATE_TARGET_GAME_SQL, load_team_translations_map
 from pikkit_get_league import get_pikkit_headers
 
 # The hardcoded AES key used by Pikkit's frontend
@@ -153,7 +153,7 @@ def fetch_event_foryou(event_id: str, session_id: str):
         return None
 
 
-def enrich_db_with_event(db_cur, event_id: str, event_data: dict) -> bool:
+def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=None) -> bool:
     """
     Enriches PostgreSQL sports.data row immediately upon grabbing response.
     """
@@ -164,7 +164,7 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict) -> bool:
         if not parsed:
             return False
 
-        matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed)
+        matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed, translations=translations)
         if matched_id:
             parsed["target_id"] = matched_id
             db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
@@ -227,11 +227,13 @@ if __name__ == "__main__":
 
     db_conn = None
     db_cur = None
+    translations = None
     try:
         db_conn = psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN))
         db_conn.autocommit = True
         db_cur = db_conn.cursor()
         print("🗄️  Connected to PostgreSQL (sports.data) for live enrichment.")
+        translations = load_team_translations_map(db_cur)
     except Exception as e:
         print(f"Warning: Could not connect to DB: {e}", file=sys.stderr)
 
@@ -316,7 +318,7 @@ if __name__ == "__main__":
 
                         # Live DB Enrichment
                         if db_cur:
-                            if enrich_db_with_event(db_cur, event_id, event_data):
+                            if enrich_db_with_event(db_cur, event_id, event_data, translations=translations):
                                 enriched_count += 1
 
     if db_conn:

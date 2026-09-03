@@ -3139,6 +3139,71 @@ class LiveInPlayTests(TestCase):
         self.assertFalse(LiveInPlayAnalysis.objects.filter(sports_data_id=987654).exists())
 
 
+class PikkitTeamMatchingTestCase(TestCase):
+    def test_pikkit_mlb_abbreviation_matching(self):
+        from pikkit_probe_event_range import find_matching_dk_game, team_tokens_match, resolve_team_alias
+
+        # Test alias resolution
+        self.assertEqual(resolve_team_alias("SFO", "MLB"), "San Francisco Giants")
+        self.assertEqual(resolve_team_alias("PIT", "MLB"), "Pittsburgh Pirates")
+        self.assertEqual(resolve_team_alias("CWS", "MLB"), "Chicago White Sox")
+        self.assertEqual(resolve_team_alias("OAK", "MLB"), "Oakland Athletics")
+
+        # Test token matching
+        self.assertTrue(team_tokens_match("San Francisco Giants", "San Francisco Giants"))
+        self.assertTrue(team_tokens_match("Oakland Athletics", "Athletics"))
+        self.assertTrue(team_tokens_match("Chicago White Sox", "Chicago White Sox"))
+
+        # Test mock cursor matching
+        class MockCursor:
+            def __init__(self):
+                self._query = None
+                self._params = None
+
+            def execute(self, query, params=None):
+                self._query = query
+                self._params = params
+
+            def fetchone(self):
+                return None
+
+            def fetchall(self):
+                # Returns: id, away_team, home_team, date, sport, pk_id
+                import datetime
+                return [
+                    (101, "SFO", "PIT", datetime.datetime(2026, 9, 3, 12, 35), "MLB", None),
+                    (102, "TOR", "CLE", datetime.datetime(2026, 9, 3, 13, 10), "MLB", None),
+                    (103, "OAK", "SEA", datetime.datetime(2026, 9, 3, 21, 40), "MLB", None),
+                ]
+
+        mock_cur = MockCursor()
+
+        parsed_sfo = {
+            "away_team": "San Francisco Giants",
+            "home_team": "Pittsburgh Pirates",
+            "game_date": "2026-09-03 12:35:00",
+            "sport": "MLB",
+            "pk_id": "pk_sfo_1"
+        }
+        cid, a, h = find_matching_dk_game(mock_cur, parsed_sfo, translations={})
+        self.assertEqual(cid, 101)
+        self.assertEqual(a, "SFO")
+        self.assertEqual(h, "PIT")
+
+        parsed_oak = {
+            "away_team": "Athletics",
+            "home_team": "Seattle Mariners",
+            "game_date": "2026-09-03 21:40:00",
+            "sport": "MLB",
+            "pk_id": "pk_oak_1"
+        }
+        cid_oak, a_oak, h_oak = find_matching_dk_game(mock_cur, parsed_oak, translations={})
+        self.assertEqual(cid_oak, 103)
+        self.assertEqual(a_oak, "OAK")
+        self.assertEqual(h_oak, "SEA")
+
+
+
 
 
 
