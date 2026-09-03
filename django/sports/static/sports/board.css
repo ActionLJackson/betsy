@@ -509,6 +509,7 @@ select {
     width: 100%;
     min-width: 100%;
     border-collapse: collapse;
+    table-layout: fixed;
 }
 
 .board-table th {
@@ -523,12 +524,16 @@ select {
     font-size: 0.72rem;
     font-weight: 850;
     text-transform: uppercase;
+    width: 25%;
+    box-sizing: border-box;
 }
 
 .board-table td {
     border-bottom: 1px solid rgba(214, 221, 231, 0.08);
     padding: 0.55rem 0.45rem;
     vertical-align: top;
+    width: 25%;
+    box-sizing: border-box;
 }
 
 .board-table tr:hover td {
@@ -538,14 +543,14 @@ select {
 .board-table th:first-child,
 .board-table td.game-cell,
 .game-cell {
-    width: 22rem;
-    min-width: 19.5rem;
-    max-width: 23.5rem;
+    width: 25%;
+    min-width: 16rem;
 }
 
 .board-table th:not(:first-child),
 .board-table td:not(.game-cell) {
-    min-width: 12rem;
+    width: 25%;
+    min-width: 13rem;
 }
 
 .sources-cell {

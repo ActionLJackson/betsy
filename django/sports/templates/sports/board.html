@@ -8,24 +8,28 @@
 .board-table {
     min-width: 100% !important;
     width: 100% !important;
-    table-layout: auto !important;
+    table-layout: fixed !important;
 }
 
 .board-table th,
 .board-table td {
     padding: 0.55rem 0.45rem !important;
+    width: 25% !important;
+    box-sizing: border-box !important;
 }
 
 .board-table th:first-child,
 .board-table td.game-cell {
-    width: 22rem !important;
-    min-width: 19.5rem !important;
-    max-width: 23.5rem !important;
+    width: 25% !important;
+    min-width: 16rem !important;
+    max-width: none !important;
 }
 
 .board-table th:not(:first-child),
 .board-table td:not(.game-cell) {
-    min-width: 12rem !important;
+    width: 25% !important;
+    min-width: 13rem !important;
+    max-width: none !important;
 }
 
 .pill-volume {
