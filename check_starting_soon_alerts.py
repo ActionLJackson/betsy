@@ -594,12 +594,10 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 else:
                     # No completed analysis exists yet: create/get shared snapshot and run pending models
                     if market_type and pick_key and game_id:
-                        snapshot = get_or_create_shared_snapshot(
+                        snapshot, _ = get_or_create_shared_snapshot(
                             sports_data_id=game_id,
                             market=market_type,
                             pick=pick_key,
-                            selection_text=selection_text,
-                            raw_data={"game": raw_game},
                             requested_by=None,
                         )
                         attempts = latest_attempts(snapshot)

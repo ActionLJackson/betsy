@@ -73,26 +73,25 @@ def refresh_live_game_score(sports_data_id):
     if refresh_script.exists():
         try:
             subprocess.run(
-                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "8"],
+                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "6", "--delay", "0"],
                 cwd=REPO_DIR,
-                timeout=12,
+                timeout=10,
                 capture_output=True,
                 check=False,
             )
         except Exception as exc:
             logger.warning(f"[live_in_play] pikkit_refresh_event warning for {sports_data_id}: {exc}")
 
-    # Query current state from database
-    db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+    # Query current state from database using Django connection
+    from django.db import connection
+    from sports.board import attach_health_grades
     row_data = {}
     try:
-        conn = psycopg2.connect(db_dsn)
-        with conn.cursor() as cur:
+        with connection.cursor() as cur:
             cur.execute(
                 """
                 SELECT id, sport, away_team, home_team, date, is_final, is_overtime,
-                       away_score, home_score, status, away_sets, home_sets,
-                       away_health_score, home_health_score, health_diff, health_gap_delta, health_gap_label
+                       away_score, home_score, status, away_reg_score, home_reg_score
                 FROM sports.data
                 WHERE id = %s
                 """,
@@ -102,11 +101,10 @@ def refresh_live_game_score(sports_data_id):
             if res:
                 cols = [
                     "id", "sport", "away_team", "home_team", "date", "is_final", "is_overtime",
-                    "away_score", "home_score", "status", "away_sets", "home_sets",
-                    "away_health_score", "home_health_score", "health_diff", "health_gap_delta", "health_gap_label"
+                    "away_score", "home_score", "status", "away_reg_score", "home_reg_score"
                 ]
                 row_data = dict(zip(cols, res))
-        conn.close()
+                attach_health_grades([row_data])
     except Exception as exc:
         logger.error(f"[live_in_play] Error reading sports.data for {sports_data_id}: {exc}")
 
@@ -119,8 +117,8 @@ def refresh_live_game_score(sports_data_id):
 
     score_display = ""
     if away_score is not None and home_score is not None:
-        if "TEN" in sport and row_data.get("away_sets") is not None and row_data.get("home_sets") is not None:
-            score_display = f"{away_team} {away_score}g ({row_data['away_sets']}s) - {home_team} {home_score}g ({row_data['home_sets']}s)"
+        if "TEN" in sport and row_data.get("away_reg_score") is not None and row_data.get("home_reg_score") is not None:
+            score_display = f"{away_team} {away_score}g ({row_data['away_reg_score']}s) - {home_team} {home_score}g ({row_data['home_reg_score']}s)"
         else:
             score_display = f"{away_team} {away_score} - {home_team} {home_score}"
         if status:
@@ -361,27 +359,33 @@ def _execute_deep_think(live_obj, prompt):
     falling back to gemini3-free.sh with deep think prompt.
     """
     try:
-        from sports.second_half_deep_think import parse_profile_spec
-        profiles = parse_profile_spec()
+        from sports.second_half_deep_think import connect_profiles
+        profiles = connect_profiles()
         available_worker = None
         for p in profiles:
-            if p.available():
+            if p.available:
                 available_worker = p
                 break
 
-        if available_worker and available_worker.connect():
-            if available_worker.ensure_deep_think():
-                chat_url = available_worker.submit(prompt)
-                # Poll for completion up to 180 seconds in background
-                import time
-                t0 = time.time()
+        if available_worker:
+            handle, baseline, chat_url = available_worker.submit(prompt)
+            # Poll for completion up to 300 seconds in background
+            import time
+            t0 = time.time()
+            text = None
+            try:
                 while time.time() - t0 < 300:
                     time.sleep(10)
-                    state = available_worker._response_state()
-                    if state.get("done") and state.get("text"):
-                        return state["text"], chat_url
-                # If still generating after initial poll, return url with status
-                return "Deep Think analysis initiated in browser profile. Generating response...", chat_url
+                    text, poll_url = available_worker.poll(handle, baseline)
+                    if poll_url:
+                        chat_url = poll_url
+                    if text:
+                        return text, chat_url
+                if not text:
+                    return "Deep Think analysis initiated in browser profile. Generating response...", chat_url
+            finally:
+                if text:
+                    available_worker.release(handle)
     except Exception as dt_exc:
         logger.warning(f"[live_in_play] ProfileWorker Deep Think fallback due to: {dt_exc}")
 

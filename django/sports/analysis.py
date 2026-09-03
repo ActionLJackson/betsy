@@ -256,7 +256,7 @@ def latest_snapshot(sports_data_id, market, pick):
     )
 
 
-def get_or_create_shared_snapshot(sports_data_id, market, pick, requested_by=None):
+def get_or_create_shared_snapshot(sports_data_id, market, pick, requested_by=None, **kwargs):
     snapshot = latest_snapshot(sports_data_id, market, pick)
     if snapshot:
         return snapshot, False
