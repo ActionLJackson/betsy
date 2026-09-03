@@ -73,7 +73,7 @@ def refresh_live_game_score(sports_data_id):
     if refresh_script.exists():
         try:
             subprocess.run(
-                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "6", "--delay", "0"],
+                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "6", "--delay", "10"],
                 cwd=REPO_DIR,
                 timeout=10,
                 capture_output=True,

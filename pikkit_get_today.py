@@ -210,7 +210,7 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
-    parser.add_argument("--delay", type=float, default=9.0, help="Delay in seconds between API requests (default: 9.0s)")
+    parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 9.0s)")
 
     args = parser.parse_args()
 

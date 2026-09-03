@@ -377,7 +377,7 @@ if __name__ == "__main__":
                         if not event_data:
                             event_data = fetch_event_foryou(event_id, session_id)
                             # 10 second delay between API calls to prevent rate limiting
-                            time.sleep(7.6)
+                            time.sleep(10)
                             if event_data:
                                 save_gzipped_json(f"pikkit_db/clean/response_{event_id}.json.gz", event_data)
                             

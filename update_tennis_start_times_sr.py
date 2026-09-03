@@ -454,7 +454,7 @@ def main():
     # 1. Single Event Mode
     if args.event_id:
         print(f"🔍 Fetching single event timeline for: {args.event_id}...")
-        t_data = fetch_event_timeline(args.event_id, args.api_key, delay=0.0)
+        t_data = fetch_event_timeline(args.event_id, args.api_key, delay=10.0)
         if t_data and "sport_event" in t_data:
             tot, matched, upd = match_and_update_tennis_games(cur, [t_data], dry_run=args.dry_run)
             print(f"\nSummary: Matched {matched}/1, Updated: {upd}")
