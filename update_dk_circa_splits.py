@@ -37,7 +37,7 @@ from dotenv import load_dotenv
 
 REPO_DIR = Path(__file__).resolve().parent
 
-from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines
 from download_splits_history import is_circa_sport, scrape_latest_split
 
 
@@ -465,9 +465,8 @@ def scrape_and_insert_all_splits(cur, dry_run=False, allow_batch=True):
                 tickets_total = parse_perc(away_data[7].text)
                 handle_ml = parse_perc(away_data[9].text)
                 tickets_ml = parse_perc(away_data[10].text)
-                line_spread = parse_line(away_data[2].text)
-                line_total = parse_line(away_data[5].text)
-                line_moneyline = parse_line(away_data[8].text)
+                home_data = home_row.find_all('td') if home_row else []
+                line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
 
                 if not dry_run:
                     result = upsert_dk_game(

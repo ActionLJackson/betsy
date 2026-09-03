@@ -146,19 +146,29 @@ def scrape_latest_split(html_filepath):
         r1_tds = r1.find_all("td")
         if len(r1_tds) < 11:
             return None
-            
-        spread_line = clean_line(r1_tds[2].text)
+
+        r2_tds = r2.find_all("td") if r2 else []
+        spread_line = clean_line(r2_tds[2].text) if len(r2_tds) > 2 else None
+        if spread_line is None and len(r1_tds) > 2:
+            r1_sp = clean_line(r1_tds[2].text)
+            spread_line = -r1_sp if r1_sp is not None else None
+
         spread_handle = clean_pct(r1_tds[3].text)
         spread_bets = clean_pct(r1_tds[4].text)
-        
-        total_line = clean_line(r1_tds[5].text)
+
+        total_line = clean_line(r2_tds[5].text) if len(r2_tds) > 5 else clean_line(r1_tds[5].text)
         total_handle = clean_pct(r1_tds[6].text)
         total_bets = clean_pct(r1_tds[7].text)
-        
-        ml_line = clean_line(r1_tds[8].text)
+
+        ml_line = clean_line(r2_tds[8].text) if len(r2_tds) > 8 else None
+        if ml_line is None and len(r1_tds) > 8:
+            r1_ml = clean_line(r1_tds[8].text)
+            if r1_ml is not None:
+                ml_line = -r1_ml if abs(r1_ml) <= 105 else (- (r1_ml + 20) if r1_ml > 0 else (abs(r1_ml) - 20))
+
         ml_handle = clean_pct(r1_tds[9].text)
         ml_bets = clean_pct(r1_tds[10].text)
-        
+
         return {
             "record_time": record_time,
             "away_team": away_team,

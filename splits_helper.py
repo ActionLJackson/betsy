@@ -437,8 +437,8 @@ def calculate_implied_team_totals(context):
                 pass
 
     if total is not None and spread is not None and total > 0:
-        implied_away = round((total - spread) / 2.0, 1)
-        implied_home = round((total + spread) / 2.0, 1)
+        implied_home = round((total - spread) / 2.0, 1)
+        implied_away = round((total + spread) / 2.0, 1)
         return implied_away, implied_home
     return None, None
 
@@ -482,7 +482,7 @@ def generate_markdown(context):
         f"| SportsBettingDime | {format_split_cell(sbd_spread)} | {format_split_cell(sbd_total)} | {format_split_cell(sbd_ml)} |",
         f"| Combined gap | {combined_gap((dk_spread, circa_spread, pikkit_spread, sbd_spread))} | {combined_gap((dk_total, circa_total, pikkit_total, sbd_total))} | {combined_gap((dk_ml, circa_ml, pikkit_ml, sbd_ml))} |",
         "",
-        f"DK away lines: spread {format_line(context['line_spread_dk'])}, total {format_line(context['line_total_dk'])}, ML {format_line(context['line_moneyline_dk'])}.",
+        f"DK lines: spread {format_line(context['line_spread_dk'])}, total {format_line(context['line_total_dk'])}, ML {format_line(context['line_moneyline_dk'])}.",
         f"Pikkit home/current lines: spread {format_line(context['close_spread_pk'])}, total {format_line(context['close_total_pk'])}, ML {format_line(context['close_ml_pk'])}.",
         f"Pikkit movement: spread {format_movement(context['lm_spread_change_pk'])}, total {format_movement(context['lm_total_change_pk'])}, ML {format_movement(context['lm_ml_change_pk'])}.",
         f"Pikkit volume: {format_value(context['total_wagered_pk'], '$')} across {format_value(context['num_bets_pk'])} bets.",

@@ -9,7 +9,7 @@ import psycopg2
 from bs4 import BeautifulSoup
 from subprocess import call
 
-from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines
 
 #--- Configuration & DB Connection ---
 try:
@@ -206,9 +206,8 @@ for league_info in leagues_to_process:
                     h_rl, t_rl = parse_perc(away_data[3].text), parse_perc(away_data[4].text)
                     h_tot, t_tot = parse_perc(away_data[6].text), parse_perc(away_data[7].text)
                     h_ml, t_ml = parse_perc(away_data[9].text), parse_perc(away_data[10].text)
-                    line_spread = parse_line(away_data[2].text)
-                    line_total = parse_line(away_data[5].text)
-                    line_moneyline = parse_line(away_data[8].text)
+                    home_data = home_row.find_all('td') if home_row else []
+                    line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
 
                     if print_all:
                         print(f"Game: {away_team} @ {home_team} | Date: {date_val.date()}")

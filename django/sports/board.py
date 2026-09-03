@@ -1996,8 +1996,10 @@ def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=
 
 def _resolve_game_moneyline_odds(row):
     raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
-    dk_away = raw.get("line_moneyline_dk")
+    # close_ml_pk, line_moneyline_dk, and close_ml are all HOME team moneyline
     pk_home = raw.get("close_ml_pk")
+    if pk_home is None or pk_home == 0:
+        pk_home = raw.get("line_moneyline_dk")
     if pk_home is None or pk_home == 0:
         pk_home = raw.get("close_ml")
 
@@ -2015,9 +2017,11 @@ def _resolve_game_moneyline_odds(row):
         except (ValueError, TypeError):
             pass
 
-    if dk_away is not None and dk_away != 0:
+    # If an explicit away moneyline is present in raw, use it
+    explicit_away = raw.get("line_moneyline_away_dk") or raw.get("close_ml_away_pk")
+    if explicit_away is not None and explicit_away != 0:
         try:
-            val = float(dk_away)
+            val = float(explicit_away)
             if 1.01 <= val <= 20.0:
                 if val < 2.0:
                     away_odds = - round(100.0 / (val - 1.0))
@@ -2028,10 +2032,24 @@ def _resolve_game_moneyline_odds(row):
         except (ValueError, TypeError):
             pass
 
-    if away_odds is not None and home_odds is None:
-        home_odds = - (away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
-    elif home_odds is not None and away_odds is None:
-        away_odds = - (home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
+    if home_odds is not None and away_odds is None:
+        if home_odds == 0:
+            away_odds = 0
+        elif abs(home_odds) <= 105:
+            away_odds = -home_odds
+        elif home_odds > 0:
+            away_odds = - (home_odds + 20)
+        else:
+            away_odds = abs(home_odds) - 20 if abs(home_odds) > 120 else -home_odds
+    elif away_odds is not None and home_odds is None:
+        if away_odds == 0:
+            home_odds = 0
+        elif abs(away_odds) <= 105:
+            home_odds = -away_odds
+        elif away_odds > 0:
+            home_odds = - (away_odds + 20)
+        else:
+            home_odds = abs(away_odds) - 20 if abs(away_odds) > 120 else -away_odds
 
     return away_odds, home_odds
 

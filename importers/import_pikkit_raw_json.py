@@ -72,14 +72,57 @@ def decimal_to_american(d):
 
 
 def safe_extract_closing_line(raw_cl):
+    if isinstance(raw_cl, list) and raw_cl and isinstance(raw_cl[0], dict):
+        raw_cl = raw_cl[0]
+
     if isinstance(raw_cl, dict):
-        return raw_cl.get('spread'), raw_cl.get('total'), decimal_to_american(raw_cl.get('moneyline'))
-    elif isinstance(raw_cl, list) and raw_cl and isinstance(raw_cl[0], dict):
-        odds = raw_cl[0].get('odds', {})
-        sp = odds.get('spread', {}).get('home', {}).get('value') if isinstance(odds.get('spread'), dict) and isinstance(odds.get('spread', {}).get('home'), dict) else None
-        tot = odds.get('total', {}).get('over', {}).get('value') if isinstance(odds.get('total'), dict) and isinstance(odds.get('total', {}).get('over'), dict) else None
-        ml = odds.get('moneyline', {}).get('home', {}).get('odds') if isinstance(odds.get('moneyline'), dict) and isinstance(odds.get('moneyline', {}).get('home'), dict) else None
-        return sp, tot, decimal_to_american(ml)
+        odds = raw_cl.get('odds') if isinstance(raw_cl.get('odds'), dict) else raw_cl
+
+        # Spread (HOME)
+        sp = None
+        if isinstance(odds.get('spread'), dict):
+            sp_dict = odds['spread']
+            if isinstance(sp_dict.get('home'), dict):
+                sp = sp_dict['home'].get('value')
+            elif 'value' in sp_dict:
+                sp = sp_dict.get('value')
+            elif isinstance(sp_dict.get('away'), dict) and sp_dict['away'].get('value') is not None:
+                try:
+                    sp = - float(sp_dict['away']['value'])
+                except (ValueError, TypeError):
+                    pass
+        elif raw_cl.get('spread') is not None:
+            sp = raw_cl.get('spread')
+
+        # Total (OVER)
+        tot = None
+        if isinstance(odds.get('total'), dict):
+            tot_dict = odds['total']
+            if isinstance(tot_dict.get('over'), dict):
+                tot = tot_dict['over'].get('value')
+            elif 'value' in tot_dict:
+                tot = tot_dict.get('value')
+        elif raw_cl.get('total') is not None:
+            tot = raw_cl.get('total')
+
+        # Moneyline (HOME)
+        ml = None
+        if isinstance(odds.get('moneyline'), dict):
+            ml_dict = odds['moneyline']
+            if isinstance(ml_dict.get('home'), dict):
+                ml = ml_dict['home'].get('odds')
+                if ml is not None:
+                    ml = decimal_to_american(ml)
+            elif 'odds' in ml_dict:
+                ml = decimal_to_american(ml_dict.get('odds'))
+            elif isinstance(ml_dict.get('away'), dict) and ml_dict['away'].get('odds') is not None:
+                away_ml = decimal_to_american(ml_dict['away']['odds'])
+                if away_ml is not None:
+                    ml = -away_ml if abs(away_ml) <= 105 else (- (away_ml + 20) if away_ml > 0 else (abs(away_ml) - 20))
+        elif raw_cl.get('moneyline') is not None:
+            ml = decimal_to_american(raw_cl.get('moneyline'))
+
+        return sp, tot, ml
     return None, None, None
 
 

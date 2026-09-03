@@ -1,6 +1,7 @@
 """Shared PostgreSQL writes for DraftKings/VSiN betting-split monitors."""
 
 import datetime as dt
+import re
 
 
 DK_LINE_SCHEMA_STATEMENTS = (
@@ -47,6 +48,9 @@ WITH candidate AS (
         line_spread_dk = %(line_spread)s,
         line_total_dk = %(line_total)s,
         line_moneyline_dk = %(line_moneyline)s,
+        close_spread_pk = COALESCE(target.close_spread_pk, %(line_spread)s),
+        close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
+        close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
         dk_id = COALESCE(%(dk_id)s, target.dk_id),
         sport = COALESCE(NULLIF(target.sport, ''), %(sport)s)
     FROM candidate
@@ -57,11 +61,13 @@ WITH candidate AS (
         tickets_dk, tickets_dk_t, tickets_dk_ml,
         cash_dk, cash_dk_t, cash_dk_ml,
         line_spread_dk, line_total_dk, line_moneyline_dk,
+        close_spread_pk, close_total_pk, close_ml_pk,
         dk_id, sport, date, away_team, home_team
     )
     SELECT
         %(tickets_spread)s, %(tickets_total)s, %(tickets_moneyline)s,
         %(cash_spread)s, %(cash_total)s, %(cash_moneyline)s,
+        %(line_spread)s, %(line_total)s, %(line_moneyline)s,
         %(line_spread)s, %(line_total)s, %(line_moneyline)s,
         %(dk_id)s, %(sport)s, %(game_date)s, %(away_team)s, %(home_team)s
     WHERE NOT EXISTS (SELECT 1 FROM updated)
@@ -75,6 +81,9 @@ WITH candidate AS (
         line_spread_dk = EXCLUDED.line_spread_dk,
         line_total_dk = EXCLUDED.line_total_dk,
         line_moneyline_dk = EXCLUDED.line_moneyline_dk,
+        close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.line_spread_dk),
+        close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.line_total_dk),
+        close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.line_moneyline_dk),
         dk_id = COALESCE(EXCLUDED.dk_id, sports.data.dk_id),
         sport = COALESCE(NULLIF(sports.data.sport, ''), EXCLUDED.sport)
     RETURNING id
@@ -84,6 +93,53 @@ UNION ALL
 SELECT id, 'inserted' AS operation FROM inserted
 LIMIT 1
 """
+
+
+def parse_line(text):
+    if not text:
+        return None
+    cleaned = text.replace('\u2212', '-').replace(',', '').replace('\xa0', '').strip().upper()
+    if cleaned in {'', '-', 'N/A', 'NONE'}:
+        return None
+    if cleaned in {'PK', 'PICK', 'PICKEM', "PICK'EM", 'EVEN'}:
+        return 0.0
+    match = re.search(r'[+-]?\d+(?:\.\d+)?', cleaned)
+    return float(match.group(0)) if match else None
+
+
+def extract_dk_home_lines(away_data, home_data):
+    """
+    Extracts HOME-team oriented spread, total, and moneyline from VSiN DK split table cells.
+    VSiN table structure:
+      away_data: [rot, away_team, spread, spread_handle, spread_bets, total, total_handle, total_bets, ml, ml_handle, ml_bets]
+      home_data: [rot, home_team, spread, spread_handle, spread_bets, total, total_handle, total_bets, ml, ml_handle, ml_bets]
+    Returns: (line_spread, line_total, line_moneyline)
+    """
+    # 1. Spread (Home team line)
+    line_spread = parse_line(home_data[2].text) if home_data and len(home_data) > 2 else None
+    if line_spread is None and away_data and len(away_data) > 2:
+        away_sp = parse_line(away_data[2].text)
+        if away_sp is not None:
+            line_spread = -away_sp
+
+    # 2. Total (Game total line)
+    line_total = parse_line(home_data[5].text) if home_data and len(home_data) > 5 else None
+    if line_total is None and away_data and len(away_data) > 5:
+        line_total = parse_line(away_data[5].text)
+
+    # 3. Moneyline (Home team line)
+    line_moneyline = parse_line(home_data[8].text) if home_data and len(home_data) > 8 else None
+    if line_moneyline is None and away_data and len(away_data) > 8:
+        away_ml = parse_line(away_data[8].text)
+        if away_ml is not None:
+            if abs(away_ml) <= 105:
+                line_moneyline = -away_ml
+            elif away_ml > 0:
+                line_moneyline = - (away_ml + 20)
+            else:
+                line_moneyline = abs(away_ml) - 20 if abs(away_ml) > 120 else -away_ml
+
+    return line_spread, line_total, line_moneyline
 
 
 def ensure_dk_line_columns(cursor):
@@ -129,3 +185,4 @@ def upsert_dk_game(cursor, **values):
     """Update by stable DK ID/date matchup, or insert a newly discovered game."""
     cursor.execute(UPSERT_DK_GAME_SQL, values)
     return cursor.fetchone()
+

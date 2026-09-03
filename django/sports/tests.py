@@ -3203,6 +3203,66 @@ class PikkitTeamMatchingTestCase(TestCase):
         self.assertEqual(h_oak, "SEA")
 
 
+class DKHomeLinesTestCase(TestCase):
+    def test_extract_dk_home_lines(self):
+        from dk_splits_db import extract_dk_home_lines
+
+        class MockTD:
+            def __init__(self, text):
+                self.text = text
+
+        # Away: Colorado (+6.5, 50.5, +195)
+        # Home: Georgia Tech (-6.5, 50.5, -195)
+        away_data = [
+            MockTD(""), MockTD("Colorado"), MockTD("+6.5 -110"), MockTD("20%"), MockTD("30%"),
+            MockTD("50.5"), MockTD("40%"), MockTD("50%"), MockTD("+195"), MockTD("60%"), MockTD("70%")
+        ]
+        home_data = [
+            MockTD(""), MockTD("Georgia Tech"), MockTD("-6.5 -110"), MockTD("80%"), MockTD("70%"),
+            MockTD("50.5"), MockTD("60%"), MockTD("50%"), MockTD("-195"), MockTD("40%"), MockTD("30%")
+        ]
+
+        sp, tot, ml = extract_dk_home_lines(away_data, home_data)
+        self.assertEqual(sp, -6.5)
+        self.assertEqual(tot, 50.5)
+        self.assertEqual(ml, -195.0)
+
+        # Test fallback when home line is missing
+        home_missing = [MockTD(""), MockTD("Georgia Tech"), MockTD("-"), MockTD(""), MockTD(""), MockTD("-"), MockTD(""), MockTD(""), MockTD("-")]
+        sp_fb, tot_fb, ml_fb = extract_dk_home_lines(away_data, home_missing)
+        self.assertEqual(sp_fb, -6.5)
+        self.assertEqual(tot_fb, 50.5)
+        self.assertEqual(ml_fb, -215.0)
+
+    def test_resolve_game_moneyline_odds(self):
+        from sports.board import _resolve_game_moneyline_odds
+
+        # Game with Georgia Tech -195 home
+        row = {
+            "raw": {
+                "line_moneyline_dk": -195.0,
+                "close_ml_pk": None,
+                "close_ml": None,
+            }
+        }
+        away_odds, home_odds = _resolve_game_moneyline_odds(row)
+        self.assertEqual(home_odds, -195.0)
+        self.assertEqual(away_odds, 175.0)
+
+    def test_implied_team_totals_home_spread(self):
+        from splits_helper import calculate_implied_team_totals
+
+        # Total: 50.5, Georgia Tech favored by 6.5 (home spread = -6.5)
+        context = {
+            "line_total_dk": 50.5,
+            "line_spread_dk": -6.5,
+        }
+        away_tt, home_tt = calculate_implied_team_totals(context)
+        self.assertEqual(home_tt, 28.5)
+        self.assertEqual(away_tt, 22.0)
+
+
+
 
 
 
