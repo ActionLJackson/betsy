@@ -1459,8 +1459,12 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "refresh": None,
         "follow_latest": True,
         "is_preview": True,
+        "sports_data_id": sports_data_id,
+        "market": market,
+        "pick": pick,
         "run_all_url": reverse("create_and_run_analysis", args=[sports_data_id, market, pick]),
         "run_in_play_url": reverse("run_live_in_play_game", args=[sports_data_id]),
+        "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[sports_data_id]),
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -1516,6 +1520,9 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
 
     context = {
         "snapshot": snapshot,
+        "sports_data_id": snapshot.sports_data_id,
+        "market": snapshot.market,
+        "pick": snapshot.pick,
         "game": game,
         "selected_market": selected_market,
         "provider_cards": provider_cards,
@@ -1532,6 +1539,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
         "run_in_play_url": reverse("run_live_in_play", args=[snapshot.id]) if snapshot.id else "",
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
+        "delete_snapshot_url": reverse("delete_analysis_snapshot", args=[snapshot.id]) if snapshot.id else "",
+        "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -1807,6 +1816,41 @@ def run_live_in_play_game(request, sports_data_id):
         "provider": live_obj.provider,
         "provider_label": live_obj.provider_label,
     })
+
+
+@login_required
+@require_POST
+def delete_analysis_snapshot(request, snapshot_id):
+    if not is_admin_user(request.user):
+        return JsonResponse({"ok": False, "error": "Admin access required."}, status=403)
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    sports_data_id = snapshot.sports_data_id
+    market = snapshot.market
+    pick = snapshot.pick
+    snapshot.delete()
+    redirect_url = reverse("game_analysis_detail", args=[sports_data_id, market, pick])
+    if request.headers.get("Accept", "").startswith("application/json") or request.headers.get("x-requested-with") == "XMLHttpRequest":
+        return JsonResponse({"ok": True, "redirect_url": redirect_url})
+    return redirect(redirect_url)
+
+
+@login_required
+@require_POST
+def delete_all_live_in_play_game(request, sports_data_id):
+    if not is_admin_user(request.user):
+        return JsonResponse({"ok": False, "error": "Admin access required."}, status=403)
+    deleted_count, _ = LiveInPlayAnalysis.objects.filter(sports_data_id=sports_data_id).delete()
+    return JsonResponse({"ok": True, "deleted_count": deleted_count})
+
+
+@login_required
+@require_POST
+def delete_live_in_play_item(request, analysis_id):
+    if not is_admin_user(request.user):
+        return JsonResponse({"ok": False, "error": "Admin access required."}, status=403)
+    item = get_object_or_404(LiveInPlayAnalysis, pk=analysis_id)
+    item.delete()
+    return JsonResponse({"ok": True, "deleted_id": analysis_id})
 
 
 def sports_data_exists(sports_data_id):

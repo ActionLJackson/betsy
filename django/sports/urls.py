@@ -81,4 +81,19 @@ urlpatterns = [
         views.run_live_in_play_game,
         name='run_live_in_play_game',
     ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/delete/',
+        views.delete_analysis_snapshot,
+        name='delete_analysis_snapshot',
+    ),
+    path(
+        'api/games/<int:sports_data_id>/live-in-play/delete-all/',
+        views.delete_all_live_in_play_game,
+        name='delete_all_live_in_play_game',
+    ),
+    path(
+        'api/live-in-play/<int:analysis_id>/delete/',
+        views.delete_live_in_play_item,
+        name='delete_live_in_play_item',
+    ),
 ]

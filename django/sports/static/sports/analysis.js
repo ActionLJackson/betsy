@@ -189,6 +189,10 @@ function renderLiveInPlayAnalyses(analyses) {
     if (!section || !container) return;
 
     if (!analyses || analyses.length === 0) {
+        section.style.display = "none";
+        container.innerHTML = "";
+        const deleteBtn = document.getElementById("btn-delete-live-in-play");
+        if (deleteBtn) deleteBtn.style.display = "none";
         return;
     }
 
@@ -196,6 +200,9 @@ function renderLiveInPlayAnalyses(analyses) {
     if (countNode) {
         countNode.textContent = `${analyses.length} in-play run(s)`;
     }
+
+    const root = document.querySelector("[data-analysis-detail]");
+    const isAdmin = root && root.dataset.isAdmin === "true";
 
     container.innerHTML = analyses.map(item => {
         const isActive = item.status === "pending" || item.status === "running";
@@ -221,6 +228,16 @@ function renderLiveInPlayAnalyses(analyses) {
             </div>
         ` : '';
 
+        const deleteItemHtml = isAdmin ? `
+            <button
+                type="button"
+                data-delete-live-item
+                data-delete-item-url="/betsy/api/live-in-play/${item.id}/delete/"
+                style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; cursor: pointer; margin-left: 0.2rem;"
+                title="Admin: Delete this in-play run"
+            >🗑️</button>
+        ` : '';
+
         return `
             <article class="live-in-play-card" data-live-analysis-id="${item.id}" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 8px; padding: 1rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.5rem;">
@@ -239,6 +256,7 @@ function renderLiveInPlayAnalyses(analyses) {
                         <span style="font-size: 0.75rem; color: var(--muted);">
                             ${item.created_at || ""}
                         </span>
+                        ${deleteItemHtml}
                     </div>
                 </div>
                 ${progressHtml}
@@ -415,6 +433,121 @@ document.addEventListener("click", async (event) => {
         } finally {
             runInPlayBtn.disabled = false;
             runInPlayBtn.textContent = originalText;
+        }
+        return;
+    }
+
+    const deleteSnapshotBtn = event.target.closest("[data-delete-snapshot]");
+    if (deleteSnapshotBtn) {
+        event.preventDefault();
+        const url = deleteSnapshotBtn.dataset.deleteUrl;
+        if (!url) {
+            showPageMessage("Delete URL unavailable.", true);
+            return;
+        }
+        if (!confirm("Are you sure you want to permanently delete this snapshot? All model analyses, AI summaries, and scores will be removed.")) {
+            return;
+        }
+        deleteSnapshotBtn.disabled = true;
+        const originalText = deleteSnapshotBtn.textContent;
+        deleteSnapshotBtn.textContent = "Deleting...";
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken"),
+                },
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to delete snapshot.");
+            }
+            window.location.href = data.redirect_url || window.location.pathname;
+        } catch (err) {
+            deleteSnapshotBtn.disabled = false;
+            deleteSnapshotBtn.textContent = originalText;
+            showPageMessage(err.message, true);
+        }
+        return;
+    }
+
+    const deleteAllInPlayBtn = event.target.closest("[data-delete-all-in-play]");
+    if (deleteAllInPlayBtn) {
+        event.preventDefault();
+        const url = deleteAllInPlayBtn.dataset.deleteAllInPlayUrl;
+        if (!url) {
+            showPageMessage("Delete in-play URL unavailable.", true);
+            return;
+        }
+        if (!confirm("Are you sure you want to delete all live in-play analyses for this game?")) {
+            return;
+        }
+        deleteAllInPlayBtn.disabled = true;
+        const originalText = deleteAllInPlayBtn.textContent;
+        deleteAllInPlayBtn.textContent = "Deleting...";
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken"),
+                },
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to delete live in-play analyses.");
+            }
+            const section = document.getElementById("live-in-play-section");
+            if (section) section.style.display = "none";
+            const container = document.getElementById("live-in-play-container");
+            if (container) container.innerHTML = "";
+            const topBtn = document.getElementById("btn-delete-live-in-play");
+            if (topBtn) topBtn.style.display = "none";
+            showPageMessage("🗑️ All live in-play analyses deleted.");
+        } catch (err) {
+            deleteAllInPlayBtn.disabled = false;
+            deleteAllInPlayBtn.textContent = originalText;
+            showPageMessage(err.message, true);
+        }
+        return;
+    }
+
+    const deleteItemBtn = event.target.closest("[data-delete-live-item]");
+    if (deleteItemBtn) {
+        event.preventDefault();
+        const url = deleteItemBtn.dataset.deleteItemUrl;
+        if (!url) return;
+        if (!confirm("Delete this in-play analysis run?")) return;
+        deleteItemBtn.disabled = true;
+        try {
+            const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken"),
+                },
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to delete item.");
+            }
+            const card = deleteItemBtn.closest(".live-in-play-card");
+            if (card) card.remove();
+            const container = document.getElementById("live-in-play-container");
+            const count = container ? container.querySelectorAll(".live-in-play-card").length : 0;
+            const countNode = document.getElementById("live-in-play-count");
+            if (countNode) countNode.textContent = `${count} in-play run(s)`;
+            if (count === 0) {
+                const section = document.getElementById("live-in-play-section");
+                if (section) section.style.display = "none";
+                const topBtn = document.getElementById("btn-delete-live-in-play");
+                if (topBtn) topBtn.style.display = "none";
+            }
+            showPageMessage("🗑️ In-play analysis run deleted.");
+        } catch (err) {
+            deleteItemBtn.disabled = false;
+            showPageMessage(err.message, true);
         }
         return;
     }

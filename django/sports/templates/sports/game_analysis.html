@@ -13,6 +13,7 @@
     data-run-all-url="{{ run_all_url }}"
     data-refresh-url="{% if snapshot.id %}{% url 'refresh_game_data' snapshot.id %}{% endif %}"
     data-poll-interval="2500"
+    data-is-admin="{% if is_admin or raw_is_admin %}true{% else %}false{% endif %}"
 >
     <div class="detail-breadcrumb"><a href="{% url 'board' %}">Market Board</a><span>/</span><span>Shared Analysis</span></div>
 
@@ -47,6 +48,32 @@
                 {% if not snapshot.ai_summary %}disabled{% endif %}
             >📢 Post to #betsy</button>
             <button class="danger-button" type="button" data-cancel-all {% if snapshot.id %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}"{% endif %} hidden>Cancel running models</button>
+
+            <!-- Admin Delete Actions -->
+            {% if is_admin or raw_is_admin %}
+                {% if snapshot.id %}
+                    <button
+                        class="danger-button"
+                        type="button"
+                        id="btn-delete-snapshot"
+                        data-delete-snapshot
+                        data-delete-url="{{ delete_snapshot_url }}"
+                        style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
+                        title="Admin only: Permanently delete this analysis snapshot"
+                    >🗑️ Delete Snapshot</button>
+                {% endif %}
+                {% if live_in_play_analyses %}
+                    <button
+                        class="danger-button"
+                        type="button"
+                        id="btn-delete-live-in-play"
+                        data-delete-all-in-play
+                        data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
+                        style="background: rgba(225, 29, 72, 0.16); border: 1px solid rgba(225, 29, 72, 0.5); color: #fda4af; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
+                        title="Admin only: Delete all live in-play analyses for this game"
+                    >🗑️ Delete Live In-Play</button>
+                {% endif %}
+            {% endif %}
 
             <!-- Live In-Play Controls: Dropdown + Single Button -->
             <div class="live-in-play-controls" style="display: inline-flex; align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
@@ -134,8 +161,17 @@
                 <p class="eyebrow" style="color: #c084fc;">⚡ Live In-Play Handicapping</p>
                 <h2 id="live-in-play-heading">In-Play Context & Live Value Analysis</h2>
             </div>
-            <div class="section-meta" id="live-in-play-count">
-                {{ live_in_play_analyses|length }} in-play run(s)
+            <div class="section-meta" style="display: flex; align-items: center; gap: 0.75rem;">
+                <span id="live-in-play-count">{{ live_in_play_analyses|length }} in-play run(s)</span>
+                {% if is_admin or raw_is_admin %}
+                    <button
+                        type="button"
+                        data-delete-all-in-play
+                        data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
+                        style="background: rgba(225, 29, 72, 0.15); border: 1px solid rgba(225, 29, 72, 0.4); color: #fda4af; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; cursor: pointer;"
+                        title="Admin: Delete all live in-play analyses for this game"
+                    >🗑️ Clear All In-Play</button>
+                {% endif %}
             </div>
         </div>
 
@@ -158,6 +194,15 @@
                             <span style="font-size: 0.75rem; color: var(--muted);">
                                 {{ item.created_at|date:"g:i A" }}
                             </span>
+                            {% if is_admin or raw_is_admin %}
+                                <button
+                                    type="button"
+                                    data-delete-live-item
+                                    data-delete-item-url="{% url 'delete_live_in_play_item' item.id %}"
+                                    style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; cursor: pointer; margin-left: 0.2rem;"
+                                    title="Admin: Delete this in-play run"
+                                >🗑️</button>
+                            {% endif %}
                         </div>
                     </div>
 
@@ -375,5 +420,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/analysis.js' %}?v=20260801-vsin-hover-1"></script>
+<script src="{% static 'sports/analysis.js' %}?v=20260903-delete-admin-1"></script>
 {% endblock %}

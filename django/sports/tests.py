@@ -3097,6 +3097,47 @@ class LiveInPlayTests(TestCase):
         self.assertIn("Run with live in-play context", res.content.decode("utf-8"))
         self.assertIn("in-play-model-select", res.content.decode("utf-8"))
 
+    def test_delete_analysis_snapshot_admin(self):
+        admin = User.objects.create_superuser(username="admin_test", password="password", email="admin2@example.com")
+        client = Client()
+        client.force_login(admin)
+        url = reverse("delete_analysis_snapshot", args=[self.snapshot.id])
+        res = client.post(url, HTTP_ACCEPT="application/json")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["ok"])
+        self.assertFalse(GameAnalysisSnapshot.objects.filter(id=self.snapshot.id).exists())
+
+    def test_delete_analysis_snapshot_non_admin_forbidden(self):
+        client = Client()
+        client.force_login(self.user)
+        url = reverse("delete_analysis_snapshot", args=[self.snapshot.id])
+        res = client.post(url, HTTP_ACCEPT="application/json")
+        self.assertEqual(res.status_code, 403)
+        self.assertTrue(GameAnalysisSnapshot.objects.filter(id=self.snapshot.id).exists())
+
+    def test_delete_live_in_play_single_admin(self):
+        from sports.models import LiveInPlayAnalysis
+        admin = User.objects.create_superuser(username="admin_test2", password="password", email="admin3@example.com")
+        lip = LiveInPlayAnalysis.objects.create(sports_data_id=987654, provider="deep_think")
+        client = Client()
+        client.force_login(admin)
+        url = reverse("delete_live_in_play_item", args=[lip.id])
+        res = client.post(url, HTTP_ACCEPT="application/json")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(LiveInPlayAnalysis.objects.filter(id=lip.id).exists())
+
+    def test_delete_live_in_play_all_admin(self):
+        from sports.models import LiveInPlayAnalysis
+        admin = User.objects.create_superuser(username="admin_test3", password="password", email="admin4@example.com")
+        LiveInPlayAnalysis.objects.create(sports_data_id=987654, provider="deep_think")
+        LiveInPlayAnalysis.objects.create(sports_data_id=987654, provider="gemini_38")
+        client = Client()
+        client.force_login(admin)
+        url = reverse("delete_all_live_in_play_game", args=[987654])
+        res = client.post(url, HTTP_ACCEPT="application/json")
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(LiveInPlayAnalysis.objects.filter(sports_data_id=987654).exists())
+
 
 
 
