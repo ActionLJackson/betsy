@@ -538,16 +538,14 @@ select {
 .board-table th:first-child,
 .board-table td.game-cell,
 .game-cell {
-    width: auto;
-    min-width: 22rem;
-    max-width: min(54rem, calc(100vw - 42.5rem));
+    width: 22rem;
+    min-width: 19.5rem;
+    max-width: 23.5rem;
 }
 
 .board-table th:not(:first-child),
 .board-table td:not(.game-cell) {
-    width: 12.5rem;
     min-width: 12rem;
-    max-width: 14rem;
 }
 
 .sources-cell {
