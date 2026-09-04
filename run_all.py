@@ -132,24 +132,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         pid = pikkit_meta.get("pid", "unknown")
         caller = pikkit_meta.get("caller", "unknown")
         print(f"\n⚡ Pikkit refresh is already active in background (PID: {pid}, caller: {caller}). Skipping background spawn...")
-    elif bg_state is not None and bg_state.get("pikkit") is not None:
-        pikkit_entry = bg_state["pikkit"]
-        if pikkit_entry["proc"].poll() is None:
-            print(f"\n⚡ Pikkit refresh is already active in background (PID: {pikkit_entry['proc'].pid}). Continuing...")
-        else:
-            ret = pikkit_entry["proc"].poll()
-            print(f"\n⚡ Previous Pikkit refresh finished (Exit Code: {ret}). Starting fresh background pass...")
+    else:
+        if bg_state and bg_state.get("pikkit"):
             try:
-                pikkit_entry["file"].close()
+                bg_state["pikkit"]["file"].close()
             except Exception:
                 pass
-            bg_state["pikkit"] = start_background_task(pikkit_task, repo_dir, env)
-    elif bg_state is not None:
         print("\n⚡ Starting Pikkit refresh in background...")
-        bg_state["pikkit"] = start_background_task(pikkit_task, repo_dir, env)
-    else:
-        print("\n⚡ Starting Pikkit refresh in background...")
-        pikkit_bg = start_background_task(pikkit_task, repo_dir, env)
+        entry = start_background_task(pikkit_task, repo_dir, env)
+        if bg_state is not None:
+            bg_state["pikkit"] = entry
+        pikkit_bg = entry
 
     primary_tasks = [
         # {

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-from cryptography import utils
+import argparse
 import base64
+import csv
+from datetime import datetime, timedelta, date
+import gzip
 import hashlib
 import json
-import csv
-import requests
 import os
-import gzip
+import requests
 import subprocess
 import sys
 import time
+
+from cryptography import utils
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 from pikkit_alert_helper import send_pikkit_403_slack_alert
@@ -124,26 +127,25 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
 def estimate_cfb_week(date_val) -> str:
     """
     Estimates the College Football (NCAAFB) or NFL week number (1..18) from a date string or week input.
-    Examples:
-      - '1' -> '1'
-      - '2024-08-24' (Week 0/1) -> '1'
-      - '2024-08-31' (Week 1/2) -> '2'
-      - '2024-09-07' (Week 2/3) -> '3'
-      - '2024-11-30' (Week 14/15) -> '15'
+    CFB Week 1 spans through the Tuesday following Labor Day (first Monday in September).
     """
     s = str(date_val).strip()
     if s.isdigit() and 1 <= int(s) <= 25:
         return str(int(s))
     try:
-        from datetime import datetime, date
+        from datetime import datetime, date, timedelta
         dt = datetime.strptime(s, "%Y-%m-%d").date()
-        year = dt.year
-        week1_start = date(year, 8, 24)
-        if dt < week1_start:
+        
+        # Labor Day is the first Monday in September
+        d_sept1 = date(dt.year, 9, 1)
+        days_to_monday = (0 - d_sept1.weekday()) % 7
+        labor_day = d_sept1 + timedelta(days=days_to_monday)
+        tuesday_after_labor_day = labor_day + timedelta(days=1)
+        
+        if dt <= tuesday_after_labor_day:
             return "1"
-        days_diff = (dt - week1_start).days
-        week_num = (days_diff // 7) + 1
-        return str(min(max(week_num, 1), 18))
+        diff = (dt - tuesday_after_labor_day).days
+        return str(min(2 + (diff // 7), 18))
     except Exception:
         return "1"
 
@@ -397,11 +399,11 @@ def event_timestamp(info, fallback_date):
         print(f"Error parsing start_time {start_time}: {exc}")
         return fallback_date
 
-if __name__ == "__main__":
-    from datetime import datetime, timedelta
-    import time
-    import argparse
-    
+def main():
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
     parser = argparse.ArgumentParser(description="Fetch and decrypt Pikkit events.")
     parser.add_argument('--append', action='store_true', help="Append to the CSV without overwriting or writing headers")
     parser.add_argument('--sport', type=str, required=True, help="Sport/league to fetch data for (e.g., ncaab, tennis, nba, ncaafb)")
@@ -674,3 +676,7 @@ def _run_league_main(args):
             check=True,
         )
         print("Database import complete.")
+
+
+if __name__ == "__main__":
+    main()

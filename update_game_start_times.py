@@ -570,7 +570,7 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     return best_match
 
 
-def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None):
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
     prompt = (
         f"Search for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
         f"Provide the exact start time in US Eastern Time (EST/EDT), game final status and final score if finished, "
@@ -594,8 +594,8 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
 
     try:
         res = subprocess.run(
-            [agy_path, "--print", prompt, "--model=gemini-3.8-flash", "--effort=low", "--dangerously-skip-permissions"],
-            capture_output=True, text=True, timeout=25
+            [agy_path, "--print", prompt, f"--model={model}", f"--effort={effort}", "--dangerously-skip-permissions"],
+            capture_output=True, text=True, timeout=45
         )
         text = (res.stdout or "").strip()
 
@@ -881,6 +881,9 @@ def main():
     parser.add_argument("--days-ago", type=int, help="Days ago if --date not specified")
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
+    parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback")
+    parser.add_argument("--agy-model", type=str, default="gemini-3.8-flash", help="Model for agy CLI fallback (default: gemini-3.8-flash)")
+    parser.add_argument("--agy-effort", type=str, default="low", help="Reasoning effort for agy CLI fallback (default: low)")
     args = parser.parse_args()
 
     load_dotenv('.env.local')
@@ -1035,10 +1038,10 @@ def main():
                 print(f"   [Sofascore] Searching Sofascore API...")
                 result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 4. agy CLI Fallback ONLY for non-CFB unmapped games (excluding unsupported Asian baseball)
-            if not result and sport_prefix not in ('CFB', 'NCAAF', 'NCAAFB', 'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'CBB', 'NCAAB', 'KBO', 'NPB', 'CPB', 'CBASE'):
-                print(f"   [agy CLI] Sofascore found no match -> Falling back to agy CLI (start time only)...")
-                result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations)
+            # 4. agy CLI Fallback for unmapped games (e.g. CFB/CBB small schools, Tennis, Soccer; excluding major pro leagues and unsupported Asian baseball)
+            if not result and not args.no_agy and sport_prefix not in ('MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE'):
+                print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {args.agy_model}, effort: {args.agy_effort})...")
+                result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations, model=args.agy_model, effort=args.agy_effort)
 
             if not result and sport_prefix in ('KBO', 'NPB', 'CPB', 'CBASE'):
                 print(f"   -> [Unscoreable] Marking {sport_prefix} game {gid} as 'unscoreable' (no provider available).")
