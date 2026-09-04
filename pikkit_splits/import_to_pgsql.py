@@ -44,14 +44,21 @@ def gemini_match_game(*args, **kwargs):
     if not db_games:
         return None
 
-    cand_str = "\n".join([f"ID: {c[0]} | Away: '{c[2]}' | Home: '{c[1]}'" for c in db_games[:40]])
+    # Rank candidate games by relevance to the matchup so top candidates appear in prompt
+    def score_cand(g):
+        s_home = fuzz.token_set_ratio(home_raw.lower(), str(g[1]).lower())
+        s_away = fuzz.token_set_ratio(away_raw.lower(), str(g[2]).lower())
+        return s_home + s_away
+
+    ranked_games = sorted(db_games, key=score_cand, reverse=True)
+    cand_str = "\n".join([f"ID: {c[0]} | Away: '{c[2]}' | Home: '{c[1]}' | Date: {c[3]}" for c in ranked_games[:40]])
     prompt = (
         f"Match the following {sport} event from Pikkit CSV to candidate game ID in sports.data on {date_str}:\n"
         f"Away Team/Player: '{away_raw}'\n"
         f"Home Team/Player: '{home_raw}'\n\n"
         f"Candidate games in sports.data on this date:\n"
         f"{cand_str}\n\n"
-        f"Find the matching game ID where both teams/players match (account for 'Lastname, Firstname' vs 'Firstname Lastname', spelling, accents, or abbreviations).\n"
+        f"Find the matching game ID where both teams/players match (account for 'Lastname, Firstname' vs 'Firstname Lastname', spelling, accents, abbreviations, or game start times).\n"
         f"Return ONLY valid JSON format: {{\"matched_game_id\": <int or null>}}"
     )
 
@@ -63,8 +70,8 @@ def gemini_match_game(*args, **kwargs):
     if os.path.exists(agy_path):
         try:
             res = subprocess.run(
-                [agy_path, "--print", prompt, "--model=gemini-3.6-flash", "--dangerously-skip-permissions", "--effort=low"],
-                capture_output=True, text=True, timeout=20
+                [agy_path, "--print", prompt, "--model=gemini-3.8-flash", "--dangerously-skip-permissions", "--effort=low"],
+                capture_output=True, text=True, timeout=25
             )
             text = res.stdout or ""
             if text:
@@ -109,6 +116,48 @@ def gemini_match_game(*args, **kwargs):
                     return g
 
     return None
+
+
+def load_team_translations_map(conn):
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
+        translations = {}
+        for sp, raw_n, trans_n in cur.fetchall():
+            translations[(sp, raw_n.lower().strip())] = trans_n.strip()
+            translations[('', raw_n.lower().strip())] = trans_n.strip()
+            if (sp, trans_n.lower().strip()) not in translations:
+                translations[(sp, trans_n.lower().strip())] = raw_n.strip()
+            if ('', trans_n.lower().strip()) not in translations:
+                translations[('', trans_n.lower().strip())] = raw_n.strip()
+        return translations
+    except Exception as e:
+        print(f"[load_team_translations_map] Warning: {e}")
+        return {}
+    finally:
+        cur.close()
+
+
+def save_team_translation(conn, sport, raw_name, translated_name, source='agy'):
+    if not raw_name or not translated_name or raw_name.strip().lower() == translated_name.strip().lower():
+        return
+    raw_clean = raw_name.strip()
+    if raw_clean in ('-', '+', '+1.5', '-1.5') or re.match(r'^[0-9.+-]+$', raw_clean):
+        return
+    sp_upper = (sport or '').upper().strip()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO sports.team_translations (sport, raw_name, translated_name, source, modified_at)
+            VALUES (%s, %s, %s, %s, NOW())
+            ON CONFLICT (sport, raw_name)
+            DO UPDATE SET translated_name = EXCLUDED.translated_name, source = EXCLUDED.source, modified_at = NOW();
+        """, (sp_upper, raw_clean, translated_name.strip(), source))
+        print(f"   💾 [Memory] Saved translation: [{sp_upper}] '{raw_name}' -> '{translated_name}' (source: {source})")
+    except Exception as e:
+        print(f"   ⚠️ Warning saving translation ({raw_name} -> {translated_name}): {e}")
+    finally:
+        cur.close()
 
 
 REQUIRED_COLUMNS = {
@@ -321,22 +370,26 @@ def match_team(raw_name, candidate_teams, sport):
 
     # 2. Acronym matching (e.g. "NYCFC" <-> "New York City FC", "LAFC" <-> "Los Angeles FC")
     clean_words = re.findall(r'[a-zA-Z0-9]+', raw_name)
-    if clean_words:
-        acronym = "".join(w[0] for w in clean_words).upper()
-        for cand in candidate_teams:
-            cand_clean = re.sub(r'[^a-zA-Z0-9]', '', cand).upper()
-            if len(cand_clean) >= 2 and (cand_clean == acronym or cand_clean in acronym or acronym in cand_clean):
-                return cand
+    raw_clean = re.sub(r'[^a-zA-Z0-9]', '', raw_name).upper()
+    raw_acronym = "".join(w[0] for w in clean_words).upper() if clean_words else ""
+    for cand in candidate_teams:
+        cand_words = re.findall(r'[a-zA-Z0-9]+', cand)
+        cand_acronym = "".join(w[0] for w in cand_words).upper() if cand_words else ""
+        cand_clean = re.sub(r'[^a-zA-Z0-9]', '', cand).upper()
+        if len(raw_clean) >= 3 and raw_clean == cand_acronym:
+            return cand
+        if len(cand_clean) >= 3 and cand_clean == raw_acronym:
+            return cand
 
-    # 3. General direct fuzzy matching fallback (for tennis, player names, or undefined sports)
+    # 3. Direct composite fuzzy matching fallback (token_set_ratio primary, token_sort_ratio tie-breaker)
     best_cand = None
     best_score = -1
     for cand in candidate_teams:
-        score = fuzz.token_set_ratio(raw_name_lower, cand.lower().strip())
+        score = fuzz.token_set_ratio(raw_name_lower, cand.lower().strip()) * 1000 + fuzz.token_sort_ratio(raw_name_lower, cand.lower().strip())
         if score > best_score:
             best_score = score
             best_cand = cand
-    if best_score >= 70:
+    if best_score >= 70000:
         return best_cand
 
     return raw_name
@@ -388,6 +441,7 @@ def main():
     csv_file = select_csv_file(args.sport)
     print(f"Importing Pikkit splits from {csv_file}")
     
+    translations = load_team_translations_map(conn)
     processed = 0
     updated = 0
 
@@ -520,7 +574,7 @@ def main():
                 if sport_upper in ("MLS", "UCL", "SOC", "SOCCER", "EPL", "WC"):
                     dk_pattern = f"%{sport_upper}%"
                     cur.execute("""
-                        SELECT id, home_team, away_team, date
+                        SELECT id, home_team, away_team, date, pk_id
                         FROM sports.data
                         WHERE date::date = %s::date
                           AND (left(sport,3) = 'SOC' OR dk_id ILIKE %s)
@@ -528,7 +582,7 @@ def main():
                     """, (date_cal, dk_pattern))
                 elif sport_upper in ("NFL", "XFB", "UFL"):
                     cur.execute("""
-                        SELECT id, home_team, away_team, date
+                        SELECT id, home_team, away_team, date, pk_id
                         FROM sports.data
                         WHERE date::date = %s::date
                           AND left(sport,3) IN ('NFL', 'XFB', 'UFL')
@@ -536,33 +590,35 @@ def main():
                     """, (date_cal,))
                 elif is_tennis:
                     cur.execute("""
-                        SELECT id, home_team, away_team, date
+                        SELECT id, home_team, away_team, date, pk_id
                         FROM sports.data
                         WHERE date::date = %s::date AND left(sport,3) = 'TEN'
                           AND dk_id IS NOT NULL AND dk_id <> ''
                     """, (date_cal,))
+                elif sport_upper in ("CFB", "NCAAF", "NCAAFB", "COLLEGE_FOOTBALL", "COLLEGE-FOOTBALL"):
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date, pk_id
+                        FROM sports.data
+                        WHERE date::date = %s::date AND left(sport,3) = 'CFB'
+                        ORDER BY CASE WHEN dk_id IS NOT NULL AND dk_id <> '' THEN 0 ELSE 1 END, id DESC
+                    """, (date_cal,))
+                elif sport_upper in ("CBB", "NCAAB", "NCAAM", "NCAAW", "COLLEGE_BASKETBALL"):
+                    cur.execute("""
+                        SELECT id, home_team, away_team, date, pk_id
+                        FROM sports.data
+                        WHERE date::date = %s::date AND left(sport,3) = 'CBB'
+                        ORDER BY CASE WHEN dk_id IS NOT NULL AND dk_id <> '' THEN 0 ELSE 1 END, id DESC
+                    """, (date_cal,))
                 else:
                     sport_key = sport_upper[:3]
                     cur.execute("""
-                        SELECT id, home_team, away_team, date
+                        SELECT id, home_team, away_team, date, pk_id
                         FROM sports.data
                         WHERE date::date = %s::date AND left(sport,3) = %s
                           AND dk_id IS NOT NULL AND dk_id <> ''
                     """, (date_cal, sport_key))
                 db_games = cur.fetchall()
                 
-                candidate_teams = list({
-                    team
-                    for game in db_games
-                    for team in game[1:3]
-                    if team
-                })
-                
-                # Fuzzy match names against candidate teams
-                home_match = match_team(home_team_raw, candidate_teams, args.sport)
-                away_match = match_team(away_team_raw, candidate_teams, args.sport)
-                
-                # Find matching game in candidates, preferring the one closest in time
                 from datetime import datetime
                 csv_dt = None
                 csv_has_time = False
@@ -576,18 +632,75 @@ def main():
                         pass
 
                 matched_game = None
-                min_diff = None
-                for db_id, db_home, db_away, db_date in db_games:
-                    if db_home == home_match and db_away == away_match:
-                        if csv_dt and db_date:
-                            # Normalize db_date to naive datetime if csv_dt is naive
-                            db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
-                            diff = abs((db_dt_naive - csv_dt).total_seconds())
-                            if min_diff is None or diff < min_diff:
-                                min_diff = diff
-                                matched_game = (db_id, db_home, db_away, db_date)
-                if matched_game is None and db_games:
-                    matched_game = gemini_match_game(away_team_raw, home_team_raw, db_games, args.sport, date)
+
+                # 1. Fast match: check if game was already linked via stored pk_id
+                if event_id:
+                    for g in db_games:
+                        if len(g) >= 5 and g[4] and str(g[4]).strip() == str(event_id).strip():
+                            matched_game = (g[0], g[1], g[2], g[3])
+                            break
+                    if not matched_game:
+                        cur.execute("SELECT id, home_team, away_team, date FROM sports.data WHERE pk_id = %s LIMIT 1", (str(event_id).strip(),))
+                        row_pk = cur.fetchone()
+                        if row_pk:
+                            matched_game = row_pk
+
+                # 2. If not matched by pk_id, resolve names using sports.team_translations and candidate match
+                if matched_game is None:
+                    home_resolved = translations.get((sport_upper, home_team_raw.lower().strip()), translations.get(('', home_team_raw.lower().strip()), home_team_raw))
+                    away_resolved = translations.get((sport_upper, away_team_raw.lower().strip()), translations.get(('', away_team_raw.lower().strip()), away_team_raw))
+
+                    candidate_teams = list({
+                        team
+                        for game in db_games
+                        for team in game[1:3]
+                        if team
+                    })
+                    
+                    # Fuzzy match names against candidate teams
+                    home_match = match_team(home_resolved, candidate_teams, args.sport)
+                    away_match = match_team(away_resolved, candidate_teams, args.sport)
+                    
+                    min_diff = None
+                    for db_id, db_home, db_away, db_date, *rest in db_games:
+                        if db_home == home_match and db_away == away_match:
+                            if csv_dt and db_date:
+                                db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
+                                diff = abs((db_dt_naive - csv_dt).total_seconds())
+                                if min_diff is None or diff < min_diff:
+                                    min_diff = diff
+                                    matched_game = (db_id, db_home, db_away, db_date)
+
+                    # 3. Direct game-level scoring fallback
+                    if matched_game is None and db_games:
+                        best_cand_game = None
+                        best_cand_score = -1
+                        min_cand_diff = None
+                        for db_id, db_home, db_away, db_date, *rest in db_games:
+                            s_home = max(fuzz.token_set_ratio(home_resolved.lower(), str(db_home).lower()), fuzz.token_sort_ratio(home_resolved.lower(), str(db_home).lower()))
+                            s_away = max(fuzz.token_set_ratio(away_resolved.lower(), str(db_away).lower()), fuzz.token_sort_ratio(away_resolved.lower(), str(db_away).lower()))
+                            if s_home >= 70 and s_away >= 70:
+                                tot = s_home + s_away
+                                diff = 9999999
+                                if csv_dt and db_date:
+                                    db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
+                                    diff = abs((db_dt_naive - csv_dt).total_seconds())
+                                if tot > best_cand_score or (tot == best_cand_score and (min_cand_diff is None or diff < min_cand_diff)):
+                                    best_cand_score = tot
+                                    min_cand_diff = diff
+                                    best_cand_game = (db_id, db_home, db_away, db_date)
+                        if best_cand_game:
+                            matched_game = best_cand_game
+
+                    # 4. LLM fallback using agy CLI / Gemini
+                    if matched_game is None and db_games:
+                        matched_game = gemini_match_game(away_team_raw, home_team_raw, db_games, args.sport, date)
+                        if matched_game:
+                            # Save translation to sports.team_translations for future instant lookup
+                            save_team_translation(conn, args.sport, home_team_raw, matched_game[1], source="agy")
+                            save_team_translation(conn, args.sport, away_team_raw, matched_game[2], source="agy")
+                            translations[(sport_upper, home_team_raw.lower().strip())] = matched_game[1]
+                            translations[(sport_upper, away_team_raw.lower().strip())] = matched_game[2]
 
                 processed += 1
 
@@ -602,15 +715,15 @@ def main():
                             total_wagered_pk = %s, num_bets_pk = %s,
                             lm_total_change_pk = %s, lm_spread_change_pk = %s, lm_ml_change_pk = %s,
                             close_spread_pk = %s, close_total_pk = %s, close_ml_pk = %s,
-                            tickets = %s,
-                            tickets_t = %s,
-                            tickets_pg_ml = %s,
-                            cash = %s,
-                            cash_t = %s,
-                            cash_pg_ml = %s,
-                            close = %s,
-                            total = %s,
-                            close_ml = %s,
+                            tickets = COALESCE(tickets, %s),
+                            tickets_t = COALESCE(tickets_t, %s),
+                            tickets_pg_ml = COALESCE(tickets_pg_ml, %s),
+                            cash = COALESCE(cash, %s),
+                            cash_t = COALESCE(cash_t, %s),
+                            cash_pg_ml = COALESCE(cash_pg_ml, %s),
+                            close = COALESCE(close, NULLIF(%s, 0.0)),
+                            total = COALESCE(total, NULLIF(%s, 0.0)),
+                            close_ml = COALESCE(close_ml, NULLIF(%s, 0.0)),
                             wager_sum = %s,
                             raw_tix_sum = %s,
                             ou_cash = ROUND(%s, 0)::int,
