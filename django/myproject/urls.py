@@ -34,6 +34,9 @@ def serve_static_icon(filename, content_type='image/png'):
 
 urlpatterns = [
     path('', RedirectView.as_view(pattern_name='board', permanent=False)),
+    path('betsy-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
+    path('betsys-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
+    path('picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('signup/', sports_views.signup, name='signup'),
     path('forgot-password/', sports_views.forgot_password, name='forgot_password'),
     path('reset-password/', sports_views.reset_password, name='reset_password'),

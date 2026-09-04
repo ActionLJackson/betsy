@@ -839,9 +839,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
         })
     elements.append({
         "type": "button",
-        "text": {"type": "plain_text", "text": "⚡ AI-actionable games", "emoji": True},
-        "url": "https://betsy.gpt-bet.com/?filter=ai",
-        "action_id": f"view_board_{mid}",
+        "text": {"type": "plain_text", "text": "🎯 Betsy's Picks", "emoji": True},
+        "url": "https://betsy.gpt-bet.com/betsy/betsy-picks/",
+        "action_id": f"view_betsy_picks_{mid}",
     })
 
     # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification

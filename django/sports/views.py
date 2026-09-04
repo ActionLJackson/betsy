@@ -82,6 +82,7 @@ from .models import (
 )
 from .vsin import (
     analyze_vsin_pick,
+    build_row,
     build_vsin_historical_analysis,
     get_last_refreshed_info,
     load_vsin_markdown_stream,
@@ -450,6 +451,30 @@ def is_free_user(user, request=None):
     except Exception:
         pass
     return True
+
+
+def is_vip_user(user, request=None):
+    if is_public_paid_request(request):
+        return False
+    if not user or not user.is_authenticated:
+        return False
+    if request:
+        preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
+        if preview in ('free', 'public_paid', 'public', 'public-paid') or '/free' in request.path or '/public' in request.path:
+            return False
+        if preview == 'vip' or '/vip' in request.path:
+            return True
+    if user.is_superuser or user.is_staff or user.username.lower() == 'joe':
+        return True
+    try:
+        profile = getattr(user, 'profile', None)
+        if not profile:
+            profile = UserProfile.objects.filter(user=user).first()
+        if profile and profile.role in ('VIP', 'ADMIN'):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def _render_board(request, is_historical=False, is_beta=False):
@@ -1105,6 +1130,211 @@ def vsin_picks(request):
         "db_warning": db_warning,
     }
     return render(request, "sports/vsin_picks.html", context)
+
+
+@login_required
+def betsy_picks(request):
+    if is_public_paid_request(request):
+        return redirect("public_glossary")
+    if not is_vip_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+
+    limit = clamp_int(request.GET.get("limit", 200), 25, 500)
+    raw_days = (request.GET.get("days") or "30").upper().strip()
+    vsin_days_choices = [
+        ("30", "Last 30 Days (Default)"),
+        ("60", "Last 60 Days"),
+        ("90", "Last 90 Days"),
+        ("ALL", "All Time"),
+    ]
+    valid_days = {c[0] for c in vsin_days_choices}
+    selected_days = raw_days if raw_days in valid_days else "30"
+
+    days_int = 30
+    if selected_days == "ALL":
+        days_int = 0
+    else:
+        try:
+            days_int = int(selected_days)
+        except ValueError:
+            days_int = 30
+
+    cutoff_dt = timezone.now() - timedelta(days=days_int) if days_int > 0 else None
+
+    # Base query for all AI-scored picks in lookback range
+    base_qs = VsinPick.objects.filter(average_score__isnull=False)
+    if cutoff_dt:
+        base_qs = base_qs.filter(created_at__gte=cutoff_dt)
+
+    # 4 glossary score intervals
+    tier_specs = [
+        {
+            "key": "t1",
+            "range": "7.75 – 10.0",
+            "label": "High Conviction Play",
+            "sub": "Consensus AI agreement (>70% win rate)",
+            "border_color": "rgba(34, 197, 94, 0.4)",
+            "color": "#4ade80",
+            "bg": "rgba(34, 197, 94, 0.12)",
+            "filter_fn": lambda qs: qs.filter(average_score__gte=7.75, average_score__lte=10.0),
+        },
+        {
+            "key": "t2",
+            "range": "6.00 – 7.74",
+            "label": "Solid Value Lean",
+            "sub": "Positive expected value (EV) lean",
+            "border_color": "rgba(56, 189, 248, 0.4)",
+            "color": "#38bdf8",
+            "bg": "rgba(56, 189, 248, 0.12)",
+            "filter_fn": lambda qs: qs.filter(average_score__gte=6.00, average_score__lt=7.75),
+        },
+        {
+            "key": "t3",
+            "range": "4.50 – 5.99",
+            "label": "Neutral / Efficient",
+            "sub": "Balanced market pricing, no clear edge",
+            "border_color": "rgba(234, 179, 8, 0.4)",
+            "color": "#facc15",
+            "bg": "rgba(234, 179, 8, 0.12)",
+            "filter_fn": lambda qs: qs.filter(average_score__gte=4.50, average_score__lt=6.00),
+        },
+        {
+            "key": "t4",
+            "range": "1.00 – 4.49",
+            "label": "Contrarian Fade",
+            "sub": "Public traps against reverse line moves",
+            "border_color": "rgba(239, 68, 68, 0.4)",
+            "color": "#f87171",
+            "bg": "rgba(239, 68, 68, 0.12)",
+            "filter_fn": lambda qs: qs.filter(average_score__gte=1.00, average_score__lt=4.50),
+        },
+    ]
+
+    tier_cards = []
+    for spec in tier_specs:
+        t_qs = spec["filter_fn"](base_qs)
+        tot = t_qs.count()
+        wins = t_qs.filter(result=True).count()
+        losses = t_qs.filter(result=False).count()
+        pushes = t_qs.filter(result__isnull=True).count()
+        graded = wins + losses
+        win_pct = f"{(wins / graded * 100):.1f}%" if graded > 0 else "-"
+        tier_cards.append({
+            "key": spec["key"],
+            "range": spec["range"],
+            "label": spec["label"],
+            "sub": spec["sub"],
+            "border_color": spec["border_color"],
+            "color": spec["color"],
+            "bg": spec["bg"],
+            "total": tot,
+            "wins": wins,
+            "losses": losses,
+            "pushes": pushes,
+            "win_pct": win_pct,
+            "record": f"{wins}-{losses}" + (f"-{pushes}" if pushes else ""),
+        })
+
+    # Filter for Betsy's Picks: average_score > 7.77 (or specific tier if selected)
+    selected_tier = request.GET.get("tier", "").strip().lower()
+    spec_map = {s["key"]: s for s in tier_specs}
+    if selected_tier in spec_map:
+        picks_qs = spec_map[selected_tier]["filter_fn"](base_qs)
+        active_filter_label = spec_map[selected_tier]["label"]
+    else:
+        selected_tier = "all_qualifying"
+        picks_qs = base_qs.filter(average_score__gt=7.77)
+        active_filter_label = "Average Score > 7.77"
+
+    # Total Picks summary card for qualifying picks (> 7.77)
+    qualifying_qs = base_qs.filter(average_score__gt=7.77)
+    q_tot = qualifying_qs.count()
+    q_wins = qualifying_qs.filter(result=True).count()
+    q_losses = qualifying_qs.filter(result=False).count()
+    q_pushes = qualifying_qs.filter(result__isnull=True).count()
+    q_graded = q_wins + q_losses
+    q_win_pct = f"{(q_wins / q_graded * 100):.1f}%" if q_graded > 0 else "-"
+    total_picks_summary = {
+        "count": q_tot,
+        "wins": q_wins,
+        "losses": q_losses,
+        "pushes": q_pushes,
+        "win_pct": q_win_pct,
+        "record": f"{q_wins}-{q_losses}" + (f"-{q_pushes}" if q_pushes else ""),
+    }
+
+    db_picks = list(picks_qs.order_by("-created_at", "-mid")[:1000])
+
+    # Batch-fetch game contexts from sports.data
+    all_sd_ids = {p.sports_data_id for p in db_picks if p.sports_data_id and p.sports_data_id > 0}
+    games_map = {}
+    if all_sd_ids:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT id, home_team, away_team, sport FROM sports.data WHERE id = ANY(%s);",
+                (list(all_sd_ids),)
+            )
+            for gid, h, a, s in cur.fetchall():
+                games_map[gid] = {"id": gid, "home_team": h, "away_team": a, "sport": s}
+
+    rows = []
+    for p in db_picks:
+        row = build_row({}, p, games_map.get(p.sports_data_id))
+        if row.get("clean_pick_text") or row.get("pick_text") or row.get("expert_name"):
+            rows.append(row)
+
+    # Collect available sports dynamically
+    available_sports = sorted(list({r.get("sport", "").upper() for r in rows if r.get("sport")}))
+    sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+
+    # Filter by sport if selected
+    selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
+    if selected_sport != "ALL":
+        rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
+
+    # Sort rows
+    selected_sort = request.GET.get("sort") or "date_desc"
+    if selected_sort == "date_asc":
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0))
+    elif selected_sort == "score_desc":
+        rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
+    elif selected_sort == "score_asc":
+        rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else 999))
+    elif selected_sort == "sport_asc":
+        rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or 0))
+    elif selected_sort == "match_time_asc":
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or 0))
+    else:  # date_desc
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or 0), reverse=True)
+
+    sort_choices = [
+        ("date_desc", "Date Added (Newest)"),
+        ("date_asc", "Date Added (Oldest)"),
+        ("score_desc", "Avg Score (High to Low)"),
+        ("score_asc", "Avg Score (Low to High)"),
+        ("sport_asc", "Sport (A-Z)"),
+        ("match_time_asc", "Match Time (Earliest First)"),
+    ]
+
+    last_refreshed_info = get_last_refreshed_info()
+
+    context = {
+        "rows": rows[:limit],
+        "total_picks_summary": total_picks_summary,
+        "tier_cards": tier_cards,
+        "selected_tier": selected_tier,
+        "active_filter_label": active_filter_label,
+        "selected_days": selected_days,
+        "vsin_days_choices": vsin_days_choices,
+        "selected_sport": selected_sport,
+        "sport_choices": sport_choices,
+        "selected_sort": selected_sort,
+        "sort_choices": sort_choices,
+        "limit": limit,
+        "limit_options": [50, 100, 200, 500],
+        "last_refreshed_info": last_refreshed_info,
+    }
+    return render(request, "sports/betsy_picks.html", context)
 
 
 @login_required

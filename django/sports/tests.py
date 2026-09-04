@@ -1568,19 +1568,19 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(len(analysis_blocks) >= 1)
         self.assertIn("8.2/10", analysis_blocks[0]["text"]["text"])
 
-        # Check action buttons (Run all models should be removed; View analysis and AI-actionable games should be present)
+        # Check action buttons (Run all models should be removed; View analysis and Betsy's Picks should be present)
         action_block = next((b for b in blocks if b["type"] == "actions"), None)
         self.assertIsNotNone(action_block)
         btn_texts = [e["text"]["text"] for e in action_block["elements"]]
         self.assertNotIn("Run all models", btn_texts)
         self.assertTrue(any("View Analysis" in t for t in btn_texts))
-        self.assertTrue(any("AI-actionable games" in t for t in btn_texts))
+        self.assertTrue(any("Betsy's Picks" in t for t in btn_texts))
         # Without betsy-knn channel, clone button should not be present
         self.assertFalse(any("Post to #" in t for t in btn_texts))
 
-        board_btn = next((e for e in action_block["elements"] if "AI-actionable games" in e["text"]["text"]), None)
+        board_btn = next((e for e in action_block["elements"] if "Betsy's Picks" in e["text"]["text"]), None)
         self.assertIsNotNone(board_btn)
-        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/?filter=ai")
+        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/betsy/betsy-picks/")
 
         # When channel is betsy-knn, clone button SHOULD be present
         knn_blocks = build_alert_blocks(msg, channel_name="betsy-knn")
@@ -3742,6 +3742,147 @@ class PublicPaidUserTests(TestCase):
             self.assertNotIn("Expert A", pub_content)
             self.assertNotIn("Expert B", pub_content)
             self.assertNotIn("⚡ VSiN", pub_content)
+
+
+class BetsyPicksViewTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from django.db import connection
+        with connection.cursor() as cur:
+            cur.execute('CREATE SCHEMA IF NOT EXISTS "temp";')
+            cur.execute('''
+                CREATE TABLE IF NOT EXISTS "temp"."picks" (
+                    mid integer primary key,
+                    vsingameid text,
+                    sport text,
+                    expert_name text,
+                    prop boolean,
+                    result boolean,
+                    created_at timestamp with time zone,
+                    modified_at timestamp with time zone,
+                    score_openai double precision,
+                    score_gemini double precision,
+                    score_claude double precision,
+                    score_grok double precision,
+                    score_kimi double precision,
+                    score_gpt_oss double precision,
+                    gpt_oss_score double precision,
+                    average_score double precision,
+                    slack_message_id double precision,
+                    pick_text text,
+                    prediction_openai_text text,
+                    prediction_gemini_text text,
+                    prediction_claude_text text,
+                    prediction_grok_text text,
+                    prediction_kimi_text text,
+                    prediction_gpt_oss_text text,
+                    gpt_oss_text text,
+                    sports_data_id integer,
+                    ai_summary text
+                );
+            ''')
+            cur.execute('CREATE SCHEMA IF NOT EXISTS "sports";')
+            cur.execute('''
+                CREATE TABLE IF NOT EXISTS "sports"."data" (
+                    id integer primary key,
+                    home_team text,
+                    away_team text,
+                    sport text
+                );
+            ''')
+
+    def setUp(self):
+        from .models import UserProfile
+        self.admin_user = User.objects.create_superuser(
+            username="admin_betsy", email="admin@example.com", password="password"
+        )
+        self.vip_user = User.objects.create_user(
+            username="vip_betsy", email="vip@example.com", password="password"
+        )
+        UserProfile.objects.update_or_create(user=self.vip_user, defaults={"role": "VIP"})
+
+        self.free_user = User.objects.create_user(
+            username="free_betsy", email="free@example.com", password="password"
+        )
+        UserProfile.objects.update_or_create(user=self.free_user, defaults={"role": "FREE"})
+
+        self.public_paid_user = User.objects.create_user(
+            username="public_paid_betsy", email="public@example.com", password="password"
+        )
+        UserProfile.objects.update_or_create(user=self.public_paid_user, defaults={"role": "PUBLIC_PAID"})
+
+    def test_betsy_picks_access_control(self):
+        # 1. Anonymous user redirected to login
+        resp_anon = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_anon.status_code, 302)
+        self.assertIn("/accounts/login/", resp_anon.url)
+
+        # 2. Free user sees Private Beta Access page
+        self.client.force_login(self.free_user)
+        resp_free = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_free.status_code, 200)
+        self.assertContains(resp_free, "Private Beta Access")
+        self.assertNotIn("Betsy's Picks", resp_free.content.decode("utf-8"))
+
+        # 3. Public-Paid user redirected to public glossary
+        self.client.force_login(self.public_paid_user)
+        resp_pub = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_pub.status_code, 302)
+        self.assertEqual(resp_pub.url, reverse("public_glossary"))
+
+        # 4. VIP user has full access
+        self.client.force_login(self.vip_user)
+        resp_vip = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_vip.status_code, 200)
+        self.assertIn("Betsy's Picks", resp_vip.content.decode("utf-8"))
+
+        # 5. Admin user has full access
+        self.client.force_login(self.admin_user)
+        resp_admin = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_admin.status_code, 200)
+        self.assertIn("Betsy's Picks", resp_admin.content.decode("utf-8"))
+
+    def test_betsy_picks_metrics_and_intervals(self):
+        self.client.force_login(self.vip_user)
+        resp = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        # Must display the 4 score intervals from the Free-paid glossary
+        self.assertIn("7.75 – 10.0", content)
+        self.assertIn("High Conviction", content)
+        self.assertIn("6.00 – 7.74", content)
+        self.assertIn("Solid Value", content)
+        self.assertIn("4.50 – 5.99", content)
+        self.assertIn("Neutral", content)
+        self.assertIn("1.00 – 4.49", content)
+        self.assertIn("Fade", content)
+
+        # Must keep Total Picks card
+        self.assertIn("Total Picks (>7.77)", content)
+
+        # Must remove Source and Analyzed boxes
+        self.assertNotIn('<div class="metric-label">Source</div>', content)
+        self.assertNotIn('<div class="metric-label">Analyzed</div>', content)
+
+        # Single page: No subtabs
+        self.assertNotIn("browser-tabs", content)
+        self.assertNotIn("Active Picks", content)
+        self.assertNotIn("Completed Picks", content)
+
+    def test_betsy_picks_lookback_and_tier_filtering(self):
+        self.client.force_login(self.vip_user)
+
+        # Test lookback 60 days
+        resp_60 = self.client.get(reverse("betsy_picks") + "?days=60")
+        self.assertEqual(resp_60.status_code, 200)
+
+        # Test specific tier filter
+        resp_t2 = self.client.get(reverse("betsy_picks") + "?days=30&tier=t2")
+        self.assertEqual(resp_t2.status_code, 200)
+        self.assertContains(resp_t2, "Filtered by Score Interval: T2")
+
 
 
 

@@ -735,6 +735,12 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         "providers": provider_rows(db_pick),
         "average_score": getattr(db_pick, "average_score", None) if db_pick else None,
         "created_at": getattr(db_pick, "created_at", None) if db_pick else None,
+        "pick_text": "",
+        "expert_name": "",
+        "sport": "",
+        "show_name": "",
+        "event_date": "",
+        "event_time": "",
     }
     if db_pick:
         db_mid = getattr(db_pick, "mid", None)
