@@ -723,6 +723,10 @@ def run_attempt(attempt_id):
                     error_message="",
                     completed_at=timezone.now(),
                 )
+                try:
+                    sync_snapshot_to_temp_picks(attempt.snapshot)
+                except Exception as sync_exc:
+                    print(f"[analysis] Warning: sync_snapshot_to_temp_picks failed: {sync_exc}", file=sys.stderr)
             
             # 1. Main 3 models completion trigger -> generate AI summary immediately (do not wait for Grok or Fable)
             main_active_left = ModelAnalysisAttempt.objects.filter(
@@ -843,10 +847,114 @@ def generate_and_save_ai_summary(snapshot):
                         "UPDATE sports.predictions SET ai_summary = %s WHERE game_id = %s;",
                         (summary, snapshot.sports_data_id),
                     )
+        except Exception as exc:
+            print(f"[analysis] Warning: failed updating ai_summary: {exc}", file=sys.stderr)
+
+        try:
+            sync_snapshot_to_temp_picks(snapshot)
         except Exception:
             pass
 
     return summary
+
+
+def sync_snapshot_to_temp_picks(snapshot):
+    """
+    Syncs completed model attempts and average score from GameAnalysisSnapshot
+    into temp.picks for rows matching sports_data_id.
+    """
+    if not snapshot or not getattr(snapshot, "sports_data_id", None):
+        return
+
+    from django.db import connection, transaction
+    from .models import ModelAnalysisAttempt
+
+    # Gather attempts
+    attempts = {
+        att.provider: att
+        for att in ModelAnalysisAttempt.objects.filter(
+            snapshot_id=snapshot.pk,
+            status=ModelAnalysisAttempt.STATUS_COMPLETE
+        )
+    }
+    if not attempts:
+        return
+
+    active_keys = ("openai", "gemini", "gpt_oss", "claude", "grok")
+    scores = {}
+    texts = {}
+    valid_scores = []
+    for key in active_keys:
+        att = attempts.get(key)
+        if att:
+            scores[key] = att.score
+            texts[key] = att.analysis_text or ""
+            if att.score is not None and att.score >= 0:
+                valid_scores.append(att.score)
+        else:
+            scores[key] = None
+            texts[key] = ""
+
+    avg_score = round(sum(valid_scores) / len(valid_scores), 2) if valid_scores else None
+
+    # Find matching picks in temp.picks
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute("SELECT mid, pick_text, prop FROM temp.picks WHERE sports_data_id = %s;", (snapshot.sports_data_id,))
+            pick_rows = cur.fetchall()
+            if not pick_rows:
+                return
+
+            target_mids = []
+            if len(pick_rows) == 1:
+                target_mids.append(pick_rows[0][0])
+            else:
+                snap_mkt = (snapshot.market or "").lower()
+                snap_pick = (snapshot.pick or "").lower()
+                for p_mid, p_text, is_prop in pick_rows:
+                    pt_lower = (p_text or "").lower()
+                    if snap_mkt == "total":
+                        if snap_pick == "over" and "over" in pt_lower:
+                            target_mids.append(p_mid)
+                        elif snap_pick == "under" and "under" in pt_lower:
+                            target_mids.append(p_mid)
+                    else:
+                        target_mids.append(p_mid)
+
+                if not target_mids:
+                    target_mids = [r[0] for r in pick_rows]
+
+            summary = getattr(snapshot, "ai_summary", None) or ""
+
+            for t_mid in target_mids:
+                cur.execute("""
+                    UPDATE temp.picks SET
+                        score_openai = COALESCE(%s, score_openai),
+                        prediction_openai_text = COALESCE(NULLIF(%s, ''), prediction_openai_text),
+                        score_gemini = COALESCE(%s, score_gemini),
+                        prediction_gemini_text = COALESCE(NULLIF(%s, ''), prediction_gemini_text),
+                        score_gpt_oss = COALESCE(%s, score_gpt_oss),
+                        gpt_oss_score = COALESCE(%s, gpt_oss_score),
+                        prediction_gpt_oss_text = COALESCE(NULLIF(%s, ''), prediction_gpt_oss_text),
+                        gpt_oss_text = COALESCE(NULLIF(%s, ''), gpt_oss_text),
+                        score_claude = COALESCE(%s, score_claude),
+                        prediction_claude_text = COALESCE(NULLIF(%s, ''), prediction_claude_text),
+                        score_grok = COALESCE(%s, score_grok),
+                        prediction_grok_text = COALESCE(NULLIF(%s, ''), prediction_grok_text),
+                        average_score = COALESCE(%s, average_score),
+                        ai_summary = COALESCE(NULLIF(%s, ''), ai_summary),
+                        modified_at = NOW()
+                    WHERE mid = %s;
+                """, (
+                    scores.get("openai"), texts.get("openai"),
+                    scores.get("gemini"), texts.get("gemini"),
+                    scores.get("gpt_oss"), scores.get("gpt_oss"), texts.get("gpt_oss"), texts.get("gpt_oss"),
+                    scores.get("claude"), texts.get("claude"),
+                    scores.get("grok"), texts.get("grok"),
+                    avg_score,
+                    summary,
+                    t_mid
+                ))
 
 
 def super_grok_fable_average_score(snapshot):
@@ -903,6 +1011,10 @@ def generate_and_save_super_grok_fable_summary(snapshot):
             super_grok_fable_avg_score=avg_score,
         )
         snapshot.super_grok_fable_summary_text = summary
+        try:
+            sync_snapshot_to_temp_picks(snapshot)
+        except Exception:
+            pass
 
     return summary
 
@@ -940,6 +1052,10 @@ def generate_and_save_full_summary(snapshot):
     if summary:
         GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(full_summary_text=summary)
         snapshot.full_summary_text = summary
+        try:
+            sync_snapshot_to_temp_picks(snapshot)
+        except Exception:
+            pass
 
     return summary
 

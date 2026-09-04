@@ -1,12 +1,13 @@
-#!/usr/bin/env python3
 import hashlib
 import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 from django.conf import settings
+from django.urls import reverse
 
 LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 GAME_ID_RE = re.compile(r"gameid=([A-Za-z0-9]+)")
@@ -233,10 +234,9 @@ def provider_rows(db_pick):
     for key, label, score_attr, text_attr in (
         ("openai", "OpenAI", "score_openai", "prediction_openai_text"),
         ("gemini", "Gemini", "score_gemini", "prediction_gemini_text"),
-        ("claude", "Claude Opus 4.6", "score_claude", "prediction_claude_text"),
         ("gpt_oss", "GPT-OSS 120B", "score_gpt_oss", "prediction_gpt_oss_text"),
-        ("grok", "Grok", "score_grok", "prediction_grok_text"),
-        ("kimi", "Kimi", "score_kimi", "prediction_kimi_text"),
+        ("claude", "Claude Fable", "score_claude", "prediction_claude_text"),
+        ("grok", "Grok 4.6", "score_grok", "prediction_grok_text"),
     ):
         score = getattr(db_pick, score_attr, None) if db_pick else None
         text = getattr(db_pick, text_attr, "") if db_pick else ""
@@ -433,10 +433,9 @@ def build_vsin_historical_analysis(rows, selected_model="all"):
         "all": {"key": "all", "label": "All Models (Composite)", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "openai": {"key": "openai", "label": "OpenAI", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "gemini": {"key": "gemini", "label": "Gemini", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "claude": {"key": "claude", "label": "Claude (Opus 4.6)", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "gpt_oss": {"key": "gpt_oss", "label": "GPT-OSS 120B", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "grok": {"key": "grok", "label": "Grok", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "kimi": {"key": "kimi", "label": "Kimi", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "claude": {"key": "claude", "label": "Claude Fable", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "grok": {"key": "grok", "label": "Grok 4.6", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
     }
 
     for row in rows:
@@ -565,7 +564,168 @@ def build_vsin_historical_analysis(rows, selected_model="all"):
     }
 
 
-def build_row(markdown_row, db_pick=None):
+VSIN_MLB_MAP = {
+    'NYM': 'New York Mets', 'METS': 'New York Mets',
+    'ATL': 'Atlanta Braves', 'BRAVES': 'Atlanta Braves',
+    'PHI': 'Philadelphia Phillies', 'PHILLIES': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'NATIONALS': 'Washington Nationals', 'NATS': 'Washington Nationals',
+    'MIA': 'Miami Marlins', 'MARLINS': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'CUBS': 'Chicago Cubs',
+    'MIL': 'Milwaukee Brewers', 'BREWERS': 'Milwaukee Brewers',
+    'STL': 'St. Louis Cardinals', 'CARDINALS': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'REDS': 'Cincinnati Reds',
+    'PIT': 'Pittsburgh Pirates', 'PIRATES': 'Pittsburgh Pirates',
+    'LAD': 'Los Angeles Dodgers', 'LA': 'Los Angeles Dodgers', 'DODGERS': 'Los Angeles Dodgers',
+    'SD': 'San Diego Padres', 'SDG': 'San Diego Padres', 'PADRES': 'San Diego Padres',
+    'SF': 'San Francisco Giants', 'SFO': 'San Francisco Giants', 'GIANTS': 'San Francisco Giants',
+    'ARI': 'Arizona Diamondbacks', 'DIAMONDBACKS': 'Arizona Diamondbacks', 'DBACKS': 'Arizona Diamondbacks', 'D-BACKS': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'ROCKIES': 'Colorado Rockies',
+    'NYY': 'New York Yankees', 'YANKEES': 'New York Yankees',
+    'BAL': 'Baltimore Orioles', 'ORIOLES': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'RED SOX': 'Boston Red Sox',
+    'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays', 'RAYS': 'Tampa Bay Rays',
+    'TOR': 'Toronto Blue Jays', 'BLUE JAYS': 'Toronto Blue Jays', 'JAYS': 'Toronto Blue Jays',
+    'CLE': 'Cleveland Guardians', 'GUARDIANS': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'TWINS': 'Minnesota Twins',
+    'DET': 'Detroit Tigers', 'TIGERS': 'Detroit Tigers',
+    'CWS': 'Chicago White Sox', 'CHW': 'Chicago White Sox', 'WHITE SOX': 'Chicago White Sox',
+    'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals', 'ROYALS': 'Kansas City Royals',
+    'HOU': 'Houston Astros', 'ASTROS': 'Houston Astros',
+    'TEX': 'Texas Rangers', 'RANGERS': 'Texas Rangers',
+    'SEA': 'Seattle Mariners', 'MARINERS': 'Seattle Mariners',
+    'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics', 'ATHLETICS': 'Oakland Athletics',
+    'LAA': 'Los Angeles Angels', 'ANGELS': 'Los Angeles Angels'
+}
+
+
+def is_prop_pick(pick_text, is_prop_flag=False):
+    pt = pick_text or ""
+    if re.search(r'\[\s*(total bases|strikeouts|hits|home runs|earned runs|h\+r\+rbi|points|rebounds|assists|3-pointers|shots on goal|saves|first inning|1st inning|nrfi|yrfi)\b', pt, re.I):
+        return True
+    if re.search(r'^[A-Za-z\s.\'-]+\s*\([A-Za-z0-9\s.\'-]+\)\s*(?:OVER|UNDER)', pt, re.I):
+        return True
+    if is_prop_flag:
+        if re.search(r'\b(at|vs\.?|@)\b', pt, re.I) and (re.search(r'\b(under|over)\s*\(\d+(\.5)?\)', pt, re.I) or re.search(r'money\s*line', pt, re.I)):
+            return False
+        return True
+    return False
+
+
+def norm_team_vsin(t):
+    if not t:
+        return ''
+    t_clean = re.sub(r'\[.*?\]', '', t).strip()
+    if t_clean.upper() in VSIN_MLB_MAP:
+        t = VSIN_MLB_MAP[t_clean.upper()]
+    nfkd = unicodedata.normalize('NFKD', t)
+    t_noacc = ''.join([c for c in nfkd if not unicodedata.combining(c)])
+    return re.sub(r'[^a-z0-9]', '', t_noacc.lower())
+
+
+def match_person_names_vsin(n1, n2):
+    def norm_p(name):
+        if not name:
+            return ''
+        nfkd = unicodedata.normalize('NFKD', re.sub(r'\[.*?\]|\(.*?\)', '', name))
+        clean = ''.join([c for c in nfkd if not unicodedata.combining(c)])
+        words = [w.lower() for w in re.findall(r'[A-Za-z]+', clean) if len(w) >= 2]
+        return ' '.join(words)
+    norm1, norm2 = norm_p(n1), norm_p(n2)
+    if not norm1 or not norm2:
+        return False
+    if norm1 == norm2:
+        return True
+    w1, w2 = set(norm1.split()), set(norm2.split())
+    if len(w1) >= 1 and len(w2) >= 1:
+        if list(w1)[-1] == list(w2)[-1]:
+            return True
+    return False
+
+
+def resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=None):
+    """
+    Resolves a VSiN pick to its target market ('moneyline', 'spread', 'total')
+    and pick selection ('home', 'away', 'over', 'under').
+    Returns (market, pick, is_prop).
+    """
+    if is_prop:
+        return None, None, True
+
+    pt = pick_text or ""
+    clean = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', pt)
+    clean = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', clean)
+    clean = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean)
+    clean = re.sub(r'\[\s*\d+(?:\.\d+)?\s+units?\s*\]', '', clean, flags=re.I).strip()
+
+    # Game Total check
+    if re.search(r'\b(over|under)\b', clean, re.I) and ('total' in clean.lower() or 'sets' in clean.lower() or re.search(r'\b(over|under)\s*\(?\d', clean, re.I)):
+        pick = 'over' if re.search(r'\bover\b', clean, re.I) else 'under'
+        return 'total', pick, False
+
+    # Market check
+    market = 'moneyline'
+    if re.search(r'spread|run\s*line|puck\s*line|\([+-]\d+\.?\d*\s*sets?\)', clean, re.I):
+        market = 'spread'
+    elif re.search(r'money\s*line|\bml\b', clean, re.I):
+        market = 'moneyline'
+    elif re.search(r'\([+-]\d+(\.5)?\)', clean):
+        market = 'spread'
+
+    if not game_ctx:
+        return market, 'home', False
+
+    home = game_ctx.get('home_team') or ''
+    away = game_ctx.get('away_team') or ''
+
+    # Extract candidate target string
+    m = re.search(r'-\s*([A-Za-z0-9\s/.\'\-]+?)\s*\(\s*[+-]', clean)
+    if not m:
+        m = re.search(r'([A-Za-z0-9\s/.\'\-]+?)\s*\(\s*[+-]', clean)
+    target = m.group(1).split(' - ')[-1].strip() if m else clean
+
+    def team_matches(cand, full):
+        if not cand or not full:
+            return False
+        c_low, f_low = cand.lower().strip(), full.lower().strip()
+        if c_low == f_low:
+            return True
+        c_mapped = VSIN_MLB_MAP.get(c_low.upper(), cand)
+        f_mapped = VSIN_MLB_MAP.get(f_low.upper(), full)
+        if c_mapped.lower() == f_mapped.lower():
+            return True
+        if norm_team_vsin(cand) and norm_team_vsin(cand) in norm_team_vsin(full):
+            return True
+        if match_person_names_vsin(cand, full):
+            return True
+        tokens = [w for w in re.findall(r'[a-z]+', c_low) if len(w) > 2]
+        if any(t in f_low for t in tokens):
+            return True
+        return False
+
+    h_match = team_matches(target, home)
+    a_match = team_matches(target, away)
+
+    if a_match and not h_match:
+        pick = 'away'
+    elif h_match and not a_match:
+        pick = 'home'
+    else:
+        if ' at ' in clean.lower():
+            p_parts = re.split(r'\s+at\s+', clean, flags=re.I)
+            if len(p_parts) == 2:
+                if team_matches(p_parts[0], away):
+                    pick = 'away'
+                elif team_matches(p_parts[1], home):
+                    pick = 'away'
+                else:
+                    pick = 'home'
+        else:
+            pick = 'home'
+
+    return market, pick, False
+
+
+def build_row(markdown_row, db_pick=None, game_ctx=None):
     db_result = result_from_db(getattr(db_pick, "result", None)) if db_pick else ""
     result_label_value = markdown_row.get("result_label") or db_result
     row = {
@@ -582,6 +742,9 @@ def build_row(markdown_row, db_pick=None):
         db_sport = getattr(db_pick, "sport", None)
         db_expert = getattr(db_pick, "expert_name", None)
         db_pick_text = getattr(db_pick, "pick_text", None)
+        db_sd_id = getattr(db_pick, "sports_data_id", None)
+        db_prop = getattr(db_pick, "prop", None)
+        db_summary = getattr(db_pick, "ai_summary", None)
 
         if db_mid:
             row["mid"] = db_mid
@@ -593,6 +756,45 @@ def build_row(markdown_row, db_pick=None):
             row["expert_name"] = db_expert
         if db_pick_text:
             row["pick_text"] = db_pick_text
+        if db_sd_id:
+            row["sports_data_id"] = db_sd_id
+        if db_prop is not None:
+            row["is_prop"] = bool(db_prop)
+        if db_summary:
+            row["ai_summary"] = db_summary
+
+    raw_pt = row.get("pick_text") or ""
+    clean_pt = strip_markdown_links(raw_pt)
+    clean_pt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', clean_pt)
+    clean_pt = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', clean_pt)
+    clean_pt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_pt).strip()
+    row["clean_pick_text"] = clean_pt
+
+    raw_prop = row.get("is_prop", False)
+    is_prop = is_prop_pick(clean_pt or raw_pt, raw_prop)
+    row["is_prop"] = is_prop
+
+    market, pick, prop_detected = resolve_pick_analysis_target(clean_pt or raw_pt, is_prop, game_ctx)
+    row["analysis_market"] = market
+    row["analysis_pick"] = pick
+
+    sd_id = row.get("sports_data_id")
+    if is_prop or prop_detected:
+        row["analysis_button_state"] = "prop_disabled"
+        row["analysis_url"] = ""
+        row["button_text"] = "Prop"
+    elif not sd_id or not game_ctx:
+        row["analysis_button_state"] = "unlinked_disabled"
+        row["analysis_url"] = ""
+        row["button_text"] = "No Game"
+    else:
+        row["analysis_button_state"] = "active"
+        try:
+            row["analysis_url"] = reverse("game_analysis_detail", args=[sd_id, market, pick])
+        except Exception:
+            row["analysis_url"] = f"/games/{sd_id}/{market}/{pick}/"
+        has_scores = row.get("average_score") is not None
+        row["button_text"] = "View Analysis →" if has_scores else "Analyze →"
 
     row["result_label"] = result_label_value
     row["result_class"] = result_class(result_label_value)
@@ -601,10 +803,11 @@ def build_row(markdown_row, db_pick=None):
     return row
 
 
-def merge_vsin_picks(markdown_rows, db_rows):
+def merge_vsin_picks(markdown_rows, db_rows, games_map=None):
     from datetime import datetime
     now_dt = datetime.now()
     db_by_mid = {pick.mid: pick for pick in db_rows if getattr(pick, "mid", None) is not None}
+    games_map = games_map or {}
     rows = []
     seen = set()
 
@@ -613,7 +816,9 @@ def merge_vsin_picks(markdown_rows, db_rows):
         db_pick = db_by_mid.get(mid)
         if mid is not None:
             seen.add(mid)
-        built = build_row(markdown_row, db_pick)
+        sd_id = getattr(db_pick, "sports_data_id", None) if db_pick else markdown_row.get("sports_data_id")
+        game_ctx = games_map.get(sd_id) if sd_id else None
+        built = build_row(markdown_row, db_pick, game_ctx)
         if not built.get("created_at"):
             built["created_at"] = now_dt
         rows.append(built)
@@ -621,7 +826,9 @@ def merge_vsin_picks(markdown_rows, db_rows):
     for db_pick in db_rows:
         if db_pick.mid in seen:
             continue
-        built = build_row({}, db_pick)
+        sd_id = getattr(db_pick, "sports_data_id", None)
+        game_ctx = games_map.get(sd_id) if sd_id else None
+        built = build_row({}, db_pick, game_ctx)
         # Skip historical dummy DB rows that have no pick text or expert name
         if built.get("pick_text") or built.get("expert_name"):
             rows.append(built)

@@ -569,7 +569,7 @@ def _run_refresh_main(args):
                     window_msg = "all open / in-progress games"
                 else:
                     cursor.execute(
-                        f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes') {order_clause}",
+                        f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) AND ((date::time = '00:00:00' AND date::date = CURRENT_DATE) OR (date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes'))) {order_clause}",
                         (args.within_minutes,),
                     )
                     window_msg = f"starting within {args.within_minutes}m or in-progress / unfinalized (last 30 minutes)"

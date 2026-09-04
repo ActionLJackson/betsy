@@ -1071,7 +1071,14 @@ class VsinViewsAndPropMatchingTests(TestCase):
         data = response.json()
         self.assertTrue("success" in data or "error" in data)
 
-    def test_prop_player_team_matching(self):
+    @patch("urllib.request.urlopen")
+    def test_prop_player_team_matching(self, mock_urlopen):
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps({
+            "query": {"search": [{"snippet": "Aaron Judge plays for the New York Yankees", "title": "Aaron Judge"}]}
+        }).encode("utf-8")
+        mock_resp.__enter__.return_value = mock_resp
+        mock_urlopen.return_value = mock_resp
         from splits_helper import resolve_prop_player_team_game
         candidates = [
             (1, "2026-07-25", "MLB", "New York Yankees", "Boston Red Sox", "20260725MLB00001"),
@@ -1079,6 +1086,47 @@ class VsinViewsAndPropMatchingTests(TestCase):
         matched = resolve_prop_player_team_game(candidates, "MLB", "Aaron Judge Over 0.5 HRs")
         self.assertIsNotNone(matched)
         self.assertEqual(matched[3], "New York Yankees")
+
+    def test_vsin_pick_analysis_target_and_active_models(self):
+        from sports.vsin import resolve_pick_analysis_target, build_row, is_prop_pick
+        game = {
+            "id": 2514837,
+            "home_team": "Alexander Bublik",
+            "away_team": "Tommy Paul",
+            "sport": "TEN"
+        }
+        # 1. Moneyline home match
+        pick_text = "US Open - Money Line - Alexander Bublik ( +148 ) vs Tommy Paul"
+        self.assertFalse(is_prop_pick(pick_text))
+        mkt, pick, is_p = resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=game)
+        self.assertEqual(mkt, "moneyline")
+        self.assertEqual(pick, "home")
+        self.assertFalse(is_p)
+
+        # 2. Player prop detection
+        prop_text = "Logan Gilbert (Mariners) OVER 7.5 [ Strikeouts ] (+215)"
+        self.assertTrue(is_prop_pick(prop_text))
+        mkt, pick, is_p = resolve_pick_analysis_target(prop_text, is_prop=True, game_ctx=game)
+        self.assertTrue(is_p)
+
+        # 3. Game total detection
+        total_text = "San Jose ST at E Michigan - UNDER (56) (-110)"
+        self.assertFalse(is_prop_pick(total_text))
+        mkt, pick, is_p = resolve_pick_analysis_target(total_text, is_prop=False, game_ctx=game)
+        self.assertEqual(mkt, "total")
+        self.assertEqual(pick, "under")
+
+        # 4. Verify build_row uses exactly the 5 active models and builds the correct URL
+        row = build_row(
+            {"mid": 857153, "pick_text": pick_text, "sports_data_id": 2514837},
+            db_pick=None,
+            game_ctx=game
+        )
+        self.assertEqual(row["analysis_button_state"], "active")
+        self.assertEqual(row["analysis_url"], "/betsy/games/2514837/moneyline/home/")
+        provider_keys = [p["key"] for p in row["providers"]]
+        self.assertEqual(provider_keys, ["openai", "gemini", "gpt_oss", "claude", "grok"])
+        self.assertNotIn("kimi", provider_keys)
 
     def test_signup_get(self):
         client = Client()
@@ -3414,7 +3462,10 @@ class ParallelModelExecutionTests(TestCase):
 
     def test_claude_fable_robust_json_parsing(self):
         import importlib.util
-        spec = importlib.util.spec_from_file_location("claude_fable", "claude/claude-fable.py")
+        from pathlib import Path
+        repo_dir = Path(settings.BASE_DIR).resolve().parent
+        fable_path = repo_dir / "claude" / "claude-fable.py"
+        spec = importlib.util.spec_from_file_location("claude_fable", str(fable_path))
         cf = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cf)
 
@@ -3425,24 +3476,24 @@ class ParallelModelExecutionTests(TestCase):
             "```json\n"
             "{\n"
             '  "analysis": "Correct side, wrong price. Colorado live dog.",\n'
-            '  "prediction": "lean_disagree",\n'
-            '  "confidence_score": 4.2,\n'
+            '  "prediction_value": 4.2,\n'
+            '  "confidence": "confident",\n'
             '  "supporting_factors": ["Point 1", "Point 2"],\n'
             '  "keyword": ""\n'
             "}\n"
             "```\n\n"
-            "Confidence: medium confidence\n"
-            "Playablity Score: 4.2\n"
+            "Confidence: confident\n"
+            "Prediction Value: 4.2/10\n"
         )
         pred = cf.extract_prediction_or_fallback(sample)
         self.assertIsNotNone(pred)
-        self.assertEqual(pred["confidence_score"], 4.2)
-        self.assertEqual(pred["prediction"], "lean_disagree")
+        self.assertEqual(pred["prediction_value"], 4.2)
+        self.assertEqual(pred["confidence"], "confident")
         self.assertEqual(len(pred["supporting_factors"]), 2)
 
         resp = cf.build_response_text(pred)
-        self.assertIn("Confidence: 4.2/10", resp)
-        self.assertIn("lean_disagree", resp)
+        self.assertIn("Confidence: confident", resp)
+        self.assertIn("Prediction Value: 4.2/10", resp)
 
 
 class PublicPaidUserTests(TestCase):

@@ -775,7 +775,8 @@ def main():
                             db_id,
                         ))
                         if cur.rowcount > 0:
-                            print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {db_date}")
+                            display_dt = pikkit_tennis_dt if pikkit_tennis_dt is not None else db_date
+                            print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {display_dt}")
                             updated += 1
                             if is_final_bool and home_team_points is not None and away_team_points is not None:
                                 try:

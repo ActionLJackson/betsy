@@ -18,20 +18,20 @@ PREDICTION_SCHEMA = {
             "type": "string",
             "description": "Concise handicap analysis with the strongest reasons for and against the bet.",
         },
-        "prediction": {
+        "prediction_value": {
             "type": "number",
             "description": "A 0-10 rating of the overall stance on the bet, a reflection of the EXPECTED VALUE (+EV) and ROI of the wager relative to the odds, where 10 is strongest positive value / ROI and 1 is strongest negative value. For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; rate based on expected value vs fair price.",
         },
-        "confidence_": {
+        "confidence": {
             "type": "string",
             "enum": [
-                "strong_agree",
-                "lean_agree",
+                "very confident",
+                "confident",
                 "neutral",
-                "lean_disagree",
-                "strong_disagree",
+                "low confidence",
+                "very low confidence",
             ],
-            "description": "A 0-10 rating reflecting the model's confidence in its prediction based on how strong the supporting evidence is, and how subtle the factors may be that they aren't baked into the line already.  Not based on how likely the prediction is to hit.  You can have a high confidence score with a low prediction value, and vice versa.",
+            "description": "An enum string ( very confident, confident, neutral, low confidence, very low confidence ) rating reflecting the model's confidence in its prediction based on how strong the supporting evidence is, and how subtle the factors may be that they aren't baked into the line already.  Not based on how likely the prediction is to hit.  You can have a high confidence score with a low prediction value, and vice versa.",
         },
         "supporting_factors": {
             "type": "array",
@@ -46,8 +46,8 @@ PREDICTION_SCHEMA = {
     },
     "required": [
         "analysis",
-        "prediction",
-        "confidence_score",
+        "prediction_value",
+        "confidence",
         "supporting_factors",
         "keyword",
     ],
@@ -93,15 +93,31 @@ def build_input_text(prompt, context_blocks):
     return context_text + "\n\n" + prompt
 
 def build_response_text(prediction):
-    score = prediction.get("confidence_score", 0)
+    # prediction_value is the 0-10 rating of EV / ROI
+    score = prediction.get("prediction_value")
+    if score is None:
+        score = prediction.get("score")
+    if score is None:
+        score = prediction.get("confidence_score", 0)
+    try:
+        score_val = float(score)
+        score_str = f"{score_val:.1f}" if score_val % 1 != 0 else f"{int(score_val)}"
+    except (ValueError, TypeError):
+        score_str = "0"
+
+    # confidence is the enum string (very confident, confident, etc.)
+    confidence = prediction.get("confidence")
+    if not confidence or isinstance(confidence, (int, float)):
+        confidence = prediction.get("confidence_level") or "neutral"
+
     keyword = prediction.get("keyword", "")
     factors = prediction.get("supporting_factors") or []
 
     lines = [
         prediction.get("analysis", "").strip(),
         "",
-        f"Confidence: {score}/10",
-        f"Prediction: {prediction.get('prediction', 'neutral')}",
+        f"Confidence: {confidence}",
+        f"Prediction Value: {score_str}/10",
     ]
     if factors:
         lines.extend(["", "Supporting factors:"])
@@ -130,6 +146,127 @@ def resolve_effort(state_file: Path) -> str:
     return "xhigh"
 
 
+def normalize_prediction_dict(data, raw_text=""):
+    if not isinstance(data, dict):
+        return data
+
+    # 1. Extract numeric prediction_value (0-10)
+    score = None
+    for k in ("prediction_value", "score", "playability_score", "rating"):
+        if k in data and isinstance(data[k], (int, float)):
+            score = float(data[k])
+            break
+
+    if score is None:
+        if "prediction" in data and isinstance(data["prediction"], (int, float)):
+            score = float(data["prediction"])
+        elif "confidence_score" in data and isinstance(data["confidence_score"], (int, float)):
+            score = float(data["confidence_score"])
+        elif "confidence" in data and isinstance(data["confidence"], (int, float)):
+            score = float(data["confidence"])
+
+    # Fallback to search in raw text
+    if score is None:
+        m_score = re.search(
+            r'(?:Prediction Value|Playability Score|Playablity Score|Confidence Score|score|rating)\s*:?\s*(\d+(?:\.\d+)?)(?:\s*/\s*10)?',
+            raw_text or str(data),
+            re.IGNORECASE
+        )
+        if m_score:
+            try:
+                score = float(m_score.group(1))
+            except ValueError:
+                score = None
+
+    if score is None:
+        m_conf_num = re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', raw_text or str(data))
+        if m_conf_num:
+            try:
+                score = float(m_conf_num.group(1))
+            except ValueError:
+                score = None
+
+    if score is None:
+        if data.get("keyword") == "MAD_GOOD_BET" or "MAD_GOOD_BET" in raw_text:
+            score = 8.0
+        elif data.get("keyword") == "VERY_BAD_BET" or "VERY_BAD_BET" in raw_text:
+            score = 2.0
+        else:
+            score = 5.0
+
+    score = max(0.0, min(10.0, round(score, 1)))
+
+    # 2. Extract confidence enum string
+    confidence = None
+    for k in ("confidence", "confidence_level", "confidence_"):
+        if k in data and isinstance(data[k], str) and data[k].strip():
+            confidence = data[k].strip().lower()
+            break
+
+    # If confidence was not provided as string, but 'prediction' was a string stance (legacy):
+    if confidence is None and "prediction" in data and isinstance(data["prediction"], str):
+        confidence = data["prediction"].strip().lower()
+
+    valid_confidences = {
+        "very confident": "very confident",
+        "confident": "confident",
+        "neutral": "neutral",
+        "low confidence": "low confidence",
+        "very low confidence": "very low confidence",
+        # Synonyms / mappings
+        "high confidence": "very confident",
+        "medium confidence": "confident",
+        "small lean": "neutral",
+        "lean": "neutral",
+        "very little to no confidence": "very low confidence",
+        "strong_agree": "very confident",
+        "lean_agree": "confident",
+        "lean_disagree": "low confidence",
+        "strong_disagree": "very low confidence",
+    }
+
+    if confidence in valid_confidences:
+        confidence = valid_confidences[confidence]
+    else:
+        m_conf = re.search(
+            r'Confidence\s*:\s*(very confident|confident|neutral|low confidence|very low confidence|medium confidence|small lean|very little to no confidence[a-z ]*)',
+            raw_text or str(data),
+            re.IGNORECASE
+        )
+        if m_conf:
+            raw_c = m_conf.group(1).lower().strip()
+            confidence = valid_confidences.get(raw_c, "neutral")
+        else:
+            confidence = "neutral"
+
+    # Supporting factors
+    factors = data.get("supporting_factors")
+    if not isinstance(factors, list):
+        factors = []
+
+    # Keyword
+    keyword = data.get("keyword") or ""
+    if keyword not in ("MAD_GOOD_BET", "VERY_BAD_BET"):
+        if "MAD_GOOD_BET" in raw_text:
+            keyword = "MAD_GOOD_BET"
+        elif "VERY_BAD_BET" in raw_text:
+            keyword = "VERY_BAD_BET"
+        else:
+            keyword = ""
+
+    analysis = data.get("analysis") or raw_text or ""
+
+    return {
+        "analysis": analysis,
+        "prediction_value": score,
+        "confidence": confidence,
+        "confidence_score": score,  # for backward compatibility
+        "prediction": data.get("prediction") if isinstance(data.get("prediction"), str) else score,  # for backward compatibility
+        "supporting_factors": factors,
+        "keyword": keyword,
+    }
+
+
 def extract_prediction_or_fallback(result_text):
     if not result_text or not result_text.strip():
         return None
@@ -139,8 +276,8 @@ def extract_prediction_or_fallback(result_text):
     # 1. Direct JSON parse
     try:
         data = json.loads(cleaned)
-        if isinstance(data, dict) and ("analysis" in data or "confidence_score" in data or "prediction" in data):
-            return data
+        if isinstance(data, dict) and ("analysis" in data or "prediction_value" in data or "confidence" in data or "confidence_score" in data or "prediction" in data):
+            return normalize_prediction_dict(data, cleaned)
     except Exception:
         pass
 
@@ -150,7 +287,7 @@ def extract_prediction_or_fallback(result_text):
         try:
             data = json.loads(json_block_match.group(1).strip())
             if isinstance(data, dict):
-                return data
+                return normalize_prediction_dict(data, cleaned)
         except Exception:
             pass
 
@@ -162,7 +299,7 @@ def extract_prediction_or_fallback(result_text):
         try:
             data = json.loads(candidate)
             if isinstance(data, dict):
-                return data
+                return normalize_prediction_dict(data, cleaned)
         except Exception:
             pass
 
@@ -170,14 +307,18 @@ def extract_prediction_or_fallback(result_text):
     for m in re.finditer(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', cleaned):
         try:
             data = json.loads(m.group(0))
-            if isinstance(data, dict) and ("analysis" in data or "confidence_score" in data):
-                return data
+            if isinstance(data, dict) and ("analysis" in data or "confidence_score" in data or "prediction_value" in data or "confidence" in data):
+                return normalize_prediction_dict(data, cleaned)
         except Exception:
             pass
 
     # 5. Fallback: Parse non-JSON or mixed text directly into structured format
     score = None
-    m_score = re.search(r'(?:Playablity Score|Playability Score|Confidence Score|score|rating)\s*:?\s*(\d+(?:\.\d+)?)(?:\s*/\s*10)?', cleaned, re.IGNORECASE)
+    m_score = re.search(
+        r'(?:Prediction Value|Playability Score|Playablity Score|Confidence Score|score|rating)\s*:?\s*(\d+(?:\.\d+)?)(?:\s*/\s*10)?',
+        cleaned,
+        re.IGNORECASE
+    )
     if m_score:
         try:
             score = float(m_score.group(1))
@@ -200,18 +341,15 @@ def extract_prediction_or_fallback(result_text):
         else:
             score = 5.0
 
-    prediction_stance = "neutral"
-    m_pred = re.search(r'(?:Prediction|Stance)\s*:\s*([a-z_]+)', cleaned, re.IGNORECASE)
-    if m_pred:
-        prediction_stance = m_pred.group(1).lower()
-    elif score >= 7.0:
-        prediction_stance = "strong_agree"
-    elif score >= 6.0:
-        prediction_stance = "lean_agree"
-    elif score <= 3.0:
-        prediction_stance = "strong_disagree"
-    elif score <= 4.5:
-        prediction_stance = "lean_disagree"
+    confidence = "neutral"
+    m_conf = re.search(
+        r'Confidence\s*:\s*(very confident|confident|neutral|low confidence|very low confidence|medium confidence|small lean|very little to no confidence[a-z ]*)',
+        cleaned,
+        re.IGNORECASE
+    )
+    if m_conf:
+        raw_c = m_conf.group(1).lower().strip()
+        confidence = raw_c
 
     keyword = ""
     if "MAD_GOOD_BET" in cleaned:
@@ -219,13 +357,22 @@ def extract_prediction_or_fallback(result_text):
     elif "VERY_BAD_BET" in cleaned:
         keyword = "VERY_BAD_BET"
 
-    return {
-        "analysis": cleaned,
-        "prediction": prediction_stance,
-        "confidence_score": score,
+    clean_analysis = re.sub(
+        r'\n+(?:Confidence|Prediction Value|Playability Score|Playablity Score)\s*:.*$',
+        '',
+        cleaned,
+        flags=re.IGNORECASE | re.DOTALL
+    ).strip()
+    if keyword and clean_analysis.endswith(keyword):
+        clean_analysis = clean_analysis[:-len(keyword)].strip()
+
+    return normalize_prediction_dict({
+        "analysis": clean_analysis or cleaned,
+        "prediction_value": score,
+        "confidence": confidence,
         "supporting_factors": [],
         "keyword": keyword,
-    }
+    }, cleaned)
 
 
 def generate():
@@ -260,10 +407,9 @@ def generate():
         "- Do NOT penalize moneyline underdogs (e.g. +150, +250, +400) simply because their win probability is lower; evaluate whether the plus-money payout offers significant positive expected value (+EV) compared to the true fair probability.\n"
         "- Conversely, a heavy favorite (-300) with a 72% chance to win is negative EV (-4% ROI) and should receive a lower score.\n\n"
         "If you strongly agree this a good value bet, emit the keyword MAD_GOOD_BET at the end, score should be 7.5+\n"
-        "If you strongly disagree, emit VERY_BAD_BET at the end, score should be 2.5 or less\n"
         "At the very end of your response, output:\n"
-        "Confidence: [very confident / medium confidence / small lean / neutral / very little to no confidence in this prediction]\n"
-        "Playablity Score: [0.0 to 10.0] (where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement play the opposite aggressively)\n\n"
+        "Confidence: [very confident / confident / neutral / low confidence / very low confidence]\n"
+        "Prediction Value: [0.0 to 10.0] (where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement play the opposite aggressively)\n\n"
     f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 

@@ -86,7 +86,9 @@ from .vsin import (
     get_last_refreshed_info,
     load_vsin_markdown_stream,
     merge_vsin_picks,
+    provider_rows,
     refresh_vsin_picks_no_slack,
+    score_label,
     summarize_vsin_rows,
 )
 
@@ -935,19 +937,79 @@ def vsin_picks(request):
     db_rows = []
     db_warning = ""
 
+    markdown_mids = [r.get("mid") for r in markdown_rows if r.get("mid")]
+
     try:
         if selected_tab == "historical":
             if days_int > 0:
                 cutoff_dt = timezone.now() - timedelta(days=days_int)
-                db_rows = list(VsinPick.objects.filter(created_at__gte=cutoff_dt).order_by("-created_at", "-mid"))
+                db_rows = list(VsinPick.objects.filter(Q(created_at__gte=cutoff_dt) | Q(mid__in=markdown_mids)).order_by("-created_at", "-mid"))
             else:
                 db_rows = list(VsinPick.objects.all().order_by("-created_at", "-mid"))
         else:
-            db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:500])
+            db_rows = list(VsinPick.objects.filter(Q(mid__in=markdown_mids) | Q(created_at__gte=timezone.now() - timedelta(days=3))).order_by("-created_at", "-mid")[:1000])
     except DatabaseError as exc:
         db_warning = f"VSiN pick table unavailable: {exc}"
+        try:
+            db_rows = list(VsinPick.objects.order_by("-created_at", "-mid")[:500])
+        except Exception:
+            db_rows = []
 
-    all_rows = merge_vsin_picks(markdown_rows, db_rows)
+    # Gather sports_data_ids across db_rows and markdown_rows
+    db_by_mid = {pick.mid: pick for pick in db_rows if getattr(pick, "mid", None) is not None}
+    all_sd_ids = set()
+    for mr in markdown_rows:
+        mid = mr.get("mid")
+        dbp = db_by_mid.get(mid)
+        sd_id = getattr(dbp, "sports_data_id", None) if dbp else mr.get("sports_data_id")
+        if sd_id and sd_id > 0:
+            all_sd_ids.add(sd_id)
+    for dbp in db_rows:
+        if dbp.sports_data_id and dbp.sports_data_id > 0:
+            all_sd_ids.add(dbp.sports_data_id)
+
+    # Batch fetch game contexts from sports.data
+    games_map = {}
+    if all_sd_ids:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT id, home_team, away_team, sport FROM sports.data WHERE id = ANY(%s);",
+                (list(all_sd_ids),)
+            )
+            for gid, h, a, s in cur.fetchall():
+                games_map[gid] = {"id": gid, "home_team": h, "away_team": a, "sport": s}
+
+    all_rows = merge_vsin_picks(markdown_rows, db_rows, games_map=games_map)
+
+    # Auto-sync existing completed snapshots for picks missing average_score
+    missing_scores = [
+        r for r in all_rows
+        if r.get("sports_data_id") and r.get("analysis_market") and r.get("analysis_pick") and r.get("average_score") is None
+    ]
+    if missing_scores:
+        from .models import GameAnalysisSnapshot
+        from .analysis import sync_snapshot_to_temp_picks
+        sd_keys = {(r["sports_data_id"], r["analysis_market"], r["analysis_pick"]): r for r in missing_scores}
+        snaps = GameAnalysisSnapshot.objects.filter(
+            sports_data_id__in=[k[0] for k in sd_keys],
+        ).order_by("-created_at")
+        synced_keys = set()
+        for snap in snaps:
+            key = (snap.sports_data_id, snap.market, snap.pick)
+            if key in sd_keys and key not in synced_keys:
+                sync_snapshot_to_temp_picks(snap)
+                synced_keys.add(key)
+        if synced_keys:
+            updated_picks = {p.mid: p for p in VsinPick.objects.filter(mid__in=[r["mid"] for r in missing_scores if r.get("mid")])}
+            for r in all_rows:
+                mid = r.get("mid")
+                if mid in updated_picks:
+                    p = updated_picks[mid]
+                    r["providers"] = provider_rows(p)
+                    r["average_score"] = p.average_score
+                    r["average_score_label"] = score_label(p.average_score)
+                    if p.average_score is not None and r.get("button_text") == "Analyze →":
+                        r["button_text"] = "View Analysis →"
 
     # Collect available sport choices dynamically
     available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))

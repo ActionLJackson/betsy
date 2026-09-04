@@ -447,6 +447,8 @@ class VsinPick(models.Model):
     prediction_kimi_text = models.TextField(null=True, blank=True)
     prediction_gpt_oss_text = models.TextField(null=True, blank=True)
     gpt_oss_text = models.TextField(null=True, blank=True)
+    sports_data_id = models.IntegerField(null=True, blank=True)
+    ai_summary = models.TextField(null=True, blank=True)
 
     class Meta:
         managed = False
