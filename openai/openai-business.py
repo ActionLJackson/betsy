@@ -9,7 +9,7 @@ from openai import OpenAI
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODELS = ("gpt-5.6-luna","gpt-5.6-sol", "gpt-5.6-terra")
+DEFAULT_MODELS = ("gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -118,20 +118,27 @@ def build_input(input_text):
 
 
 def supports_reasoning(model):
-    return model.startswith("o") or model.startswith("gpt-5")
+    return model.startswith("o") or model.startswith("gpt-5") or model.startswith("gpt-6")
+
+
+def normalize_model(model_name: str) -> str:
+    cleaned = model_name.strip().lower().replace(" ", "-")
+    if "astra" in cleaned or "6.0" in cleaned or "gpt-6" in cleaned:
+        return "gpt-6-astra"
+    return model_name.strip()
 
 
 def model_candidates():
     configured_candidates = os.environ.get("OPENAI_MODEL_CANDIDATES", "")
     if configured_candidates.strip():
         return [
-            model.strip()
+            normalize_model(model)
             for model in configured_candidates.split(",")
             if model.strip()
         ]
 
     configured_model = os.environ.get("OPENAI_MODEL", "").strip()
-    candidates = ([configured_model] if configured_model else []) + list(DEFAULT_MODELS)
+    candidates = ([normalize_model(configured_model)] if configured_model else []) + list(DEFAULT_MODELS)
     return list(dict.fromkeys(candidates))
 
 

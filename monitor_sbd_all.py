@@ -54,12 +54,10 @@ WITH candidate AS (
     AND (is_final IS NOT TRUE)
     AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
     AND date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
-    ORDER BY
-        CASE WHEN sbd_id = %(sbd_id)s THEN 0 ELSE 1 END,
-        CASE WHEN dk_id IS NOT NULL AND dk_id <> '' THEN 0 ELSE 1 END,
-        abs(extract(epoch FROM (date - %(game_time)s::timestamp))),
-        id
-    LIMIT 1
+    AND (
+        %(max_time_diff_seconds)s IS NULL
+        OR abs(extract(epoch FROM (date - %(game_time)s::timestamp))) <= %(max_time_diff_seconds)s
+    )
 )
 UPDATE sports.data AS target
 SET tickets_sbd = %(tickets_spread)s,

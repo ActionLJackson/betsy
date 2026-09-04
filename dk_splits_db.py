@@ -29,8 +29,16 @@ WITH candidate AS (
     WHERE (%(dk_id)s IS NOT NULL AND existing.dk_id = %(dk_id)s)
        OR (
             existing.date::date = %(game_date)s::date
-        AND existing.away_team = %(away_team)s
-        AND existing.home_team = %(home_team)s
+        AND (
+            (existing.away_team = %(away_team)s AND existing.home_team = %(home_team)s)
+            OR (
+                REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(existing.away_team), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
+                = REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(%(away_team)s), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
+                AND
+                REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(existing.home_team), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
+                = REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(%(home_team)s), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
+            )
+        )
        )
     ORDER BY
         CASE WHEN %(dk_id)s IS NOT NULL AND existing.dk_id = %(dk_id)s THEN 0 ELSE 1 END,

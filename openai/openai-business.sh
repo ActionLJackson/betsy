@@ -74,8 +74,22 @@ for f in "${LOCAL_FILES[@]}"; do
   fi
 done
 
+# Normalize model names / aliases to official Codex slugs
+normalize_model_slug() {
+  local raw="$1"
+  local cleaned
+  cleaned=$(echo "$raw" | tr '[:upper:]' '[:lower:]' | tr -s ' ' '-' | tr -d '"' | tr -d "'")
+  case "$cleaned" in
+    *astra*|*6.0*|*gpt-6*) echo "gpt-6-astra" ;;
+    *sol*|*5.6-sol*) echo "gpt-5.6-sol" ;;
+    *luna*|*5.6-luna*) echo "gpt-5.6-luna" ;;
+    *terra*|*5.6-terra*) echo "gpt-5.6-terra" ;;
+    *) echo "$raw" ;;
+  esac
+}
+
 # Use the exact lowercase slugs exposed by the local Codex model catalog.
-DEFAULT_MODEL_CANDIDATES="gpt-5.6-sol,gpt-5.6-luna,gpt-5.6-terra"
+DEFAULT_MODEL_CANDIDATES="gpt-6-astra,gpt-5.6-sol,gpt-5.6-luna,gpt-5.6-terra"
 
 # Normalize reasoning effort to valid OpenAI Codex enum values
 case "${OPENAI_REASONING_EFFORT:-high}" in
@@ -99,7 +113,8 @@ fi
 if [ -n "${OPENAI_MODEL_CANDIDATES:-}" ]; then
   MODEL_LIST="$OPENAI_MODEL_CANDIDATES"
 elif [ -n "${OPENAI_MODEL:-}" ]; then
-  MODEL_LIST="$OPENAI_MODEL,$DEFAULT_MODEL_CANDIDATES"
+  RESOLVED_MODEL=$(normalize_model_slug "$OPENAI_MODEL")
+  MODEL_LIST="$RESOLVED_MODEL,$DEFAULT_MODEL_CANDIDATES"
 else
   MODEL_LIST="$DEFAULT_MODEL_CANDIDATES"
 fi
@@ -109,6 +124,7 @@ MODEL_USED=""
 for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   MODEL="${RAW_MODEL#"${RAW_MODEL%%[![:space:]]*}"}"
   MODEL="${MODEL%"${MODEL##*[![:space:]]}"}"
+  MODEL=$(normalize_model_slug "$MODEL")
   [ -n "$MODEL" ] || continue
 
   echo "Trying OpenAI Codex model: $MODEL (reasoning: $REASONING_EFFORT, web_search: $WEB_SEARCH_MODE)"

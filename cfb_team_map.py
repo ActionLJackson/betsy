@@ -65,7 +65,7 @@ CFB_CUSTOM_MAP = {
     "BC": ["BOSTON COLLEGE", "EAGLES", "BC"],
     "SYR": ["SYRACUSE", "ORANGE", "SYR"],
     "SMU": ["SMU", "SOUTHERN METHODIST", "MUSTANGS"],
-    "STAN": ["STANFORD", "CARDINAL", "STAN"],
+    "STAN": ["STANFORD", "STANFORD CARDINAL", "CARDINAL", "STAN"],
     "CAL": ["CALIFORNIA", "GOLDEN BEARS", "CAL"],
 
     # Big 12
@@ -98,7 +98,6 @@ CFB_CUSTOM_MAP = {
     "USU": ["UTAH STATE", "UTAH ST", "AGGIES", "USU"],
     "WYO": ["WYOMING", "COWBOYS", "WYO"],
     "HAW": ["HAWAII", "HAWAII RAINBOW WARRIORS", "RAINBOW WARRIORS", "HAW", "UH"],
-    "STAN": ["STANFORD", "STANFORD CARDINAL", "CARDINAL", "STAN"],
     "EMU": ["EASTERN MICHIGAN", "E MICHIGAN", "EASTERN MICHIGAN EAGLES", "E MICHIGAN EAGLES", "EAGLES", "EMU"],
     "SAC": ["SACRAMENTO STATE", "SACRAMENTO ST", "SAC STATE", "CS SACRAMENTO", "CAL STATE SACRAMENTO", "HORNETS", "SAC"],
     "UCD": ["UC DAVIS", "UC-DAVIS", "UC - DAVIS", "AGGIES", "UCD", "DAVIS"],
@@ -156,7 +155,6 @@ CFB_CUSTOM_MAP = {
     "NIU": ["NORTHERN ILLINOIS", "NORTHERN IL", "NO ILLINOIS", "N ILLINOIS", "HUSKIES", "NIU"],
     "WMU": ["WESTERN MICHIGAN", "W MICHIGAN", "BRONCOS", "WMU"],
     "CMU": ["CENTRAL MICHIGAN", "C MICHIGAN", "CHIPPEWAS", "CMU"],
-    "EMU": ["EASTERN MICHIGAN", "E MICHIGAN", "EAGLES", "EMU"],
     "BALL": ["BALL STATE", "BALL ST", "CARDINALS", "BALL", "BSU"],
     "KENT": ["KENT STATE", "KENT ST", "GOLDEN FLASHES", "KENT", "KSU"],
     "CONN": ["UCONN", "CONNECTICUT", "HUSKIES", "CONN"],
@@ -174,7 +172,6 @@ CFB_CUSTOM_MAP = {
     "IDHO": ["IDAHO", "VANDALS", "IDHO", "UI"],
     "IDST": ["IDAHO STATE", "IDAHO ST", "BENGALS", "IDST", "ISU"],
     "WEB": ["WEBER STATE", "WEBER ST", "WILDCATS", "WEB", "WSU"],
-    "UCD": ["UC DAVIS", "UC-DAVIS", "UC - DAVIS", "AGGIES", "UCD", "DAVIS"],
     "EWU": ["EASTERN WASHINGTON", "E WASHINGTON", "EAGLES", "EWU"],
     "NAU": ["NORTHERN ARIZONA", "N ARIZONA", "LUMBERJACKS", "NAU"],
     "UNCO": ["NORTHERN COLORADO", "N COLORADO", "BEARS", "UNCO", "UNC"],
@@ -249,6 +246,13 @@ CFB_CUSTOM_MAP = {
     "DSU": ["DELAWARE STATE", "DELAWARE ST", "HORNETS", "DSU"],
 }
 
+CFB_DIR_MAPS = [
+    ("EASTERN", "E"), ("WESTERN", "W"), ("SOUTHERN", "S"),
+    ("NORTHERN", "N"), ("CENTRAL", "C"), ("SOUTHEASTERN", "SE"),
+    ("NORTHWESTERN", "NW"), ("NORTHEASTERN", "NE"), ("SOUTHWESTERN", "SW"),
+    ("EAST", "E"), ("WEST", "W"), ("SOUTH", "S"), ("NORTH", "N")
+]
+
 
 def generate_dynamic_cfb_aliases(market, name, abbr):
     """
@@ -262,64 +266,66 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
     if abbr_clean:
         aliases.add(abbr_clean)
 
-    if market_clean:
-        aliases.add(market_clean)
-        clean_m = re.sub(r"[^\w\s]", " ", market_clean)
-        clean_m = " ".join(clean_m.split())
-        aliases.add(clean_m)
-
-        # State abbreviations
-        if " STATE" in market_clean:
-            aliases.add(market_clean.replace(" STATE", " ST"))
-            aliases.add(market_clean.replace(" STATE", " ST."))
-            aliases.add(market_clean.replace(" STATE", " St"))
-        if " ST" in market_clean:
-            aliases.add(market_clean.replace(" ST", " STATE"))
-
-        # Directional abbreviations
-        dir_maps = [
-            ("EASTERN ", "E "), ("WESTERN ", "W "), ("SOUTHERN ", "S "),
-            ("NORTHERN ", "N "), ("CENTRAL ", "C "), ("SOUTHEASTERN ", "SE "),
-            ("NORTHWESTERN ", "NW "), ("NORTHEASTERN ", "NE "), ("SOUTHWESTERN ", "SW "),
-            ("EAST ", "E "), ("WEST ", "W "), ("SOUTH ", "S "), ("NORTH ", "N ")
-        ]
-        for full_dir, short_dir in dir_maps:
-            if full_dir in market_clean:
-                s_name = market_clean.replace(full_dir, short_dir)
-                aliases.add(s_name)
-                if " STATE" in market_clean:
-                    aliases.add(s_name.replace(" STATE", " ST"))
-                    aliases.add(s_name.replace(" STATE", " ST."))
-            if short_dir in market_clean:
-                l_name = market_clean.replace(short_dir, full_dir)
-                aliases.add(l_name)
-                if " ST" in market_clean:
-                    aliases.add(l_name.replace(" ST", " STATE"))
-
-        # Hyphens, ampersands, punctuation
-        if "-" in market_clean:
-            aliases.add(market_clean.replace("-", " "))
-        if "&" in market_clean:
-            aliases.add(market_clean.replace("&", "AND"))
-            aliases.add(market_clean.replace("&", " "))
-
     if name_clean:
         aliases.add(name_clean)
         clean_n = re.sub(r"[^\w\s]", " ", name_clean)
         aliases.add(" ".join(clean_n.split()))
 
-    if market_clean and name_clean:
-        aliases.add(f"{market_clean} {name_clean}")
-        if " STATE" in market_clean:
-            aliases.add(f"{market_clean.replace(' STATE', ' ST')} {name_clean}")
+    market_variants = set()
+    if market_clean:
+        market_variants.add(market_clean)
+        clean_m = re.sub(r"[^\w\s]", " ", market_clean)
+        clean_m = " ".join(clean_m.split())
+        market_variants.add(clean_m)
+
+        # State variants
+        for m in list(market_variants):
+            if re.search(r"\bSTATE\b", m):
+                market_variants.add(re.sub(r"\bSTATE\b", "ST", m))
+                market_variants.add(re.sub(r"\bSTATE\b", "ST.", m))
+            if re.search(r"\bST\.?\b", m):
+                market_variants.add(re.sub(r"\bST\.?\b", "STATE", m))
+
+        # Florida / FL variants
+        for m in list(market_variants):
+            if "FLORIDA" in m:
+                market_variants.add(m.replace("FLORIDA", "FL"))
+            if re.search(r"\bFL\b", m):
+                market_variants.add(re.sub(r"\bFL\b", "FLORIDA", m))
+
+        # Directional variants (prefix-only or word-boundary)
+        for m in list(market_variants):
+            for full_dir, short_dir in CFB_DIR_MAPS:
+                if re.match(r"^" + full_dir + r"\b", m):
+                    market_variants.add(re.sub(r"^" + full_dir + r"\b", short_dir, m))
+                if re.match(r"^" + short_dir + r"\b", m):
+                    market_variants.add(re.sub(r"^" + short_dir + r"\b", full_dir, m))
+
+        # Re-apply state variants on directional results
+        for m in list(market_variants):
+            if re.search(r"\bSTATE\b", m):
+                market_variants.add(re.sub(r"\bSTATE\b", "ST", m))
+                market_variants.add(re.sub(r"\bSTATE\b", "ST.", m))
+            if re.search(r"\bST\.?\b", m):
+                market_variants.add(re.sub(r"\bST\.?\b", "STATE", m))
+
+    for m in market_variants:
+        aliases.add(m)
+        if name_clean:
+            aliases.add(f"{m} {name_clean}")
 
     # Check custom CFB mappings
     for k, custom_list in CFB_CUSTOM_MAP.items():
+        matched = False
         if abbr_clean and abbr_clean == k:
+            matched = True
+        elif market_variants and any(item.upper() in market_variants for item in custom_list):
+            matched = True
+        if matched:
             for item in custom_list:
-                aliases.add(item.upper())
-        elif market_clean and any(item.upper() in market_clean or market_clean in item.upper() for item in custom_list):
-            for item in custom_list:
-                aliases.add(item.upper())
+                item_u = item.upper()
+                aliases.add(item_u)
+                if name_clean and not any(part in item_u for part in name_clean.split()):
+                    aliases.add(f"{item_u} {name_clean}")
 
-    return [a for a in aliases if a]
+    return sorted([a for a in aliases if a])
