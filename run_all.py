@@ -29,6 +29,8 @@ import subprocess
 import time
 from zoneinfo import ZoneInfo
 
+from pikkit_lock import is_pikkit_busy
+
 
 def is_morning_seeding_window():
     """Checks if current US/Eastern time is between 7:00 AM and 7:15 AM EST/EDT."""
@@ -125,7 +127,12 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     }
 
     pikkit_bg = None
-    if bg_state is not None and bg_state.get("pikkit") is not None:
+    pikkit_busy, pikkit_meta = is_pikkit_busy()
+    if pikkit_busy:
+        pid = pikkit_meta.get("pid", "unknown")
+        caller = pikkit_meta.get("caller", "unknown")
+        print(f"\n⚡ Pikkit refresh is already active in background (PID: {pid}, caller: {caller}). Skipping background spawn...")
+    elif bg_state is not None and bg_state.get("pikkit") is not None:
         pikkit_entry = bg_state["pikkit"]
         if pikkit_entry["proc"].poll() is None:
             print(f"\n⚡ Pikkit refresh is already active in background (PID: {pikkit_entry['proc'].pid}). Continuing...")

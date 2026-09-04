@@ -3106,6 +3106,49 @@ class LiveInPlayTests(TestCase):
         res_live = client.get(url)
         content_live = res_live.content.decode("utf-8")
         self.assertIn('id="live-in-play-controls" style="display: inline-flex;', content_live)
+        self.assertIn("⚡ Run with live in-play context", content_live)
+
+        # When status=halftime and sport is NFL/CFB/NBA, Deep Think by Shared system is reflected
+        mock_fetch.return_value["status"] = "halftime"
+        mock_fetch.return_value["sport"] = "CFB"
+        res_halftime = client.get(url)
+        content_halftime = res_halftime.content.decode("utf-8")
+        self.assertIn('id="live-in-play-controls" style="display: inline-flex;', content_halftime)
+        self.assertIn("Deep Think in progress (Shared system)", content_halftime)
+        self.assertIn("Deep Think in progress by <strong>Shared system</strong>", content_halftime)
+        self.assertIn("disabled", content_halftime)
+
+    def test_check_halftime_deep_think_in_progress(self):
+        from sports.analysis import check_halftime_deep_think_in_progress
+
+        # Halftime in NFL, CFB, NBA indicates Deep Think in progress
+        self.assertTrue(check_halftime_deep_think_in_progress(101, game={"sport": "NFL", "status": "halftime"}))
+        self.assertTrue(check_halftime_deep_think_in_progress(102, game={"sport": "CFB", "status": "halftime"}))
+        self.assertTrue(check_halftime_deep_think_in_progress(103, game={"sport": "NBA", "status": "halftime"}))
+        self.assertTrue(check_halftime_deep_think_in_progress(104, game={"sport": "CFB", "status": "half"}))
+
+        # Other sports or statuses do not indicate automated halftime Deep Think
+        self.assertFalse(check_halftime_deep_think_in_progress(105, game={"sport": "MLB", "status": "halftime"}))
+        self.assertFalse(check_halftime_deep_think_in_progress(106, game={"sport": "NFL", "status": "2nd Quarter"}))
+        self.assertFalse(check_halftime_deep_think_in_progress(107, game={"sport": "NFL", "status": "final", "is_final": True}))
+
+        # If second_half_deep_think_status == "running" on a snapshot, it is in progress
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=888999,
+            market="spread",
+            pick="home",
+            selection_text="Test @ Test",
+            context_hash="hash888",
+            second_half_deep_think_status=GameAnalysisSnapshot.SECOND_HALF_STATUS_RUNNING,
+            second_half_deep_think_started_at=timezone.now(),
+        )
+        self.assertTrue(check_halftime_deep_think_in_progress(888999, game={"sport": "NFL", "status": "halftime"}, snapshot=snap))
+
+        # If already completed with text, no longer in progress
+        snap.second_half_deep_think_status = GameAnalysisSnapshot.SECOND_HALF_STATUS_COMPLETE
+        snap.second_half_deep_think_text = "Completed Deep Think."
+        snap.save()
+        self.assertFalse(check_halftime_deep_think_in_progress(888999, game={"sport": "NFL", "status": "halftime"}, snapshot=snap))
 
     def test_is_game_in_progress_logic(self):
         from sports.analysis import is_game_in_progress
@@ -3326,6 +3369,331 @@ class DKHomeLinesTestCase(TestCase):
             selection_text(game, "moneyline", "away"),
             "Colorado Buffaloes @ Georgia Tech Yellow Jackets - Colorado Buffaloes (+175) Moneyline"
         )
+
+
+class ParallelModelExecutionTests(TestCase):
+    def test_provider_cli_mapping(self):
+        from sports.analysis import PROVIDER_CLI_MAP
+        self.assertEqual(PROVIDER_CLI_MAP.get("openai"), "codex")
+        self.assertEqual(PROVIDER_CLI_MAP.get("claude"), "claude")
+        self.assertEqual(PROVIDER_CLI_MAP.get("grok"), "grok")
+        self.assertEqual(PROVIDER_CLI_MAP.get("gemini"), "agy")
+        self.assertEqual(PROVIDER_CLI_MAP.get("gpt_oss"), "agy")
+
+    def test_agy_execution_lock_context(self):
+        from sports.analysis import agy_execution_lock
+        with agy_execution_lock():
+            pass  # Successfully acquired and released
+
+    @patch("sports.analysis.run_attempt")
+    def test_run_attempts_executes_concurrently_in_threads(self, mock_run_attempt):
+        import time
+        import threading
+        from sports.analysis import run_attempts
+
+        active_threads = []
+        max_concurrent = [0]
+        lock = threading.Lock()
+
+        def slow_run_attempt(attempt_id):
+            with lock:
+                active_threads.append(attempt_id)
+                if len(active_threads) > max_concurrent[0]:
+                    max_concurrent[0] = len(active_threads)
+            time.sleep(0.05)
+            with lock:
+                active_threads.remove(attempt_id)
+
+        mock_run_attempt.side_effect = slow_run_attempt
+
+        run_attempts([101, 102, 103, 104])
+
+        self.assertEqual(mock_run_attempt.call_count, 4)
+        # Concurrency should be > 1 since run_attempts executes in parallel threads
+        self.assertGreater(max_concurrent[0], 1)
+
+    def test_claude_fable_robust_json_parsing(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("claude_fable", "claude/claude-fable.py")
+        cf = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cf)
+
+        # Output with conversational preamble, sources, JSON, and footer
+        sample = (
+            "t +175 it's roughly -5% to -13% EV and is strictly dominated.\n\n"
+            "**Sources:** [CFN](https://example.com)\n\n"
+            "```json\n"
+            "{\n"
+            '  "analysis": "Correct side, wrong price. Colorado live dog.",\n'
+            '  "prediction": "lean_disagree",\n'
+            '  "confidence_score": 4.2,\n'
+            '  "supporting_factors": ["Point 1", "Point 2"],\n'
+            '  "keyword": ""\n'
+            "}\n"
+            "```\n\n"
+            "Confidence: medium confidence\n"
+            "Playablity Score: 4.2\n"
+        )
+        pred = cf.extract_prediction_or_fallback(sample)
+        self.assertIsNotNone(pred)
+        self.assertEqual(pred["confidence_score"], 4.2)
+        self.assertEqual(pred["prediction"], "lean_disagree")
+        self.assertEqual(len(pred["supporting_factors"]), 2)
+
+        resp = cf.build_response_text(pred)
+        self.assertIn("Confidence: 4.2/10", resp)
+        self.assertIn("lean_disagree", resp)
+
+
+class PublicPaidUserTests(TestCase):
+    def setUp(self):
+        from .models import UserProfile
+        self.client = Client()
+        self.public_paid_user = User.objects.create_user(username="publicuser", password="secretpassword")
+        self.public_profile = self.public_paid_user.profile
+        self.public_profile.role = "PUBLIC_PAID"
+        self.public_profile.save()
+
+        self.free_user = User.objects.create_user(username="freeuser", password="secretpassword")
+        self.free_profile = self.free_user.profile
+
+        self.vip_user = User.objects.create_user(username="vipuser", password="secretpassword")
+        self.vip_profile = self.vip_user.profile
+        self.vip_profile.role = "VIP"
+        self.vip_profile.save()
+
+        self.admin_user = User.objects.create_superuser(username="adminuser", password="secretpassword", email="admin@example.com")
+        self.admin_profile = self.admin_user.profile
+        self.admin_profile.role = "ADMIN"
+        self.admin_profile.save()
+
+    def test_public_paid_role_model(self):
+        from .models import UserProfile
+        self.assertEqual(self.public_profile.role, "PUBLIC_PAID")
+        self.assertIn(("PUBLIC_PAID", "Public-Paid"), UserProfile.ROLE_CHOICES)
+
+    def test_user_role_context_processor(self):
+        from django.test import RequestFactory
+        from .context_processors import user_role
+
+        factory = RequestFactory()
+
+        # 1. Host starting with public.
+        req1 = factory.get("/", HTTP_HOST="public.gpt-bet.com")
+        req1.user = self.free_user
+        ctx1 = user_role(req1)
+        self.assertTrue(ctx1["is_public_paid"])
+        self.assertTrue(ctx1["is_public_host"])
+
+        # 2. PUBLIC_PAID user role
+        req2 = factory.get("/", HTTP_HOST="gpt-bet.com")
+        req2.user = self.public_paid_user
+        ctx2 = user_role(req2)
+        self.assertTrue(ctx2["is_public_paid"])
+        self.assertFalse(ctx2["is_public_host"])
+
+        # 3. Admin previewing public_paid
+        req3 = factory.get("/?preview=public_paid", HTTP_HOST="gpt-bet.com")
+        req3.user = self.admin_user
+        ctx3 = user_role(req3)
+        self.assertTrue(ctx3["is_public_paid"])
+        self.assertTrue(ctx3["is_public_paid_preview"])
+
+        # 4. Standard free user on regular host
+        req4 = factory.get("/", HTTP_HOST="gpt-bet.com")
+        req4.user = self.free_user
+        ctx4 = user_role(req4)
+        self.assertFalse(ctx4["is_public_paid"])
+        self.assertTrue(ctx4["is_free"])
+
+        # 5. VIP user on regular host
+        req5 = factory.get("/", HTTP_HOST="gpt-bet.com")
+        req5.user = self.vip_user
+        ctx5 = user_role(req5)
+        self.assertFalse(ctx5["is_public_paid"])
+        self.assertTrue(ctx5["is_vip"])
+
+    def test_is_free_user_helper(self):
+        from django.test import RequestFactory
+        from .views import is_free_user
+
+        factory = RequestFactory()
+
+        # PUBLIC_PAID user is not blocked as a free user
+        req1 = factory.get("/")
+        req1.user = self.public_paid_user
+        self.assertFalse(is_free_user(self.public_paid_user, req1))
+
+        # Free user on regular domain IS blocked
+        req2 = factory.get("/")
+        req2.user = self.free_user
+        self.assertTrue(is_free_user(self.free_user, req2))
+
+        # Any request on public. subdomain is not treated as blocked free user
+        req3 = factory.get("/", HTTP_HOST="public.gpt-bet.com")
+        req3.user = self.free_user
+        self.assertFalse(is_free_user(self.free_user, req3))
+
+    def test_sanitize_board_row_for_public(self):
+        from .board import sanitize_board_row_for_public, normalize_board_row
+
+        raw = {
+            "id": 99,
+            "sport": "MLB",
+            "away_team": "Yankees",
+            "home_team": "Red Sox",
+            "tickets_dk": 60,
+            "cash_dk": 40,
+            "tickets_circa": 45,
+            "cash_circa": 55,
+            "tickets_pk": 50,
+            "cash_pk": 50,
+            "tickets_sbd": 52,
+            "cash_sbd": 48,
+            "away_health_score": 93.4,
+            "home_health_score": 75.2,
+            "health_gap": 18.2,
+            "health_gap_delta": "+18.2 pts (Yankees)",
+            "vsin_count": 3,
+            "total_wagered_pk": 12500.0,
+            "num_bets_pk": 42,
+            "source_badges": ["DK", "Circa", "Pikkit", "SBD"],
+        }
+        row = normalize_board_row(raw)
+        row["source_badges"] = ["DK", "Circa", "Pikkit", "SBD"]
+        row["away_health_score"] = 93.4
+        row["home_health_score"] = 75.2
+        row["health_gap_delta"] = "+18.2 pts (Yankees)"
+        row["vsin_count"] = 3
+
+        sanitized = sanitize_board_row_for_public(row)
+
+        # Source badges cleared
+        self.assertEqual(sanitized["source_badges"], [])
+        self.assertEqual(sanitized["vsin_count"], 0)
+        self.assertEqual(sanitized["total_wagered_pk"], "-")
+
+        # Health categories
+        self.assertEqual(sanitized["away_health_score"], "Healthy")
+        self.assertEqual(sanitized["away_health_class"], "health-green")
+        self.assertEqual(sanitized["home_health_score"], "Devastated")
+        self.assertEqual(sanitized["health_gap_delta"], "Advantage (Yankees)")
+        self.assertEqual(sanitized["health_gap_label"], "Health Advantage (Yankees)")
+
+        # Market sources sanitization
+        for m in sanitized["markets"]:
+            for s in m["sources"]:
+                self.assertNotIn("DraftKings", s["label"])
+                self.assertNotIn("Circa", s["label"])
+                self.assertNotIn("Pikkit", s["label"])
+                self.assertNotIn("SBD", s["label"])
+                self.assertIn(s["label"], ["Public Book 1", "Sharp Book 1", "Public Syndicate Data", "Small Stakes Book 1"])
+
+    def test_protected_endpoints_redirect_for_public_paid(self):
+        self.client.force_login(self.public_paid_user)
+
+        # vsin_picks redirects to public_glossary
+        resp_vsin = self.client.get(reverse("vsin_picks"))
+        self.assertEqual(resp_vsin.status_code, 302)
+        self.assertEqual(resp_vsin.url, reverse("public_glossary"))
+
+        # decision_tree_glossary redirects to public_glossary
+        resp_dt = self.client.get(reverse("decision_tree_glossary"))
+        self.assertEqual(resp_dt.status_code, 302)
+        self.assertEqual(resp_dt.url, reverse("public_glossary"))
+
+        # analysis_queue redirects to board
+        resp_queue = self.client.get(reverse("analysis_queue"))
+        self.assertEqual(resp_queue.status_code, 302)
+        self.assertEqual(resp_queue.url, reverse("board"))
+
+    def test_public_glossary_view(self):
+        self.client.force_login(self.public_paid_user)
+        resp = self.client.get(reverse("public_glossary"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        # Contains required accuracy quote
+        self.assertIn("AI MoE scores of 7.75 or better have achieved over 70% accuracy", content)
+        self.assertIn("Public Book 1", content)
+        self.assertIn("Sharp Book 1", content)
+        self.assertIn("Public Syndicate Data", content)
+        self.assertIn("Small Stakes Book 1", content)
+        self.assertIn("Healthy", content)
+        self.assertIn("Unhealthy", content)
+        self.assertIn("Devastated", content)
+
+    def test_game_analysis_page_sanitization_for_public_paid(self):
+        from .models import GameAnalysisSnapshot
+
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=99999,
+            market="spread",
+            pick="home",
+            selection_text="Home Team -1.5",
+            context_hash="abc1234567890",
+            context_markdown="# Splits",
+            ai_summary="MoE Consensus indicates strong market alignment on Home Team.",
+            requested_by=self.public_paid_user,
+            raw_data={"game": {"id": 99999, "away_team": "Away Team", "home_team": "Home Team", "sport": "MLB", "markets": []}},
+        )
+
+        self.client.force_login(self.public_paid_user)
+        resp = self.client.get(reverse("analysis_snapshot_detail", args=[snapshot.id]))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+
+        # Shows MoE Model Summary
+        self.assertIn("MoE Model Summary", content)
+        self.assertIn("AI MoE Score", content)
+        self.assertIn("MoE Consensus indicates strong market alignment", content)
+
+        # Hides internal model cards, VSiN card, post to slack, and audit trail
+        self.assertNotIn("OpenAI 4o", content)
+        self.assertNotIn("VSiN Expert Consensus", content)
+        self.assertNotIn("Post to #betsy", content)
+        self.assertNotIn("Snapshot history", content)
+
+    def test_board_view_public_paid_preview_hides_all_vsin_picks(self):
+        self.client.force_login(self.admin_user)
+        sample_row = {
+            "id": 12345,
+            "date": datetime.now().date(),
+            "sport": "MLB",
+            "away_team": "Yankees",
+            "home_team": "Red Sox",
+            "tickets_dk": 60,
+            "cash_dk": 40,
+            "vsin_count": 2,
+            "vsin_tooltip": "2 VSiN Expert Picks",
+            "vsin_side_picks": [{"expert": "Expert A", "text": "Yankees -1.5", "score": 8.0}],
+            "vsin_side_picks_grouped": [{"expert_label": "Expert A", "text": "Yankees -1.5", "score": 8.0, "experts_count": 1}],
+            "vsin_total_picks": [{"expert": "Expert B", "text": "Over 8.5", "score": 7.5}],
+            "vsin_total_picks_grouped": [{"expert_label": "Expert B", "text": "Over 8.5", "score": 7.5, "experts_count": 1}],
+            "markets": [],
+            "source_badges": ["DK", "Circa"],
+        }
+        with patch("sports.views.fetch_board_rows", return_value=[sample_row]):
+            # 1. Admin without preview=public_paid sees VSiN picks
+            resp_vip = self.client.get(reverse("board"))
+            self.assertEqual(resp_vip.status_code, 200)
+            vip_content = resp_vip.content.decode("utf-8")
+            self.assertIn("vsin-pick-list", vip_content)
+            self.assertIn("Expert A", vip_content)
+
+            # 2. With ?preview=public_paid, no VSiN picks appear anywhere on left-hand side
+            resp_pub = self.client.get(reverse("board") + "?preview=public_paid")
+            self.assertEqual(resp_pub.status_code, 200)
+            pub_content = resp_pub.content.decode("utf-8")
+            self.assertNotIn('<div class="vsin-pick-list">', pub_content)
+            self.assertNotIn('<div class="vsin-pick-item">', pub_content)
+            self.assertNotIn("pill-vsin", pub_content)
+            self.assertNotIn("Expert A", pub_content)
+            self.assertNotIn("Expert B", pub_content)
+            self.assertNotIn("⚡ VSiN", pub_content)
+
+
+
 
 
 

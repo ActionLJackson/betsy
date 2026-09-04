@@ -605,24 +605,69 @@ def process_event(client, req):
         print(f"Failed to parse action value JSON: {e}")
         return
 
+    channel_id = payload.get("container", {}).get("channel_id")
+    message_ts = payload.get("container", {}).get("message_ts") or payload.get("message", {}).get("ts")
+
+    # Format timestamp to 6 decimals (Slack standard)
+    if message_ts:
+        try:
+            message_ts = f"{float(message_ts):.6f}"
+        except Exception:
+            pass
+
+    # Handle clone_to_sport first without requiring pick mid from DB
+    if "clone_to_sport" in action_id:
+        val_str = action.get("value") or "{}"
+        try:
+            val_obj = json.loads(val_str)
+            target_chan = val_obj.get("target_channel")
+            alert_line = val_obj.get("line") or ""
+            alert_id = val_obj.get("alert_id")
+            if target_chan and alert_line:
+                print(f"Cloning alert to #{target_chan}...")
+                post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
+                cmd = [sys.executable, post_slack_py, "--alert", alert_line, target_chan]
+                subprocess.Popen(cmd, cwd=REPO_DIR)
+                if channel_id and message_ts:
+                    add_slack_reaction(channel_id, message_ts, "white_check_mark")
+            elif target_chan and alert_id:
+                print(f"Cloning Django alert id={alert_id} to #{target_chan}...")
+                clone_cmd = [
+                    sys.executable, "-c",
+                    (
+                        f"import sys, os; sys.path.insert(0, os.path.join('{REPO_DIR}', 'django')); "
+                        f"os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'myproject.settings'); "
+                        f"import django; django.setup(); "
+                        f"from sports.models import AutomatedPickAlert; "
+                        f"from sports.slack_alerts import post_auto_alert; "
+                        f"from sports.auto_alerts import provider_results; "
+                        f"a = AutomatedPickAlert.objects.get(pk={int(alert_id)}); "
+                        f"a.slack_channel = '{target_chan}'; "
+                        f"post_auto_alert(a, a.snapshot, provider_results(a.snapshot))"
+                    )
+                ]
+                subprocess.Popen(clone_cmd, cwd=REPO_DIR)
+                if channel_id and message_ts:
+                    add_slack_reaction(channel_id, message_ts, "white_check_mark")
+            else:
+                print(f"Missing target_channel or line/alert_id in clone_to_sport payload: {val_obj}")
+                if channel_id and message_ts:
+                    add_slack_reaction(channel_id, message_ts, "warning")
+        except Exception as e:
+            print(f"Error cloning alert to sport channel: {e}")
+            if channel_id and message_ts:
+                add_slack_reaction(channel_id, message_ts, "warning")
+        return
+
     mid = value_data.get("mid")
     pick = value_data.get("pick")
     expert = value_data.get("expert")
     gameid = value_data.get("gameid")
     sport = value_data.get("sport", "MAJOR")
-    
-    channel_id = payload.get("container", {}).get("channel_id")
-    message_ts = payload.get("container", {}).get("message_ts") or payload.get("message", {}).get("ts")
-    
+
     if not mid or not message_ts or not channel_id:
         print(f"Missing crucial payload info (mid={mid}, ts={message_ts}, channel={channel_id})")
         return
-
-    # Format timestamp to 6 decimals (Slack standard)
-    try:
-        message_ts = f"{float(message_ts):.6f}"
-    except Exception:
-        pass
 
     print(f"Received interactive action '{action_id}' for pick mid={mid} at ts {message_ts}")
 
@@ -633,12 +678,12 @@ def process_event(client, req):
 
         displayed_splits = value_data.get("displayed_splits")
 
-        # Refresh splits and create minimal MD file before launching the analysis
-        try:
-            refresh_splits_for_game(gameid, sport)
-        except Exception as e:
-            print(f"Error refreshing splits: {e}")
-            
+        # # Refresh splits and create minimal MD file before launching the analysis
+        # try:
+        #     refresh_splits_for_game(gameid, sport)
+        # except Exception as e:
+        #     print(f"Error refreshing splits: {e}")
+
         minimal_file = None
         try:
             minimal_file = create_displayed_splits_md_for_game(pick, gameid, sport, mid, displayed_splits)
@@ -652,7 +697,7 @@ def process_event(client, req):
 
         args = get_analysis_args(pick, mid, message_ts, gameid, sport, minimal_file)
         launch_analysis_jobs(analysis_jobs, args, channel_id, message_ts, mid, reaction_added=reaction_added)
- 
+
     elif "pass_game" in action_id:
         print(f"Marking pick mid={mid} as PASS in the database.")
         try:
@@ -669,22 +714,6 @@ def process_event(client, req):
             add_slack_reaction(channel_id, message_ts, "x")
         except Exception as e:
             print(f"Error updating DB for PASS: {e}")
-            add_slack_reaction(channel_id, message_ts, "warning")
-
-    elif "clone_to_sport" in action_id:
-        val_str = action.get("value") or "{}"
-        try:
-            val_obj = json.loads(val_str)
-            target_chan = val_obj.get("target_channel")
-            alert_line = val_obj.get("line") or ""
-            if target_chan and alert_line:
-                print(f"Cloning alert to #{target_chan}...")
-                post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
-                cmd = [sys.executable, post_slack_py, "--alert", alert_line, target_chan]
-                subprocess.Popen(cmd, cwd=REPO_DIR)
-                add_slack_reaction(channel_id, message_ts, "white_check_mark")
-        except Exception as e:
-            print(f"Error cloning alert to sport channel: {e}")
             add_slack_reaction(channel_id, message_ts, "warning")
 
 if __name__ == "__main__":

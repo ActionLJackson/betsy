@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
+from django.utils import timezone
 from dotenv import load_dotenv
 from slack_sdk import WebClient
 
@@ -195,7 +196,27 @@ def build_second_half_alert_blocks(snapshot, game):
     if away_score is not None and home_score is not None:
         score_text = f"{away} {away_score} - {home} {home_score}"
 
-    summary = (snapshot.ai_summary or "").strip()
+    started = getattr(snapshot, "second_half_deep_think_started_at", None) or getattr(snapshot, "second_half_deep_think_detected_at", None)
+    completed = getattr(snapshot, "second_half_deep_think_completed_at", None) or timezone.now()
+    elapsed_str = ""
+    if started and completed:
+        try:
+            if timezone.is_aware(started) and timezone.is_naive(completed):
+                completed = timezone.make_aware(completed, started.tzinfo)
+            elif timezone.is_naive(started) and timezone.is_aware(completed):
+                started = timezone.make_aware(started, completed.tzinfo)
+            secs = max(0, int((completed - started).total_seconds()))
+            mins = secs // 60
+            rem_secs = secs % 60
+            elapsed_str = f"{mins}m {rem_secs:02d}s" if mins else f"{secs}s"
+        except Exception:
+            pass
+
+    time_badge = f" | ⏱️ *Analysis Time:* {elapsed_str}" if elapsed_str else ""
+
+    summary = (getattr(snapshot, "ai_summary", "") or "").strip()
+    status = getattr(snapshot, "second_half_deep_think_status", "")
+    error_msg = getattr(snapshot, "second_half_deep_think_error", "")
     detail_root = os.environ.get(
         "BETSY_ANALYSIS_BASE_URL",
         "https://betsy.gpt-bet.com/betsy/analysis",
@@ -205,21 +226,28 @@ def build_second_half_alert_blocks(snapshot, game):
     blocks = [
         {
             "type": "header",
-            "text": {"type": "plain_text", "text": f"{sport} halftime Deep Think", "emoji": True},
+            "text": {"type": "plain_text", "text": f"{sport} Halftime Deep Think", "emoji": True},
         },
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"*{away} @ {home}*\n*Halftime:* {score_text}",
+                "text": f"*{away} @ {home}*\n*Halftime:* {score_text}{time_badge}",
             },
         },
     ]
-    if summary:
+    if status == "error" and error_msg:
         blocks.append(
             {
                 "type": "section",
-                "text": {"type": "mrkdwn", "text": f"*2H recommendation*\n{summary[:2800]}"},
+                "text": {"type": "mrkdwn", "text": f"⚠️ *Analysis Encountered Error ({elapsed_str}):*\n{error_msg}"},
+            }
+        )
+    elif summary:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*2H Recommendation & Value Target*\n{summary[:2800]}"},
             }
         )
     blocks.append(
@@ -244,10 +272,15 @@ def post_second_half_alert(snapshot, game):
     away = game.get("away_team") or "Away"
     home = game.get("home_team") or "Home"
     sport = (game.get("sport") or "SPORTS").upper()
-    summary = (snapshot.ai_summary or "Second-half analysis is ready.").strip()
+    summary = (getattr(snapshot, "ai_summary", "") or "Second-half analysis is ready.").strip()
+    status = getattr(snapshot, "second_half_deep_think_status", "")
+    if status == "error":
+        alert_msg = f"{sport} Halftime Deep Think Error: {away} @ {home} - {getattr(snapshot, 'second_half_deep_think_error', 'Error')} {detail_url}"
+    else:
+        alert_msg = f"{sport} Halftime Deep Think: {away} @ {home} - {summary[:500]} {detail_url}"
     response = WebClient(token=resolve_slack_token()).chat_postMessage(
         channel=resolve_channel(sport_alert_channel(sport)),
-        text=f"{sport} halftime Deep Think: {away} @ {home} - {summary[:500]} {detail_url}",
+        text=alert_msg,
         blocks=blocks,
     )
     return response["ts"]

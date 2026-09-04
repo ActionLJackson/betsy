@@ -321,13 +321,17 @@ def refresh_and_revalidate_alerts(
                 env,
             )
             if code != 0:
-                fail_refresh(
-                    game_alerts,
-                    f"Pikkit event refresh failed: {output or f'exit code {code}'}",
-                    "\n".join(refresh_steps + ["Pikkit event refresh: failed"]),
-                )
-                continue
-            refresh_steps.append(f"Pikkit event {context['pk_id']}: ok")
+                if "Timed out waiting for Pikkit lock" in (output or "") or "Pikkit job is currently running" in (output or ""):
+                    refresh_steps.append(f"Pikkit event {context['pk_id']}: busy in background (used DB cache)")
+                else:
+                    fail_refresh(
+                        game_alerts,
+                        f"Pikkit event refresh failed: {output or f'exit code {code}'}",
+                        "\n".join(refresh_steps + ["Pikkit event refresh: failed"]),
+                    )
+                    continue
+            else:
+                refresh_steps.append(f"Pikkit event {context['pk_id']}: ok")
         elif any(market_uses_pikkit(context, alert.market) for alert in game_alerts):
             fail_refresh(
                 game_alerts,

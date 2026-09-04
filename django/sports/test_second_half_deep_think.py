@@ -13,6 +13,7 @@ from .second_half_deep_think import (
     GameCandidate,
     build_prompt,
     calculate_game_halftime_window,
+    calculate_imputed_second_half_baselines,
     discover_second_half_markets,
     fallback_summary,
     fetch_opticodds_context,
@@ -281,6 +282,77 @@ class HalftimeDeepThinkHelperTests(SimpleTestCase):
         self.assertIn(str(snapshot.pk), url)
         self.assertIn("Under 24.5", str(blocks))
 
+    def test_calculate_imputed_second_half_baselines(self):
+        candidate = GameCandidate(
+            sports_data_id=777,
+            sport="NFL",
+            away_team="Kansas City Chiefs",
+            home_team="Baltimore Ravens",
+            game_start=timezone.now(),
+            away_score=14,
+            home_score=10,
+        )
+        snapshot = SimpleNamespace(
+            raw_data={
+                "database": {
+                    "close_total_pk": 48.0,
+                    "close_spread_pk": -3.5,
+                    "close_ml_pk": -180,
+                }
+            }
+        )
+        baselines = calculate_imputed_second_half_baselines(candidate, snapshot)
+        self.assertIn("1H Total: 24 pts", baselines)
+        self.assertIn("1H Margin: Baltimore Ravens -4", baselines)
+        self.assertIn("Imputed 2H Total Baseline: ~24 pts", baselines)
+        self.assertIn("Imputed 2H Spread Baseline: Baltimore Ravens -1.8", baselines)
+
+    def test_build_prompt_unsupervised_prediction_instructions(self):
+        candidate = GameCandidate(
+            sports_data_id=778,
+            sport="CFB",
+            away_team="Georgia",
+            home_team="Alabama",
+            game_start=timezone.now(),
+            away_score=17,
+            home_score=7,
+        )
+        snapshot = SimpleNamespace(
+            raw_data={
+                "database": {
+                    "close_total_pk": 52.5,
+                    "close_spread_pk": -2.5,
+                }
+            }
+        )
+        prompt = build_prompt(candidate, snapshot=snapshot)
+        self.assertIn("unsupervised predictive analysis", prompt)
+        self.assertIn("Do NOT search the web for live lines", prompt)
+        self.assertIn("Confidence Scale (0 to 10)", prompt)
+        self.assertIn("IMPUTED BASELINES & 1H PERFORMANCE", prompt)
+
+    def test_second_half_alert_includes_elapsed_duration(self):
+        now = timezone.now()
+        snapshot = SimpleNamespace(
+            pk="00000000-0000-0000-0000-000000000099",
+            ai_summary="• Best 2H Bet: Take 2H Under 21.5 (-110) or higher\n• Confidence: 8/10",
+            second_half_deep_think_started_at=now - timedelta(seconds=525),
+            second_half_deep_think_completed_at=now,
+        )
+        blocks, _ = build_second_half_alert_blocks(
+            snapshot,
+            {
+                "sport": "NFL",
+                "away_team": "Chiefs",
+                "home_team": "Ravens",
+                "away_score": 14,
+                "home_score": 10,
+            },
+        )
+        blocks_text = str(blocks)
+        self.assertIn("*Analysis Time:* 8m 45s", blocks_text)
+        self.assertIn("Take 2H Under 21.5", blocks_text)
+
 
 class HalftimeDeepThinkPersistenceTests(TestCase):
     def setUp(self):
@@ -390,3 +462,29 @@ class HalftimeDeepThinkPersistenceTests(TestCase):
             GameAnalysisSnapshot.SECOND_HALF_STATUS_COMPLETE,
         )
         self.assertIn("Best 2H bet: Away +3.5", completed.ai_summary)
+
+    @patch("sports.second_half_deep_think.post_second_half_alert", return_value="1788500000.000100")
+    def test_post_ready_slack_posts_even_if_halftime_detected_more_than_fifteen_minutes_ago(self, mock_post):
+        now = timezone.now()
+        snapshot = GameAnalysisSnapshot.objects.create(
+            sports_data_id=6464,
+            market="spread",
+            pick="pass",
+            selection_text="Halftime delayed analysis",
+            context_hash="halftime-delayed",
+            context_markdown="# Context",
+            raw_data={"game": {"away_team": "Away", "home_team": "Home"}},
+            second_half_deep_think_status=GameAnalysisSnapshot.SECOND_HALF_STATUS_COMPLETE,
+            second_half_deep_think_text="Detailed analysis",
+            second_half_deep_think_detected_at=now - timedelta(minutes=25),
+            second_half_deep_think_started_at=now - timedelta(minutes=24),
+            second_half_deep_think_completed_at=now - timedelta(minutes=2),
+        )
+
+        with patch("sports.second_half_deep_think.fetch_current_game", return_value={"away_team": "Away", "home_team": "Home", "sport": "NFL"}):
+            post_ready_slack(no_slack=False, sports_data_id=snapshot.sports_data_id)
+
+        snapshot.refresh_from_db()
+        self.assertEqual(snapshot.second_half_deep_think_slack_ts, "1788500000.000100")
+        self.assertIsNone(snapshot.second_half_deep_think_slack_skipped_at)
+        mock_post.assert_called_once()

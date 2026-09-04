@@ -1,0 +1,213 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}User Administration | Betsy Board{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <p class="eyebrow">Admin Console</p>
+        <h1>User Administration</h1>
+        <p class="hero-copy">
+            Manage user accounts, update contact emails & SMS carrier gateways, tier access (Free, VIP, Admin), and active access statuses.
+        </p>
+    </div>
+    <form class="filters" method="get" style="grid-template-columns: minmax(180px, 1fr) auto auto auto;">
+        <label>
+            Search User
+            <input type="text" name="q" value="{{ q }}" placeholder="Username, email, or phone..." />
+        </label>
+        <label>
+            Role Tier
+            <select name="role" onchange="this.form.submit()">
+                {% for val, label in role_choices %}
+                    <option value="{{ val }}" {% if val == selected_role %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Account Status
+            <select name="status" onchange="this.form.submit()">
+                {% for val, label in status_choices %}
+                    <option value="{{ val }}" {% if val == selected_status %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary-button" type="submit">Filter</button>
+    </form>
+</section>
+
+{% if messages %}
+    {% for message in messages %}
+        <div class="notice" style="{% if message.tags == 'error' %}border-color: rgba(239, 68, 68, 0.45); background: rgba(58, 19, 19, 0.55); color: #fca5a5;{% else %}border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.55); color: #8ff0bd;{% endif %} margin-bottom: 1.25rem;">
+            {{ message }}
+        </div>
+    {% endfor %}
+{% endif %}
+
+<section class="metric-grid" aria-label="User metrics" style="grid-template-columns: repeat(5, minmax(0, 1fr));">
+    <div class="metric">
+        <div class="metric-label">Total Users</div>
+        <div class="metric-value">{{ stats.total }}</div>
+        <div class="metric-detail">Registered accounts</div>
+    </div>
+    <div class="metric" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(45, 20, 75, 0.42);">
+        <div class="metric-label">👑 Admins</div>
+        <div class="metric-value" style="color: #e9d5ff;">{{ stats.admin }}</div>
+        <div class="metric-detail">Full administrative access</div>
+    </div>
+    <div class="metric" style="border-color: rgba(47, 191, 113, 0.45); background: rgba(15, 45, 30, 0.42);">
+        <div class="metric-label">⚡ VIP Users</div>
+        <div class="metric-value" style="color: #8ff0bd;">{{ stats.vip }}</div>
+        <div class="metric-detail">Full predictions & board tier</div>
+    </div>
+    <div class="metric" style="border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 42, 71, 0.42);">
+        <div class="metric-label">🌐 Public-Paid</div>
+        <div class="metric-value" style="color: #7dd3fc;">{{ stats.public_paid }}</div>
+        <div class="metric-detail">Sanitized public tier</div>
+    </div>
+    <div class="metric" style="border-color: rgba(148, 163, 184, 0.3); background: rgba(30, 41, 59, 0.42);">
+        <div class="metric-label">🆓 Free Users</div>
+        <div class="metric-value" style="color: #cbd5e1;">{{ stats.free }}</div>
+        <div class="metric-detail">Limited preview tier</div>
+    </div>
+    <div class="metric" style="border-color: rgba(239, 68, 68, 0.45); background: rgba(58, 19, 19, 0.42);">
+        <div class="metric-label">⛔ Disabled</div>
+        <div class="metric-value" style="color: #fca5a5;">{{ stats.disabled }}</div>
+        <div class="metric-detail">Deactivated accounts</div>
+    </div>
+</section>
+
+<section class="board-panel">
+    <div class="table-scroll">
+        <table class="board-table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Email, Phone & Carrier Gateway</th>
+                    <th>Current Role</th>
+                    <th>Account Status</th>
+                    <th>Joined</th>
+                    <th>Last Login</th>
+                    <th>Last Activity</th>
+                    <th style="text-align: right;">Actions (Role / Status)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users_list %}
+                    <tr>
+                        <td class="game-cell" style="width: auto; vertical-align: top;">
+                            <div style="font-weight: 800; font-size: 0.95rem; color: var(--text); display: flex; align-items: center; gap: 8px;">
+                                <span>{{ u.username }}</span>
+                                {% if u.username|lower == 'joe' or u.is_superuser %}
+                                    <span class="pill pill-vsin" style="font-size: 0.65rem; padding: 2px 6px;">Superadmin</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td style="vertical-align: top;">
+                            <form method="post" style="display: flex; flex-direction: column; gap: 4px;">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="update_details">
+                                <input type="hidden" name="user_id" value="{{ u.id }}">
+                                
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 0.75rem; color: var(--muted); min-width: 45px;">Email:</span>
+                                    <input type="email" name="email" value="{{ u.email }}" placeholder="User email address..." style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; background: rgba(15, 23, 42, 0.9); color: var(--text); border: 1px solid rgba(214, 221, 231, 0.2); width: 210px;">
+                                </div>
+                                
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 0.75rem; color: var(--muted); min-width: 45px;">SMS:</span>
+                                    <input type="text" name="phone_number" value="{{ u.phone_number_val }}" placeholder="Phone..." style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; background: rgba(15, 23, 42, 0.9); color: var(--text); border: 1px solid rgba(214, 221, 231, 0.2); width: 110px;">
+                                    
+                                    <select name="phone_carrier" style="padding: 3px 6px; font-size: 0.75rem; border-radius: 4px; background: rgba(15, 23, 42, 0.9); color: var(--text); border: 1px solid rgba(214, 221, 231, 0.2);">
+                                        {% for code, label in carrier_choices %}
+                                            <option value="{{ code }}" {% if code == u.phone_carrier_val %}selected{% endif %}>{{ code|upper }}</option>
+                                        {% endfor %}
+                                    </select>
+                                    
+                                    <button type="submit" class="primary-button" style="padding: 3px 10px; font-size: 0.72rem; height: 26px;">Save Details</button>
+                                </div>
+                            </form>
+                        </td>
+                        <td style="vertical-align: top;">
+                            {% if u.role_val == 'ADMIN' %}
+                                <span class="pill pill-vsin" style="font-weight: 800; padding: 4px 10px;">👑 Admin</span>
+                            {% elif u.role_val == 'VIP' %}
+                                <span class="pill pill-green" style="font-weight: 800; padding: 4px 10px;">⚡ VIP</span>
+                            {% elif u.role_val == 'PUBLIC_PAID' %}
+                                <span class="pill" style="font-weight: 800; padding: 4px 10px; background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4);">🌐 Public-Paid</span>
+                            {% else %}
+                                <span class="pill" style="font-weight: 700; padding: 4px 10px; background: rgba(148, 163, 184, 0.2); color: #cbd5e1;">Free</span>
+                            {% endif %}
+                        </td>
+                        <td style="vertical-align: top;">
+                            {% if u.is_active %}
+                                <span class="pill pill-green" style="font-size: 0.72rem;">● Active</span>
+                            {% else %}
+                                <span class="pill" style="background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); font-size: 0.72rem;">● Disabled</span>
+                            {% endif %}
+                        </td>
+                        <td class="muted" style="font-size: 0.78rem; vertical-align: top;">
+                            {{ u.date_joined|date:"M d, Y" }}
+                        </td>
+                        <td class="muted" style="font-size: 0.78rem; vertical-align: top;">
+                            {% if u.last_login %}
+                                <div>{{ u.last_login|date:"M d, Y" }}</div>
+                                <div style="font-size: 0.7rem; color: var(--muted);">{{ u.last_login|date:"H:i" }}</div>
+                            {% else %}
+                                <span style="color: rgba(148, 163, 184, 0.5);">Never</span>
+                            {% endif %}
+                        </td>
+                        <td class="muted" style="font-size: 0.78rem; vertical-align: top;">
+                            {% if u.last_activity_val %}
+                                <div style="color: #93c5fd; font-weight: 600;">{{ u.last_activity_val|date:"M d, Y" }}</div>
+                                <div style="font-size: 0.7rem; color: var(--muted);">{{ u.last_activity_val|date:"H:i" }}</div>
+                            {% else %}
+                                <span style="color: rgba(148, 163, 184, 0.5);">No activity</span>
+                            {% endif %}
+                        </td>
+                        <td style="vertical-align: top;">
+                            <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px;">
+                                <!-- Change Role Form -->
+                                <form method="post" style="display: inline-flex; align-items: center; gap: 4px;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="change_role">
+                                    <input type="hidden" name="user_id" value="{{ u.id }}">
+                                    <select name="role" onchange="this.form.submit()" style="padding: 3px 8px; font-size: 0.78rem; border-radius: 4px; background: rgba(15, 23, 42, 0.9); color: var(--text); border: 1px solid rgba(214, 221, 231, 0.2);">
+                                        <option value="FREE" {% if u.role_val == 'FREE' %}selected{% endif %}>Free Tier</option>
+                                        <option value="PUBLIC_PAID" {% if u.role_val == 'PUBLIC_PAID' %}selected{% endif %}>Public-Paid Tier</option>
+                                        <option value="VIP" {% if u.role_val == 'VIP' %}selected{% endif %}>VIP Tier</option>
+                                        <option value="ADMIN" {% if u.role_val == 'ADMIN' %}selected{% endif %}>Admin Role</option>
+                                    </select>
+                                </form>
+
+                                <!-- Active Toggle Form -->
+                                <form method="post" style="display: inline;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="toggle_active">
+                                    <input type="hidden" name="user_id" value="{{ u.id }}">
+                                    {% if u.is_active %}
+                                        <button type="submit" class="prediction-button" style="border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 2px 10px; font-size: 0.75rem;" {% if u.username|lower == 'joe' or u.is_superuser %}disabled title="Superadmin cannot be disabled"{% endif %}>
+                                            Disable
+                                        </button>
+                                    {% else %}
+                                        <button type="submit" class="prediction-button" style="border-color: rgba(47, 191, 113, 0.5); color: #8ff0bd; padding: 2px 10px; font-size: 0.75rem;">
+                                            Activate
+                                        </button>
+                                    {% endif %}
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6" class="empty-state">
+                            No users found matching your search or filter criteria.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

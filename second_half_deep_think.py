@@ -52,6 +52,11 @@ def main():
         default=30,
         help="Polling interval in seconds during active halftime windows (default: 30).",
     )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Run a single pass of the scheduler window check and exit.",
+    )
     args = parser.parse_args()
 
     if args.allow_in_progress and not args.game_id:
@@ -61,6 +66,7 @@ def main():
     if args.watch:
         return run_halftime_scheduler(
             poll_interval=args.poll_interval,
+            once=args.once,
             dry_run=args.dry_run,
         )
     return run_once(

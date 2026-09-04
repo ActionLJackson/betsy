@@ -869,7 +869,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
             "type": "button",
             "text": {"type": "plain_text", "text": f"📢 Post to #{target_chan}", "emoji": True},
             "action_id": f"clone_to_sport_{mid}",
-            "value": json.dumps({"target_channel": target_chan, "line": line}),
+            "value": json.dumps({"target_channel": target_chan, "line": line, "mid": mid}),
         })
     return {
         "type": "actions",

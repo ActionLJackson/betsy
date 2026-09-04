@@ -13,7 +13,7 @@ urlpatterns = [
     path('vip/', views.board, name='board_vip'),
     path('historical/vip/', views.historical_board, name='board_historical_vip'),
     path('decision-tree/glossary/', views.decision_tree_glossary, name='decision_tree_glossary'),
-    path('glossary/', RedirectView.as_view(pattern_name='decision_tree_glossary', permanent=False)),
+    path('glossary/', views.public_glossary, name='public_glossary'),
     path('decision-trees/glossary/', RedirectView.as_view(pattern_name='decision_tree_glossary', permanent=False)),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import json
 import os
 import re
@@ -406,7 +407,30 @@ def is_admin_user(user):
         return False
 
 
+def is_public_paid_request(request):
+    if not request:
+        return False
+    try:
+        host = request.get_host().lower()
+        if host.startswith("public."):
+            return True
+    except Exception:
+        pass
+    preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
+    if preview in ('public', 'public_paid', 'public-paid') or '/public' in getattr(request, 'path', ''):
+        return True
+    user = getattr(request, 'user', None)
+    if user and user.is_authenticated:
+        raw_is_admin = user.is_superuser or user.is_staff or user.username.lower() == 'joe'
+        profile = getattr(user, 'profile', None)
+        if profile and profile.role == 'PUBLIC_PAID' and not raw_is_admin:
+            return True
+    return False
+
+
 def is_free_user(user, request=None):
+    if is_public_paid_request(request):
+        return False
     if not user or not user.is_authenticated:
         return True
     if request:
@@ -419,7 +443,7 @@ def is_free_user(user, request=None):
         profile = getattr(user, 'profile', None)
         if not profile:
             profile = UserProfile.objects.filter(user=user).first()
-        if profile and profile.role in ('VIP', 'ADMIN'):
+        if profile and profile.role in ('PUBLIC_PAID', 'VIP', 'ADMIN'):
             return False
     except Exception:
         pass
@@ -780,7 +804,13 @@ def _render_board(request, is_historical=False, is_beta=False):
             "page_range": list(range(1, total_pages + 1)),
         }
 
+    is_public_paid = is_public_paid_request(request)
+    if is_public_paid:
+        from .board import sanitize_board_row_for_public
+        rows = [sanitize_board_row_for_public(r) for r in rows]
+
     context = {
+        "is_public_paid": is_public_paid,
         "rows": rows,
         "summary": summary_data,
         "selected_date": selected_date.isoformat(),
@@ -846,6 +876,8 @@ def historical_board_beta(request):
 
 @login_required
 def vsin_picks(request):
+    if is_public_paid_request(request):
+        return redirect("public_glossary")
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
@@ -1058,6 +1090,8 @@ def vsin_run_model(request, mid):
 
 @login_required
 def analysis_queue(request):
+    if is_public_paid_request(request):
+        return redirect("board")
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
@@ -1449,7 +1483,18 @@ def render_preview_analysis(request, sports_data_id, market, pick):
     in_progress = is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(sports_data_id, game=game)
 
+    is_public_paid = is_public_paid_request(request)
+    if is_public_paid:
+        from .board import sanitize_board_row_for_public
+        game = sanitize_board_row_for_public(copy.deepcopy(game))
+        selected_market = next(
+            (item for item in game.get("markets", []) if item.get("key") == market),
+            {},
+        )
+        vsin_picks = []
+
     context = {
+        "is_public_paid": is_public_paid,
         "snapshot": dummy_snapshot,
         "game": game,
         "selected_market": selected_market,
@@ -1539,7 +1584,18 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         ).order_by("-created_at")
     ) if snapshot and snapshot.id else []
 
+    is_public_paid = is_public_paid_request(request)
+    if is_public_paid:
+        from .board import sanitize_board_row_for_public
+        game = sanitize_board_row_for_public(copy.deepcopy(game))
+        selected_market = next(
+            (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
+            {},
+        )
+        vsin_picks = []
+
     context = {
+        "is_public_paid": is_public_paid,
         "snapshot": snapshot,
         "sports_data_id": snapshot.sports_data_id,
         "market": snapshot.market,
@@ -1932,7 +1988,7 @@ def user_management(request):
 
         if action == "change_role":
             new_role = request.POST.get("role")
-            if new_role in ['FREE', 'VIP', 'ADMIN']:
+            if new_role in ['FREE', 'PUBLIC_PAID', 'VIP', 'ADMIN']:
                 if is_target_protected and new_role != 'ADMIN':
                     messages.error(request, f"Cannot downgrade superadmin '{target_user.username}'.")
                 else:
@@ -1995,6 +2051,7 @@ def user_management(request):
     disabled_count = User.objects.filter(is_active=False).count()
     admin_count = 0
     vip_count = 0
+    public_paid_count = 0
     free_count = 0
 
     all_profiles = {p.user_id: p for p in UserProfile.objects.all()}
@@ -2006,6 +2063,8 @@ def user_management(request):
             admin_count += 1
         elif r == 'VIP':
             vip_count += 1
+        elif r == 'PUBLIC_PAID':
+            public_paid_count += 1
         elif r == 'FREE':
             free_count += 1
 
@@ -2029,18 +2088,29 @@ def user_management(request):
         'q': q,
         'selected_role': role_filter,
         'selected_status': status_filter,
-        'role_choices': [('ALL', 'All Roles'), ('FREE', 'Free'), ('VIP', 'VIP'), ('ADMIN', 'Admin')],
+        'role_choices': [('ALL', 'All Roles'), ('FREE', 'Free'), ('PUBLIC_PAID', 'Public-Paid'), ('VIP', 'VIP'), ('ADMIN', 'Admin')],
         'status_choices': [('ALL', 'All Statuses'), ('active', 'Active'), ('disabled', 'Disabled')],
         'carrier_choices': CARRIER_CHOICES,
         'stats': {
             'total': total_users_count,
             'admin': admin_count,
             'vip': vip_count,
+            'public_paid': public_paid_count,
             'free': free_count,
             'disabled': disabled_count,
         }
     }
     return render(request, 'sports/user_management.html', context)
+
+
+def public_glossary(request):
+    """
+    Renders the public general glossary explaining Betsy's multi-source consensus,
+    team health tiers (Healthy, Unhealthy, Devastated), and the AI MoE engine.
+    """
+    return render(request, "sports/glossary.html", {
+        "is_public_paid": is_public_paid_request(request),
+    })
 
 
 def decision_tree_glossary(request):
@@ -2050,6 +2120,10 @@ def decision_tree_glossary(request):
     and ROI for Multi-Sport Generalized Leaves (Leaves 19 & 21), Health-Advantage,
     and Tennis Sets-Graded models.
     """
+    if is_public_paid_request(request):
+        return redirect("public_glossary")
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
     multi_sport_leaves = [
         {
             "leaf_id": "sharp_steam",

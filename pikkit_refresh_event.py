@@ -14,6 +14,7 @@ import requests
 from thefuzz import fuzz
 
 from pikkit_get_league import fetch_event_foryou, load_dotenv
+from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout
 from pikkit_splits.import_to_pgsql import match_team
 
 
@@ -418,21 +419,25 @@ def refresh_single_pikkit_event(sports_data_id=None, pk_id=None, set_time=True, 
             return False
 
     try:
-        with conn.cursor() as cursor:
-            if sports_data_id:
-                cursor.execute("SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE id = %s", (sports_data_id,))
-            elif pk_id:
-                cursor.execute("SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id = %s LIMIT 1", (pk_id,))
-            else:
-                return False
+        with pikkit_lock(blocking=True, timeout=20.0, caller="refresh_single_pikkit_event"):
+            with conn.cursor() as cursor:
+                if sports_data_id:
+                    cursor.execute("SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE id = %s", (sports_data_id,))
+                elif pk_id:
+                    cursor.execute("SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id = %s LIMIT 1", (pk_id,))
+                else:
+                    return False
 
-            res = cursor.fetchone()
-            if not res:
-                return False
-            row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), res))
-            if pk_id and not row.get("pk_id"):
-                row["pk_id"] = pk_id
-            return refresh_single_row(cursor, row, session_id, delay=delay, dry_run=dry_run, set_time=set_time)
+                res = cursor.fetchone()
+                if not res:
+                    return False
+                row = dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), res))
+                if pk_id and not row.get("pk_id"):
+                    row["pk_id"] = pk_id
+                return refresh_single_row(cursor, row, session_id, delay=delay, dry_run=dry_run, set_time=set_time)
+    except (PikkitLockBusy, PikkitLockTimeout) as lock_exc:
+        print(f"[pikkit_refresh_event] Single event lock unavailable: {lock_exc}", file=sys.stderr)
+        return False
     finally:
         if close_conn:
             conn.close()
@@ -447,7 +452,7 @@ def main():
     parser.add_argument("--within-minutes", type=int, default=100, help="Only fetch unstarted games starting within N minutes of start time (default: 100)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
-    parser.add_argument("--sleep", "--delay", type=float, default=5.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s)")
+    parser.add_argument("--sleep", "--delay", type=float, default=10.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -455,6 +460,19 @@ def main():
     if not args.sports_data_id and not args.all_open and not args.pk_id:
         parser.error("Must specify either --sports-data-id, --pk-id, or --all-open.")
 
+    is_batch = bool(args.all_open)
+    try:
+        with pikkit_lock(blocking=not is_batch, timeout=25.0, caller="pikkit_refresh_event"):
+            return _run_refresh_main(args)
+    except PikkitLockBusy:
+        print("[pikkit_refresh_event] Another Pikkit job is currently running. Skipping background pass to prevent 429/403.")
+        return 0
+    except PikkitLockTimeout:
+        print("[pikkit_refresh_event] Timed out waiting for Pikkit lock. Another process is busy.", file=sys.stderr)
+        return 1
+
+
+def _run_refresh_main(args):
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
     if not session_id:

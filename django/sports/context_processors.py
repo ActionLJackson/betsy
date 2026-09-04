@@ -9,13 +9,24 @@ def user_role(request):
     User 'joe', staff, and superusers are ADMIN.
     """
     user = getattr(request, 'user', None)
+    is_public_host = False
+    try:
+        host = request.get_host().lower()
+        if host.startswith("public."):
+            is_public_host = True
+    except Exception:
+        pass
+
     if not user or not user.is_authenticated:
         return {
-            'user_role': 'FREE',
+            'user_role': 'PUBLIC_PAID' if is_public_host else 'FREE',
             'is_admin': False,
             'is_vip': False,
-            'is_free': True,
+            'is_free': not is_public_host,
+            'is_public_paid': is_public_host,
             'is_vip_preview': False,
+            'is_free_preview': False,
+            'is_public_paid_preview': False,
             'raw_is_admin': False,
         }
 
@@ -36,21 +47,31 @@ def user_role(request):
 
     raw_is_admin = user.is_superuser or user.is_staff or is_joe or role_val == 'ADMIN'
 
-    # Support preview=vip or preview=free URL query parameter or path segments for admins
+    # Support preview=vip, preview=free, preview=public_paid URL query parameter or path segments for admins
     preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
     is_vip_preview = False
     is_free_preview = False
+    is_public_paid_preview = False
 
     if raw_is_admin:
-        if preview == 'free' or '/free' in request.path:
+        if preview in ('public_paid', 'public', 'public-paid') or '/public' in request.path:
+            is_public_paid_preview = True
+        elif preview == 'free' or '/free' in request.path:
             is_free_preview = True
         elif preview == 'vip' or '/vip' in request.path:
             is_vip_preview = True
 
-    # If admin is previewing VIP or Free view, effective_is_admin for template rendering is False
-    effective_is_admin = raw_is_admin and not is_vip_preview and not is_free_preview
-    is_vip = ((role_val in ('VIP', 'ADMIN')) or raw_is_admin) and not is_free_preview
-    is_free = (role_val == 'FREE' and not raw_is_admin) or is_free_preview
+    # Check if this request is under public-paid state
+    is_public_paid = (
+        is_public_host
+        or is_public_paid_preview
+        or (role_val == 'PUBLIC_PAID' and not raw_is_admin)
+    )
+
+    # If admin is previewing VIP, Free, or Public-Paid view, effective_is_admin for template rendering is False
+    effective_is_admin = raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview
+    is_vip = ((role_val in ('VIP', 'ADMIN')) or raw_is_admin) and not is_free_preview and not is_public_paid
+    is_free = ((role_val == 'FREE' and not raw_is_admin) or is_free_preview) and not is_public_paid
 
     # Build URLs that preserve existing GET parameters
     query_params_vip = request.GET.copy()
@@ -65,6 +86,12 @@ def user_role(request):
         del query_params_free['view']
     free_preview_url = '?' + query_params_free.urlencode()
 
+    query_params_public = request.GET.copy()
+    query_params_public['preview'] = 'public_paid'
+    if 'view' in query_params_public:
+        del query_params_public['view']
+    public_paid_preview_url = '?' + query_params_public.urlencode()
+
     query_params_admin = request.GET.copy()
     query_params_admin['preview'] = 'admin'
     if 'view' in query_params_admin:
@@ -77,10 +104,14 @@ def user_role(request):
         'is_admin': effective_is_admin,
         'is_vip': is_vip,
         'is_free': is_free,
+        'is_public_paid': is_public_paid,
+        'is_public_host': is_public_host,
         'is_vip_preview': is_vip_preview,
         'is_free_preview': is_free_preview,
+        'is_public_paid_preview': is_public_paid_preview,
         'vip_preview_url': vip_preview_url,
         'free_preview_url': free_preview_url,
+        'public_paid_preview_url': public_paid_preview_url,
         'exit_vip_preview_url': exit_preview_url,
         'exit_preview_url': exit_preview_url,
     }

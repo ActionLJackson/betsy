@@ -97,6 +97,9 @@ async function pollAnalysis() {
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
 
+        const publicScore = document.querySelector("[data-public-moe-score]");
+        if (publicScore) publicScore.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
+
         const superScoreContainer = document.querySelector("[data-super-grok-fable-score-container]");
         const superScoreNode = document.querySelector("[data-super-grok-fable-score]");
         if (superScoreContainer && superScoreNode) {
@@ -116,12 +119,34 @@ async function pollAnalysis() {
                 if (box) box.hidden = false;
                 if (summaryContainer) summaryContainer.hidden = false;
             }
+
+            const publicMoeText = document.querySelector("[data-public-moe-text]");
+            const publicMoeContent = document.querySelector("[data-public-moe-content]");
+            const publicMoeProgress = document.querySelector("[data-public-moe-progress]");
+            const publicMoeUnstarted = document.querySelector("[data-public-moe-unstarted]");
+            if (publicMoeText) {
+                publicMoeText.textContent = data.ai_summary;
+                if (publicMoeContent) publicMoeContent.style.display = "block";
+                if (publicMoeProgress) publicMoeProgress.style.display = "none";
+                if (publicMoeUnstarted) publicMoeUnstarted.style.display = "none";
+            }
+
             const postSlackBtn = document.querySelector("[data-post-slack-trigger]");
             if (postSlackBtn) {
                 postSlackBtn.disabled = false;
                 if (root.dataset.snapshotId) {
                     postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${root.dataset.snapshotId}/post-slack/`;
                 }
+            }
+        } else {
+            const isAnyRunning = Object.values(data.providers || {}).some(p => p.status === 'running' || p.status === 'pending');
+            if (isAnyRunning) {
+                const publicMoeProgress = document.querySelector("[data-public-moe-progress]");
+                const publicMoeContent = document.querySelector("[data-public-moe-content]");
+                const publicMoeUnstarted = document.querySelector("[data-public-moe-unstarted]");
+                if (publicMoeProgress) publicMoeProgress.style.display = "flex";
+                if (publicMoeContent) publicMoeContent.style.display = "none";
+                if (publicMoeUnstarted) publicMoeUnstarted.style.display = "none";
             }
         }
 
@@ -417,6 +442,15 @@ document.addEventListener("click", async (event) => {
                 postSlackBtn.disabled = true;
                 postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${data.new_snapshot_id}/post-slack/`;
             }
+
+            const publicMoeProgress = document.querySelector("[data-public-moe-progress]");
+            const publicMoeContent = document.querySelector("[data-public-moe-content]");
+            const publicMoeUnstarted = document.querySelector("[data-public-moe-unstarted]");
+            const publicScore = document.querySelector("[data-public-moe-score]");
+            if (publicMoeProgress) publicMoeProgress.style.display = "flex";
+            if (publicMoeContent) publicMoeContent.style.display = "none";
+            if (publicMoeUnstarted) publicMoeUnstarted.style.display = "none";
+            if (publicScore) publicScore.textContent = "-";
         }
 
         await pollAnalysis();

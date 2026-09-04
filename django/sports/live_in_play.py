@@ -69,18 +69,32 @@ def refresh_live_game_score(sports_data_id):
     pikkit_refresh_event.py and querying sports.data for current status,
     scores, and health grades.
     """
+    try:
+        if str(REPO_DIR) not in sys.path:
+            sys.path.insert(0, str(REPO_DIR))
+        from pikkit_lock import is_pikkit_busy
+        busy, meta = is_pikkit_busy()
+    except Exception:
+        busy, meta = False, {}
+
     refresh_script = REPO_DIR / "pikkit_refresh_event.py"
     if refresh_script.exists():
-        try:
-            subprocess.run(
-                [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "6", "--delay", "10"],
-                cwd=REPO_DIR,
-                timeout=10,
-                capture_output=True,
-                check=False,
+        if busy:
+            logger.info(
+                f"[live_in_play] Pikkit is currently locked by PID {meta.get('pid', 'unknown')} "
+                f"({meta.get('caller', 'unknown')}). Skipping live subprocess refresh and using DB state."
             )
-        except Exception as exc:
-            logger.warning(f"[live_in_play] pikkit_refresh_event warning for {sports_data_id}: {exc}")
+        else:
+            try:
+                subprocess.run(
+                    [sys.executable, str(refresh_script), "--sports_data_id", str(sports_data_id), "--timeout", "6", "--delay", "10"],
+                    cwd=REPO_DIR,
+                    timeout=20,
+                    capture_output=True,
+                    check=False,
+                )
+            except Exception as exc:
+                logger.warning(f"[live_in_play] pikkit_refresh_event warning for {sports_data_id}: {exc}")
 
     # Query current state from database using Django connection
     from django.db import connection

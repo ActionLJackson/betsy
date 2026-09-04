@@ -22,13 +22,15 @@ fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Provide handicapping analysis. Return the complete final answer in this run. Do not say you need to do more work, check back later, or get back to me; if a piece of external information is unavailable, state the assumption and finish the analysis."
 CLAUDE_SYSTEM_PROMPT="You are running inside Slack automation. Produce the final handicapping analysis in one response. Do not defer, promise future work, or ask the user to wait. If external information is unavailable, use the attached context and clearly state the assumption."
-rm -f answer_approval.html approval.md ../approval.md
+rm -f answer_approval.html approval.md
 
 # Run the python wrapper script which handles the Claude CLI invocation and robust parsing
 python3 claude-fable.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
-if [ -f answer_approval.html ]; then
-  cp -f answer_approval.html approval.md
+if [ -f answer_approval.html ] || [ -f approval.md ]; then
+  if [ -f answer_approval.html ] && [ ! -f approval.md ]; then
+    cp -f answer_approval.html approval.md
+  fi
   export API_RESPONSE=$(cat approval.md)
   perl -i -pe "print \"*== Claude 5 Fable: $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
@@ -60,8 +62,8 @@ if [ -f answer_approval.html ]; then
         python3 ../post_slack.py "$API_RESPONSE" --slack-provider claude
     fi
   fi
-  cp -f approval.md ../
+  [ -f approval.md ] && cp -f approval.md ../ 2>/dev/null || true
 else
-  echo "Error: claude CLI failed or did not generate answer_approval.html"
+  echo "Error: claude CLI failed or did not generate answer_approval.html or approval.md"
   exit 1
 fi

@@ -603,19 +603,6 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                 result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 6. Single-Event Pikkit Refresh Fallback (if game has pk_id stored)
-        if not result and pk_id:
-            try:
-                from pikkit_refresh_event import refresh_single_pikkit_event
-                print(f"   -> [Pikkit Fallback] Triggering single Pikkit refresh for pk_id {pk_id} (--set_time)...")
-                pk_ok = refresh_single_pikkit_event(sports_data_id=gid, pk_id=pk_id, set_time=True, dry_run=dry_run, conn=conn)
-                if pk_ok:
-                    matched_count += 1
-                    updated_count += 1
-                    continue
-            except Exception as pk_err:
-                print(f"   -> [Pikkit Fallback] Warning for pk_id {pk_id}: {pk_err}")
-
         if not result:
             unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
             if g_sport_up in unsupported_leagues and not pk_id:

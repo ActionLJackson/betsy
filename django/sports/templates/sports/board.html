@@ -236,7 +236,11 @@
             {% if is_historical %}
                 Completed games with final scores and graded consensus gap outcomes.
             {% else %}
-                Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+                {% if is_public_paid %}
+                    Multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
+                {% else %}
+                    Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+                {% endif %}
             {% endif %}
         </p>
         {% endif %}
@@ -244,6 +248,8 @@
     <form class="filters" method="get">
         {% if is_vip_preview %}
             <input type="hidden" name="preview" value="vip">
+        {% elif is_public_paid_preview %}
+            <input type="hidden" name="preview" value="public_paid">
         {% endif %}
         {% if is_actionable_filter %}
             <input type="hidden" name="filter" value="actionable">
@@ -492,6 +498,7 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
     </div>
     {% else %}
+    {% if not is_public_paid %}
     <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
         <div class="metric-label">🌳 Decision Tree Plays</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
@@ -517,6 +524,7 @@ function triggerRefreshScores(btn) {
         </div>
         <div class="metric-detail">Optimal Multi-Sport &amp; Tennis ML Models</div>
     </div>
+    {% endif %}
     <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to view AI-actionable graded games">
         <div class="metric-label">⚡ AI-Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
@@ -699,12 +707,13 @@ function triggerRefreshScores(btn) {
                                 <span class="pill">{{ row.date_label }}</span>
                                 {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                                 {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
-                                {% if row.vsin_count %}
+                                {% if not is_public_paid and row.vsin_count %}
                                     <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin" title="{{ row.vsin_tooltip }}">
                                         ⚡ VSiN ({{ row.vsin_count }})
                                     </a>
                                 {% endif %}
                             </div>
+                            {% if not is_public_paid %}
                             <div class="sources" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                                 {% for source in row.source_badges %}
                                     <span class="pill">{{ source }}</span>
@@ -717,6 +726,7 @@ function triggerRefreshScores(btn) {
                                     </span>
                                 {% endif %}
                             </div>
+                            {% endif %}
                             <div class="teams" style="margin-top: 6px;">
                                 <div class="team">
                                     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
@@ -765,44 +775,46 @@ function triggerRefreshScores(btn) {
                                     <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
                                 </div>
                             {% endif %}
-                            {% if row.dk_id %}
-                                <div class="metric-detail">DK {{ row.dk_id }}</div>
-                            {% endif %}
-                            {% if row.vsin_side_picks_grouped %}
-                                <div class="vsin-pick-list">
-                                    <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
-                                    {% for pick in row.vsin_side_picks_grouped %}
-                                        <div class="vsin-pick-item">
-                                            {% if pick.experts_count > 1 %}
-                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                            {% else %}
-                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                            {% endif %}
-                                            <span class="vsin-text">{{ pick.text }}</span>
-                                            {% if pick.score %}
-                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                            {% endif %}
-                                        </div>
-                                    {% endfor %}
-                                </div>
-                            {% endif %}
-                            {% if row.vsin_total_picks_grouped %}
-                                <div class="vsin-pick-list">
-                                    <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
-                                    {% for pick in row.vsin_total_picks_grouped %}
-                                        <div class="vsin-pick-item">
-                                            {% if pick.experts_count > 1 %}
-                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                            {% else %}
-                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                            {% endif %}
-                                            <span class="vsin-text">{{ pick.text }}</span>
-                                            {% if pick.score %}
-                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                            {% endif %}
-                                        </div>
-                                    {% endfor %}
-                                </div>
+                            {% if not is_public_paid %}
+                                {% if row.dk_id %}
+                                    <div class="metric-detail">DK {{ row.dk_id }}</div>
+                                {% endif %}
+                                {% if row.vsin_side_picks_grouped %}
+                                    <div class="vsin-pick-list">
+                                        <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
+                                        {% for pick in row.vsin_side_picks_grouped %}
+                                            <div class="vsin-pick-item">
+                                                {% if pick.experts_count > 1 %}
+                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                {% else %}
+                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                {% endif %}
+                                                <span class="vsin-text">{{ pick.text }}</span>
+                                                {% if pick.score %}
+                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                {% endif %}
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                {% if row.vsin_total_picks_grouped %}
+                                    <div class="vsin-pick-list">
+                                        <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
+                                        {% for pick in row.vsin_total_picks_grouped %}
+                                            <div class="vsin-pick-item">
+                                                {% if pick.experts_count > 1 %}
+                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                {% else %}
+                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                {% endif %}
+                                                <span class="vsin-text">{{ pick.text }}</span>
+                                                {% if pick.score %}
+                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                {% endif %}
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
                             {% endif %}
                         </td>
                         {% for market in row.markets %}
@@ -927,7 +939,7 @@ function triggerRefreshScores(btn) {
                         <span class="pill">{{ row.date_label }}</span>
                         {% if row.time_label %}<span class="pill">{{ row.time_label }}</span>{% endif %}
                         {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
-                        {% if row.vsin_count %}
+                        {% if not is_public_paid and row.vsin_count %}
                             <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
                         {% endif %}
                     </div>
@@ -961,6 +973,7 @@ function triggerRefreshScores(btn) {
                             <span class="muted">Home</span>
                         </div>
                     </div>
+                    {% if not is_public_paid %}
                     <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                         {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}
                         {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
@@ -969,6 +982,8 @@ function triggerRefreshScores(btn) {
                             </span>
                         {% endif %}
                     </div>
+                    {% endif %}
+                    {% if not is_public_paid %}
                     {% if row.vsin_side_picks_grouped %}
                         <div class="vsin-pick-list">
                             <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
@@ -1004,6 +1019,7 @@ function triggerRefreshScores(btn) {
                                 </div>
                             {% endfor %}
                         </div>
+                    {% endif %}
                     {% endif %}
                 </div>
 

@@ -2,12 +2,16 @@
 """Run split refresh, compact context generation, and all model scorers for one pick."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+import fcntl
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +29,24 @@ PROVIDERS = (
     ("grok", "grok-4.5.sh", "GROK_ANALYSIS_TIMEOUT", 1800),
     ("kimi", "kimi-3.sh", "KIMI_ANALYSIS_TIMEOUT", 1800),
 )
+
+AGY_LOCK_PATH = REPO_DIR / ".agy_cli.lock"
+AGY_THREAD_LOCK = threading.Lock()
+
+
+@contextmanager
+def agy_execution_lock():
+    with AGY_THREAD_LOCK:
+        AGY_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with AGY_LOCK_PATH.open("a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                try:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
 
 
 def env_timeout(name, default):
@@ -127,10 +149,10 @@ def refresh_betting_splits(sport, date_str):
     else:
         run_command([sys.executable, "monitor_dk_other.py", "print"], timeout=600)
 
-    pikkit_sport = get_pikkit_sport_code(sport)
-    run_command([
-        sys.executable, "pikkit_get_league.py", "--sport", pikkit_sport, "--today", "--import_db"
-    ], timeout=600)
+    # pikkit_sport = get_pikkit_sport_code(sport)
+    # run_command([
+    #     sys.executable, "pikkit_get_league.py", "--sport", pikkit_sport, "--today", "--import_db"
+    # ], timeout=600)
 
     if sport == "MLB":
         run_command([sys.executable, "monitor_sbd_all.py"], timeout=120)
@@ -182,10 +204,12 @@ def score_from_file(path):
 
 def clear_provider_outputs():
     for path in (
-        REPO_DIR / "approval.md",
         REPO_DIR / "openai" / "approval.md",
         REPO_DIR / "gemini" / "approval.md",
         REPO_DIR / "claude" / "approval.md",
+        REPO_DIR / "grok" / "approval.md",
+        REPO_DIR / "gpt-oss" / "approval.md",
+        REPO_DIR / "kimi" / "approval.md",
     ):
         try:
             path.unlink()
@@ -334,35 +358,50 @@ def main():
                 for (p, s, t, d) in active_providers
             ]
 
-        for provider, script, timeout_env, default_timeout in active_providers:
+        def run_single_pipeline_provider(provider, script, timeout_env, default_timeout):
             provider_dir_name = "gpt-oss" if provider == "gpt_oss" else provider
-            print(f"Running {provider} analysis...")
-            code = run_provider(
-                provider_dir_name,
-                script,
-                timeout_env,
-                default_timeout,
-                args.pick,
-                mid,
-                args.slack_message_id,
-                context_file,
-            )
-            return_codes[provider] = code
-
-            # If grok failed due to 429/credits exhausted or code 42, trigger GPT-OSS fallback immediately
-            if provider == "grok" and (code == 42 or (REPO_DIR / ".grok_disabled").is_file()):
-                print("[run_pick_pipeline] Grok 429 / disabled. Running GPT-OSS as replacement...")
-                oss_code = run_provider(
-                    "gpt-oss",
-                    "gpt-oss-120b.sh",
-                    "GPT_OSS_ANALYSIS_TIMEOUT",
-                    1800,
+            is_agy = provider in ("gemini", "gpt_oss")
+            cli_lock = agy_execution_lock() if is_agy else nullcontext()
+            with cli_lock:
+                print(f"[run_pick_pipeline] Starting {provider} analysis ({script})...")
+                code = run_provider(
+                    provider_dir_name,
+                    script,
+                    timeout_env,
+                    default_timeout,
                     args.pick,
                     mid,
                     args.slack_message_id,
                     context_file,
                 )
-                return_codes["gpt_oss"] = oss_code
+                return_codes[provider] = code
+                print(f"[run_pick_pipeline] {provider} analysis completed with exit code {code}.")
+
+                # If grok failed due to 429/credits exhausted or code 42, trigger GPT-OSS fallback immediately
+                if provider == "grok" and (code == 42 or (REPO_DIR / ".grok_disabled").is_file()):
+                    print("[run_pick_pipeline] Grok 429 / disabled. Running GPT-OSS as replacement...")
+                    with agy_execution_lock():
+                        oss_code = run_provider(
+                            "gpt-oss",
+                            "gpt-oss-120b.sh",
+                            "GPT_OSS_ANALYSIS_TIMEOUT",
+                            1800,
+                            args.pick,
+                            mid,
+                            args.slack_message_id,
+                            context_file,
+                        )
+                        return_codes["gpt_oss"] = oss_code
+                return provider, code
+
+        # Run providers concurrently across different CLIs (codex, claude, grok, agy)
+        with ThreadPoolExecutor(max_workers=len(active_providers)) as executor:
+            futures = [
+                executor.submit(run_single_pipeline_provider, p, s, t, d)
+                for (p, s, t, d) in active_providers
+            ]
+            for f in futures:
+                f.result()
 
         scores = {}
         for p in ("openai", "gemini", "claude", "grok", "gpt_oss", "kimi"):

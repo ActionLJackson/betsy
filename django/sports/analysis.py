@@ -5,13 +5,16 @@ import re
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from threading import Lock, Thread
 
 import fcntl
+import logging
+
+logger = logging.getLogger(__name__)
 
 from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
@@ -69,6 +72,35 @@ PROVIDERS = {
 }
 PROVIDER_ORDER = tuple(PROVIDERS)
 DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "gpt_oss", "claude", "grok")
+
+# Mapping of model providers to their underlying CLI runners
+PROVIDER_CLI_MAP = {
+    "openai": "codex",
+    "claude": "claude",
+    "grok": "grok",
+    "gemini": "agy",
+    "gpt_oss": "agy",
+}
+
+# Cross-process and cross-thread lock for agy CLI queries. Ensures agy queries wait for
+# completion of the query ahead of them, while different CLIs (codex, claude, grok) run concurrently in parallel.
+AGY_THREAD_LOCK = Lock()
+AGY_LOCK_PATH = REPO_DIR / ".agy_cli.lock"
+
+
+@contextmanager
+def agy_execution_lock():
+    with AGY_THREAD_LOCK:
+        AGY_LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with AGY_LOCK_PATH.open("a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                try:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
 
 
 def is_grok_disabled():
@@ -545,10 +577,20 @@ def log_tail(log_file, limit=5000):
 
 
 def run_attempts(attempt_ids):
+    """
+    Executes multiple model analysis attempts concurrently in parallel threads,
+    with agy CLI queries automatically serialized via agy_execution_lock.
+    Blocks until all attempts have completed.
+    """
     close_old_connections()
+    threads = []
     try:
         for attempt_id in attempt_ids:
-            run_attempt(attempt_id)
+            t = Thread(target=run_single_attempt_thread, args=(attempt_id,))
+            threads.append(t)
+            t.start()
+        for t in threads:
+            t.join()
     finally:
         close_old_connections()
 
@@ -592,26 +634,31 @@ def run_attempt(attempt_id):
     env["SKIP_SLACK"] = "1"
     env["PYTHON_BIN"] = sys.executable
 
+    is_agy_provider = PROVIDER_CLI_MAP.get(attempt.provider) == "agy"
     provider_lock = PROVIDER_LOCKS.get(attempt.provider, Lock())
 
     try:
         with provider_lock:
-            context_path.parent.mkdir(parents=True, exist_ok=True)
-            context_path.write_text(attempt.snapshot.context_markdown, encoding="utf-8")
-            for output_path in (approval_path, REPO_DIR / "approval.md"):
+            # If this provider uses agy CLI, wait for any active agy query ahead of it.
+            # Other CLIs (codex, claude, grok) run concurrently in parallel.
+            cli_lock = agy_execution_lock() if is_agy_provider else nullcontext()
+            with cli_lock:
+                context_path.parent.mkdir(parents=True, exist_ok=True)
+                context_path.write_text(attempt.snapshot.context_markdown, encoding="utf-8")
+                # Clean up only this provider's local approval file (prevent clobbering concurrent models)
                 try:
-                    output_path.unlink()
+                    approval_path.unlink()
                 except FileNotFoundError:
                     pass
 
-            command = [
-                "bash",
-                provider["script"],
-                attempt.snapshot.selection_text,
-                str(attempt.pk),
-                "",
-                context_name,
-            ]
+                command = [
+                    "bash",
+                    provider["script"],
+                    attempt.snapshot.selection_text,
+                    str(attempt.pk),
+                    "",
+                    context_name,
+                ]
             with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log_file:
                 try:
                     proc = subprocess.Popen(
@@ -1105,7 +1152,10 @@ def run_data_refresh(refresh_id):
                 env,
             )
             if code != 0:
-                errors.append(output or f"Pikkit refresh exited with code {code}.")
+                if "Timed out waiting for Pikkit lock" in (output or "") or "Pikkit job is currently running" in (output or ""):
+                    logger.info(f"Pikkit refresh for {refresh.sports_data_id} busy in background; proceeding with snapshot.")
+                else:
+                    errors.append(output or f"Pikkit refresh exited with code {code}.")
 
         snapshot = create_snapshot(
             refresh.sports_data_id,

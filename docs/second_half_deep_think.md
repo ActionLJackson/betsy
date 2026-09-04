@@ -51,19 +51,16 @@ must have `sports.data.status = halftime`, start within two hours, and lack an e
    cannot be reused directly. Use a non-default, automation-safe data directory instead; this
    is a [Chrome security restriction](https://developer.chrome.com/blog/remote-debugging-port/),
    not a Selenium limitation.
-3. Configure OpticOdds in `.env`. The API key is sent only in the `X-Api-Key` header. Sportsbooks are
-   optional and limited to five; defaults are DraftKings, FanDuel, BetMGM, Caesars, and ESPN BET.
+## Prediction Methodology & Imputed Baselines
 
-   ```dotenv
-   OPTICODDS_API_KEY=...
-   OPTICODDS_SPORTSBOOKS=DraftKings,FanDuel,BetMGM,Caesars,ESPN BET
-   ```
+The halftime engine uses an unsupervised predictive modeling approach rather than waiting on third-party live odds feeds or web searches:
 
-   League mappings are `football/nfl`, `football/ncaaf`, and `basketball/nba`. The worker
-   discovers active 2H market IDs at runtime and never hardcodes them. It stores the matched
-   `optic_fixture_id` on the analysis snapshot. If the fixture or live 2H market is unavailable,
-   the internal snapshot records that state and the Gemini prompt explicitly requests
-   web-sourced current 2H lines.
+1. **Imputed Mathematical Baselines:** Pregame closing totals, spreads, and moneylines from the initial game snapshot are combined with first-half scoring progression (1H total points and score margin). Baseline expectations for the second half and live game benchmarks are imputed directly (e.g. baseline 2H total ~ 50% of pregame total adjusted for 1H pace).
+2. **Unsupervised Gemini Deep Think:** Gemini analyzes the 1H box score, yards per play, third-down rates, turnover luck, coaching halftime adjustment tendencies, tempo changes (trailing hurry-up vs leading conservative clock bleed), and fatigue/depth disparities.
+3. **Actionable Threshold Recommendations:** Recommends specific value lines that represent positive expected value (e.g., *"Take 2H Under 21.5 (-110) or higher"* / *"Take 2H Spread at +3.5 or better"*).
+4. **0–10 Confidence Scale:** Outputs a confidence rating from 0 to 10 based on data quality and subtlety of the edge.
+5. **Full Analysis Duration & Slack Alerts:** The worker does not drop or skip Slack alerts after 15 minutes; it runs until Deep Think completes or errors, tracks the exact analysis time elapsed, and includes it directly in the Slack alert header (e.g. `⏱️ Analysis Time: 8m 45s`).
+
 4. Verify all profiles without submitting a query:
 
    ```sh
@@ -97,8 +94,8 @@ GEMINI_CHROME_PROFILES='Joe=127.0.0.1:9225:1,Joey=127.0.0.1:9223:1,Joseph=127.0.
 ```
 
 Gemini polling begins after three minutes, runs every 60 seconds through minute 10, every
-30 seconds through minute 15, then returns to every 60 seconds. Results completed more than
-15 minutes after halftime was detected are saved but deliberately not posted to Slack.
+30 seconds through minute 15, then returns to every 60 seconds. When completed, results are posted
+to Slack immediately with elapsed analysis time, regardless of duration.
 
 ## Safe checks
 

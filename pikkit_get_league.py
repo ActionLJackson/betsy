@@ -13,6 +13,7 @@ import time
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 from pikkit_alert_helper import send_pikkit_403_slack_alert
+from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout, enforce_pikkit_rate_limit
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -199,6 +200,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
         batch = None
         for attempt in range(retries):
             try:
+                enforce_pikkit_rate_limit(min_interval=2.0)
                 headers = get_pikkit_headers(session_id)
                 response = requests.get(url, headers=headers, params=params)
                 if response.status_code == 200:
@@ -260,6 +262,7 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
     result = None
     for attempt in range(retries):
         try:
+            enforce_pikkit_rate_limit(min_interval=delay)
             headers = get_pikkit_headers(session_id)
             response = requests.get(url, headers=headers, timeout=timeout)
             if response.status_code == 200:
@@ -416,7 +419,16 @@ if __name__ == "__main__":
     
     if not args.start_date and not args.today and not args.tom and not args.week:
         parser.error("Either --start_date, --week, --today, or --tom must be provided.")
-        
+
+    try:
+        with pikkit_lock(blocking=False, caller="pikkit_get_league"):
+            _run_league_main(args)
+    except PikkitLockBusy:
+        print("[pikkit_get_league] Another Pikkit job is currently active. Skipping to prevent 429/403.")
+        sys.exit(0)
+
+
+def _run_league_main(args):
     # 1. Provide your Session ID
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")

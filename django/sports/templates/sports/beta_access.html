@@ -1,0 +1,191 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Betsy Analytics | Private Beta Access{% endblock %}
+
+{% block extra_head %}
+<style>
+    .beta-hero {
+        text-align: center;
+        padding: 3.5rem 1.5rem 2rem;
+        max-width: 860px;
+        margin: 0 auto;
+    }
+    .beta-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        background: rgba(244, 63, 94, 0.15);
+        color: #fda4af;
+        border: 1px solid rgba(244, 63, 94, 0.35);
+        margin-bottom: 1.25rem;
+    }
+    .beta-title {
+        font-size: 2.5rem;
+        font-weight: 900;
+        color: #ffffff;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        margin-bottom: 1rem;
+    }
+    .beta-subtitle {
+        font-size: 1.15rem;
+        color: var(--soft, #94a3b8);
+        line-height: 1.6;
+        margin-bottom: 2.25rem;
+    }
+    .status-card {
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 16px;
+        padding: 1.5rem 2rem;
+        margin: 0 auto 3rem;
+        max-width: 680px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .features-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 1.5rem;
+        max-width: 1080px;
+        margin: 0 auto 3.5rem;
+    }
+    .feature-card {
+        background: var(--panel, #1e293b);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 1.75rem;
+        transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .feature-card:hover {
+        transform: translateY(-4px);
+        border-color: rgba(59, 130, 246, 0.4);
+    }
+    .feature-icon {
+        font-size: 2rem;
+        margin-bottom: 1rem;
+        display: inline-block;
+    }
+    .feature-title {
+        font-size: 1.2rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin-bottom: 0.5rem;
+    }
+    .feature-desc {
+        color: var(--muted, #64748b);
+        font-size: 0.9rem;
+        line-height: 1.5;
+    }
+    .contact-card {
+        background: linear-gradient(135deg, rgba(30, 58, 138, 0.3) 0%, rgba(15, 23, 42, 0.9) 100%);
+        border: 1px solid rgba(59, 130, 246, 0.3);
+        border-radius: 20px;
+        padding: 2.5rem;
+        text-align: center;
+        max-width: 760px;
+        margin: 0 auto 4rem;
+        box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+    }
+    .cta-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: #2563eb;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 0.95rem;
+        padding: 0.8rem 1.6rem;
+        border-radius: 10px;
+        text-decoration: none;
+        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+        transition: background 0.2s ease, transform 0.15s ease;
+    }
+    .cta-button:hover {
+        background: #1d4ed8;
+        transform: scale(1.02);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="beta-hero">
+    <div class="beta-badge">
+        <span>🔒</span>
+        <span>Private Beta Service</span>
+    </div>
+    <h1 class="beta-title">
+        Next-Generation Sports Analytics & Market Intelligence
+    </h1>
+    <p class="beta-subtitle">
+        Betsy is currently operating in an exclusive, private beta. Access to live multi-book split divergence, automated AI consensus models, and machine learning decision tree engines is restricted to authorized VIP beta testers.
+    </p>
+
+    <div class="status-card">
+        <div style="text-align: left;">
+            <div style="font-size: 0.8rem; color: var(--muted); text-transform: uppercase; font-weight: 750; letter-spacing: 0.05em;">Account Status</div>
+            <div style="font-size: 1.15rem; font-weight: 850; color: #ffffff; margin-top: 2px;">
+                {{ user.username }} 
+                <span class="pill" style="font-size: 0.72rem; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); vertical-align: middle; margin-left: 6px;">Free / Beta Pending</span>
+            </div>
+            <div style="font-size: 0.82rem; color: var(--soft); margin-top: 4px;">Please contact the administrator if you need VIP beta access.</div>
+        </div>
+        <div>
+            <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})&body=Hi%20Admin,%0A%0APlease%20grant%20my%20account%20({{ user.username }})%20VIP%20beta%20access%20to%20the%20Betsy%20analytics%20platform.%0A%0AThanks!" class="cta-button">
+                ✉️ Contact Admin
+            </a>
+        </div>
+    </div>
+</div>
+
+<div class="features-grid">
+    <div class="feature-card">
+        <span class="feature-icon">⚡</span>
+        <h3 class="feature-title">Multi-Book Consensus & Splits</h3>
+        <p class="feature-desc">
+            Live cross-market divergence tracking across many public and sharp bookmakers and betting exchanges. Uncover where sharp money contradicts public tickets.
+        </p>
+    </div>
+
+    <div class="feature-card">
+        <span class="feature-icon">🤖</span>
+        <h3 class="feature-title">Multi-Model AI Scoring</h3>
+        <p class="feature-desc">
+            Automated, instantaneous game scoring across OpenAI, Google Gemini, Claude, Grok, and GPT-OSS 120B with historical correlation tracking.
+        </p>
+    </div>
+
+    <div class="feature-card">
+        <span class="feature-icon">🌳</span>
+        <h3 class="feature-title">ML Decision Tree Engines</h3>
+        <p class="feature-desc">
+            Data-driven mathematical leaves targeting high-probability sharp steam and public fade anomalies with verified backtested win rates.
+        </p>
+    </div>
+</div>
+
+<div class="contact-card">
+    <h2 style="font-size: 1.6rem; font-weight: 850; color: #ffffff; margin-bottom: 0.75rem;">
+        Private Service in Beta Mode
+    </h2>
+    <p style="color: var(--soft); font-size: 0.95rem; max-width: 580px; margin: 0 auto 1.5rem; line-height: 1.6;">
+        This is a private service currently in beta mode. Please contact the administrator if you need access.
+    </p>
+    <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
+        <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})" class="cta-button">
+            Request VIP Access
+        </a>
+    </div>
+</div>
+{% endblock %}

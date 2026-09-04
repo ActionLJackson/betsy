@@ -3768,3 +3768,153 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                     opt["icon_type"] = "vsin"
 
     return rows
+
+
+PUBLIC_SOURCE_MAP = {
+    "dk": "Public Book 1",
+    "DK": "Public Book 1",
+    "draftkings": "Public Book 1",
+    "DraftKings": "Public Book 1",
+    "circa": "Sharp Book 1",
+    "Circa": "Sharp Book 1",
+    "pikkit": "Public Syndicate Data",
+    "Pikkit": "Public Syndicate Data",
+    "sbd": "Small Stakes Book 1",
+    "SBD": "Small Stakes Book 1",
+}
+
+
+def sanitize_board_row_for_public(row):
+    """
+    Sanitizes a normalized board row for Public-Paid users:
+    - Replaces internal bookmaker source names with sanitized labels:
+        DK -> Public Book 1
+        Circa -> Sharp Book 1
+        Pikkit -> Public Syndicate Data
+        SBD -> Small Stakes Book 1
+    - Clears source_badges to remove the left-corner source pill block.
+    - Hides exact numeric health grades behind boundary categories:
+        >= 90.0: Healthy (Green)
+        80.0 - 89.9: Unhealthy (Yellow)
+        < 80.0: Devastated (Red)
+    - Sanitizes health difference text to avoid revealing raw numeric scores.
+    - Hides VSiN counts, pills, and consensus indicators.
+    """
+    if not row:
+        return row
+
+    # 1. Remove left-corner source pills and syndicate volume pill
+    row["source_badges"] = []
+    row["total_wagered_pk"] = "-"
+    row["num_bets_pk"] = "-"
+
+    # 2. Hide VSiN data and internal bookmaker IDs on row level
+    row["vsin_count"] = 0
+    row["vsin_tooltip"] = ""
+    row["vsin_picks"] = []
+    row["vsin_side_picks"] = []
+    row["vsin_total_picks"] = []
+    row["vsin_side_picks_grouped"] = []
+    row["vsin_total_picks_grouped"] = []
+    row["vsin_picks_grouped"] = []
+    row["vsin_has_overlap"] = False
+    row["dk_id"] = None
+
+    # 3. Categorize health scores without numeric exposure
+    def _categorize_health_score(raw_val, existing_str=""):
+        f_val = None
+        if raw_val is not None:
+            try:
+                f_val = float(raw_val)
+            except (ValueError, TypeError):
+                pass
+        if f_val is None and existing_str:
+            try:
+                f_val = float(str(existing_str).replace("+", "").strip())
+            except (ValueError, TypeError):
+                pass
+
+        if f_val is None:
+            return None, "", "", ""
+
+        if f_val >= 90.0:
+            return (
+                "Healthy",
+                "health-green",
+                "background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;",
+                "Team Health: Healthy (Minimal Roster Impact)"
+            )
+        elif f_val >= 80.0:
+            return (
+                "Unhealthy",
+                "health-yellow",
+                "background: rgba(234, 179, 8, 0.22); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;",
+                "Team Health: Unhealthy (Notable Injury Compromise)"
+            )
+        else:
+            return (
+                "Devastated",
+                "health-red",
+                "background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; margin-right: 6px; border-radius: 4px; display: inline-block; vertical-align: middle;",
+                "Team Health: Devastated (Key Starter / Spine Injuries)"
+            )
+
+    if row.get("away_health_score"):
+        cat_str, cat_cls, cat_sty, cat_ttl = _categorize_health_score(row.get("raw_away_health_score"), row.get("away_health_score"))
+        row["away_health_score"] = cat_str
+        row["away_health_class"] = cat_cls
+        row["away_health_style"] = cat_sty
+        row["away_health_title"] = cat_ttl
+
+    if row.get("home_health_score"):
+        cat_str, cat_cls, cat_sty, cat_ttl = _categorize_health_score(row.get("raw_home_health_score"), row.get("home_health_score"))
+        row["home_health_score"] = cat_str
+        row["home_health_class"] = cat_cls
+        row["home_health_style"] = cat_sty
+        row["home_health_title"] = cat_ttl
+
+    # Sanitize health grade gap
+    if row.get("health_lead_team"):
+        lead_team = row["health_lead_team"]
+        row["health_gap_delta"] = f"Advantage ({lead_team})"
+        row["health_gap_label"] = f"Health Advantage ({lead_team})"
+        row["health_gap_tooltip"] = f"Health Edge: {lead_team} roster continuity advantage"
+    elif row.get("health_gap_delta") and "(" in str(row.get("health_gap_delta")):
+        m = re.search(r'\((.*?)\)', str(row["health_gap_delta"]))
+        team_str = m.group(1) if m else ""
+        row["health_gap_delta"] = f"Advantage ({team_str})" if team_str else "Advantage"
+        row["health_gap_label"] = f"Health Advantage ({team_str})" if team_str else "Health Advantage"
+        row["health_gap_tooltip"] = f"Health Edge: {team_str} roster continuity advantage" if team_str else "Health Edge"
+
+    # 4. Sanitize all market sources and cards
+    for market in row.get("markets", []):
+        for src in market.get("sources", []):
+            orig_lbl = src.get("label", "")
+            src["label"] = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
+            orig_key = src.get("key", "")
+            if orig_key in PUBLIC_SOURCE_MAP:
+                src["key"] = PUBLIC_SOURCE_MAP[orig_key]
+
+        # Sanitize sharp reason text (replace DK/Circa/Pikkit/SBD references)
+        if market.get("sharp_reason"):
+            reason = market["sharp_reason"]
+            for orig, repl in (
+                ("DK", "Public Book 1"),
+                ("Circa", "Sharp Book 1"),
+                ("Pikkit", "Public Syndicate Data"),
+                ("SBD", "Small Stakes Book 1")
+            ):
+                reason = reason.replace(orig, repl)
+            market["sharp_reason"] = reason
+
+        # Hide VSiN icons and consensus flags on buttons
+        for opt in market.get("pick_options", []):
+            if opt.get("icon_type") == "vsin":
+                opt["icon_type"] = None
+            opt["is_vsin_consensus"] = False
+
+        market["vsin_ai_score"] = None
+        if "VSiN" in market.get("consensus_label", ""):
+            market["consensus_label"] = "Consensus"
+
+    return row

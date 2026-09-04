@@ -21,6 +21,7 @@ from pikkit_alert_helper import send_pikkit_403_slack_alert
 from importers.import_pikkit_raw_json import parse_single_pikkit_dict, DB_DSN
 from pikkit_probe_event_range import find_matching_dk_game, UPDATE_TARGET_GAME_SQL, load_team_translations_map
 from pikkit_get_league import get_pikkit_headers
+from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout, enforce_pikkit_rate_limit
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -99,6 +100,7 @@ def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
     Fetches the list of all events for all sports for a given date.
     Returns the decrypted JSON containing leagues and events.
     """
+    enforce_pikkit_rate_limit(min_interval=5.0)
     url = "https://prod-website.pikkit.app/events/all"
     headers = get_pikkit_headers(session_id)
     params = {
@@ -126,10 +128,11 @@ def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
         return None
 
 
-def fetch_event_foryou(event_id: str, session_id: str):
+def fetch_event_foryou(event_id: str, session_id: str, delay: float = 10.0):
     """
     Fetches the specific event data, including % bets and % tickets.
     """
+    enforce_pikkit_rate_limit(min_interval=max(5.0, delay))
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
     headers = get_pikkit_headers(session_id)
     
@@ -204,16 +207,7 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
     return False
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Fetch Pikkit today data and enrich DB directly")
-    parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
-    parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
-    parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
-    parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
-    parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 9.0s)")
-
-    args = parser.parse_args()
-
+def _run_today_main(args):
     ignore_sports = set(s.strip().lower() for s in args.ignore_sports.split(',') if s.strip())
 
     load_dotenv()
@@ -304,7 +298,7 @@ if __name__ == "__main__":
                     if not event_data:
                         if args.dry_run and not args.fill_online:
                             continue
-                        event_data = fetch_event_foryou(event_id, session_id)
+                        event_data = fetch_event_foryou(event_id, session_id, delay=args.delay)
                         time.sleep(args.delay)
 
                     if event_data:
@@ -325,3 +319,25 @@ if __name__ == "__main__":
         db_conn.close()
 
     print(f"\nAll done! Enriched {enriched_count} games in sports.data across {processed_count} Pikkit events.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch Pikkit today data and enrich DB directly")
+    parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
+    parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
+    parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
+    parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
+    parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 10.0s)")
+
+    args = parser.parse_args()
+
+    needs_api = not (args.dry_run and not args.fill_online)
+    if needs_api:
+        try:
+            with pikkit_lock(blocking=False, caller="pikkit_get_today"):
+                _run_today_main(args)
+        except PikkitLockBusy:
+            print("[pikkit_get_today] Another Pikkit task is currently active. Skipping this run to avoid overlapping API requests.", file=sys.stderr)
+            sys.exit(0)
+    else:
+        _run_today_main(args)

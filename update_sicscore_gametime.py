@@ -640,8 +640,10 @@ def check_todays_halftime_schedule(
             poll_end = (gdate + datetime.timedelta(hours=3.5)) if gdate else None
             in_window = False
             if poll_start and poll_end and not is_placeholder:
-                g_tz = gdate.tzinfo or datetime.timezone.utc
-                now_comp = datetime.datetime.now(g_tz)
+                if gdate.tzinfo is not None:
+                    now_comp = datetime.datetime.now(gdate.tzinfo)
+                else:
+                    now_comp = datetime.datetime.now()
                 in_window = (poll_start <= now_comp <= poll_end)
 
             games.append({

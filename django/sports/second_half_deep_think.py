@@ -74,6 +74,7 @@ class ActiveQuery:
     submitted_monotonic: float
     next_poll_monotonic: float
     chat_url: str = ""
+    consecutive_errors: int = 0
 
 
 def load_environment():
@@ -378,28 +379,141 @@ def render_pregame_prompt_context(snapshot):
     )
 
 
+def calculate_imputed_second_half_baselines(candidate, snapshot=None):
+    """
+    Computes mathematical 2H baseline benchmarks from pregame closing
+    lines and 1H score to provide an objective reference for Deep Think.
+    """
+    raw_data = getattr(snapshot, "raw_data", None) if snapshot else {}
+    database = raw_data.get("database") if isinstance(raw_data, dict) and isinstance(raw_data.get("database"), dict) else {}
+
+    pregame_spread = None
+    for field in ("close_spread_pk", "line_spread_dk"):
+        val = database.get(field)
+        if val is not None and str(val).strip() not in ("", "None", "nan"):
+            try:
+                pregame_spread = float(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    pregame_total = None
+    for field in ("close_total_pk", "line_total_dk"):
+        val = database.get(field)
+        if val is not None and str(val).strip() not in ("", "None", "nan"):
+            try:
+                pregame_total = float(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    pregame_ml = None
+    for field in ("close_ml_pk", "line_moneyline_dk"):
+        val = database.get(field)
+        if val is not None and str(val).strip() not in ("", "None", "nan"):
+            try:
+                pregame_ml = float(val)
+                break
+            except (ValueError, TypeError):
+                pass
+
+    away_score = candidate.away_score if candidate.away_score is not None else None
+    home_score = candidate.home_score if candidate.home_score is not None else None
+
+    lines = []
+    lines.append(f"• Teams: {candidate.away_team} @ {candidate.home_team} ({candidate.sport})")
+    first_half_total = None
+    first_half_diff = None
+    if away_score is not None and home_score is not None:
+        try:
+            away_score_num = float(away_score)
+            home_score_num = float(home_score)
+            first_half_total = away_score_num + home_score_num
+            first_half_diff = home_score_num - away_score_num
+            lines.append(
+                f"• 1H Score: {candidate.away_team} {away_score_num:g}, {candidate.home_team} {home_score_num:g} "
+                f"(1H Total: {first_half_total:g} pts, 1H Margin: {candidate.home_team} {first_half_diff:+g})"
+            )
+        except (ValueError, TypeError):
+            lines.append(f"• 1H Score: {candidate.away_team} {away_score}, {candidate.home_team} {home_score}")
+    else:
+        lines.append("• 1H Score: Halftime pending / live in-progress")
+
+    if pregame_total is not None:
+        lines.append(f"• Pregame Closing Total: {pregame_total:g}")
+        imputed_2h_total = round(pregame_total * 0.50, 1)
+        lines.append(f"• Imputed 2H Total Baseline: ~{imputed_2h_total:g} pts")
+        if first_half_total is not None:
+            imputed_live_total = round(first_half_total + imputed_2h_total, 1)
+            pace_diff = round(first_half_total - (pregame_total * 0.50), 1)
+            pace_label = "above pregame pace" if pace_diff > 0 else "below pregame pace" if pace_diff < 0 else "on pace"
+            lines.append(f"• Imputed Live Game Total Benchmark: ~{imputed_live_total:g} pts (1H was {abs(pace_diff):g} pts {pace_label})")
+    else:
+        lines.append("• Pregame Closing Total: Not recorded in pregame snapshot")
+
+    if pregame_spread is not None:
+        lines.append(f"• Pregame Closing Spread: {candidate.home_team} {pregame_spread:+g}")
+        imputed_2h_spread = round(pregame_spread * 0.50, 1)
+        lines.append(f"• Imputed 2H Spread Baseline: {candidate.home_team} {imputed_2h_spread:+g}")
+        if first_half_diff is not None:
+            imputed_live_spread = round(first_half_diff + imputed_2h_spread, 1)
+            lines.append(f"• Imputed Live Game Spread Benchmark: {candidate.home_team} {imputed_live_spread:+g}")
+    else:
+        lines.append("• Pregame Closing Spread: Not recorded in pregame snapshot")
+
+    if pregame_ml is not None:
+        lines.append(f"• Pregame Closing Moneyline: {candidate.home_team} {pregame_ml:+g}")
+
+    return "\n".join(lines)
+
+
 def build_prompt(
     candidate,
     in_progress=False,
     opticodds_context=None,
     pregame_context="",
+    snapshot=None,
 ):
     state = "IN-PROGRESS LIVE" if in_progress else "HALFTIME"
     score = ""
     if candidate.away_score is not None and candidate.home_score is not None:
         score = (
-            f" The current score is {candidate.away_team} {candidate.away_score}, "
+            f" Current score at {state}: {candidate.away_team} {candidate.away_score}, "
             f"{candidate.home_team} {candidate.home_score}."
         )
-    market_context = render_opticodds_prompt_context(opticodds_context)
+
+    imputed_baselines = calculate_imputed_second_half_baselines(candidate, snapshot)
+    market_context = render_opticodds_prompt_context(opticodds_context) if opticodds_context else ""
+
     return (
-        f"{candidate.away_team} vs {candidate.home_team}: handicap the 1H and predict the 2H. "
-        f"This is a {state} analysis.{score} Analyze the play thus far using current first-half "
-        "score, team and player statistics, injuries, pace, efficiency, weather when relevant, "
-        f"and the pregame market.{pregame_context}{market_context} Give a prioritized second-half "
-        "spread, total, moneyline, and any "
-        "strong player-prop angles. Clearly state the best 2H bet, a projected 2H score, a projected "
-        "final score, and the main risks. Do not use Deep Research."
+        f"{candidate.away_team} vs {candidate.home_team}: handicap the 1H and predict the 2H.\n"
+        f"This is a {state} analysis.{score}\n\n"
+        f"IMPUTED BASELINES & 1H PERFORMANCE:\n{imputed_baselines}\n"
+        f"{pregame_context}{market_context}\n"
+        "TASK: Conduct an unsupervised predictive analysis of the second half.\n"
+        "Do NOT search the web for live lines. Instead, use your deep sports modeling capabilities, "
+        "the 1H box score, pace, statistical variance, and pregame indicators to predict 2H performance and find "
+        "subtle, unpriced value.\n\n"
+        "Key Areas of Investigation:\n"
+        "1. 1H Statistical Reality vs Flukes: Examine yards per play, third-down rates, red zone efficiency, "
+        "turnover luck, and defensive scores. Determine which team's 1H performance is sustainable vs fluky.\n"
+        "2. Coaching Adjustments & Tempo: Evaluate each head coach and coordinator's historical second-half "
+        "adjustments. Does the trailing team dramatically increase offensive tempo? Does the leading coach become "
+        "overly conservative, running into heavy boxes and bleeding clock?\n"
+        "3. Conditioning & Depth: Factor in weather, heat/humidity, altitude, trench fatigue, and depth disparity.\n"
+        "4. Actionable Value Thresholds: Formulate specific value lines that represent positive expected value (+EV):\n"
+        "   - 2H Total target: e.g. 'Take 2H Under 21.5 (-110) or higher' (or 2H Over at X or lower)\n"
+        "   - 2H / Live Spread target: e.g. 'Take [Team] 2H Spread at +3.5 (-110) or better'\n"
+        "   - 2H / Live Moneyline target: e.g. 'Take [Team] ML at +200 or better'\n"
+        "5. Confidence Scale (0 to 10): Rate your overall confidence on a sliding scale from 0 to 10 based on "
+        "the clarity of the data and how subtle the factor is such that oddsmakers likely have not adjusted for it.\n\n"
+        "REQUIRED OUTPUT SECTIONS:\n"
+        "• Best 2H Bet: [Single prioritized recommendation with exact target threshold line and odds]\n"
+        "• Confidence: [0-10 Rating]/10 - [One concise sentence explaining the unpriced edge]\n"
+        "• Projected 2H Score: [Away Score] - [Home Score] (Projected Final: [Away Score] - [Home Score])\n"
+        "• Key Tactical & Coaching Factor: [Primary 2H schematic or tempo adjustment]\n"
+        "• Primary Risk: [Main script risk or volatility factor]\n"
+        "Clearly state the best 2H bet, a projected 2H score, a projected final score, and the main risks. Do not use Deep Research."
     )
 
 
@@ -422,11 +536,11 @@ def fallback_summary(analysis_text, max_chars=1000):
     lines = [re.sub(r"\s+", " ", line).strip(" -*•\t") for line in analysis_text.splitlines()]
     useful = []
     terms = (
-        "best", "2h", "second half", "spread", "moneyline", "total", "under", "over",
-        "prediction", "projected", "lean", "prop", "risk",
+        "best", "confidence", "2h", "second half", "spread", "moneyline", "total", "under", "over",
+        "prediction", "projected", "lean", "prop", "risk", "take",
     )
     for line in lines:
-        if len(line) < 12 or not any(term in line.lower() for term in terms):
+        if len(line) < 10 or not any(term in line.lower() for term in terms):
             continue
         rendered = f"• {line}"
         if rendered not in useful:
@@ -445,10 +559,13 @@ def summarize_with_agy(analysis_text, matchup):
         return fallback_summary(analysis_text)
 
     prompt = (
-        f"Summarize this Gemini Deep Think halftime analysis for {matchup} into 2-5 concise "
-        "Slack-ready bullets. Lead with the single best 2H bet, then the projected 2H/final "
-        "score and one key risk. Preserve exact lines and odds when present. Do not invent a bet. "
-        "Return only the bullets.\n\n" + analysis_text
+        f"Summarize this Gemini Deep Think 2H analysis for {matchup} into 3-5 concise "
+        "Slack-ready bullets. Format as follows:\n"
+        "• Best 2H Bet: [Exact pick with target threshold & odds, e.g., 'Take 2H Under 21.5 (-110) or higher']\n"
+        "• Confidence: [X/10] - [1-sentence rationale on the subtle/unpriced edge]\n"
+        "• Projected 2H Score: [Score] (Projected Final: [Score])\n"
+        "• Key Risk: [Primary game script risk or dependency]\n"
+        "Preserve exact lines and confidence ratings. Return only the bullets.\n\n" + analysis_text
     )
     try:
         result = subprocess.run(
@@ -519,12 +636,35 @@ def fetch_candidates(game_id=None, allow_in_progress=False):
             )
         else:
             where += " AND LOWER(COALESCE(d.status, '')) = 'halftime'"
+        snapshot_filter = """
+            AND NOT EXISTS (
+                SELECT 1
+                FROM sports_gameanalysissnapshot s
+                WHERE s.sports_data_id = d.id
+                  AND s.second_half_deep_think_text IS NOT NULL
+            )
+        """
     else:
         where = """
             UPPER(d.sport) IN ('NFL', 'NBA', 'CFB', 'NCAAF', 'NCAAFB')
             AND LOWER(COALESCE(d.status, '')) = 'halftime'
-            AND d.date BETWEEN NOW() - INTERVAL '2 hours' AND NOW() + INTERVAL '5 minutes'
+            AND d.date BETWEEN NOW() - INTERVAL '6 hours' AND NOW() + INTERVAL '5 minutes'
             AND d.is_final IS NOT TRUE
+        """
+        snapshot_filter = """
+            AND NOT EXISTS (
+                SELECT 1
+                FROM sports_gameanalysissnapshot s
+                WHERE s.sports_data_id = d.id
+                  AND (
+                      s.second_half_deep_think_text IS NOT NULL
+                      OR s.second_half_deep_think_status IN ('running', 'complete', 'completed')
+                      OR (
+                          s.second_half_deep_think_status = 'failed'
+                          AND s.second_half_deep_think_completed_at > NOW() - INTERVAL '45 minutes'
+                      )
+                  )
+            )
         """
 
     with connection.cursor() as cursor:
@@ -534,24 +674,32 @@ def fetch_candidates(game_id=None, allow_in_progress=False):
                        d.away_score, d.home_score, d.dk_id, d.status, d.status_updated_at
                 FROM sports.data d
                 WHERE {where}
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM sports_gameanalysissnapshot s
-                      WHERE s.sports_data_id = d.id
-                        AND s.second_half_deep_think_text IS NOT NULL
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM sports_gameanalysissnapshot s
-                      WHERE s.sports_data_id = d.id
-                        AND s.second_half_deep_think_status = 'running'
-                        AND s.second_half_deep_think_started_at > NOW() - INTERVAL '60 minutes'
-                  )
+                  {snapshot_filter}
                 ORDER BY COALESCE(d.status_updated_at, d.modified_at), d.date, d.id
             """,
             params,
         )
-        return [candidate_from_row(row) for row in _dict_rows(cursor)]
+        raw_candidates = [candidate_from_row(row) for row in _dict_rows(cursor)]
+
+    deduped = []
+    seen_matchups = []
+    for cand in raw_candidates:
+        date_key = cand.game_start.date() if cand.game_start else None
+        away = cand.away_team.strip()
+        home = cand.home_team.strip()
+        is_dupe = False
+        for seen_sport, seen_away, seen_home, seen_date in seen_matchups:
+            if seen_sport == cand.sport and seen_date == date_key:
+                if (
+                    fuzz.token_set_ratio(away, seen_away) >= 70
+                    and fuzz.token_set_ratio(home, seen_home) >= 70
+                ):
+                    is_dupe = True
+                    break
+        if not is_dupe:
+            seen_matchups.append((cand.sport, away, home, date_key))
+            deduped.append(cand)
+    return deduped
 
 
 def fetch_current_game(sports_data_id):
@@ -695,7 +843,7 @@ def record_failure(snapshot_id, error):
             cursor.execute(
                 """
                     UPDATE sports.data
-                    SET status = 'halftime', status_updated_at = NOW()
+                    SET status = 'deep_think_failed', status_updated_at = NOW()
                     WHERE id = %s
                       AND LOWER(COALESCE(status, '')) = 'processing_deep_think'
                       AND is_final IS NOT TRUE
@@ -744,15 +892,17 @@ def _normalize_pair(left, right):
 
 def slack_deadline_passed(snapshot, now=None):
     now = now or timezone.now()
-    detected = snapshot.second_half_deep_think_detected_at or snapshot.second_half_deep_think_started_at
+    detected = getattr(snapshot, "second_half_deep_think_detected_at", None) or getattr(snapshot, "second_half_deep_think_started_at", None)
     detected, now = _normalize_pair(detected, now)
     return bool(detected and now > detected + timedelta(minutes=15))
 
 
 def post_ready_slack(no_slack=False, sports_data_id=None):
     queryset = GameAnalysisSnapshot.objects.filter(
-        second_half_deep_think_status=GameAnalysisSnapshot.SECOND_HALF_STATUS_COMPLETE,
-        second_half_deep_think_text__isnull=False,
+        second_half_deep_think_status__in=[
+            GameAnalysisSnapshot.SECOND_HALF_STATUS_COMPLETE,
+            GameAnalysisSnapshot.SECOND_HALF_STATUS_FAILED,
+        ],
         second_half_deep_think_slack_ts="",
         second_half_deep_think_slack_skipped_at__isnull=True,
     )
@@ -760,11 +910,6 @@ def post_ready_slack(no_slack=False, sports_data_id=None):
         queryset = queryset.filter(sports_data_id=sports_data_id)
     snapshots = list(queryset.order_by("second_half_deep_think_completed_at"))
     for snapshot in snapshots:
-        if slack_deadline_passed(snapshot):
-            snapshot.second_half_deep_think_slack_skipped_at = timezone.now()
-            snapshot.save(update_fields=["second_half_deep_think_slack_skipped_at"])
-            print(f"[2h-deep-think] Slack skipped for {snapshot.sports_data_id}: halftime is over 15m old.")
-            continue
         if no_slack:
             snapshot.second_half_deep_think_slack_skipped_at = timezone.now()
             snapshot.save(update_fields=["second_half_deep_think_slack_skipped_at"])
@@ -935,7 +1080,6 @@ def refresh_target_statuses(dry_run=False):
                 )
             except Exception as exc:
                 print(f"[2h-deep-think] {sport} status refresh warning: {type(exc).__name__}: {exc}")
-    refresh_opticodds_halftime_statuses(dry_run=dry_run)
 
 
 def parse_profile_spec(raw=None):
@@ -955,6 +1099,10 @@ def parse_profile_spec(raw=None):
     return profiles
 
 
+class ProfileQuotaExhausted(RuntimeError):
+    pass
+
+
 class ChromeProfile:
     def __init__(self, label, host, port, capacity=1):
         self.label = label
@@ -963,15 +1111,46 @@ class ChromeProfile:
         self.capacity = max(1, capacity)
         self.driver = None
         self.active_handles = set()
+        self.quota_exhausted = False
         self.By = None
         self.Keys = None
         self.WebDriverWait = None
 
     @property
     def available(self):
-        return self.driver is not None and len(self.active_handles) < self.capacity
+        return (
+            self.driver is not None
+            and not self.quota_exhausted
+            and len(self.active_handles) < self.capacity
+        )
 
     def connect(self):
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(0.5)
+        try:
+            res = sock.connect_ex((self.host, self.port))
+            if res != 0:
+                raise ConnectionRefusedError(f"Port {self.port} is not listening.")
+        finally:
+            sock.close()
+
+        # Ensure at least one open 'page' exists so ChromeDriver doesn't fail with 'unable to discover open pages'
+        try:
+            import urllib.request
+            req = urllib.request.urlopen(f"http://{self.host}:{self.port}/json/list", timeout=2)
+            pages = json.loads(req.read().decode())
+            page_tabs = [p for p in pages if p.get("type") == "page"]
+            if not page_tabs:
+                put_req = urllib.request.Request(
+                    f"http://{self.host}:{self.port}/json/new?https://gemini.google.com/app",
+                    data=b"",
+                    method="PUT",
+                )
+                urllib.request.urlopen(put_req, timeout=3)
+        except Exception:
+            pass
+
         from selenium import webdriver
         from selenium.webdriver.chrome.options import Options
         from selenium.webdriver.chrome.service import Service
@@ -1014,10 +1193,17 @@ class ChromeProfile:
         button = self.WebDriverWait(self.driver, 45).until(lambda _driver: self._mode_button())
         current = f"{button.text} {button.get_attribute('aria-label') or ''}"
         if "Deep Think" not in current:
-            button.click()
-            menu_items = self.WebDriverWait(self.driver, 20).until(
-                lambda _driver: self._mode_menu_items()
-            )
+            menu_items = self._mode_menu_items()
+            if not menu_items:
+                self.driver.execute_script("arguments[0].click();", button)
+                menu_items = self.WebDriverWait(self.driver, 20).until(
+                    lambda _driver: self._mode_menu_items()
+                )
+            all_text = " ".join(item.text for item in menu_items)
+            if "Limit resets" in all_text:
+                raise ProfileQuotaExhausted(
+                    f"Gemini Deep Think quota reached for {self.label}: {all_text}"
+                )
             target = next(
                 (
                     item
@@ -1033,12 +1219,14 @@ class ChromeProfile:
                     None,
                 )
                 if pro is None:
-                    raise RuntimeError("Gemini 3.1 Pro option was not found in the mode picker.")
-                pro.click()
+                    raise ProfileQuotaExhausted(
+                        f"Gemini 3.1 Pro / Deep Think not available for {self.label} ({all_text})"
+                    )
+                self.driver.execute_script("arguments[0].click();", pro)
                 button = self.WebDriverWait(self.driver, 20).until(
                     lambda _driver: self._mode_button()
                 )
-                button.click()
+                self.driver.execute_script("arguments[0].click();", button)
                 menu_items = self.WebDriverWait(self.driver, 20).until(
                     lambda _driver: self._mode_menu_items()
                 )
@@ -1052,8 +1240,10 @@ class ChromeProfile:
                     None,
                 )
             if target is None:
-                raise RuntimeError("Gemini Deep Think option was not found after selecting Pro.")
-            target.click()
+                raise ProfileQuotaExhausted(
+                    f"Gemini Deep Think option not available for {self.label}."
+                )
+            self.driver.execute_script("arguments[0].click();", target)
             button = self.WebDriverWait(self.driver, 20).until(lambda _driver: self._mode_button())
         verified = f"{button.text} {button.get_attribute('aria-label') or ''}"
         if "Deep Think" not in verified:
@@ -1125,6 +1315,11 @@ class ChromeProfile:
                 lambda driver: driver.current_url != GEMINI_URL
                 or bool(driver.find_elements(self.By.CSS_SELECTOR, "model-response"))
             )
+            start_url_wait = time.monotonic()
+            while time.monotonic() - start_url_wait < 8:
+                if self.driver.current_url != GEMINI_URL:
+                    break
+                time.sleep(0.5)
             return handle, baseline, self.driver.current_url
         except Exception:
             self.release(handle)
@@ -1151,17 +1346,6 @@ class ChromeProfile:
         self.driver.switch_to.window(handle)
         chat_url = self.driver.current_url
         busy, responses, text = self._response_state()
-        if not busy and is_pending_response(text):
-            self.driver.refresh()
-            self.WebDriverWait(self.driver, 30).until(
-                lambda driver: bool(driver.find_elements(self.By.CSS_SELECTOR, "model-response"))
-                or bool(driver.find_elements(
-                    self.By.CSS_SELECTOR,
-                    '[contenteditable="true"][aria-label="Enter a prompt for Gemini"]',
-                ))
-            )
-            busy, responses, text = self._response_state()
-            chat_url = self.driver.current_url
         if len(responses) <= baseline_response_count or busy:
             return None, chat_url
         if len(text) < 80 or is_pending_response(text):
@@ -1294,13 +1478,11 @@ def run_once(
                     if snapshot is None:
                         continue
                     try:
-                        opticodds_context = fetch_opticodds_context(candidate)
-                        snapshot = record_opticodds_context(snapshot.pk, opticodds_context)
                         prompt = build_prompt(
                             candidate,
                             in_progress=allow_in_progress,
-                            opticodds_context=opticodds_context,
                             pregame_context=render_pregame_prompt_context(snapshot),
+                            snapshot=snapshot,
                         )
                         handle, baseline, chat_url = profile.submit(prompt)
                         submitted = time.monotonic()
@@ -1321,9 +1503,29 @@ def run_once(
                             f"[2h-deep-think] Submitted {candidate.away_team} @ "
                             f"{candidate.home_team} in {profile.label}."
                         )
+                    except ProfileQuotaExhausted as exc:
+                        profile.quota_exhausted = True
+                        print(
+                            f"[2h-deep-think] {profile.label} quota reached: {exc}. "
+                            "Releasing candidate for next available profile."
+                        )
+                        attempted_ids.discard(candidate.sports_data_id)
+                        snapshot.second_half_deep_think_status = None
+                        snapshot.save(update_fields=["second_half_deep_think_status"])
+                        with connection.cursor() as cursor:
+                            cursor.execute(
+                                """
+                                    UPDATE sports.data
+                                    SET status = 'halftime', status_updated_at = NOW()
+                                    WHERE id = %s AND LOWER(COALESCE(status, '')) = 'processing_deep_think'
+                                """,
+                                [candidate.sports_data_id],
+                            )
+                        continue
                     except Exception as exc:
                         record_failure(snapshot.pk, f"Submit failed: {type(exc).__name__}: {exc}")
                         print(f"[2h-deep-think] Submit failed for {candidate.sports_data_id}: {exc}")
+                        post_ready_slack(no_slack=no_slack, sports_data_id=game_id)
 
             if not active:
                 remaining = [c for c in candidates if c.sports_data_id not in attempted_ids]
@@ -1350,6 +1552,7 @@ def run_once(
                         query.window_handle,
                         query.baseline_response_count,
                     )
+                    query.consecutive_errors = 0
                     query.chat_url = chat_url or query.chat_url
                     record_chat_url(query.snapshot_id, query.chat_url)
                     if response:
@@ -1366,6 +1569,14 @@ def run_once(
                         raise TimeoutError(f"Deep Think exceeded {max_wait // 60} minutes")
                     query.next_poll_monotonic = now_mono + poll_interval_seconds(elapsed)
                 except Exception as exc:
+                    query.consecutive_errors += 1
+                    if query.consecutive_errors < 5 and elapsed < max_wait:
+                        print(
+                            f"[2h-deep-think] Poll warning for {query.candidate.sports_data_id} "
+                            f"(attempt {query.consecutive_errors}/5): {type(exc).__name__}: {exc}"
+                        )
+                        query.next_poll_monotonic = now_mono + 15
+                        continue
                     query.profile.release(query.window_handle)
                     active.remove(query)
                     record_failure(
@@ -1373,6 +1584,7 @@ def run_once(
                         f"Polling failed: {type(exc).__name__}: {exc}",
                     )
                     print(f"[2h-deep-think] Polling failed for {query.candidate.sports_data_id}: {exc}")
+                    post_ready_slack(no_slack=no_slack, sports_data_id=game_id)
 
             time.sleep(2)
 
@@ -1382,7 +1594,14 @@ def get_todays_halftime_targets(target_date=None):
     Returns all NFL, CFB, and NBA games scheduled for target_date (default: today).
     """
     if target_date is None:
-        target_date = timezone.localdate() if hasattr(timezone, "localdate") else timezone.now().date()
+        try:
+            target_date = (
+                timezone.localdate()
+                if timezone.is_aware(timezone.now())
+                else timezone.now().date()
+            )
+        except Exception:
+            target_date = timezone.now().date()
 
     with connection.cursor() as cursor:
         cursor.execute(
@@ -1390,7 +1609,10 @@ def get_todays_halftime_targets(target_date=None):
             SELECT d.id, d.sport, d.away_team, d.home_team, d.date, d.status,
                    EXISTS (
                        SELECT 1 FROM sports_gameanalysissnapshot s
-                       WHERE s.sports_data_id = d.id AND s.second_half_deep_think_text IS NOT NULL
+                       WHERE s.sports_data_id = d.id AND (
+                           s.second_half_deep_think_text IS NOT NULL
+                           OR s.second_half_deep_think_status IN ('complete', 'completed', 'failed')
+                       )
                    ) AS has_deep_think
             FROM sports.data d
             WHERE UPPER(d.sport) IN ('NFL', 'CFB', 'NBA')
@@ -1506,10 +1728,13 @@ def run_halftime_scheduler(
         )
 
     if once:
-        in_window = [
-            g for g, p_start, p_end in active_windows
-            if p_start <= now <= p_end and not g["has_deep_think"] and g["status"] != "final"
-        ]
+        in_window = []
+        for g, p_start, p_end in active_windows:
+            p_s, n = _normalize_pair(p_start, now)
+            p_e, _ = _normalize_pair(p_end, now)
+            is_active = (p_s <= n <= p_e) or g.get("status") in ("inprogress", "halftime")
+            if is_active and not g["has_deep_think"] and g["status"] != "final":
+                in_window.append(g)
         if in_window:
             print(f"[2h-deep-think] {len(in_window)} game(s) in active halftime polling window. Running one pass...")
             return run_once(dry_run=dry_run)
@@ -1527,9 +1752,12 @@ def run_halftime_scheduler(
                 continue
             gdate = g["date"]
             p_start, p_end = calculate_game_halftime_window(gdate)
-            if p_start <= now <= p_end:
+            p_s, n = _normalize_pair(p_start, now)
+            p_e, _ = _normalize_pair(p_end, now)
+            is_active = (p_s <= n <= p_e) or (g.get("status") in ("inprogress", "halftime") and n <= p_e)
+            if is_active:
                 pending_in_window.append(g)
-            elif now < p_start:
+            elif n < p_s:
                 future_windows.append((g, p_start))
 
         if pending_in_window:
@@ -1538,7 +1766,8 @@ def run_halftime_scheduler(
             sleeper(poll_interval)
         elif future_windows:
             earliest_next = min(p_start for _, p_start in future_windows)
-            wait_seconds = max(10, min(300, (earliest_next - now).total_seconds()))
+            e_norm, n_norm = _normalize_pair(earliest_next, now)
+            wait_seconds = max(10, min(300, (e_norm - n_norm).total_seconds()))
             print(f"[2h-deep-think] Next halftime window opens at {earliest_next.strftime('%I:%M %p')}. Sleeping {wait_seconds:.0f}s...")
             sleeper(wait_seconds)
         else:

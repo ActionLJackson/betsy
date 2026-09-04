@@ -1,0 +1,463 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Betsy Analytics | Market Intelligence & AI MoE Glossary{% endblock %}
+
+{% block extra_head %}
+<style>
+    .glossary-hero {
+        text-align: center;
+        padding: 3.5rem 1.5rem 2.25rem;
+        max-width: 920px;
+        margin: 0 auto;
+    }
+    .glossary-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 16px;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        background: rgba(59, 130, 246, 0.15);
+        color: #93c5fd;
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        margin-bottom: 1.25rem;
+    }
+    .glossary-title {
+        font-size: 2.6rem;
+        font-weight: 900;
+        color: #ffffff;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        margin-bottom: 1rem;
+    }
+    .glossary-subtitle {
+        font-size: 1.12rem;
+        color: var(--soft, #94a3b8);
+        line-height: 1.6;
+        margin-bottom: 2rem;
+    }
+
+    /* Highlight MoE Stat Callout */
+    .moe-stat-banner {
+        background: linear-gradient(135deg, rgba(30, 58, 138, 0.45) 0%, rgba(15, 23, 42, 0.95) 100%);
+        border: 1px solid rgba(96, 165, 250, 0.4);
+        border-radius: 20px;
+        padding: 2.25rem 2.5rem;
+        max-width: 880px;
+        margin: 0 auto 3.5rem;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5), 0 0 25px rgba(59, 130, 246, 0.15);
+        position: relative;
+        overflow: hidden;
+    }
+    .moe-stat-banner::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: linear-gradient(90deg, #3b82f6, #a855f7, #38bdf8);
+    }
+    .moe-stat-number {
+        font-size: 3rem;
+        font-weight: 900;
+        color: #60a5fa;
+        line-height: 1;
+        margin-bottom: 0.5rem;
+        display: flex;
+        align-items: baseline;
+        justify-content: center;
+        gap: 8px;
+    }
+    .moe-stat-quote {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: #f8fafc;
+        line-height: 1.5;
+        margin: 0.75rem 0 1rem;
+        text-align: center;
+    }
+    .moe-stat-subtext {
+        font-size: 0.92rem;
+        color: #94a3b8;
+        line-height: 1.5;
+        text-align: center;
+        max-width: 700px;
+        margin: 0 auto;
+    }
+
+    .section-title-wrap {
+        text-align: center;
+        max-width: 780px;
+        margin: 0 auto 2rem;
+    }
+    .section-eyebrow {
+        font-size: 0.8rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #60a5fa;
+        margin-bottom: 0.4rem;
+    }
+    .section-heading {
+        font-size: 1.85rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin-bottom: 0.6rem;
+    }
+    .section-desc {
+        font-size: 0.95rem;
+        color: var(--soft, #94a3b8);
+        line-height: 1.6;
+    }
+
+    /* Source Grid */
+    .glossary-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1.5rem;
+        max-width: 1080px;
+        margin: 0 auto 4rem;
+    }
+    .glossary-card {
+        background: var(--panel, #1e293b);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 16px;
+        padding: 1.75rem;
+        transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        display: flex;
+        flex-direction: column;
+    }
+    .glossary-card:hover {
+        transform: translateY(-4px);
+        border-color: rgba(96, 165, 250, 0.4);
+        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
+    }
+    .card-icon {
+        font-size: 2rem;
+        margin-bottom: 1rem;
+        display: inline-block;
+    }
+    .card-tag {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        padding: 3px 8px;
+        border-radius: 6px;
+        margin-bottom: 0.75rem;
+        align-self: flex-start;
+    }
+    .card-title {
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin-bottom: 0.5rem;
+    }
+    .card-desc {
+        color: var(--muted, #94a3b8);
+        font-size: 0.88rem;
+        line-height: 1.55;
+        flex: 1;
+    }
+
+    /* Health Tiers Table */
+    .health-tiers-container {
+        max-width: 960px;
+        margin: 0 auto 4rem;
+        background: rgba(15, 23, 42, 0.8);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 16px;
+        padding: 1.75rem 2rem;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+    .tier-row {
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        padding: 1.25rem 0;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .tier-row:last-child {
+        border-bottom: none;
+        padding-bottom: 0.25rem;
+    }
+    .tier-badge {
+        font-size: 0.85rem;
+        font-weight: 800;
+        padding: 4px 14px;
+        border-radius: 6px;
+        min-width: 120px;
+        text-align: center;
+    }
+    .tier-details {
+        flex: 1;
+    }
+    .tier-title {
+        font-size: 1rem;
+        font-weight: 800;
+        color: #ffffff;
+        margin-bottom: 0.25rem;
+    }
+    .tier-desc {
+        font-size: 0.86rem;
+        color: var(--soft, #94a3b8);
+        line-height: 1.5;
+        margin: 0;
+    }
+
+    /* Scoring Tiers */
+    .score-breakdown {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1.25rem;
+        max-width: 960px;
+        margin: 0 auto 4rem;
+    }
+    .score-box {
+        background: rgba(30, 41, 59, 0.6);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px;
+        padding: 1.25rem;
+        text-align: center;
+    }
+    .score-range {
+        font-size: 1.5rem;
+        font-weight: 900;
+        margin-bottom: 0.4rem;
+    }
+    .score-label {
+        font-size: 0.85rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 0.4rem;
+    }
+    .score-sub {
+        font-size: 0.8rem;
+        color: var(--muted, #94a3b8);
+        line-height: 1.4;
+    }
+
+    .cta-card {
+        background: linear-gradient(135deg, rgba(37, 99, 235, 0.25) 0%, rgba(15, 23, 42, 0.9) 100%);
+        border: 1px solid rgba(59, 130, 246, 0.35);
+        border-radius: 20px;
+        padding: 2.5rem;
+        text-align: center;
+        max-width: 760px;
+        margin: 0 auto 4rem;
+        box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+    }
+    .cta-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: #2563eb;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 0.95rem;
+        padding: 0.8rem 1.75rem;
+        border-radius: 10px;
+        text-decoration: none;
+        box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+        transition: background 0.2s ease, transform 0.15s ease;
+    }
+    .cta-button:hover {
+        background: #1d4ed8;
+        transform: scale(1.02);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="glossary-hero">
+    <div class="glossary-badge">
+        <span>📖 Betsy Market Intelligence & AI MoE</span>
+    </div>
+    <h1 class="glossary-title">How the Betsy Engine Works</h1>
+    <p class="glossary-subtitle">
+        Betsy synthesizes multi-source bookmaker and syndicate splits with deep team roster health indices and our state-of-the-art Mixture of Experts (MoE) consensus engine to uncover high-conviction market edges.
+    </p>
+</div>
+
+<!-- MoE Core Callout Banner -->
+<div class="moe-stat-banner">
+    <div class="moe-stat-number">
+        <span>70%+</span>
+        <span style="font-size: 1.25rem; font-weight: 700; color: #93c5fd;">Validated Win Rate</span>
+    </div>
+    <div class="moe-stat-quote">
+        “AI MoE scores of 7.75 or better have achieved over 70% accuracy over the last 60 days using the absolute latest and greatest GPT models available combined with our market intelligence and health data.”
+    </div>
+    <p class="moe-stat-subtext">
+        Every game handicap runs in parallel across diverse frontier LLM architectures that evaluate money/ticket consensus divergence, sharp line pressure, injury severity, and closing value without human cognitive bias.
+    </p>
+</div>
+
+<!-- Section 1: AI MoE Rating Scale -->
+<div class="section-title-wrap">
+    <div class="section-eyebrow">Quantitative Engine</div>
+    <h2 class="section-heading">Understanding AI MoE Scores</h2>
+    <p class="section-desc">
+        Each prospective market wager receives a normalized consensus rating between 1.0 and 10.0 synthesized by our Mixture of Experts models.
+    </p>
+</div>
+
+<div class="score-breakdown">
+    <div class="score-box" style="border-color: rgba(34, 197, 94, 0.4);">
+        <div class="score-range" style="color: #4ade80;">7.75 – 10.0</div>
+        <div class="score-label" style="color: #86efac;">High Conviction Play</div>
+        <div class="score-sub">Consensus agreement across all AI models, strong syndicate backing, and favorable health margin. >70% win rate.</div>
+    </div>
+    <div class="score-box" style="border-color: rgba(56, 189, 248, 0.4);">
+        <div class="score-range" style="color: #38bdf8;">6.00 – 7.74</div>
+        <div class="score-label" style="color: #7dd3fc;">Solid Value Lean</div>
+        <div class="score-sub">Clear divergence between sharp cash and public tickets with positive expected value (EV) at current market pricing.</div>
+    </div>
+    <div class="score-box" style="border-color: rgba(234, 179, 8, 0.4);">
+        <div class="score-range" style="color: #facc15;">4.50 – 5.99</div>
+        <div class="score-label" style="color: #fde047;">Neutral / Efficient</div>
+        <div class="score-sub">Market prices are balanced with no definitive statistical edge or split model opinions. Recommended pass.</div>
+    </div>
+    <div class="score-box" style="border-color: rgba(239, 68, 68, 0.4);">
+        <div class="score-range" style="color: #f87171;">1.00 – 4.49</div>
+        <div class="score-label" style="color: #fca5a5;">Contrarian Fade</div>
+        <div class="score-sub">Public traps where heavy recreational tickets are backing a depleted roster against sharp reverse line movement.</div>
+    </div>
+</div>
+
+<!-- Section 2: Data Sources -->
+<div class="section-title-wrap">
+    <div class="section-eyebrow">Multi-Source Feeds</div>
+    <h2 class="section-heading">Sanitized Market Feeds</h2>
+    <p class="section-desc">
+        We aggregate split data across distinct bookmaker categories to separate recreational betting bias from institutional market-making action.
+    </p>
+</div>
+
+<div class="glossary-grid">
+    <div class="glossary-card">
+        <span class="card-icon">🏛️</span>
+        <span class="card-tag" style="background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35);">Public Feed</span>
+        <h3 class="card-title">Public Book 1</h3>
+        <p class="card-desc">
+            Measures retail recreational bettor volume and public ticket percentage. This benchmark establishes where casual sports fans are concentrating their wagers.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">⚡</span>
+        <span class="card-tag" style="background: rgba(168, 85, 247, 0.2); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35);">Sharp Originator</span>
+        <h3 class="card-title">Sharp Book 1</h3>
+        <p class="card-desc">
+            Direct feed from high-limit market-making books that accept and move on professional syndicate money. Reveals where originating sharp action enters the market.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">💼</span>
+        <span class="card-tag" style="background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35);">Syndicate Tracking</span>
+        <h3 class="card-title">Public Syndicate Data</h3>
+        <p class="card-desc">
+            Aggregates verified real-money bettor handles. Identifies sharp money discrepancies where a low volume of tickets accounts for a high concentration of total dollar handle.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">📊</span>
+        <span class="card-tag" style="background: rgba(245, 158, 11, 0.2); color: #fde047; border: 1px solid rgba(245, 158, 11, 0.35);">Retail Benchmark</span>
+        <h3 class="card-title">Small Stakes Book 1</h3>
+        <p class="card-desc">
+            Tracks recreational consensus trends across low-limit retail platforms. Useful for confirming general public bias and spotting reverse line movement (RLM).
+        </p>
+    </div>
+</div>
+
+<!-- Section 3: Team Health Tiers -->
+<div class="section-title-wrap">
+    <div class="section-eyebrow">Injury & Roster Continuity</div>
+    <h2 class="section-heading">Team Health Impact Tiers</h2>
+    <p class="section-desc">
+        Betsy integrates proprietary player-availability impact metrics that measure total roster continuity rather than simple injury report headcounts.
+    </p>
+</div>
+
+<div class="health-tiers-container">
+    <div class="tier-row">
+        <div class="tier-badge" style="background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5);">
+            🟢 Healthy
+        </div>
+        <div class="tier-details">
+            <div class="tier-title">Full Roster Continuity & Scheme Execution</div>
+            <p class="tier-desc">
+                Minimal impact injuries. Core coordinators, quarterback/ball-handlers, and offensive/defensive trenches are operating at full baseline capacity. Teams facing an opponent with an inferior health rating cover at an 83.9% ATS rate.
+            </p>
+        </div>
+    </div>
+    <div class="tier-row">
+        <div class="tier-badge" style="background: rgba(234, 179, 8, 0.22); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.5);">
+            🟡 Unhealthy
+        </div>
+        <div class="tier-details">
+            <div class="tier-title">Notable Rotational or Key Starter Compromise</div>
+            <p class="tier-desc">
+                One or more critical starters (e.g. primary offensive tackle, secondary lockdown corner, key scorer) are sidelined. Depth is tested and efficiency metrics decay over 4 quarters.
+            </p>
+        </div>
+    </div>
+    <div class="tier-row">
+        <div class="tier-badge" style="background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.5);">
+            🔴 Devastated
+        </div>
+        <div class="tier-details">
+            <div class="tier-title">Critical Spine & Unit Breakdown</div>
+            <p class="tier-desc">
+                Severe injuries along the spine of the team (backup QB, depleted offensive line, or multiple secondary starters missing). Historical performance indicates extreme ATS fragility when laying points.
+            </p>
+        </div>
+    </div>
+</div>
+
+<!-- Section 4: Reading the Board -->
+<div class="section-title-wrap">
+    <div class="section-eyebrow">Board Terminology</div>
+    <h2 class="section-heading">Key Signals & Divergence Metrics</h2>
+</div>
+
+<div class="glossary-grid" style="margin-bottom: 3.5rem;">
+    <div class="glossary-card">
+        <span class="card-icon">🔀</span>
+        <h3 class="card-title">Combined Gap (Δ Cash - Tickets)</h3>
+        <p class="card-desc">
+            The mathematical spread between the percentage of real money wagered and the percentage of tickets placed. When cash percentage exceeds ticket percentage by 15%+, sharp syndicate backing is present.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">📉</span>
+        <h3 class="card-title">Reverse Line Movement (RLM)</h3>
+        <p class="card-desc">
+            Occurs when the point spread or total moves against the majority of bets (e.g., 75% of public tickets are on Team A, yet the line moves in favor of Team B). This indicates books are adjusting for massive sharp syndicate positions.
+        </p>
+    </div>
+    <div class="glossary-card">
+        <span class="card-icon">🏥</span>
+        <h3 class="card-title">Health Advantage</h3>
+        <p class="card-desc">
+            Highlights games where one team holds a structural roster continuity advantage over an opponent in an inferior health tier. Underdogs with health advantages represent one of Betsy's highest ROI decision tree edges.
+        </p>
+    </div>
+</div>
+
+<div class="cta-card">
+    <h2 style="font-size: 1.8rem; font-weight: 800; color: #ffffff; margin-bottom: 0.75rem;">Ready to Spot Market Divergence?</h2>
+    <p style="color: #94a3b8; font-size: 1rem; line-height: 1.6; max-width: 600px; margin: 0 auto 1.5rem;">
+        Monitor real-time bookmaker splits, track sharp volume, and generate AI MoE summaries across today's live sports board.
+    </p>
+    <a href="{% url 'board' %}" class="cta-button">
+        <span>⚡ Open Betsy Live Board</span>
+        <span>&rarr;</span>
+    </a>
+</div>
+{% endblock %}

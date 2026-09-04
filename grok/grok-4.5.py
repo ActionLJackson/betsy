@@ -132,8 +132,8 @@ def generate():
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
     system_prefix = (
-        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines/line movement, and splits.\n"
-        "Look up the latest news, injuries, weather, player form, and social media rumor mill on X or other sites.\n"
+        "You are an expert sports handicapper. Evaluate the provided betting matchup, lines/line movement, and splits.\n"
+        "Use search grounding to look up the latest news, injuries, weather, player form, and social media rumor mill.\n"
         "Dig deep into the matchup dynamics and find the strongest advantages (weight them more if they are subtle or hidden from most average bettors and likely not baked into the line) and risks for both sides of the bet.\n"
         "Provide your complete 2-4 paragraph handicapping analysis in this response.\n\n"
         "CRITICAL INSTRUCTION FOR SCORING & MONEYLINES:\n"

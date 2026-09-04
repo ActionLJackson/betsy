@@ -33,19 +33,24 @@
                 <span class="brand-mark">B</span>
                 <span>
                     <span class="brand-title">Betsy Board</span>
-                    <span class="brand-subtitle">{% if is_free %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, SBD{% endif %}</span>
+                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, SBD{% endif %}</span>
                 </span>
             </a>
             <nav class="topnav" aria-label="Primary">
                 {% if is_free %}
                     <a class="nav-link is-active" href="{% url 'board' %}">🔒 Beta Access</a>
+                {% elif is_public_paid %}
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}">📖 Glossary</a>
                 {% else %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}">📖 Glossary</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'decision_tree_glossary' %}is-active{% endif %}" href="{% url 'decision_tree_glossary' %}" style="display: inline-flex; align-items: center; gap: 4px;">🌳 <span>DT Glossary</span></a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
-                    {% if raw_is_admin and not is_vip_preview and not is_free_preview %}
+                    {% if raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
                         <a class="nav-link {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}" href="{% url 'board_historical_beta' %}" style="color: #c084fc; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🧪 Beta Board</a>
                         <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
                     {% endif %}
@@ -58,12 +63,15 @@
                             <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit Free Preview</a>
                         {% elif is_vip_preview %}
                             <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit VIP Preview</a>
+                        {% elif is_public_paid_preview %}
+                            <a href="{{ exit_preview_url }}" class="pill pill-win" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(47, 191, 113, 0.25); color: #8ff0bd; border: 1px solid #48bb78; border-radius: 6px;">👑 Exit Public Preview</a>
                         {% else %}
                             <a href="{{ vip_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(245, 158, 11, 0.25); color: #fef08a; border: 1px solid #f59e0b; border-radius: 6px;">👁️ Preview VIP</a>
+                            <a href="{{ public_paid_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 6px;">👁️ Preview Public-Paid</a>
                             <a href="{{ free_preview_url }}" class="pill pill-neutral" style="text-decoration: none; font-weight: 700; font-size: 0.8rem; padding: 5px 12px; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); border-radius: 6px;">👁️ Preview Free</a>
                         {% endif %}
                     {% endif %}
-                    <span class="user-chip">{{ user.get_username }} ({% if is_free_preview %}Free Preview{% elif is_vip_preview %}VIP Preview{% elif is_free %}Free / Beta{% else %}{{ user_role }}{% endif %})</span>
+                    <span class="user-chip">{{ user.get_username }} ({% if is_free_preview %}Free Preview{% elif is_vip_preview %}VIP Preview{% elif is_public_paid_preview %}Public-Paid Preview{% elif is_free %}Free / Beta{% elif is_public_paid %}Public-Paid{% else %}{{ user_role }}{% endif %})</span>
                     <form method="post" action="{% url 'logout' %}">
                         {% csrf_token %}
                         <button class="link-button" type="submit">Sign Out</button>

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import re
 import sys
 from pathlib import Path
 import subprocess
@@ -128,6 +129,105 @@ def resolve_effort(state_file: Path) -> str:
 
     return "xhigh"
 
+
+def extract_prediction_or_fallback(result_text):
+    if not result_text or not result_text.strip():
+        return None
+
+    cleaned = result_text.strip()
+
+    # 1. Direct JSON parse
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict) and ("analysis" in data or "confidence_score" in data or "prediction" in data):
+            return data
+    except Exception:
+        pass
+
+    # 2. Extract ```json { ... } ``` fenced code block
+    json_block_match = re.search(r'```(?:json)?\s*(\{[\s\S]*?\})\s*```', cleaned, re.IGNORECASE)
+    if json_block_match:
+        try:
+            data = json.loads(json_block_match.group(1).strip())
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+
+    # 3. Extract JSON object from outermost braces { ... }
+    start_brace = cleaned.find("{")
+    end_brace = cleaned.rfind("}")
+    if start_brace != -1 and end_brace != -1 and end_brace > start_brace:
+        candidate = cleaned[start_brace:end_brace + 1]
+        try:
+            data = json.loads(candidate)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+
+    # 4. Try any valid json object within the text
+    for m in re.finditer(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', cleaned):
+        try:
+            data = json.loads(m.group(0))
+            if isinstance(data, dict) and ("analysis" in data or "confidence_score" in data):
+                return data
+        except Exception:
+            pass
+
+    # 5. Fallback: Parse non-JSON or mixed text directly into structured format
+    score = None
+    m_score = re.search(r'(?:Playablity Score|Playability Score|Confidence Score|score|rating)\s*:?\s*(\d+(?:\.\d+)?)(?:\s*/\s*10)?', cleaned, re.IGNORECASE)
+    if m_score:
+        try:
+            score = float(m_score.group(1))
+        except ValueError:
+            score = None
+
+    if score is None:
+        m_conf_num = re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', cleaned)
+        if m_conf_num:
+            try:
+                score = float(m_conf_num.group(1))
+            except ValueError:
+                score = None
+
+    if score is None:
+        if "MAD_GOOD_BET" in cleaned:
+            score = 8.0
+        elif "VERY_BAD_BET" in cleaned:
+            score = 2.0
+        else:
+            score = 5.0
+
+    prediction_stance = "neutral"
+    m_pred = re.search(r'(?:Prediction|Stance)\s*:\s*([a-z_]+)', cleaned, re.IGNORECASE)
+    if m_pred:
+        prediction_stance = m_pred.group(1).lower()
+    elif score >= 7.0:
+        prediction_stance = "strong_agree"
+    elif score >= 6.0:
+        prediction_stance = "lean_agree"
+    elif score <= 3.0:
+        prediction_stance = "strong_disagree"
+    elif score <= 4.5:
+        prediction_stance = "lean_disagree"
+
+    keyword = ""
+    if "MAD_GOOD_BET" in cleaned:
+        keyword = "MAD_GOOD_BET"
+    elif "VERY_BAD_BET" in cleaned:
+        keyword = "VERY_BAD_BET"
+
+    return {
+        "analysis": cleaned,
+        "prediction": prediction_stance,
+        "confidence_score": score,
+        "supporting_factors": [],
+        "keyword": keyword,
+    }
+
+
 def generate():
     if len(sys.argv) < 2:
         print("Usage: python3 claude-fable.py <prompt> [context-file ...]", file=sys.stderr)
@@ -151,18 +251,20 @@ def generate():
     print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
 
     system_instructions = (
-        "You are an expert sports handicapper. Search the internet and evaluate the provided betting matchup, lines/line movement, and splits.\n"
-        "Look up the latest news, injuries, weather, player form, and social media rumor mill on X or other sites.\n"
+        "You are an expert sports handicapper. Evaluate the provided betting matchup, lines/line movement, and splits.\n"
+        "Use search grounding to look up the latest news, injuries, weather, player form, and social media rumor mill.\n"
         "Dig deep into the matchup dynamics and find the strongest advantages (weight them more if they are subtle or hidden from most average bettors and likely not baked into the line) and risks for both sides of the bet.\n"
         "If the play is within 8 hours of start time, you can use the combined betting split data in attached files as a basis to discover whether the selection is a sharp play: for tennis matches compare handle/tickets, for other sports analyze DK, Circa and Pregame.\n\n"
         "CRITICAL INSTRUCTION FOR SCORING & MONEYLINES:\n"
-        "- Your Confidence score (0-10) MUST reflect the EXPECTED VALUE (EV) and RETURN ON INVESTMENT (ROI) of the bet relative to the odds offered, NOT simply the raw probability of winning.\n"
+        "- Your Playability score (0-10) MUST reflect the EXPECTED VALUE (EV) and RETURN ON INVESTMENT (ROI) of the bet relative to the odds offered, NOT simply the raw probability of winning.\n"
         "- Do NOT penalize moneyline underdogs (e.g. +150, +250, +400) simply because their win probability is lower; evaluate whether the plus-money payout offers significant positive expected value (+EV) compared to the true fair probability.\n"
         "- Conversely, a heavy favorite (-300) with a 72% chance to win is negative EV (-4% ROI) and should receive a lower score.\n\n"
-        "Only choose MAD_GOOD_BET when you strongly agree the bet is valuable (+EV / high ROI, confidence >= 7.5), and only choose VERY_BAD_BET when you strongly prefer the opposite side (confidence <= 2.5).\n"
-        "Otherwise, leave keyword empty.\n\n"
-        "You MUST respond ONLY with a valid JSON object matching the JSON schema below. Do not wrap the JSON in markdown code blocks or backticks, and do not include any other text.\n"
-        f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
+        "If you strongly agree this a good value bet, emit the keyword MAD_GOOD_BET at the end, score should be 7.5+\n"
+        "If you strongly disagree, emit VERY_BAD_BET at the end, score should be 2.5 or less\n"
+        "At the very end of your response, output:\n"
+        "Confidence: [very confident / medium confidence / small lean / neutral / very little to no confidence in this prediction]\n"
+        "Playablity Score: [0.0 to 10.0] (where 10 is strongest agreement/highest ROI value and 1 is strongest disagreement play the opposite aggressively)\n\n"
+    f"Schema: {json.dumps(PREDICTION_SCHEMA)}"
     )
 
     effort_state_file = BASE_DIR / ".claude_effort_state"
@@ -176,7 +278,7 @@ def generate():
         "--output-format", "json",
         "--allowedTools", "WebSearch",
         "--permission-mode", "dontAsk",
-        "--model", model,
+       # "--model", model,
         "--no-session-persistence",
         "--effort", effort,
         "--system-prompt", system_instructions
@@ -244,30 +346,28 @@ def generate():
             print(f"Stdout was: {stdout}", file=sys.stderr)
             return 1
 
-    # Strip markdown block formatting if present
-    cleaned_result = result_text.strip()
-    if cleaned_result.startswith("```"):
-        lines = cleaned_result.splitlines()
-        if lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        cleaned_result = "\n".join(lines).strip()
-
-    try:
-        prediction = json.loads(cleaned_result)
-    except json.JSONDecodeError as exc:
-        print(f"[claude-fable] ERROR: Model returned non-JSON output: {exc}", file=sys.stderr)
+    prediction = extract_prediction_or_fallback(result_text)
+    if not prediction:
+        print(f"[claude-fable] ERROR: Could not extract prediction from Claude output.", file=sys.stderr)
         print(result_text, file=sys.stderr)
         return 1
+
+    # If result_text contains sources, attach them to analysis if not already present
+    m_sources = re.search(r'(\*\*Sources:\*\*[\s\S]*?)(?:\n\n```|\n\n\{|\n\nConfidence:|$)', result_text)
+    if m_sources:
+        sources_text = m_sources.group(1).strip()
+        if sources_text and sources_text not in prediction.get("analysis", ""):
+            prediction["analysis"] = (prediction.get("analysis", "").strip() + "\n\n" + sources_text).strip()
 
     full_response = build_response_text(prediction)
     print(full_response, end="", flush=True)
 
     out_path = BASE_DIR / "answer_approval.html"
+    approval_path = BASE_DIR / "approval.md"
     try:
         out_path.write_text(full_response, encoding="utf-8")
-        print(f"[claude-fable] Written to {out_path}", file=sys.stdout)
+        approval_path.write_text(full_response, encoding="utf-8")
+        print(f"[claude-fable] Written to {out_path} and {approval_path}", file=sys.stdout)
     except Exception as exc:
         print(f"[claude-fable] WARNING: Failed to write output file: {exc}", file=sys.stderr)
 

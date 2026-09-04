@@ -11,6 +11,8 @@ gemini/slack-msg-ts-*.txt
 *.html.gz
 *.html2.gz
 *.md
+!django/**/*.html
+!django/**/*.md
 *.gz
 ._*
 selenium
@@ -30,6 +32,9 @@ test.txt
 *.json
 *.csv
 .last_*
+*.lock
+.agy_cli.lock
+.claude_effort_state
 pikkit_splits/
 .DS_Store
 .env

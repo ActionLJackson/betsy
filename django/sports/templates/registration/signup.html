@@ -1,0 +1,64 @@
+{% extends "sports/base.html" %}
+
+{% block title %}Sign Up | Betsy Board{% endblock %}
+
+{% block content %}
+<div class="login-wrap">
+    <div class="login-card">
+        <p class="eyebrow">Private Market Board</p>
+        <h1>Create Account</h1>
+        <p>Register an account to access Betsy GPT</p>
+
+        {% if form.errors %}
+            <div class="login-error" style="margin-bottom: 1rem;">
+                Please correct the errors below.
+                {% for field in form %}
+                    {% for error in field.errors %}
+                        <div style="font-size: 0.8rem; margin-top: 0.2rem;">{{ field.label }}: {{ error }}</div>
+                    {% endfor %}
+                {% endfor %}
+                {% for error in form.non_field_errors %}
+                    <div style="font-size: 0.8rem; margin-top: 0.2rem;">{{ error }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="post" action="{% url 'signup' %}" id="signup-form">
+            {% csrf_token %}
+            {% for field in form %}
+                <div class="form-field">
+                    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.help_text %}
+                        <small style="font-size: 0.7rem; color: var(--muted); margin-top: 0.15rem; line-height: 1.3; display: block;">{{ field.help_text|safe }}</small>
+                    {% endif %}
+                </div>
+            {% endfor %}
+            <button class="primary-button" type="submit" style="width: 100%; margin-top: 0.75rem;">Sign Up</button>
+        </form>
+        <p style="margin-top: 1.2rem; margin-bottom: 0; font-size: 0.85rem; text-align: center; color: var(--muted);">
+            Already have an account? <a href="{% url 'login' %}" style="color: var(--blue); font-weight: 700;">Sign In</a>
+        </p>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const signupForm = document.getElementById("signup-form");
+    if (signupForm) {
+        signupForm.querySelectorAll("input").forEach(function (input) {
+            input.addEventListener("keydown", function (e) {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (typeof signupForm.requestSubmit === "function") {
+                        signupForm.requestSubmit();
+                    } else {
+                        signupForm.submit();
+                    }
+                }
+            });
+        });
+    }
+});
+</script>
+{% endblock %}
