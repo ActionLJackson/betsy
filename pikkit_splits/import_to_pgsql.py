@@ -341,7 +341,7 @@ TEAM_MAPPINGS["SOCCER"] = TEAM_MAPPINGS["MLS"]
 TEAM_MAPPINGS["WSOC"] = TEAM_MAPPINGS["MLS"]
 
 
-def match_team(raw_name, candidate_teams, sport):
+def match_team(raw_name, candidate_teams, sport, translations=None):
     if not raw_name or not candidate_teams:
         return raw_name
 
@@ -352,7 +352,25 @@ def match_team(raw_name, candidate_teams, sport):
             raw_name = f"{parts[1]} {parts[0]}"
 
     raw_name_lower = raw_name.lower().strip()
-    
+    sp_u = (sport or '').upper()
+
+    # 0. Check team translations mapping
+    if translations:
+        trans_name = translations.get((sp_u, raw_name_lower), translations.get(('', raw_name_lower)))
+        if trans_name:
+            for cand in candidate_teams:
+                if cand.lower().strip() == trans_name.lower().strip():
+                    return cand
+            for cand in candidate_teams:
+                if fuzz.token_set_ratio(trans_name.lower().strip(), cand.lower().strip()) >= 80:
+                    return cand
+        for cand in candidate_teams:
+            cand_trans = translations.get((sp_u, cand.lower().strip()), translations.get(('', cand.lower().strip())))
+            if cand_trans and cand_trans.lower().strip() == raw_name_lower:
+                return cand
+            if cand_trans and trans_name and cand_trans.lower().strip() == trans_name.lower().strip():
+                return cand
+
     # 1. If the sport is defined in TEAM_MAPPINGS, match using aliases
     sport_mapping = TEAM_MAPPINGS.get(sport.upper())
     if sport_mapping:

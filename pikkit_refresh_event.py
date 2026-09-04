@@ -15,7 +15,20 @@ from thefuzz import fuzz
 
 from pikkit_get_league import fetch_event_foryou, load_dotenv
 from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout
-from pikkit_splits.import_to_pgsql import match_team
+from pikkit_splits.import_to_pgsql import match_team, load_team_translations_map
+
+_GLOBAL_TRANSLATIONS = None
+
+def get_translations(cursor=None):
+    global _GLOBAL_TRANSLATIONS
+    if _GLOBAL_TRANSLATIONS is not None:
+        return _GLOBAL_TRANSLATIONS
+    if cursor and hasattr(cursor, "connection") and cursor.connection:
+        try:
+            _GLOBAL_TRANSLATIONS = load_team_translations_map(cursor.connection)
+        except Exception:
+            _GLOBAL_TRANSLATIONS = {}
+    return _GLOBAL_TRANSLATIONS or {}
 
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
@@ -282,32 +295,51 @@ def extract_event_values(event_data, sport_code="", set_time=False):
     return values
 
 
-def validate_matchup(row, values):
+def validate_matchup(row, values, translations=None):
     candidates = [row["away_team"], row["home_team"]]
     sport = (row["sport"] or "")[:3].upper()
-    away_match = match_team(values["away_name"], candidates, sport)
-    home_match = match_team(values["home_name"], candidates, sport)
+    away_match = match_team(values["away_name"], candidates, sport, translations=translations)
+    home_match = match_team(values["home_name"], candidates, sport, translations=translations)
     
     if away_match == row["away_team"] and home_match == row["home_team"]:
         return True
 
     # Check reversed / inverted matchup
-    away_match_inv = match_team(values["away_name"], [row["home_team"]], sport)
-    home_match_inv = match_team(values["home_name"], [row["away_team"]], sport)
+    away_match_inv = match_team(values["away_name"], [row["home_team"]], sport, translations=translations)
+    home_match_inv = match_team(values["home_name"], [row["away_team"]], sport, translations=translations)
     if away_match_inv == row["home_team"] and home_match_inv == row["away_team"]:
         return True
 
-    # Fallback fuzzy word overlap check
-    away_raw = (values.get("away_name") or "").lower()
-    home_raw = (values.get("home_name") or "").lower()
-    db_away = (row.get("away_team") or "").lower()
-    db_home = (row.get("home_team") or "").lower()
+    # Direct translation matching
+    away_raw = (values.get("away_name") or "").lower().strip()
+    home_raw = (values.get("home_name") or "").lower().strip()
+    db_away = (row.get("away_team") or "").lower().strip()
+    db_home = (row.get("home_team") or "").lower().strip()
 
+    if translations:
+        away_trans = translations.get((sport, away_raw), translations.get(('', away_raw), away_raw)).lower().strip()
+        home_trans = translations.get((sport, home_raw), translations.get(('', home_raw), home_raw)).lower().strip()
+        db_away_trans = translations.get((sport, db_away), translations.get(('', db_away), db_away)).lower().strip()
+        db_home_trans = translations.get((sport, db_home), translations.get(('', db_home), db_home)).lower().strip()
+
+        away_ok = (away_trans == db_away or away_raw == db_away_trans or away_trans == db_away_trans or fuzz.token_set_ratio(away_trans, db_away) >= 70)
+        home_ok = (home_trans == db_home or home_raw == db_home_trans or home_trans == db_home_trans or fuzz.token_set_ratio(home_trans, db_home) >= 70)
+        if away_ok and home_ok:
+            return True
+
+    # Fallback fuzzy word overlap check
     away_score = fuzz.token_set_ratio(away_raw, db_away)
     home_score = fuzz.token_set_ratio(home_raw, db_home)
 
     if away_score >= 60 and home_score >= 60:
         return True
+
+    # If event_id is confirmed to be the stored pk_id on the row, we already verified this game previously
+    if values.get("event_id") and values.get("event_id") == row.get("pk_id"):
+        if away_match == row["away_team"] or home_match == row["home_team"]:
+            return True
+        if (away_score >= 75 or home_score >= 75) and (away_score >= 40 and home_score >= 40):
+            return True
 
     raise ValueError(
         "Pikkit matchup does not match sports.data row: "
@@ -362,7 +394,8 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
         return False
 
     try:
-        validate_matchup(row, values)
+        translations = get_translations(cursor)
+        validate_matchup(row, values, translations=translations)
     except ValueError as val_err:
         print(f"Row {row['id']}: Matchup validation warning: {val_err}. Skipping...", file=sys.stderr)
         return False

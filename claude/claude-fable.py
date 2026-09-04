@@ -19,6 +19,10 @@ PREDICTION_SCHEMA = {
             "description": "Concise handicap analysis with the strongest reasons for and against the bet.",
         },
         "prediction": {
+            "type": "number",
+            "description": "A 0-10 rating of the overall stance on the bet, a reflection of the EXPECTED VALUE (+EV) and ROI of the wager relative to the odds, where 10 is strongest positive value / ROI and 1 is strongest negative value. For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; rate based on expected value vs fair price.",
+        },
+        "confidence_": {
             "type": "string",
             "enum": [
                 "strong_agree",
@@ -27,11 +31,7 @@ PREDICTION_SCHEMA = {
                 "lean_disagree",
                 "strong_disagree",
             ],
-            "description": "Overall stance on the bet.",
-        },
-        "confidence_score": {
-            "type": "number",
-            "description": "A 0-10 rating reflecting the EXPECTED VALUE (+EV) and ROI of the wager relative to the odds, where 10 is strongest positive value / ROI and 1 is strongest negative value. For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; rate based on expected value vs fair price.",
+            "description": "A 0-10 rating reflecting the model's confidence in its prediction based on how strong the supporting evidence is, and how subtle the factors may be that they aren't baked into the line already.  Not based on how likely the prediction is to hit.  You can have a high confidence score with a low prediction value, and vice versa.",
         },
         "supporting_factors": {
             "type": "array",
