@@ -3098,6 +3098,35 @@ class LiveInPlayTests(TestCase):
         self.assertIn("in-play-model-select", content)
         self.assertIn('value="claude_fable" selected>🎭 Claude Fable 5.1 (Default)', content)
         self.assertIn('value="deep_think">🧠 Gemini Deep Think', content)
+        # When pregame (status is None or scheduled), controls are hidden with display: none
+        self.assertIn('id="live-in-play-controls" style="display: none;', content)
+
+        # When game is in-progress, controls are visible with display: inline-flex
+        mock_fetch.return_value["status"] = "inprogress"
+        res_live = client.get(url)
+        content_live = res_live.content.decode("utf-8")
+        self.assertIn('id="live-in-play-controls" style="display: inline-flex;', content_live)
+
+    def test_is_game_in_progress_logic(self):
+        from sports.analysis import is_game_in_progress
+
+        self.assertFalse(is_game_in_progress(None))
+        self.assertFalse(is_game_in_progress({}))
+        self.assertFalse(is_game_in_progress({"status": "scheduled", "is_final": False}))
+        self.assertFalse(is_game_in_progress({"status": "notstarted", "is_final": False}))
+        self.assertFalse(is_game_in_progress({"status": None, "is_final": False}))
+        self.assertFalse(is_game_in_progress({"status": "finished", "is_final": True}))
+        self.assertFalse(is_game_in_progress({"status": "STATUS_FINAL", "is_final": True}))
+        self.assertFalse(is_game_in_progress({"status": "inprogress", "is_final": True}))
+
+        # Active in-progress states
+        self.assertTrue(is_game_in_progress({"status": "inprogress", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "STATUS_IN_PROGRESS", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "live", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "halftime", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "3rd Quarter", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "Top 5th", "is_final": False}))
+        self.assertTrue(is_game_in_progress({"status": "delayed", "is_final": False, "away_score": 1, "home_score": 2}))
 
     @patch("sports.live_in_play.run_live_in_play_analysis")
     def test_run_live_in_play_default_model(self, mock_run):

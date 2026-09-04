@@ -75,15 +75,20 @@
                 {% endif %}
             {% endif %}
 
-            <!-- Live In-Play Controls: Dropdown + Single Button -->
-            <div class="live-in-play-controls" style="display: inline-flex; align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
-                <select id="in-play-model-select" class="in-play-select" style="background: rgba(15, 23, 42, 0.85); color: #f8fafc; border: 1px solid rgba(168, 85, 247, 0.5); border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: pointer; outline: none;">
-                    <option value="claude_fable" selected>🎭 Claude Fable 5.1 (Default)</option>
+            <!-- Live In-Play Controls: Dropdown + Single Button (Hidden unless game is actually in-progress) -->
+            <div class="live-in-play-controls" id="live-in-play-controls" style="{% if not is_in_progress %}display: none;{% else %}display: inline-flex;{% endif %} align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
+                <select id="in-play-model-select" class="in-play-select" {% if deep_think_in_progress %}disabled{% endif %} style="background: rgba(15, 23, 42, 0.85); color: {% if deep_think_in_progress %}#94a3b8{% else %}#f8fafc{% endif %}; border: 1px solid {% if deep_think_in_progress %}#475569{% else %}rgba(168, 85, 247, 0.5){% endif %}; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: {% if deep_think_in_progress %}not-allowed{% else %}pointer{% endif %}; outline: none;">
+                    {% if deep_think_in_progress %}
+                    <option value="deep_think" selected>🧠 Gemini Deep Think (Running)</option>
+                    {% endif %}
+                    <option value="claude_fable" {% if not deep_think_in_progress %}selected{% endif %}>🎭 Claude Fable 5.1 (Default)</option>
                     <option value="gemini_38">🌟 Gemini 3.8</option>
                     <option value="gpt_sol_56">⚡ GPT Sol 5.6</option>
                     <option value="grok_46">🚀 Grok 4.6</option>
                     <option value="gpt_oss_120b">🤖 GPT-OSS 120B</option>
+                    {% if not deep_think_in_progress %}
                     <option value="deep_think">🧠 Gemini Deep Think</option>
+                    {% endif %}
                 </select>
                 <button
                     class="primary-button in-play-button"
@@ -91,8 +96,16 @@
                     id="btn-run-in-play"
                     data-run-in-play
                     data-run-in-play-url="{{ run_in_play_url }}"
-                    style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; box-shadow: 0 0 12px rgba(147, 51, 234, 0.35);"
-                >⚡ Run with live in-play context</button>
+                    {% if deep_think_in_progress %}disabled{% endif %}
+                    style="{% if deep_think_in_progress %}background: #334155; border: 1px solid #475569; color: #94a3b8; cursor: not-allowed; opacity: 0.85; box-shadow: none;{% else %}background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; box-shadow: 0 0 12px rgba(147, 51, 234, 0.35);{% endif %}"
+                    title="{% if deep_think_in_progress %}Deep Think is currently in progress by the Shared system{% endif %}"
+                >{% if deep_think_in_progress %}🧠 Deep Think in progress (Shared system){% else %}⚡ Run with live in-play context{% endif %}</button>
+                {% if deep_think_in_progress %}
+                <span id="deep-think-shared-badge" class="deep-think-shared-badge" style="font-size: 0.75rem; color: #cbd5e1; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(51, 65, 85, 0.6); border: 1px solid rgba(148, 163, 184, 0.3); padding: 0.25rem 0.5rem; border-radius: 4px;">
+                    <span class="spinner" style="width: 10px; height: 10px; border-width: 2px;" aria-hidden="true"></span>
+                    Deep Think in progress by <strong>Shared system</strong>
+                </span>
+                {% endif %}
             </div>
         </div>
     </header>

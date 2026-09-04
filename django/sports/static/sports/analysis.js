@@ -149,6 +149,71 @@ async function pollAnalysis() {
             renderLiveInPlayAnalyses(data.live_in_play_analyses);
         }
 
+        if (data.is_in_progress !== undefined) {
+            const inPlayControls = document.getElementById("live-in-play-controls");
+            if (inPlayControls) {
+                inPlayControls.style.display = data.is_in_progress ? "inline-flex" : "none";
+            }
+        }
+
+        if (data.deep_think_in_progress !== undefined) {
+            const btn = document.getElementById("btn-run-in-play");
+            const select = document.getElementById("in-play-model-select");
+            let badge = document.getElementById("deep-think-shared-badge");
+            const controls = document.getElementById("live-in-play-controls");
+
+            if (data.deep_think_in_progress) {
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = "🧠 Deep Think in progress (Shared system)";
+                    btn.style.background = "#334155";
+                    btn.style.borderColor = "#475569";
+                    btn.style.color = "#94a3b8";
+                    btn.style.cursor = "not-allowed";
+                    btn.style.opacity = "0.85";
+                    btn.style.boxShadow = "none";
+                    btn.title = "Deep Think is currently in progress by the Shared system";
+                }
+                if (select) {
+                    select.disabled = true;
+                    select.style.color = "#94a3b8";
+                    select.style.borderColor = "#475569";
+                    select.style.cursor = "not-allowed";
+                }
+                if (!badge && controls) {
+                    badge = document.createElement("span");
+                    badge.id = "deep-think-shared-badge";
+                    badge.className = "deep-think-shared-badge";
+                    badge.style.cssText = "font-size: 0.75rem; color: #cbd5e1; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(51, 65, 85, 0.6); border: 1px solid rgba(148, 163, 184, 0.3); padding: 0.25rem 0.5rem; border-radius: 4px;";
+                    badge.innerHTML = '<span class="spinner" style="width: 10px; height: 10px; border-width: 2px;" aria-hidden="true"></span> Deep Think in progress by <strong>Shared system</strong>';
+                    controls.appendChild(badge);
+                } else if (badge) {
+                    badge.style.display = "inline-flex";
+                }
+            } else {
+                if (btn && btn.textContent.includes("Shared system")) {
+                    btn.disabled = false;
+                    btn.textContent = "⚡ Run with live in-play context";
+                    btn.style.background = "linear-gradient(135deg, #9333ea, #6366f1)";
+                    btn.style.borderColor = "#a855f7";
+                    btn.style.color = "#ffffff";
+                    btn.style.cursor = "pointer";
+                    btn.style.opacity = "1";
+                    btn.style.boxShadow = "0 0 12px rgba(147, 51, 234, 0.35)";
+                    btn.title = "";
+                }
+                if (select) {
+                    select.disabled = false;
+                    select.style.color = "#f8fafc";
+                    select.style.borderColor = "rgba(168, 85, 247, 0.5)";
+                    select.style.cursor = "pointer";
+                }
+                if (badge) {
+                    badge.style.display = "none";
+                }
+            }
+        }
+
         const hasActiveModel = Object.values(data.providers).some(
             (p) => p.status === "pending" || p.status === "running"
         );

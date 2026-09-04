@@ -1445,6 +1445,10 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to preview: {exc}", file=sys.stderr)
 
+    from sports.analysis import is_game_in_progress, check_halftime_deep_think_in_progress
+    in_progress = is_game_in_progress(game)
+    deep_think_in_progress = check_halftime_deep_think_in_progress(sports_data_id, game=game)
+
     context = {
         "snapshot": dummy_snapshot,
         "game": game,
@@ -1459,6 +1463,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "refresh": None,
         "follow_latest": True,
         "is_preview": True,
+        "is_in_progress": in_progress,
+        "deep_think_in_progress": deep_think_in_progress,
         "sports_data_id": sports_data_id,
         "market": market,
         "pick": pick,
@@ -1484,6 +1490,21 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
     selected_market = next(
         (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
         {},
+    )
+
+    from sports.analysis import is_game_in_progress, fetch_game_context, check_halftime_deep_think_in_progress
+    current_game = None
+    if snapshot and snapshot.sports_data_id:
+        try:
+            with transaction.atomic():
+                current_game = fetch_game_context(snapshot.sports_data_id)
+        except Exception:
+            current_game = None
+    in_progress = is_game_in_progress(current_game) if current_game else is_game_in_progress(game)
+    deep_think_in_progress = check_halftime_deep_think_in_progress(
+        snapshot.sports_data_id,
+        game=current_game or game,
+        snapshot=snapshot,
     )
 
     vsin_picks = []
@@ -1536,6 +1557,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
+        "is_in_progress": in_progress,
+        "deep_think_in_progress": deep_think_in_progress,
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
         "run_in_play_url": reverse("run_live_in_play", args=[snapshot.id]) if snapshot.id else "",
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
@@ -1549,6 +1572,22 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
 def analysis_status(request, snapshot_id):
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     current = latest_snapshot(snapshot.sports_data_id, snapshot.market, snapshot.pick)
+    from sports.analysis import is_game_in_progress, fetch_game_context, check_halftime_deep_think_in_progress
+    game = (snapshot.raw_data or {}).get("game") or {} if hasattr(snapshot, "raw_data") and snapshot.raw_data else {}
+    current_game = None
+    if snapshot and snapshot.sports_data_id:
+        try:
+            with transaction.atomic():
+                current_game = fetch_game_context(snapshot.sports_data_id)
+        except Exception:
+            current_game = None
+    in_progress = is_game_in_progress(current_game) if current_game else is_game_in_progress(game)
+    deep_think_in_progress = check_halftime_deep_think_in_progress(
+        snapshot.sports_data_id,
+        game=current_game or game,
+        snapshot=snapshot,
+    )
+
     live_in_play_qs = LiveInPlayAnalysis.objects.filter(
         Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
     ).order_by("-created_at")
@@ -1571,6 +1610,8 @@ def analysis_status(request, snapshot_id):
             "ok": True,
             "snapshot_id": str(snapshot.pk),
             "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
+            "is_in_progress": in_progress,
+            "deep_think_in_progress": deep_think_in_progress,
             "providers": provider_payloads(snapshot),
             "average_score": average_latest_score(snapshot),
             "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),

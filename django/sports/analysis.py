@@ -232,6 +232,140 @@ def selection_text(game, market, pick):
         return f"{matchup} - {selection} {market.title()}"
 
 
+def is_game_in_progress(game):
+    """
+    Returns True if the given game dictionary/row is currently in-progress (live).
+    Returns False for pre-game scheduled matchups or completed/final games.
+    """
+    if not game:
+        return False
+
+    if hasattr(game, "is_final"):
+        is_final = getattr(game, "is_final", False)
+        raw_status = str(getattr(game, "status", "") or "").strip().lower()
+        away_score = getattr(game, "away_score", None)
+        home_score = getattr(game, "home_score", None)
+    elif isinstance(game, dict):
+        is_final = game.get("is_final")
+        raw_status = str(game.get("status") or "").strip().lower()
+        away_score = game.get("away_score")
+        home_score = game.get("home_score")
+    else:
+        return False
+
+    # 1. Final or completed check
+    if is_final is True or str(is_final).lower() in ("true", "1"):
+        return False
+
+    if not raw_status:
+        # Pre-game matchup without status
+        return False
+
+    if raw_status in (
+        "finished", "closed", "final", "completed", "ended",
+        "status_final", "unscoreable", "postponed", "cancelled",
+        "canceled", "suspended", "notstarted", "not_started",
+        "scheduled", "open", "status_scheduled",
+    ):
+        return False
+
+    # 2. Explicit in-progress statuses
+    IN_PROGRESS_KEYWORDS = (
+        "inprogress", "in_progress", "in progress", "live",
+        "halftime", "half_time", "half time", "half", "interrupted",
+    )
+    if any(kw in raw_status for kw in IN_PROGRESS_KEYWORDS):
+        return True
+
+    # 3. Live periods / quarters / innings / sets
+    live_period_terms = (
+        "quarter", "qtr", "inning", "1st", "2nd", "3rd", "4th",
+        "ot", "overtime", "top ", "bot ", "bottom ", "set ",
+    )
+    if any(term in raw_status for term in live_period_terms):
+        return True
+
+    # 4. Live scores present while not marked pregame/notstarted
+    if away_score is not None and home_score is not None:
+        return True
+
+    return False
+
+
+def check_halftime_deep_think_in_progress(sports_data_id, game=None, snapshot=None):
+    """
+    Checks if Gemini Deep Think is currently in progress for the game, specifically:
+    1. If second_half_deep_think_status == 'running' on any GameAnalysisSnapshot for this game.
+    2. If any LiveInPlayAnalysis for this game has provider='deep_think' and status in ('running', 'pending').
+    3. If status=halftime and sport is NFL, CFB, or NBA (automated Halftime Deep Think system target).
+    """
+    from datetime import timedelta
+    from django.utils import timezone
+
+    if snapshot and getattr(snapshot, "second_half_deep_think_status", None) == "running":
+        return True
+
+    # 1. Check if second_half_deep_think is currently running on any snapshot for this game
+    if sports_data_id:
+        try:
+            from sports.models import GameAnalysisSnapshot
+            now = timezone.now()
+            stale_cutoff = now - timedelta(minutes=60)
+            if GameAnalysisSnapshot.objects.filter(
+                sports_data_id=sports_data_id,
+                second_half_deep_think_status=GameAnalysisSnapshot.SECOND_HALF_STATUS_RUNNING,
+                second_half_deep_think_started_at__gt=stale_cutoff,
+            ).exists():
+                return True
+        except Exception:
+            pass
+
+    # 2. Check if LiveInPlayAnalysis has deep_think running or pending
+    if sports_data_id:
+        try:
+            from sports.models import LiveInPlayAnalysis
+            if LiveInPlayAnalysis.objects.filter(
+                sports_data_id=sports_data_id,
+                provider=LiveInPlayAnalysis.PROVIDER_DEEP_THINK,
+                status__in=[LiveInPlayAnalysis.STATUS_RUNNING, LiveInPlayAnalysis.STATUS_PENDING],
+            ).exists():
+                return True
+        except Exception:
+            pass
+
+    # 3. Check if status=halftime and sport is NFL, CFB, or NBA
+    if game:
+        sport = str(
+            game.get("sport")
+            or (snapshot.raw_data.get("game", {}).get("sport") if snapshot and snapshot.raw_data else "")
+            or ""
+        ).upper()
+        raw_status = str(game.get("status") or "").strip().lower()
+        is_final = game.get("is_final")
+        if is_final is True or str(is_final).lower() in ("true", "1"):
+            return False
+
+        HALFTIME_SPORTS = ("NFL", "CFB", "NBA")
+        if any(s in sport for s in HALFTIME_SPORTS):
+            if raw_status in ("halftime", "half_time", "half time", "half") or "half" in raw_status:
+                # If already completed with analysis text, it is finished, not in-progress
+                if snapshot and getattr(snapshot, "second_half_deep_think_text", None):
+                    return False
+                if sports_data_id:
+                    try:
+                        from sports.models import GameAnalysisSnapshot
+                        if GameAnalysisSnapshot.objects.filter(
+                            sports_data_id=sports_data_id,
+                            second_half_deep_think_text__isnull=False,
+                        ).exclude(second_half_deep_think_text="").exists():
+                            return False
+                    except Exception:
+                        pass
+                return True
+
+    return False
+
+
 def create_snapshot(sports_data_id, market, pick, requested_by=None):
     if market not in MARKET_PICK_OPTIONS or pick not in MARKET_PICK_OPTIONS[market]:
         raise ValueError("Invalid market or pick for analysis snapshot.")
