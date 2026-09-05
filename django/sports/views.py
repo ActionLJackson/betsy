@@ -3,9 +3,11 @@ import copy
 import json
 import os
 import re
+import subprocess
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
@@ -15,7 +17,8 @@ from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Prefetch, Q
-from django.http import JsonResponse
+from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpResponse
+
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -3077,3 +3080,127 @@ def decision_tree_glossary(request):
         "health_leaves": health_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
+
+
+@login_required
+def admin_tasks(request):
+    if not is_admin_user(request.user):
+        messages.error(request, "Access denied. Admin privileges required.")
+        return redirect("board")
+
+    context = {
+        "raw_is_admin": True,
+    }
+    return render(request, "sports/admin_tasks.html", context)
+
+
+@login_required
+def admin_tasks_stream(request):
+    if not is_admin_user(request.user):
+        return HttpResponseForbidden("Admin access required.")
+
+    task = (request.GET.get("task") or "audit_betsy_scores").strip()
+    days = (request.GET.get("days") or "0").strip()
+    apply_changes = request.GET.get("apply") == "1"
+    sport = (request.GET.get("sport") or "ALL").strip()
+    action = (request.GET.get("action") or "list").strip()
+
+    python_bin = sys.executable
+    django_dir = Path(__file__).resolve().parent.parent
+    manage_py = django_dir / "manage.py"
+    repo_dir = django_dir.parent
+
+    cmd = []
+    task_title = ""
+
+    if task == "audit_betsy_scores":
+        cmd = [python_bin, str(manage_py), "audit_betsy_scores"]
+        if apply_changes:
+            cmd.append("--apply")
+        try:
+            d_int = int(days)
+            if d_int > 0:
+                cmd.extend(["--days", str(d_int)])
+        except ValueError:
+            pass
+        task_title = f"Audit Betsy Scores ({'APPLY TO DB' if apply_changes else 'DRY-RUN PREVIEW'}, Lookback: {days if days != '0' else 'All-Time'} days)"
+
+    elif task == "update_live_scores":
+        update_script = repo_dir / "update_live_scores.py"
+        cmd = [python_bin, str(update_script)]
+        if sport and sport != "ALL":
+            cmd.append(sport)
+        task_title = f"Update Live Scores (Sport: {sport})"
+
+    elif task == "codex_accounts":
+        codex_script = repo_dir / "openai" / "codex_accounts.py"
+        if action == "test-alert":
+            cmd = [python_bin, str(codex_script), "test-alert"]
+            task_title = "Codex: Test Alert to Slack #betsy-knn"
+        elif action == "status":
+            cmd = [python_bin, str(codex_script), "status"]
+            task_title = "Codex: Login & Account Status"
+        else:
+            cmd = [python_bin, str(codex_script), "list"]
+            task_title = "Codex: List Registered Accounts & Cooldowns"
+
+    elif task == "vsin_refresh":
+        cmd = [
+            python_bin,
+            "-c",
+            "import sys; sys.path.insert(0, sys.argv[1]); from sports.vsin import refresh_vsin_picks_no_slack; res = refresh_vsin_picks_no_slack(); print('VSiN refresh result:', res)",
+            str(django_dir),
+        ]
+        task_title = "Refresh VSiN Expert Picks"
+
+    else:
+        return HttpResponseForbidden(f"Unknown task: {task}")
+
+    def event_stream():
+        yield "data: " + json.dumps({
+            "type": "start",
+            "task": task_title,
+            "cmd": " ".join(cmd),
+            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }) + "\n\n"
+
+        env = dict(os.environ, PYTHONUNBUFFERED="1")
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(repo_dir),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+
+            for line in iter(proc.stdout.readline, ""):
+                if line:
+                    yield "data: " + json.dumps({
+                        "type": "log",
+                        "text": line.rstrip("\r\n"),
+                    }) + "\n\n"
+
+            proc.stdout.close()
+            returncode = proc.wait()
+
+            yield "data: " + json.dumps({
+                "type": "finish",
+                "returncode": returncode,
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            }) + "\n\n"
+        except Exception as exc:
+            yield "data: " + json.dumps({
+                "type": "error",
+                "error": str(exc),
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            }) + "\n\n"
+
+    response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache, no-transform"
+    response["X-Accel-Buffering"] = "no"
+    return response
+

@@ -1,0 +1,448 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Admin Tasks & Log Streaming | Betsy Board{% endblock %}
+
+{% block extra_head %}
+<style>
+.admin-tasks-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1.25rem;
+    margin-bottom: 1.75rem;
+}
+
+.task-card {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 10px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.task-card:hover {
+    border-color: rgba(56, 189, 248, 0.5);
+    transform: translateY(-2px);
+}
+
+.task-card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 0.5rem;
+}
+
+.task-card-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.task-card-desc {
+    font-size: 0.8rem;
+    color: var(--muted);
+    line-height: 1.4;
+    margin-bottom: 1rem;
+    flex-grow: 1;
+}
+
+.task-card-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: auto;
+}
+
+.task-card-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.task-card-select {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.95);
+    color: var(--text);
+    border: 1px solid rgba(214, 221, 231, 0.2);
+    flex: 1;
+}
+
+.terminal-panel {
+    background: #050811;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 12px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+    margin-bottom: 2rem;
+}
+
+.terminal-header {
+    background: rgba(15, 23, 42, 0.9);
+    padding: 10px 16px;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.terminal-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.terminal-status-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 20px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.status-idle {
+    background: rgba(148, 163, 184, 0.2);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.status-running {
+    background: rgba(56, 189, 248, 0.2);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    animation: pulse 1.5s infinite;
+}
+
+.status-complete {
+    background: rgba(34, 197, 94, 0.2);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.5);
+}
+
+.status-error {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.terminal-body {
+    font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    padding: 1rem;
+    min-height: 380px;
+    max-height: 580px;
+    overflow-y: auto;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.log-line {
+    margin: 2px 0;
+}
+.log-start { color: #38bdf8; font-weight: 700; }
+.log-success { color: #4ade80; font-weight: 700; }
+.log-warning { color: #fbbf24; font-weight: 600; }
+.log-error { color: #f87171; font-weight: 700; }
+.log-notice { color: #a78bfa; }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+    <div>
+        <p class="eyebrow">Remote Execution</p>
+        <h1>Admin Tasks & Live Stream Console</h1>
+        <p class="hero-copy">
+            Execute remote maintenance, audit score discrepancies, synchronize live sports data, and diagnose AI model accounts with real-time log streaming.
+        </p>
+    </div>
+</section>
+
+<!-- Task Selection Grid -->
+<div class="admin-tasks-grid">
+    <!-- Task 1: Audit Betsy Scores Discrepancies -->
+    <div class="task-card">
+        <div>
+            <div class="task-card-header">
+                <span style="font-size: 1.4rem;">🎯</span>
+                <span class="task-card-title">Betsy Scores Audit</span>
+            </div>
+            <p class="task-card-desc">
+                Compares all Betsy picks against official external scoreboards (MLB StatsAPI, ESPN, SofaScore) to identify missing outcomes, calculate correct covers/margins, and update outcomes.
+            </p>
+        </div>
+        <div class="task-card-controls">
+            <div class="task-card-row">
+                <label style="font-size: 0.75rem; color: var(--muted); min-width: 50px;">Mode:</label>
+                <select id="auditMode" class="task-card-select">
+                    <option value="0">Dry-Run Preview (Safe)</option>
+                    <option value="1">Apply Fixes to Database</option>
+                </select>
+            </div>
+            <div class="task-card-row">
+                <label style="font-size: 0.75rem; color: var(--muted); min-width: 50px;">Window:</label>
+                <select id="auditDays" class="task-card-select">
+                    <option value="0">All-Time (0)</option>
+                    <option value="30" selected>Last 30 Days (Default)</option>
+                    <option value="14">Last 14 Days</option>
+                    <option value="7">Last 7 Days</option>
+                    <option value="3">Last 3 Days</option>
+                </select>
+            </div>
+            <button class="primary-button" onclick="runScoreAudit()" style="width: 100%; justify-content: center;">
+                ▶ Run Score Audit
+            </button>
+        </div>
+    </div>
+
+    <!-- Task 2: Live Scores Sync -->
+    <div class="task-card">
+        <div>
+            <div class="task-card-header">
+                <span style="font-size: 1.4rem;">📊</span>
+                <span class="task-card-title">Live Scores Sync</span>
+            </div>
+            <p class="task-card-desc">
+                Queries external live scoreboards and updates game statuses, final scores, and spreads in the PostgreSQL database for in-progress and completed games.
+            </p>
+        </div>
+        <div class="task-card-controls">
+            <div class="task-card-row">
+                <label style="font-size: 0.75rem; color: var(--muted); min-width: 50px;">Sport:</label>
+                <select id="liveSport" class="task-card-select">
+                    <option value="ALL">ALL Sports</option>
+                    <option value="MLB">MLB (Baseball)</option>
+                    <option value="CFB">CFB (College Football)</option>
+                    <option value="WNBA">WNBA</option>
+                    <option value="NFL">NFL (Football)</option>
+                    <option value="CBB">CBB (College Basketball)</option>
+                </select>
+            </div>
+            <button class="primary-button" onclick="runLiveScoreSync()" style="width: 100%; justify-content: center; background: #0284c7;">
+                ▶ Sync Live Scores
+            </button>
+        </div>
+    </div>
+
+    <!-- Task 3: Codex ChatGPT Accounts & Diagnostics -->
+    <div class="task-card">
+        <div>
+            <div class="task-card-header">
+                <span style="font-size: 1.4rem;">🤖</span>
+                <span class="task-card-title">Codex AI Accounts</span>
+            </div>
+            <p class="task-card-desc">
+                Manages multi-account ChatGPT credentials for the Codex CLI. View registered accounts, check rate limit cooldowns, or verify Slack notifications on #betsy-knn.
+            </p>
+        </div>
+        <div class="task-card-controls">
+            <div class="task-card-row">
+                <label style="font-size: 0.75rem; color: var(--muted); min-width: 50px;">Action:</label>
+                <select id="codexAction" class="task-card-select">
+                    <option value="list">List Registered Accounts & Cooldowns</option>
+                    <option value="status">Active Login & Profile Status</option>
+                    <option value="test-alert">Send Test Alert to #betsy-knn</option>
+                </select>
+            </div>
+            <button class="primary-button" onclick="runCodexDiagnostics()" style="width: 100%; justify-content: center; background: #7c3aed;">
+                ▶ Run Account Diagnostic
+            </button>
+        </div>
+    </div>
+
+    <!-- Task 4: Refresh VSiN Picks -->
+    <div class="task-card">
+        <div>
+            <div class="task-card-header">
+                <span style="font-size: 1.4rem;">⚡</span>
+                <span class="task-card-title">VSiN Expert Picks</span>
+            </div>
+            <p class="task-card-desc">
+                Fetches latest consensus picks and expert selections from VSiN data streams, matching against current board games without sending public alerts.
+            </p>
+        </div>
+        <div class="task-card-controls">
+            <button class="primary-button" onclick="runVsinRefresh()" style="width: 100%; justify-content: center; background: #d97706;">
+                ▶ Refresh VSiN Picks
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Live Terminal Console Stream -->
+<section class="terminal-panel">
+    <div class="terminal-header">
+        <div class="terminal-title-group">
+            <span style="font-size: 1.1rem;">🖥️</span>
+            <span style="font-weight: 700; font-size: 0.95rem; color: #f8fafc;">Live Console Stream</span>
+            <span id="terminalStatus" class="terminal-status-badge status-idle">IDLE</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <label style="font-size: 0.78rem; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input type="checkbox" id="autoScrollCheck" checked /> Auto-scroll
+            </label>
+            <button class="prediction-button" onclick="clearConsole()" style="padding: 3px 10px; font-size: 0.75rem; border-color: rgba(214, 221, 231, 0.2);">
+                Clear Console
+            </button>
+            <button id="abortBtn" class="prediction-button" onclick="abortStream()" style="padding: 3px 10px; font-size: 0.75rem; border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; display: none;">
+                ⏹ Stop Stream
+            </button>
+        </div>
+    </div>
+    <div id="terminalBody" class="terminal-body">
+[READY] Select a task above and click Run to stream live terminal logs directly to this window.
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentEventSource = null;
+
+function setStatus(statusClass, text) {
+    const badge = document.getElementById("terminalStatus");
+    badge.className = "terminal-status-badge " + statusClass;
+    badge.textContent = text;
+
+    const abortBtn = document.getElementById("abortBtn");
+    if (statusClass === "status-running") {
+        abortBtn.style.display = "inline-block";
+    } else {
+        abortBtn.style.display = "none";
+    }
+}
+
+function clearConsole() {
+    document.getElementById("terminalBody").innerHTML = "";
+}
+
+function appendLog(text, className) {
+    const terminal = document.getElementById("terminalBody");
+    const div = document.createElement("div");
+    div.className = "log-line" + (className ? " " + className : "");
+
+    // Auto-highlight based on keywords
+    if (!className) {
+        if (text.includes("✓") || text.includes("SUCCESS") || text.includes("Successfully")) {
+            div.className += " log-success";
+        } else if (text.includes("⚠️") || text.includes("WARNING") || text.includes("WARN")) {
+            div.className += " log-warning";
+        } else if (text.includes("ERROR") || text.includes("Error:") || text.includes("Traceback") || text.includes("DISCREPANCY DETECTED")) {
+            div.className += " log-error";
+        } else if (text.startsWith("==") || text.includes("AUDIT:")) {
+            div.className += " log-notice";
+        }
+    }
+
+    div.textContent = text;
+    terminal.appendChild(div);
+
+    const autoScroll = document.getElementById("autoScrollCheck").checked;
+    if (autoScroll) {
+        terminal.scrollTop = terminal.scrollHeight;
+    }
+}
+
+function startStream(url) {
+    if (currentEventSource) {
+        currentEventSource.close();
+    }
+
+    setStatus("status-running", "RUNNING...");
+    const terminal = document.getElementById("terminalBody");
+    terminal.innerHTML = "";
+    appendLog(`[CONNECTING] Connecting to stream at ${new Date().toLocaleTimeString()}...`, "log-start");
+
+    currentEventSource = new EventSource(url);
+
+    currentEventSource.onmessage = function(event) {
+        try {
+            const data = JSON.parse(event.data);
+            if (data.type === "start") {
+                appendLog(`[START] ${data.task}`, "log-start");
+                appendLog(`$ ${data.cmd}`, "log-notice");
+                appendLog("--------------------------------------------------------------------------------");
+            } else if (data.type === "log") {
+                appendLog(data.text);
+            } else if (data.type === "finish") {
+                appendLog("--------------------------------------------------------------------------------");
+                if (data.returncode === 0) {
+                    appendLog(`[COMPLETE] Task finished successfully at ${data.timestamp} (code 0).`, "log-success");
+                    setStatus("status-complete", "COMPLETED");
+                } else {
+                    appendLog(`[FAILED] Task exited with error code ${data.returncode} at ${data.timestamp}.`, "log-error");
+                    setStatus("status-error", "FAILED (" + data.returncode + ")");
+                }
+                currentEventSource.close();
+                currentEventSource = null;
+            } else if (data.type === "error") {
+                appendLog(`[ERROR] Server exception: ${data.error}`, "log-error");
+                setStatus("status-error", "ERROR");
+                currentEventSource.close();
+                currentEventSource = null;
+            }
+        } catch (err) {
+            appendLog(event.data);
+        }
+    };
+
+    currentEventSource.onerror = function(err) {
+        if (currentEventSource) {
+            appendLog("[DISCONNECTED] Stream disconnected or closed by server.", "log-notice");
+            if (document.getElementById("terminalStatus").textContent === "RUNNING...") {
+                setStatus("status-idle", "DISCONNECTED");
+            }
+            currentEventSource.close();
+            currentEventSource = null;
+        }
+    };
+}
+
+function abortStream() {
+    if (currentEventSource) {
+        currentEventSource.close();
+        currentEventSource = null;
+        appendLog("[ABORTED] Task stream manually stopped by user.", "log-warning");
+        setStatus("status-idle", "STOPPED");
+    }
+}
+
+function runScoreAudit() {
+    const mode = document.getElementById("auditMode").value;
+    const days = document.getElementById("auditDays").value;
+    const streamUrl = `{% url 'admin_tasks_stream' %}?task=audit_betsy_scores&apply=${mode}&days=${days}`;
+    startStream(streamUrl);
+}
+
+function runLiveScoreSync() {
+    const sport = document.getElementById("liveSport").value;
+    const streamUrl = `{% url 'admin_tasks_stream' %}?task=update_live_scores&sport=${sport}`;
+    startStream(streamUrl);
+}
+
+function runCodexDiagnostics() {
+    const action = document.getElementById("codexAction").value;
+    const streamUrl = `{% url 'admin_tasks_stream' %}?task=codex_accounts&action=${action}`;
+    startStream(streamUrl);
+}
+
+function runVsinRefresh() {
+    const streamUrl = `{% url 'admin_tasks_stream' %}?task=vsin_refresh`;
+    startStream(streamUrl);
+}
+</script>
+{% endblock %}

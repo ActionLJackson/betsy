@@ -65,6 +65,9 @@ urlpatterns = [
         name='refresh_game_data',
     ),
     path('admin/users/', views.user_management, name='user_management'),
+    path('admin/tasks/', views.admin_tasks, name='admin_tasks'),
+    path('admin/tasks/stream/', views.admin_tasks_stream, name='admin_tasks_stream'),
+
     path(
         'api/analysis/<uuid:snapshot_id>/cancel/',
         views.cancel_all_analysis,

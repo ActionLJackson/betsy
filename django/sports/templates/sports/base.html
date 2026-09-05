@@ -53,7 +53,10 @@
                     {% if raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
                         <a class="nav-link {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}" href="{% url 'board_historical_beta' %}" style="color: #c084fc; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🧪 Beta Board</a>
                         <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
+                        <a class="nav-link {% if request.resolver_match.url_name == 'admin_tasks' %}is-active{% endif %}" href="{% url 'admin_tasks' %}" style="color: #38bdf8; border: 1px dashed rgba(56, 189, 248, 0.4); border-radius: 6px; padding: 4px 10px;">⚡ Admin Tasks</a>
                     {% endif %}
+
+
                 {% endif %}
             </nav>
             <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
