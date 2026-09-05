@@ -128,11 +128,27 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   [ -n "$MODEL" ] || continue
 
   echo "Trying OpenAI Codex model: $MODEL (reasoning: $REASONING_EFFORT, web_search: $WEB_SEARCH_MODE)"
-  rm -f answer_approval.html
-  if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
+  rm -f answer_approval.html tmp_codex_err.txt
+  if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html 2> tmp_codex_err.txt; then
     if [ -s answer_approval.html ]; then
       MODEL_USED="$MODEL"
+      rm -f tmp_codex_err.txt
       break
+    fi
+  fi
+  CODEX_ERR=$(cat tmp_codex_err.txt 2>/dev/null)
+  rm -f tmp_codex_err.txt
+  if [ -n "$CODEX_ERR" ]; then
+    echo "Codex error: $CODEX_ERR"
+    if python3 "${SCRIPT_DIR}/codex_accounts.py" handle-429 --error "$CODEX_ERR" --model "$MODEL"; then
+      echo "Rotated Codex account; retrying $MODEL..."
+      rm -f answer_approval.html
+      if echo "$COMBINED_PROMPT" | "$CODEX_BIN" $SEARCH_FLAG exec -m "$MODEL" -c "model_reasoning_effort=$REASONING_EFFORT" -c "web_search=\"$WEB_SEARCH_MODE\"" --ephemeral --dangerously-bypass-approvals-and-sandbox -o answer_approval.html; then
+        if [ -s answer_approval.html ]; then
+          MODEL_USED="$MODEL"
+          break
+        fi
+      fi
     fi
   fi
   echo "Model $MODEL failed; trying the next candidate."

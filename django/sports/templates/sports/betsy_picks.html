@@ -84,7 +84,7 @@
 </form>
 
 <!-- Metric Grid: Total Picks + 4 AI Score Interval Cards -->
-<section class="metric-grid" aria-label="Betsy Picks summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 24px;">
+<section class="metric-grid" aria-label="Betsy Picks summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 24px;">
     <!-- Box 1: Total Picks (> 7.77) -->
     <a href="?days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
        class="metric" style="text-decoration: none; border-color: {% if selected_tier == 'all_qualifying' or not selected_tier %}#3b82f6{% else %}#334155{% endif %}; background: {% if selected_tier == 'all_qualifying' or not selected_tier %}rgba(59, 130, 246, 0.15){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
@@ -93,12 +93,14 @@
             {% if selected_tier == 'all_qualifying' or not selected_tier %}<span style="font-size: 10px; color: #60a5fa;">ACTIVE</span>{% endif %}
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: #ffffff; margin: 4px 0;">{{ total_picks_summary.count }}</div>
-        <div class="metric-detail" style="font-size: 12px; color: #94a3b8;">
-            {% if total_picks_summary.win_pct != '-' %}
-                Win Rate: <strong style="color: #4ade80;">{{ total_picks_summary.win_pct }}</strong> ({{ total_picks_summary.record }})
-            {% else %}
-                Record: {{ total_picks_summary.record }}
-            {% endif %}
+        <div class="metric-detail" style="font-size: 11.5px; color: #94a3b8; line-height: 1.4;">
+            <div>Win Rate: <strong style="color: #4ade80;">{{ total_picks_summary.win_pct }}</strong> ({{ total_picks_summary.record }})</div>
+            <div style="margin-top: 3px; font-weight: 700;">
+                <span style="color: {% if total_picks_summary.units >= 0 %}#4ade80{% else %}#f87171{% endif %};">{{ total_picks_summary.units_label }}</span>
+                {% if total_picks_summary.roi_label != '-' %}
+                &bull; <span style="color: {% if total_picks_summary.roi >= 0 %}#60a5fa{% else %}#f87171{% endif %};">{{ total_picks_summary.roi_label }}</span>
+                {% endif %}
+            </div>
         </div>
     </a>
 
@@ -111,8 +113,14 @@
             <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">High Conviction</span>
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: {{ t.color }}; margin: 4px 0;">{{ t.total }}</div>
-        <div class="metric-detail" style="font-size: 12px; color: #94a3b8;">
-            Win Rate: <strong style="color: {% if t.win_pct != '-' %}#4ade80{% else %}#94a3b8{% endif %};">{{ t.win_pct }}</strong> ({{ t.record }})
+        <div class="metric-detail" style="font-size: 11.5px; color: #94a3b8; line-height: 1.4;">
+            <div>Win Rate: <strong style="color: {% if t.win_pct != '-' %}#4ade80{% else %}#94a3b8{% endif %};">{{ t.win_pct }}</strong> ({{ t.record }})</div>
+            <div style="margin-top: 3px; font-weight: 700;">
+                <span style="color: {% if t.units >= 0 %}#4ade80{% else %}#f87171{% endif %};">{{ t.units_label }}</span>
+                {% if t.roi_label != '-' %}
+                &bull; <span style="color: {% if t.roi >= 0 %}#60a5fa{% else %}#f87171{% endif %};">{{ t.roi_label }}</span>
+                {% endif %}
+            </div>
         </div>
     </a>
     {% endwith %}
@@ -126,13 +134,16 @@
             <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">Solid Value</span>
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: {{ t.color }}; margin: 4px 0;">{{ t.total }}</div>
-        <div class="metric-detail" style="font-size: 12px; color: #94a3b8;">
-            Win Rate: <strong style="color: #38bdf8;">{{ t.win_pct }}</strong> ({{ t.record }})
+        <div class="metric-detail" style="font-size: 11.5px; color: #94a3b8; line-height: 1.4;">
+            <div>Win Rate: <strong style="color: #38bdf8;">{{ t.win_pct }}</strong> ({{ t.record }})</div>
+            <div style="margin-top: 3px; font-weight: 700;">
+                <span style="color: {% if t.units >= 0 %}#38bdf8{% else %}#f87171{% endif %};">{{ t.units_label }}</span>
+            </div>
         </div>
     </a>
     {% endwith %}
 
-    <!-- Box 4: 4.50 – 5.99 (Neutral / Efficient) -->
+    <!-- Box 4: 5.00 – 5.99 (Neutral / Efficient) -->
     {% with t=tier_cards.2 %}
     <a href="?tier=t3&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
        class="metric" style="text-decoration: none; border-color: {{ t.border_color }}; background: {% if selected_tier == 't3' %}rgba(234, 179, 8, 0.22){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
@@ -141,23 +152,31 @@
             <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">Neutral</span>
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: {{ t.color }}; margin: 4px 0;">{{ t.total }}</div>
-        <div class="metric-detail" style="font-size: 12px; color: #94a3b8;">
-            Win Rate: <strong style="color: #facc15;">{{ t.win_pct }}</strong> ({{ t.record }})
+        <div class="metric-detail" style="font-size: 11.5px; color: #94a3b8; line-height: 1.4;">
+            <div>Win Rate: <strong style="color: #facc15;">{{ t.win_pct }}</strong> ({{ t.record }})</div>
+            <div style="margin-top: 3px; font-weight: 700;">
+                <span style="color: {% if t.units >= 0 %}#facc15{% else %}#f87171{% endif %};">{{ t.units_label }}</span>
+            </div>
         </div>
     </a>
     {% endwith %}
 
-    <!-- Box 5: 1.00 – 4.49 (Contrarian Fade) -->
+    <!-- Box 5: 1.00 – 4.99 (Contrarian Fade) -->
     {% with t=tier_cards.3 %}
     <a href="?tier=t4&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
        class="metric" style="text-decoration: none; border-color: {{ t.border_color }}; background: {% if selected_tier == 't4' %}rgba(239, 68, 68, 0.22){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
         <div class="metric-label" style="display: flex; justify-content: space-between; align-items: center; color: {{ t.color }}; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;">
             <span>🔴 {{ t.range }}</span>
-            <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">Fade</span>
+            <span style="font-size: 11px; color: #94a3b8; font-weight: 500;">Fade Edge</span>
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: {{ t.color }}; margin: 4px 0;">{{ t.total }}</div>
-        <div class="metric-detail" style="font-size: 12px; color: #94a3b8;">
-            Win Rate: <strong style="color: #f87171;">{{ t.win_pct }}</strong> ({{ t.record }})
+        <div class="metric-detail" style="font-size: 11px; color: #94a3b8; line-height: 1.35;">
+            <div>Pick: <strong style="color: #f87171;">{{ t.record }}</strong> ({{ t.units_label }})</div>
+            <div style="margin-top: 3px; font-weight: 700; color: #cbd5e1; background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.35); border-radius: 4px; padding: 2px 6px;">
+                If Faded: <span style="color: #4ade80;">{{ t.fade_record }} ({{ t.fade_win_pct }})</span>
+                &bull; <span style="color: #4ade80;">{{ t.fade_units_label }}</span>
+                &bull; <span style="color: #60a5fa;">{{ t.fade_roi_label }}</span>
+            </div>
         </div>
     </a>
     {% endwith %}
@@ -310,6 +329,35 @@
     background: rgba(234, 179, 8, 0.2);
     color: #facc15;
     border: 1px solid rgba(234, 179, 8, 0.5);
+}
+
+.vsin-units-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: 4px;
+    vertical-align: middle;
+}
+
+.vsin-units-chip.units-pos {
+    background: rgba(34, 197, 94, 0.2);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.vsin-units-chip.units-neg {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.vsin-units-chip.units-even {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.45);
 }
 
 .vsin-model-chips {
@@ -483,6 +531,11 @@
                         {% if row.is_prop %}<span class="vsin-badge vsin-badge-prop">Prop</span>{% endif %}
                         {% if row.result_label %}
                             <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_label }}</span>
+                            {% if row.units_label %}
+                                <span class="vsin-units-chip {% if row.units > 0 %}units-pos{% elif row.units < 0 %}units-neg{% else %}units-even{% endif %}" title="Units: {{ row.units_label }} (Risk: {{ row.risk_label }})">
+                                    {{ row.units_label }}
+                                </span>
+                            {% endif %}
                         {% else %}
                             <span class="vsin-badge" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid #475569;">PENDING</span>
                         {% endif %}

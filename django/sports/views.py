@@ -1279,6 +1279,27 @@ def betsy_picks(request):
                 date_label = f"{dt_val.strftime('%b ')}{dt_val.day}"
             event_time_str = dt_val.strftime("%I:%M %p ET").lstrip("0")
 
+        # Extract odds (e.g. (+574) or (-206))
+        odds = None
+        if snap.selection_text:
+            m = re.search(r'\(([+-]\d+)\)', snap.selection_text)
+            if m:
+                try:
+                    odds = int(m.group(1))
+                except Exception:
+                    odds = None
+        if odds is None and mkt == "moneyline":
+            raw_ml = raw.get("close_ml_pk") or raw.get("line_moneyline_dk") or raw.get("close_ml")
+            if raw_ml is not None:
+                try:
+                    f_ml = float(raw_ml)
+                    if snap.pick == "away" and f_ml < 0:
+                        odds = int(round(abs(f_ml) * 0.90))
+                    else:
+                        odds = int(round(f_ml))
+                except Exception:
+                    pass
+
         away = raw.get("away_team", "")
         home = raw.get("home_team", "")
         if mkt == "total":
@@ -1286,13 +1307,52 @@ def betsy_picks(request):
             pick_text = f"{away} @ {home} - {snap.pick.upper()} {line_s}".strip() if away and home else (snap.selection_text or f"{snap.pick.upper()} {line_s}".strip())
         elif mkt == "spread":
             chosen = home if snap.pick == "home" else away
-            line_s = f"({line_val})" if line_val is not None else ""
-            pick_text = f"{away} @ {home} - {chosen} {line_s}".strip() if chosen else (snap.selection_text or f"Spread {line_s}".strip())
+            spread_str = ""
+            if line_val is not None:
+                try:
+                    f_val = float(line_val)
+                    if snap.pick == "away":
+                        f_val = -f_val
+                    if f_val == 0:
+                        spread_str = " (PK)"
+                    elif f_val % 1 != 0:
+                        spread_str = f" ({f_val:+.1f})"
+                    else:
+                        spread_str = f" ({f_val:+.0f})"
+                except Exception:
+                    spread_str = f" ({line_val})"
+            pick_text = f"{away} @ {home} - {chosen}{spread_str}".strip() if chosen else (snap.selection_text or f"Spread{spread_str}".strip())
         elif mkt == "moneyline":
             chosen = home if snap.pick == "home" else away
-            pick_text = f"{away} @ {home} - {chosen} ML" if chosen else (snap.selection_text or "Moneyline")
+            if snap.selection_text and ("(+" in snap.selection_text or "(-" in snap.selection_text):
+                pick_text = snap.selection_text
+            else:
+                odds_str = f" ({odds:+d})" if odds is not None else ""
+                pick_text = f"{away} @ {home} - {chosen}{odds_str} Moneyline" if chosen else (snap.selection_text or "Moneyline")
         else:
             pick_text = snap.selection_text or f"{away} @ {home} - {mkt} {snap.pick}"
+
+        # Unit won/lost and risk accounting
+        units = 0.0
+        risk = 0.0
+        units_label = ""
+        risk_label = ""
+        if result_label in ("WIN", "LOSS"):
+            if mkt in ("spread", "total") or odds is None:
+                risk = 1.10
+                units = 1.00 if result_label == "WIN" else -1.10
+            else:
+                if odds < 0:
+                    risk = abs(odds) / 100.0
+                    units = 1.00 if result_label == "WIN" else -risk
+                else:
+                    risk = 1.00
+                    units = (odds / 100.0) if result_label == "WIN" else -1.00
+            units_label = f"{units:+.2f}u"
+            risk_label = f"{risk:.2f}u"
+        elif result_label == "PUSH":
+            units_label = "0.00u"
+            risk_label = "0.00u"
 
         # Provider chips
         providers = []
@@ -1354,6 +1414,11 @@ def betsy_picks(request):
             "result_label": result_label,
             "result_class": result_class,
             "result_bool": result_bool,
+            "odds": odds,
+            "units": units,
+            "risk": risk,
+            "units_label": units_label,
+            "risk_label": risk_label,
             "providers": providers,
             "average_score": avg_score,
             "average_score_label": f"{avg_score:.1f}",
@@ -1366,6 +1431,55 @@ def betsy_picks(request):
             "source_count": src_cnt,
         })
 
+    def calc_tier_stats(picks, is_fade=False):
+        graded_picks = [p for p in picks if p["result_label"] in ("WIN", "LOSS")]
+        pushes = sum(1 for p in picks if p["result_label"] == "PUSH")
+        if not is_fade:
+            wins = sum(1 for p in graded_picks if p["result_label"] == "WIN")
+            losses = sum(1 for p in graded_picks if p["result_label"] == "LOSS")
+            tot_units = sum(p["units"] for p in graded_picks)
+            tot_risk = sum(p["risk"] for p in graded_picks)
+        else:
+            wins = sum(1 for p in graded_picks if p["result_label"] == "LOSS")
+            losses = sum(1 for p in graded_picks if p["result_label"] == "WIN")
+            tot_units = 0.0
+            tot_risk = 0.0
+            for p in graded_picks:
+                mkt_k = p["analysis_market"]
+                o = p["odds"]
+                fade_won = (p["result_label"] == "LOSS")
+                if mkt_k in ("spread", "total") or o is None:
+                    tot_risk += 1.10
+                    tot_units += 1.00 if fade_won else -1.10
+                else:
+                    if o > 0:
+                        f_risk = (o / 100.0)
+                        tot_risk += f_risk
+                        tot_units += 1.00 if fade_won else -f_risk
+                    else:
+                        tot_risk += 1.00
+                        tot_units += (abs(o) / 100.0) if fade_won else -1.00
+
+        graded = wins + losses
+        win_pct = f"{(wins / graded * 100):.1f}%" if graded > 0 else "-"
+        roi = (tot_units / tot_risk * 100) if tot_risk > 0 else 0.0
+        roi_label = f"{roi:+.1f}% ROI" if graded > 0 else "-"
+        units_label = f"{tot_units:+.2f}u" if graded > 0 else "0.00u"
+        record = f"{wins}-{losses}" + (f"-{pushes}" if pushes else "")
+        return {
+            "wins": wins,
+            "losses": losses,
+            "pushes": pushes,
+            "graded": graded,
+            "win_pct": win_pct,
+            "units": round(tot_units, 2),
+            "units_label": units_label,
+            "risk": round(tot_risk, 2),
+            "roi": round(roi, 1),
+            "roi_label": roi_label,
+            "record": record,
+        }
+
     # 4 glossary score intervals
     tier_specs = [
         {
@@ -1377,6 +1491,7 @@ def betsy_picks(request):
             "color": "#4ade80",
             "bg": "rgba(34, 197, 94, 0.12)",
             "filter_fn": lambda p: 7.75 <= p["average_score"] <= 10.0,
+            "show_roi": True,
         },
         {
             "key": "t2",
@@ -1387,39 +1502,38 @@ def betsy_picks(request):
             "color": "#38bdf8",
             "bg": "rgba(56, 189, 248, 0.12)",
             "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.75,
+            "show_roi": False,
         },
         {
             "key": "t3",
-            "range": "4.50 – 5.99",
+            "range": "5.00 – 5.99",
             "label": "Neutral / Efficient",
             "sub": "Balanced market pricing, no clear edge",
             "border_color": "rgba(234, 179, 8, 0.4)",
             "color": "#facc15",
             "bg": "rgba(234, 179, 8, 0.12)",
-            "filter_fn": lambda p: 4.50 <= p["average_score"] < 6.00,
+            "filter_fn": lambda p: 5.00 <= p["average_score"] < 6.00,
+            "show_roi": False,
         },
         {
             "key": "t4",
-            "range": "1.00 – 4.49",
+            "range": "1.00 – 4.99",
             "label": "Contrarian Fade",
             "sub": "Public traps against reverse line moves",
             "border_color": "rgba(239, 68, 68, 0.4)",
             "color": "#f87171",
             "bg": "rgba(239, 68, 68, 0.12)",
-            "filter_fn": lambda p: 1.00 <= p["average_score"] < 4.50,
+            "filter_fn": lambda p: 1.00 <= p["average_score"] < 5.00,
+            "show_roi": True,
+            "is_fade": True,
         },
     ]
 
     tier_cards = []
     for spec in tier_specs:
         t_picks = [p for p in all_rows if spec["filter_fn"](p)]
-        tot = len(t_picks)
-        wins = sum(1 for p in t_picks if p["result_bool"] is True)
-        losses = sum(1 for p in t_picks if p["result_bool"] is False)
-        pushes = sum(1 for p in t_picks if p["result_label"] == "PUSH")
-        graded = wins + losses
-        win_pct = f"{(wins / graded * 100):.1f}%" if graded > 0 else "-"
-        tier_cards.append({
+        t_stats = calc_tier_stats(t_picks)
+        card_dict = {
             "key": spec["key"],
             "range": spec["range"],
             "label": spec["label"],
@@ -1427,29 +1541,44 @@ def betsy_picks(request):
             "border_color": spec["border_color"],
             "color": spec["color"],
             "bg": spec["bg"],
-            "total": tot,
-            "wins": wins,
-            "losses": losses,
-            "pushes": pushes,
-            "win_pct": win_pct,
-            "record": f"{wins}-{losses}" + (f"-{pushes}" if pushes else ""),
-        })
+            "total": len(t_picks),
+            "wins": t_stats["wins"],
+            "losses": t_stats["losses"],
+            "pushes": t_stats["pushes"],
+            "win_pct": t_stats["win_pct"],
+            "record": t_stats["record"],
+            "units": t_stats["units"],
+            "units_label": t_stats["units_label"],
+            "show_roi": spec.get("show_roi", False),
+            "roi": t_stats["roi"],
+            "roi_label": t_stats["roi_label"],
+            "is_fade": spec.get("is_fade", False),
+        }
+        if spec.get("is_fade"):
+            f_stats = calc_tier_stats(t_picks, is_fade=True)
+            card_dict["fade_record"] = f_stats["record"]
+            card_dict["fade_win_pct"] = f_stats["win_pct"]
+            card_dict["fade_units"] = f_stats["units"]
+            card_dict["fade_units_label"] = f_stats["units_label"]
+            card_dict["fade_roi"] = f_stats["roi"]
+            card_dict["fade_roi_label"] = f_stats["roi_label"]
+
+        tier_cards.append(card_dict)
 
     # Total Picks summary card for qualifying picks (> 7.77)
     qualifying_picks = [p for p in all_rows if p["average_score"] > 7.77]
-    q_tot = len(qualifying_picks)
-    q_wins = sum(1 for p in qualifying_picks if p["result_bool"] is True)
-    q_losses = sum(1 for p in qualifying_picks if p["result_bool"] is False)
-    q_pushes = sum(1 for p in qualifying_picks if p["result_label"] == "PUSH")
-    q_graded = q_wins + q_losses
-    q_win_pct = f"{(q_wins / q_graded * 100):.1f}%" if q_graded > 0 else "-"
+    q_stats = calc_tier_stats(qualifying_picks)
     total_picks_summary = {
-        "count": q_tot,
-        "wins": q_wins,
-        "losses": q_losses,
-        "pushes": q_pushes,
-        "win_pct": q_win_pct,
-        "record": f"{q_wins}-{q_losses}" + (f"-{q_pushes}" if q_pushes else ""),
+        "count": len(qualifying_picks),
+        "wins": q_stats["wins"],
+        "losses": q_stats["losses"],
+        "pushes": q_stats["pushes"],
+        "win_pct": q_stats["win_pct"],
+        "record": q_stats["record"],
+        "units": q_stats["units"],
+        "units_label": q_stats["units_label"],
+        "roi": q_stats["roi"],
+        "roi_label": q_stats["roi_label"],
     }
 
     # Filter by tier
