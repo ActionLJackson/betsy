@@ -889,7 +889,8 @@ def sync_snapshot_to_temp_picks(snapshot):
         if att:
             scores[key] = att.score
             texts[key] = att.analysis_text or ""
-            if att.score is not None and att.score >= 0:
+            # Only average the main 3 models: OpenAI, Gemini, GPT-OSS
+            if key in MAIN_PROVIDERS and att.score is not None and att.score >= 0:
                 valid_scores.append(att.score)
         else:
             scores[key] = None

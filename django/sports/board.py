@@ -1288,10 +1288,18 @@ def grade_market_outcome(raw, market_key, line_val):
     if market_key == "moneyline":
         cover_ml = raw.get("cover_ml")
         if cover_ml is not None:
-            if cover_ml > 0:
-                return "home"
-            elif cover_ml < 0:
-                return "away"
+            if isinstance(cover_ml, str) and cover_ml.lower() in ("home", "away", "push"):
+                return cover_ml.lower()
+            try:
+                f_cover_ml = float(cover_ml)
+                if f_cover_ml > 0:
+                    return "home"
+                elif f_cover_ml < 0:
+                    return "away"
+                elif f_cover_ml == 0:
+                    return "push"
+            except (ValueError, TypeError):
+                pass
         # In Tennis, Moneyline winner is based on Sets Won (home_reg_score vs away_reg_score)
         sport_str = (raw.get("sport") or "").upper()
         if sport_str in ("TEN", "TENNIS"):
@@ -1302,26 +1310,39 @@ def grade_market_outcome(raw, market_key, line_val):
                     return "home"
                 elif a_reg > h_reg:
                     return "away"
+                else:
+                    return "push"
         if home_score > away_score:
             return "home"
         elif away_score > home_score:
             return "away"
-        return None
+        else:
+            return "push"
 
     elif market_key == "total":
         cover_t = raw.get("cover_t")
         if cover_t is not None:
-            if cover_t > 0:
-                return "over"
-            elif cover_t < 0:
-                return "under"
+            if isinstance(cover_t, str) and cover_t.lower() in ("over", "under", "push"):
+                return cover_t.lower()
+            try:
+                f_cover_t = float(cover_t)
+                if f_cover_t > 0:
+                    return "over"
+                elif f_cover_t < 0:
+                    return "under"
+                elif f_cover_t == 0:
+                    return "push"
+            except (ValueError, TypeError):
+                pass
         total_pts = away_score + home_score
         try:
             line_total = float(line_val) if line_val is not None else None
         except (ValueError, TypeError):
             line_total = None
         if line_total is not None:
-            if total_pts > line_total:
+            if abs(total_pts - line_total) < 0.001:
+                return "push"
+            elif total_pts > line_total:
                 return "over"
             elif total_pts < line_total:
                 return "under"
@@ -1330,10 +1351,18 @@ def grade_market_outcome(raw, market_key, line_val):
     elif market_key == "spread":
         cover = raw.get("cover")
         if cover is not None:
-            if cover > 0:
-                return "home"
-            elif cover < 0:
-                return "away"
+            if isinstance(cover, str) and cover.lower() in ("home", "away", "push"):
+                return cover.lower()
+            try:
+                f_cover = float(cover)
+                if f_cover > 0:
+                    return "home"
+                elif f_cover < 0:
+                    return "away"
+                elif f_cover == 0:
+                    return "push"
+            except (ValueError, TypeError):
+                pass
 
         sport_up = (raw.get("sport") or "").upper()
         if sport_up in ("UFC", "MMA"):
@@ -1343,22 +1372,27 @@ def grade_market_outcome(raw, market_key, line_val):
                     return "home"
                 elif cover_ml < 0:
                     return "away"
+                elif cover_ml == 0:
+                    return "push"
             if home_score > away_score:
                 return "home"
             elif away_score > home_score:
                 return "away"
-            return None
+            else:
+                return "push"
 
         try:
             spread_line = float(line_val) if line_val is not None else 0.0
         except (ValueError, TypeError):
             spread_line = 0.0
 
-        if (home_score + spread_line) > away_score:
+        diff = (home_score + spread_line) - away_score
+        if abs(diff) < 0.001:
+            return "push"
+        elif diff > 0:
             return "home"
-        elif (away_score - spread_line) > home_score:
+        else:
             return "away"
-        return None
 
     return None
 
@@ -3463,6 +3497,9 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                     attempts = [a for a in attempts if a.provider in ("gpt_oss", "oss")]
                 else:
                     attempts = [a for a in attempts if a.provider == model_type]
+            else:
+                # Main 3 model average (Gemini, OpenAI, GPT-OSS)
+                attempts = [a for a in attempts if a.provider in ("gemini", "openai", "gpt_oss", "oss")]
             if attempts:
                 scores = [a.score for a in attempts]
                 avg_score = round(sum(scores) / len(scores), 1)

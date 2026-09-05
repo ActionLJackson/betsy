@@ -3659,6 +3659,7 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(resp_queue.url, reverse("board"))
 
     def test_public_glossary_view(self):
+        # 1. Public-paid user can access
         self.client.force_login(self.public_paid_user)
         resp = self.client.get(reverse("public_glossary"))
         self.assertEqual(resp.status_code, 200)
@@ -3673,6 +3674,50 @@ class PublicPaidUserTests(TestCase):
         self.assertIn("Healthy", content)
         self.assertIn("Unhealthy", content)
         self.assertIn("Devastated", content)
+
+        # 2. Public host access allows view
+        self.client.logout()
+        resp_host = self.client.get(reverse("public_glossary"), HTTP_HOST="public.gpt-bet.com")
+        self.assertEqual(resp_host.status_code, 200)
+
+        # 3. Preview public_paid allows view
+        self.client.force_login(self.admin_user)
+        resp_prev = self.client.get(reverse("public_glossary") + "?preview=public_paid")
+        self.assertEqual(resp_prev.status_code, 200)
+
+        # 4. Standard admin user without preview can view
+        resp_admin = self.client.get(reverse("public_glossary"))
+        self.assertEqual(resp_admin.status_code, 200)
+
+        # 5. VIP user is redirected to decision_tree_glossary
+        self.client.force_login(self.vip_user)
+        resp_vip = self.client.get(reverse("public_glossary"))
+        self.assertEqual(resp_vip.status_code, 302)
+        self.assertEqual(resp_vip.url, reverse("decision_tree_glossary"))
+
+        # 6. Admin previewing VIP is redirected to decision_tree_glossary
+        self.client.force_login(self.admin_user)
+        resp_admin_vip = self.client.get(reverse("public_glossary") + "?preview=vip")
+        self.assertEqual(resp_admin_vip.status_code, 302)
+        self.assertEqual(resp_admin_vip.url, reverse("decision_tree_glossary"))
+
+        # 7. Free user is served beta access page
+        self.client.force_login(self.free_user)
+        resp_free = self.client.get(reverse("public_glossary"))
+        self.assertEqual(resp_free.status_code, 200)
+        self.assertTemplateUsed(resp_free, "sports/beta_access.html")
+
+        # 8. Anonymous user on standard host is served beta access page
+        self.client.logout()
+        resp_anon = self.client.get(reverse("public_glossary"))
+        self.assertEqual(resp_anon.status_code, 200)
+        self.assertTemplateUsed(resp_anon, "sports/beta_access.html")
+
+        # 9. Admin previewing free is served beta access page
+        self.client.force_login(self.admin_user)
+        resp_admin_free = self.client.get(reverse("public_glossary") + "?preview=free")
+        self.assertEqual(resp_admin_free.status_code, 200)
+        self.assertTemplateUsed(resp_admin_free, "sports/beta_access.html")
 
     def test_game_analysis_page_sanitization_for_public_paid(self):
         from .models import GameAnalysisSnapshot
@@ -3743,6 +3788,41 @@ class PublicPaidUserTests(TestCase):
             self.assertNotIn("Expert B", pub_content)
             self.assertNotIn("⚡ VSiN", pub_content)
 
+    def test_board_does_not_render_vsin_ai_score(self):
+        from unittest.mock import patch
+        from datetime import datetime
+
+        sample_row = {
+            "id": 99001,
+            "date": datetime.now().date(),
+            "sport": "MLB",
+            "away_team": "Away",
+            "home_team": "Home",
+            "tickets_dk": 50,
+            "cash_dk": 50,
+            "vsin_count": 0,
+            "markets": [{
+                "key": "spread",
+                "label": "Spread",
+                "consensus_label": "Betsy consensus",
+                "pick_options": [],
+                "vsin_ai_score": 8.5,
+                "betsy_ai_score": 8.5,
+                "sharp_pick": None,
+                "combined_gap": 25,
+                "line_label": "+1.5",
+                "splits": [],
+            }],
+            "source_badges": ["DK", "Circa"],
+        }
+        with patch("sports.views.fetch_board_rows", return_value=[sample_row]):
+            self.client.force_login(self.vip_user)
+            resp = self.client.get(reverse("board"))
+            self.assertEqual(resp.status_code, 200)
+            content = resp.content.decode("utf-8")
+            self.assertNotIn("vsin-ai-score", content)
+            self.assertIn("betsy-ai-score", content)
+
 
 class BetsyPicksViewTests(TestCase):
     @classmethod
@@ -3788,7 +3868,14 @@ class BetsyPicksViewTests(TestCase):
                     id integer primary key,
                     home_team text,
                     away_team text,
-                    sport text
+                    sport text,
+                    date text,
+                    is_final boolean,
+                    cover text,
+                    cover_t text,
+                    cover_ml text,
+                    home_score real,
+                    away_score real
                 );
             ''')
 
@@ -3882,6 +3969,49 @@ class BetsyPicksViewTests(TestCase):
         resp_t2 = self.client.get(reverse("betsy_picks") + "?days=30&tier=t2")
         self.assertEqual(resp_t2.status_code, 200)
         self.assertContains(resp_t2, "Filtered by Score Interval: T2")
+
+    def test_betsy_picks_ai_snapshot_rendering_and_three_model_avg(self):
+        from django.db import connection
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        # Insert game into sports.data
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, cover_t, home_score, away_score)
+                VALUES (999901, 'Yankees', 'Red Sox', 'MLB', '2026-08-30 19:05:00', true, 'over', 6.0, 4.0)
+                ON CONFLICT (id) DO UPDATE SET is_final = true, cover_t = 'over';
+            """)
+
+        # Create GameAnalysisSnapshot for total over
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=999901,
+            market="total",
+            pick="over",
+            selection_text="Red Sox @ Yankees - OVER (8.5)",
+            context_hash="hash_999901",
+            context_markdown="Context",
+        )
+
+        # 3 main models: Gemini=8.6, OpenAI=8.0, GPT-OSS=8.0 -> avg = (8.6+8.0+8.0)/3 = 8.2
+        # Secondary model: Claude=5.0 (should NOT drag down the score!)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="gemini", status="complete", score=8.6)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="openai", status="complete", score=8.0)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="gpt_oss", status="complete", score=8.0)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="claude", status="complete", score=5.0)
+
+        self.client.force_login(self.vip_user)
+        resp = self.client.get(reverse("betsy_picks") + "?days=30")
+        self.assertEqual(resp.status_code, 200)
+
+        content = resp.content.decode("utf-8")
+        # Check that the 3-model average is displayed (8.2, not dragged down to 7.4 by Claude)
+        self.assertIn("8.2", content)
+        self.assertIn("WIN", content)
+        self.assertIn("Red Sox @ Yankees", content)
+        self.assertIn("OVER", content)
+        self.assertIn("vsin-date-text", content)
+        self.assertIn("Aug 30", content)
+        self.assertIn("7:05 PM ET", content)
 
 
 

@@ -46,7 +46,6 @@
                 {% else %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}">📖 Glossary</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'decision_tree_glossary' %}is-active{% endif %}" href="{% url 'decision_tree_glossary' %}" style="display: inline-flex; align-items: center; gap: 4px;">🌳 <span>DT Glossary</span></a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #60a5fa;">🎯 <span>Betsy's Picks</span></a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' or request.resolver_match.url_name == 'vsin_picks_vip' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>

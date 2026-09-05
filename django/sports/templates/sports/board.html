@@ -889,9 +889,6 @@ function triggerRefreshScores(btn) {
                                         {% endfor %}
                                         <div class="consensus-summary" data-consensus-summary>
                                             <div>{{ market.consensus_label }}</div>
-                                            {% if market.vsin_ai_score %}
-                                                <div class="ai-score-line vsin-ai-line">vsin-ai-score: <strong>{{ market.vsin_ai_score }}</strong></div>
-                                            {% endif %}
                                             {% if market.betsy_ai_score %}
                                                 <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
                                             {% endif %}
@@ -1102,9 +1099,6 @@ function triggerRefreshScores(btn) {
                                     {% endfor %}
                                     <div class="consensus-summary" data-consensus-summary>
                                         <div>{{ market.consensus_label }}</div>
-                                        {% if market.vsin_ai_score %}
-                                            <div class="ai-score-line vsin-ai-line">vsin-ai-score: <strong>{{ market.vsin_ai_score }}</strong></div>
-                                        {% endif %}
                                         {% if market.betsy_ai_score %}
                                             <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
                                         {% endif %}

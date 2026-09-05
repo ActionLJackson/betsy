@@ -53,6 +53,8 @@ from .board import (
     evaluate_decision_tree_game,
     fetch_board_rows,
     filter_rows_by_min_sources,
+    first_present,
+    grade_market_outcome,
     is_actionable_game,
     is_ai_graded_game,
     is_combined_signal_game,
@@ -60,6 +62,8 @@ from .board import (
     is_per_source_game,
     is_top_signal_game,
     is_unanimous_vsin_game,
+    MARKET_SPECS,
+    normalize_board_row,
     parse_board_date,
     parse_top_signal_threshold,
     prepare_ai_filter_rows,
@@ -1142,6 +1146,8 @@ def betsy_picks(request):
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
     raw_days = (request.GET.get("days") or "30").upper().strip()
     vsin_days_choices = [
+        ("7", "Last 7 Days"),
+        ("14", "Last 14 Days"),
         ("30", "Last 30 Days (Default)"),
         ("60", "Last 60 Days"),
         ("90", "Last 90 Days"),
@@ -1161,10 +1167,204 @@ def betsy_picks(request):
 
     cutoff_dt = timezone.now() - timedelta(days=days_int) if days_int > 0 else None
 
-    # Base query for all AI-scored picks in lookback range
-    base_qs = VsinPick.objects.filter(average_score__isnull=False)
+    # Min sources filter (optional URL parameter, e.g. min_sources=2)
+    raw_min_sources = request.GET.get("min_sources")
+    min_sources_int = 1
+    if raw_min_sources is not None:
+        try:
+            min_sources_int = max(1, int(raw_min_sources))
+        except (ValueError, TypeError):
+            min_sources_int = 1
+    selected_min_sources = str(min_sources_int)
+    min_sources_choices = [
+        ("1", "1+ Sources (All)"),
+        ("2", "2+ Sources"),
+        ("3", "3+ Sources"),
+    ]
+
+    # Query snapshots in lookback window
+    snaps_qs = (
+        GameAnalysisSnapshot.objects.filter(sports_data_id__gt=0)
+        .prefetch_related("attempts")
+        .order_by("sports_data_id", "market", "-created_at")
+    )
     if cutoff_dt:
-        base_qs = base_qs.filter(created_at__gte=cutoff_dt)
+        snaps_qs = snaps_qs.filter(created_at__gte=cutoff_dt)
+
+    snapshots = list(snaps_qs)
+
+    # Pick latest snapshot per (sports_data_id, market)
+    latest_snaps = {}
+    for s in snapshots:
+        key = (s.sports_data_id, s.market)
+        if key not in latest_snaps:
+            latest_snaps[key] = s
+
+    # Batch-fetch game contexts from sports.data
+    gids = list({s.sports_data_id for s in latest_snaps.values() if s.sports_data_id})
+    raw_games = {}
+    if gids:
+        with connection.cursor() as cur:
+            cur.execute("SELECT * FROM sports.data WHERE id = ANY(%s);", (gids,))
+            cols = [desc[0] for desc in cur.description]
+            raw_games = {r[cols.index("id")]: dict(zip(cols, r)) for r in cur.fetchall()}
+
+    MAIN_AI_PROVIDERS = ("openai", "gemini", "gpt_oss")
+
+    all_rows = []
+    for (gid, mkt), snap in latest_snaps.items():
+        raw = raw_games.get(gid)
+        if not raw:
+            continue
+
+        # Check source count if min_sources > 1
+        norm = normalize_board_row(raw)
+        src_cnt = len(norm.get("source_badges", []))
+        if min_sources_int > 1 and src_cnt < min_sources_int:
+            continue
+
+        attempts = {a.provider: a for a in snap.attempts.all() if a.status == "complete" and a.score is not None}
+
+        # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS
+        scores = []
+        for p in MAIN_AI_PROVIDERS:
+            att = attempts.get(p) or (attempts.get("oss") if p == "gpt_oss" else None)
+            if att and att.score is not None:
+                scores.append(att.score)
+
+        if not scores:
+            continue
+
+        avg_score = round(sum(scores) / len(scores), 1)
+
+        # Grade outcome against winning side
+        spec = next((sp for sp in MARKET_SPECS if sp["key"] == mkt), None)
+        line_val = first_present(raw, spec["line_fields"], mkt) if spec else None
+        winning_side = grade_market_outcome(raw, mkt, line_val)
+
+        result_label = "PENDING"
+        result_class = "pending"
+        result_bool = None
+        if winning_side:
+            if winning_side.lower() == "push":
+                result_label = "PUSH"
+                result_class = "push"
+                result_bool = None
+            elif winning_side.lower() == snap.pick.lower():
+                result_label = "WIN"
+                result_class = "win"
+                result_bool = True
+            else:
+                result_label = "LOSS"
+                result_class = "loss"
+                result_bool = False
+
+        # Parse match_time from date (DATETIME string or datetime object)
+        raw_date = raw.get("date")
+        event_date_str = ""
+        date_label = norm.get("date_label") or ""
+        event_time_str = ""
+        dt_val = None
+        if raw_date:
+            if isinstance(raw_date, datetime):
+                dt_val = raw_date
+            elif isinstance(raw_date, str):
+                try:
+                    dt_val = datetime.fromisoformat(raw_date[:19])
+                except Exception:
+                    pass
+        if dt_val:
+            event_date_str = dt_val.strftime("%Y-%m-%d")
+            if not date_label:
+                date_label = f"{dt_val.strftime('%b ')}{dt_val.day}"
+            event_time_str = dt_val.strftime("%I:%M %p ET").lstrip("0")
+
+        away = raw.get("away_team", "")
+        home = raw.get("home_team", "")
+        if mkt == "total":
+            line_s = f"({line_val})" if line_val is not None else ""
+            pick_text = f"{away} @ {home} - {snap.pick.upper()} {line_s}".strip() if away and home else (snap.selection_text or f"{snap.pick.upper()} {line_s}".strip())
+        elif mkt == "spread":
+            chosen = home if snap.pick == "home" else away
+            line_s = f"({line_val})" if line_val is not None else ""
+            pick_text = f"{away} @ {home} - {chosen} {line_s}".strip() if chosen else (snap.selection_text or f"Spread {line_s}".strip())
+        elif mkt == "moneyline":
+            chosen = home if snap.pick == "home" else away
+            pick_text = f"{away} @ {home} - {chosen} ML" if chosen else (snap.selection_text or "Moneyline")
+        else:
+            pick_text = snap.selection_text or f"{away} @ {home} - {mkt} {snap.pick}"
+
+        # Provider chips
+        providers = []
+        for p_key, p_label in (("openai", "OpenAI"), ("gemini", "Gemini"), ("gpt_oss", "GPT-OSS 120B")):
+            att = attempts.get(p_key) or (attempts.get("oss") if p_key == "gpt_oss" else None)
+            sc = att.score if att else None
+            txt = att.analysis_text if att else ""
+            sc_label = f"{sc:.1f}" if sc is not None else "-"
+            sc_class = "score-pending"
+            if sc is not None:
+                if sc >= 7.5:
+                    sc_class = "score-strong"
+                elif sc <= 2.5:
+                    sc_class = "score-fade"
+                else:
+                    sc_class = "score-pass"
+            providers.append({
+                "key": p_key,
+                "label": p_label,
+                "score": sc,
+                "score_label": sc_label,
+                "score_class": sc_class,
+                "text": txt,
+            })
+
+        for p_key, p_label in (("claude", "Claude Fable"), ("grok", "Grok 4.6")):
+            att = attempts.get(p_key)
+            if att:
+                sc = att.score
+                sc_label = f"{sc:.1f}" if sc is not None else "-"
+                sc_class = "score-strong" if sc and sc >= 7.5 else ("score-fade" if sc and sc <= 2.5 else "score-pass")
+                providers.append({
+                    "key": p_key,
+                    "label": p_label,
+                    "score": sc,
+                    "score_label": sc_label,
+                    "score_class": sc_class,
+                    "text": att.analysis_text or "",
+                })
+
+        try:
+            analysis_url = reverse("game_analysis_detail", args=[gid, mkt, snap.pick])
+        except Exception:
+            analysis_url = f"/betsy/game/{gid}/analysis/?market={mkt}&pick={snap.pick}"
+
+        all_rows.append({
+            "mid": f"{gid}_{mkt}",
+            "sports_data_id": gid,
+            "sport": (raw.get("sport") or "").upper(),
+            "expert_name": "Betsy AI",
+            "show_name": f"{mkt.title()} Consensus",
+            "event_date": event_date_str,
+            "date_label": date_label,
+            "event_time": event_time_str,
+            "match_datetime": dt_val,
+            "pick_text": pick_text,
+            "clean_pick_text": pick_text,
+            "is_prop": False,
+            "result_label": result_label,
+            "result_class": result_class,
+            "result_bool": result_bool,
+            "providers": providers,
+            "average_score": avg_score,
+            "average_score_label": f"{avg_score:.1f}",
+            "analysis_button_state": "active",
+            "analysis_url": analysis_url,
+            "button_text": "View Analysis →",
+            "analysis_market": mkt,
+            "analysis_pick": snap.pick,
+            "created_at": snap.created_at,
+            "source_count": src_cnt,
+        })
 
     # 4 glossary score intervals
     tier_specs = [
@@ -1176,7 +1376,7 @@ def betsy_picks(request):
             "border_color": "rgba(34, 197, 94, 0.4)",
             "color": "#4ade80",
             "bg": "rgba(34, 197, 94, 0.12)",
-            "filter_fn": lambda qs: qs.filter(average_score__gte=7.75, average_score__lte=10.0),
+            "filter_fn": lambda p: 7.75 <= p["average_score"] <= 10.0,
         },
         {
             "key": "t2",
@@ -1186,7 +1386,7 @@ def betsy_picks(request):
             "border_color": "rgba(56, 189, 248, 0.4)",
             "color": "#38bdf8",
             "bg": "rgba(56, 189, 248, 0.12)",
-            "filter_fn": lambda qs: qs.filter(average_score__gte=6.00, average_score__lt=7.75),
+            "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.75,
         },
         {
             "key": "t3",
@@ -1196,7 +1396,7 @@ def betsy_picks(request):
             "border_color": "rgba(234, 179, 8, 0.4)",
             "color": "#facc15",
             "bg": "rgba(234, 179, 8, 0.12)",
-            "filter_fn": lambda qs: qs.filter(average_score__gte=4.50, average_score__lt=6.00),
+            "filter_fn": lambda p: 4.50 <= p["average_score"] < 6.00,
         },
         {
             "key": "t4",
@@ -1206,17 +1406,17 @@ def betsy_picks(request):
             "border_color": "rgba(239, 68, 68, 0.4)",
             "color": "#f87171",
             "bg": "rgba(239, 68, 68, 0.12)",
-            "filter_fn": lambda qs: qs.filter(average_score__gte=1.00, average_score__lt=4.50),
+            "filter_fn": lambda p: 1.00 <= p["average_score"] < 4.50,
         },
     ]
 
     tier_cards = []
     for spec in tier_specs:
-        t_qs = spec["filter_fn"](base_qs)
-        tot = t_qs.count()
-        wins = t_qs.filter(result=True).count()
-        losses = t_qs.filter(result=False).count()
-        pushes = t_qs.filter(result__isnull=True).count()
+        t_picks = [p for p in all_rows if spec["filter_fn"](p)]
+        tot = len(t_picks)
+        wins = sum(1 for p in t_picks if p["result_bool"] is True)
+        losses = sum(1 for p in t_picks if p["result_bool"] is False)
+        pushes = sum(1 for p in t_picks if p["result_label"] == "PUSH")
         graded = wins + losses
         win_pct = f"{(wins / graded * 100):.1f}%" if graded > 0 else "-"
         tier_cards.append({
@@ -1235,23 +1435,12 @@ def betsy_picks(request):
             "record": f"{wins}-{losses}" + (f"-{pushes}" if pushes else ""),
         })
 
-    # Filter for Betsy's Picks: average_score > 7.77 (or specific tier if selected)
-    selected_tier = request.GET.get("tier", "").strip().lower()
-    spec_map = {s["key"]: s for s in tier_specs}
-    if selected_tier in spec_map:
-        picks_qs = spec_map[selected_tier]["filter_fn"](base_qs)
-        active_filter_label = spec_map[selected_tier]["label"]
-    else:
-        selected_tier = "all_qualifying"
-        picks_qs = base_qs.filter(average_score__gt=7.77)
-        active_filter_label = "Average Score > 7.77"
-
     # Total Picks summary card for qualifying picks (> 7.77)
-    qualifying_qs = base_qs.filter(average_score__gt=7.77)
-    q_tot = qualifying_qs.count()
-    q_wins = qualifying_qs.filter(result=True).count()
-    q_losses = qualifying_qs.filter(result=False).count()
-    q_pushes = qualifying_qs.filter(result__isnull=True).count()
+    qualifying_picks = [p for p in all_rows if p["average_score"] > 7.77]
+    q_tot = len(qualifying_picks)
+    q_wins = sum(1 for p in qualifying_picks if p["result_bool"] is True)
+    q_losses = sum(1 for p in qualifying_picks if p["result_bool"] is False)
+    q_pushes = sum(1 for p in qualifying_picks if p["result_label"] == "PUSH")
     q_graded = q_wins + q_losses
     q_win_pct = f"{(q_wins / q_graded * 100):.1f}%" if q_graded > 0 else "-"
     total_picks_summary = {
@@ -1263,28 +1452,19 @@ def betsy_picks(request):
         "record": f"{q_wins}-{q_losses}" + (f"-{q_pushes}" if q_pushes else ""),
     }
 
-    db_picks = list(picks_qs.order_by("-created_at", "-mid")[:1000])
-
-    # Batch-fetch game contexts from sports.data
-    all_sd_ids = {p.sports_data_id for p in db_picks if p.sports_data_id and p.sports_data_id > 0}
-    games_map = {}
-    if all_sd_ids:
-        with connection.cursor() as cur:
-            cur.execute(
-                "SELECT id, home_team, away_team, sport FROM sports.data WHERE id = ANY(%s);",
-                (list(all_sd_ids),)
-            )
-            for gid, h, a, s in cur.fetchall():
-                games_map[gid] = {"id": gid, "home_team": h, "away_team": a, "sport": s}
-
-    rows = []
-    for p in db_picks:
-        row = build_row({}, p, games_map.get(p.sports_data_id))
-        if row.get("clean_pick_text") or row.get("pick_text") or row.get("expert_name"):
-            rows.append(row)
+    # Filter by tier
+    selected_tier = request.GET.get("tier", "").strip().lower()
+    spec_map = {s["key"]: s for s in tier_specs}
+    if selected_tier in spec_map:
+        rows = [p for p in all_rows if spec_map[selected_tier]["filter_fn"](p)]
+        active_filter_label = spec_map[selected_tier]["label"]
+    else:
+        selected_tier = "all_qualifying"
+        rows = [p for p in all_rows if p["average_score"] > 7.77]
+        active_filter_label = "Average Score > 7.77"
 
     # Collect available sports dynamically
-    available_sports = sorted(list({r.get("sport", "").upper() for r in rows if r.get("sport")}))
+    available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
     sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
 
     # Filter by sport if selected
@@ -1293,27 +1473,30 @@ def betsy_picks(request):
         rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
 
     # Sort rows
-    selected_sort = request.GET.get("sort") or "date_desc"
+    selected_sort = request.GET.get("sort") or "score_desc"
     if selected_sort == "date_asc":
-        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0))
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or ""))
     elif selected_sort == "score_desc":
         rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
     elif selected_sort == "score_asc":
         rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else 999))
     elif selected_sort == "sport_asc":
-        rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or 0))
+        rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or ""))
     elif selected_sort == "match_time_asc":
-        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or 0))
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or ""))
+    elif selected_sort == "match_time_desc":
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.min, r.get("mid") or ""), reverse=True)
     else:  # date_desc
-        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or 0), reverse=True)
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or ""), reverse=True)
 
     sort_choices = [
-        ("date_desc", "Date Added (Newest)"),
-        ("date_asc", "Date Added (Oldest)"),
         ("score_desc", "Avg Score (High to Low)"),
         ("score_asc", "Avg Score (Low to High)"),
-        ("sport_asc", "Sport (A-Z)"),
+        ("date_desc", "Date Added (Newest)"),
+        ("date_asc", "Date Added (Oldest)"),
         ("match_time_asc", "Match Time (Earliest First)"),
+        ("match_time_desc", "Match Time (Latest First)"),
+        ("sport_asc", "Sport (A-Z)"),
     ]
 
     last_refreshed_info = get_last_refreshed_info()
@@ -1326,6 +1509,8 @@ def betsy_picks(request):
         "active_filter_label": active_filter_label,
         "selected_days": selected_days,
         "vsin_days_choices": vsin_days_choices,
+        "selected_min_sources": selected_min_sources,
+        "min_sources_choices": min_sources_choices,
         "selected_sport": selected_sport,
         "sport_choices": sport_choices,
         "selected_sort": selected_sort,
@@ -2399,9 +2584,19 @@ def public_glossary(request):
     """
     Renders the public general glossary explaining Betsy's multi-source consensus,
     team health tiers (Healthy, Unhealthy, Devastated), and the AI MoE engine.
+    Only accessible to public-paid viewers (or admins).
     """
+    if not is_public_paid_request(request):
+        preview = (request.GET.get('preview') or request.GET.get('view') or '').lower() if request else ''
+        if is_admin_user(request.user) and preview not in ('vip', 'free'):
+            pass
+        elif is_vip_user(request.user, request):
+            return redirect("decision_tree_glossary")
+        else:
+            return render(request, "sports/beta_access.html")
+
     return render(request, "sports/glossary.html", {
-        "is_public_paid": is_public_paid_request(request),
+        "is_public_paid": True,
     })
 
 
