@@ -66,6 +66,21 @@ def normalize_dict_or_list(data):
     return {}
 
 
+def decimal_to_american(dec):
+    if dec is None:
+        return None
+    try:
+        dec = float(dec)
+        if dec <= 1.0:
+            return None
+        if dec >= 2.0:
+            return int(round((dec - 1.0) * 100.0))
+        else:
+            return int(round(-100.0 / (dec - 1.0)))
+    except (ValueError, TypeError):
+        return None
+
+
 def decrypt_pikkit_payload(response_text: str) -> dict:
     """
     Decrypts a payload returned by the Pikkit API.
@@ -599,18 +614,38 @@ def _run_league_main(args):
                     lm_spread_change = line_movement.get('spread', {}).get('change', 0)
                     lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
                     
-                    # Extract spread and total_line from closing_line
-                    closing_lines = event_data.get('closing_line', [])
-                    spread_line = 0
-                    total_line = 0
-                    moneyline_home_line = 0
+                    # Extract spread and total_line from closing_line or odds fallback
+                    closing_lines = event_data.get('closing_line') or event_data.get('odds') or []
+                    spread_line = None
+                    total_line = None
+                    moneyline_home_line = None
                     for cl in closing_lines:
-                            if cl.get("key") == "full":
-                                odds = cl.get("odds") or {}
-                                spread_line = ((odds.get("spread") or {}).get("home") or {}).get("value") or 0
-                                total_line = ((odds.get("total") or {}).get("over") or {}).get("value") or 0
-                                moneyline_home_line = ((odds.get("moneyline") or {}).get("home") or {}).get("value") or 0
-                                break
+                        if cl.get("key") == "full":
+                            odds = cl.get("odds") or {}
+                            sp_h = ((odds.get("spread") or {}).get("home") or {}).get("value")
+                            if sp_h is not None:
+                                spread_line = sp_h
+                            else:
+                                sp_a = ((odds.get("spread") or {}).get("away") or {}).get("value")
+                                if sp_a is not None:
+                                    spread_line = -sp_a
+
+                            tot_o = ((odds.get("total") or {}).get("over") or {}).get("value")
+                            if tot_o is not None:
+                                total_line = tot_o
+                            else:
+                                tot_u = ((odds.get("total") or {}).get("under") or {}).get("value")
+                                if tot_u is not None:
+                                    total_line = tot_u
+
+                            ml_h_dict = (odds.get("moneyline") or {}).get("home") or {}
+                            ml_val = ml_h_dict.get("value")
+                            if ml_val is not None:
+                                moneyline_home_line = ml_val
+                            else:
+                                dec_odds = ml_h_dict.get("odds")
+                                moneyline_home_line = decimal_to_american(dec_odds)
+                            break
                     
                     event_status = (info.get('status') or '').lower()
                     is_final_game = (event_status in ('closed', 'final'))

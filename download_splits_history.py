@@ -148,7 +148,10 @@ def scrape_latest_split(html_filepath):
             return None
 
         r2_tds = r2.find_all("td") if r2 else []
-        spread_line = clean_line(r2_tds[2].text) if len(r2_tds) > 2 else None
+        r2_has_meta = bool(r2_tds and "sp-hist-meta" in (r2_tds[0].get("class") or []))
+        r2_offset = 0 if r2_has_meta else -1
+
+        spread_line = clean_line(r2_tds[2 + r2_offset].text) if len(r2_tds) > 2 + r2_offset else None
         if spread_line is None and len(r1_tds) > 2:
             r1_sp = clean_line(r1_tds[2].text)
             spread_line = -r1_sp if r1_sp is not None else None
@@ -156,11 +159,11 @@ def scrape_latest_split(html_filepath):
         spread_handle = clean_pct(r1_tds[3].text)
         spread_bets = clean_pct(r1_tds[4].text)
 
-        total_line = clean_line(r2_tds[5].text) if len(r2_tds) > 5 else clean_line(r1_tds[5].text)
+        total_line = clean_line(r2_tds[5 + r2_offset].text) if len(r2_tds) > 5 + r2_offset else clean_line(r1_tds[5].text)
         total_handle = clean_pct(r1_tds[6].text)
         total_bets = clean_pct(r1_tds[7].text)
 
-        ml_line = clean_line(r2_tds[8].text) if len(r2_tds) > 8 else None
+        ml_line = clean_line(r2_tds[8 + r2_offset].text) if len(r2_tds) > 8 + r2_offset else None
         if ml_line is None and len(r1_tds) > 8:
             r1_ml = clean_line(r1_tds[8].text)
             if r1_ml is not None:

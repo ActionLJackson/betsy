@@ -524,6 +524,13 @@ def main():
                 close_total_pk = parse_line_val(row[col['total_line']])
                 close_ml_pk = parse_line_val(row[col[ml_key]]) if ml_key in col else None
 
+                if close_total_pk == 0.0:
+                    close_total_pk = None
+                if close_ml_pk == 0.0:
+                    close_ml_pk = None
+                if close_spread_pk == 0.0 and close_total_pk is None and close_ml_pk is None:
+                    close_spread_pk = None
+
                 home_team_points = None
                 away_team_points = None
                 cover = None
@@ -732,7 +739,9 @@ def main():
                             cash_pk = %s, cash_pk_t = %s, cash_pk_ml = %s, pk_id = %s,
                             total_wagered_pk = %s, num_bets_pk = %s,
                             lm_total_change_pk = %s, lm_spread_change_pk = %s, lm_ml_change_pk = %s,
-                            close_spread_pk = %s, close_total_pk = %s, close_ml_pk = %s,
+                            close_spread_pk = COALESCE(%s, close_spread_pk),
+                            close_total_pk = COALESCE(%s, close_total_pk),
+                            close_ml_pk = COALESCE(%s, close_ml_pk),
                             tickets = COALESCE(tickets, %s),
                             tickets_t = COALESCE(tickets_t, %s),
                             tickets_pg_ml = COALESCE(tickets_pg_ml, %s),
