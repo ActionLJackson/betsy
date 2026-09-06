@@ -1177,9 +1177,9 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(corr_res["days"], 14)
         self.assertTrue(any(th["key"] == "ge_78" for th in corr_res["tier_headers"]))
         self.assertTrue(any(th["key"] == "ge_90" for th in corr_res["tier_headers"]))
-        self.assertTrue(any(th["key"] == "86_90" for th in corr_res["tier_headers"]))
-        self.assertTrue(any(th["key"] == "82_86" for th in corr_res["tier_headers"]))
-        self.assertTrue(any(th["key"] == "78_82" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "85_90" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "80_85" for th in corr_res["tier_headers"]))
+        self.assertTrue(any(th["key"] == "75_80" for th in corr_res["tier_headers"]))
 
         corr_all = build_analysis_queue_model_correlation(days=None)
         self.assertEqual(corr_all["days_label"], "All Time")
@@ -3658,6 +3658,81 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(resp_queue.status_code, 302)
         self.assertEqual(resp_queue.url, reverse("board"))
 
+        # board_historical redirects to betsy_picks
+        resp_hist = self.client.get(reverse("board_historical"))
+        self.assertEqual(resp_hist.status_code, 302)
+        self.assertEqual(resp_hist.url, reverse("betsy_picks"))
+
+        # board_historical_beta redirects to betsy_picks
+        resp_beta = self.client.get(reverse("board_historical_beta"))
+        self.assertEqual(resp_beta.status_code, 302)
+        self.assertEqual(resp_beta.url, reverse("betsy_picks"))
+
+    def test_public_paid_login_redirect_and_root_redirect(self):
+        # 1. Public-paid login without next defaults to Betsy's Picks
+        self.client.logout()
+        resp_login = self.client.post(reverse("login"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login.status_code, 302)
+        self.assertEqual(resp_login.url, reverse("betsy_picks"))
+
+        # 2. Public-paid login with next=/betsy/ or / redirects to Betsy's Picks
+        self.client.logout()
+        resp_login_next = self.client.post(reverse("login") + "?next=" + reverse("board"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login_next.status_code, 302)
+        self.assertEqual(resp_login_next.url, reverse("betsy_picks"))
+
+        # 3. Public-paid login with specific custom destination (glossary) respects it
+        self.client.logout()
+        resp_login_glossary = self.client.post(reverse("login") + "?next=" + reverse("public_glossary"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login_glossary.status_code, 302)
+        self.assertEqual(resp_login_glossary.url, reverse("public_glossary"))
+
+        # 4. VIP user login without next defaults to Board
+        self.client.logout()
+        resp_vip_login = self.client.post(reverse("login"), {
+            "username": "vipuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_vip_login.status_code, 302)
+        self.assertEqual(resp_vip_login.url, reverse("board"))
+
+        # 5. Root URL / redirects public-paid user to Betsy's Picks
+        self.client.force_login(self.public_paid_user)
+        resp_root_pub = self.client.get("/")
+        self.assertEqual(resp_root_pub.status_code, 302)
+        self.assertEqual(resp_root_pub.url, reverse("betsy_picks"))
+
+        # 6. Root URL / redirects VIP user to Board
+        self.client.force_login(self.vip_user)
+        resp_root_vip = self.client.get("/")
+        self.assertEqual(resp_root_vip.status_code, 302)
+        self.assertEqual(resp_root_vip.url, reverse("board"))
+
+    def test_public_paid_navbar_excludes_historical_board(self):
+        # Public-paid user sees Betsy's Picks in navbar and NOT Historical Board
+        self.client.force_login(self.public_paid_user)
+        resp = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn("🎯 <span>Betsy's Picks</span>", content)
+        self.assertNotIn("Historical Board", content)
+
+        # VIP user sees Historical Board in navbar
+        self.client.force_login(self.vip_user)
+        resp_vip = self.client.get(reverse("board"))
+        self.assertEqual(resp_vip.status_code, 200)
+        content_vip = resp_vip.content.decode("utf-8")
+        self.assertIn("Historical Board", content_vip)
+
     def test_public_glossary_view(self):
         # 1. Public-paid user can access
         self.client.force_login(self.public_paid_user)
@@ -3739,12 +3814,14 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode("utf-8")
 
-        # Shows MoE Model Summary
-        self.assertIn("MoE Model Summary", content)
-        self.assertIn("AI MoE Score", content)
-        self.assertIn("MoE Consensus indicates strong market alignment", content)
+        # Shows Upgrade marketing page
+        self.assertTemplateUsed(resp, "sports/beta_access.html")
+        self.assertIn("Upgrade", content)
+        self.assertIn("betsyGPT's detailed mixture of expert handicap", content)
+        self.assertIn("recomendations for highly profitable derritative bets", content)
 
-        # Hides internal model cards, VSiN card, post to slack, and audit trail
+        # Hides full analysis and internal model cards
+        self.assertNotIn("MoE Model Summary", content)
         self.assertNotIn("OpenAI 4o", content)
         self.assertNotIn("VSiN Expert Consensus", content)
         self.assertNotIn("Post to #betsy", content)
@@ -3912,11 +3989,28 @@ class BetsyPicksViewTests(TestCase):
         self.assertContains(resp_free, "Private Beta Access")
         self.assertNotIn("Betsy's Picks", resp_free.content.decode("utf-8"))
 
-        # 3. Public-Paid user redirected to public glossary
+        # 3. Public-Paid user has access to Betsy's Picks
         self.client.force_login(self.public_paid_user)
         resp_pub = self.client.get(reverse("betsy_picks"))
-        self.assertEqual(resp_pub.status_code, 302)
-        self.assertEqual(resp_pub.url, reverse("public_glossary"))
+        self.assertEqual(resp_pub.status_code, 200)
+        pub_content = resp_pub.content.decode("utf-8")
+        self.assertIn("Betsy's Picks", pub_content)
+        self.assertIn("PUBLIC-PAID", pub_content)
+
+        # 3b. When Public-Paid user clicks "View analysis", they get the Upgrade marketing page
+        resp_pub_analysis = self.client.get(reverse("game_analysis_detail", args=[999999, "spread", "home"]))
+        self.assertEqual(resp_pub_analysis.status_code, 200)
+        self.assertContains(resp_pub_analysis, "Upgrade")
+        self.assertContains(resp_pub_analysis, "betsyGPT's detailed mixture of expert handicap")
+        self.assertContains(resp_pub_analysis, "recomendations for highly profitable derritative bets based on the in depth GPT handicap analysis")
+        self.assertNotContains(resp_pub_analysis, "Request VIP Access")
+
+        # Free user gets regular beta access page without Upgrade copy
+        self.client.force_login(self.free_user)
+        resp_free_analysis = self.client.get(reverse("game_analysis_detail", args=[999999, "spread", "home"]))
+        self.assertEqual(resp_free_analysis.status_code, 200)
+        self.assertContains(resp_free_analysis, "Request VIP Access")
+        self.assertNotContains(resp_free_analysis, "⭐ Upgrade")
 
         # 4. VIP user has full access
         self.client.force_login(self.vip_user)

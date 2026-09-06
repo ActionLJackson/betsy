@@ -37,13 +37,15 @@ class Product:
     schedule_path: str = "/games"
     league_path: str = "/leagues"
     team_path: str = "/teams"
+    league_search: bool = True
 
 
 # Hosts and major endpoint families from the official documentation for each
 # API-Sports product.  Basketball covers NBA/WNBA/college competitions; the
 # dedicated NBA API is not needed and would spend a second product quota.
 PRODUCTS = {
-    "football": Product("https://v1.american-football.api-sports.io"),
+    # API-NFL's /leagues endpoint rejects the common `search` parameter.
+    "football": Product("https://v1.american-football.api-sports.io", league_search=False),
     "basketball": Product("https://v1.basketball.api-sports.io"),
     "baseball": Product("https://v1.baseball.api-sports.io"),
     "hockey": Product("https://v1.hockey.api-sports.io"),
@@ -71,11 +73,11 @@ SPORT_PRODUCTS = {
 LEAGUE_HINTS = {
     "NFL": ("NFL",), "CFB": ("NCAA",), "NCAAF": ("NCAA",),
     "NCAAFB": ("NCAA",), "XFB": ("UFL", "XFL"), "UFL": ("UFL",),
-    "NBA": ("NBA",), "WNBA": ("WNBA",), "CBB": ("NCAA",),
-    "NCAAB": ("NCAA",), "NCAAM": ("NCAA",), "NCAAW": ("NCAA",),
+    "NBA": ("NBA",), "WNBA": ("NBA W", "WNBA"), "CBB": ("NCAA",),
+    "NCAAB": ("NCAA",), "NCAAM": ("NCAA",), "NCAAW": ("NCAA Women",),
     "MLB": ("MLB", "Major League Baseball"), "KBO": ("KBO",),
     "NPB": ("NPB", "Japan"), "CPB": ("Chinese Professional", "CPBL"),
-    "CBASE": ("NCAA",), "NHL": ("NHL",), "MLS": ("MLS",),
+    "CBASE": ("NCAA",), "NHL": ("NHL",), "MLS": ("Major League Soccer",),
     "EPL": ("Premier League",), "UCL": ("Champions League",),
     "UEL": ("Europa League",), "WORLDCUP": ("World Cup",),
 }
@@ -198,7 +200,12 @@ def _side_total(side):
 
 
 def _status(event, product):
-    container = (event.get("fixture") or {}).get("status") if product == "soccer" else event.get("status")
+    if product == "soccer":
+        container = (event.get("fixture") or {}).get("status")
+    elif product == "football":
+        container = (event.get("game") or {}).get("status")
+    else:
+        container = event.get("status")
     if not isinstance(container, dict):
         container = {"short": container}
     short = str(container.get("short") or "").upper().strip()
@@ -227,12 +234,19 @@ def _kickoff(event, product):
     if product == "soccer":
         fixture = event.get("fixture") or {}
         return _parse_datetime(fixture.get("date") or fixture.get("timestamp"))
+    if product == "football":
+        value = (event.get("game") or {}).get("date") or {}
+        if isinstance(value, dict):
+            value = value.get("timestamp") or value.get("date")
+        return _parse_datetime(value)
     return _parse_datetime(event.get("date") or event.get("timestamp"))
 
 
 def _league(event):
     league = event.get("league") or {}
-    return league.get("id"), " ".join(str(league.get(k) or "") for k in ("name", "type", "country")).strip()
+    if not isinstance(league, dict):
+        return None, str(league)
+    return league.get("id"), str(league.get("name") or "").strip()
 
 
 def league_compatible(sport, event):
@@ -242,7 +256,9 @@ def league_compatible(sport, event):
         return True
     _, name = _league(event)
     normalized = _text(name)
-    return any(_text(hint) in normalized or normalized in _text(hint) for hint in hints if normalized)
+    # Strict league names prevent NBA rows from matching NBA W/G League and
+    # MLS rows from matching MLS All-Star or MLS Next Pro.
+    return any(normalized == _text(hint) for hint in hints if normalized)
 
 
 def _score_result(event, product, reversed_sides=False):
@@ -267,13 +283,13 @@ def _score_result(event, product, reversed_sides=False):
         home_score, away_score = _side_total(home_side), _side_total(away_side)
         if isinstance(home_side, dict) and isinstance(away_side, dict):
             overtime_keys = {"over_time", "overtime", "extra_time", "extra_innings", "penalties"}
-            explicit_overtime = any(key in home_side or key in away_side for key in overtime_keys)
             h_ot = sum(_integer(home_side.get(k)) or 0 for k in overtime_keys)
             a_ot = sum(_integer(away_side.get(k)) or 0 for k in overtime_keys)
-            status_container = event.get("status") or {}
+            status_container = ((event.get("game") or {}).get("status")
+                                if product == "football" else event.get("status")) or {}
             short = str(status_container.get("short") if isinstance(status_container, dict) else status_container).upper()
             overtime_status = short in {"OT", "AOT", "AP", "AET", "PEN"}
-            if home_score is not None and away_score is not None and explicit_overtime:
+            if home_score is not None and away_score is not None and (h_ot or a_ot):
                 home_reg, away_reg = home_score - h_ot, away_score - a_ot
                 if home_reg >= 0 and away_reg >= 0:
                     is_overtime = True
@@ -452,7 +468,8 @@ class ApiSportsScoreSource:
             if isinstance(when, dt.datetime):
                 local = when.replace(tzinfo=EASTERN) if when.tzinfo is None else when.astimezone(EASTERN)
                 dates.add(local.date())
-                dates.add(local.astimezone(dt.timezone.utc).date())
+                if product != "soccer":
+                    dates.add(local.astimezone(dt.timezone.utc).date())
             elif isinstance(when, dt.date):
                 dates.add(when)
         return sorted(dates)
@@ -460,8 +477,9 @@ class ApiSportsScoreSource:
     def discover_leagues(self, product, sport, season=None):
         hints = LEAGUE_HINTS.get((sport or "").upper(), ())
         results = []
-        for hint in hints[:2]:
-            params = {"search": hint}
+        searches = hints[:2] if PRODUCTS[product].league_search else (None,)
+        for hint in searches:
+            params = {"search": hint} if hint else {}
             if season:
                 params["season"] = season
             payload = self.client.get(product, PRODUCTS[product].league_path, params, metadata=True)
@@ -470,7 +488,7 @@ class ApiSportsScoreSource:
         for item in results:
             league = item.get("league") or item
             identifier = league.get("id")
-            if identifier is not None:
+            if identifier is not None and league_compatible(sport, {"league": league}):
                 unique[identifier] = item
         return list(unique.values())
 
@@ -502,7 +520,12 @@ class ApiSportsScoreSource:
                         break
                     for event in scoped:
                         fixture = event.get("fixture") or {}
-                        identifier = fixture.get("id") if product == "soccer" else event.get("id")
+                        if product == "soccer":
+                            identifier = fixture.get("id")
+                        elif product == "football":
+                            identifier = (event.get("game") or {}).get("id")
+                        else:
+                            identifier = event.get("id")
                         if identifier is not None:
                             collected[str(identifier)] = event
                     continue
@@ -517,7 +540,12 @@ class ApiSportsScoreSource:
                 break
             for event in payload.get("response") or []:
                 fixture = event.get("fixture") or {}
-                identifier = fixture.get("id") if product == "soccer" else event.get("id")
+                if product == "soccer":
+                    identifier = fixture.get("id")
+                elif product == "football":
+                    identifier = (event.get("game") or {}).get("id")
+                else:
+                    identifier = event.get("id")
                 if identifier is None:
                     identifier = json.dumps([_teams(event, product), str(_kickoff(event, product))])
                 collected[str(identifier)] = event
@@ -539,8 +567,8 @@ class ApiSportsScoreSource:
                 seasons = item.get("seasons") or []
                 season = next((s for s in seasons if s.get("current")), None)
                 if season is None:
-                    season = next((s for s in seasons if str(s.get("season")) == str(day.year)), None)
-                season_value = (season or {}).get("season")
+                    season = next((s for s in seasons if str(s.get("season", s.get("year"))) == str(day.year)), None)
+                season_value = (season or {}).get("season", (season or {}).get("year"))
                 if season_value is not None:
                     scopes[league_id] = season_value
                 if len(scopes) >= 4:

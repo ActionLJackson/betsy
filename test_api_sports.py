@@ -26,6 +26,13 @@ def event(product="basketball", status="FT", home="Home Club", away="Away Club",
             "away": {"total": away_score},
         },
     }
+    if product == "football":
+        result["game"] = {
+            "id": result.pop("id"),
+            "date": {"timezone": "UTC", "timestamp": 1788739200},
+            "status": result.pop("status"),
+        }
+        result.pop("date")
     if product == "soccer":
         result.pop("id")
         result.pop("date")
@@ -80,6 +87,21 @@ class ParsingTests(unittest.TestCase):
         self.assertTrue(parsed["is_overtime"])
         self.assertIsNone(parsed["home_reg_score"])
         self.assertIsNone(parsed["away_reg_score"])
+
+    def test_null_overtime_field_is_not_overtime(self):
+        item = event("football")
+        item["scores"]["home"]["overtime"] = None
+        item["scores"]["away"]["overtime"] = None
+        parsed = api._score_result(item, "football")
+        self.assertFalse(parsed["is_overtime"])
+        self.assertEqual(parsed["home_reg_score"], parsed["home_score"])
+
+    def test_live_american_football_game_container_is_parsed(self):
+        item = event("football", status="Q4", home_score=51, away_score=6)
+        parsed = api._score_result(item, "football")
+        self.assertEqual(parsed["status_type"], "inprogress")
+        self.assertFalse(parsed["is_final"])
+        self.assertIsNotNone(parsed["dt_est"])
 
     def test_soccer_aet_keeps_fulltime_regulation_score(self):
         item = event("soccer", status="AET", home_score=3, away_score=2, league="Premier League")
@@ -141,6 +163,12 @@ class MatchingTests(unittest.TestCase):
         source.loaded.add("basketball")
         source.events["basketball"] = [event(away="Other Club", league="WNBA")]
         self.assertIsNone(source.scores("NBA", "Home Club", "Away Club", dt.datetime(2026, 9, 5, 20)))
+
+    def test_nba_and_wnba_leagues_are_not_interchangeable(self):
+        self.assertTrue(api.league_compatible("NBA", event(league="NBA")))
+        self.assertFalse(api.league_compatible("NBA", event(league="NBA W")))
+        self.assertTrue(api.league_compatible("WNBA", event(league="NBA W")))
+        self.assertFalse(api.league_compatible("WNBA", event(league="NBA")))
 
     def test_ambiguous_doubleheader_without_distinct_kickoff_is_skipped(self):
         source = self.source()
@@ -260,6 +288,23 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(session.get.call_args.kwargs["params"], {
             "date": "2026-09-05", "league": 12, "season": 2026,
         })
+
+    def test_football_league_discovery_uses_unfiltered_endpoint_and_year(self):
+        session = MagicMock()
+        session.get.side_effect = [
+            Response({"errors": {"season": "league and season parameters required"}, "response": []}),
+            Response({"response": [{
+                "league": {"id": 2, "name": "NCAA"},
+                "seasons": [{"year": 2026, "current": True}],
+            }]}),
+            Response({"response": [event("football", league="NCAA")]}),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            row = game_row("CFB", when=dt.datetime(2026, 9, 6, 12))
+            source = api.ApiSportsScoreSource([row], key="secret", session=session, cache_dir=directory)
+            self.assertIsNotNone(source.scores("CFB", "Home Club", "Away Club", row[4]))
+        self.assertEqual(session.get.call_args_list[1].kwargs["params"], {})
+        self.assertEqual(session.get.call_args_list[2].kwargs["params"]["season"], 2026)
 
     def test_score_schedules_are_fresh_and_batched_by_date(self):
         session = MagicMock()

@@ -18,7 +18,7 @@ The adapter covers repository leagues that API-Sports exposes as score-based
 team competitions:
 
 - American football: NFL, NCAA/CFB, XFL/UFL aliases
-- Basketball: NBA, WNBA, NCAA/CBB aliases
+- Basketball: NBA, WNBA (provider league `NBA W`), NCAA/CBB aliases
 - Baseball: MLB, KBO, NPB, CPBL and college aliases
 - Hockey: NHL and generic hockey
 - Soccer: generic soccer plus MLS, EPL, UCL, UEL and World Cup aliases
@@ -40,6 +40,9 @@ UFC and boxing are therefore intentionally not scored by this adapter.
 - HTTP 401, 403 and 429 responses stop that product for the run. Quota,
   subscription, access, plan and key errors returned inside HTTP 200 payloads
   do the same. Requests use bounded timeouts.
+- Product plans can expose current date-wide schedules while rejecting a
+  league/season-scoped request. The adapter uses the date-wide batch first and
+  performs scoped league/season discovery only when the endpoint requires it.
 
 ## Matching and score rules
 

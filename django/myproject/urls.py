@@ -33,7 +33,7 @@ def serve_static_icon(filename, content_type='image/png'):
 
 
 urlpatterns = [
-    path('', RedirectView.as_view(pattern_name='board', permanent=False)),
+    path('', sports_views.root_redirect, name='root'),
     path('betsy-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('betsys-picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
@@ -56,10 +56,10 @@ urlpatterns = [
     path('manifest.json', lambda r: serve_static_icon('site.webmanifest', 'application/manifest+json')),
 
     path('admin/', admin.site.urls),
+    path('accounts/login/', sports_views.BetsyLoginView.as_view(), name='login'),
     path('accounts/signup/', sports_views.signup),
     path('accounts/forgot-password/', sports_views.forgot_password),
     path('accounts/reset-password/', sports_views.reset_password),
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
 ]
-

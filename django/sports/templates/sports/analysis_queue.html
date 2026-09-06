@@ -175,27 +175,27 @@ function handleScopeChange(selectElem) {
     </div>
 
     <div class="table-scroll" style="overflow-x: auto;">
-        <table class="board-table" style="width: 100%; border-collapse: collapse; font-size: 0.82rem; min-width: 1100px;">
+        <table class="board-table" style="width: 100%; border-collapse: collapse; font-size: 0.82rem; min-width: 1280px;">
             <thead>
                 <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.12); text-align: center;">
-                    <th style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: var(--panel); z-index: 2;">AI Model</th>
-                    <th style="padding: 10px 10px; white-space: nowrap;">Total Plays</th>
-                    <th style="padding: 10px 10px; white-space: nowrap;">Overall Record</th>
-                    <th style="padding: 10px 10px; white-space: nowrap;">Win %</th>
+                    <th style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: var(--panel); z-index: 2; min-width: 200px;">AI Model</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 65px;">Total Plays</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 80px;">Overall Record</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 60px;">Win %</th>
                     {% for th in correlation_data.tier_headers %}
-                    <th style="padding: 8px 8px; background: {{ th.bg }}; font-size: 0.76rem; white-space: nowrap;" title="Score Tier: {{ th.label }}">{{ th.label }}</th>
+                    <th style="padding: 8px 6px; background: {{ th.bg }}; font-size: 0.76rem; white-space: nowrap; min-width: 62px;" title="Score Tier: {{ th.label }}">{{ th.label }}</th>
                     {% endfor %}
-                    <th style="padding: 8px 8px; background: rgba(234, 179, 8, 0.18); border-left: 1px solid rgba(255, 255, 255, 0.15); white-space: nowrap;" title="FADE STRATEGY (Score <= 3.0): Win rate when betting the OPPOSITE side of sub-3 AI scores">🎯 Fade &le; 3.0</th>
-                    <th style="padding: 8px 8px; background: rgba(234, 179, 8, 0.14); white-space: nowrap;" title="FADE STRATEGY (Score <= 4.0): Win rate when betting the OPPOSITE side of sub-4 AI scores">🎯 Fade &le; 4.0</th>
-                    <th style="padding: 8px 8px; background: rgba(234, 179, 8, 0.10); white-space: nowrap;" title="FADE STRATEGY (Score <= 5.0): Win rate when betting the OPPOSITE side of sub-5 AI scores">🎯 Fade &le; 5.0</th>
-                    <th style="padding: 8px 8px; background: rgba(234, 179, 8, 0.06); white-space: nowrap;" title="FADE STRATEGY (Score <= 6.0): Win rate when betting the OPPOSITE side of sub-6 AI scores">🎯 Fade &le; 6.0</th>
-                    <th style="padding: 10px 12px; white-space: nowrap;" title="Pearson Correlation coefficient (r): Positive indicates higher scores win more often. Negative indicates high scores underperform (fade signal).">Win Corr (r)</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.18); border-left: 1px solid rgba(255, 255, 255, 0.15); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 3.0): Win rate when betting the OPPOSITE side of sub-3 AI scores">🎯 Fade &le; 3.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.14); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 4.0): Win rate when betting the OPPOSITE side of sub-4 AI scores">🎯 Fade &le; 4.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.10); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 5.0): Win rate when betting the OPPOSITE side of sub-5 AI scores">🎯 Fade &le; 5.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.06); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 6.0): Win rate when betting the OPPOSITE side of sub-6 AI scores">🎯 Fade &le; 6.0</th>
+                    <th style="padding: 10px 12px; white-space: nowrap; min-width: 85px;" title="Pearson Correlation coefficient (r): Positive indicates higher scores win more often. Negative indicates high scores underperform (fade signal).">Win Corr (r)</th>
                 </tr>
             </thead>
             <tbody>
                 {% for m in correlation_data.model_rows %}
                 <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.06); {% if m.provider == 'avg' %}background: rgba(34, 197, 94, 0.08); font-weight: 700;{% elif m.provider == 'curr_4_avg' %}background: rgba(59, 130, 246, 0.10); font-weight: 700;{% elif m.provider == 'curr_4_all' %}background: rgba(168, 85, 247, 0.08); font-weight: 700;{% endif %}">
-                    <td style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: {% if m.provider == 'avg' %}#12281e{% elif m.provider == 'curr_4_avg' %}#14243b{% elif m.provider == 'curr_4_all' %}#231633{% else %}var(--panel){% endif %}; z-index: 1; white-space: nowrap;">
+                    <td style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: {% if m.provider == 'avg' %}#12281e{% elif m.provider == 'curr_4_avg' %}#14243b{% elif m.provider == 'curr_4_all' %}#231633{% else %}var(--panel){% endif %}; z-index: 1; white-space: nowrap; min-width: 200px;">
                         {% if m.provider == 'avg' %}
                             <span class="pill" style="background: rgba(34, 197, 94, 0.25); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800;">🌐 {{ m.label }}</span>
                         {% elif m.provider == 'curr_4_avg' %}
@@ -206,13 +206,13 @@ function handleScopeChange(selectElem) {
                             <strong style="color: #ffffff;">{{ m.label }}</strong>
                         {% endif %}
                     </td>
-                    <td style="text-align: center; padding: 10px 10px; color: var(--muted);">{{ m.total }}</td>
-                    <td style="text-align: center; padding: 10px 10px; color: var(--soft); font-weight: 700; white-space: nowrap;">{{ m.record }}</td>
-                    <td style="text-align: center; padding: 10px 10px; font-weight: 800; color: {% if m.win_pct >= 55 %}#4ade80{% elif m.win_pct >= 48 %}#38bdf8{% else %}#f87171{% endif %};">
+                    <td style="text-align: center; padding: 10px 10px; color: var(--muted); min-width: 65px;">{{ m.total }}</td>
+                    <td style="text-align: center; padding: 10px 10px; color: var(--soft); font-weight: 700; white-space: nowrap; min-width: 80px;">{{ m.record }}</td>
+                    <td style="text-align: center; padding: 10px 10px; font-weight: 800; color: {% if m.win_pct >= 55 %}#4ade80{% elif m.win_pct >= 48 %}#38bdf8{% else %}#f87171{% endif %}; min-width: 60px;">
                         {{ m.win_pct }}%
                     </td>
                     {% for t in m.tier_list %}
-                    <td style="text-align: center; padding: 8px 6px; background: {{ t.bg }};">
+                    <td style="text-align: center; padding: 8px 6px; background: {{ t.bg }}; min-width: 62px;">
                         {% if t.total > 0 %}
                             <span style="font-weight: 700; color: {% if t.pct >= 60 %}#4ade80{% elif t.pct >= 50 %}#86efac{% elif t.pct >= 40 %}#38bdf8{% else %}#f87171{% endif %}; font-size: 0.80rem;">{{ t.pct }}%</span>
                             <div style="font-size: 0.67rem; color: var(--muted); white-space: nowrap;">{{ t.record }} ({{ t.total }})</div>
