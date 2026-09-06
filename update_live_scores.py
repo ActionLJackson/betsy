@@ -7,6 +7,7 @@ Sources supported:
 3. SportsBettingDime (SBD) API for schedule and status.
 4. SofaScore for Tennis, Soccer, and other global sports.
 5. --pikkit: use stored Pikkit IDs only, bypassing all other providers.
+6. API-Sports recovery for supported team sports when earlier sources fail.
 
 When sport is ALL, SOC (soccer) is filtered out to avoid blasting servers.
 For soccer games, in-progress games are ignored and final scores are only updated if
@@ -14,6 +15,9 @@ the game has a confirmed non-00:00:00 start time.
 
 Recovery: ./update_live_scores.py --date=2026-09-05 --pikkit
 Pikkit always fetches fresh data (no disk cache). Add --force to recheck final rows.
+API-Sports only: API_SPORTS_KEY=... ./update_live_scores.py --date=2026-09-05 --api-sports
+Use --api-sports-no-cache to bypass cached league/team metadata. Score data is
+always fetched fresh. Tennis and combat-sport score recovery are unsupported.
 """
 
 import argparse
@@ -30,6 +34,8 @@ from zoneinfo import ZoneInfo
 import psycopg2
 from curl_cffi import requests as cffi_requests
 from dotenv import load_dotenv
+
+from api_sports import ApiSportsScoreSource
 
 from update_game_start_times import (
     DB_DSN,
@@ -445,7 +451,10 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
             conn.close()
 
 
-def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, only_started=False, force=False, pikkit=False):
+def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None,
+                       only_started=False, force=False, pikkit=False,
+                       api_sports=False, api_sports_no_cache=False,
+                       api_sports_budget=30):
     """
     Updates live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore for a given sport and date.
     
@@ -456,9 +465,14 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     :param only_started: If True, only check games that have started (date <= NOW() + 5m) and are not final.
     :param force: If True, re-check even games that are already final.
     :param pikkit: If True, use only stored Pikkit IDs and skip all other providers.
+    :param api_sports: If True, use only API-Sports and skip all other providers.
+    :param api_sports_no_cache: Bypass cached league/team metadata (scores are always fresh).
+    :param api_sports_budget: Maximum API-Sports HTTP requests for this invocation.
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
+    if pikkit and api_sports:
+        raise ValueError('--pikkit and --api-sports are mutually exclusive')
     if target_date is None:
         target_date = now_est.date()
 
@@ -535,27 +549,43 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     print(f"Dry Run: {dry_run}\n", flush=True)
     if pikkit:
         print('Provider: Pikkit only (fresh requests; disk caches ignored)', flush=True)
+    elif api_sports:
+        print('Provider: API-Sports only (fresh scores; conservative matching)', flush=True)
 
     # Detect distinct sports present in candidate games
     active_sports = {g[1].upper().strip() for g in games if g[1]}
 
-    session = None if pikkit else get_sofascore_session()
+    provider_only = pikkit or api_sports
+    session = None if provider_only else get_sofascore_session()
     pikkit_source = PikkitScoreSource(conn) if pikkit else None
+    api_source = None
+    if not pikkit and (api_sports or os.environ.get('API_SPORTS_KEY')):
+        try:
+            from pikkit_splits.import_to_pgsql import TEAM_MAPPINGS as repository_team_aliases
+        except Exception:
+            repository_team_aliases = {}
+        api_source = ApiSportsScoreSource(
+            games,
+            translations=translations,
+            aliases=repository_team_aliases,
+            request_budget=api_sports_budget,
+            bypass_cache=api_sports_no_cache,
+        )
 
     # Pre-fetch sport-specific API batches (only for sports with pending games)
     mlb_cache = {}
-    if not pikkit and (any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL')):
+    if not provider_only and (any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL')):
         mlb_cache = fetch_mlb_live_scores(target_date)
 
     espn_caches = {}
     sports_to_fetch_espn = {s for s in active_sports if s in ESPN_SPORT_MAP} if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
-    if sports_to_fetch_espn and not pikkit:
+    if sports_to_fetch_espn and not provider_only:
         espn_session = cffi_requests.Session(impersonate='chrome120')
         for esp_sport in sports_to_fetch_espn:
             espn_caches[esp_sport] = fetch_espn_live_scores(esp_sport, target_date, session=espn_session)
 
     sbd_cache = {}
-    if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP:
+    if not provider_only and not is_all and sport_filter in SBD_SPORT_MAP:
         sbd_cache = fetch_sbd_events(sport_filter)
 
     sr_tennis_events = []
@@ -627,6 +657,15 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 print(f'   -> Pikkit lookup failed: {exc}')
             if not result:
                 print('   -> No usable Pikkit scores; leaving row unchanged.')
+                continue
+
+        if api_sports:
+            try:
+                result = api_source.scores(g_sport_up, home, away, current_date)
+            except Exception as exc:
+                print(f'   -> API-Sports lookup failed safely: {exc}')
+            if not result:
+                print('   -> No unambiguous API-Sports score; leaving row unchanged.')
                 continue
 
         # 0. Check Sportradar Tennis cache (DISABLED FOR NOW)
@@ -731,9 +770,18 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                 result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
+        # 6. API-Sports recovery after all established sources. Its schedule is
+        # loaded once per product/date and every result must match both teams,
+        # league/sport, and kickoff unambiguously.
+        if not result and api_source:
+            try:
+                result = api_source.scores(g_sport_up, home, away, current_date)
+            except Exception as exc:
+                print(f'   -> API-Sports lookup failed safely: {exc}')
+
         if not result:
             unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
-            if g_sport_up in unsupported_leagues and not pk_id:
+            if g_sport_up in unsupported_leagues and not pk_id and not api_sports:
                 print(f"   -> [Unscoreable] Marking {g_sport_up} game {gid} as 'unscoreable' (no provider or Pikkit mapping).")
                 if not dry_run:
                     cur.execute("UPDATE sports.data SET status = 'unscoreable', modified_at = NOW() WHERE id = %s;", (gid,))
@@ -900,20 +948,30 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Update live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore.")
+    parser = argparse.ArgumentParser(description="Update live and final scores with established providers and API-Sports recovery.")
     parser.add_argument("--sport", default="ALL", help="Sport code to update (e.g. MLB, TEN, WNBA, ALL). Defaults to ALL (excludes SOC).")
     parser.add_argument("--date", default=None, help="Target date YYYY-MM-DD (defaults to today EST).")
     parser.add_argument("--only-started", action="store_true", default=False, help="Only check games that have started (date <= NOW() + 5m) and are not marked final.")
     parser.add_argument("--force", action="store_true", default=False, help="Force re-checking scores even for finalized games.")
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
-    parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
+    recovery.add_argument("--api-sports", action="store_true", help="Use API-Sports only for supported team sports; requires API_SPORTS_KEY and skips all other providers.")
+    parser.add_argument("--api-sports-no-cache", action="store_true", help="Bypass API-Sports league/team metadata caches. Score schedules are always fresh.")
+    parser.add_argument("--api-sports-budget", type=int, default=30, help="Maximum API-Sports requests per run (default: 30).")
     args = parser.parse_args()
 
     tdate = None
     if args.date:
         tdate = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run, only_started=args.only_started, force=args.force, pikkit=args.pikkit)
+    update_live_scores(
+        sport=args.sport, target_date=tdate, dry_run=args.dry_run,
+        only_started=args.only_started, force=args.force, pikkit=args.pikkit,
+        api_sports=args.api_sports,
+        api_sports_no_cache=args.api_sports_no_cache,
+        api_sports_budget=args.api_sports_budget,
+    )
 
 
 if __name__ == "__main__":
