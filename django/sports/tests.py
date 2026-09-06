@@ -3658,6 +3658,81 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(resp_queue.status_code, 302)
         self.assertEqual(resp_queue.url, reverse("board"))
 
+        # board_historical redirects to betsy_picks
+        resp_hist = self.client.get(reverse("board_historical"))
+        self.assertEqual(resp_hist.status_code, 302)
+        self.assertEqual(resp_hist.url, reverse("betsy_picks"))
+
+        # board_historical_beta redirects to betsy_picks
+        resp_beta = self.client.get(reverse("board_historical_beta"))
+        self.assertEqual(resp_beta.status_code, 302)
+        self.assertEqual(resp_beta.url, reverse("betsy_picks"))
+
+    def test_public_paid_login_redirect_and_root_redirect(self):
+        # 1. Public-paid login without next defaults to Betsy's Picks
+        self.client.logout()
+        resp_login = self.client.post(reverse("login"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login.status_code, 302)
+        self.assertEqual(resp_login.url, reverse("betsy_picks"))
+
+        # 2. Public-paid login with next=/betsy/ or / redirects to Betsy's Picks
+        self.client.logout()
+        resp_login_next = self.client.post(reverse("login") + "?next=" + reverse("board"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login_next.status_code, 302)
+        self.assertEqual(resp_login_next.url, reverse("betsy_picks"))
+
+        # 3. Public-paid login with specific custom destination (glossary) respects it
+        self.client.logout()
+        resp_login_glossary = self.client.post(reverse("login") + "?next=" + reverse("public_glossary"), {
+            "username": "publicuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_login_glossary.status_code, 302)
+        self.assertEqual(resp_login_glossary.url, reverse("public_glossary"))
+
+        # 4. VIP user login without next defaults to Board
+        self.client.logout()
+        resp_vip_login = self.client.post(reverse("login"), {
+            "username": "vipuser",
+            "password": "secretpassword",
+        })
+        self.assertEqual(resp_vip_login.status_code, 302)
+        self.assertEqual(resp_vip_login.url, reverse("board"))
+
+        # 5. Root URL / redirects public-paid user to Betsy's Picks
+        self.client.force_login(self.public_paid_user)
+        resp_root_pub = self.client.get("/")
+        self.assertEqual(resp_root_pub.status_code, 302)
+        self.assertEqual(resp_root_pub.url, reverse("betsy_picks"))
+
+        # 6. Root URL / redirects VIP user to Board
+        self.client.force_login(self.vip_user)
+        resp_root_vip = self.client.get("/")
+        self.assertEqual(resp_root_vip.status_code, 302)
+        self.assertEqual(resp_root_vip.url, reverse("board"))
+
+    def test_public_paid_navbar_excludes_historical_board(self):
+        # Public-paid user sees Betsy's Picks in navbar and NOT Historical Board
+        self.client.force_login(self.public_paid_user)
+        resp = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn("🎯 <span>Betsy's Picks</span>", content)
+        self.assertNotIn("Historical Board", content)
+
+        # VIP user sees Historical Board in navbar
+        self.client.force_login(self.vip_user)
+        resp_vip = self.client.get(reverse("board"))
+        self.assertEqual(resp_vip.status_code, 200)
+        content_vip = resp_vip.content.decode("utf-8")
+        self.assertIn("Historical Board", content_vip)
+
     def test_public_glossary_view(self):
         # 1. Public-paid user can access
         self.client.force_login(self.public_paid_user)

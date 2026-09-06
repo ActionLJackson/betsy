@@ -15,6 +15,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
+from django.contrib.auth.views import LoginView
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpResponse
@@ -118,12 +119,16 @@ def clamp_int(value, default, min_val=None, max_val=None):
 
 def signup(request):
     if request.user.is_authenticated:
+        if is_public_paid_request(request):
+            return redirect("betsy_picks")
         return redirect("board")
     if request.method == "POST":
         form = UserCreationForm(request.POST)
         if form.is_valid():
             user = form.save()
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+            if is_public_paid_request(request):
+                return redirect("betsy_picks")
             return redirect("board")
     else:
         form = UserCreationForm()
@@ -433,6 +438,11 @@ def is_public_paid_request(request):
     if user and user.is_authenticated:
         raw_is_admin = user.is_superuser or user.is_staff or user.username.lower() == 'joe'
         profile = getattr(user, 'profile', None)
+        if not profile:
+            try:
+                profile = UserProfile.objects.filter(user=user).first()
+            except Exception:
+                profile = None
         if profile and profile.role == 'PUBLIC_PAID' and not raw_is_admin:
             return True
     return False
@@ -482,6 +492,33 @@ def is_vip_user(user, request=None):
     except Exception:
         pass
     return False
+
+
+def root_redirect(request):
+    if is_public_paid_request(request):
+        return redirect("betsy_picks")
+    return redirect("board")
+
+
+class BetsyLoginView(LoginView):
+    template_name = "registration/login.html"
+
+    def get_default_redirect_url(self):
+        if is_public_paid_request(self.request):
+            return reverse("betsy_picks")
+        return super().get_default_redirect_url()
+
+    def get_success_url(self):
+        redirect_to = self.get_redirect_url()
+        if not redirect_to:
+            return self.get_default_redirect_url()
+        if is_public_paid_request(self.request):
+            board_url = reverse("board")
+            hist_url = reverse("board_historical")
+            root_paths = {"/", "/betsy/", "/betsy/board/", board_url.rstrip("/"), hist_url.rstrip("/")}
+            if redirect_to.rstrip("/") in root_paths:
+                return reverse("betsy_picks")
+        return redirect_to
 
 
 def _render_board(request, is_historical=False, is_beta=False):
@@ -932,12 +969,16 @@ def board(request):
 
 @login_required
 def historical_board(request):
+    if is_public_paid_request(request):
+        return redirect("betsy_picks")
     return _render_board(request, is_historical=True)
 
 
 @login_required
 def historical_board_beta(request):
     if not is_admin_user(request.user):
+        if is_public_paid_request(request):
+            return redirect("betsy_picks")
         return redirect("board_historical")
     return _render_board(request, is_historical=True, is_beta=True)
 
