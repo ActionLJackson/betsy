@@ -1,7 +1,7 @@
 {% extends "sports/base.html" %}
 {% load static %}
 
-{% block title %}Betsy Analytics | Private Beta Access{% endblock %}
+{% block title %}{% if is_upgrade %}Upgrade to VIP | Betsy Analytics{% else %}Betsy Analytics | Private Beta Access{% endif %}{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -21,9 +21,9 @@
         font-weight: 800;
         letter-spacing: 0.05em;
         text-transform: uppercase;
-        background: rgba(244, 63, 94, 0.15);
-        color: #fda4af;
-        border: 1px solid rgba(244, 63, 94, 0.35);
+        background: {% if is_upgrade %}rgba(56, 189, 248, 0.15){% else %}rgba(244, 63, 94, 0.15){% endif %};
+        color: {% if is_upgrade %}#7dd3fc{% else %}#fda4af{% endif %};
+        border: 1px solid {% if is_upgrade %}rgba(56, 189, 248, 0.35){% else %}rgba(244, 63, 94, 0.35){% endif %};
         margin-bottom: 1.25rem;
     }
     .beta-title {
@@ -122,14 +122,22 @@
 {% block content %}
 <div class="beta-hero">
     <div class="beta-badge">
-        <span>🔒</span>
-        <span>Private Beta Service</span>
+        <span>{% if is_upgrade %}⭐{% else %}🔒{% endif %}</span>
+        <span>{% if is_upgrade %}VIP Tier Upgrade{% else %}Private Beta Service{% endif %}</span>
     </div>
     <h1 class="beta-title">
-        Next-Generation Sports Analytics & Market Intelligence
+        {% if is_upgrade %}
+            Upgrade to Betsy VIP Analytics
+        {% else %}
+            Next-Generation Sports Analytics & Market Intelligence
+        {% endif %}
     </h1>
     <p class="beta-subtitle">
-        Betsy is currently operating in an exclusive, private beta. Access to live multi-book split divergence, automated AI consensus models, and machine learning decision tree engines is restricted to authorized VIP beta testers.
+        {% if is_upgrade %}
+            Upgrade to view betsyGPT's detailed mixture of expert handicap as well as each individual expert summary, as recomendations for highly profitable derritative bets based on the in depth GPT handicap analysis.
+        {% else %}
+            Betsy is currently operating in an exclusive, private beta. Access to live multi-book split divergence, automated AI consensus models, and machine learning decision tree engines is restricted to authorized VIP beta testers.
+        {% endif %}
     </p>
 
     <div class="status-card">
@@ -137,14 +145,30 @@
             <div style="font-size: 0.8rem; color: var(--muted); text-transform: uppercase; font-weight: 750; letter-spacing: 0.05em;">Account Status</div>
             <div style="font-size: 1.15rem; font-weight: 850; color: #ffffff; margin-top: 2px;">
                 {{ user.username }} 
-                <span class="pill" style="font-size: 0.72rem; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); vertical-align: middle; margin-left: 6px;">Free / Beta Pending</span>
+                {% if is_upgrade %}
+                    <span class="pill" style="font-size: 0.72rem; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); vertical-align: middle; margin-left: 6px;">Public-Paid Tier</span>
+                {% else %}
+                    <span class="pill" style="font-size: 0.72rem; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); vertical-align: middle; margin-left: 6px;">Free / Beta Pending</span>
+                {% endif %}
             </div>
-            <div style="font-size: 0.82rem; color: var(--soft); margin-top: 4px;">Please contact the administrator if you need VIP beta access.</div>
+            <div style="font-size: 0.82rem; color: var(--soft); margin-top: 4px;">
+                {% if is_upgrade %}
+                    Upgrade to view betsyGPT's detailed mixture of expert handicap as well as each individual expert summary, as recomendations for highly profitable derritative bets based on the in depth GPT handicap analysis.
+                {% else %}
+                    Please contact the administrator if you need VIP beta access.
+                {% endif %}
+            </div>
         </div>
         <div>
-            <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})&body=Hi%20Admin,%0A%0APlease%20grant%20my%20account%20({{ user.username }})%20VIP%20beta%20access%20to%20the%20Betsy%20analytics%20platform.%0A%0AThanks!" class="cta-button">
-                ✉️ Contact Admin
-            </a>
+            {% if is_upgrade %}
+                <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Upgrade%20Request%20({{ user.username }})&body=Hi%20Admin,%0A%0AI%20would%20like%20to%20upgrade%20my%20account%20({{ user.username }})%20to%20VIP%20to%20view%20betsyGPT%27s%20detailed%20mixture%20of%20expert%20handicap%20as%20well%20as%20each%20individual%20expert%20summary,%20as%20recommendations%20for%20highly%20profitable%20derivative%20bets%20based%20on%20the%20in%20depth%20GPT%20handicap%20analysis.%0A%0AThanks!" class="cta-button" style="background: linear-gradient(135deg, #2563eb, #7c3aed); border: 1px solid rgba(147, 197, 253, 0.4);">
+                    ⭐ Upgrade
+                </a>
+            {% else %}
+                <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})&body=Hi%20Admin,%0A%0APlease%20grant%20my%20account%20({{ user.username }})%20VIP%20beta%20access%20to%20the%20Betsy%20analytics%20platform.%0A%0AThanks!" class="cta-button">
+                    ✉️ Contact Admin
+                </a>
+            {% endif %}
         </div>
     </div>
 </div>
@@ -160,9 +184,9 @@
 
     <div class="feature-card">
         <span class="feature-icon">🤖</span>
-        <h3 class="feature-title">Multi-Model AI Scoring</h3>
+        <h3 class="feature-title">Multi-Model AI Scoring & Handicap</h3>
         <p class="feature-desc">
-            Automated, instantaneous game scoring across OpenAI, Google Gemini, Claude, Grok, and GPT-OSS 120B with historical correlation tracking.
+            Automated, instantaneous game scoring across OpenAI, Google Gemini, Claude, Grok, and GPT-OSS 120B with detailed expert summaries and derivative recommendations.
         </p>
     </div>
 
@@ -177,15 +201,29 @@
 
 <div class="contact-card">
     <h2 style="font-size: 1.6rem; font-weight: 850; color: #ffffff; margin-bottom: 0.75rem;">
-        Private Service in Beta Mode
+        {% if is_upgrade %}
+            Unlock Betsy VIP Analysis & Derivatives
+        {% else %}
+            Private Service in Beta Mode
+        {% endif %}
     </h2>
-    <p style="color: var(--soft); font-size: 0.95rem; max-width: 580px; margin: 0 auto 1.5rem; line-height: 1.6;">
-        This is a private service currently in beta mode. Please contact the administrator if you need access.
+    <p style="color: var(--soft); font-size: 0.95rem; max-width: 640px; margin: 0 auto 1.5rem; line-height: 1.6;">
+        {% if is_upgrade %}
+            Upgrade to view betsyGPT's detailed mixture of expert handicap as well as each individual expert summary, as recomendations for highly profitable derritative bets based on the in depth GPT handicap analysis.
+        {% else %}
+            This is a private service currently in beta mode. Please contact the administrator if you need access.
+        {% endif %}
     </p>
     <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-        <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})" class="cta-button">
-            Request VIP Access
-        </a>
+        {% if is_upgrade %}
+            <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Upgrade%20Request%20({{ user.username }})&body=Hi%20Admin,%0A%0AI%20would%20like%20to%20upgrade%20my%20account%20({{ user.username }})%20to%20VIP%20to%20view%20betsyGPT%27s%20detailed%20mixture%20of%20expert%20handicap%20as%20well%20as%20each%20individual%20expert%20summary,%20as%20recommendations%20for%20highly%20profitable%20derivative%20bets%20based%20on%20the%20in%20depth%20GPT%20handicap%20analysis.%0A%0AThanks!" class="cta-button" style="background: linear-gradient(135deg, #2563eb, #7c3aed); font-size: 1.05rem; padding: 0.85rem 2.2rem; border: 1px solid rgba(147, 197, 253, 0.4);">
+                Upgrade
+            </a>
+        {% else %}
+            <a href="mailto:admin@gpt-bet.com?subject=Betsy%20VIP%20Beta%20Access%20Request%20({{ user.username }})" class="cta-button">
+                Request VIP Access
+            </a>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

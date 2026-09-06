@@ -40,9 +40,10 @@
                 {% if is_free %}
                     <a class="nav-link is-active" href="{% url 'board' %}">🔒 Beta Access</a>
                 {% elif is_public_paid %}
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}">📖 Glossary</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}{% if is_public_paid_preview %}?preview=public{% endif %}">Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}{% if is_public_paid_preview %}?preview=public{% endif %}">Historical Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}{% if is_public_paid_preview %}?preview=public{% endif %}">📖 Glossary</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}{% if is_public_paid_preview %}?preview=public{% endif %}" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #60a5fa;">🎯 <span>Betsy's Picks</span></a>
                 {% else %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>

@@ -1190,9 +1190,7 @@ def vsin_picks(request):
 
 @login_required
 def betsy_picks(request):
-    if is_public_paid_request(request):
-        return redirect("public_glossary")
-    if not is_vip_user(request.user, request):
+    if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
     limit = clamp_int(request.GET.get("limit", 200), 25, 500)
@@ -1480,6 +1478,11 @@ def betsy_picks(request):
         except Exception:
             analysis_url = f"/betsy/game/{gid}/analysis/?market={mkt}&pick={snap.pick}"
 
+        preview_arg = (request.GET.get("preview") or request.GET.get("view") or "").strip().lower()
+        if preview_arg:
+            delim = "&" if "?" in analysis_url else "?"
+            analysis_url = f"{analysis_url}{delim}preview={preview_arg}"
+
         all_rows.append({
             "mid": f"{gid}_{mkt}",
             "sports_data_id": gid,
@@ -1730,6 +1733,8 @@ def betsy_picks(request):
     last_refreshed_info = get_last_refreshed_info()
 
     context = {
+        "is_public_paid": is_public_paid_request(request),
+        "is_vip": is_vip_user(request.user, request),
         "rows": rows[:limit],
         "total_picks_summary": total_picks_summary,
         "tier_cards": tier_cards,
@@ -2099,6 +2104,15 @@ def analysis_history(snapshot, limit=8):
 def game_analysis_detail(request, sports_data_id, market, pick):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
+    if is_public_paid_request(request) or not is_vip_user(request.user, request):
+        return render(
+            request,
+            "sports/beta_access.html",
+            {
+                "is_upgrade": True,
+                "is_public_paid": True,
+            },
+        )
     if not validate_analysis_selection(market, pick):
         return render(request, "sports/analysis_invalid.html", status=404)
     try:
@@ -2236,6 +2250,15 @@ def render_preview_analysis(request, sports_data_id, market, pick):
 def analysis_snapshot_detail(request, snapshot_id):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
+    if is_public_paid_request(request) or not is_vip_user(request.user, request):
+        return render(
+            request,
+            "sports/beta_access.html",
+            {
+                "is_upgrade": True,
+                "is_public_paid": True,
+            },
+        )
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     return render_analysis_snapshot(request, snapshot, follow_latest=False)
 
@@ -2360,6 +2383,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
 
 @login_required
 def analysis_status(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     current = latest_snapshot(snapshot.sports_data_id, snapshot.market, snapshot.pick)
     from sports.analysis import is_game_in_progress, fetch_game_context, check_halftime_deep_think_in_progress
@@ -2451,6 +2476,8 @@ def analysis_status(request, snapshot_id):
 @login_required
 @require_POST
 def create_and_run_analysis(request, sports_data_id, market, pick):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     if not validate_analysis_selection(market, pick):
         return JsonResponse({"ok": False, "error": "Invalid market or pick."}, status=400)
     try:
@@ -2488,6 +2515,8 @@ def create_and_run_analysis(request, sports_data_id, market, pick):
 @login_required
 @require_POST
 def run_all_analysis(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     new_snapshot = create_snapshot(
         snapshot.sports_data_id,
@@ -2521,6 +2550,8 @@ def run_all_analysis(request, snapshot_id):
 @login_required
 @require_POST
 def retry_provider_analysis(request, snapshot_id, provider):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     if provider not in PROVIDERS:
         return JsonResponse({"ok": False, "error": "Unknown provider."}, status=400)
@@ -2531,6 +2562,8 @@ def retry_provider_analysis(request, snapshot_id, provider):
 @login_required
 @require_POST
 def refresh_game_data(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     refresh, created = queue_data_refresh(snapshot, request.user)
     return JsonResponse({"ok": True, "queued": created, "refresh_id": refresh.pk})
@@ -2539,6 +2572,8 @@ def refresh_game_data(request, snapshot_id):
 @login_required
 @require_POST
 def cancel_all_analysis(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     canceled = cancel_snapshot_analysis(snapshot)
     return JsonResponse({"ok": True, "canceled": canceled})
@@ -2547,6 +2582,8 @@ def cancel_all_analysis(request, snapshot_id):
 @login_required
 @require_POST
 def post_analysis_to_slack(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     if not snapshot.ai_summary:
         return JsonResponse(
@@ -2589,6 +2626,8 @@ def post_analysis_to_slack(request, snapshot_id):
 @login_required
 @require_POST
 def run_live_in_play(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
     try:
         data = json.loads(request.body.decode("utf-8")) if request.body else {}
@@ -2628,6 +2667,8 @@ def run_live_in_play(request, snapshot_id):
 @login_required
 @require_POST
 def run_live_in_play_game(request, sports_data_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     try:
         data = json.loads(request.body.decode("utf-8")) if request.body else {}
     except Exception:
