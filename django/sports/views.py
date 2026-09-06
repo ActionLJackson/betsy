@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
 
 from django.conf import settings
@@ -560,6 +560,9 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
         ("30", "Last 30 Days"),
+        ("2026_health_sep13", "🏈 Sep 13, 2026 (Next Sunday - NFL Week 1)"),
+        ("2026_health_sep10", "🏈 Sep 10, 2026 (Thursday - 49ers @ Rams)"),
+        ("2026_health_sep09", "🏈 Sep 09, 2026 (Wednesday - NFL Kickoff)"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
@@ -573,7 +576,22 @@ def _render_board(request, is_historical=False, is_beta=False):
             days_str = "14"
         selected_days = days_str
 
-        if days_str == "2025_health_nfl_nba":
+        if days_str == "2026_health_sep13":
+            selected_date = date(2026, 9, 13)
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str == "2026_health_sep10":
+            selected_date = date(2026, 9, 10)
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str == "2026_health_sep09":
+            selected_date = date(2026, 9, 9)
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str == "2025_health_nfl_nba":
             selected_date = date(2025, 12, 14)
             start_date = None
             end_date = None
@@ -597,8 +615,21 @@ def _render_board(request, is_historical=False, is_beta=False):
             selected_date = parse_board_date(request.GET.get("date"))
             start_date = None
             end_date = None
+            if selected_date == date(2026, 9, 13):
+                selected_days = "2026_health_sep13"
+            elif selected_date == date(2026, 9, 10):
+                selected_days = "2026_health_sep10"
+            elif selected_date == date(2026, 9, 9):
+                selected_days = "2026_health_sep09"
+            elif selected_date == date(2025, 12, 14):
+                selected_days = "2025_health_nfl_nba"
+            elif selected_date == date(2025, 12, 7):
+                selected_days = "2025_health_dec07"
 
         date_choices = [
+            ("2026-09-13", "🏈 September 13, 2026 (Next Sunday - NFL Week 1)"),
+            ("2026-09-10", "🏈 September 10, 2026 (Thursday - 49ers @ Rams)"),
+            ("2026-09-09", "🏈 September 09, 2026 (Wednesday - NFL Kickoff)"),
             ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
             ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
         ]
@@ -619,6 +650,9 @@ def _render_board(request, is_historical=False, is_beta=False):
             (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
             (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
+            ("2026-09-10", "🏈 September 10 (Thursday - 49ers @ Rams)"),
+            ("2026-09-09", "🏈 September 09 (Wednesday - NFL Kickoff)"),
+            ("2026-09-13", "🏈 September 13 (Next Sunday - NFL Week 1)"),
         ]
 
     # Filter selections
@@ -979,7 +1013,12 @@ def vsin_picks(request):
             else:
                 db_rows = list(VsinPick.objects.all().order_by("-created_at", "-mid"))
         else:
-            db_rows = list(VsinPick.objects.filter(Q(mid__in=markdown_mids) | Q(created_at__gte=timezone.now() - timedelta(days=3))).order_by("-created_at", "-mid")[:1000])
+            lookback_days = max(days_int, 7) if days_int > 0 else 0
+            if lookback_days > 0:
+                cutoff_dt = timezone.now() - timedelta(days=lookback_days)
+                db_rows = list(VsinPick.objects.filter(Q(mid__in=markdown_mids) | Q(created_at__gte=cutoff_dt)).order_by("-created_at", "-mid")[:1500])
+            else:
+                db_rows = list(VsinPick.objects.all().order_by("-created_at", "-mid")[:1500])
     except DatabaseError as exc:
         db_warning = f"VSiN pick table unavailable: {exc}"
         try:
@@ -1003,13 +1042,23 @@ def vsin_picks(request):
     # Batch fetch game contexts from sports.data
     games_map = {}
     if all_sd_ids:
+        score_cols = [
+            "id", "home_team", "away_team", "sport", "date",
+            "away_score", "home_score", "away_reg_score", "home_reg_score",
+            "status", "is_final", "close", "close_t", "close_ml", "total",
+            "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+            "close_spread_pk", "close_total_pk", "close_ml_pk",
+            "cover", "cover_t", "cover_ml",
+        ]
         with connection.cursor() as cur:
             cur.execute(
-                "SELECT id, home_team, away_team, sport FROM sports.data WHERE id = ANY(%s);",
+                f"SELECT {', '.join(score_cols)} FROM sports.data WHERE id = ANY(%s);",
                 (list(all_sd_ids),)
             )
-            for gid, h, a, s in cur.fetchall():
-                games_map[gid] = {"id": gid, "home_team": h, "away_team": a, "sport": s}
+            cols = [desc[0] for desc in cur.description]
+            for r in cur.fetchall():
+                row_dict = dict(zip(cols, r))
+                games_map[row_dict["id"]] = row_dict
 
     all_rows = merge_vsin_picks(markdown_rows, db_rows, games_map=games_map)
 
@@ -1241,13 +1290,31 @@ def betsy_picks(request):
         avg_score = round(sum(scores) / len(scores), 1)
 
         # Grade outcome against winning side
+        from .board import extract_game_result_score, check_live_covering
         spec = next((sp for sp in MARKET_SPECS if sp["key"] == mkt), None)
         line_val = first_present(raw, spec["line_fields"], mkt) if spec else None
+        if line_val is None and snap.selection_text:
+            if mkt == "total":
+                m = re.search(r'(?:over|under)\s+([\d.]+)', snap.selection_text, re.I)
+                if m:
+                    try:
+                        line_val = float(m.group(1))
+                    except (ValueError, TypeError):
+                        pass
+            elif mkt == "spread":
+                m = re.search(r'\(([+-]?\d+(?:\.\d+)?)\)', snap.selection_text)
+                if m:
+                    try:
+                        line_val = float(m.group(1))
+                    except (ValueError, TypeError):
+                        pass
+
         winning_side = grade_market_outcome(raw, mkt, line_val)
 
         result_label = "PENDING"
         result_class = "pending"
         result_bool = None
+        result_score = None
         if winning_side:
             if winning_side.lower() == "push":
                 result_label = "PUSH"
@@ -1261,6 +1328,18 @@ def betsy_picks(request):
                 result_label = "LOSS"
                 result_class = "loss"
                 result_bool = False
+            result_score = extract_game_result_score(raw, mkt)
+        else:
+            # Game is not final - check if live in-progress scores exist
+            live_status = check_live_covering(raw, mkt, snap.pick, line_val)
+            if live_status:
+                result_score = extract_game_result_score(raw, mkt)
+                if live_status == "covering":
+                    result_class = "pending-covering"
+                elif live_status == "failing":
+                    result_class = "pending-failing"
+                else:
+                    result_class = "pending-neutral"
 
         # Parse match_time from date (DATETIME string or datetime object)
         raw_date = raw.get("date")
@@ -1417,6 +1496,8 @@ def betsy_picks(request):
             "result_label": result_label,
             "result_class": result_class,
             "result_bool": result_bool,
+            "result_score": result_score,
+            "result_display": f"{result_label} ({result_score})" if result_score else result_label,
             "odds": odds,
             "units": units,
             "risk": risk,
@@ -1605,9 +1686,24 @@ def betsy_picks(request):
         rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
 
     # Sort rows
-    selected_sort = request.GET.get("sort") or "score_desc"
+    selected_sort = request.GET.get("sort") or "date_desc"
+    min_dt = datetime.min.replace(tzinfo=dt_timezone.utc)
+    max_dt = datetime.max.replace(tzinfo=dt_timezone.utc)
+
+    def _created_at_sort_key(r, fallback):
+        ca = r.get("created_at")
+        if not ca:
+            return fallback
+        return ca if timezone.is_aware(ca) else timezone.make_aware(ca, dt_timezone.utc)
+
+    def _match_dt_sort_key(r, fallback):
+        md = r.get("match_datetime")
+        if not md:
+            return fallback
+        return md if timezone.is_aware(md) else timezone.make_aware(md, dt_timezone.utc)
+
     if selected_sort == "date_asc":
-        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or ""))
+        rows.sort(key=lambda r: (_created_at_sort_key(r, max_dt), r.get("mid") or ""))
     elif selected_sort == "score_desc":
         rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
     elif selected_sort == "score_asc":
@@ -1615,16 +1711,16 @@ def betsy_picks(request):
     elif selected_sort == "sport_asc":
         rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or ""))
     elif selected_sort == "match_time_asc":
-        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or ""))
+        rows.sort(key=lambda r: (_match_dt_sort_key(r, max_dt), r.get("mid") or ""))
     elif selected_sort == "match_time_desc":
-        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.min, r.get("mid") or ""), reverse=True)
+        rows.sort(key=lambda r: (_match_dt_sort_key(r, min_dt), r.get("mid") or ""), reverse=True)
     else:  # date_desc
-        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or ""), reverse=True)
+        rows.sort(key=lambda r: (_created_at_sort_key(r, min_dt), r.get("mid") or ""), reverse=True)
 
     sort_choices = [
+        ("date_desc", "Date Added (Newest)"),
         ("score_desc", "Avg Score (High to Low)"),
         ("score_asc", "Avg Score (Low to High)"),
-        ("date_desc", "Date Added (Newest)"),
         ("date_asc", "Date Added (Oldest)"),
         ("match_time_asc", "Match Time (Earliest First)"),
         ("match_time_desc", "Match Time (Latest First)"),
@@ -2092,6 +2188,12 @@ def render_preview_analysis(request, sports_data_id, market, pick):
     in_progress = is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(sports_data_id, game=game)
 
+    from .board import compute_game_outcome
+    eval_game = {**(game or {}), **(context_data or {})}
+    spec = next((sp for sp in MARKET_SPECS if sp["key"] == market), None)
+    line_val = first_present(eval_game, spec["line_fields"], market) if spec and eval_game else None
+    final_result = compute_game_outcome(eval_game, market, pick, line_val)
+
     is_public_paid = is_public_paid_request(request)
     if is_public_paid:
         from .board import sanitize_board_row_for_public
@@ -2119,6 +2221,7 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "is_preview": True,
         "is_in_progress": in_progress,
         "deep_think_in_progress": deep_think_in_progress,
+        "final_result": final_result,
         "sports_data_id": sports_data_id,
         "market": market,
         "pick": pick,
@@ -2160,6 +2263,27 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         game=current_game or game,
         snapshot=snapshot,
     )
+
+    from .board import compute_game_outcome
+    eval_game = {**(game or {}), **(current_game or {})}
+    spec = next((sp for sp in MARKET_SPECS if sp["key"] == snapshot.market), None)
+    line_val = first_present(eval_game, spec["line_fields"], snapshot.market) if spec and eval_game else None
+    if line_val is None and snapshot.selection_text:
+        if snapshot.market == "total":
+            m = re.search(r'(?:over|under)\s+([\d.]+)', snapshot.selection_text, re.I)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+        elif snapshot.market == "spread":
+            m = re.search(r'\(([+-]?\d+(?:\.\d+)?)\)', snapshot.selection_text)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+    final_result = compute_game_outcome(eval_game, snapshot.market, snapshot.pick, line_val)
 
     vsin_picks = []
     if game and (game.get("id") or snapshot.sports_data_id):
@@ -2224,6 +2348,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "follow_latest": follow_latest,
         "is_in_progress": in_progress,
         "deep_think_in_progress": deep_think_in_progress,
+        "final_result": final_result,
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
         "run_in_play_url": reverse("run_live_in_play", args=[snapshot.id]) if snapshot.id else "",
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
@@ -2253,6 +2378,27 @@ def analysis_status(request, snapshot_id):
         snapshot=snapshot,
     )
 
+    from .board import compute_game_outcome
+    eval_game = {**(game or {}), **(current_game or {})}
+    spec = next((sp for sp in MARKET_SPECS if sp["key"] == snapshot.market), None)
+    line_val = first_present(eval_game, spec["line_fields"], snapshot.market) if spec and eval_game else None
+    if line_val is None and snapshot.selection_text:
+        if snapshot.market == "total":
+            m = re.search(r'(?:over|under)\s+([\d.]+)', snapshot.selection_text, re.I)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+        elif snapshot.market == "spread":
+            m = re.search(r'\(([+-]?\d+(?:\.\d+)?)\)', snapshot.selection_text)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+    final_result = compute_game_outcome(eval_game, snapshot.market, snapshot.pick, line_val)
+
     live_in_play_qs = LiveInPlayAnalysis.objects.filter(
         Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
     ).order_by("-created_at")
@@ -2277,6 +2423,7 @@ def analysis_status(request, snapshot_id):
             "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
             "is_in_progress": in_progress,
             "deep_think_in_progress": deep_think_in_progress,
+            "final_result": final_result,
             "providers": provider_payloads(snapshot),
             "average_score": average_latest_score(snapshot),
             "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),

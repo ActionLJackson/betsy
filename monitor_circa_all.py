@@ -9,6 +9,8 @@ import sys
 import os
 import gzip
 
+from dk_splits_db import parse_vsin_section_date
+
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
 except Exception as e:
@@ -154,110 +156,136 @@ for container in all_sports_containers:
     if not table:
         continue
         
-    thead = table.find('thead')
-    tbody = table.find('tbody')
-    if not thead or not tbody:
-        continue
-
-    sport_name_th = thead.find('th', class_='sp-sport-name')
-    if not sport_name_th:
-        continue
-    
-    sport_id = ""
-    current_year = dt.datetime.now().year
-    date = dt.datetime.now().date()
-    
-    try:
-        # Extract "NBA - Sunday, Mar 29" logic
-        full_span = sport_name_th.find('span', class_='sp-short')
-        date_str = full_span.text.strip() if full_span else ""
-        link = sport_name_th.find('a')
-        if link:
-            # Get "NBA" from "NBA - Sunday, Mar 29Mar 29"
-            sport_id = link.text.split('-')[0].strip()
-            
-        if date_str:
-            # "Sunday, Mar 29" -> "Mar 29"
-            clean_date = date_str.split(',')[1].strip() if ',' in date_str else date_str
-            date = dt.datetime.strptime(clean_date + " " + str(current_year), "%b %d %Y")
-        
-        print()
-        print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
-    except Exception as e:
-        print("Error parsing header:", e)
-
-    query = "UPDATE sports.data SET tickets_circa=%s, tickets_circa_t=%s, tickets_circa_ml=%s, cash_circa=%s, cash_circa_t=%s, cash_circa_ml=%s where dk_id=%s returning id"
-
-    # Iterate through rows in pairs (Away row, then Home row)
-    all_rows = tbody.find_all('tr', class_='sp-row')
-    for i in range(0, len(all_rows), 2):
-        try:
-            away_row = all_rows[i]
-            home_row = all_rows[i+1]
-            
-            away_data = away_row.find_all('td')
-            home_data = home_row.find_all('td')
-            
-            if len(away_data) < 11: continue
-
-            # Get Game ID and Team Names
-            gameid = "n/a"
-            btn = away_row.find('button', class_='sp-act-history')
-            if btn and btn.has_attr('data-gamecode'):
-                gameid = btn['data-gamecode']
-            
-            # Find team links
-            away_team_link = away_row.find('a', class_='sp-team-link')
-            home_team_link = home_row.find('a', class_='sp-team-link')
-            
-            if not away_team_link or not home_team_link:
-                continue
-                
-            away_team = away_team_link.text.strip()
-            home_team = home_team_link.text.strip()
-            
-            # Clean names for specific sports
-            if sport_id in ["NFL", "NBA"]:
-                away_team = away_team.split()[-1]
-                home_team = home_team.split()[-1]
-            elif sport_id == "MLB":
-                away_team = translate_team_name_to_code(away_team)
-                home_team = translate_team_name_to_code(home_team)
-            elif sport_id == "NHL":
-                away_team = away_team.split()[0]
-                home_team = home_team.split()[0]
-            else:
-                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
-
-            # Extract Percentages
-            # Spread: Handle (3), Bets (4)
-            handle_rl = parse_perc(away_data[3].text)
-            tickets_rl = parse_perc(away_data[4].text)
-            
-            # Total: Handle (6), Bets (7)
-            handle_total = parse_perc(away_data[6].text)
-            tickets_total = parse_perc(away_data[7].text)
-            
-            # Moneyline: Handle (9), Bets (10)
-            handle_ml = parse_perc(away_data[9].text)
-            tickets_ml = parse_perc(away_data[10].text)
-
-            print("game: {} @ {} dkid: {} date: {} tickets_rl: {} tickets_total: {} tickets_ml: {} handle_rl: {} handle_total: {} handle_ml: {}".format(away_team, home_team, gameid, date, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml))
-
-            
-            # Execute Update
-            cur.execute(query, (tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml, gameid))
-            
-            if cur.rowcount > 0:
-                res = cur.fetchone()
-                print("Circa Update Successful! DB ID:", res[0])
-            else:
-                print("No record found in DB to update.")
-
-        except Exception as e:
-            print("Error processing row pair:", e)
+    for thead in table.find_all('thead'):
+        tbody = thead.find_next_sibling('tbody')
+        if not tbody:
             continue
+
+        sport_name_th = thead.find('th', class_='sp-sport-name') or thead.find('th')
+        if not sport_name_th:
+            continue
+        
+        sport_id = "ALL"
+        date = dt.datetime.now().date()
+        
+        try:
+            link = sport_name_th.find('a')
+            if link:
+                sport_id = link.text.split('-')[0].strip()
+            date = parse_vsin_section_date(sport_name_th)
+            print()
+            print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
+        except Exception as e:
+            print("Error parsing header:", e)
+
+        query = """
+        UPDATE sports.data
+        SET tickets_circa = %s,
+            tickets_circa_t = %s,
+            tickets_circa_ml = %s,
+            cash_circa = %s,
+            cash_circa_t = %s,
+            cash_circa_ml = %s
+        WHERE id = (
+            SELECT id
+            FROM sports.data
+            WHERE (
+                (%s IS NOT NULL AND %s != 'n/a' AND dk_id = %s)
+                OR (
+                    date::date = %s::date
+                    AND (UPPER(sport) = UPPER(%s) OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3))
+                    AND (
+                        (away_team = %s AND home_team = %s)
+                        OR (away_team ILIKE %s AND home_team ILIKE %s)
+                    )
+                )
+            )
+            ORDER BY
+                CASE WHEN %s IS NOT NULL AND %s != 'n/a' AND dk_id = %s THEN 0 ELSE 1 END,
+                id ASC
+            LIMIT 1
+        )
+        RETURNING id;
+        """
+
+        # Iterate through rows in pairs (Away row, then Home row)
+        all_rows = tbody.find_all('tr', class_='sp-row')
+        for i in range(0, len(all_rows), 2):
+            try:
+                away_row = all_rows[i]
+                home_row = all_rows[i+1]
+                
+                away_data = away_row.find_all('td')
+                home_data = home_row.find_all('td')
+                
+                if len(away_data) < 11: continue
+
+                # Get Game ID and Team Names
+                gameid = "n/a"
+                btn = away_row.find('button', class_='sp-act-history')
+                if btn and btn.has_attr('data-gamecode'):
+                    gameid = btn['data-gamecode']
+                
+                # Find team links
+                away_team_link = away_row.find('a', class_='sp-team-link')
+                home_team_link = home_row.find('a', class_='sp-team-link')
+                
+                if not away_team_link or not home_team_link:
+                    continue
+                    
+                away_team = away_team_link.text.strip()
+                home_team = home_team_link.text.strip()
+                
+                # Clean names for specific sports
+                if sport_id in ["NFL", "NBA"]:
+                    away_team = away_team.split()[-1]
+                    home_team = home_team.split()[-1]
+                elif sport_id == "MLB":
+                    away_team = translate_team_name_to_code(away_team)
+                    home_team = translate_team_name_to_code(home_team)
+                elif sport_id == "NHL":
+                    away_team = away_team.split()[0]
+                    home_team = home_team.split()[0]
+                else:
+                    away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                    home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+
+                # Extract Percentages
+                # Spread: Handle (3), Bets (4)
+                handle_rl = parse_perc(away_data[3].text)
+                tickets_rl = parse_perc(away_data[4].text)
+                
+                # Total: Handle (6), Bets (7)
+                handle_total = parse_perc(away_data[6].text)
+                tickets_total = parse_perc(away_data[7].text)
+                
+                # Moneyline: Handle (9), Bets (10)
+                handle_ml = parse_perc(away_data[9].text)
+                tickets_ml = parse_perc(away_data[10].text)
+
+                game_date_str = date.strftime('%Y-%m-%d') if hasattr(date, 'strftime') else str(date)
+                print("game: {} @ {} dkid: {} date: {} tickets_rl: {} tickets_total: {} tickets_ml: {} handle_rl: {} handle_total: {} handle_ml: {}".format(away_team, home_team, gameid, game_date_str, tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml))
+
+                g_date = date.date() if isinstance(date, dt.datetime) else date
+                cur.execute(query, (
+                    tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml,
+                    gameid, gameid, gameid,
+                    g_date,
+                    sport_id, sport_id,
+                    away_team, home_team,
+                    f"%{away_team}%", f"%{home_team}%",
+                    gameid, gameid, gameid
+                ))
+                
+                if cur.rowcount > 0:
+                    res = cur.fetchone()
+                    print("Circa Update Successful! DB ID:", res[0])
+                else:
+                    print("No record found in DB to update.")
+
+            except Exception as e:
+                print("Error processing row pair:", e)
+                continue
             
        
 

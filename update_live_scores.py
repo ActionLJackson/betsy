@@ -6,10 +6,14 @@ Sources supported:
 2. ESPN Scoreboard API for WNBA, NBA, NFL, NHL, College Football, College Basketball.
 3. SportsBettingDime (SBD) API for schedule and status.
 4. SofaScore for Tennis, Soccer, and other global sports.
+5. --pikkit: use stored Pikkit IDs only, bypassing all other providers.
 
 When sport is ALL, SOC (soccer) is filtered out to avoid blasting servers.
 For soccer games, in-progress games are ignored and final scores are only updated if
 the game has a confirmed non-00:00:00 start time.
+
+Recovery: ./update_live_scores.py --date=2026-09-05 --pikkit
+Pikkit always fetches fresh data (no disk cache). Add --force to recheck final rows.
 """
 
 import argparse
@@ -285,6 +289,113 @@ def is_soccer_sport(sport_name):
     return sp in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sp.startswith('SOC')
 
 
+class PikkitScoreSource:
+    """Fetch each stored ID once, with the shared lock and request spacing."""
+
+    def __init__(self, conn):
+        from pikkit_get_league import load_dotenv as load_pikkit_env
+        from pikkit_splits.import_to_pgsql import load_team_translations_map
+
+        load_pikkit_env()
+        self.session_id = os.environ.get('PIKKIT_SESSION_ID')
+        self.translations = load_team_translations_map(conn)
+        self.cache = {}
+        self.disabled = not self.session_id
+        if self.disabled:
+            print('   [Pikkit] PIKKIT_SESSION_ID is missing; no requests will be made.')
+
+    def scores(self, event_id, sport, home, away):
+        import requests
+        from pikkit_get_league import get_pikkit_headers, decrypt_pikkit_payload
+        from pikkit_lock import pikkit_lock, enforce_pikkit_rate_limit
+
+        if event_id not in self.cache:
+            if self.disabled:
+                return None
+            self.cache[event_id] = None
+            with pikkit_lock(blocking=True, timeout=20, caller='update_live_scores'):
+                enforce_pikkit_rate_limit(min_interval=9.0)
+                response = requests.get(
+                    f'https://prod-website.pikkit.app/event/foryou/{event_id}',
+                    headers=get_pikkit_headers(self.session_id), timeout=30,
+                )
+                if response.status_code in (401, 403, 429):
+                    self.disabled = True
+                    print(f'   [Pikkit] HTTP {response.status_code}; stopping Pikkit requests for this run.')
+                    return None
+                response.raise_for_status()
+                self.cache[event_id] = decrypt_pikkit_payload(response.text.strip('"'))
+        payload = self.cache[event_id]
+        if not payload:
+            return None
+        return pikkit_score_result(payload, event_id, sport, home, away, self.translations)
+
+
+def pikkit_score_result(payload, event_id, sport, home, away, translations):
+    """Reuse Pikkit's score parser, validating ID and home/away orientation."""
+    from pikkit_refresh_event import extract_scores_and_status
+    from pikkit_splits.import_to_pgsql import match_team
+
+    info = payload.get('info') or {}
+    if str(info.get('_id') or '') != str(event_id):
+        raise ValueError('Pikkit returned a missing or different event ID')
+    teams = info.get('event_info') or {}
+    candidates = [home, away]
+    matched_home = match_team((teams.get('home') or {}).get('full'), candidates, sport, translations)
+    matched_away = match_team((teams.get('away') or {}).get('full'), candidates, sport, translations)
+    if (matched_home, matched_away) == (home, away):
+        reversed_sides = False
+    elif (matched_home, matched_away) == (away, home):
+        reversed_sides = True
+    else:
+        raise ValueError('Pikkit teams could not be matched safely to this row')
+
+    values = extract_scores_and_status(payload, sport)
+    if values['status'] not in ('finished', 'inprogress', 'halftime', 'notstarted'):
+        raise ValueError(f"Pikkit status is not scoreable: {values['status']}")
+    if values['status'] != 'notstarted':
+        if values['home_score'] is None or values['away_score'] is None:
+            raise ValueError('Pikkit has no complete score pair')
+        if sport.upper() in ('TEN', 'TENNIS'):
+            context = info.get('event_context') or {}
+            for side in ('home', 'away'):
+                scoring = (context.get(side) or {}).get('scoring')
+                if not isinstance(scoring, list) or not scoring:
+                    raise ValueError('Pikkit tennis set-by-set games are missing')
+                scores = [p.get('score') if isinstance(p, dict) else p for p in scoring]
+                if any(not isinstance(s, (int, float)) or s < 0 for s in scores):
+                    raise ValueError('Pikkit tennis set-by-set games are invalid')
+                values[f'{side}_score'] = int(sum(scores))
+        else:
+            # Pikkit may publish a final total while period scoring is still stale.
+            # Only infer regulation/OT from a breakdown that reconciles to both totals.
+            context = info.get('event_context') or {}
+            complete_periods = True
+            for side in ('home', 'away'):
+                scoring = (context.get(side) or {}).get('scoring')
+                if not isinstance(scoring, list) or not scoring:
+                    complete_periods = False
+                    break
+                try:
+                    period_total = sum(int(p['score'] if isinstance(p, dict) else p) for p in scoring)
+                except (KeyError, TypeError, ValueError):
+                    complete_periods = False
+                    break
+                if period_total != values[f'{side}_score']:
+                    complete_periods = False
+            if not complete_periods:
+                values.update(home_reg_score=None, away_reg_score=None, is_overtime=None)
+
+    if reversed_sides:
+        for suffix in ('score', 'reg_score'):
+            values[f'home_{suffix}'], values[f'away_{suffix}'] = values[f'away_{suffix}'], values[f'home_{suffix}']
+    start = info.get('start_time')
+    dt_est = None
+    if start:
+        dt_est = datetime.datetime.fromisoformat(start.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+    return dict(values, source='Pikkit', status_type=values['status'], dt_est=dt_est)
+
+
 def has_active_started_games(target_date=None, sport="ALL", conn=None):
     """
     Quick SQL-only check to see if any games have started (date <= NOW() + 5m)
@@ -334,7 +445,7 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
             conn.close()
 
 
-def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, only_started=False, force=False):
+def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, only_started=False, force=False, pikkit=False):
     """
     Updates live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore for a given sport and date.
     
@@ -344,6 +455,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     :param conn: Existing psycopg2 connection or None.
     :param only_started: If True, only check games that have started (date <= NOW() + 5m) and are not final.
     :param force: If True, re-check even games that are already final.
+    :param pikkit: If True, use only stored Pikkit IDs and skip all other providers.
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
@@ -421,26 +533,29 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     print(f"Sport: {sport_filter} (is_all: {is_all}) | Target Date: {target_date}", flush=True)
     print(f"Pending/Live Games to Check: {len(games)} (only_started={only_started})", flush=True)
     print(f"Dry Run: {dry_run}\n", flush=True)
+    if pikkit:
+        print('Provider: Pikkit only (fresh requests; disk caches ignored)', flush=True)
 
     # Detect distinct sports present in candidate games
     active_sports = {g[1].upper().strip() for g in games if g[1]}
 
-    session = get_sofascore_session()
+    session = None if pikkit else get_sofascore_session()
+    pikkit_source = PikkitScoreSource(conn) if pikkit else None
 
     # Pre-fetch sport-specific API batches (only for sports with pending games)
     mlb_cache = {}
-    if any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL'):
+    if not pikkit and (any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL')):
         mlb_cache = fetch_mlb_live_scores(target_date)
 
     espn_caches = {}
     sports_to_fetch_espn = {s for s in active_sports if s in ESPN_SPORT_MAP} if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
-    if sports_to_fetch_espn:
+    if sports_to_fetch_espn and not pikkit:
         espn_session = cffi_requests.Session(impersonate='chrome120')
         for esp_sport in sports_to_fetch_espn:
             espn_caches[esp_sport] = fetch_espn_live_scores(esp_sport, target_date, session=espn_session)
 
     sbd_cache = {}
-    if not is_all and sport_filter in SBD_SPORT_MAP:
+    if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP:
         sbd_cache = fetch_sbd_events(sport_filter)
 
     sr_tennis_events = []
@@ -471,6 +586,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
             home_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_reg_score END,
             away_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_reg_score END,
+            is_overtime = COALESCE(%s, is_overtime),
             status_updated_at = CASE
                 WHEN %s IS NOT NULL AND %s <> ''
                      AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
@@ -500,6 +616,18 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         print(f"[{idx}/{len(games)}] ID {gid} | [{g_sport}] {home} vs {away}{dh_str}...")
 
         result = None
+
+        if pikkit:
+            if not pk_id or not pk_id.strip():
+                print('   -> Skipped: no stored Pikkit ID.')
+                continue
+            try:
+                result = pikkit_source.scores(pk_id, g_sport_up, home, away)
+            except Exception as exc:
+                print(f'   -> Pikkit lookup failed: {exc}')
+            if not result:
+                print('   -> No usable Pikkit scores; leaving row unchanged.')
+                continue
 
         # 0. Check Sportradar Tennis cache (DISABLED FOR NOW)
         # if g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA') and sr_tennis_events:
@@ -661,16 +789,25 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                             a_score, a_score,
                             h_reg, h_reg,
                             a_reg, a_reg,
+                            result.get('is_overtime'),
                             status_type, status_type, status_type,
                             status_type, status_type, status_type,
                             gid,
                         ),
                     )
                     if is_final is True:
+                        use_savepoint = not conn.autocommit
+                        if use_savepoint:
+                            cur.execute('SAVEPOINT grade_game')
                         try:
                             cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
                         except Exception as grade_err:
+                            if use_savepoint:
+                                cur.execute('ROLLBACK TO SAVEPOINT grade_game')
                             print(f"   -> Grading warning for game {gid}: {grade_err}")
+                        finally:
+                            if use_savepoint:
+                                cur.execute('RELEASE SAVEPOINT grade_game')
                     conn.commit()
                     updated_count += 1
                 except psycopg2.errors.UniqueViolation:
@@ -769,13 +906,14 @@ def main():
     parser.add_argument("--only-started", action="store_true", default=False, help="Only check games that have started (date <= NOW() + 5m) and are not marked final.")
     parser.add_argument("--force", action="store_true", default=False, help="Force re-checking scores even for finalized games.")
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
+    parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
     args = parser.parse_args()
 
     tdate = None
     if args.date:
         tdate = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run, only_started=args.only_started, force=args.force)
+    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run, only_started=args.only_started, force=args.force, pikkit=args.pikkit)
 
 
 if __name__ == "__main__":

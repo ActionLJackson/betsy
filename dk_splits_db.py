@@ -151,13 +151,25 @@ def extract_dk_home_lines(away_data, home_data):
 
 
 def ensure_dk_line_columns(cursor):
-    for statement in DK_LINE_SCHEMA_STATEMENTS:
-        cursor.execute(statement)
+    cursor.execute("""
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'sports' AND table_name = 'data' AND column_name = 'line_spread_dk'
+        LIMIT 1
+    """)
+    if not cursor.fetchone():
+        for statement in DK_LINE_SCHEMA_STATEMENTS:
+            cursor.execute(statement)
 
 
 def ensure_sbd_split_columns(cursor):
-    for statement in SBD_SPLIT_SCHEMA_STATEMENTS:
-        cursor.execute(statement)
+    cursor.execute("""
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'sports' AND table_name = 'data' AND column_name = 'tickets_sbd'
+        LIMIT 1
+    """)
+    if not cursor.fetchone():
+        for statement in SBD_SPLIT_SCHEMA_STATEMENTS:
+            cursor.execute(statement)
 
 
 def parse_vsin_section_date(header_cell, now=None):

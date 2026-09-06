@@ -3941,9 +3941,9 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("High Conviction", content)
         self.assertIn("6.00 – 7.74", content)
         self.assertIn("Solid Value", content)
-        self.assertIn("4.50 – 5.99", content)
+        self.assertIn("5.00 – 5.99", content)
         self.assertIn("Neutral", content)
-        self.assertIn("1.00 – 4.49", content)
+        self.assertIn("1.00 – 4.99", content)
         self.assertIn("Fade", content)
 
         # Must keep Total Picks card
@@ -4012,6 +4012,116 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("vsin-date-text", content)
         self.assertIn("Aug 30", content)
         self.assertIn("7:05 PM ET", content)
+
+
+class ScoreDisplayAndLiveCoveringTests(TestCase):
+    def test_extract_game_result_score_standard_sports(self):
+        from sports.board import extract_game_result_score
+
+        # NFL / standard sides
+        raw = {"away_score": 28, "home_score": 21, "sport": "NFL"}
+        self.assertEqual(extract_game_result_score(raw, "spread"), "28-21")
+        self.assertEqual(extract_game_result_score(raw, "moneyline"), "28-21")
+        self.assertEqual(extract_game_result_score(raw, "total"), "Total: 49")
+
+    def test_extract_game_result_score_tennis(self):
+        from sports.board import extract_game_result_score
+
+        # Tennis sets vs games
+        raw = {
+            "away_score": 19,
+            "home_score": 14,
+            "away_reg_score": 2,
+            "home_reg_score": 1,
+            "sport": "TEN",
+        }
+        # Moneyline shows sets
+        self.assertEqual(extract_game_result_score(raw, "moneyline"), "2-1")
+        # Spread shows games
+        self.assertEqual(extract_game_result_score(raw, "spread"), "19-14")
+        # Total shows total games
+        self.assertEqual(extract_game_result_score(raw, "total"), "Total: 33")
+
+    def test_check_live_covering_spread_and_ml(self):
+        from sports.board import check_live_covering
+
+        # Home -3.5, currently Home 24, Away 14 -> Diff: (24 - 3.5) - 14 = 6.5 > 0 -> Home covering, Away failing
+        raw = {"away_score": 14, "home_score": 24, "sport": "CFB"}
+        self.assertEqual(check_live_covering(raw, "spread", "home", -3.5), "covering")
+        self.assertEqual(check_live_covering(raw, "spread", "away", 3.5), "failing")
+        self.assertEqual(check_live_covering(raw, "moneyline", "home"), "covering")
+        self.assertEqual(check_live_covering(raw, "moneyline", "away"), "failing")
+        # Totals are always neutral
+        self.assertEqual(check_live_covering(raw, "total", "over", 45.5), "neutral")
+        self.assertEqual(check_live_covering(raw, "total", "under", 45.5), "neutral")
+
+    def test_check_live_covering_tennis_sets(self):
+        from sports.board import check_live_covering
+
+        # Tennis: Away leads 1-0 in sets
+        raw = {
+            "away_score": 6,
+            "home_score": 3,
+            "away_reg_score": 1,
+            "home_reg_score": 0,
+            "sport": "TEN",
+        }
+        self.assertEqual(check_live_covering(raw, "moneyline", "away"), "covering")
+        self.assertEqual(check_live_covering(raw, "moneyline", "home"), "failing")
+
+    def test_compute_game_outcome_in_progress_and_final(self):
+        from sports.board import compute_game_outcome
+
+        # In-progress game
+        raw_live = {
+            "away_team": "Celtics",
+            "home_team": "Lakers",
+            "away_score": 85,
+            "home_score": 92,
+            "is_final": False,
+            "sport": "NBA",
+        }
+        res_live = compute_game_outcome(raw_live, "spread", "home", -4.5)
+        self.assertEqual(res_live["is_final"], False)
+        self.assertEqual(res_live["result_class"], "pending-covering")
+        self.assertEqual(res_live["short_score"], "85-92")
+
+        # Final game
+        raw_final = {
+            "away_team": "Chiefs",
+            "home_team": "Eagles",
+            "away_score": 38,
+            "home_score": 35,
+            "is_final": True,
+            "sport": "NFL",
+        }
+        res_final = compute_game_outcome(raw_final, "spread", "away", 1.5)
+        self.assertEqual(res_final["is_final"], True)
+        self.assertEqual(res_final["result_label"], "WIN")
+        self.assertEqual(res_final["result_class"], "win")
+        self.assertEqual(res_final["short_score"], "38-35")
+
+    def test_vsin_markdown_score_parsing(self):
+        from sports.vsin import parse_vsin_pair, build_row
+
+        meta = ["[NFL](url)", "Expert Name - Show Name", "", "DraftKings"]
+        picks_side = ["49 - 14 --- WIN", "Chiefs -3.5"]
+        parsed = parse_vsin_pair(meta, picks_side)
+        self.assertEqual(parsed["result_label"], "WIN")
+        self.assertEqual(parsed["result_score"], "49-14")
+
+        row = build_row(parsed, None, None)
+        self.assertEqual(row["result_display"], "WIN (49-14)")
+
+        # Single total score: "28 --- LOSS"
+        picks_tot = ["28 --- LOSS", "Total Over 35"]
+        parsed_tot = parse_vsin_pair(meta, picks_tot)
+        self.assertEqual(parsed_tot["result_label"], "LOSS")
+        self.assertEqual(parsed_tot["result_score"], "28")
+
+        row_tot = build_row(parsed_tot, None, None)
+        self.assertEqual(row_tot["result_display"], "LOSS (Total: 28)")
+
 
 
 

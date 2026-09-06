@@ -3,6 +3,63 @@
 
 {% block title %}{{ snapshot.selection_text }} | Betsy{% endblock %}
 
+{% block extra_head %}
+<style>
+.vsin-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    vertical-align: middle;
+}
+.vsin-badge-win {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.5);
+}
+.vsin-badge-loss {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+.vsin-badge-push {
+    background: rgba(234, 179, 8, 0.2);
+    color: #facc15;
+    border: 1px solid rgba(234, 179, 8, 0.5);
+}
+.vsin-badge-pending {
+    background: rgba(100, 116, 139, 0.2);
+    color: #94a3b8;
+    border: 1px solid #475569;
+}
+.vsin-badge-pending-covering {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.5);
+}
+.vsin-badge-pending-failing {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+.vsin-badge-pending-neutral {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+}
+.final-score-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0.45rem 0 0.65rem;
+    flex-wrap: wrap;
+}
+</style>
+{% endblock %}
+
 {% block content %}
 <div
     class="analysis-detail"
@@ -26,12 +83,28 @@
                 <span class="pill">{{ snapshot.get_market_display }}</span>
             </div>
             <h1>{{ game.away_team }} <span>@</span> {{ game.home_team }}</h1>
+            <div class="final-score-banner" data-final-score-banner style="{% if not final_result or not final_result.score_display %}display: none;{% endif %}">
+                <span data-final-status-pill class="pill" style="font-weight: 800; font-size: 0.78rem; background: {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.2){% else %}rgba(245, 158, 11, 0.2){% endif %}; color: {% if final_result and final_result.is_final %}#60a5fa{% else %}#fbbf24{% endif %}; border: 1px solid {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.4){% else %}rgba(245, 158, 11, 0.4){% endif %};">
+                    {% if final_result and final_result.is_final %}FINAL{% else %}IN PROGRESS{% endif %}
+                </span>
+                <span data-final-score-text style="font-size: 1.05rem; font-weight: 700; color: #f8fafc;">
+                    {{ final_result.score_display|default:"" }}
+                </span>
+                <span data-final-result-badge class="vsin-badge vsin-badge-{{ final_result.result_class|default:'pending' }}" style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px; {% if not final_result or not final_result.result_label or final_result.result_label == 'PENDING' %}display: none;{% endif %}">
+                    {{ final_result.result_label|default:"" }}
+                </span>
+            </div>
             <div class="selection-line">
                 <span>Selected play</span>
                 <strong>{{ snapshot.selection_text }}</strong>
                 {% if selected_market.combined_gap_label %}
                     <span class="gap-value detail-gap {% if selected_market.combined_gap > 0 %}gap-positive{% elif selected_market.combined_gap < 0 %}gap-negative{% endif %}">
                         {{ selected_market.combined_gap_label }}
+                    </span>
+                {% endif %}
+                {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
+                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.82rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 0.35rem;">
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
                     </span>
                 {% endif %}
             </div>
@@ -320,6 +393,14 @@
                     Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{ super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
                 </div>
                 {% endif %}
+                {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
+                <div style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem;">
+                    <span style="color: #94a3b8; font-weight: 600;">Prediction Result:</span>
+                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px;">
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
+                    </span>
+                </div>
+                {% endif %}
             </div>
         </div>
 
@@ -334,6 +415,11 @@
                     <div style="display: flex; align-items: center; gap: 0.65rem;">
                         <span style="font-size: 0.85rem; color: #94a3b8;">Consensus Rating:</span>
                         <span class="pill" style="font-size: 0.95rem; font-weight: 800; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 12px; border-radius: 6px;" data-public-moe-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</span>
+                        {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
+                        <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.85rem; font-weight: 800; padding: 3px 8px; border-radius: 4px;">
+                            {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
+                        </span>
+                        {% endif %}
                     </div>
                 </div>
 

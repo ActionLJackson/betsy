@@ -174,6 +174,28 @@ async function pollAnalysis() {
             renderLiveInPlayAnalyses(data.live_in_play_analyses);
         }
 
+        if (data.final_result) {
+            const banner = document.querySelector("[data-final-score-banner]");
+            if (banner) {
+                banner.style.display = "flex";
+                const statusPill = banner.querySelector("[data-final-status-pill]");
+                if (statusPill) {
+                    statusPill.textContent = data.final_result.is_final ? "FINAL" : "IN PROGRESS";
+                    statusPill.style.background = data.final_result.is_final ? "rgba(59, 130, 246, 0.2)" : "rgba(245, 158, 11, 0.2)";
+                    statusPill.style.color = data.final_result.is_final ? "#60a5fa" : "#fbbf24";
+                    statusPill.style.borderColor = data.final_result.is_final ? "rgba(59, 130, 246, 0.4)" : "rgba(245, 158, 11, 0.4)";
+                }
+                const scoreText = banner.querySelector("[data-final-score-text]");
+                if (scoreText && data.final_result.score_display) scoreText.textContent = data.final_result.score_display;
+                const badge = banner.querySelector("[data-final-result-badge]");
+                if (badge && data.final_result.result_label && data.final_result.result_label !== "PENDING") {
+                    badge.textContent = data.final_result.result_label;
+                    badge.className = `vsin-badge vsin-badge-${data.final_result.result_class}`;
+                    badge.style.display = "inline-block";
+                }
+            }
+        }
+
         if (data.is_in_progress !== undefined) {
             const inPlayControls = document.getElementById("live-in-play-controls");
             if (inPlayControls) {

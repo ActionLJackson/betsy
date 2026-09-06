@@ -170,6 +170,8 @@ BOARD_SQL = """
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
+        OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
+        OR d.date::date >= CURRENT_DATE
       )
       AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
       {sport_filter}
@@ -251,6 +253,8 @@ BOARD_RANGE_SQL = """
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
+        OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
+        OR d.date::date >= CURRENT_DATE
       )
       AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
       {sport_filter}
@@ -902,6 +906,11 @@ def normalize_board_row(raw):
                 source_badges.append(source["label"])
 
     row_date = raw.get("date")
+    if isinstance(row_date, str):
+        try:
+            row_date = datetime.fromisoformat(row_date[:19])
+        except Exception:
+            pass
     if hasattr(row_date, "date"):
         date_value = row_date.date()
     elif isinstance(row_date, date):
@@ -1269,19 +1278,27 @@ def build_market(raw, spec):
 
 
 def grade_market_outcome(raw, market_key, line_val):
-    is_final = bool(raw.get("is_final"))
+    is_final = bool(raw.get("is_final")) or str(raw.get("status") or "").lower() in ("final", "finished", "completed")
     if not is_final:
         return None
 
+    sport_str = (raw.get("sport") or raw.get("sport_prefix") or "").upper()
+    is_tennis = sport_str in ("TEN", "TENNIS") or sport_str.startswith("TEN")
+
     away_score = raw.get("away_score")
     home_score = raw.get("home_score")
+    away_reg = raw.get("away_reg_score")
+    home_reg = raw.get("home_reg_score")
 
-    if away_score is None or home_score is None:
+    if is_tennis and market_key == "moneyline":
+        if (away_reg is None or home_reg is None) and (away_score is None or home_score is None):
+            return None
+    elif away_score is None or home_score is None:
         return None
 
     try:
-        away_score = float(away_score)
-        home_score = float(home_score)
+        away_score = float(away_score) if away_score is not None else None
+        home_score = float(home_score) if home_score is not None else None
     except (ValueError, TypeError):
         return None
 
@@ -1301,23 +1318,22 @@ def grade_market_outcome(raw, market_key, line_val):
             except (ValueError, TypeError):
                 pass
         # In Tennis, Moneyline winner is based on Sets Won (home_reg_score vs away_reg_score)
-        sport_str = (raw.get("sport") or "").upper()
-        if sport_str in ("TEN", "TENNIS"):
-            h_reg = raw.get("home_reg_score")
-            a_reg = raw.get("away_reg_score")
-            if h_reg is not None and a_reg is not None and (h_reg > 0 or a_reg > 0):
-                if h_reg > a_reg:
+        if is_tennis:
+            if home_reg is not None and away_reg is not None and (home_reg > 0 or away_reg > 0):
+                if home_reg > away_reg:
                     return "home"
-                elif a_reg > h_reg:
+                elif away_reg > home_reg:
                     return "away"
                 else:
                     return "push"
-        if home_score > away_score:
-            return "home"
-        elif away_score > home_score:
-            return "away"
-        else:
-            return "push"
+        if home_score is not None and away_score is not None:
+            if home_score > away_score:
+                return "home"
+            elif away_score > home_score:
+                return "away"
+            else:
+                return "push"
+        return None
 
     elif market_key == "total":
         cover_t = raw.get("cover_t")
@@ -1334,6 +1350,8 @@ def grade_market_outcome(raw, market_key, line_val):
                     return "push"
             except (ValueError, TypeError):
                 pass
+        if away_score is None or home_score is None:
+            return None
         total_pts = away_score + home_score
         try:
             line_total = float(line_val) if line_val is not None else None
@@ -1363,6 +1381,9 @@ def grade_market_outcome(raw, market_key, line_val):
                     return "push"
             except (ValueError, TypeError):
                 pass
+
+        if away_score is None or home_score is None:
+            return None
 
         sport_up = (raw.get("sport") or "").upper()
         if sport_up in ("UFC", "MMA"):
@@ -1395,6 +1416,269 @@ def grade_market_outcome(raw, market_key, line_val):
             return "away"
 
     return None
+
+
+def extract_game_result_score(raw, market_key):
+    """
+    Extracts short score string for WIN/LOSS bubbles:
+    - Tennis:
+        - moneyline -> sets score: f"{away_reg}-{home_reg}"
+        - spread -> games score: f"{away_score}-{home_score}"
+        - total -> total games: f"Total: {tot}"
+    - Other sports:
+        - total -> f"Total: {tot}"
+        - spread/moneyline -> f"{away_score}-{home_score}"
+    """
+    if not raw:
+        return None
+
+    sport_str = (raw.get("sport") or raw.get("sport_prefix") or "").upper()
+    is_tennis = sport_str in ("TEN", "TENNIS") or sport_str.startswith("TEN")
+
+    away_score = raw.get("away_score")
+    home_score = raw.get("home_score")
+    away_reg = raw.get("away_reg_score")
+    home_reg = raw.get("home_reg_score")
+
+    if is_tennis:
+        if market_key == "moneyline":
+            if away_reg is not None and home_reg is not None:
+                try:
+                    return f"{int(away_reg)}-{int(home_reg)}"
+                except (ValueError, TypeError):
+                    pass
+        elif market_key == "total":
+            if away_score is not None and home_score is not None:
+                try:
+                    tot = float(away_score) + float(home_score)
+                    tot_str = f"{int(tot)}" if tot % 1 == 0 else f"{tot:g}"
+                    return f"Total: {tot_str}"
+                except (ValueError, TypeError):
+                    pass
+        else:  # spread
+            if away_score is not None and home_score is not None:
+                try:
+                    a_sc = int(round(float(away_score))) if float(away_score) % 1 == 0 else round(float(away_score), 1)
+                    h_sc = int(round(float(home_score))) if float(home_score) % 1 == 0 else round(float(home_score), 1)
+                    return f"{a_sc}-{h_sc}"
+                except (ValueError, TypeError):
+                    pass
+
+    # Non-tennis sports (or fallback if tennis scores weren't matched above)
+    if away_score is None or home_score is None:
+        if is_tennis and away_reg is not None and home_reg is not None:
+            try:
+                return f"{int(away_reg)}-{int(home_reg)}"
+            except (ValueError, TypeError):
+                pass
+        return None
+
+    try:
+        f_a = float(away_score)
+        f_h = float(home_score)
+    except (ValueError, TypeError):
+        return None
+
+    if market_key == "total":
+        tot = f_a + f_h
+        tot_str = f"{int(tot)}" if tot % 1 == 0 else f"{tot:g}"
+        return f"Total: {tot_str}"
+    else:
+        a_sc = int(round(f_a)) if f_a % 1 == 0 else round(f_a, 1)
+        h_sc = int(round(f_h)) if f_h % 1 == 0 else round(f_h, 1)
+        return f"{a_sc}-{h_sc}"
+
+
+def check_live_covering(raw, market_key, pick, line_val=None):
+    """
+    For in-progress / unfinalized games that have scores, checks whether the
+    pick is currently covering the spread/moneyline, or if it is neutral (total / tie).
+    Returns:
+        "covering" -> green
+        "failing"  -> red
+        "neutral"  -> neutral color
+        None       -> no score data yet
+    """
+    if not raw or not market_key or not pick:
+        return None
+
+    sport_str = (raw.get("sport") or raw.get("sport_prefix") or "").upper()
+    is_tennis = sport_str in ("TEN", "TENNIS") or sport_str.startswith("TEN")
+
+    away_score = raw.get("away_score")
+    home_score = raw.get("home_score")
+    away_reg = raw.get("away_reg_score")
+    home_reg = raw.get("home_reg_score")
+
+    has_scores = (away_score is not None and home_score is not None) or (is_tennis and away_reg is not None and home_reg is not None)
+    if not has_scores:
+        return None
+
+    pick_clean = str(pick).lower().strip()
+
+    if market_key == "total":
+        return "neutral"
+
+    if market_key == "moneyline":
+        if is_tennis:
+            if away_reg is not None and home_reg is not None and (away_reg > 0 or home_reg > 0):
+                if pick_clean == "away":
+                    return "covering" if away_reg > home_reg else ("failing" if home_reg > away_reg else "neutral")
+                elif pick_clean == "home":
+                    return "covering" if home_reg > away_reg else ("failing" if away_reg > home_reg else "neutral")
+            if away_score is not None and home_score is not None:
+                try:
+                    f_a = float(away_score)
+                    f_h = float(home_score)
+                    if f_a == f_h:
+                        return "neutral"
+                    if pick_clean == "away":
+                        return "covering" if f_a > f_h else "failing"
+                    elif pick_clean == "home":
+                        return "covering" if f_h > f_a else "failing"
+                except (ValueError, TypeError):
+                    pass
+            return "neutral"
+
+        if away_score is not None and home_score is not None:
+            try:
+                f_a = float(away_score)
+                f_h = float(home_score)
+                if f_a == f_h:
+                    return "neutral"
+                if pick_clean == "away":
+                    return "covering" if f_a > f_h else "failing"
+                elif pick_clean == "home":
+                    return "covering" if f_h > f_a else "failing"
+            except (ValueError, TypeError):
+                pass
+        return "neutral"
+
+    if market_key == "spread":
+        if away_score is not None and home_score is not None:
+            try:
+                f_a = float(away_score)
+                f_h = float(home_score)
+                sp_val = float(line_val) if line_val is not None else 0.0
+                diff = (f_h + sp_val) - f_a
+                if abs(diff) < 0.001:
+                    return "neutral"
+                if pick_clean == "home":
+                    return "covering" if diff > 0 else "failing"
+                elif pick_clean == "away":
+                    return "covering" if diff < 0 else "failing"
+            except (ValueError, TypeError):
+                pass
+        return "neutral"
+
+    return "neutral"
+
+
+def compute_game_outcome(raw, market_key, pick, line_val=None):
+    """
+    Computes final score display, short score, winning side, and consensus prediction
+    WIN/LOSS/PUSH result for a game pick.
+    """
+    if not raw:
+        return None
+
+    is_final = bool(raw.get("is_final")) or str(raw.get("status") or "").lower() in ("final", "finished", "completed")
+    sport_str = (raw.get("sport") or raw.get("sport_prefix") or "").upper()
+    is_tennis = sport_str in ("TEN", "TENNIS") or sport_str.startswith("TEN")
+
+    away_team = raw.get("away_team") or "Away"
+    home_team = raw.get("home_team") or "Home"
+    away_score = raw.get("away_score")
+    home_score = raw.get("home_score")
+    away_reg = raw.get("away_reg_score")
+    home_reg = raw.get("home_reg_score")
+
+    has_scores = (away_score is not None and home_score is not None) or (is_tennis and away_reg is not None and home_reg is not None)
+    if not is_final and not has_scores:
+        return None
+
+    # Resolve line_val if not provided
+    if line_val is None:
+        spec = next((sp for sp in MARKET_SPECS if sp["key"] == market_key), None)
+        if spec:
+            line_val = first_present(raw, spec["line_fields"], market_key)
+
+    # Score display
+    score_display = ""
+    short_score = extract_game_result_score(raw, market_key)
+
+    if is_tennis:
+        if market_key == "moneyline" and away_reg is not None and home_reg is not None:
+            try:
+                score_display = f"{away_team} {int(away_reg)}, {home_team} {int(home_reg)} (Sets: {int(away_reg)}-{int(home_reg)})"
+            except (ValueError, TypeError):
+                pass
+        elif market_key == "total" and away_score is not None and home_score is not None:
+            try:
+                tot = float(away_score) + float(home_score)
+                tot_str = f"{int(tot)}" if tot % 1 == 0 else f"{tot:g}"
+                score_display = f"{away_team} {int(round(float(away_score)))}, {home_team} {int(round(float(home_score)))} (Total Games: {tot_str})"
+            except (ValueError, TypeError):
+                pass
+        elif away_score is not None and home_score is not None:
+            try:
+                a_sc = int(round(float(away_score))) if float(away_score) % 1 == 0 else round(float(away_score), 1)
+                h_sc = int(round(float(home_score))) if float(home_score) % 1 == 0 else round(float(home_score), 1)
+                score_display = f"{away_team} {a_sc}, {home_team} {h_sc} (Games: {a_sc}-{h_sc})"
+            except (ValueError, TypeError):
+                pass
+    else:
+        if away_score is not None and home_score is not None:
+            try:
+                f_a = float(away_score)
+                f_h = float(home_score)
+                a_sc = int(round(f_a)) if f_a % 1 == 0 else round(f_a, 1)
+                h_sc = int(round(f_h)) if f_h % 1 == 0 else round(f_h, 1)
+                if market_key == "total":
+                    tot = f_a + f_h
+                    tot_str = f"{int(tot)}" if tot % 1 == 0 else f"{tot:g}"
+                    score_display = f"{away_team} {a_sc}, {home_team} {h_sc} (Total: {tot_str})"
+                else:
+                    score_display = f"{away_team} {a_sc}, {home_team} {h_sc}"
+            except (ValueError, TypeError):
+                pass
+
+    if not score_display:
+        score_display = f"{away_team} @ {home_team}"
+
+    # Grade winning side
+    winning_side = grade_market_outcome(raw, market_key, line_val)
+    result_label = "PENDING"
+    result_class = "pending"
+
+    if winning_side:
+        if winning_side.lower() == "push":
+            result_label = "PUSH"
+            result_class = "push"
+        elif pick and winning_side.lower() == str(pick).lower():
+            result_label = "WIN"
+            result_class = "win"
+        else:
+            result_label = "LOSS"
+            result_class = "loss"
+    elif not is_final and has_scores:
+        # Check live covering status for in-progress games
+        live_status = check_live_covering(raw, market_key, pick, line_val)
+        if live_status == "covering":
+            result_class = "pending-covering"
+        elif live_status == "failing":
+            result_class = "pending-failing"
+        elif live_status == "neutral":
+            result_class = "pending-neutral"
+
+    return {
+        "is_final": is_final,
+        "score_display": score_display,
+        "short_score": short_score,
+        "winning_side": winning_side,
+        "result_label": result_label,
+        "result_class": result_class,
+    }
 
 
 def compute_gap(tickets, cash, cash_minus_tickets=False):
@@ -1436,7 +1720,14 @@ def sharp_reason(market, gap):
 
 
 def filter_rows_by_min_sources(rows, min_sources):
-    return [row for row in rows if len(row["source_badges"]) >= min_sources]
+    return [
+        row for row in rows
+        if len(row["source_badges"]) >= min_sources
+        or row.get("has_health_grades")
+        or row.get("away_health_score") is not None
+        or row.get("home_health_score") is not None
+        or (isinstance(row.get("date"), date) and row.get("date") >= date.today())
+    ]
 
 
 def sort_board_rows(rows, sort_key):

@@ -164,7 +164,8 @@ def json_safe(value):
 
 
 def fetch_game_context(sports_data_id):
-    columns = list(CONTEXT_COLUMNS) + ["pk_id", "modified_at"]
+    extra_cols = ["pk_id", "modified_at", "home_reg_score", "away_reg_score", "close", "close_t", "close_ml", "total"]
+    columns = list(CONTEXT_COLUMNS) + [c for c in extra_cols if c not in CONTEXT_COLUMNS]
     with connection.cursor() as cursor:
         cursor.execute(
             f"SELECT {', '.join(columns)} FROM sports.data WHERE id = %s",

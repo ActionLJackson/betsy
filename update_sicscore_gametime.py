@@ -226,6 +226,14 @@ def ensure_gametime_table(cur):
     """)
 
 
+def _to_utc_dt(dt_val):
+    if dt_val is None:
+        return None
+    if dt_val.tzinfo is None:
+        dt_val = dt_val.replace(tzinfo=ZoneInfo("America/New_York"))
+    return dt_val.astimezone(datetime.timezone.utc)
+
+
 def check_qualifying_games(cur, force_all=False):
     """
     Checks if there are NFL (next 8 days) or NBA (next 4 days) games requiring scrape.
@@ -259,10 +267,12 @@ def check_qualifying_games(cur, force_all=False):
             needs_update = True
         elif gdatetime:
             # Check 12-hour window
-            hours_to_game = (gdatetime - now_utc).total_seconds() / 3600.0
+            gdt_utc = _to_utc_dt(gdatetime)
+            hours_to_game = (gdt_utc - now_utc).total_seconds() / 3600.0
             if -4.0 <= hours_to_game <= 12.0:
                 # Refresh if older than 1 hour
-                if not last_mod or (now_utc - last_mod).total_seconds() > 3600:
+                last_mod_utc = _to_utc_dt(last_mod)
+                if not last_mod_utc or (now_utc - last_mod_utc).total_seconds() > 3600:
                     needs_update = True
 
         if needs_update and gdate:
@@ -292,9 +302,11 @@ def check_qualifying_games(cur, force_all=False):
         if force_all or h_count == 0:
             needs_update = True
         elif gdatetime:
-            hours_to_game = (gdatetime - now_utc).total_seconds() / 3600.0
+            gdt_utc = _to_utc_dt(gdatetime)
+            hours_to_game = (gdt_utc - now_utc).total_seconds() / 3600.0
             if -4.0 <= hours_to_game <= 12.0:
-                if not last_mod or (now_utc - last_mod).total_seconds() > 3600:
+                last_mod_utc = _to_utc_dt(last_mod)
+                if not last_mod_utc or (now_utc - last_mod_utc).total_seconds() > 3600:
                     needs_update = True
 
         if needs_update and gdate:
@@ -524,14 +536,16 @@ def upsert_games_db(cur, games: list[dict]):
 
         if sport == "NFL":
             # Match NFL game
+            a_patterns = [f"%{g['away_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['away_team'], [])]
+            h_patterns = [f"%{g['home_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['home_team'], [])]
             cur.execute("""
                 SELECT id FROM sports.data
                 WHERE UPPER(sport) = 'NFL'
-                  AND (away_team ILIKE %s OR home_team ILIKE %s)
+                  AND (away_team ILIKE ANY(%s) OR home_team ILIKE ANY(%s))
                   AND date::date >= CURRENT_DATE - INTERVAL '14 days'
                   AND date::date <= CURRENT_DATE + INTERVAL '14 days'
                 ORDER BY date ASC LIMIT 1;
-            """, (f"%{g['away_team']}%", f"%{g['home_team']}%"))
+            """, (a_patterns, h_patterns))
             row = cur.fetchone()
             gid = row[0] if row else None
         else:

@@ -165,109 +165,109 @@ for container in all_sports_containers:
     if not table:
         continue
         
-    thead = table.find('thead')
-    tbody = table.find('tbody')
-    if not thead or not tbody:
-        continue
-
-    # Extract the heading text (e.g., "NBA - Sunday, Mar 29")
-    headers = [header.text.strip() for header in thead.find_all('th')]
-    
-    print()
-    print("Section Found")
-    print("Headers:", headers)
-
-    sport_id = ""
-    try:
-        # Parsing "NBA - Sunday, Mar 29"
-        sport_id = headers[0].split("-", 1)[0].strip()
-        date = parse_vsin_section_date(thead.find("th"))
-        print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
-    except Exception as e:
-        print("Date parsing error:", e)
-        date = dt.datetime.now().date()
-
-    # 2. Iterate through rows in pairs (Away row, then Home row)
-    all_rows = tbody.find_all('tr', class_='sp-row')
-    for i in range(0, len(all_rows), 2):
-        try:
-            away_row = all_rows[i]
-            home_row = all_rows[i+1]
-            
-            away_data = away_row.find_all('td')
-            home_data = home_row.find_all('td')
-            
-            if len(away_data) < 11: continue
-
-            # 3. Get Game ID and Team Names
-            gameid = parse_dkid(away_row)
-            if gameid == "n/a":
-                gameid = None
-            
-            # Find team links using the new class
-            away_team_link = away_row.find('a', class_='sp-team-link')
-            home_team_link = home_row.find('a', class_='sp-team-link')
-            
-            if not away_team_link or not home_team_link:
-                continue
-                
-            away_team = away_team_link.text.strip()
-            home_team = home_team_link.text.strip()
-            
-            # Clean names for specific sports as per original script
-            if sport_id in ["NFL", "NBA"]:
-                away_team = away_team.split()[-1]
-                home_team = home_team.split()[-1]
-            elif sport_id == "MLB":
-                away_team = translate_team_name_to_code(away_team)
-                home_team = translate_team_name_to_code(home_team)
-            elif sport_id == "NHL":
-                away_team = away_team.split()[0]
-                home_team = home_team.split()[0]
-            else:
-                away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
-                home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
-
-            # 4. Extract Percentages
-            # Spread: Handle (3), Bets (4)
-            handle_rl = parse_perc(away_data[3].text)
-            tickets_rl = parse_perc(away_data[4].text)
-            
-            # Total: Handle (6), Bets (7)
-            handle_total = parse_perc(away_data[6].text)
-            tickets_total = parse_perc(away_data[7].text)
-            
-            # Moneyline: Handle (9), Bets (10)
-            handle_ml = parse_perc(away_data[9].text)
-            tickets_ml = parse_perc(away_data[10].text)
-            home_data = home_row.find_all('td') if home_row else []
-            line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
-
-            print(("\nGame: {} @ {}".format(away_team, home_team)))
-            print(("ID: {} | Date: {}".format(gameid, date.strftime('%Y-%m-%d'))))
-            print(("Spread: H:{}% B:{}% | Total: H:{}% B:{}% | ML: H:{}% B:{}%".format(
-                handle_rl, tickets_rl, handle_total, tickets_total, handle_ml, tickets_ml)))
-
-            result = upsert_dk_game(
-                cur,
-                tickets_spread=tickets_rl,
-                tickets_total=tickets_total,
-                tickets_moneyline=tickets_ml,
-                cash_spread=handle_rl,
-                cash_total=handle_total,
-                cash_moneyline=handle_ml,
-                line_spread=line_spread,
-                line_total=line_total,
-                line_moneyline=line_moneyline,
-                dk_id=gameid,
-                sport=sport_id,
-                game_date=date,
-                away_team=away_team,
-                home_team=home_team,
-            )
-            if result:
-                print(f"DK {result[1]} successful! DB ID: {result[0]}")
-
-        except Exception as e:
-            print(("Error processing row pair:", e))
+    for thead in table.find_all('thead'):
+        tbody = thead.find_next_sibling('tbody')
+        if not tbody:
             continue
+
+        # Extract the heading text (e.g., "NBA - Sunday, Mar 29")
+        headers = [header.text.strip() for header in thead.find_all('th')]
+        
+        print()
+        print("Section Found")
+        print("Headers:", headers)
+
+        sport_id = ""
+        try:
+            # Parsing "NBA - Sunday, Mar 29"
+            sport_id = headers[0].split("-", 1)[0].strip()
+            date = parse_vsin_section_date(thead.find("th"))
+            print("sport:", sport_id, "date:", date.strftime('%Y-%m-%d'))
+        except Exception as e:
+            print("Date parsing error:", e)
+            date = dt.datetime.now().date()
+
+        # 2. Iterate through rows in pairs (Away row, then Home row)
+        all_rows = tbody.find_all('tr', class_='sp-row')
+        for i in range(0, len(all_rows), 2):
+            try:
+                away_row = all_rows[i]
+                home_row = all_rows[i+1]
+                
+                away_data = away_row.find_all('td')
+                home_data = home_row.find_all('td')
+                
+                if len(away_data) < 11: continue
+
+                # 3. Get Game ID and Team Names
+                gameid = parse_dkid(away_row)
+                if gameid == "n/a":
+                    gameid = None
+                
+                # Find team links using the new class
+                away_team_link = away_row.find('a', class_='sp-team-link')
+                home_team_link = home_row.find('a', class_='sp-team-link')
+                
+                if not away_team_link or not home_team_link:
+                    continue
+                    
+                away_team = away_team_link.text.strip()
+                home_team = home_team_link.text.strip()
+                
+                # Clean names for specific sports as per original script
+                if sport_id in ["NFL", "NBA"]:
+                    away_team = away_team.split()[-1]
+                    home_team = home_team.split()[-1]
+                elif sport_id == "MLB":
+                    away_team = translate_team_name_to_code(away_team)
+                    home_team = translate_team_name_to_code(home_team)
+                elif sport_id == "NHL":
+                    away_team = away_team.split()[0]
+                    home_team = home_team.split()[0]
+                else:
+                    away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                    home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+
+                # 4. Extract Percentages
+                # Spread: Handle (3), Bets (4)
+                handle_rl = parse_perc(away_data[3].text)
+                tickets_rl = parse_perc(away_data[4].text)
+                
+                # Total: Handle (6), Bets (7)
+                handle_total = parse_perc(away_data[6].text)
+                tickets_total = parse_perc(away_data[7].text)
+                
+                # Moneyline: Handle (9), Bets (10)
+                handle_ml = parse_perc(away_data[9].text)
+                tickets_ml = parse_perc(away_data[10].text)
+                home_data = home_row.find_all('td') if home_row else []
+                line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
+
+                print(("\nGame: {} @ {}".format(away_team, home_team)))
+                print(("ID: {} | Date: {}".format(gameid, date.strftime('%Y-%m-%d'))))
+                print(("Spread: H:{}% B:{}% | Total: H:{}% B:{}% | ML: H:{}% B:{}%".format(
+                    handle_rl, tickets_rl, handle_total, tickets_total, handle_ml, tickets_ml)))
+
+                result = upsert_dk_game(
+                    cur,
+                    tickets_spread=tickets_rl,
+                    tickets_total=tickets_total,
+                    tickets_moneyline=tickets_ml,
+                    cash_spread=handle_rl,
+                    cash_total=handle_total,
+                    cash_moneyline=handle_ml,
+                    line_spread=line_spread,
+                    line_total=line_total,
+                    line_moneyline=line_moneyline,
+                    dk_id=gameid,
+                    sport=sport_id,
+                    game_date=date,
+                    away_team=away_team,
+                    home_team=home_team,
+                )
+                if result:
+                    print(f"DK {result[1]} successful! DB ID: {result[0]}")
+
+            except Exception as e:
+                print(("Error processing row pair:", e))
+                continue

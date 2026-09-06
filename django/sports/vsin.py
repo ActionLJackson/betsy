@@ -64,8 +64,15 @@ def parse_vsin_pair(meta_cells, pick_cells):
     book = strip_markdown_links(meta_cells[3] if len(meta_cells) > 3 else "")
     result_cell = strip_markdown_links(pick_cells[0] if pick_cells else "")
     result_label = ""
+    result_score = ""
     if "---" in result_cell:
-        result_label = result_cell.split("---", 1)[1].strip().upper()
+        parts = result_cell.split("---", 1)
+        raw_sc = parts[0].strip()
+        result_label = parts[1].strip().upper()
+        if raw_sc:
+            result_score = re.sub(r'\s*-\s*', '-', raw_sc)
+    else:
+        result_label = result_cell.strip().upper()
     event_cell_raw = pick_cells[1] if len(pick_cells) > 1 else ""
     event_cell = strip_markdown_links(event_cell_raw)
     vsingameid_match = GAME_ID_RE.search(event_cell_raw)
@@ -84,6 +91,7 @@ def parse_vsin_pair(meta_cells, pick_cells):
         "is_prop": bool(prop_label),
         "result_label": result_label,
         "result_class": result_class(result_label),
+        "result_score": result_score,
         "event_date": event_date_match.group(1) if event_date_match else "",
         "event_time": event_time_match.group(1).upper() if event_time_match else "",
         "vsingameid": vsingameid,
@@ -726,21 +734,22 @@ def resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=None):
 
 
 def build_row(markdown_row, db_pick=None, game_ctx=None):
+    from datetime import datetime
     db_result = result_from_db(getattr(db_pick, "result", None)) if db_pick else ""
     result_label_value = markdown_row.get("result_label") or db_result
     row = {
-        **markdown_row,
-        "db_backed": db_pick is not None,
-        "source": "DB + Markdown" if db_pick and markdown_row else ("DB" if db_pick else "Markdown"),
-        "providers": provider_rows(db_pick),
-        "average_score": getattr(db_pick, "average_score", None) if db_pick else None,
-        "created_at": getattr(db_pick, "created_at", None) if db_pick else None,
         "pick_text": "",
         "expert_name": "",
         "sport": "",
         "show_name": "",
         "event_date": "",
         "event_time": "",
+        **markdown_row,
+        "db_backed": db_pick is not None,
+        "source": "DB + Markdown" if db_pick and markdown_row else ("DB" if db_pick else "Markdown"),
+        "providers": provider_rows(db_pick),
+        "average_score": getattr(db_pick, "average_score", None) if db_pick else None,
+        "created_at": getattr(db_pick, "created_at", None) if db_pick else None,
     }
     if db_pick:
         db_mid = getattr(db_pick, "mid", None)
@@ -768,6 +777,26 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
             row["is_prop"] = bool(db_prop)
         if db_summary:
             row["ai_summary"] = db_summary
+
+    # Ensure event_date and event_time are populated
+    if not row.get("event_date"):
+        gid = row.get("vsingameid")
+        if gid:
+            m = re.match(r"^(\d{4})(\d{2})(\d{2})", gid)
+            if m:
+                row["event_date"] = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    if not row.get("event_date") and game_ctx and game_ctx.get("date"):
+        g_date = game_ctx["date"]
+        if isinstance(g_date, datetime):
+            row["event_date"] = g_date.strftime("%Y-%m-%d")
+            if not row.get("event_time"):
+                row["event_time"] = g_date.strftime("%I:%M %p ET").lstrip("0")
+        elif isinstance(g_date, str) and len(g_date) >= 10:
+            row["event_date"] = g_date[:10]
+    if not row.get("event_date") and row.get("created_at"):
+        ca = row.get("created_at")
+        if isinstance(ca, datetime):
+            row["event_date"] = ca.strftime("%Y-%m-%d")
 
     raw_pt = row.get("pick_text") or ""
     clean_pt = strip_markdown_links(raw_pt)
@@ -802,10 +831,66 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         has_scores = row.get("average_score") is not None
         row["button_text"] = "View Analysis →" if has_scores else "Analyze →"
 
+    from .board import extract_game_result_score, grade_market_outcome, check_live_covering, MARKET_SPECS, first_present
+
+    # 1. Get score from game_ctx if available
+    score_val = ""
+    if game_ctx:
+        score_val = extract_game_result_score(game_ctx, market) or ""
+
+    # 2. Fall back to markdown_row result_score if not extracted from game_ctx
+    if not score_val and markdown_row.get("result_score"):
+        raw_sc = markdown_row.get("result_score")
+        if market == "total" and raw_sc and not str(raw_sc).lower().startswith("total"):
+            score_val = f"Total: {raw_sc}"
+        else:
+            score_val = raw_sc
+
+    # 3. If result_label_value is not set, but game_ctx is final, auto-grade it!
+    spec = next((sp for sp in MARKET_SPECS if sp["key"] == market), None)
+    line_val = first_present(game_ctx, spec["line_fields"], market) if spec and game_ctx else None
+
+    if not result_label_value and game_ctx:
+        winning_side = grade_market_outcome(game_ctx, market, line_val)
+        if winning_side:
+            if winning_side.lower() == "push":
+                result_label_value = "PUSH"
+            elif pick and winning_side.lower() == pick.lower():
+                result_label_value = "WIN"
+            else:
+                result_label_value = "LOSS"
+
+    res_cls = result_class(result_label_value)
+
+    # 4. Check for in-progress / pending covering state if unfinalized
+    is_final = bool(game_ctx.get("is_final")) or str(game_ctx.get("status") or "").lower() in ("final", "finished", "completed") if game_ctx else bool(result_label_value and result_label_value != "PENDING")
+
+    if not is_final and game_ctx and (not result_label_value or result_label_value == "PENDING"):
+        result_label_value = "PENDING"
+        live_status = check_live_covering(game_ctx, market, pick, line_val)
+        if live_status == "covering":
+            res_cls = "pending-covering"
+        elif live_status == "failing":
+            res_cls = "pending-failing"
+        elif live_status == "neutral":
+            res_cls = "pending-neutral"
+        else:
+            res_cls = "pending"
+
     row["result_label"] = result_label_value
-    row["result_class"] = result_class(result_label_value)
+    row["result_class"] = res_cls
+    row["result_score"] = score_val
+    if result_label_value:
+        row["result_display"] = f"{result_label_value} ({score_val})" if score_val else result_label_value
+    else:
+        row["result_display"] = ""
     row["average_score_label"] = score_label(row.get("average_score"))
-    row["match_datetime"] = parse_match_datetime(row.get("event_date"), row.get("event_time"))
+    match_dt = parse_match_datetime(row.get("event_date"), row.get("event_time"))
+    if not match_dt and game_ctx and game_ctx.get("date") and isinstance(game_ctx["date"], datetime):
+        match_dt = game_ctx["date"]
+    if not match_dt and row.get("created_at") and isinstance(row["created_at"], datetime):
+        match_dt = row["created_at"]
+    row["match_datetime"] = match_dt
     return row
 
 

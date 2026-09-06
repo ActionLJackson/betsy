@@ -452,10 +452,28 @@
     border: 1px solid rgba(239, 68, 68, 0.5);
 }
 
-.vsin-badge-push, .vsin-badge-pill-push {
+.vsin-badge-push, .vsin-badge-pill-push, .vsin-badge-pill-neutral {
     background: rgba(234, 179, 8, 0.2);
     color: #facc15;
     border: 1px solid rgba(234, 179, 8, 0.5);
+}
+
+.vsin-badge-pending-covering {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.5);
+}
+
+.vsin-badge-pending-failing {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+.vsin-badge-pending-neutral {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.4);
 }
 
 .vsin-model-chips {
@@ -614,7 +632,7 @@
                         <span class="vsin-pick-text">{{ row.clean_pick_text|default:row.pick_text|default:"No pick text" }}</span>
                         {% if row.is_prop %}<span class="vsin-badge vsin-badge-prop">Prop</span>{% endif %}
                         {% if row.result_label %}
-                            <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_label }}</span>
+                            <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_display|default:row.result_label }}</span>
                         {% endif %}
                     </div>
                 </td>

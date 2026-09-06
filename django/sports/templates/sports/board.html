@@ -274,7 +274,7 @@
         {% endif %}
         {% if is_historical %}
             <label>
-                Historical Range
+                {% if is_beta %}Historical / Preview Slate{% else %}Historical Range{% endif %}
                 <select name="days" onchange="submitBoardFilterForm(this)">
                     {% for val, label in days_choices %}
                         <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
