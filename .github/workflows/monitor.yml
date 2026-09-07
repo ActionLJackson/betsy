@@ -1,0 +1,113 @@
+name: Scheduled Monitor & State Backup
+
+on:
+  schedule:
+    # Runs every 15 minutes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    # Allows manual runs from GitHub Actions UI
+
+concurrency:
+  group: monitor-run
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: sports
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Bootstrap PostgreSQL temp schema from temp.bak
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGDATABASE: sports
+        run: |
+          echo "Waiting for PostgreSQL service..."
+          until pg_isready -h localhost -U postgres; do
+            sleep 2
+          done
+
+          echo "Pre-creating helper trigger function public.update_modified_column()..."
+          psql -h localhost -U postgres -d sports -c "CREATE OR REPLACE FUNCTION public.update_modified_column() RETURNS TRIGGER AS \$\$ BEGIN NEW.modified_at = CURRENT_TIMESTAMP; RETURN NEW; END; \$\$ LANGUAGE plpgsql;"
+
+          echo "Restoring temp schema from temp.bak..."
+          pg_restore -h localhost -U postgres -d sports --no-owner --role=postgres temp.bak || true
+
+          echo "Verifying temp schema tables..."
+          psql -h localhost -U postgres -d sports -c "SELECT count(*) AS picks_count FROM temp.picks; SELECT count(*) AS rd_count FROM temp.rd;"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      - name: Prepare runtime directories and permissions
+        run: |
+          mkdir -p selenium todays_splits pregame_side/detail pregame/detail pregame_ml/detail
+          chmod +x *.sh || true
+          chmod +x *.py || true
+
+      - name: Run monitor.py
+        id: run-monitor
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPORT: "5432"
+          PGDATABASE: sports
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+        run: |
+          python monitor.py
+
+      - name: Export newest temp.bak state and commit to master
+        if: always()
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPORT: "5432"
+          PGDATABASE: sports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          ./backup_db_temp.sh
