@@ -86,6 +86,10 @@ jobs:
           chmod +x *.sh || true
           chmod +x *.py || true
 
+      - name: Start Headless Chrome (Remote Debugging Port 9222)
+        run: |
+          ./start_chrome_headless.sh
+
       - name: Run monitor.py
         id: run-monitor
         env:
