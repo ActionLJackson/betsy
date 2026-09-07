@@ -13,10 +13,16 @@ concurrency:
 
 permissions:
   contents: write
+  packages: read
 
 jobs:
   monitor:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/actionljackson/betsy-runner:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
 
     services:
       postgres:
@@ -33,6 +39,12 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
+    env:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPORT: "5432"
+      PGDATABASE: sports
+
     steps:
       - name: Checkout master
         uses: actions/checkout@v4
@@ -40,45 +52,25 @@ jobs:
           ref: master
           fetch-depth: 1
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install PostgreSQL 17 client
+      - name: Configure Git safe directory
         run: |
-          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-17
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Bootstrap PostgreSQL temp schema from temp.bak
-        env:
-          PGHOST: localhost
-          PGUSER: postgres
-          PGDATABASE: sports
         run: |
-          echo "Waiting for PostgreSQL service..."
-          until pg_isready -h localhost -U postgres; do
+          echo "Waiting for PostgreSQL service at $PGHOST..."
+          until pg_isready -h "$PGHOST" -U "$PGUSER"; do
             sleep 2
           done
 
           echo "Pre-creating helper trigger function public.update_modified_column()..."
-          psql -h localhost -U postgres -d sports -c "CREATE OR REPLACE FUNCTION public.update_modified_column() RETURNS TRIGGER AS \$\$ BEGIN NEW.modified_at = CURRENT_TIMESTAMP; RETURN NEW; END; \$\$ LANGUAGE plpgsql;"
+          psql -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -c "CREATE OR REPLACE FUNCTION public.update_modified_column() RETURNS TRIGGER AS \$\$ BEGIN NEW.modified_at = CURRENT_TIMESTAMP; RETURN NEW; END; \$\$ LANGUAGE plpgsql;"
 
           echo "Restoring temp schema from temp.bak..."
-          pg_restore -h localhost -U postgres -d sports --no-owner --role=postgres temp.bak || true
+          pg_restore -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" --no-owner --role=postgres temp.bak || true
 
           echo "Verifying temp schema tables..."
-          psql -h localhost -U postgres -d sports -c "SELECT count(*) AS picks_count FROM temp.picks; SELECT count(*) AS rd_count FROM temp.rd;"
-
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then
-            pip install -r requirements.txt
-          fi
+          psql -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -c "SELECT count(*) AS picks_count FROM temp.picks; SELECT count(*) AS rd_count FROM temp.rd;"
 
       - name: Prepare runtime directories and permissions
         run: |
@@ -86,17 +78,9 @@ jobs:
           chmod +x *.sh || true
           chmod +x *.py || true
 
-      - name: Start Headless Chrome (Remote Debugging Port 9222)
-        run: |
-          ./start_chrome_headless.sh
-
       - name: Run monitor.py
         id: run-monitor
         env:
-          PGHOST: localhost
-          PGUSER: postgres
-          PGPORT: "5432"
-          PGDATABASE: sports
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -108,11 +92,6 @@ jobs:
 
       - name: Export newest temp.bak state and commit to master
         if: always()
-        env:
-          PGHOST: localhost
-          PGUSER: postgres
-          PGPORT: "5432"
-          PGDATABASE: sports
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

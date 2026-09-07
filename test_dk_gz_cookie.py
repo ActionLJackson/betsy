@@ -89,11 +89,35 @@ def try_requests_fast_path(url: str, output_path: str) -> bool:
     return False
 
 
+def ensure_chrome_running(debug_port: str = "9222"):
+    """Checks if Chrome is listening on port; if not, launches start_chrome_headless.sh on-demand."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json/version", timeout=1) as resp:
+            if resp.status == 200:
+                return True
+    except Exception:
+        pass
+
+    print(f"[vsin-cookie] Chrome is not running on port {debug_port}. Starting on-demand...")
+    script_path = os.path.join(REPO_DIR, "start_chrome_headless.sh")
+    if os.path.exists(script_path):
+        import subprocess
+        res = subprocess.run([script_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if res.returncode == 0:
+            print("[vsin-cookie] On-demand Chrome launched successfully.")
+            return True
+        else:
+            print(f"[vsin-cookie] Failed to launch Chrome on demand: {res.stderr}")
+    return False
+
+
 # 1. Try fast path first
 if try_requests_fast_path(target_url, output_file):
     sys.exit(0)
 
-# 2. Fallback to Selenium browser to refresh cookies
+# 2. Fallback to Selenium browser to refresh cookies (only start Chrome if fast path failed)
+ensure_chrome_running(port)
 print(f"[vsin-cookie] Fast path unavailable. Connecting to Chrome on port {port} to refresh cookies...")
 
 from selenium import webdriver
