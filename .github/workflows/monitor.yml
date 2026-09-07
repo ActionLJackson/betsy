@@ -2,8 +2,10 @@ name: Scheduled Monitor & State Backup
 
 on:
   schedule:
-    # Runs every 15 minutes
-    - cron: '*/15 * * * *'
+    # Peak hours (11:00 AM - 1:00 AM EDT / 15:00 - 05:00 UTC): Every 15 minutes
+    - cron: '*/15 0-4,15-23 * * *'
+    # Off-peak hours (1:00 AM - 11:00 AM EDT / 05:00 - 15:00 UTC): Once an hour
+    - cron: '0 5-14 * * *'
   workflow_dispatch:
     # Allows manual runs from GitHub Actions UI
 
