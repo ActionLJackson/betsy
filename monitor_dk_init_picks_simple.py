@@ -86,19 +86,31 @@ def extract_picks_with_experts(file_path):
                     outcome = False
 
             # Extract game datetime from the card
-            date_link = tr_row.find('a', class_='txt-color-blue')
-            if date_link and date_link.has_attr('href') and 'eventdate=' in date_link['href']:
-                date_str = date_link['href'].split('eventdate=')[-1]
+            date_link = tr_row.find('a', href=lambda h: h and 'eventdate=' in h)
+            if date_link:
+                date_str = date_link['href'].split('eventdate=')[-1].strip()
                 time_span = tr_row.find('span', class_='font-11')
-                if time_span:
-                    time_text = time_span.get_text(strip=True)
-                    if time_text:
-                        time_clean = re.sub(r'\s*(?:ET|EST|EDT)\s*$', '', time_text, flags=re.IGNORECASE).strip()
-                        if time_clean:
-                            try:
-                                game_datetime = datetime.strptime(f"{date_str} {time_clean}", "%Y-%m-%d %I:%M %p")
-                            except Exception as parse_err:
-                                print(f"Error parsing game datetime: {parse_err}")
+                time_text = time_span.get_text(strip=True) if time_span else ""
+                time_clean = re.sub(r'\s*(?:ET|EST|EDT)\s*$', '', time_text, flags=re.IGNORECASE).strip()
+                if date_str and time_clean:
+                    try:
+                        game_datetime = datetime.strptime(f"{date_str} {time_clean}", "%Y-%m-%d %I:%M %p")
+                    except Exception as parse_err:
+                        print(f"Error parsing game datetime: {parse_err}")
+
+                # Date-only fallback if start time is not specified in the HTML (e.g. tennis)
+                if not game_datetime and date_str:
+                    try:
+                        game_datetime = datetime.strptime(date_str, "%Y-%m-%d")
+                    except Exception:
+                        pass
+
+        # Fallback: parse date from gameid prefix (e.g. 20260906CFB...)
+        if not game_datetime and gameid and len(gameid) >= 8 and gameid[:8].isdigit():
+            try:
+                game_datetime = datetime.strptime(gameid[:8], "%Y%m%d")
+            except Exception:
+                pass
 
         # Append to our list if we successfully grabbed the gameid and pick
         if gameid and pick_text:
@@ -171,19 +183,8 @@ if __name__ == "__main__":
             gameid = item['gameid']
             recorded_result = item.get('outcome')
             
-            # Fetch/check game time directly from parsed item (sports.data lookup commented out)
-            game_datetime = item.get('game_datetime')
-            # if not game_datetime:
-            #     try:
-            #         c.execute("select date from sports.data where dk_id = %s limit 1", (gameid,))
-            #         row_date = c.fetchone()
-            #         if row_date and row_date[0]:
-            #             game_datetime = row_date[0]
-            #     except Exception as db_err:
-            #         print(f"Error fetching game date from DB: {db_err}")
-
             warning_text = ""
-            if game_datetime:
+            if game_datetime and game_datetime.time() != datetime.min.time():
                 if game_datetime <= datetime.now() + dt.timedelta(minutes=30):
                     warning_text = " *Starting within 30 min! or less!*"
 
