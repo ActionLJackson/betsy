@@ -86,6 +86,12 @@ def load_environment():
         load_dotenv(REPO_DIR / filename, override=False)
 
 
+def is_deep_think_halftime_enabled() -> bool:
+    load_environment()
+    return os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower() in ("1", "true", "yes")
+
+
+
 def _payload_items(payload):
     if isinstance(payload, list):
         return payload
@@ -1422,7 +1428,7 @@ def preflight(selected_label=None):
 
 def run_once(
     *,
-    dry_run=False,
+    dry_run=None,
     game_id=None,
     allow_in_progress=False,
     skip_status_refresh=False,
@@ -1430,6 +1436,8 @@ def run_once(
     selected_profile=None,
 ):
     load_environment()
+    if dry_run is None:
+        dry_run = not is_deep_think_halftime_enabled()
     with advisory_run_lock() as acquired:
         if not acquired:
             print("[2h-deep-think] Another worker owns the advisory lock; skipping this cron tick.")
@@ -1702,7 +1710,7 @@ def run_halftime_scheduler(
     target_date=None,
     poll_interval=30,
     once=False,
-    dry_run=False,
+    dry_run=None,
     sleeper=time.sleep,
 ):
     """
@@ -1710,6 +1718,9 @@ def run_halftime_scheduler(
     determines active halftime windows (starting 1 hour after kickoff/tipoff),
     and polls on a 30-second interval for games entering halftime.
     """
+    load_environment()
+    if dry_run is None:
+        dry_run = not is_deep_think_halftime_enabled()
     games = wait_for_start_times_if_needed(target_date=target_date, sleeper=sleeper)
     if not games:
         print("[2h-deep-think] No NFL, CFB, or NBA games scheduled today.")

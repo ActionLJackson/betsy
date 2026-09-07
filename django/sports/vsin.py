@@ -359,7 +359,9 @@ def start_background_vsin_scheduler():
         import time
         import subprocess
         status_str = "ENABLED" if should_run_all else "DISABLED"
-        print(f"[vsin-cron] Background 15-minute refresh scheduler started (run_all.py: {status_str}).")
+        deep_think_live = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower() in ("1", "true", "yes")
+        ht_status = "LIVE" if deep_think_live else "DRY-RUN (default)"
+        print(f"[vsin-cron] Background 15-minute refresh scheduler started (run_all.py: {status_str}, deep_think_halftime: {ht_status}).")
         repo_dir = Path(settings.BASE_DIR).resolve().parent
         run_all_script = repo_dir / "run_all.py"
 

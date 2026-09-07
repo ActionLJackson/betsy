@@ -29,7 +29,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Run Gemini Deep Think for NFL/NBA/CFB games at halftime."
     )
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true", default=None, help="Force dry-run.")
+    parser.add_argument("--live", dest="dry_run", action="store_false", help="Force live execution.")
     parser.add_argument("--game-id", type=int, help="Run one sports.data row for a controlled test.")
     parser.add_argument(
         "--allow-in-progress",
@@ -59,6 +60,10 @@ def main():
     )
     args = parser.parse_args()
 
+    deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
+    is_live = deep_think_env in ("1", "true", "yes")
+    dry_run = (not is_live) if args.dry_run is None else args.dry_run
+
     if args.allow_in_progress and not args.game_id:
         parser.error("--allow-in-progress requires --game-id")
     if args.preflight:
@@ -67,10 +72,10 @@ def main():
         return run_halftime_scheduler(
             poll_interval=args.poll_interval,
             once=args.once,
-            dry_run=args.dry_run,
+            dry_run=dry_run,
         )
     return run_once(
-        dry_run=args.dry_run,
+        dry_run=dry_run,
         game_id=args.game_id,
         allow_in_progress=args.allow_in_progress,
         skip_status_refresh=args.skip_status_refresh,

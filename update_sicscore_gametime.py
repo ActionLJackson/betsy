@@ -686,13 +686,16 @@ def check_todays_halftime_schedule(
         total_waited += pause_seconds
 
 
-def poll_halftime_deep_think_if_active(cur, dry_run: bool = False, poll_interval: int = 30) -> int:
+def poll_halftime_deep_think_if_active(cur, dry_run: bool = None, poll_interval: int = 30) -> int:
     """
     Checks today's NFL/CFB/NBA games and if any are in their 1-hour post-kickoff window,
     triggers second-half Deep Think analysis.
+    Runs in dry-run mode by default unless DEEP_THINK_HALFTIME=1 is set.
     """
-    # Temporarily disabled until Chrome profiles are logged into on the VM via VNC
-    return 0
+    if dry_run is None:
+        deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
+        dry_run = deep_think_env not in ("1", "true", "yes")
+
     games = check_todays_halftime_schedule(cur, pause_if_placeholder=False)
     in_window_games = [
         g for g in games
@@ -701,7 +704,8 @@ def poll_halftime_deep_think_if_active(cur, dry_run: bool = False, poll_interval
     if not in_window_games:
         return 0
 
-    print(f"\n⚡ [Halftime Deep Think] Found {len(in_window_games)} game(s) in active halftime window:")
+    mode_label = " [DRY RUN]" if dry_run else " [LIVE]"
+    print(f"\n⚡ [Halftime Deep Think{mode_label}] Found {len(in_window_games)} game(s) in active halftime window:")
     for g in in_window_games:
         print(f"  • [{g['sport']}] {g['away_team']} @ {g['home_team']} (Status: {g['status']})")
 
@@ -726,10 +730,15 @@ def main():
     parser.add_argument("--force", action="store_true", help="Force scrape without checking existing links.")
     parser.add_argument("--halftime-only", action="store_true", help="Only run halftime schedule & deep-think check.")
     parser.add_argument("--watch-halftime", action="store_true", help="Continuously poll halftime windows for today's NFL/CFB/NBA games.")
-    parser.add_argument("--dry-run", action="store_true", help="Dry run for halftime deep think.")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true", default=None, help="Force dry run for halftime deep think.")
+    parser.add_argument("--live", dest="dry_run", action="store_false", help="Force live execution for halftime deep think.")
     args = parser.parse_args()
 
     load_dotenv()
+
+    deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
+    is_live = deep_think_env in ("1", "true", "yes")
+    dry_run = (not is_live) if args.dry_run is None else args.dry_run
     
     import psycopg2
     conn = psycopg2.connect(DB_DSN)
@@ -737,7 +746,8 @@ def main():
     cur = conn.cursor()
 
     if args.watch_halftime:
-        print("🏈 Starting continuous Halftime Deep Think schedule watcher...")
+        mode_str = "DRY RUN" if dry_run else "LIVE"
+        print(f"🏈 Starting continuous Halftime Deep Think schedule watcher ({mode_str})...")
         django_dir = REPO_DIR / "django"
         if str(django_dir) not in sys.path:
             sys.path.insert(0, str(django_dir))
@@ -747,17 +757,17 @@ def main():
         import django
         django.setup()
         from sports.second_half_deep_think import run_halftime_scheduler
-        ret = run_halftime_scheduler(dry_run=args.dry_run)
+        ret = run_halftime_scheduler(dry_run=dry_run)
         conn.close()
         return ret
 
     if args.halftime_only:
-        ret = poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
+        ret = poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
         conn.close()
         return ret
 
-    # Check and trigger any active halftime games (disabled until Chrome profiles are configured)
-    # poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
+    # Check and trigger any active halftime games (defaults to dry_run unless DEEP_THINK_HALFTIME=1)
+    poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
 
     nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
 
