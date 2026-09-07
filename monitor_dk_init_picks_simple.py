@@ -171,16 +171,16 @@ if __name__ == "__main__":
             gameid = item['gameid']
             recorded_result = item.get('outcome')
             
-            # Fetch/check game time
+            # Fetch/check game time directly from parsed item (sports.data lookup commented out)
             game_datetime = item.get('game_datetime')
-            if not game_datetime:
-                try:
-                    c.execute("select date from sports.data where dk_id = %s limit 1", (gameid,))
-                    row_date = c.fetchone()
-                    if row_date and row_date[0]:
-                        game_datetime = row_date[0]
-                except Exception as db_err:
-                    print(f"Error fetching game date from DB: {db_err}")
+            # if not game_datetime:
+            #     try:
+            #         c.execute("select date from sports.data where dk_id = %s limit 1", (gameid,))
+            #         row_date = c.fetchone()
+            #         if row_date and row_date[0]:
+            #             game_datetime = row_date[0]
+            #     except Exception as db_err:
+            #         print(f"Error fetching game date from DB: {db_err}")
 
             warning_text = ""
             if game_datetime:
