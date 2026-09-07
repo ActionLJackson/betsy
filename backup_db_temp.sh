@@ -1,8 +1,13 @@
 #!/bin/bash
 set -e
 
+PGHOST="${PGHOST:-localhost}"
+PGPORT="${PGPORT:-5432}"
+PGUSER="${PGUSER:-postgres}"
+PGDATABASE="${PGDATABASE:-sports}"
+
 echo "Dumping PostgreSQL temp schema to temp.bak..."
-pg_dump -U postgres -h localhost -w --format=custom -Z9 --schema=temp --file=temp.bak sports
+pg_dump -U "$PGUSER" -h "$PGHOST" -p "$PGPORT" -w --format=custom -Z9 --schema=temp --file=temp.bak "$PGDATABASE"
 
 if [ -n "$(git status --porcelain temp.bak)" ]; then
     echo "Changes detected in temp.bak. Committing and pushing to master..."

@@ -115,7 +115,11 @@ def extract_picks_with_experts(file_path):
 if __name__ == "__main__":
     # Define the target file
     try:
-        conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+        pghost = os.environ.get("PGHOST", "localhost")
+        pgport = os.environ.get("PGPORT", "5432")
+        pguser = os.environ.get("PGUSER", "postgres")
+        pgdb = os.environ.get("PGDATABASE", "sports")
+        conn = psycopg2.connect(f"dbname='{pgdb}' user='{pguser}' host='{pghost}' port='{pgport}'")
     except Exception as e:
         print("I am unable to connect to the database:", e)
         exit(1)
