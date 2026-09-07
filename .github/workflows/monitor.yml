@@ -101,6 +101,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          VSIN_USERNAME: ${{ secrets.VSIN_USERNAME }}
+          VSIN_PASSWORD: ${{ secrets.VSIN_PASSWORD }}
         run: |
           python monitor.py
 
