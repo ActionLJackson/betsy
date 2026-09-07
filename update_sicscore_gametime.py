@@ -691,6 +691,8 @@ def poll_halftime_deep_think_if_active(cur, dry_run: bool = False, poll_interval
     Checks today's NFL/CFB/NBA games and if any are in their 1-hour post-kickoff window,
     triggers second-half Deep Think analysis.
     """
+    # Temporarily disabled until Chrome profiles are logged into on the VM via VNC
+    return 0
     games = check_todays_halftime_schedule(cur, pause_if_placeholder=False)
     in_window_games = [
         g for g in games
@@ -754,8 +756,8 @@ def main():
         conn.close()
         return ret
 
-    # Check and trigger any active halftime games
-    poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
+    # Check and trigger any active halftime games (disabled until Chrome profiles are configured)
+    # poll_halftime_deep_think_if_active(cur, dry_run=args.dry_run)
 
     nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
 

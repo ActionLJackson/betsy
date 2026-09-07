@@ -27,6 +27,8 @@ pregame
 __pycache__/
 **/__pycache__/
 venv
+.venv
+.venv/
 answer.txt
 test.txt
 *.json

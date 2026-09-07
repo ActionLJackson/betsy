@@ -1720,14 +1720,11 @@ def sharp_reason(market, gap):
 
 
 def filter_rows_by_min_sources(rows, min_sources):
-    return [
-        row for row in rows
-        if len(row["source_badges"]) >= min_sources
-        or row.get("has_health_grades")
-        or row.get("away_health_score") is not None
-        or row.get("home_health_score") is not None
-        or (isinstance(row.get("date"), date) and row.get("date") >= date.today())
-    ]
+    try:
+        min_src = int(min_sources)
+    except (ValueError, TypeError):
+        min_src = 1
+    return [row for row in rows if len(row.get("source_badges") or []) >= min_src]
 
 
 def sort_board_rows(rows, sort_key):
