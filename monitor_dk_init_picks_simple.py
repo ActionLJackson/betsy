@@ -182,6 +182,7 @@ if __name__ == "__main__":
             pick = item['pick']
             gameid = item['gameid']
             recorded_result = item.get('outcome')
+            game_datetime = item.get('game_datetime')
             
             warning_text = ""
             if game_datetime and game_datetime.time() != datetime.min.time():
