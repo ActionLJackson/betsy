@@ -52,11 +52,12 @@ def clean_team_tokens(s):
         's ': 'south ', 'southern ': 'south ',
         'so ': 'south ',
         'n ': 'north ', 'northern ': 'north ',
-        'no ': 'north ',
         'st ': 'state ', 'unc ': 'north carolina ', 'vmi ': 'virginia military institute ',
-        'nc ': 'north carolina ',
+        'nc ': 'north carolina ', 'nc state': 'north carolina state ', 'ncst': 'north carolina state ',
         'ark ': 'arkansas ', 'fla ': 'florida ', 'mass ': 'massachusetts ',
         'wash ': 'washington ', 'pitt ': 'pittsburgh ', 'ole miss': 'mississippi ',
+        'bc': 'boston college ', 'rutg': 'rutgers ', 'lou': 'louisville ', 'uva': 'virginia ',
+        'norfolk st': 'norfolk state ', 'app state': 'appalachian state ', 'etsu': 'east tennessee state ',
     }
     for k, v in replacements.items():
         s = re.sub(r'\b' + re.escape(k), v, s)
@@ -115,6 +116,15 @@ def resolve_team_alias(name, sport='', translations=None):
         key_any = ('', s_name.lower())
         if key_any in translations:
             return translations[key_any]
+    if sp in ('CFB', 'NCAAF', 'NCAAFB', 'NCA'):
+        try:
+            from cfb_team_map import CFB_CUSTOM_MAP
+            s_upper = s_name.upper()
+            for code, aliases in CFB_CUSTOM_MAP.items():
+                if s_upper == code or s_upper in aliases:
+                    return aliases[0] if aliases else s_name
+        except Exception:
+            pass
     return s_name
 
 

@@ -295,6 +295,11 @@ def _run_today_main(args):
                             except Exception:
                                 event_data = None
 
+                    # If cached response has no community betting splits (e.g. pulled too early in the morning),
+                    # allow fetching fresh data from online if not in strict offline dry-run mode.
+                    if event_data and event_data.get("community") is None and not (args.dry_run and not args.fill_online):
+                        event_data = None
+
                     if not event_data:
                         if args.dry_run and not args.fill_online:
                             continue

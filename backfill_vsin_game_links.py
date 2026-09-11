@@ -247,6 +247,19 @@ def match_picks(use_llm=True, days=1):
 
     print(f"Mapped {len(gamecode_to_sports_id)} VSiN gamecodes to sports.data IDs.")
 
+    # Step 2b: Fast direct SQL linking for all picks where vsingameid matches sports.data.dk_id
+    cur.execute("""
+        UPDATE temp.picks p
+        SET sports_data_id = s.id
+        FROM sports.data s
+        WHERE s.dk_id = p.vsingameid
+          AND (p.sports_data_id IS NULL OR p.sports_data_id = 0)
+          AND p.vsingameid IS NOT NULL AND p.vsingameid <> '';
+    """)
+    direct_sql_linked = cur.rowcount
+    if direct_sql_linked > 0:
+        print(f"Directly linked {direct_sql_linked} picks where vsingameid matched sports.data.dk_id.")
+
     # Mark non-team sports as evaluated (-1) so they aren't repeatedly processed
     cur.execute("""
         UPDATE temp.picks 
@@ -255,11 +268,11 @@ def match_picks(use_llm=True, days=1):
           AND UPPER(sport) IN ('GOLF', 'HORSE', 'NASCAR');
     """)
 
-    print(f"\nStep 3: Matching temp.picks to sports.data for the last {days} days...")
+    print(f"\nStep 3: Matching temp.picks to sports.data for the last {days} days (plus ungraded upcoming picks)...")
     cur.execute("""
         SELECT mid, vsingameid, sport, expert_name, pick_text, created_at, sports_data_id
         FROM temp.picks
-        WHERE created_at >= CURRENT_DATE - %s * INTERVAL '1 day'
+        WHERE (created_at >= CURRENT_DATE - %s * INTERVAL '1 day' OR result IS NULL)
           AND (sports_data_id IS NULL OR sports_data_id = 0)
         ORDER BY created_at DESC;
     """, (days,))

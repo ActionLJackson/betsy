@@ -340,6 +340,42 @@ TEAM_MAPPINGS["SOC"] = TEAM_MAPPINGS["MLS"]
 TEAM_MAPPINGS["SOCCER"] = TEAM_MAPPINGS["MLS"]
 TEAM_MAPPINGS["WSOC"] = TEAM_MAPPINGS["MLS"]
 
+def _build_cfb_team_mappings():
+    try:
+        from cfb_team_map import CFB_CUSTOM_MAP
+    except ImportError:
+        try:
+            import sys
+            from pathlib import Path
+            repo_root = Path(__file__).resolve().parent.parent
+            if str(repo_root) not in sys.path:
+                sys.path.insert(0, str(repo_root))
+            from cfb_team_map import CFB_CUSTOM_MAP
+        except Exception:
+            return {}
+
+    mapping = {}
+    for code, aliases in CFB_CUSTOM_MAP.items():
+        all_aliases = set([code.lower()] + [a.lower().strip() for a in aliases])
+        for a1 in list(all_aliases):
+            for a2 in list(all_aliases):
+                if a1 != a2 and len(a1) >= 3 and len(a2) >= 3 and not (' ' in a1 and ' ' in a2):
+                    all_aliases.add(f"{a1} {a2}")
+        alias_list = sorted(list(all_aliases))
+        for a in all_aliases:
+            mapping[a.upper()] = alias_list
+            clean_k = re.sub(r'[^A-Z0-9]', '', a.upper())
+            if clean_k:
+                mapping[clean_k] = alias_list
+    return mapping
+
+CFB_TEAM_MAPPINGS = _build_cfb_team_mappings()
+TEAM_MAPPINGS["CFB"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCAAF"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCAAFB"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCA"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["COLLEGE FOOTBALL"] = CFB_TEAM_MAPPINGS
+
 
 def match_team(raw_name, candidate_teams, sport, translations=None):
     if not raw_name or not candidate_teams:
@@ -377,7 +413,9 @@ def match_team(raw_name, candidate_teams, sport, translations=None):
         best_code = None
         best_score = -1
         for code in candidate_teams:
-            aliases = sport_mapping.get(code.upper(), [code.lower()])
+            c_upper = code.upper().strip()
+            c_clean = re.sub(r'[^A-Z0-9]', '', c_upper)
+            aliases = sport_mapping.get(c_upper) or sport_mapping.get(c_clean) or [code.lower()]
             for alias in aliases:
                 score = fuzz.token_set_ratio(raw_name_lower, alias)
                 if score > best_score:
