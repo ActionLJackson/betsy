@@ -103,4 +103,9 @@ urlpatterns = [
         views.delete_live_in_play_item,
         name='delete_live_in_play_item',
     ),
+    path(
+        'api/ops/status/',
+        views.ops_health_summary,
+        name='ops_health_summary',
+    ),
 ]

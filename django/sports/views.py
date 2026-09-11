@@ -3433,3 +3433,21 @@ def admin_tasks_stream(request):
     response["X-Accel-Buffering"] = "no"
     return response
 
+
+def ops_health_summary(request):
+    """Returns the latest Betsy watchdog telemetry snapshot."""
+    from pathlib import Path
+    import json
+    from django.conf import settings
+    repo_dir = Path(settings.BASE_DIR).resolve().parent
+    summary_path = repo_dir / "health_summary.json"
+    if summary_path.is_file():
+        try:
+            with open(summary_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return JsonResponse(data)
+        except Exception as e:
+            return JsonResponse({"status": "error", "error": str(e)}, status=500)
+    return JsonResponse({"status": "warning", "message": "health_summary.json not generated yet. Run betsy_watchdog.py to initialize."}, status=200)
+
+

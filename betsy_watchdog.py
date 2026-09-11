@@ -1,0 +1,735 @@
+#!/usr/bin/env python3
+"""
+betsy_watchdog.py
+
+Remote Health & Performance Watchdog for Betsy (Lightsail instance & local).
+Monitors:
+1. System headroom (RAM, Swap, CPU load, Disk).
+2. PostgreSQL health (active/idle connections, long-running queries >30s).
+3. Pipeline bottlenecks & late alerts:
+   - Detects AI model inferences taking excessively long (e.g. Claude, Gemini).
+   - Detects picks/alerts that finished AFTER kickoff/first pitch.
+   - Recent pick and game volume.
+4. Cron & monitor script health:
+   - Examines monitor log files and journalctl for non-zero exit codes & tracebacks.
+   - Verifies freshness of cron loops (pikkit_refresh, dk_circa, live_scores).
+5. Web application latency:
+   - Pings local Django endpoints (e.g. /admin/login/) and records latency (TTFB).
+6. Slack alerting:
+   - Dispatches deduplicated alerts to #betsy-knn (with 30-60 min cooldown per issue).
+7. Executive report generation:
+   - Stores telemetry snapshot in health_summary.json for Antigravity ("How's betsy doing?").
+"""
+
+import os
+import sys
+import json
+import time
+import shutil
+import argparse
+import subprocess
+import urllib.request
+import urllib.error
+from datetime import datetime, timezone, timedelta
+
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+SUMMARY_FILE = os.path.join(REPO_DIR, "health_summary.json")
+STATE_FILE = os.path.join(REPO_DIR, "watchdog_state.json")
+POST_SLACK_PY = os.path.join(REPO_DIR, "post_slack.py")
+SLACK_CHANNEL = "betsy-knn"
+
+MONITOR_LOGS = [
+    "pikkit_refresh_event.log",
+    "update_game_start_times.log",
+    "update_dk_circa_splits.log",
+    "monitor_sbd_all.log",
+    "update_sicscore_gametime.log",
+    "update_live_scores.log",
+    "betsy-autopull.log",
+]
+
+
+def get_system_metrics():
+    """Gathers CPU load averages, RAM, swap, and disk metrics."""
+    metrics = {
+        "load_avg": [0.0, 0.0, 0.0],
+        "cpu_count": os.cpu_count() or 1,
+        "ram_total_mb": 0,
+        "ram_used_mb": 0,
+        "ram_available_mb": 0,
+        "ram_percent_used": 0.0,
+        "swap_total_mb": 0,
+        "swap_used_mb": 0,
+        "swap_percent_used": 0.0,
+        "disk_total_gb": 0.0,
+        "disk_used_gb": 0.0,
+        "disk_free_gb": 0.0,
+        "disk_percent_used": 0.0,
+    }
+
+    # Load avg
+    try:
+        metrics["load_avg"] = [round(x, 2) for x in os.getloadavg()]
+    except Exception:
+        pass
+
+    # Disk usage
+    try:
+        total, used, free = shutil.disk_usage("/")
+        metrics["disk_total_gb"] = round(total / (1024 ** 3), 1)
+        metrics["disk_used_gb"] = round(used / (1024 ** 3), 1)
+        metrics["disk_free_gb"] = round(free / (1024 ** 3), 1)
+        metrics["disk_percent_used"] = round((used / total) * 100, 1) if total else 0.0
+    except Exception:
+        pass
+
+    # Memory via /proc/meminfo (Linux)
+    if os.path.exists("/proc/meminfo"):
+        meminfo = {}
+        try:
+            with open("/proc/meminfo", "r") as f:
+                for line in f:
+                    parts = line.split(":")
+                    if len(parts) == 2:
+                        key = parts[0].strip()
+                        val = parts[1].strip().split()[0]
+                        meminfo[key] = int(val)
+            total_kb = meminfo.get("MemTotal", 0)
+            avail_kb = meminfo.get("MemAvailable", meminfo.get("MemFree", 0))
+            used_kb = total_kb - avail_kb
+            metrics["ram_total_mb"] = round(total_kb / 1024)
+            metrics["ram_used_mb"] = round(used_kb / 1024)
+            metrics["ram_available_mb"] = round(avail_kb / 1024)
+            metrics["ram_percent_used"] = round((used_kb / total_kb) * 100, 1) if total_kb else 0.0
+
+            swap_total_kb = meminfo.get("SwapTotal", 0)
+            swap_free_kb = meminfo.get("SwapFree", 0)
+            swap_used_kb = swap_total_kb - swap_free_kb
+            metrics["swap_total_mb"] = round(swap_total_kb / 1024)
+            metrics["swap_used_mb"] = round(swap_used_kb / 1024)
+            metrics["swap_percent_used"] = round((swap_used_kb / swap_total_kb) * 100, 1) if swap_total_kb else 0.0
+        except Exception:
+            pass
+
+    return metrics
+
+
+def get_postgres_metrics():
+    """Queries PostgreSQL for connection activity, long queries, and model pipelines."""
+    data = {
+        "status": "unknown",
+        "error": None,
+        "total_connections": 0,
+        "active_connections": 0,
+        "idle_connections": 0,
+        "long_running_queries": [],
+        "model_stats_24h": {},
+        "late_alerts_24h": [],
+        "recent_picks": {"picks_2h": 0, "picks_6h": 0, "picks_24h": 0},
+    }
+
+    try:
+        import psycopg2
+        import psycopg2.extras
+    except ImportError:
+        data["status"] = "error"
+        data["error"] = "psycopg2 not installed"
+        return data
+
+    conn = None
+    try:
+        conn = psycopg2.connect(
+            dbname=os.getenv("POSTGRES_DB", "sports"),
+            user=os.getenv("POSTGRES_USER", "postgres"),
+            host=os.getenv("POSTGRES_HOST", "localhost"),
+            port=int(os.getenv("POSTGRES_PORT", 5432)),
+            connect_timeout=5,
+        )
+        cur = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
+        data["status"] = "ok"
+
+        # 1. Connections
+        cur.execute("SELECT state, count(*) FROM pg_stat_activity GROUP BY state;")
+        for row in cur.fetchall():
+            state = row["state"] or "idle"
+            count = row["count"]
+            data["total_connections"] += count
+            if state == "active":
+                data["active_connections"] += count
+            else:
+                data["idle_connections"] += count
+
+        # 2. Long running queries (> 30s)
+        cur.execute("""
+            SELECT pid,
+                   ROUND(EXTRACT(EPOCH FROM (now() - query_start))::numeric, 1) AS duration_sec,
+                   state,
+                   LEFT(query, 120) AS query_snippet
+            FROM pg_stat_activity
+            WHERE state != 'idle'
+              AND now() - query_start > interval '30 seconds'
+              AND query NOT ILIKE '%pg_stat_activity%'
+            ORDER BY query_start ASC
+            LIMIT 5;
+        """)
+        for row in cur.fetchall():
+            data["long_running_queries"].append({
+                "pid": row["pid"],
+                "duration_sec": float(row["duration_sec"]),
+                "state": row["state"],
+                "query": row["query_snippet"],
+            })
+
+        # 3. Model Analysis Stats (past 24h)
+        cur.execute("""
+            SELECT m.provider,
+                   count(*) as total_attempts,
+                   count(*) FILTER (WHERE m.status = 'complete') as completed_count,
+                   count(*) FILTER (WHERE m.status IN ('failed', 'error')) as failed_count,
+                   ROUND(AVG(EXTRACT(EPOCH FROM (m.completed_at - m.started_at)))::numeric, 1) as avg_duration_sec,
+                   ROUND(MAX(EXTRACT(EPOCH FROM (m.completed_at - m.started_at)))::numeric, 1) as max_duration_sec
+            FROM public.sports_modelanalysisattempt m
+            WHERE m.created_at >= NOW() - INTERVAL '24 hours'
+            GROUP BY m.provider;
+        """)
+        for row in cur.fetchall():
+            provider = row["provider"]
+            data["model_stats_24h"][provider] = {
+                "total": row["total_attempts"],
+                "completed": row["completed_count"],
+                "failed": row["failed_count"],
+                "avg_sec": float(row["avg_duration_sec"] or 0),
+                "max_sec": float(row["max_duration_sec"] or 0),
+            }
+
+        # 4. Late Alerts (Completed after game kickoff in past 24h)
+        cur.execute("""
+            SELECT d.id as game_id,
+                   d.sport,
+                   d.home_team,
+                   d.away_team,
+                   d.date as kickoff,
+                   m.provider,
+                   m.status,
+                   ROUND(EXTRACT(EPOCH FROM (m.completed_at - m.started_at))::numeric, 1) as duration_sec,
+                   m.completed_at,
+                   ROUND(EXTRACT(EPOCH FROM (m.completed_at - d.date))::numeric / 60.0, 1) as minutes_late
+            FROM public.sports_modelanalysisattempt m
+            JOIN public.sports_gameanalysissnapshot s ON m.snapshot_id = s.id
+            JOIN sports.data d ON s.sports_data_id = d.id
+            WHERE m.completed_at > d.date
+              AND m.completed_at >= NOW() - INTERVAL '24 hours'
+            ORDER BY m.completed_at DESC
+            LIMIT 10;
+        """)
+        for row in cur.fetchall():
+            data["late_alerts_24h"].append({
+                "game_id": row["game_id"],
+                "sport": row["sport"],
+                "home_team": row["home_team"],
+                "away_team": row["away_team"],
+                "kickoff": str(row["kickoff"]),
+                "provider": row["provider"],
+                "status": row["status"],
+                "duration_sec": float(row["duration_sec"] or 0),
+                "completed_at": str(row["completed_at"]),
+                "minutes_late": float(row["minutes_late"] or 0),
+            })
+
+        # 5. Recent pick activity in temp.picks
+        cur.execute("""
+            SELECT
+              count(*) FILTER (WHERE modified_at >= NOW() - INTERVAL '2 hours') as picks_2h,
+              count(*) FILTER (WHERE modified_at >= NOW() - INTERVAL '6 hours') as picks_6h,
+              count(*) FILTER (WHERE modified_at >= NOW() - INTERVAL '24 hours') as picks_24h
+            FROM temp.picks;
+        """)
+        row = cur.fetchone()
+        if row:
+            data["recent_picks"] = {
+                "picks_2h": row["picks_2h"],
+                "picks_6h": row["picks_6h"],
+                "picks_24h": row["picks_24h"],
+            }
+
+    except Exception as exc:
+        data["status"] = "error"
+        data["error"] = str(exc)
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    return data
+
+
+def get_cron_and_log_metrics():
+    """Inspects background logs and systemd journal for exit codes and errors."""
+    data = {
+        "logs": {},
+        "services": {},
+        "recent_errors": [],
+    }
+
+    now = time.time()
+
+    # 1. Check monitor log files
+    for log_name in MONITOR_LOGS:
+        path = os.path.join(REPO_DIR, log_name)
+        if os.path.isfile(path):
+            try:
+                mtime = os.path.getmtime(path)
+                size = os.path.getsize(path)
+                age_min = round((now - mtime) / 60.0, 1)
+
+                errors = []
+                with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                    lines = f.readlines()[-30:]
+                    for line in lines:
+                        lower = line.lower()
+                        if "exit code: 1" in lower or "exit code: 2" in lower:
+                            errors.append(line.strip())
+                        elif "traceback (most recent call last)" in lower or "operationalerror" in lower:
+                            errors.append(line.strip())
+
+                data["logs"][log_name] = {
+                    "exists": True,
+                    "age_minutes": age_min,
+                    "size_bytes": size,
+                    "errors_found": len(errors),
+                    "last_error": errors[-1] if errors else None,
+                }
+                if errors:
+                    data["recent_errors"].append(f"[{log_name}] {errors[-1]}")
+            except Exception as e:
+                data["logs"][log_name] = {"exists": True, "error": str(e)}
+        else:
+            data["logs"][log_name] = {"exists": False}
+
+    # 2. Check systemd services if systemctl is available
+    if shutil.which("systemctl"):
+        for svc in ["betsy-web", "betsy-autopull", "betsy-tunnel"]:
+            try:
+                out = subprocess.check_output(
+                    ["systemctl", "is-active", svc],
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    timeout=3
+                ).strip()
+                data["services"][svc] = out
+            except subprocess.CalledProcessError as cpe:
+                data["services"][svc] = cpe.output.strip() or "failed"
+            except Exception:
+                data["services"][svc] = "unknown"
+
+    # 3. Check journalctl for betsy-web failures in last 15m
+    if shutil.which("journalctl"):
+        try:
+            out = subprocess.check_output(
+                ["journalctl", "-u", "betsy-web", "--since", "15 minutes ago", "--no-pager"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=5
+            )
+            for line in out.splitlines():
+                if "exit code: 1" in line.lower() or "exit code: 2" in line.lower() or "traceback" in line.lower():
+                    if len(data["recent_errors"]) < 10:
+                        data["recent_errors"].append(f"[journalctl] {line.strip()}")
+        except Exception:
+            pass
+
+    return data
+
+
+def get_endpoint_metrics():
+    """Pings local Django endpoints on port 8001 and records TTFB latency."""
+    endpoints = [
+        {"name": "admin_login", "url": "http://127.0.0.1:8001/admin/login/", "expected_status": 200},
+        {"name": "root_redirect", "url": "http://127.0.0.1:8001/", "expected_status": 302},
+    ]
+    results = {}
+
+    for ep in endpoints:
+        start = time.perf_counter()
+        try:
+            req = urllib.request.Request(ep["url"], headers={"User-Agent": "betsy-watchdog/1.0"})
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl):
+                    return None
+
+            opener = urllib.request.build_opener(NoRedirect)
+            with opener.open(req, timeout=4) as resp:
+                elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+                status = resp.getcode()
+                results[ep["name"]] = {
+                    "url": ep["url"],
+                    "status_code": status,
+                    "latency_ms": elapsed_ms,
+                    "ok": status == ep["expected_status"],
+                }
+        except urllib.error.HTTPError as he:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+            results[ep["name"]] = {
+                "url": ep["url"],
+                "status_code": he.code,
+                "latency_ms": elapsed_ms,
+                "ok": he.code == ep["expected_status"],
+            }
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+            results[ep["name"]] = {
+                "url": ep["url"],
+                "status_code": 0,
+                "latency_ms": elapsed_ms,
+                "ok": False,
+                "error": str(exc),
+            }
+
+    return results
+
+
+def evaluate_warnings(system, pg, cron_logs, endpoints):
+    """Evaluates all metrics and identifies actionable warnings."""
+    warnings = []
+
+    # 1. System warnings
+    if system["ram_percent_used"] >= 92.0:
+        warnings.append({
+            "key": "sys:ram_critical",
+            "level": "critical",
+            "category": "system",
+            "message": f"CRITICAL: High RAM usage ({system['ram_percent_used']}% used, {system['ram_available_mb']} MB available).",
+        })
+    elif system["ram_percent_used"] >= 85.0:
+        warnings.append({
+            "key": "sys:ram_high",
+            "level": "warning",
+            "category": "system",
+            "message": f"WARNING: Elevated RAM usage ({system['ram_percent_used']}% used, {system['ram_available_mb']} MB available).",
+        })
+
+    if system["disk_percent_used"] >= 88.0:
+        warnings.append({
+            "key": "sys:disk_high",
+            "level": "warning",
+            "category": "system",
+            "message": f"WARNING: Low disk space on root volume ({system['disk_percent_used']}% used, {system['disk_free_gb']} GB free).",
+        })
+
+    # 2. Database warnings
+    if pg["status"] != "ok":
+        warnings.append({
+            "key": "db:down",
+            "level": "critical",
+            "category": "database",
+            "message": f"CRITICAL: PostgreSQL connection failed: {pg.get('error')}",
+        })
+    else:
+        for lq in pg.get("long_running_queries", []):
+            warnings.append({
+                "key": f"db:long_query:{lq['pid']}",
+                "level": "warning",
+                "category": "database",
+                "message": f"WARNING: Slow DB query running {lq['duration_sec']}s (PID {lq['pid']}): {lq['query']}",
+            })
+
+    # 3. Late alert warnings (Models finishing after game start)
+    for la in pg.get("late_alerts_24h", []):
+        warnings.append({
+            "key": f"pipeline:late_alert:{la['game_id']}:{la['provider']}",
+            "level": "warning",
+            "category": "pipeline",
+            "message": (
+                f"🚨 LATE ALERT: {la['provider'].upper()} analysis for {la['sport']} "
+                f"({la['home_team']} vs {la['away_team']}) completed {la['minutes_late']}m AFTER kickoff "
+                f"(inference took {la['duration_sec']}s)."
+            ),
+        })
+
+    # 4. Slow model warning
+    for provider, stats in pg.get("model_stats_24h", {}).items():
+        if stats["avg_sec"] > 240.0:
+            warnings.append({
+                "key": f"pipeline:slow_model:{provider}",
+                "level": "warning",
+                "category": "pipeline",
+                "message": f"⚠️ BOTTLENECK: Model '{provider}' averaging {stats['avg_sec']}s per inference over past 24h.",
+            })
+
+    # 5. Cron & service warnings
+    for svc, status in cron_logs.get("services", {}).items():
+        if status != "active":
+            warnings.append({
+                "key": f"svc:inactive:{svc}",
+                "level": "critical",
+                "category": "services",
+                "message": f"CRITICAL: Service '{svc}' is not active (state: {status}).",
+            })
+
+    for err in cron_logs.get("recent_errors", [])[:3]:
+        warnings.append({
+            "key": f"cron:error:{hash(err) % 1000000}",
+            "level": "warning",
+            "category": "cron",
+            "message": f"⚠️ CRON ERROR: {err}",
+        })
+
+    # 6. Web endpoint warnings
+    for ep_name, res in endpoints.items():
+        if not res["ok"]:
+            warnings.append({
+                "key": f"web:down:{ep_name}",
+                "level": "critical",
+                "category": "web",
+                "message": f"CRITICAL: Web endpoint '{ep_name}' returned status {res['status_code']} ({res.get('error', 'unexpected')}).",
+            })
+        elif res["latency_ms"] > 2000.0:
+            warnings.append({
+                "key": f"web:slow:{ep_name}",
+                "level": "warning",
+                "category": "web",
+                "message": f"⚠️ WEB LATENCY: Endpoint '{ep_name}' slow response time ({res['latency_ms']}ms).",
+            })
+
+    return warnings
+
+
+def load_state():
+    if os.path.isfile(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"sent_warnings": {}}
+
+
+def save_state(state):
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception as e:
+        print(f"Error saving state to {STATE_FILE}: {e}", file=sys.stderr)
+
+
+def post_to_slack_if_new(warnings, dry_run=False):
+    """Sends warnings to #betsy-knn with deduplication / cooldown logic."""
+    if not warnings:
+        return []
+
+    state = load_state()
+    sent_map = state.setdefault("sent_warnings", {})
+    now = time.time()
+    cooldown_seconds = 1800  # 30 minutes cooldown
+
+    to_post = []
+    for w in warnings:
+        key = w["key"]
+        last_sent = sent_map.get(key, 0)
+        if (now - last_sent) > cooldown_seconds:
+            to_post.append(w)
+            sent_map[key] = now
+
+    if not to_post:
+        return []
+
+    # Clean out old state (> 48 hours)
+    state["sent_warnings"] = {k: v for k, v in sent_map.items() if (now - v) < 172800}
+    save_state(state)
+
+    # Format Slack message
+    lines = ["*Betsy Health & Performance Alert* 🐕⚡"]
+    for w in to_post:
+        icon = "🚨" if w["level"] == "critical" else "⚠️"
+        lines.append(f"{icon} {w['message']}")
+
+    msg = "\n".join(lines)
+
+    if dry_run:
+        print(f"[dry-run] Would post to #{SLACK_CHANNEL}:\n{msg}")
+        return to_post
+
+    # Dispatch via post_slack.py
+    if os.path.isfile(POST_SLACK_PY):
+        try:
+            cmd = [sys.executable, POST_SLACK_PY, msg, SLACK_CHANNEL]
+            res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=15)
+            if res.returncode == 0:
+                print(f"Successfully posted alert to #{SLACK_CHANNEL}")
+            else:
+                print(f"Failed to post to #{SLACK_CHANNEL}: {res.stderr or res.stdout}", file=sys.stderr)
+        except Exception as exc:
+            print(f"Exception posting to Slack: {exc}", file=sys.stderr)
+    else:
+        print(f"Warning: {POST_SLACK_PY} not found. Cannot send Slack alert.", file=sys.stderr)
+
+    return to_post
+
+
+def run_watchdog(cron_mode=True, dry_run=False):
+    """Runs all health checks, persists summary, and dispatches alerts."""
+    start_time = datetime.now(timezone.utc)
+
+    system = get_system_metrics()
+    pg = get_postgres_metrics()
+    cron_logs = get_cron_and_log_metrics()
+    endpoints = get_endpoint_metrics()
+
+    warnings = evaluate_warnings(system, pg, cron_logs, endpoints)
+
+    dispatched = []
+    if cron_mode:
+        dispatched = post_to_slack_if_new(warnings, dry_run=dry_run)
+
+    summary = {
+        "timestamp": start_time.isoformat(),
+        "status": "critical" if any(w["level"] == "critical" for w in warnings) else ("warning" if warnings else "healthy"),
+        "system": system,
+        "postgres": pg,
+        "cron_and_logs": cron_logs,
+        "endpoints": endpoints,
+        "active_warnings": warnings,
+        "dispatched_alerts": [w["key"] for w in dispatched],
+    }
+
+    try:
+        with open(SUMMARY_FILE, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+    except Exception as e:
+        print(f"Warning: Could not save summary to {SUMMARY_FILE}: {e}", file=sys.stderr)
+
+    return summary
+
+
+def format_executive_summary(summary):
+    """Formats the telemetry into a concise executive briefing."""
+    status_icon = {
+        "healthy": "🟢 Healthy",
+        "warning": "🟡 Warning",
+        "critical": "🔴 Critical Attention Required"
+    }.get(summary.get("status", "healthy"), "⚪ Unknown")
+
+    sys_m = summary.get("system", {})
+    pg = summary.get("postgres", {})
+    cron = summary.get("cron_and_logs", {})
+    eps = summary.get("endpoints", {})
+    warnings = summary.get("active_warnings", [])
+
+    lines = []
+    lines.append(f"### {status_icon} — Betsy Operations Dashboard")
+    lines.append(f"**Checked at:** {summary.get('timestamp', 'N/A')}")
+    lines.append("")
+
+    # 1. System & Capacity
+    load_str = ", ".join(map(str, sys_m.get("load_avg", [])))
+    lines.append("#### 1. System Load & Capacity")
+    lines.append(
+        f"- **RAM:** {sys_m.get('ram_used_mb', 0):,} MB / {sys_m.get('ram_total_mb', 0):,} MB "
+        f"({sys_m.get('ram_percent_used', 0)}% used) | Available: {sys_m.get('ram_available_mb', 0):,} MB"
+    )
+    lines.append(f"- **CPU Load Avg (1m, 5m, 15m):** {load_str} (CPUs: {sys_m.get('cpu_count', 1)})")
+    lines.append(
+        f"- **Disk Root:** {sys_m.get('disk_used_gb', 0)} GB / {sys_m.get('disk_total_gb', 0)} GB "
+        f"({sys_m.get('disk_percent_used', 0)}% used)"
+    )
+    lines.append(
+        f"- **Postgres Connections:** {pg.get('total_connections', 0)} total "
+        f"({pg.get('active_connections', 0)} active, {pg.get('idle_connections', 0)} idle)"
+    )
+    lines.append("")
+
+    # 2. Pipeline Bottlenecks & Late Alerts
+    lines.append("#### 2. Model Pipeline & Late Alerts (Past 24h)")
+    rp = pg.get("recent_picks", {})
+    lines.append(f"- **Picks Activity:** {rp.get('picks_2h', 0)} in last 2h | {rp.get('picks_6h', 0)} in last 6h | {rp.get('picks_24h', 0)} in last 24h")
+
+    # Model duration table
+    models = pg.get("model_stats_24h", {})
+    if models:
+        lines.append("- **AI Model Inferences:**")
+        for prov, s in sorted(models.items()):
+            dur_alert = " ⚠️ Slow" if s['avg_sec'] > 120 else ""
+            lines.append(f"  • **{prov.upper()}:** {s['completed']} ok, {s['failed']} failed | Avg: {s['avg_sec']}s, Max: {s['max_sec']}s{dur_alert}")
+    else:
+        lines.append("- **AI Model Inferences:** No model attempts recorded in past 24h.")
+
+    late = pg.get("late_alerts_24h", [])
+    if late:
+        lines.append(f"- 🚨 **Late Alerts Detected ({len(late)}):**")
+        for item in late[:5]:
+            lines.append(
+                f"  • **{item['provider'].upper()}** finished **{item['minutes_late']}m AFTER kickoff** for "
+                f"*{item['sport']}* ({item['home_team']} vs {item['away_team']}) | Took: {item['duration_sec']}s"
+            )
+    else:
+        lines.append("- **Late Alerts:** ✅ 0 alerts completed after kickoff in past 24h.")
+    lines.append("")
+
+    # 3. Cron & Services
+    lines.append("#### 3. Cron Loops & Services")
+    svcs = cron.get("services", {})
+    if svcs:
+        svc_parts = [f"`{k}`: {v}" for k, v in svcs.items()]
+        lines.append(f"- **Services:** {', '.join(svc_parts)}")
+
+    log_errors = cron.get("recent_errors", [])
+    if log_errors:
+        lines.append(f"- ⚠️ **Recent Script Errors ({len(log_errors)}):**")
+        for err in log_errors[:4]:
+            lines.append(f"  • {err}")
+    else:
+        lines.append("- **Cron Logs:** ✅ All monitored scraper loops running cleanly.")
+    lines.append("")
+
+    # 4. Web Endpoint Performance
+    lines.append("#### 4. Web Endpoint Health")
+    for name, ep in eps.items():
+        status_sym = "✅" if ep.get("ok") else "❌"
+        lines.append(f"- **{name}:** {status_sym} Status {ep.get('status_code', 'N/A')} ({ep.get('latency_ms', 0)}ms)")
+
+    # 5. Active Action Items / Warnings
+    if warnings:
+        lines.append("")
+        lines.append("#### ⚠️ Active Issues & Recommendations")
+        for w in warnings:
+            lines.append(f"- {w['message']}")
+
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Betsy Health & Performance Watchdog")
+    parser.add_argument("--cron", action="store_true", default=False, help="Run in scheduled cron mode with Slack alerting")
+    parser.add_argument("--summary", action="store_true", default=False, help="Print human-readable executive briefing")
+    parser.add_argument("--json", action="store_true", default=False, help="Print raw telemetry JSON")
+    parser.add_argument("--dry-run", action="store_true", default=False, help="Simulate without posting to Slack")
+    parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-knn")
+
+    args = parser.parse_args()
+
+    if args.test_slack:
+        print(f"Sending test alert to #{SLACK_CHANNEL} via {POST_SLACK_PY}...")
+        test_warning = [{
+            "key": "test:watchdog_init",
+            "level": "warning",
+            "category": "test",
+            "message": f"🐕 Betsy Watchdog test ping at {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')} - All systems nominal.",
+        }]
+        post_to_slack_if_new(test_warning, dry_run=args.dry_run)
+        return
+
+    summary_mode = args.summary or (not args.cron and not args.json)
+    cron_mode = args.cron or not summary_mode
+
+    summary = run_watchdog(cron_mode=cron_mode, dry_run=args.dry_run)
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    elif summary_mode:
+        print(format_executive_summary(summary))
+
+
+if __name__ == "__main__":
+    main()

@@ -74,6 +74,7 @@ CHANNEL_ID_MAP = {
     "ai-service-plays": "C0AKB9QPHJ8",
     "general": "CJCTM9SBA",
     "betsy-knn": "C02L4QT5GGZ",
+    "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
 }
 
