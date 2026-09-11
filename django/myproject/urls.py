@@ -62,4 +62,5 @@ urlpatterns = [
     path('accounts/reset-password/', sports_views.reset_password),
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
+    path('api/ops/status/', sports_views.ops_health_summary, name='root_ops_health_summary'),
 ]
