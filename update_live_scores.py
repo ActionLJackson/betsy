@@ -408,6 +408,7 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
     close_conn = False
     if conn is None:
         conn = psycopg2.connect(DB_DSN)
+        conn.autocommit = True
         close_conn = True
 
     try:
@@ -465,6 +466,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     close_conn = False
     if conn is None:
         conn = psycopg2.connect(DB_DSN)
+        conn.autocommit = True
         close_conn = True
 
     sport_filter = (sport or "ALL").strip().upper()
@@ -476,10 +478,6 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         translations = {}
 
     cur = conn.cursor()
-    try:
-        cur.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status text;")
-    except Exception:
-        pass
 
     sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')", "(status IS NULL OR status != 'unscoreable')"]
     params = [target_date]

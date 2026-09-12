@@ -521,14 +521,6 @@ def _run_refresh_main(args):
     try:
         conn.autocommit = True
         with conn.cursor() as cursor:
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS pk_id text")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_final boolean DEFAULT false")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS is_overtime boolean DEFAULT false")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status text")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS status_updated_at timestamp with time zone")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS home_reg_score integer")
-            cursor.execute("ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS away_reg_score integer")
-
             if args.sports_data_id or args.pk_id:
                 if args.sports_data_id:
                     cursor.execute(
