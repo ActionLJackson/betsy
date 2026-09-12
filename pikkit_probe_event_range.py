@@ -44,8 +44,19 @@ WHERE id = %(target_id)s;
 def clean_team_tokens(s):
     s = str(s).lower().replace('-', ' ').replace('.', ' ') + ' '
     replacements = {
+        'texas san antonio': 'utsa',
+        'texas-san antonio': 'utsa',
+        'tx san antonio': 'utsa',
         'ut san antonio': 'utsa',
+        'texas el paso': 'utep',
+        'tx el paso': 'utep',
         'ut el paso': 'utep',
+        'southern u': 'southern',
+        'southern university': 'southern',
+        'ul monroe': 'la monroe',
+        'louisiana monroe': 'la monroe',
+        'ul lafayette': 'la lafayette',
+        'louisiana lafayette': 'la lafayette',
         'c ': 'central ', 'central ': 'central ',
         'e ': 'east ', 'eastern ': 'east ',
         'w ': 'west ', 'western ': 'west ',
@@ -65,12 +76,52 @@ def clean_team_tokens(s):
     return set(s.split())
 
 
-def team_tokens_match(dk_team, pk_team):
+GENERIC_TOKENS = {
+    'state', 'college', 'university', 'the', 'of', 'at', 'st',
+    'north', 'south', 'east', 'west', 'central',
+    'tigers', 'bulldogs', 'wildcats', 'eagles', 'panthers', 'aggies', 'bears',
+    'cougars', 'cardinals', 'cowboys', 'hawks', 'rams', 'huskies', 'bobcats',
+    'knights', 'lions', 'owls', 'bulls', 'flames', 'rebels', 'trojans', 'bison',
+    'spartans', 'mountaineers', 'warriors', 'redhawks', 'pirates', 'patriots',
+    'raiders', 'colonels', 'salukis', 'minutemen', 'roadrunners', 'golden', 'yellow'
+}
+
+STATE_PAIR_FLAGSHIPS = {
+    'tennessee', 'michigan', 'ohio', 'penn', 'washington', 'arizona', 'oregon',
+    'colorado', 'florida', 'georgia', 'iowa', 'kansas', 'utah', 'idaho', 'montana',
+    'illinois', 'indiana', 'missouri', 'mississippi', 'arkansas', 'alabama', 'texas',
+    'oklahoma', 'louisiana', 'california', 'virginia', 'carolina', 'dakota', 'kentucky',
+    'maryland', 'wisconsin', 'minnesota', 'nebraska', 'nevada', 'wyoming', 'new mexico'
+}
+
+
+def team_match_score(dk_team, pk_team):
+    dk_clean = str(dk_team).strip().lower()
+    pk_clean = str(pk_team).strip().lower()
+    if not dk_clean or not pk_clean:
+        return 0
+    if dk_clean == pk_clean:
+        return 1000
     t_dk = clean_team_tokens(dk_team)
     t_pk = clean_team_tokens(pk_team)
-    intersection = t_dk.intersection(t_pk)
-    significant = {w for w in intersection if w not in ('state', 'college', 'university', 'the', 'of', 'at')}
-    return len(significant) > 0
+    intersection = t_dk & t_pk
+    distinctive = intersection - GENERIC_TOKENS
+    generic = intersection & GENERIC_TOKENS
+
+    # State mismatch check for flagship schools (e.g. Tennessee vs Tennessee State)
+    if ('state' in t_dk) != ('state' in t_pk):
+        if any(f in distinctive for f in STATE_PAIR_FLAGSHIPS):
+            return 0
+
+    if distinctive:
+        return 500 * len(distinctive) + 10 * len(generic)
+    if intersection and (len(t_dk - {'state'}) <= 1 or len(t_pk - {'state'}) <= 1):
+        return 100 * len(intersection)
+    return 0
+
+
+def team_tokens_match(dk_team, pk_team):
+    return team_match_score(dk_team, pk_team) > 0
 
 
 MLB_MAP = {
@@ -172,14 +223,25 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     """, (game_date, game_date, game_date, pk_id, game_date))
     candidates = db_cur.fetchall()
 
+    best_cand = None
+    best_score = 0
+
     for cand in candidates:
         cid, c_away, c_home, c_date, c_sport, c_pk = cand[:6]
         if sport and c_sport and sport != c_sport:
             continue
         cand_away = resolve_team_alias(c_away, c_sport or sport, translations)
         cand_home = resolve_team_alias(c_home, c_sport or sport, translations)
-        if team_tokens_match(cand_away, norm_parsed_away) and team_tokens_match(cand_home, norm_parsed_home):
-            return cid, c_away, c_home
+        s_away = team_match_score(cand_away, norm_parsed_away)
+        s_home = team_match_score(cand_home, norm_parsed_home)
+        if s_away > 0 and s_home > 0:
+            total_score = s_away + s_home
+            if total_score > best_score:
+                best_score = total_score
+                best_cand = (cid, c_away, c_home)
+
+    if best_cand:
+        return best_cand
 
     return None, None, None
 
@@ -269,11 +331,12 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
         return {}
 
 
-def fetch_event(event_id: str, session_id: str, delay: float = 7.0, retries: int = 4, retry_delay: float = 8.0) -> tuple[dict | None, int]:
+def fetch_event(event_id: str, session_id: str, delay: float = 10.0, retries: int = 4, retry_delay: float = 10.0) -> tuple[dict | None, int]:
     """
     Fetches and decrypts event data for event_id.
     Returns (event_data, http_status_code). Always sleeps `delay` seconds after request.
     """
+    delay = max(10.0, float(delay))
     active_session_id = os.environ.get("PIKKIT_SESSION_ID") or session_id
     url = f"https://prod-website.pikkit.app/event/foryou/{event_id}"
     headers = {
@@ -466,7 +529,7 @@ def main():
     parser.add_argument("--prefix", default="6a2fcd5ee5287fb776", help="18-hex character MongoDB ObjectId prefix (default: 6a2fcd5ee5287fb776)")
     parser.add_argument("--start", default="f69d30", help="Start counter (hex or full ID, default: f69d30)")
     parser.add_argument("--end", default="f69dc0", help="End counter (hex or full ID, default: f69dc0)")
-    parser.add_argument("--delay", type=float, default=7.0, help="Delay in seconds between network requests (default: 7.0)")
+    parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between network requests (default: 10.0, minimum: 10.0)")
     parser.add_argument("--session-id", default="", help="Optional PIKKIT_SESSION_ID override")
     parser.add_argument("--target-date", default=today_str, help=f"Target date to track/enrich DK games (default: today {today_str})")
     parser.add_argument("--target-sport", default="", help="Optional sport filter (e.g. ncaafb, cfb, baseball)")
@@ -519,14 +582,16 @@ def main():
     if start_num > end_num:
         start_num, end_num = end_num, start_num
 
+    args.delay = max(10.0, float(args.delay))
+    delay = args.delay
     total_ids = (end_num - start_num) + 1
-    est_minutes = (total_ids * args.delay) / 60.0
+    est_minutes = (total_ids * delay) / 60.0
 
     print("=" * 70)
     print("🔍 Pikkit Event ID Sequential Probe (with Smart Bisection Jump)")
     print(f"Prefix:       {prefix}")
     print(f"Range:        0x{start_num:06x} -> 0x{end_num:06x} ({total_ids} IDs)")
-    print(f"Delay:        {args.delay:.1f}s (applied only on uncached network calls)")
+    print(f"Delay:        {delay:.1f}s (applied only on uncached network calls; strictly >= 10.0s)")
     print(f"Target Date:  {target_date}")
     if args.target_sport:
         print(f"Target Sport: {args.target_sport}")
