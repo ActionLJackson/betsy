@@ -922,6 +922,7 @@ def main():
     translations = load_team_translations(conn, sport_filter)
     if translations:
         print(f"Loaded {len(translations)} remembered team translation(s) from sports.team_translations.\n")
+    conn.commit()
 
     cur = conn.cursor()
     session = get_sofascore_session()

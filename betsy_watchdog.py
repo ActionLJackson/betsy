@@ -159,15 +159,20 @@ def get_postgres_metrics():
             else:
                 data["idle_connections"] += count
 
-        # 2. Long running queries (> 30s)
+        # 2. Long running queries (> 15s for active queries, > 60s for uncommitted idle transactions)
         cur.execute("""
             SELECT pid,
-                   ROUND(EXTRACT(EPOCH FROM (now() - query_start))::numeric, 1) AS duration_sec,
+                   CASE 
+                       WHEN state = 'active' THEN ROUND(EXTRACT(EPOCH FROM (now() - query_start))::numeric, 1)
+                       ELSE ROUND(EXTRACT(EPOCH FROM (now() - xact_start))::numeric, 1)
+                   END AS duration_sec,
                    state,
-                   LEFT(query, 120) AS query_snippet
+                   LEFT(REGEXP_REPLACE(query, '\\s+', ' ', 'g'), 140) AS query_snippet
             FROM pg_stat_activity
-            WHERE state != 'idle'
-              AND now() - query_start > interval '30 seconds'
+            WHERE (
+                (state = 'active' AND now() - query_start > interval '15 seconds')
+                OR (state = 'idle in transaction' AND now() - xact_start > interval '60 seconds')
+            )
               AND query NOT ILIKE '%pg_stat_activity%'
             ORDER BY query_start ASC
             LIMIT 5;
@@ -175,7 +180,7 @@ def get_postgres_metrics():
         for row in cur.fetchall():
             data["long_running_queries"].append({
                 "pid": row["pid"],
-                "duration_sec": float(row["duration_sec"]),
+                "duration_sec": float(row["duration_sec"] or 0),
                 "state": row["state"],
                 "query": row["query_snippet"],
             })
@@ -428,12 +433,20 @@ def evaluate_warnings(system, pg, cron_logs, endpoints):
         })
     else:
         for lq in pg.get("long_running_queries", []):
-            warnings.append({
-                "key": f"db:long_query:{lq['pid']}",
-                "level": "warning",
-                "category": "database",
-                "message": f"WARNING: Slow DB query running {lq['duration_sec']}s (PID {lq['pid']}): {lq['query']}",
-            })
+            if lq.get("state") == "active":
+                warnings.append({
+                    "key": f"db:active_query:{lq['pid']}",
+                    "level": "warning",
+                    "category": "database",
+                    "message": f"⚠️ ACTIVE SLOW QUERY ({lq['duration_sec']}s, PID {lq['pid']}): `{lq['query']}`",
+                })
+            else:
+                warnings.append({
+                    "key": f"db:idle_tx:{lq['pid']}",
+                    "level": "warning",
+                    "category": "database",
+                    "message": f"⚠️ UNCOMMITTED TRANSACTION OPEN {lq['duration_sec']}s (PID {lq['pid']}). Last statement: `{lq['query']}`",
+                })
 
     # 3. Late alert warnings (Models finishing after game start)
     for la in pg.get("late_alerts_24h", []):
@@ -557,7 +570,7 @@ def post_to_slack_if_new(warnings, dry_run=False):
             cmd = [sys.executable, POST_SLACK_PY, msg, SLACK_CHANNEL]
             res = subprocess.run(cmd, cwd=REPO_DIR, capture_output=True, text=True, timeout=15)
             if res.returncode == 0:
-                print(f"Successfully posted alert to #{SLACK_CHANNEL}")
+                print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Successfully posted alert to #{SLACK_CHANNEL}:\n{msg}")
             else:
                 print(f"Failed to post to #{SLACK_CHANNEL}: {res.stderr or res.stdout}", file=sys.stderr)
         except Exception as exc:
