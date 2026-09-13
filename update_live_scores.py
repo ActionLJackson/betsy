@@ -37,6 +37,8 @@ from update_game_start_times import (
     search_sofascore,
     load_team_translations,
     clean_team_name,
+    fetch_espn_schedule,
+    match_espn_game,
 )
 
 load_dotenv()
@@ -460,8 +462,6 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
-    if target_date is None:
-        target_date = now_est.date()
 
     close_conn = False
     if conn is None:
@@ -471,6 +471,34 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
     sport_filter = (sport or "ALL").strip().upper()
     is_all = (sport_filter in ("ALL", "", "NONE"))
+
+    if target_date is None:
+        target_dates = [now_est.date()]
+        yesterday = now_est.date() - datetime.timedelta(days=1)
+        if has_active_started_games(target_date=yesterday, sport=sport_filter, conn=conn):
+            print(f"ℹ️ Detected unfinalized started games from yesterday ({yesterday}). Including yesterday in live score update.\n", flush=True)
+            target_dates.insert(0, yesterday)
+    elif isinstance(target_date, (list, tuple)):
+        target_dates = list(target_date)
+    else:
+        target_dates = [target_date]
+
+    if len(target_dates) > 1:
+        summaries = []
+        for td in target_dates:
+            res = update_live_scores(sport=sport, target_date=td, dry_run=dry_run, conn=conn, only_started=only_started, force=force, pikkit=pikkit)
+            summaries.append(res)
+        if close_conn:
+            conn.close()
+        return {
+            "status": "success",
+            "dates": [str(d) for d in target_dates],
+            "checked": sum(s.get("checked", 0) for s in summaries if isinstance(s, dict)),
+            "matched": sum(s.get("matched", 0) for s in summaries if isinstance(s, dict)),
+            "updated": sum(s.get("updated", 0) for s in summaries if isinstance(s, dict)),
+        }
+
+    target_date = target_dates[0]
 
     try:
         translations = load_team_translations(conn, None if is_all else sport_filter)
@@ -548,9 +576,8 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     espn_caches = {}
     sports_to_fetch_espn = {s for s in active_sports if s in ESPN_SPORT_MAP} if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
     if sports_to_fetch_espn and not pikkit:
-        espn_session = cffi_requests.Session(impersonate='chrome120')
         for esp_sport in sports_to_fetch_espn:
-            espn_caches[esp_sport] = fetch_espn_live_scores(esp_sport, target_date, session=espn_session)
+            espn_caches[esp_sport] = fetch_espn_schedule(esp_sport, target_date)
 
     sbd_cache = {}
     if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP:
@@ -611,7 +638,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         matchup_index_map[m_key] += 1
 
         dh_str = f" (Game {match_index + 1})" if match_index > 0 else ""
-        print(f"[{idx}/{len(games)}] ID {gid} | [{g_sport}] {home} vs {away}{dh_str}...")
+        print(f"[{idx}/{len(games)}] ID {gid} | [{g_sport}] {home} vs {away}{dh_str}...", flush=True)
 
         result = None
 
@@ -685,28 +712,13 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                 idx_pick = min(match_index, len(candidates) - 1)
                 result = candidates[idx_pick]
 
-        # 2. Check ESPN Scoreboard cache (WNBA, NBA, NFL, NHL, etc.)
-        if not result and g_sport_up in espn_caches:
-            espn_dict = espn_caches[g_sport_up]
-            h_clean = home.upper().strip()
-            a_clean = away.upper().strip()
-            h_norm = normalize_abbr(home)
-            a_norm = normalize_abbr(away)
-
-            for try_key in [(h_norm, a_norm), (h_clean, a_clean)]:
-                if try_key in espn_dict:
-                    candidates = espn_dict[try_key]
-                    idx_pick = min(match_index, len(candidates) - 1)
-                    result = candidates[idx_pick]
-                    break
-
-            if not result:
-                # Fuzzy word overlap in ESPN entries
-                for (eh, ea), c_list in espn_dict.items():
-                    if (h_clean in eh or eh in h_clean) and (a_clean in ea or ea in a_clean):
-                        idx_pick = min(match_index, len(c_list) - 1)
-                        result = c_list[idx_pick]
-                        break
+        # 2. Check ESPN API Schedule & Scores (CFB, NFL, NBA, WNBA, NHL, CBB)
+        if not result and g_sport_up in ESPN_SPORT_MAP:
+            if g_sport_up not in espn_caches:
+                espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
+            events = espn_caches.get(g_sport_up, [])
+            if events:
+                result = match_espn_game(home, away, events, sport=g_sport_up)
 
         # 3. Check SBD cache
         if not result and sbd_cache:
@@ -774,7 +786,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             status_str = f" | Status: {result.get('status_type', 'unknown')}"
             if h_score is not None and a_score is not None:
                 status_str += f" [Score: {h_score}-{a_score}{' FINAL' if is_final else ' LIVE'}]"
-            print(f"   -> MATCHED via {source_name}! Start: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S') if new_date_naive else ''} EST{status_str}")
+            print(f"   -> MATCHED via {source_name}! Start: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S') if new_date_naive else ''} EST{status_str}", flush=True)
 
             if not dry_run:
                 try:

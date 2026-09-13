@@ -131,9 +131,12 @@ def normalize_nfl_team(name: str) -> str:
     cleaned = re.sub(r'[\(\)]', '', name).strip().lower()
     if cleaned.upper() in NFL_TEAM_CODE_TO_NAMES:
         return cleaned.upper()
-    for alias, code in NFL_NAME_TO_CODE.items():
-        if alias in cleaned or cleaned in alias:
-            return code
+    if cleaned in NFL_NAME_TO_CODE:
+        return NFL_NAME_TO_CODE[cleaned]
+    # Check exact word boundary for aliases, sorted longest to shortest to prevent substring collisions
+    for alias in sorted(NFL_NAME_TO_CODE.keys(), key=len, reverse=True):
+        if len(alias) >= 3 and re.search(r'\b' + re.escape(alias) + r'\b', cleaned):
+            return NFL_NAME_TO_CODE[alias]
     return cleaned.upper()[:3]
 
 
@@ -142,9 +145,11 @@ def normalize_nba_team(name: str) -> str:
     cleaned = re.sub(r'[\(\)]', '', name).strip().lower()
     if cleaned.upper() in NBA_TEAM_MAP.values():
         return cleaned.upper()
-    for alias, code in NBA_TEAM_MAP.items():
-        if alias in cleaned or cleaned in alias:
-            return code
+    if cleaned in NBA_TEAM_MAP:
+        return NBA_TEAM_MAP[cleaned]
+    for alias in sorted(NBA_TEAM_MAP.keys(), key=len, reverse=True):
+        if len(alias) >= 3 and re.search(r'\b' + re.escape(alias) + r'\b', cleaned):
+            return NBA_TEAM_MAP[alias]
     return cleaned.upper()[:3]
 
 
@@ -535,28 +540,34 @@ def upsert_games_db(cur, games: list[dict]):
         gid = None
 
         if sport == "NFL":
-            # Match NFL game
+            # Match NFL game: both away and home must match (allowing either orientation)
             a_patterns = [f"%{g['away_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['away_team'], [])]
             h_patterns = [f"%{g['home_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['home_team'], [])]
             cur.execute("""
                 SELECT id FROM sports.data
                 WHERE UPPER(sport) = 'NFL'
-                  AND (away_team ILIKE ANY(%s) OR home_team ILIKE ANY(%s))
+                  AND (
+                      (away_team ILIKE ANY(%s) AND home_team ILIKE ANY(%s))
+                      OR (away_team ILIKE ANY(%s) AND home_team ILIKE ANY(%s))
+                  )
                   AND date::date >= CURRENT_DATE - INTERVAL '14 days'
                   AND date::date <= CURRENT_DATE + INTERVAL '14 days'
                 ORDER BY date ASC LIMIT 1;
-            """, (a_patterns, h_patterns))
+            """, (a_patterns, h_patterns, h_patterns, a_patterns))
             row = cur.fetchone()
             gid = row[0] if row else None
         else:
-            # Match NBA game
+            # Match NBA game: both away and home must match
             cur.execute("""
                 SELECT id FROM sports.data
                 WHERE UPPER(sport) = 'NBA'
                   AND date::date = %s::date
-                  AND (away_team ILIKE %s OR home_team ILIKE %s)
+                  AND (
+                      (away_team ILIKE %s AND home_team ILIKE %s)
+                      OR (away_team ILIKE %s AND home_team ILIKE %s)
+                  )
                 LIMIT 1;
-            """, (g.get("date_str", ""), f"%{g['away_team']}%", f"%{g['home_team']}%"))
+            """, (g.get("date_str", ""), f"%{g['away_team']}%", f"%{g['home_team']}%", f"%{g['home_team']}%", f"%{g['away_team']}%"))
             row = cur.fetchone()
             gid = row[0] if row else None
 

@@ -570,7 +570,15 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     return best_match
 
 
+_AGY_CONSECUTIVE_FAILURES = 0
+_AGY_DISABLED = False
+
+
 def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
+    global _AGY_CONSECUTIVE_FAILURES, _AGY_DISABLED
+    if _AGY_DISABLED:
+        return None
+
     prompt = (
         f"Search for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
         f"Provide the exact start time in US Eastern Time (EST/EDT), game final status and final score if finished, "
@@ -595,9 +603,17 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
     try:
         res = subprocess.run(
             [agy_path, "--print", prompt, f"--model={model}", f"--effort={effort}", "--dangerously-skip-permissions"],
-            capture_output=True, text=True, timeout=45
+            capture_output=True, text=True, timeout=20
         )
+        if res.returncode != 0:
+            _AGY_CONSECUTIVE_FAILURES += 1
+            if _AGY_CONSECUTIVE_FAILURES >= 3:
+                _AGY_DISABLED = True
+                print(f"   ⚠️ [agy CLI] Too many consecutive failures ({_AGY_CONSECUTIVE_FAILURES}); disabling agy fallback for this run.")
+            return None
+
         text = (res.stdout or "").strip()
+        _AGY_CONSECUTIVE_FAILURES = 0
 
         # 1. Parse JSON response from AGY
         data = None
@@ -657,6 +673,10 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                 'raw_response': text
             }
     except Exception as e:
+        _AGY_CONSECUTIVE_FAILURES += 1
+        if _AGY_CONSECUTIVE_FAILURES >= 3:
+            _AGY_DISABLED = True
+            print(f"   ⚠️ [agy CLI] Too many consecutive failures ({_AGY_CONSECUTIVE_FAILURES}); disabling agy fallback for this run.")
         print(f"   [agy CLI Error] {e}")
 
     return None
@@ -914,6 +934,7 @@ def main():
     print(f"Force Update: {args.force}\n")
 
     conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
 
     # First run automatic duplicate resolution
     resolve_sports_data_duplicates(conn, dry_run=args.dry_run)
@@ -1039,8 +1060,8 @@ def main():
                 print(f"   [Sofascore] Searching Sofascore API...")
                 result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 4. agy CLI Fallback for unmapped games (e.g. CFB/CBB small schools, Tennis, Soccer; excluding major pro leagues and unsupported Asian baseball)
-            if not result and not args.no_agy and sport_prefix not in ('MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE'):
+            # 4. agy CLI Fallback for unmapped games (e.g. CFB/CBB small schools, Tennis; excluding major pro leagues, Asian baseball, and high-volume soccer)
+            if not result and not args.no_agy and not is_soccer and sport_prefix not in ('MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE'):
                 print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {args.agy_model}, effort: {args.agy_effort})...")
                 result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations, model=args.agy_model, effort=args.agy_effort)
 
