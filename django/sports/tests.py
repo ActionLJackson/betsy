@@ -4217,6 +4217,43 @@ class ScoreDisplayAndLiveCoveringTests(TestCase):
         self.assertEqual(row_tot["result_display"], "LOSS (Total: 28)")
 
 
+class MobileHealthGradesTests(TestCase):
+    def test_mobile_view_renders_health_badges_and_gap(self):
+        from django.template.loader import render_to_string
+        row = {
+            "id": 999999,
+            "sport_prefix": "NFL",
+            "date_label": "Sep 13",
+            "away_team": "Bears",
+            "home_team": "Panthers",
+            "away_health_score": "89.0",
+            "away_health_class": "health-yellow",
+            "away_health_style": "background: rgba(234, 179, 8, 0.22);",
+            "away_health_title": "SIC Health Score: 89.0",
+            "home_health_score": "81.4",
+            "home_health_class": "health-yellow",
+            "home_health_style": "background: rgba(234, 179, 8, 0.22);",
+            "home_health_title": "SIC Health Score: 81.4",
+            "health_diff": 7.6,
+            "health_gap_delta": "Δ 7.6",
+            "health_gap_class": "health-gap-solid",
+            "health_gap_style": "background: rgba(234, 179, 8, 0.22);",
+            "health_gap_tooltip": "Moderate Health Edge",
+            "health_gap_label": "Health Grade Gap (Bears +7.6)",
+            "health_gap_label_color": "#facc15",
+            "markets": [],
+        }
+        html = render_to_string("sports/board.html", {"rows": [row]})
+        self.assertIn("mobile-board-cards", html)
+        self.assertIn("mobile-teams", html)
+        self.assertIn("89.0", html)
+        self.assertIn("81.4", html)
+        self.assertIn("mobile-health-gap", html)
+        self.assertIn("Δ 7.6", html)
+        self.assertIn("Health Grade Gap (Bears +7.6)", html)
+
+
+
 
 
 
