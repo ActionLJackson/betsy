@@ -943,7 +943,12 @@ function triggerRefreshScores(btn) {
                     <div class="teams mobile-teams">
                         <div class="team">
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                <span class="team-name">{{ row.away_team }}</span>
+                                <span class="team-name" style="display: inline-flex; align-items: center;">
+                                    {% if row.away_health_score %}
+                                        <span class="pill health-badge {{ row.away_health_class }}" style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{ row.away_health_score }}</span>
+                                    {% endif %}
+                                    {{ row.away_team }}
+                                </span>
                                 {% if row.has_scores %}
                                     <div style="display: flex; align-items: center; gap: 4px;">
                                         {% if row.is_tennis and row.away_sets is not None %}
@@ -957,7 +962,12 @@ function triggerRefreshScores(btn) {
                         </div>
                         <div class="team team-home">
                             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                <span class="team-name">{{ row.home_team }}</span>
+                                <span class="team-name" style="display: inline-flex; align-items: center;">
+                                    {% if row.home_health_score %}
+                                        <span class="pill health-badge {{ row.home_health_class }}" style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{ row.home_health_score }}</span>
+                                    {% endif %}
+                                    {{ row.home_team }}
+                                </span>
                                 {% if row.has_scores %}
                                     <div style="display: flex; align-items: center; gap: 4px;">
                                         {% if row.is_tennis and row.home_sets is not None %}
@@ -970,6 +980,14 @@ function triggerRefreshScores(btn) {
                             <span class="muted">Home</span>
                         </div>
                     </div>
+                    {% if row.health_diff is not None %}
+                        <div class="health-gap-row mobile-health-gap" style="margin-top: 4px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap;">
+                            <span class="pill health-gap-delta {{ row.health_gap_class }}" style="{{ row.health_gap_style }}" title="{{ row.health_gap_tooltip }}">
+                                {{ row.health_gap_delta }}
+                            </span>
+                            <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
+                        </div>
+                    {% endif %}
                     {% if not is_public_paid %}
                     <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                         {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}

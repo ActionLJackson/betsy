@@ -1993,6 +1993,21 @@ tr:target,
 .mobile-teams .team-name {
     font-size: 1.05rem;
     font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+}
+
+.mobile-teams .health-badge {
+    font-size: 11px !important;
+    line-height: 1 !important;
+    min-height: auto !important;
+    padding: 2px 5px !important;
+    vertical-align: middle !important;
+}
+
+.mobile-health-gap {
+    margin-top: 4px;
+    margin-bottom: 6px;
 }
 
 .mobile-card-submeta {
