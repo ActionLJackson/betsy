@@ -719,6 +719,11 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             events = espn_caches.get(g_sport_up, [])
             if events:
                 result = match_espn_game(home, away, events, sport=g_sport_up)
+                if not result and translations:
+                    h_tr = translations.get((g_sport_up, home.lower().strip()), home)
+                    a_tr = translations.get((g_sport_up, away.lower().strip()), away)
+                    if h_tr != home or a_tr != away:
+                        result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
 
         # 3. Check SBD cache
         if not result and sbd_cache:
