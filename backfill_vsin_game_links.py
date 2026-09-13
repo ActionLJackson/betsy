@@ -187,6 +187,81 @@ def extract_match_date(vsingameid, pick_text, created_at):
     return ""
 
 
+def is_season_future_prop(text):
+    """
+    Returns True if the pick text represents a long-term season future, award,
+    win total, or season-scale statistical prop (e.g. passing yards >= 500, rushing/rec >= 250),
+    preventing it from improperly attaching to a single game card.
+    """
+    if not text:
+        return False
+    txt = text.upper()
+
+    # 1. Season / championship / awards keywords (carefully avoiding soccer leagues like England Championship)
+    season_keywords = [
+        r'\bREGULAR SEASON\b',
+        r'\bSEASON WINS?\b',
+        r'\bWIN TOTAL\b',
+        r'\bWINS TOTAL\b',
+        r'\bSUPER BOWL\b',
+        r'\bTO WIN THE SUPER BOWL\b',
+        r'\bTO MAKE THE PLAYOFFS\b',
+        r'\bTO MISS THE PLAYOFFS\b',
+        r'\bMAKE PLAYOFFS\b',
+        r'\bMISS PLAYOFFS\b',
+        r'\bCONFERENCE CHAMPION(?:SHIP)?\b',
+        r'\bDIVISION WINNER\b',
+        r'\bDIVISION CHAMPION\b',
+        r'\bROOKIE OF THE YEAR\b',
+        r'\bMOST VALUABLE PLAYER\b',
+        r'\b\bMVP\b',
+        r'\bCY YOUNG\b',
+        r'\bHEISMAN\b',
+        r'\bNATIONAL CHAMPIONSHIP\b',
+        r'\bWORLD SERIES CHAMPION\b',
+        r'\bSTANLEY CUP\b',
+        r'\bTO WIN\s+(?:THE\s+)?(?:EAST|WEST|NORTH|SOUTH|AFC|NFC|AL|NL)\b',
+    ]
+    for pattern in season_keywords:
+        if re.search(pattern, txt):
+            return True
+
+    # 2. Season-scale statistical prop thresholds (passing yards >= 500, rushing/rec >= 250, TDs >= 5.5, season wins >= 3)
+    m_stat = re.search(r'\b(?:OVER|UNDER)\s*\(?(\d+(?:\.\d+)?)\)?\s*(?:\[\s*)?([A-Za-z0-9 +/]+?)(?:\]|\s*\([-+0-9]+\)|$)', txt)
+    if m_stat:
+        try:
+            line_val = float(m_stat.group(1))
+            stat_name = m_stat.group(2).strip()
+
+            # Passing yards >= 500.0 (NFL single-game lines are ~200-320, season lines are 3000-4500)
+            if re.search(r'\b(?:PASS|PASSING)\s*(?:YARDS?|YDS?)\b', stat_name) and line_val >= 500.0:
+                return True
+
+            # Rushing / Receiving yards >= 250.0 (NFL single-game lines are ~30-110, season lines are 600-1500)
+            if re.search(r'\b(?:RUSH|RUSHING|REC|RECEIVING)\s*(?:YARDS?|YDS?)\b', stat_name) and line_val >= 250.0:
+                return True
+
+            # Any generic yards >= 250.0
+            if re.search(r'\b(?:YARDS?|YDS?)\b', stat_name) and line_val >= 250.0:
+                return True
+
+            # Passing TDs >= 8.0 (single-game max 4-5, season lines 18-35)
+            if re.search(r'\b(?:PASS|PASSING)\s*TDS?\b', stat_name) and line_val >= 8.0:
+                return True
+
+            # Rushing / Receiving TDs >= 5.5 (single-game max 2-3, season lines 6-15)
+            if re.search(r'\b(?:RUSH|REC|RECEIVING|RUSHING)\s*TDS?\b', stat_name) and line_val >= 5.5:
+                return True
+
+            # Season win total like OVER 8.5 [ Wins ] or OVER 9.5 WINS
+            if re.search(r'\bWINS?\b', stat_name) and line_val >= 3.0:
+                return True
+        except (ValueError, TypeError):
+            pass
+
+    return False
+
+
 def match_picks(use_llm=True, days=1):
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -247,6 +322,18 @@ def match_picks(use_llm=True, days=1):
 
     print(f"Mapped {len(gamecode_to_sports_id)} VSiN gamecodes to sports.data IDs.")
 
+    # Mark all season/futures props as sports_data_id = -1 so they are never linked to single-game rows in sports.data
+    cur.execute("""
+        SELECT mid, pick_text FROM temp.picks 
+        WHERE (sports_data_id IS NULL OR sports_data_id >= 0)
+          AND pick_text IS NOT NULL AND pick_text != '';
+    """)
+    candidate_future_picks = cur.fetchall()
+    future_mids = [r[0] for r in candidate_future_picks if is_season_future_prop(r[1])]
+    if future_mids:
+        cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = ANY(%s);", (future_mids,))
+        print(f"Marked/unlinked {len(future_mids)} season/futures prop picks with sports_data_id = -1.")
+
     # Step 2b: Fast direct SQL linking for all picks where vsingameid matches sports.data.dk_id
     cur.execute("""
         UPDATE temp.picks p
@@ -285,6 +372,9 @@ def match_picks(use_llm=True, days=1):
 
     for pick in unlinked_picks:
         mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
+        if is_season_future_prop(pick_text):
+            cur.execute("UPDATE temp.picks SET sports_data_id = -1 WHERE mid = %s;", (mid,))
+            continue
         pdate_str = extract_match_date(vsingameid, pick_text, created_at)
 
         # Extract gamecode

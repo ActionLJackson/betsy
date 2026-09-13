@@ -20,3 +20,4 @@ thefuzz
 anthropic
 curl_cffi
 django-axes
+lxml

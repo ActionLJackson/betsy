@@ -368,6 +368,81 @@ def is_total_or_prop_vsin_pick(text, is_prop_db=False):
     return bool(is_prop_db)
 
 
+def is_season_future_prop(text):
+    """
+    Returns True if the pick text represents a long-term season future, award,
+    win total, or season-scale statistical prop (e.g. passing yards >= 500, rushing/rec >= 250),
+    preventing it from improperly attaching to a single game card.
+    """
+    if not text:
+        return False
+    txt = text.upper()
+
+    # 1. Season / championship / awards keywords (carefully avoiding soccer leagues like England Championship)
+    season_keywords = [
+        r'\bREGULAR SEASON\b',
+        r'\bSEASON WINS?\b',
+        r'\bWIN TOTAL\b',
+        r'\bWINS TOTAL\b',
+        r'\bSUPER BOWL\b',
+        r'\bTO WIN THE SUPER BOWL\b',
+        r'\bTO MAKE THE PLAYOFFS\b',
+        r'\bTO MISS THE PLAYOFFS\b',
+        r'\bMAKE PLAYOFFS\b',
+        r'\bMISS PLAYOFFS\b',
+        r'\bCONFERENCE CHAMPION(?:SHIP)?\b',
+        r'\bDIVISION WINNER\b',
+        r'\bDIVISION CHAMPION\b',
+        r'\bROOKIE OF THE YEAR\b',
+        r'\bMOST VALUABLE PLAYER\b',
+        r'\b\bMVP\b',
+        r'\bCY YOUNG\b',
+        r'\bHEISMAN\b',
+        r'\bNATIONAL CHAMPIONSHIP\b',
+        r'\bWORLD SERIES CHAMPION\b',
+        r'\bSTANLEY CUP\b',
+        r'\bTO WIN\s+(?:THE\s+)?(?:EAST|WEST|NORTH|SOUTH|AFC|NFC|AL|NL)\b',
+    ]
+    for pattern in season_keywords:
+        if re.search(pattern, txt):
+            return True
+
+    # 2. Season-scale statistical prop thresholds (passing yards >= 500, rushing/rec >= 250, TDs >= 5.5, season wins >= 3)
+    m_stat = re.search(r'\b(?:OVER|UNDER)\s*\(?(\d+(?:\.\d+)?)\)?\s*(?:\[\s*)?([A-Za-z0-9 +/]+?)(?:\]|\s*\([-+0-9]+\)|$)', txt)
+    if m_stat:
+        try:
+            line_val = float(m_stat.group(1))
+            stat_name = m_stat.group(2).strip()
+
+            # Passing yards >= 500.0 (NFL single-game lines are ~200-320, season lines are 3000-4500)
+            if re.search(r'\b(?:PASS|PASSING)\s*(?:YARDS?|YDS?)\b', stat_name) and line_val >= 500.0:
+                return True
+
+            # Rushing / Receiving yards >= 250.0 (NFL single-game lines are ~30-110, season lines are 600-1500)
+            if re.search(r'\b(?:RUSH|RUSHING|REC|RECEIVING)\s*(?:YARDS?|YDS?)\b', stat_name) and line_val >= 250.0:
+                return True
+
+            # Any generic yards >= 250.0
+            if re.search(r'\b(?:YARDS?|YDS?)\b', stat_name) and line_val >= 250.0:
+                return True
+
+            # Passing TDs >= 8.0 (single-game max 4-5, season lines 18-35)
+            if re.search(r'\b(?:PASS|PASSING)\s*TDS?\b', stat_name) and line_val >= 8.0:
+                return True
+
+            # Rushing / Receiving TDs >= 5.5 (single-game max 2-3, season lines 6-15)
+            if re.search(r'\b(?:RUSH|REC|RECEIVING|RUSHING)\s*TDS?\b', stat_name) and line_val >= 5.5:
+                return True
+
+            # Season win total like OVER 8.5 [ Wins ] or OVER 9.5 WINS
+            if re.search(r'\bWINS?\b', stat_name) and line_val >= 3.0:
+                return True
+        except (ValueError, TypeError):
+            pass
+
+    return False
+
+
 def shorten_vsin_pick_display_text(text):
     if not text:
         return ""
@@ -481,7 +556,7 @@ def attach_vsin_picks(rows, model_type="moe"):
             (
                 p.sports_data_id = d.id
                 OR (
-                    (p.sports_data_id IS NULL OR p.sports_data_id <= 0)
+                    (p.sports_data_id IS NULL OR p.sports_data_id = 0)
                     AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND p.vsingameid = d.dk_id
                 )
             )
@@ -521,10 +596,13 @@ def attach_vsin_picks(rows, model_type="moe"):
                 sc_claude = row_tuple[9] if len(row_tuple) > 9 else None
                 sc_ai = row_tuple[10] if len(row_tuple) > 10 else None
 
+                clean_text = clean_vsin_pick_text(pick_text)
+                if is_season_future_prop(clean_text) or is_season_future_prop(pick_text):
+                    continue
+
                 if gid not in picks_by_game:
                     picks_by_game[gid] = []
 
-                clean_text = clean_vsin_pick_text(pick_text)
                 expert_clean = (expert or "VSiN Expert").strip()
                 dedup_key = (gid, expert_clean.lower(), clean_text.lower())
                 if dedup_key in seen_keys:
@@ -554,7 +632,7 @@ def attach_vsin_picks(rows, model_type="moe"):
                 SELECT p.mid, p.vsingameid, p.sport, p.expert_name, p.pick_text, p.created_at, p.average_score, p.prop,
                        p.score_openai, p.score_gemini, p.score_claude, p.score_ai
                 FROM temp.picks p
-                WHERE (p.sports_data_id IS NULL OR p.sports_data_id <= 0)
+                WHERE (p.sports_data_id IS NULL OR p.sports_data_id = 0)
                   AND p.created_at >= CURRENT_DATE - INTERVAL '4 days'
                   AND p.pick_text IS NOT NULL AND p.pick_text != ''
                 ORDER BY p.created_at DESC;
@@ -575,6 +653,8 @@ def attach_vsin_picks(rows, model_type="moe"):
                 sc_ai = pick[11] if len(pick) > 11 else None
 
                 clean_ptext = clean_vsin_pick_text(p_text)
+                if is_season_future_prop(clean_ptext) or is_season_future_prop(p_text):
+                    continue
                 clean_for_match = re.sub(r'\([^)]*\)', '', clean_ptext)
                 clean_for_match = re.sub(r'\[\s*\d+(?:\.\d+)?\s+units?\s*\]', '', clean_for_match, flags=re.IGNORECASE)
                 p_sport_up = (p_sport or "").upper()
@@ -3684,6 +3764,8 @@ def team_matches_text(team_name, text):
 def is_derivative_or_prop(text, is_prop_db=False):
     if not text:
         return False
+    if is_season_future_prop(text):
+        return True
     txt = text.upper()
     prop_keywords = [
         "TEAM TOTAL", "TEAM TT", "TT", "F5", "FIRST 5", "FIRST FIVE", "1ST 5", "1ST FIVE",
@@ -3704,6 +3786,8 @@ def is_derivative_or_prop(text, is_prop_db=False):
 
 def categorize_vsin_pick(pick_text, away_team, home_team):
     if not pick_text:
+        return None, None
+    if is_season_future_prop(pick_text):
         return None, None
     if is_derivative_or_prop(pick_text):
         return None, None

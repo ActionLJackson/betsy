@@ -807,8 +807,15 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
     clean_pt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_pt).strip()
     row["clean_pick_text"] = clean_pt
 
+    from .board import is_season_future_prop, extract_game_result_score, grade_market_outcome, check_live_covering, MARKET_SPECS, first_present
+
     raw_prop = row.get("is_prop", False)
     is_prop = is_prop_pick(clean_pt or raw_pt, raw_prop)
+    is_future = is_season_future_prop(clean_pt or raw_pt)
+    if is_future:
+        row["is_future"] = True
+        is_prop = True
+        game_ctx = None
     row["is_prop"] = is_prop
 
     market, pick, prop_detected = resolve_pick_analysis_target(clean_pt or raw_pt, is_prop, game_ctx)
@@ -816,7 +823,11 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
     row["analysis_pick"] = pick
 
     sd_id = row.get("sports_data_id")
-    if is_prop or prop_detected:
+    if is_future:
+        row["analysis_button_state"] = "prop_disabled"
+        row["analysis_url"] = ""
+        row["button_text"] = "Future"
+    elif is_prop or prop_detected:
         row["analysis_button_state"] = "prop_disabled"
         row["analysis_url"] = ""
         row["button_text"] = "Prop"
@@ -832,8 +843,6 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
             row["analysis_url"] = f"/games/{sd_id}/{market}/{pick}/"
         has_scores = row.get("average_score") is not None
         row["button_text"] = "View Analysis →" if has_scores else "Analyze →"
-
-    from .board import extract_game_result_score, grade_market_outcome, check_live_covering, MARKET_SPECS, first_present
 
     # 1. Get score from game_ctx if available
     score_val = ""
@@ -1145,6 +1154,8 @@ def refresh_vsin_picks_no_slack():
 
         # Automatically link any new/unlinked VSiN picks to games in sports.data
         try:
+            if str(repo_dir) not in sys.path:
+                sys.path.insert(0, str(repo_dir))
             from backfill_vsin_game_links import match_picks
             match_picks(use_llm=True, days=1)
         except Exception as link_exc:

@@ -57,7 +57,8 @@ if len(sys.argv) >= 2:
 else:
     one_file = None
 
-folder_path = 'todays_splits'
+repo_dir = os.path.dirname(os.path.abspath(__file__))
+folder_path = os.path.join(repo_dir, 'todays_splits')
 os.makedirs(folder_path, exist_ok=True)
 tennis_list = []
 cbase_list = []
@@ -105,11 +106,11 @@ else:
 
         print(f"Saved {destination_name}")
 
-combine_markdown_files(tennis_list, "todays_splits/TEN.md")
+combine_markdown_files(tennis_list, os.path.join(folder_path, "TEN.md"))
 print("Saved TEN.md")
-combine_markdown_files(cbase_list, "todays_splits/CBASE.md")
+combine_markdown_files(cbase_list, os.path.join(folder_path, "CBASE.md"))
 print("Saved CBASE.md")
-combine_markdown_files(soccer_list, "todays_splits/SOCCER.md")
+combine_markdown_files(soccer_list, os.path.join(folder_path, "SOCCER.md"))
 print("Saved SOCCER.md")
-combine_markdown_files(ufc_list, "todays_splits/UFC.md")
-print("Save UFC.md")
+combine_markdown_files(ufc_list, os.path.join(folder_path, "UFC.md"))
+print("Saved UFC.md")
