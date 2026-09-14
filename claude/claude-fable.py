@@ -131,19 +131,28 @@ def resolve_effort(state_file: Path) -> str:
     if env_effort:
         if env_effort in ("extra", "xhigh", "extra_high"):
             return "xhigh"
-        if env_effort in ("high", "medium", "low", "max"):
-            return env_effort
+        if env_effort in ("high", "h"):
+            return "high"
+        if env_effort in ("med", "medium", "m"):
+            return "medium"
+        if env_effort in ("low", "l", "min"):
+            return "low"
+        if env_effort in ("max",):
+            return "max"
 
     if state_file.is_file():
         try:
             last_state = state_file.read_text(encoding="utf-8").strip()
-            if last_state == "timeout_xhigh":
-                print("[claude-fable] Previous run timed out with effort 'xhigh'; falling back to 'high'.", file=sys.stderr)
-                return "high"
+            if last_state in ("timeout_xhigh", "timeout_high"):
+                print(f"[claude-fable] Previous run timed out with effort '{last_state}'; falling back to 'medium'.", file=sys.stderr)
+                return "medium"
+            if last_state in ("timeout_medium", "timeout_med"):
+                print("[claude-fable] Previous run timed out with effort 'medium'; falling back to 'low'.", file=sys.stderr)
+                return "low"
         except Exception:
             pass
 
-    return "xhigh"
+    return "medium"
 
 
 def normalize_prediction_dict(data, raw_text=""):
@@ -451,10 +460,16 @@ def generate():
                 pass
     except subprocess.TimeoutExpired as exc:
         print(f"[claude-fable] ERROR: Claude CLI timed out after {timeout_sec}s with effort '{effort}'", file=sys.stderr)
-        if effort in ("xhigh", "extra", "max"):
+        if effort in ("xhigh", "extra", "max", "high"):
             try:
-                effort_state_file.write_text("timeout_xhigh", encoding="utf-8")
-                print("[claude-fable] Recorded timeout for 'xhigh'. Will automatically fallback to effort 'high' on next attempt.", file=sys.stderr)
+                effort_state_file.write_text("timeout_high", encoding="utf-8")
+                print("[claude-fable] Recorded timeout for effort. Will automatically fallback to effort 'medium' on next attempt.", file=sys.stderr)
+            except Exception:
+                pass
+        elif effort in ("medium", "med"):
+            try:
+                effort_state_file.write_text("timeout_medium", encoding="utf-8")
+                print("[claude-fable] Recorded timeout for 'medium'. Will automatically fallback to effort 'low' on next attempt.", file=sys.stderr)
             except Exception:
                 pass
         return 1
@@ -464,10 +479,16 @@ def generate():
         print(f"Stdout: {exc.stdout}", file=sys.stderr)
         print(f"Stderr: {exc.stderr}", file=sys.stderr)
         if any(w in err_out.lower() for w in ("timeout", "timed out", "deadline")):
-            if effort in ("xhigh", "extra", "max"):
+            if effort in ("xhigh", "extra", "max", "high"):
                 try:
-                    effort_state_file.write_text("timeout_xhigh", encoding="utf-8")
-                    print("[claude-fable] Recorded timeout error. Will fallback to effort 'high' on next attempt.", file=sys.stderr)
+                    effort_state_file.write_text("timeout_high", encoding="utf-8")
+                    print("[claude-fable] Recorded timeout error. Will fallback to effort 'medium' on next attempt.", file=sys.stderr)
+                except Exception:
+                    pass
+            elif effort in ("medium", "med"):
+                try:
+                    effort_state_file.write_text("timeout_medium", encoding="utf-8")
+                    print("[claude-fable] Recorded timeout error. Will fallback to effort 'low' on next attempt.", file=sys.stderr)
                 except Exception:
                     pass
         return 1
