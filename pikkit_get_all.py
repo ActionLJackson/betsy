@@ -301,7 +301,9 @@ if __name__ == "__main__":
                 dates_to_process.append(current_date.strftime("%Y-%m-%d"))
                 current_date += timedelta(days=1)
         
-    os.makedirs("/Users/joe/git/betsy/pikkit_db/clean", exist_ok=True)
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    clean_dir = os.path.join(repo_dir, "pikkit_db", "clean")
+    os.makedirs(clean_dir, exist_ok=True)
     cleared_leagues = set()
     
     # Tarfile cache setup
@@ -319,7 +321,7 @@ if __name__ == "__main__":
             tar.extractall(path=cache_dir)
     for date_str in dates_to_process:
         
-        events_file_base = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_all_{date_str}.json"
+        events_file_base = os.path.join(clean_dir, f"pikkit_all_{date_str}.json")
         if args.refresh_events:
             days_events, found_events_file = None, None
         else:
@@ -414,7 +416,7 @@ if __name__ == "__main__":
                                 # Final verification of league name from the actual event
                                 league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                                 
-                                csv_filename = f"/Users/joe/git/betsy/pikkit_db/clean/pikkit_{league_name_from_event}.csv"
+                                csv_filename = os.path.join(clean_dir, f"pikkit_{league_name_from_event}.csv")
                                 if league_name_from_event not in cleared_leagues:
                                     if not args.append:
                                         if os.path.exists(csv_filename):

@@ -148,8 +148,10 @@ if __name__ == "__main__":
     # 1. Provide your Session ID
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
-        
-    csv_filename = f"/Users/joe/git/betsy/pikkit_splits/pikkit_nfl.csv"
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    splits_dir = os.path.join(repo_dir, "pikkit_splits")
+    os.makedirs(splits_dir, exist_ok=True)
+    csv_filename = os.path.join(splits_dir, "pikkit_nfl.csv")
     
     if not args.append:
         # Open CSV in write mode once to write headers

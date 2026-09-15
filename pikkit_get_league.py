@@ -497,7 +497,10 @@ def _run_league_main(args):
         csv_filename = f"pikkit_splits/{args.sport}.csv"
         os.makedirs("pikkit_splits", exist_ok=True)
 
-    md_filename = f"/Users/joe/git/betsy/todays_splits/pikkit_{args.sport}.md"
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    todays_splits_dir = os.path.join(repo_dir, "todays_splits")
+    os.makedirs(todays_splits_dir, exist_ok=True)
+    md_filename = os.path.join(todays_splits_dir, f"pikkit_{args.sport}.md")
     if not args.append:
         if os.path.exists(csv_filename):
             os.remove(csv_filename)
