@@ -421,8 +421,10 @@ def find_matching_db_game(cur, game_date, away_team, home_team, dk_id=None):
     return None
 
 
-def run_cfb_selenium_ingestion(tar_path="/Users/joe/tmp/selenium.tar.gz", dry_run=False):
+def run_cfb_selenium_ingestion(tar_path=None, dry_run=False):
     """Processes ~/tmp/selenium.tar.gz specifically for CFB DK and Circa data."""
+    if tar_path is None:
+        tar_path = os.path.expanduser("~/tmp/selenium.tar.gz")
     if not os.path.exists(tar_path):
         print(f"❌ Tar archive not found: {tar_path}")
         return
@@ -576,7 +578,7 @@ def run_cfb_selenium_ingestion(tar_path="/Users/joe/tmp/selenium.tar.gz", dry_ru
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ingest CFB betting splits from selenium archives.")
-    parser.add_argument("--tar", default="/Users/joe/tmp/selenium.tar.gz", help="Path to selenium tar archive")
+    parser.add_argument("--tar", default=os.path.expanduser("~/tmp/selenium.tar.gz"), help="Path to selenium tar archive")
     parser.add_argument("--dry-run", action="store_true", help="Perform dry run without database writes")
     args = parser.parse_args()
 

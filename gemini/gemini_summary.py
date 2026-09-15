@@ -21,7 +21,7 @@ import shutil
 import subprocess
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or "/Users/joe/.local/bin/agy"
+AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
 
 SYSTEM_PROMPT = """You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from multiple AI models (OpenAI, Gemini, Claude, Grok, Kimi, etc.) for a specific sports betting pick.
 
@@ -171,7 +171,7 @@ You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from 
 Summarize the key insights, shared viewpoints, and sharp angles from these two models into 2-3 concise bullet points.
 Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
 
-    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
+    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     if os.path.exists(claude_bin):
         try:
             cmd = [

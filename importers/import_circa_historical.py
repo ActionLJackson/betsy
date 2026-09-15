@@ -358,10 +358,11 @@ def import_circa_historical(sources, dry_run=False, limit=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Import Historical Circa Splits")
+    repo_dir = Path(__file__).resolve().parent.parent
     parser.add_argument("--sources", nargs="+", default=[
-        "/Users/joe/tmp/dk_circa_25_26/selenium",
-        "/Users/joe/tmp/dk-and-circa-latest/circa-data-all.tar.gz",
-        "/Users/joe/git/betsy/selenium"
+        os.path.expanduser("~/tmp/dk_circa_25_26/selenium"),
+        os.path.expanduser("~/tmp/dk-and-circa-latest/circa-data-all.tar.gz"),
+        str(repo_dir / "selenium")
     ], help="List of directories or tar.gz files to process")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing to DB")
     parser.add_argument("--limit", type=int, help="Limit number of files to process")

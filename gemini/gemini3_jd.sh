@@ -85,8 +85,8 @@ rm -f answer_approval.html jd_approval.md
 # Check if agy CLI executable is available
 AGY_BIN="${AGY_BIN:-agy}"
 if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
-  if [ -x "/Users/joe/.local/bin/agy" ]; then
-    AGY_BIN="/Users/joe/.local/bin/agy"
+  if [ -x "$HOME/.local/bin/agy" ]; then
+    AGY_BIN="$HOME/.local/bin/agy"
   fi
 fi
 

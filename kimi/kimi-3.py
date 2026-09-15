@@ -173,7 +173,7 @@ def extract_prediction_json(text):
 
 def call_cli_fallback(input_text):
     # Try agy CLI first
-    agy_bin = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if os.path.exists(agy_bin):
         cmd = [
             agy_bin,

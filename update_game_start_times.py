@@ -687,7 +687,7 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
         f'If no such match exists on {target_date.strftime("%Y-%m-%d")}, reply ONLY: {{"matched": false}}'
     )
 
-    agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    agy_path = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if not os.path.exists(agy_path):
         return None
 

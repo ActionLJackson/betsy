@@ -139,7 +139,7 @@ def extract_prediction_json(text):
 
 def run_gpt_oss_agy(input_text, model="GPT-OSS 120B (Medium)"):
     import time
-    agy_bin = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if not os.path.exists(agy_bin):
         print(f"[gpt-oss-120b] ERROR: agy executable not found at {agy_bin}", file=sys.stderr)
         return None

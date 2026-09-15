@@ -33,24 +33,26 @@ load_dotenv()
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
+REPO_DIR = Path(__file__).resolve().parent.parent
+
 DEFAULT_DK_SOURCES = [
-    "/Users/joe/tmp/betsy-data-gcs",
-    "/Users/joe/tmp/dk_circa_25_26/selenium",
-    "/Users/joe/tmp/dk-and-circa-latest/dk-2026.tar.gz",
-    "/Users/joe/tmp/old_tennis_html",
-    "/Users/joe/git/betsy/selenium"
+    os.path.expanduser("~/tmp/betsy-data-gcs"),
+    os.path.expanduser("~/tmp/dk_circa_25_26/selenium"),
+    os.path.expanduser("~/tmp/dk-and-circa-latest/dk-2026.tar.gz"),
+    os.path.expanduser("~/tmp/old_tennis_html"),
+    str(REPO_DIR / "selenium")
 ]
 
 DEFAULT_CIRCA_SOURCES = [
-    "/Users/joe/tmp/dk_circa_25_26/selenium",
-    "/Users/joe/tmp/dk-and-circa-latest/circa-data-all.tar.gz",
-    "/Users/joe/git/betsy/selenium"
+    os.path.expanduser("~/tmp/dk_circa_25_26/selenium"),
+    os.path.expanduser("~/tmp/dk-and-circa-latest/circa-data-all.tar.gz"),
+    str(REPO_DIR / "selenium")
 ]
 
 DEFAULT_PIKKIT_SOURCES = [
-    "/Users/joe/tmp/pikkit_db_clean",
-    "/Users/joe/tmp/dk-and-circa-latest/pikkit_responses.tar.gz",
-    "/Users/joe/tmp/dk-and-circa-latest/pikkit_evensts.tgz"
+    os.path.expanduser("~/tmp/pikkit_db_clean"),
+    os.path.expanduser("~/tmp/dk-and-circa-latest/pikkit_responses.tar.gz"),
+    os.path.expanduser("~/tmp/dk-and-circa-latest/pikkit_evensts.tgz")
 ]
 
 

@@ -559,11 +559,12 @@ def import_pikkit_historical(sources, dry_run=False, limit=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Import Historical Pikkit Raw JSONs")
+    repo_dir = Path(__file__).resolve().parent.parent
     parser.add_argument("--sources", nargs="+", default=[
-        os.path.abspath("pikkit_db/clean"),
-        "/Users/joe/tmp/pikkit_db_clean",
-        "/Users/joe/tmp/dk-and-circa-latest/pikkit_responses.tar.gz",
-        "/Users/joe/tmp/dk-and-circa-latest/pikkit_evensts.tgz"
+        str(repo_dir / "pikkit_db" / "clean"),
+        os.path.expanduser("~/tmp/pikkit_db_clean"),
+        os.path.expanduser("~/tmp/dk-and-circa-latest/pikkit_responses.tar.gz"),
+        os.path.expanduser("~/tmp/dk-and-circa-latest/pikkit_evensts.tgz")
     ], help="List of directories or tar.gz files to process")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing to DB")
     parser.add_argument("--limit", type=int, help="Limit number of files to process")

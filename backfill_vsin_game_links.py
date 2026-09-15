@@ -492,11 +492,11 @@ def match_picks(use_llm=True, days=1):
     if use_llm and remaining_unlinked:
         print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
-        extra_paths = ["/Users/joe/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
-        agy_path = shutil.which("agy", path=proc_env["PATH"]) or "/Users/joe/.local/bin/agy"
-        codex_path = shutil.which("codex", path=proc_env["PATH"]) or "/opt/homebrew/bin/codex"
+        agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
+        codex_path = shutil.which("codex", path=proc_env["PATH"]) or shutil.which("codex")
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick

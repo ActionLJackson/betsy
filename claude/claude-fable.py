@@ -403,7 +403,7 @@ def generate():
     input_text = build_input_text(prompt, context_blocks)
     model = os.environ.get("CLAUDE_MODEL", DEFAULT_MODEL)
 
-    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or "/Users/joe/.local/bin/claude"
+    claude_bin = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     print(f"[claude-fable] Using Claude CLI: {claude_bin}", file=sys.stderr)
 
     system_instructions = (

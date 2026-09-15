@@ -128,7 +128,7 @@ def generate():
             context_blocks.append(block)
 
     input_text = build_input_text(prompt, context_blocks)
-    grok_bin = os.environ.get("GROK_BIN") or shutil.which("grok") or "/Users/joe/.local/bin/grok"
+    grok_bin = os.environ.get("GROK_BIN") or shutil.which("grok") or os.path.expanduser("~/.local/bin/grok")
     print(f"[grok-fable] Using Grok CLI: {grok_bin}", file=sys.stderr)
 
     system_prefix = (

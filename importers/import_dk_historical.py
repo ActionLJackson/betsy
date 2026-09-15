@@ -484,12 +484,13 @@ def import_dk_historical(sources, dry_run=False, limit=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Import Historical DraftKings Splits")
+    repo_dir = Path(__file__).resolve().parent.parent
     parser.add_argument("--sources", nargs="+", default=[
-        "/Users/joe/tmp/betsy-data-gcs",
-        "/Users/joe/tmp/dk_circa_25_26/selenium",
-        "/Users/joe/tmp/dk-and-circa-latest/dk-2026.tar.gz",
-        "/Users/joe/tmp/old_tennis_html",
-        "/Users/joe/git/betsy/selenium"
+        os.path.expanduser("~/tmp/betsy-data-gcs"),
+        os.path.expanduser("~/tmp/dk_circa_25_26/selenium"),
+        os.path.expanduser("~/tmp/dk-and-circa-latest/dk-2026.tar.gz"),
+        os.path.expanduser("~/tmp/old_tennis_html"),
+        str(repo_dir / "selenium")
     ], help="List of directories or tar.gz files to process")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing to DB")
     parser.add_argument("--limit", type=int, help="Limit number of files to process")

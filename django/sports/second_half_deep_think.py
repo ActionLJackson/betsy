@@ -560,7 +560,7 @@ def fallback_summary(analysis_text, max_chars=1000):
 
 
 def summarize_with_agy(analysis_text, matchup):
-    agy = shutil.which("agy") or "/Users/joe/.local/bin/agy"
+    agy = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if not os.path.isfile(agy):
         return fallback_summary(analysis_text)
 

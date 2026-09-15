@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -u
 
-REPO_DIR="/home/ubuntu/git/betsy"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
 BRANCH="master2"
 CHECK_INTERVAL=15
-VENV_PYTHON="/home/ubuntu/git/betsy/.venv/bin/python"
-VENV_PIP="/home/ubuntu/git/betsy/.venv/bin/pip"
+VENV_PYTHON="${VENV_PYTHON:-$REPO_DIR/.venv/bin/python}"
+VENV_PIP="${VENV_PIP:-$REPO_DIR/.venv/bin/pip}"
 
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -i /home/ubuntu/.ssh/id_rsa"
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+if [ -f "$HOME/.ssh/id_rsa" ]; then
+    export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/id_rsa"
+fi
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Betsy Auto-Pull service for branch ${BRANCH} in ${REPO_DIR}..."
 

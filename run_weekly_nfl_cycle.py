@@ -182,7 +182,7 @@ def main():
         )
 
     # 5. Print comprehensive verification summary
-    print_nfl_summary([thu_date, sun_date])
+    print_nfl_summary(target_dates)
     print("✅ Weekly NFL Cycle complete!")
 
 

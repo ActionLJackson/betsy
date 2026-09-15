@@ -354,7 +354,7 @@ if __name__ == "__main__":
             
         start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date()
         
-    raw_db_dir = "/Users/joe/tmp/pikkit_db_clean"
+    raw_db_dir = os.path.expanduser("~/tmp/pikkit_db_clean")
     os.makedirs(raw_db_dir, exist_ok=True)
     cleared_leagues = set()
     
@@ -502,7 +502,7 @@ if __name__ == "__main__":
                                 # Final verification of league name from the actual event
                                 league_name_from_event = event_info.get('league', {}).get('short', league_name).lower()
                                 
-                                csv_filename = f"/Users/joe/tmp/pikkit_{league_name_from_event}.csv"
+                                csv_filename = os.path.expanduser(f"~/tmp/pikkit_{league_name_from_event}.csv")
                                 if league_name_from_event not in cleared_leagues:
                                     if not args.append:
                                         if os.path.exists(csv_filename):

@@ -236,8 +236,14 @@ else:
     print(stdout)
 
 
-call(["gzip", "-f", "-k", "-S", ".md", "run.log.error"], cwd="/Users/joe/")
-call(["mv","/Users/joe/run.log.error.md", "todays_splits/run.log.errors.md"])
+home_dir = os.path.expanduser("~")
+err_log = os.path.join(home_dir, "run.log.error")
+if os.path.exists(err_log):
+    call(["gzip", "-f", "-k", "-S", ".md", "run.log.error"], cwd=home_dir)
+    err_log_md = os.path.join(home_dir, "run.log.error.md")
+    if os.path.exists(err_log_md):
+        os.makedirs("todays_splits", exist_ok=True)
+        call(["mv", err_log_md, "todays_splits/run.log.errors.md"])
 
 # call(["./monitor_dk_insert_wc.py", "print"])
 # call(["./monitor_dk_insert_wc_w.py", "print"])
