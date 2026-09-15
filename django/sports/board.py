@@ -262,6 +262,115 @@ BOARD_RANGE_SQL = """
 """
 
 
+BOARD_MULTI_DATE_SQL = """
+    SELECT
+        d.id,
+        d.date,
+        d.sport,
+        d.away_team,
+        d.home_team,
+        d.rot,
+        d.dk_id,
+        d.pk_id,
+        d.close,
+        d.close_ml,
+        d.close_t,
+        d.total,
+        d.wager_sum,
+        d.wager_sum_ml,
+        d.raw_tix_sum,
+        d.tickets,
+        d.cash,
+        d.tickets_pg_ml,
+        d.cash_pg_ml,
+        d.tickets_t,
+        d.cash_t,
+        d.tickets_dk,
+        d.cash_dk,
+        d.tickets_dk_ml,
+        d.cash_dk_ml,
+        d.tickets_dk_t,
+        d.cash_dk_t,
+        d.tickets_circa,
+        d.cash_circa,
+        d.tickets_circa_ml,
+        d.cash_circa_ml,
+        d.tickets_circa_t,
+        d.cash_circa_t,
+        d.tickets_pk,
+        d.cash_pk,
+        d.tickets_pk_ml,
+        d.cash_pk_ml,
+        d.tickets_pk_t,
+        d.cash_pk_t,
+        d.tickets_sbd,
+        d.cash_sbd,
+        d.tickets_sbd_ml,
+        d.cash_sbd_ml,
+        d.tickets_sbd_t,
+        d.cash_sbd_t,
+        d.total_wagered_pk,
+        d.num_bets_pk,
+        d.lm_spread_change_pk,
+        d.lm_total_change_pk,
+        d.lm_ml_change_pk,
+        d.close_spread_pk,
+        d.close_total_pk,
+        d.close_ml_pk,
+        d.line_spread_dk,
+        d.line_total_dk,
+        d.line_moneyline_dk,
+        d.is_final,
+        d.is_overtime,
+        d.away_score,
+        d.home_score,
+        d.away_reg_score,
+        d.home_reg_score,
+        d.cover,
+        d.cover_ml,
+        d.cover_t
+    FROM sports.data d
+    WHERE d.date::date = ANY(%s::date[])
+      AND (
+        d.dk_id IS NOT NULL
+        OR d.tickets_dk IS NOT NULL
+        OR d.tickets_dk_t IS NOT NULL
+        OR d.tickets_dk_ml IS NOT NULL
+        OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
+        OR d.date::date >= CURRENT_DATE
+      )
+      AND UPPER(d.sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+      {sport_filter}
+    ORDER BY d.date, left(d.sport, 3), d.away_team, d.home_team
+"""
+
+
+def get_nfl_week_dates(dt=None):
+    """
+    Returns (week_num, thu_date, sun_date) for the active NFL week for a given date (defaults to today).
+    NFL week runs from Tuesday morning through the following Monday night.
+    """
+    if dt is None:
+        dt = date.today()
+    elif isinstance(dt, datetime):
+        dt = dt.date()
+    # Labor Day is the first Monday in September of this NFL season
+    season_year = dt.year if dt.month >= 8 else dt.year - 1
+    d_sept1 = date(season_year, 9, 1)
+    days_to_monday = (0 - d_sept1.weekday()) % 7
+    labor_day = d_sept1 + timedelta(days=days_to_monday)
+
+    if dt <= labor_day + timedelta(days=7):
+        week_num = 1
+    else:
+        diff = (dt - labor_day).days
+        week_num = min(1 + ((diff - 1) // 7), 18)
+
+    thu_date = labor_day + timedelta(days=3 + 7 * (week_num - 1))
+    sun_date = labor_day + timedelta(days=6 + 7 * (week_num - 1))
+    return week_num, thu_date, sun_date
+
+
 def parse_board_date(value):
     if not value:
         return date.today()
@@ -271,8 +380,11 @@ def parse_board_date(value):
         return date.today()
 
 
-def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None, ai_model="moe"):
+def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_date=None, end_date=None, ai_model="moe", board_dates=None):
     sport = (sport or "ALL").upper()
+    if board_dates is None and isinstance(board_date, (list, tuple, set)):
+        board_dates = list(board_date)
+
     if is_historical and start_date and end_date:
         params = [start_date, end_date]
         sport_filter = ""
@@ -280,6 +392,16 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
             sport_filter = "AND left(d.sport, 3) = %s"
             params.append(sport[:3])
         sql = BOARD_RANGE_SQL.format(sport_filter=sport_filter)
+    elif board_dates:
+        if isinstance(board_dates, (date, datetime, str)):
+            board_dates = [board_dates]
+        date_strs = [d.isoformat() if hasattr(d, 'isoformat') else str(d) for d in board_dates]
+        params = [date_strs]
+        sport_filter = ""
+        if sport != "ALL":
+            sport_filter = "AND left(d.sport, 3) = %s"
+            params.append(sport[:3])
+        sql = BOARD_MULTI_DATE_SQL.format(sport_filter=sport_filter)
     else:
         board_date = board_date or date.today()
         params = [board_date]
@@ -296,7 +418,9 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
     board_rows = [normalize_board_row(row) for row in rows]
     board_rows = [r for r in board_rows if (r.get("sport_prefix") or "").upper() not in ("BOX", "BOXING", "CBASE")]
     if is_historical:
-        board_rows = [r for r in board_rows if r.get("is_final")]
+        has_future_dates = (start_date and start_date >= date.today()) or (board_dates and any((d.date() if isinstance(d, datetime) else d) >= date.today() if isinstance(d, (date, datetime)) else str(d) >= date.today().isoformat() for d in board_dates))
+        if not has_future_dates:
+            board_rows = [r for r in board_rows if r.get("is_final")]
     else:
         board_rows = [r for r in board_rows if not r.get("is_final")]
     attach_vsin_picks(board_rows, model_type=ai_model)

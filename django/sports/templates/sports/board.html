@@ -275,7 +275,7 @@
         {% if is_historical %}
             <label>
                 {% if is_beta %}Historical / Preview Slate{% else %}Historical Range{% endif %}
-                <select name="days" onchange="submitBoardFilterForm(this)">
+                <select name="days" onchange="onDaysChange(this)">
                     {% for val, label in days_choices %}
                         <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
                     {% endfor %}
@@ -284,7 +284,7 @@
         {% else %}
             <label>
                 Date
-                <select name="date" onchange="submitBoardFilterForm(this)">
+                <select name="date" onchange="onDateChange(this)">
                     {% for iso_val, label_val in date_choices %}
                         <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
                     {% endfor %}
@@ -401,6 +401,26 @@ function submitBoardFilterForm(selectEl) {
     if (selectEl && selectEl.form) {
         selectEl.form.submit();
     }
+}
+
+function onDateChange(selectEl) {
+    if (selectEl && selectEl.value === 'nfl_thu_sun') {
+        const sportEl = selectEl.form ? selectEl.form.querySelector('select[name="sport"]') : null;
+        if (sportEl) {
+            sportEl.value = 'NFL';
+        }
+    }
+    submitBoardFilterForm(selectEl);
+}
+
+function onDaysChange(selectEl) {
+    if (selectEl && selectEl.value === 'nfl_thu_sun') {
+        const sportEl = selectEl.form ? selectEl.form.querySelector('select[name="sport"]') : null;
+        if (sportEl) {
+            sportEl.value = 'NFL';
+        }
+    }
+    submitBoardFilterForm(selectEl);
 }
 
 function onSportChange(selectEl) {

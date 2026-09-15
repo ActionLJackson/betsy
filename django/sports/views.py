@@ -56,6 +56,7 @@ from .board import (
     consensus_label,
     evaluate_decision_tree_game,
     fetch_board_rows,
+    get_nfl_week_dates,
     filter_rows_by_min_sources,
     first_present,
     grade_market_outcome,
@@ -525,8 +526,22 @@ def _render_board(request, is_historical=False, is_beta=False):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
-    selected_date = parse_board_date(request.GET.get("date"))
-    selected_sport = request.GET.get("sport") or "ALL"
+    today_dt = date.today()
+    week_num, thu_date, sun_date = get_nfl_week_dates(today_dt)
+    thu_str = thu_date.strftime("%b %d")
+    sun_str = sun_date.strftime("%b %d")
+
+    raw_date = (request.GET.get("date") or "").strip()
+    board_dates = None
+    if raw_date == "nfl_thu_sun":
+        board_dates = [thu_date, sun_date]
+        selected_date = thu_date
+        selected_date_str = "nfl_thu_sun"
+        selected_sport = request.GET.get("sport") or "NFL"
+    else:
+        selected_date = parse_board_date(raw_date)
+        selected_date_str = selected_date.isoformat()
+        selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
 
     default_min = DEFAULT_MIN_SOURCES
@@ -588,17 +603,17 @@ def _render_board(request, is_historical=False, is_beta=False):
         min_combined_side_gap = 100 if is_historical else 125
         min_tt_gap = 150
 
-    today_dt = date.today()
     selected_days = "today_yesterday"
     days_choices = [
         ("today_yesterday", "Today (final) + Yesterday"),
+        ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
         ("14", "Last 14 Days"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
         ("30", "Last 30 Days"),
-        ("2026_health_sep17", "🏈 Sep 17, 2026 (Thursday - Lions @ Bills)"),
-        ("2026_health_sep20", "🏈 Sep 20, 2026 (Sunday - NFL Week 2)"),
+        (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
+        (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
@@ -612,23 +627,36 @@ def _render_board(request, is_historical=False, is_beta=False):
             days_str = "today_yesterday"
         selected_days = days_str
 
-        if days_str == "2026_health_sep17":
-            selected_date = date(2026, 9, 17)
+        if days_str == "nfl_thu_sun":
+            board_dates = [thu_date, sun_date]
+            selected_date = thu_date
+            selected_date_str = "nfl_thu_sun"
             start_date = None
             end_date = None
             lookback_days = 1
-        elif days_str == "2026_health_sep20":
-            selected_date = date(2026, 9, 20)
+            if not request.GET.get("sport"):
+                selected_sport = "NFL"
+        elif days_str in ("2026_health_sep17", thu_date.isoformat()):
+            selected_date = thu_date
+            selected_date_str = thu_date.isoformat()
+            start_date = None
+            end_date = None
+            lookback_days = 1
+        elif days_str in ("2026_health_sep20", sun_date.isoformat()):
+            selected_date = sun_date
+            selected_date_str = sun_date.isoformat()
             start_date = None
             end_date = None
             lookback_days = 1
         elif days_str == "2025_health_nfl_nba":
             selected_date = date(2025, 12, 14)
+            selected_date_str = "2025-12-14"
             start_date = None
             end_date = None
             lookback_days = 1
         elif days_str == "2025_health_dec07":
             selected_date = date(2025, 12, 7)
+            selected_date_str = "2025-12-07"
             start_date = None
             end_date = None
             lookback_days = 1
@@ -643,21 +671,32 @@ def _render_board(request, is_historical=False, is_beta=False):
             lookback_days = days_int
 
         if request.GET.get("date"):
-            selected_date = parse_board_date(request.GET.get("date"))
-            start_date = None
-            end_date = None
-            if selected_date == date(2026, 9, 17):
-                selected_days = "2026_health_sep17"
-            elif selected_date == date(2026, 9, 20):
-                selected_days = "2026_health_sep20"
-            elif selected_date == date(2025, 12, 14):
-                selected_days = "2025_health_nfl_nba"
-            elif selected_date == date(2025, 12, 7):
-                selected_days = "2025_health_dec07"
+            raw_d = request.GET.get("date").strip()
+            if raw_d == "nfl_thu_sun":
+                board_dates = [thu_date, sun_date]
+                selected_date = thu_date
+                selected_date_str = "nfl_thu_sun"
+                selected_days = "nfl_thu_sun"
+                start_date = None
+                end_date = None
+            else:
+                selected_date = parse_board_date(raw_d)
+                selected_date_str = selected_date.isoformat()
+                start_date = None
+                end_date = None
+                if selected_date == thu_date:
+                    selected_days = thu_date.isoformat()
+                elif selected_date == sun_date:
+                    selected_days = sun_date.isoformat()
+                elif selected_date == date(2025, 12, 14):
+                    selected_days = "2025_health_nfl_nba"
+                elif selected_date == date(2025, 12, 7):
+                    selected_days = "2025_health_dec07"
 
         date_choices = [
-            ("2026-09-17", "🏈 September 17, 2026 (Thursday - Lions @ Bills)"),
-            ("2026-09-20", "🏈 September 20, 2026 (Sunday - NFL Week 2)"),
+            ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
+            (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
+            (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
             ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
             ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
         ]
@@ -675,11 +714,12 @@ def _render_board(request, is_historical=False, is_beta=False):
         yesterday_dt = today_dt - timedelta(days=1)
         tomorrow_dt = today_dt + timedelta(days=1)
         date_choices = [
+            ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
             (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
             (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
-            ("2026-09-17", "🏈 September 17 (Thursday - Lions @ Bills)"),
-            ("2026-09-20", "🏈 September 20 (Sunday - NFL Week 2)"),
+            (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
+            (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
         ]
 
     # Filter selections
@@ -793,6 +833,8 @@ def _render_board(request, is_historical=False, is_beta=False):
             effective_model = selected_ai_model if is_beta else "moe"
             if is_historical and start_date and end_date:
                 rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date, ai_model=effective_model)
+            elif board_dates:
+                rows = fetch_board_rows(sport=selected_sport, is_historical=is_historical, board_dates=board_dates, ai_model=effective_model)
             else:
                 rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical, ai_model=effective_model)
 
@@ -908,7 +950,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         "is_public_paid": is_public_paid,
         "rows": rows,
         "summary": summary_data,
-        "selected_date": selected_date.isoformat(),
+        "selected_date": selected_date_str,
         "date_choices": date_choices,
         "selected_days": selected_days,
         "days_choices": days_choices,

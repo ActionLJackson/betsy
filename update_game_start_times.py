@@ -1004,7 +1004,7 @@ def main():
     today_est = now_est.date()
 
     if args.date:
-        target_dates = [datetime.datetime.strptime(args.date, "%Y-%m-%d").date()]
+        target_dates = [datetime.datetime.strptime(d.strip(), "%Y-%m-%d").date() for d in args.date.split(",") if d.strip()]
     elif args.yesterday:
         target_dates = [(today_est - datetime.timedelta(days=1))]
     elif args.today:
@@ -1060,8 +1060,8 @@ def main():
             "sport IS NOT NULL",
             "home_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
             "away_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
-            "home_team !~ '^[+-]?[0-9]'",
-            "away_team !~ '^[+-]?[0-9]'"
+            "(home_team ~* '(49ers|76ers)' OR home_team !~ '^[+-]?[0-9]')",
+            "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
         ]
         if not args.force:
             sql_conditions.append("date::time = '00:00:00'")
