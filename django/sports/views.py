@@ -597,9 +597,8 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
         ("30", "Last 30 Days"),
-        ("2026_health_sep13", "🏈 Sep 13, 2026 (Next Sunday - NFL Week 1)"),
-        ("2026_health_sep10", "🏈 Sep 10, 2026 (Thursday - 49ers @ Rams)"),
-        ("2026_health_sep09", "🏈 Sep 09, 2026 (Wednesday - NFL Kickoff)"),
+        ("2026_health_sep17", "🏈 Sep 17, 2026 (Thursday - Lions @ Bills)"),
+        ("2026_health_sep20", "🏈 Sep 20, 2026 (Sunday - NFL Week 2)"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
@@ -613,18 +612,13 @@ def _render_board(request, is_historical=False, is_beta=False):
             days_str = "today_yesterday"
         selected_days = days_str
 
-        if days_str == "2026_health_sep13":
-            selected_date = date(2026, 9, 13)
+        if days_str == "2026_health_sep17":
+            selected_date = date(2026, 9, 17)
             start_date = None
             end_date = None
             lookback_days = 1
-        elif days_str == "2026_health_sep10":
-            selected_date = date(2026, 9, 10)
-            start_date = None
-            end_date = None
-            lookback_days = 1
-        elif days_str == "2026_health_sep09":
-            selected_date = date(2026, 9, 9)
+        elif days_str == "2026_health_sep20":
+            selected_date = date(2026, 9, 20)
             start_date = None
             end_date = None
             lookback_days = 1
@@ -652,21 +646,18 @@ def _render_board(request, is_historical=False, is_beta=False):
             selected_date = parse_board_date(request.GET.get("date"))
             start_date = None
             end_date = None
-            if selected_date == date(2026, 9, 13):
-                selected_days = "2026_health_sep13"
-            elif selected_date == date(2026, 9, 10):
-                selected_days = "2026_health_sep10"
-            elif selected_date == date(2026, 9, 9):
-                selected_days = "2026_health_sep09"
+            if selected_date == date(2026, 9, 17):
+                selected_days = "2026_health_sep17"
+            elif selected_date == date(2026, 9, 20):
+                selected_days = "2026_health_sep20"
             elif selected_date == date(2025, 12, 14):
                 selected_days = "2025_health_nfl_nba"
             elif selected_date == date(2025, 12, 7):
                 selected_days = "2025_health_dec07"
 
         date_choices = [
-            ("2026-09-13", "🏈 September 13, 2026 (Next Sunday - NFL Week 1)"),
-            ("2026-09-10", "🏈 September 10, 2026 (Thursday - 49ers @ Rams)"),
-            ("2026-09-09", "🏈 September 09, 2026 (Wednesday - NFL Kickoff)"),
+            ("2026-09-17", "🏈 September 17, 2026 (Thursday - Lions @ Bills)"),
+            ("2026-09-20", "🏈 September 20, 2026 (Sunday - NFL Week 2)"),
             ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
             ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
         ]
@@ -687,9 +678,8 @@ def _render_board(request, is_historical=False, is_beta=False):
             (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
             (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
-            ("2026-09-10", "🏈 September 10 (Thursday - 49ers @ Rams)"),
-            ("2026-09-09", "🏈 September 09 (Wednesday - NFL Kickoff)"),
-            ("2026-09-13", "🏈 September 13 (Next Sunday - NFL Week 1)"),
+            ("2026-09-17", "🏈 September 17 (Thursday - Lions @ Bills)"),
+            ("2026-09-20", "🏈 September 20 (Sunday - NFL Week 2)"),
         ]
 
     # Filter selections

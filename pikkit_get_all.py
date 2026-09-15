@@ -152,29 +152,37 @@ def find_cached_response_file(event_id: str, cache_dir: str = None):
     return None
 
 
-def estimate_cfb_week(date_val) -> str:
+def estimate_cfb_week(date_val, sport: str = "ncaafb") -> str:
     """
     Estimates the College Football (NCAAFB) or NFL week number (1..18) from a date string or week input.
-    Examples:
-      - '1' -> '1'
-      - '2024-08-24' (Week 0/1) -> '1'
-      - '2024-08-31' (Week 1/2) -> '2'
-      - '2024-09-07' (Week 2/3) -> '3'
-      - '2024-11-30' (Week 14/15) -> '15'
+    CFB Week 1 spans through the Tuesday following Labor Day (first Monday in September).
+    NFL Week 1 starts the Thursday after Labor Day and spans through the following Monday night.
     """
     s = str(date_val).strip()
     if s.isdigit() and 1 <= int(s) <= 25:
         return str(int(s))
     try:
-        from datetime import datetime, date
+        from datetime import datetime, date, timedelta
         dt = datetime.strptime(s, "%Y-%m-%d").date()
-        year = dt.year
-        week1_start = date(year, 8, 24)
-        if dt < week1_start:
-            return "1"
-        days_diff = (dt - week1_start).days
-        week_num = (days_diff // 7) + 1
-        return str(min(max(week_num, 1), 18))
+        
+        # Labor Day is the first Monday in September
+        d_sept1 = date(dt.year, 9, 1)
+        days_to_monday = (0 - d_sept1.weekday()) % 7
+        labor_day = d_sept1 + timedelta(days=days_to_monday)
+        tuesday_after_labor_day = labor_day + timedelta(days=1)
+        
+        sport_lower = (sport or "").lower().strip()
+        if sport_lower == "nfl":
+            # NFL Week 1 starts the Thursday after Labor Day and ends the following Monday night (7 days after Labor Day)
+            if dt <= labor_day + timedelta(days=7):
+                return "1"
+            diff = (dt - labor_day).days
+            return str(min(1 + ((diff - 1) // 7), 18))
+        else:
+            if dt <= tuesday_after_labor_day:
+                return "1"
+            diff = (dt - tuesday_after_labor_day).days
+            return str(min(2 + (diff // 7), 18))
     except Exception:
         return "1"
 

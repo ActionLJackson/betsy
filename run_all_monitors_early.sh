@@ -6,12 +6,14 @@ set -e
 echo "=== Running DraftKings Monitor ==="
 python3 monitor_dk_all.py print || true
 python3 monitor_dk_tomorrow.py print || true
+python3 monitor_dk_nfl.py print || true
 
 
 echo "=== Running Circa Monitor ==="
 python3 monitor_circa_all.py print || true
 python3 monitor_circa_tomorrow.py print || true
 python3 monitor_circa_other.py print || true
+python3 monitor_circa_nfl.py print || true
 
 echo "=== Running Bovada UFC / MMA Monitor ==="
 python3 scrape_bovada_ufc.py || true

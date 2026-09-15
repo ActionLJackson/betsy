@@ -139,10 +139,11 @@ def decrypt_pikkit_payload(response_text: str) -> dict:
         return {}
 
 
-def estimate_cfb_week(date_val) -> str:
+def estimate_cfb_week(date_val, sport: str = "ncaafb") -> str:
     """
     Estimates the College Football (NCAAFB) or NFL week number (1..18) from a date string or week input.
     CFB Week 1 spans through the Tuesday following Labor Day (first Monday in September).
+    NFL Week 1 starts the Thursday after Labor Day and spans through the following Monday night.
     """
     s = str(date_val).strip()
     if s.isdigit() and 1 <= int(s) <= 25:
@@ -157,10 +158,18 @@ def estimate_cfb_week(date_val) -> str:
         labor_day = d_sept1 + timedelta(days=days_to_monday)
         tuesday_after_labor_day = labor_day + timedelta(days=1)
         
-        if dt <= tuesday_after_labor_day:
-            return "1"
-        diff = (dt - tuesday_after_labor_day).days
-        return str(min(2 + (diff // 7), 18))
+        sport_lower = (sport or "").lower().strip()
+        if sport_lower == "nfl":
+            # NFL Week 1 starts the Thursday after Labor Day and ends the following Monday night (7 days after Labor Day)
+            if dt <= labor_day + timedelta(days=7):
+                return "1"
+            diff = (dt - labor_day).days
+            return str(min(1 + ((diff - 1) // 7), 18))
+        else:
+            if dt <= tuesday_after_labor_day:
+                return "1"
+            diff = (dt - tuesday_after_labor_day).days
+            return str(min(2 + (diff // 7), 18))
     except Exception:
         return "1"
 
@@ -199,7 +208,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
 
     # When querying football (ncaafb/nfl), Pikkit uses numerical week numbers ('1', '2', '3'...)
     if api_league in ("ncaafb", "nfl"):
-        api_date_param = estimate_cfb_week(date_str)
+        api_date_param = estimate_cfb_week(date_str, sport=api_league)
 
     all_events = []
     seen_ids = set()
@@ -435,7 +444,7 @@ def main():
     args = parser.parse_args()
     
     if not args.start_date and not args.today and not args.tom and not args.week:
-        parser.error("Either --start_date, --week, --today, or --tom must be provided.")
+        args.today = True
 
     try:
         with pikkit_lock(blocking=False, caller="pikkit_get_league"):
