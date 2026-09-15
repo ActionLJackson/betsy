@@ -1490,9 +1490,10 @@ class VsinViewsAndPropMatchingTests(TestCase):
         url = reverse("board_historical")
         response_default = self.client.get(url)
         self.assertEqual(response_default.status_code, 200)
-        self.assertEqual(response_default.context["selected_days"], "14")
+        self.assertEqual(response_default.context["selected_days"], "today_yesterday")
         days_keys = [c[0] for c in response_default.context["days_choices"]]
         self.assertNotIn("today", days_keys)
+        self.assertIn("today_yesterday", days_keys)
         self.assertIn("14", days_keys)
 
         response = self.client.get(url, {"days": "3", "page": "1"})

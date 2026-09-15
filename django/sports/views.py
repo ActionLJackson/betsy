@@ -589,10 +589,10 @@ def _render_board(request, is_historical=False, is_beta=False):
         min_tt_gap = 150
 
     today_dt = date.today()
-    selected_days = "14" if is_historical else "today_yesterday"
+    selected_days = "today_yesterday"
     days_choices = [
-        ("14", "Last 14 Days"),
         ("today_yesterday", "Today (final) + Yesterday"),
+        ("14", "Last 14 Days"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
@@ -607,10 +607,10 @@ def _render_board(request, is_historical=False, is_beta=False):
     end_date = None
 
     if is_historical:
-        days_str = (request.GET.get("days") or "14").strip().lower()
+        days_str = (request.GET.get("days") or "today_yesterday").strip().lower()
         valid_days_keys = {c[0] for c in days_choices}
         if days_str not in valid_days_keys:
-            days_str = "14"
+            days_str = "today_yesterday"
         selected_days = days_str
 
         if days_str == "2026_health_sep13":
