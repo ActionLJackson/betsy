@@ -3587,29 +3587,90 @@ class PublicPaidUserTests(TestCase):
         self.assertFalse(is_free_user(self.free_user, req3))
 
     def test_nfl_subdomain_default_routing(self):
+        from django.contrib.auth.models import AnonymousUser
         from django.test import RequestFactory
-        from .views import root_redirect, is_free_user, _render_board
+        from .views import root_redirect, board
 
         factory = RequestFactory()
 
-        # 1. Root redirect on nfl.gpt-bet.com redirects to /betsy/?date=nfl_week&sport=NFL
-        req_root = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
-        req_root.user = self.free_user
-        res_root = root_redirect(req_root)
-        self.assertEqual(res_root.status_code, 302)
-        self.assertEqual(res_root.url, "/betsy/?date=nfl_week&sport=NFL")
+        # 1. Unauthenticated visitor to nfl.gpt-bet.com root is redirected to login with NFL default next param
+        req_unauth = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
+        req_unauth.user = AnonymousUser()
+        res_unauth = root_redirect(req_unauth)
+        self.assertEqual(res_unauth.status_code, 302)
+        self.assertIn("/accounts/login/?next=", res_unauth.url)
+        self.assertIn("date%3Dnfl_week", res_unauth.url)
+        self.assertIn("sport%3DNFL", res_unauth.url)
 
-        # 2. is_free_user returns False on nfl. host
-        self.assertFalse(is_free_user(self.free_user, req_root))
+        # 2. Authenticated user to nfl.gpt-bet.com root is redirected to /betsy/?date=nfl_week&sport=NFL
+        req_auth = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
+        req_auth.user = self.vip_user
+        res_auth = root_redirect(req_auth)
+        self.assertEqual(res_auth.status_code, 302)
+        self.assertEqual(res_auth.url, "/betsy/?date=nfl_week&sport=NFL")
 
-        # 3. Board default on nfl. host defaults to nfl_week and sport NFL
+        # 3. Unauthenticated request to /betsy/ is redirected to login via @login_required
+        req_board_unauth = factory.get("/betsy/", HTTP_HOST="nfl.gpt-bet.com")
+        req_board_unauth.user = AnonymousUser()
+        res_board_unauth = board(req_board_unauth)
+        self.assertEqual(res_board_unauth.status_code, 302)
+        self.assertIn("/accounts/login/", res_board_unauth.url)
+
+        # 4. Authenticated request to /betsy/ on nfl. host renders NFL Week 2 as single NFL dropdown option
         req_board = factory.get("/betsy/", HTTP_HOST="nfl.gpt-bet.com")
-        req_board.user = self.free_user
-        res_board = _render_board(req_board)
+        req_board.user = self.vip_user
+        res_board = board(req_board)
         self.assertEqual(res_board.status_code, 200)
         content = res_board.content.decode("utf-8")
         self.assertIn('<option value="nfl_week" selected>', content)
         self.assertIn('<option value="NFL" selected>NFL</option>', content)
+        self.assertNotIn('<option value="nfl_thu_sun"', content)
+
+    def test_cross_subdomain_session_middleware(self):
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from .middleware import CrossSubdomainSessionMiddleware
+        from django.conf import settings
+
+        factory = RequestFactory()
+
+        def dummy_view(request):
+            res = HttpResponse("OK")
+            res.set_cookie(settings.SESSION_COOKIE_NAME, "testsession123")
+            res.set_cookie(settings.CSRF_COOKIE_NAME, "testcsrf456")
+            return res
+
+        middleware = CrossSubdomainSessionMiddleware(dummy_view)
+
+        # 1. Request on betsy.gpt-bet.com scopes cookies to .gpt-bet.com
+        req_betsy = factory.get("/", HTTP_HOST="betsy.gpt-bet.com")
+        res_betsy = middleware(req_betsy)
+        self.assertEqual(res_betsy.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertEqual(res_betsy.cookies[settings.CSRF_COOKIE_NAME]["domain"], ".gpt-bet.com")
+
+        # 2. Request on nfl.gpt-bet.com scopes cookies to .gpt-bet.com
+        req_nfl = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
+        res_nfl = middleware(req_nfl)
+        self.assertEqual(res_nfl.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertEqual(res_nfl.cookies[settings.CSRF_COOKIE_NAME]["domain"], ".gpt-bet.com")
+
+        # 3. Request on testserver / localhost leaves domain untouched (host-only)
+        req_local = factory.get("/", HTTP_HOST="testserver")
+        res_local = middleware(req_local)
+        self.assertEqual(res_local.cookies[settings.SESSION_COOKIE_NAME]["domain"], "")
+        self.assertEqual(res_local.cookies[settings.CSRF_COOKIE_NAME]["domain"], "")
+
+        # 4. Inbound request with existing sessionid cookie gets re-issued with .gpt-bet.com domain
+        def empty_view(request):
+            return HttpResponse("No cookie set")
+
+        middleware_reissue = CrossSubdomainSessionMiddleware(empty_view)
+        req_existing = factory.get("/", HTTP_HOST="betsy.gpt-bet.com")
+        req_existing.COOKIES[settings.SESSION_COOKIE_NAME] = "existingsession789"
+        res_existing = middleware_reissue(req_existing)
+        self.assertIn(settings.SESSION_COOKIE_NAME, res_existing.cookies)
+        self.assertEqual(res_existing.cookies[settings.SESSION_COOKIE_NAME].value, "existingsession789")
+        self.assertEqual(res_existing.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
 
     def test_sanitize_board_row_for_public(self):
         from .board import sanitize_board_row_for_public, normalize_board_row

@@ -452,13 +452,6 @@ def is_public_paid_request(request):
 def is_free_user(user, request=None):
     if is_public_paid_request(request):
         return False
-    if request:
-        try:
-            host = request.get_host().lower()
-            if host.startswith("nfl."):
-                return False
-        except Exception:
-            pass
     if not user or not user.is_authenticated:
         return True
     if request:
@@ -508,6 +501,9 @@ def root_redirect(request):
     try:
         host = request.get_host().lower()
         if host.startswith("nfl."):
+            if not request.user.is_authenticated:
+                from django.contrib.auth.views import redirect_to_login
+                return redirect_to_login("/betsy/?date=nfl_week&sport=NFL")
             return redirect("/betsy/?date=nfl_week&sport=NFL")
     except Exception:
         pass
@@ -647,16 +643,12 @@ def _render_board(request, is_historical=False, is_beta=False):
     selected_days = "today_yesterday"
     days_choices = [
         ("today_yesterday", "Today (final) + Yesterday"),
-        ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
-        ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
+        ("nfl_week", f"🏈 NFL Week {week_num} ({thu_str} – {mon_str})"),
         ("14", "Last 14 Days"),
         ("3", "Last 3 Days"),
         ("7", "Last 7 Days"),
         ("10", "Last 10 Days"),
         ("30", "Last 30 Days"),
-        (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
-        (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
-        (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
@@ -753,11 +745,7 @@ def _render_board(request, is_historical=False, is_beta=False):
                     selected_days = "2025_health_dec07"
 
         date_choices = [
-            ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
-            ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
-            (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
-            (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
-            (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
+            ("nfl_week", f"🏈 NFL Week {week_num} ({thu_str} – {mon_str})"),
             ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
             ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
         ]
@@ -775,14 +763,10 @@ def _render_board(request, is_historical=False, is_beta=False):
         yesterday_dt = today_dt - timedelta(days=1)
         tomorrow_dt = today_dt + timedelta(days=1)
         date_choices = [
-            ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
-            ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
+            ("nfl_week", f"🏈 NFL Week {week_num} ({thu_str} – {mon_str})"),
             (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
             (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
-            (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
-            (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
-            (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
         ]
 
     # Filter selections
@@ -1057,21 +1041,15 @@ def _render_board(request, is_historical=False, is_beta=False):
     return render(request, "sports/board.html", context)
 
 
+@login_required
 def board(request):
-    host = request.get_host().lower() if request else ""
-    if not request.user.is_authenticated and not host.startswith("nfl."):
-        from django.contrib.auth.views import redirect_to_login
-        return redirect_to_login(request.get_full_path())
     return _render_board(request, is_historical=False)
 
 
+@login_required
 def historical_board(request):
     if is_public_paid_request(request):
         return redirect("betsy_picks")
-    host = request.get_host().lower() if request else ""
-    if not request.user.is_authenticated and not host.startswith("nfl."):
-        from django.contrib.auth.views import redirect_to_login
-        return redirect_to_login(request.get_full_path())
     return _render_board(request, is_historical=True)
 
 
