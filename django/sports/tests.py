@@ -3586,6 +3586,31 @@ class PublicPaidUserTests(TestCase):
         req3.user = self.free_user
         self.assertFalse(is_free_user(self.free_user, req3))
 
+    def test_nfl_subdomain_default_routing(self):
+        from django.test import RequestFactory
+        from .views import root_redirect, is_free_user, _render_board
+
+        factory = RequestFactory()
+
+        # 1. Root redirect on nfl.gpt-bet.com redirects to /betsy/?date=nfl_week&sport=NFL
+        req_root = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
+        req_root.user = self.free_user
+        res_root = root_redirect(req_root)
+        self.assertEqual(res_root.status_code, 302)
+        self.assertEqual(res_root.url, "/betsy/?date=nfl_week&sport=NFL")
+
+        # 2. is_free_user returns False on nfl. host
+        self.assertFalse(is_free_user(self.free_user, req_root))
+
+        # 3. Board default on nfl. host defaults to nfl_week and sport NFL
+        req_board = factory.get("/betsy/", HTTP_HOST="nfl.gpt-bet.com")
+        req_board.user = self.free_user
+        res_board = _render_board(req_board)
+        self.assertEqual(res_board.status_code, 200)
+        content = res_board.content.decode("utf-8")
+        self.assertIn('<option value="nfl_week" selected>', content)
+        self.assertIn('<option value="NFL" selected>NFL</option>', content)
+
     def test_sanitize_board_row_for_public(self):
         from .board import sanitize_board_row_for_public, normalize_board_row
 

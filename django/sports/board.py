@@ -347,7 +347,7 @@ BOARD_MULTI_DATE_SQL = """
 
 def get_nfl_week_dates(dt=None):
     """
-    Returns (week_num, thu_date, sun_date) for the active NFL week for a given date (defaults to today).
+    Returns (week_num, thu_date, sun_date, mon_date) for the active NFL week for a given date (defaults to today).
     NFL week runs from Tuesday morning through the following Monday night.
     """
     if dt is None:
@@ -368,7 +368,8 @@ def get_nfl_week_dates(dt=None):
 
     thu_date = labor_day + timedelta(days=3 + 7 * (week_num - 1))
     sun_date = labor_day + timedelta(days=6 + 7 * (week_num - 1))
-    return week_num, thu_date, sun_date
+    mon_date = sun_date + timedelta(days=1)
+    return week_num, thu_date, sun_date, mon_date
 
 
 def parse_board_date(value):

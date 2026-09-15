@@ -57,7 +57,8 @@ def get_nfl_week_dates(dt=None):
 
     thu_date = labor_day + timedelta(days=3 + 7 * (week_num - 1))
     sun_date = labor_day + timedelta(days=6 + 7 * (week_num - 1))
-    return week_num, thu_date, sun_date
+    mon_date = sun_date + timedelta(days=1)
+    return week_num, thu_date, sun_date, mon_date
 
 
 def run_subcommand(cmd, desc):
@@ -136,7 +137,7 @@ def main():
     python_bin = sys.executable
 
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
-    week_num, thu_date, sun_date = get_nfl_week_dates(now_est.date())
+    week_num, thu_date, sun_date, mon_date = get_nfl_week_dates(now_est.date())
     if args.week:
         week_num = args.week
         # Recompute Thursday and Sunday for the overridden week
@@ -145,8 +146,8 @@ def main():
         labor_day = d_sept1 + timedelta(days=(0 - d_sept1.weekday()) % 7)
         thu_date = labor_day + timedelta(days=3 + 7 * (week_num - 1))
         sun_date = labor_day + timedelta(days=6 + 7 * (week_num - 1))
+        mon_date = sun_date + timedelta(days=1)
 
-    mon_date = sun_date + timedelta(days=1)
     target_dates = [thu_date, sun_date, mon_date]
 
     print(f"🏈 Starting Betsy Weekly NFL Pipeline")

@@ -452,6 +452,13 @@ def is_public_paid_request(request):
 def is_free_user(user, request=None):
     if is_public_paid_request(request):
         return False
+    if request:
+        try:
+            host = request.get_host().lower()
+            if host.startswith("nfl."):
+                return False
+        except Exception:
+            pass
     if not user or not user.is_authenticated:
         return True
     if request:
@@ -498,6 +505,12 @@ def is_vip_user(user, request=None):
 def root_redirect(request):
     if is_public_paid_request(request):
         return redirect("betsy_picks")
+    try:
+        host = request.get_host().lower()
+        if host.startswith("nfl."):
+            return redirect("/betsy/?date=nfl_week&sport=NFL")
+    except Exception:
+        pass
     return redirect("board")
 
 
@@ -507,6 +520,12 @@ class BetsyLoginView(LoginView):
     def get_default_redirect_url(self):
         if is_public_paid_request(self.request):
             return reverse("betsy_picks")
+        try:
+            host = self.request.get_host().lower()
+            if host.startswith("nfl."):
+                return "/betsy/?date=nfl_week&sport=NFL"
+        except Exception:
+            pass
         return super().get_default_redirect_url()
 
     def get_success_url(self):
@@ -527,21 +546,43 @@ def _render_board(request, is_historical=False, is_beta=False):
         return render(request, "sports/beta_access.html")
 
     today_dt = date.today()
-    week_num, thu_date, sun_date = get_nfl_week_dates(today_dt)
+    week_num, thu_date, sun_date, mon_date = get_nfl_week_dates(today_dt)
     thu_str = thu_date.strftime("%b %d")
     sun_str = sun_date.strftime("%b %d")
+    mon_str = mon_date.strftime("%b %d")
+
+    host = request.get_host().lower() if request else ""
+    is_nfl_host = host.startswith("nfl.")
 
     raw_date = (request.GET.get("date") or "").strip()
+    if not raw_date and is_nfl_host:
+        raw_date = "nfl_week"
+
     board_dates = None
-    if raw_date == "nfl_thu_sun":
+    if raw_date in ("nfl_week", "nfl_thu_mon"):
+        # Full NFL week: Thursday through Monday
+        board_dates = [thu_date + timedelta(days=i) for i in range((mon_date - thu_date).days + 1)]
+        selected_date = thu_date
+        selected_date_str = "nfl_week"
+        if "sport" in request.GET and request.GET.get("sport"):
+            selected_sport = request.GET.get("sport")
+        else:
+            selected_sport = "NFL"
+    elif raw_date == "nfl_thu_sun":
         board_dates = [thu_date, sun_date]
         selected_date = thu_date
         selected_date_str = "nfl_thu_sun"
-        selected_sport = request.GET.get("sport") or "NFL"
+        if "sport" in request.GET and request.GET.get("sport"):
+            selected_sport = request.GET.get("sport")
+        else:
+            selected_sport = "NFL"
     else:
         selected_date = parse_board_date(raw_date)
         selected_date_str = selected_date.isoformat()
-        selected_sport = request.GET.get("sport") or "ALL"
+        if is_nfl_host and "sport" not in request.GET:
+            selected_sport = "NFL"
+        else:
+            selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
 
     default_min = DEFAULT_MIN_SOURCES
@@ -606,6 +647,7 @@ def _render_board(request, is_historical=False, is_beta=False):
     selected_days = "today_yesterday"
     days_choices = [
         ("today_yesterday", "Today (final) + Yesterday"),
+        ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
         ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
         ("14", "Last 14 Days"),
         ("3", "Last 3 Days"),
@@ -614,6 +656,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("30", "Last 30 Days"),
         (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
         (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
+        (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
         ("2025_health_nfl_nba", "⭐ Dec 14, 2025 (NFL & NBA Health + 3+ Sources)"),
         ("2025_health_dec07", "⭐ Dec 07, 2025 (NFL & NBA Health + 3+ Sources)"),
     ]
@@ -627,7 +670,16 @@ def _render_board(request, is_historical=False, is_beta=False):
             days_str = "today_yesterday"
         selected_days = days_str
 
-        if days_str == "nfl_thu_sun":
+        if days_str in ("nfl_week", "nfl_thu_mon"):
+            board_dates = [thu_date + timedelta(days=i) for i in range((mon_date - thu_date).days + 1)]
+            selected_date = thu_date
+            selected_date_str = "nfl_week"
+            start_date = None
+            end_date = None
+            lookback_days = 1
+            if not request.GET.get("sport"):
+                selected_sport = "NFL"
+        elif days_str == "nfl_thu_sun":
             board_dates = [thu_date, sun_date]
             selected_date = thu_date
             selected_date_str = "nfl_thu_sun"
@@ -672,7 +724,14 @@ def _render_board(request, is_historical=False, is_beta=False):
 
         if request.GET.get("date"):
             raw_d = request.GET.get("date").strip()
-            if raw_d == "nfl_thu_sun":
+            if raw_d in ("nfl_week", "nfl_thu_mon"):
+                board_dates = [thu_date + timedelta(days=i) for i in range((mon_date - thu_date).days + 1)]
+                selected_date = thu_date
+                selected_date_str = "nfl_week"
+                selected_days = "nfl_week"
+                start_date = None
+                end_date = None
+            elif raw_d == "nfl_thu_sun":
                 board_dates = [thu_date, sun_date]
                 selected_date = thu_date
                 selected_date_str = "nfl_thu_sun"
@@ -694,9 +753,11 @@ def _render_board(request, is_historical=False, is_beta=False):
                     selected_days = "2025_health_dec07"
 
         date_choices = [
+            ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
             ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
             (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
             (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
+            (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
             ("2025-12-14", "⭐ December 14, 2025 (NFL & NBA Health)"),
             ("2025-12-07", "⭐ December 07, 2025 (NFL & NBA Health)"),
         ]
@@ -714,12 +775,14 @@ def _render_board(request, is_historical=False, is_beta=False):
         yesterday_dt = today_dt - timedelta(days=1)
         tomorrow_dt = today_dt + timedelta(days=1)
         date_choices = [
+            ("nfl_week", f"🏈 Thu {thu_str} – Mon {mon_str} (NFL Week {week_num})"),
             ("nfl_thu_sun", f"🏈 Thu {thu_str} + Sun {sun_str} (NFL Week {week_num})"),
             (yesterday_dt.isoformat(), f"{yesterday_dt.strftime('%B %d')} (Yesterday)"),
             (today_dt.isoformat(), f"{today_dt.strftime('%B %d')} (Today)"),
             (tomorrow_dt.isoformat(), f"{tomorrow_dt.strftime('%B %d')} (Tomorrow)"),
             (thu_date.isoformat(), f"🏈 {thu_date.strftime('%B %d')} (Thursday - NFL Week {week_num})"),
             (sun_date.isoformat(), f"🏈 {sun_date.strftime('%B %d')} (Sunday - NFL Week {week_num})"),
+            (mon_date.isoformat(), f"🏈 {mon_date.strftime('%B %d')} (Monday - NFL Week {week_num})"),
         ]
 
     # Filter selections
@@ -2070,13 +2133,15 @@ def load_consensus(rows, user):
         return {}, {}, ""
 
     try:
-        user_predictions = {
-            (prediction.sports_data_id, prediction.market): prediction
-            for prediction in ConsensusPrediction.objects.filter(
-                sports_data_id__in=ids,
-                created_by=user,
-            )
-        }
+        user_predictions = {}
+        if user and getattr(user, "is_authenticated", False):
+            user_predictions = {
+                (prediction.sports_data_id, prediction.market): prediction
+                for prediction in ConsensusPrediction.objects.filter(
+                    sports_data_id__in=ids,
+                    created_by=user,
+                )
+            }
         count_lookup = {}
         aggregates = (
             ConsensusPrediction.objects.filter(sports_data_id__in=ids)

@@ -53,6 +53,8 @@ USE_X_FORWARDED_HOST = True
 USE_X_FORWARDED_PORT = True
 
 ALLOWED_CIDR_NETS = ['192.168.0.0/16']
+SESSION_COOKIE_DOMAIN = os.environ.get('SESSION_COOKIE_DOMAIN', '.gpt-bet.com') if not DEBUG else None
+CSRF_COOKIE_DOMAIN = os.environ.get('CSRF_COOKIE_DOMAIN', '.gpt-bet.com') if not DEBUG else None
 
 # Application definition
 

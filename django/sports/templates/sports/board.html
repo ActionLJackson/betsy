@@ -404,7 +404,7 @@ function submitBoardFilterForm(selectEl) {
 }
 
 function onDateChange(selectEl) {
-    if (selectEl && selectEl.value === 'nfl_thu_sun') {
+    if (selectEl && (selectEl.value === 'nfl_week' || selectEl.value === 'nfl_thu_sun' || selectEl.value.startsWith('nfl_'))) {
         const sportEl = selectEl.form ? selectEl.form.querySelector('select[name="sport"]') : null;
         if (sportEl) {
             sportEl.value = 'NFL';
@@ -414,7 +414,7 @@ function onDateChange(selectEl) {
 }
 
 function onDaysChange(selectEl) {
-    if (selectEl && selectEl.value === 'nfl_thu_sun') {
+    if (selectEl && (selectEl.value === 'nfl_week' || selectEl.value === 'nfl_thu_sun' || selectEl.value.startsWith('nfl_'))) {
         const sportEl = selectEl.form ? selectEl.form.querySelector('select[name="sport"]') : null;
         if (sportEl) {
             sportEl.value = 'NFL';
