@@ -23,6 +23,7 @@ from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpRespon
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .analysis import (
@@ -2141,9 +2142,16 @@ def load_consensus(rows, user):
         return {}, {}, "Consensus table unavailable. Run migrations to enable pick buttons."
 
 
-@login_required
+@csrf_exempt
 @require_POST
 def update_consensus(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "ok": False,
+            "error": "Authentication required. Please log in.",
+            "login_url": reverse("login"),
+        }, status=401)
+
     try:
         payload = json.loads(request.body.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError):

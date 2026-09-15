@@ -42,13 +42,28 @@ async function updateConsensus(button) {
         const response = await fetch(document.body.dataset.consensusUrl, {
             method: "POST",
             headers: {
+                "Accept": "application/json",
                 "Content-Type": "application/json",
                 "X-CSRFToken": getCookie("csrftoken"),
             },
             body: JSON.stringify(payload),
         });
-        const data = await response.json();
+        const contentType = response.headers.get("content-type") || "";
+        let data = {};
+        if (contentType.includes("application/json")) {
+            data = await response.json();
+        } else {
+            if (response.redirected || response.status === 401 || response.status === 403) {
+                window.location.assign("/accounts/login/");
+                return;
+            }
+            throw new Error(`Server error (${response.status})`);
+        }
         if (!response.ok || !data.ok) {
+            if (response.status === 401 && (data.login_url || response.url)) {
+                window.location.assign(data.login_url || "/accounts/login/");
+                return;
+            }
             throw new Error(data.error || "Consensus update failed");
         }
         setGroupState(button, data.pick, data.summary);

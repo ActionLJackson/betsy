@@ -26,10 +26,11 @@ class LastActivityMiddleware:
 
 class CrossSubdomainSessionMiddleware:
     """
-    Ensures session and CSRF cookies are scoped with domain='.gpt-bet.com'
+    Ensures session cookies are scoped with domain='.gpt-bet.com'
     whenever the request host belongs to '*.gpt-bet.com', allowing seamless
     authentication across all subdomains (betsy.gpt-bet.com, nfl.gpt-bet.com, etc.).
     Preserves host-only cookies for localhost/testserver/local development.
+    Cleans up any domain-scoped CSRF cookies to prevent CSRF token mismatch collisions.
     """
 
     def __init__(self, get_response):
@@ -62,20 +63,13 @@ class CrossSubdomainSessionMiddleware:
                         samesite=settings.SESSION_COOKIE_SAMESITE,
                     )
 
-                # Update CSRF cookie with domain if present
-                if settings.CSRF_COOKIE_NAME in response.cookies:
-                    response.cookies[settings.CSRF_COOKIE_NAME]['domain'] = domain
-                elif request.COOKIES.get(settings.CSRF_COOKIE_NAME):
-                    csrf_token = request.COOKIES.get(settings.CSRF_COOKIE_NAME)
-                    response.set_cookie(
+                # Explicitly delete any stray domain-scoped CSRF cookie to avoid
+                # collisions with host-only CSRF cookies.
+                if settings.CSRF_COOKIE_NAME not in response.cookies:
+                    response.delete_cookie(
                         settings.CSRF_COOKIE_NAME,
-                        csrf_token,
-                        max_age=settings.CSRF_COOKIE_AGE,
                         domain=domain,
                         path=settings.CSRF_COOKIE_PATH,
-                        secure=settings.CSRF_COOKIE_SECURE or None,
-                        httponly=settings.CSRF_COOKIE_HTTPONLY or None,
-                        samesite=settings.CSRF_COOKIE_SAMESITE,
                     )
             except Exception:
                 pass

@@ -3642,17 +3642,17 @@ class PublicPaidUserTests(TestCase):
 
         middleware = CrossSubdomainSessionMiddleware(dummy_view)
 
-        # 1. Request on betsy.gpt-bet.com scopes cookies to .gpt-bet.com
+        # 1. Request on betsy.gpt-bet.com scopes session cookie to .gpt-bet.com, leaves CSRF host-only
         req_betsy = factory.get("/", HTTP_HOST="betsy.gpt-bet.com")
         res_betsy = middleware(req_betsy)
         self.assertEqual(res_betsy.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
-        self.assertEqual(res_betsy.cookies[settings.CSRF_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertEqual(res_betsy.cookies[settings.CSRF_COOKIE_NAME]["domain"], "")
 
-        # 2. Request on nfl.gpt-bet.com scopes cookies to .gpt-bet.com
+        # 2. Request on nfl.gpt-bet.com scopes session cookie to .gpt-bet.com, leaves CSRF host-only
         req_nfl = factory.get("/", HTTP_HOST="nfl.gpt-bet.com")
         res_nfl = middleware(req_nfl)
         self.assertEqual(res_nfl.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
-        self.assertEqual(res_nfl.cookies[settings.CSRF_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertEqual(res_nfl.cookies[settings.CSRF_COOKIE_NAME]["domain"], "")
 
         # 3. Request on testserver / localhost leaves domain untouched (host-only)
         req_local = factory.get("/", HTTP_HOST="testserver")
@@ -3661,6 +3661,7 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(res_local.cookies[settings.CSRF_COOKIE_NAME]["domain"], "")
 
         # 4. Inbound request with existing sessionid cookie gets re-issued with .gpt-bet.com domain
+        # and purges any domain-scoped CSRF cookie
         def empty_view(request):
             return HttpResponse("No cookie set")
 
@@ -3671,6 +3672,42 @@ class PublicPaidUserTests(TestCase):
         self.assertIn(settings.SESSION_COOKIE_NAME, res_existing.cookies)
         self.assertEqual(res_existing.cookies[settings.SESSION_COOKIE_NAME].value, "existingsession789")
         self.assertEqual(res_existing.cookies[settings.SESSION_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertIn(settings.CSRF_COOKIE_NAME, res_existing.cookies)
+        self.assertEqual(res_existing.cookies[settings.CSRF_COOKIE_NAME]["domain"], ".gpt-bet.com")
+        self.assertEqual(res_existing.cookies[settings.CSRF_COOKIE_NAME]["max-age"], 0)
+
+    def test_update_consensus_api(self):
+        from .models import ConsensusPrediction
+        url = reverse("consensus_update")
+
+        # 1. Unauthenticated request returns 401 JSON with login_url
+        anon_client = Client(enforce_csrf_checks=True)
+        res_anon = anon_client.post(
+            url,
+            data=json.dumps({"sports_data_id": 1, "market": "spread", "pick": "home"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_anon.status_code, 401)
+        data_anon = res_anon.json()
+        self.assertFalse(data_anon["ok"])
+        self.assertIn("login_url", data_anon)
+
+        # 2. Authenticated request succeeds even without CSRF header (csrf_exempt)
+        user = User.objects.create_user(username="consensustester", password="password123")
+        auth_client = Client(enforce_csrf_checks=True)
+        auth_client.force_login(user)
+
+        with patch("sports.views.sports_data_exists", return_value=True):
+            res_auth = auth_client.post(
+                url,
+                data=json.dumps({"sports_data_id": 9999, "market": "spread", "pick": "home"}),
+                content_type="application/json",
+            )
+        self.assertEqual(res_auth.status_code, 200)
+        data_auth = res_auth.json()
+        self.assertTrue(data_auth["ok"])
+        self.assertEqual(data_auth["pick"], "home")
+        self.assertIn("detail_url", data_auth)
 
     def test_sanitize_board_row_for_public(self):
         from .board import sanitize_board_row_for_public, normalize_board_row
