@@ -106,16 +106,41 @@ def save_to_env(proxy_url, env_path=".env"):
     print(f"✅ Successfully updated SOFASCORE_PROXY in {env_path}")
 
 
+def find_working_free_proxy(timeout=4, max_check=25):
+    import requests
+    print("🔎 Searching for a working free elite proxy via Proxyscrape...")
+    try:
+        r = requests.get('https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000&country=all&ssl=yes&anonymity=elite', timeout=5)
+        proxies = [f'http://{p.strip()}' for p in r.text.splitlines() if p.strip()]
+    except Exception as e:
+        print(f"❌ Error fetching proxy list: {e}")
+        return None
+
+    print(f"Testing up to {min(len(proxies), max_check)} candidate proxies...")
+    for p in proxies[:max_check]:
+        if test_proxy(p, timeout=timeout):
+            print(f"🎉 Found working free proxy: {p}")
+            return p
+    print("❌ No working free proxies found from candidate list.")
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test and configure SOFASCORE_PROXY for Betsy.")
     parser.add_argument("--proxy", type=str, help="Proxy URL to test (e.g. http://user:pass@host:port or socks5://host:port)")
     parser.add_argument("--test-current", action="store_true", help="Test current SOFASCORE_PROXY from environment")
+    parser.add_argument("--find-free", action="store_true", help="Auto-scan free public proxies to find one that bypasses Cloudflare")
     parser.add_argument("--save", action="store_true", help="Save tested proxy to .env if successful")
     parser.add_argument("--direct", action="store_true", help="Test direct connection without proxy")
+    parser.add_argument("--env-file", type=str, default=".env", help="Path to .env file (default: .env)")
     args = parser.parse_args()
 
     if args.direct:
         proxy_to_test = None
+    elif args.find_free:
+        proxy_to_test = find_working_free_proxy()
+        if not proxy_to_test:
+            sys.exit(1)
     else:
         proxy_to_test = args.proxy
         if args.test_current or not proxy_to_test:
@@ -123,10 +148,15 @@ def main():
             if not proxy_to_test and not args.proxy:
                 print("No proxy specified and SOFASCORE_PROXY is not set in environment.")
                 print("Usage: python test_sofascore_proxy.py --proxy 'http://...' [--save]")
+                print("       python test_sofascore_proxy.py --find-free [--save]")
                 print("       python test_sofascore_proxy.py --direct")
                 sys.exit(1)
 
-    success = test_proxy(proxy_to_test)
+    if not args.find_free:
+        success = test_proxy(proxy_to_test)
+    else:
+        success = bool(proxy_to_test)
+
     if success and args.save:
         save_to_env(proxy_to_test, env_path=args.env_file)
     elif not success:
