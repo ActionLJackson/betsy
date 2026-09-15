@@ -1057,15 +1057,21 @@ def _render_board(request, is_historical=False, is_beta=False):
     return render(request, "sports/board.html", context)
 
 
-@login_required
 def board(request):
+    host = request.get_host().lower() if request else ""
+    if not request.user.is_authenticated and not host.startswith("nfl."):
+        from django.contrib.auth.views import redirect_to_login
+        return redirect_to_login(request.get_full_path())
     return _render_board(request, is_historical=False)
 
 
-@login_required
 def historical_board(request):
     if is_public_paid_request(request):
         return redirect("betsy_picks")
+    host = request.get_host().lower() if request else ""
+    if not request.user.is_authenticated and not host.startswith("nfl."):
+        from django.contrib.auth.views import redirect_to_login
+        return redirect_to_login(request.get_full_path())
     return _render_board(request, is_historical=True)
 
 
