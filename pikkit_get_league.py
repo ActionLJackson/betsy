@@ -440,6 +440,7 @@ def main():
     parser.add_argument('--clean', action='store_true', help="Output directly to pikkit_db/clean/ (matching pikkit_get_all)")
     parser.add_argument('--delay', type=float, default=10.0, help="Delay in seconds between API requests to prevent bans (default: 5.0s)")
     parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
+    parser.add_argument('--force', '--force-refresh', dest='force', action='store_true', help="Force re-fetching each individual game's split data from the API instead of using cached response files")
     parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
     args = parser.parse_args()
     
@@ -517,7 +518,7 @@ def _run_league_main(args):
             events_file = f"./pikkit_splits/pikkit_events_{args.sport}_{date_str}.json.gz"
 
         # 3. Fetch the event list for the day
-        if not os.path.exists(events_file) or args.refresh_events:
+        if not os.path.exists(events_file) or args.refresh_events or args.force:
             events_data = fetch_event_list(session_id, date_str, args.sport)
             with gzip.open(events_file, 'wt', encoding='utf-8') as f:
                 json.dump(events_data, f)
@@ -541,7 +542,11 @@ def _run_league_main(args):
                 # 4. Fetch the specific event data
                 cache_file = f"pikkit_splits/response_{event_id}.json"
                 fetched = False
-                cached_data, cached_p = find_cached_response_file(event_id)
+                cached_data = None
+                cached_p = None
+                if not args.force:
+                    cached_data, cached_p = find_cached_response_file(event_id)
+
                 if cached_data:
                     print(f"Loading cached response for event: {event_id} from {cached_p}...")
                     event_data = cached_data

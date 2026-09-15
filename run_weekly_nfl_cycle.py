@@ -162,7 +162,7 @@ def main():
     # 2. Pikkit League Fetch & Postgres Import
     if not args.skip_pikkit:
         run_subcommand(
-            [python_bin, "pikkit_get_league.py", "--sport", "nfl", "--week", str(week_num), "--import_db"],
+            [python_bin, "pikkit_get_league.py", "--sport", "nfl", "--week", str(week_num), "--import_db", "--refresh_events", "--force"],
             f"3. Pikkit NFL Week {week_num} Fetch & Import"
         )
 
