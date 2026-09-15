@@ -442,6 +442,10 @@ ESPN_SPORT_MAP = {
     'NHL': 'hockey/nhl',
     'CBB': 'basketball/mens-college-basketball',
     'NCAAB': 'basketball/mens-college-basketball',
+    'TEN': 'tennis',
+    'TENNIS': 'tennis',
+    'ATP': 'tennis',
+    'WTA': 'tennis',
 }
 
 
@@ -462,6 +466,7 @@ def fetch_espn_schedule(sport, target_date):
     """
     Fetches full schedule, scores, and exact start times from ESPN API.
     For CFB/NCAAF, queries both FBS (groups=80) and FCS (groups=81).
+    For Tennis (TEN/ATP/WTA), queries both ATP and WTA public scoreboards.
     Fast, public, free, zero rate-limits.
     """
     sport_key = (sport or '').upper().strip()
@@ -469,8 +474,76 @@ def fetch_espn_schedule(sport, target_date):
     if not espn_path:
         return []
 
-    d_str = target_date.strftime('%Y%m%d')
+    d_str = target_date.strftime('%Y%m%d') if target_date else datetime.datetime.now().strftime('%Y%m%d')
     s = cffi_requests.Session(impersonate='chrome120') if HAS_CURL_CFFI else cffi_requests.Session()
+
+    if espn_path == 'tennis':
+        all_events = []
+        seen_ids = set()
+        for tour in ['atp', 'wta']:
+            url = f"https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard"
+            try:
+                r = s.get(url, timeout=10)
+                if r.status_code != 200:
+                    continue
+                data = r.json()
+                for ev in data.get('events', []):
+                    t_name = ev.get('name', '')
+                    for g in ev.get('groupings', []):
+                        for comp in g.get('competitions', []):
+                            cid = comp.get('id')
+                            if cid in seen_ids:
+                                continue
+                            seen_ids.add(cid)
+                            comps = comp.get('competitors', [])
+                            if len(comps) < 2:
+                                continue
+                            p0, p1 = comps[0], comps[1]
+                            h_ath = p0.get('athlete') or p0.get('roster') or {}
+                            a_ath = p1.get('athlete') or p1.get('roster') or {}
+                            h_name = h_ath.get('displayName') or h_ath.get('fullName') or ''
+                            a_name = a_ath.get('displayName') or a_ath.get('fullName') or ''
+                            if not h_name or not a_name or 'TBD' in (h_name, a_name):
+                                continue
+
+                            date_utc = comp.get('date') or comp.get('startDate')
+                            dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York')) if date_utc else None
+
+                            st = comp.get('status', {}).get('type', {})
+                            is_final = st.get('completed', False)
+                            st_name = (st.get('name') or '').upper()
+                            status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in st_name or 'LIVE' in st_name else 'notstarted')
+
+                            h_ls = [x.get('value', 0) for x in p0.get('linescores', [])]
+                            a_ls = [x.get('value', 0) for x in p1.get('linescores', [])]
+                            h_games = sum(h_ls)
+                            a_games = sum(a_ls)
+                            h_sets = sum(1 for x in p0.get('linescores', []) if x.get('winner'))
+                            a_sets = sum(1 for x in p1.get('linescores', []) if x.get('winner'))
+
+                            h_score = float(h_games) if (h_games > 0 or a_games > 0) else (float(h_sets) if is_final else None)
+                            a_score = float(a_games) if (h_games > 0 or a_games > 0) else (float(a_sets) if is_final else None)
+                            h_reg = float(h_sets) if (h_sets > 0 or a_sets > 0) else None
+                            a_reg = float(a_sets) if (h_sets > 0 or a_sets > 0) else None
+
+                            all_events.append({
+                                'source': 'ESPN Tennis API',
+                                'home': h_name,
+                                'away': a_name,
+                                'home_abbr': '',
+                                'away_abbr': '',
+                                'dt_est': dt_est,
+                                'is_final': is_final,
+                                'status_type': status_type,
+                                'home_score': h_score,
+                                'away_score': a_score,
+                                'home_reg_score': h_reg,
+                                'away_reg_score': a_reg,
+                                'tournament': t_name,
+                            })
+            except Exception:
+                pass
+        return all_events
 
     group_ids = ["80", "81"] if sport_key in ('CFB', 'NCAAF', 'NCAAFB') else [None]
     all_events = []
@@ -532,6 +605,7 @@ def fetch_espn_schedule(sport, target_date):
 def match_espn_game(home, away, espn_events, sport='CFB'):
     """
     Finds the best matching ESPN event for a given (home, away) matchup using fuzzy token matching.
+    Supports both direct and inverted player orientation for Tennis.
     """
     if not espn_events:
         return None
@@ -545,6 +619,7 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     best_score = 0
     clean_h = clean_team_name_fuzzy(home)
     clean_a = clean_team_name_fuzzy(away)
+    is_tennis = str(sport).upper().strip() in ('TEN', 'TENNIS', 'ATP', 'WTA')
 
     for ev in espn_events:
         ev_h_clean = clean_team_name_fuzzy(ev['home'])
@@ -566,6 +641,22 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
         if h_sc >= 65 and a_sc >= 65 and tot_sc > best_score:
             best_score = tot_sc
             best_match = ev
+
+        if is_tennis:
+            if fuzz:
+                h_sc_inv = fuzz.token_set_ratio(clean_h, ev_a_clean)
+                a_sc_inv = fuzz.token_set_ratio(clean_a, ev_h_clean)
+            else:
+                h_sc_inv = int(difflib.SequenceMatcher(None, clean_h, ev_a_clean).ratio() * 100)
+                a_sc_inv = int(difflib.SequenceMatcher(None, clean_a, ev_h_clean).ratio() * 100)
+            tot_sc_inv = h_sc_inv + a_sc_inv
+            if h_sc_inv >= 65 and a_sc_inv >= 65 and tot_sc_inv > best_score:
+                best_score = tot_sc_inv
+                best_match = dict(ev)
+                best_match['home'] = ev['away']
+                best_match['away'] = ev['home']
+                best_match['home_score'], best_match['away_score'] = ev.get('away_score'), ev.get('home_score')
+                best_match['home_reg_score'], best_match['away_reg_score'] = ev.get('away_reg_score'), ev.get('home_reg_score')
 
     return best_match
 

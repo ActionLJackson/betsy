@@ -57,6 +57,10 @@ ESPN_SPORT_MAP = {
     'NCAAF': 'football/college-football',
     'CBB': 'basketball/mens-college-basketball',
     'NCAAB': 'basketball/mens-college-basketball',
+    'TEN': 'tennis',
+    'TENNIS': 'tennis',
+    'ATP': 'tennis',
+    'WTA': 'tennis',
 }
 
 
@@ -745,6 +749,17 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             if h_trans != home or a_trans != away:
                 print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                 result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
+
+        # 6. Pikkit targeted fallback if event has pk_id
+        if not result and pk_id and pk_id.strip() and not pikkit:
+            try:
+                if pikkit_source is None:
+                    pikkit_source = PikkitScoreSource(conn)
+                result = pikkit_source.scores(pk_id.strip(), g_sport_up, home, away)
+                if result:
+                    print(f"   -> [Pikkit Match] Found score for {home} vs {away} via pk_id {pk_id}.")
+            except Exception as pk_exc:
+                pass
 
         if not result:
             unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
