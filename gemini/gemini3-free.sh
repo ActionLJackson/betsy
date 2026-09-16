@@ -138,7 +138,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   MAX_RETRIES=3
   for ((attempt=1; attempt<=MAX_RETRIES; attempt++)); do
     echo "Executing agy CLI runner with model '${AGY_MODEL}' (attempt ${attempt}/${MAX_RETRIES})..."
-    "$AGY_BIN" --print  --print-timeout 15m "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
+    "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
     python_exit=$?
     if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
       break
