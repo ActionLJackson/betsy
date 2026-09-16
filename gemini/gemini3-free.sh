@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.8-flash-high,gemini-3.7-flash,gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -98,7 +98,7 @@ fi
 #     You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
 #     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
-FULL_PROMPT="/boost Search the internet for any possible inside info on this game or hidden advantages that may not be priced into the market. Also consider the hidden advantages of the opposite side of the bet to be unbiased. Also evaluate derivative market value: assess if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). \
+FULL_PROMPT="Search the internet for any possible inside info on this game or hidden advantages that may not be priced into the market. Also consider the hidden advantages of the opposite side of the bet to be unbiased. Also evaluate derivative market value: assess if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). \
     If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.\
     If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. \
     Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks! \
@@ -133,7 +133,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   done
   
   AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
-  AGY_EFFORT="${AGY_EFFORT:-medium}"
+  AGY_EFFORT="${AGY_EFFORT:-low}"
   
   MAX_RETRIES=3
   for ((attempt=1; attempt<=MAX_RETRIES; attempt++)); do
