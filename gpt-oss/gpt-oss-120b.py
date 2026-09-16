@@ -153,6 +153,7 @@ def run_gpt_oss_agy(input_text, model="GPT-OSS 120B (Medium)"):
     ]
     max_retries = 3
     for attempt in range(1, max_retries + 1):
+        sleep_sec = 5 * (2 ** (attempt - 1))
         try:
             print(f"[gpt-oss-120b] Executing agy CLI runner with model '{model}' (attempt {attempt}/{max_retries})...", file=sys.stderr)
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -163,7 +164,8 @@ def run_gpt_oss_agy(input_text, model="GPT-OSS 120B (Medium)"):
                         err_msg = data.get("error", "")
                         print(f"[gpt-oss-120b] agy returned error status: {err_msg}", file=sys.stderr)
                         if attempt < max_retries:
-                            time.sleep(3)
+                            print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
+                            time.sleep(sleep_sec)
                             continue
                     resp_text = data.get("response") or data.get("text") or proc.stdout
                     pred = extract_prediction_json(resp_text)
@@ -172,11 +174,13 @@ def run_gpt_oss_agy(input_text, model="GPT-OSS 120B (Medium)"):
                 except Exception as exc:
                     print(f"[gpt-oss-120b] agy JSON parse error: {exc}", file=sys.stderr)
             if attempt < max_retries:
-                time.sleep(3)
+                print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
+                time.sleep(sleep_sec)
         except Exception as e:
             print(f"[gpt-oss-120b] agy CLI exception: {e}", file=sys.stderr)
             if attempt < max_retries:
-                time.sleep(3)
+                print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
+                time.sleep(sleep_sec)
     return None
 
 def build_input_text(prompt, context_blocks):

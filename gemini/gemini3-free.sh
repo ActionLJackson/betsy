@@ -133,10 +133,22 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   done
   
   AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
-  AGY_EFFORT="${AGY_EFFORT:-high}"
+  AGY_EFFORT="${AGY_EFFORT:-medium}"
   
-  "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
-  python_exit=$?
+  MAX_RETRIES=3
+  for ((attempt=1; attempt<=MAX_RETRIES; attempt++)); do
+    echo "Executing agy CLI runner with model '${AGY_MODEL}' (attempt ${attempt}/${MAX_RETRIES})..."
+    "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
+    python_exit=$?
+    if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
+      break
+    fi
+    if [ $attempt -lt $MAX_RETRIES ]; then
+      sleep_sec=$(( 5 * (2 ** (attempt - 1)) ))
+      echo "agy failed (exit code: $python_exit). Backing off for ${sleep_sec}s before retry..."
+      sleep "$sleep_sec"
+    fi
+  done
   MODEL_LABEL="agy (${AGY_MODEL})"
 elif [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini API directly..."
