@@ -26,6 +26,7 @@ import sys
 import json
 import time
 import shutil
+import signal
 import argparse
 import subprocess
 import urllib.request
@@ -47,6 +48,131 @@ MONITOR_LOGS = [
     "update_live_scores.log",
     "betsy-autopull.log",
 ]
+
+
+def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=300, dry_run=False):
+    """
+    Occasionally identifies and cleanly terminates leftover or orphaned Google Chrome,
+    Chromedriver, and Crashpad processes to reclaim RAM/swap and prevent host bloat.
+
+    Criteria for termination:
+    1. Process command or executable matches Chrome, Chromedriver, or Crashpad handler.
+    2. Either:
+       a) Orphaned: PPID == 1 (parent process exited/died and reparented to init)
+          and elapsed time >= orphan_age_seconds (default 5 min).
+       b) Leftover: Elapsed time >= max_age_seconds (default 1 hour), regardless of PPID.
+
+    Gracefully sends SIGTERM, waits briefly, and escalates to SIGKILL if needed.
+    Runs silently without posting alerts to Slack.
+    """
+    target_comms = {"chrome", "google-chrome", "chromedriver", "chrome_crashpad", "chrome_crashpad_handler"}
+    target_exes = ("/chrome", "/google-chrome", "/chromedriver", "/chrome_crashpad_handler")
+
+    try:
+        cmd = ["ps", "-eo", "pid,ppid,etimes,comm,args"]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        if res.returncode != 0:
+            return []
+    except Exception as exc:
+        print(f"[watchdog] Warning: failed to inspect processes for Chrome cleanup: {exc}", file=sys.stderr)
+        return []
+
+    my_pid = os.getpid()
+    all_procs = {}
+    chrome_procs = {}
+
+    for line in res.stdout.strip().splitlines()[1:]:
+        parts = line.strip().split(None, 4)
+        if len(parts) < 5:
+            continue
+        try:
+            pid = int(parts[0])
+            ppid = int(parts[1])
+            etimes = int(parts[2])
+            comm = parts[3]
+            args = parts[4]
+        except ValueError:
+            continue
+
+        if pid == my_pid:
+            continue
+
+        all_procs[pid] = {"ppid": ppid, "etimes": etimes, "comm": comm, "args": args}
+
+        exe = args.split()[0] if args.split() else ""
+        if comm in target_comms or any(exe.endswith(t) or exe == t.lstrip("/") for t in target_exes):
+            # Exclude python, bash, or watchdog wrapper scripts
+            if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh"):
+                continue
+            chrome_procs[pid] = {
+                "pid": pid,
+                "ppid": ppid,
+                "etimes": etimes,
+                "comm": comm,
+                "args": args,
+            }
+
+    if not chrome_procs:
+        return []
+
+    # Identify candidate root or orphaned PIDs
+    candidates = set()
+    for pid, info in chrome_procs.items():
+        ppid = info["ppid"]
+        etimes = info["etimes"]
+        # Condition A: Reparented to init (PID 1) and lived >= orphan_age_seconds
+        if ppid == 1 and etimes >= orphan_age_seconds:
+            candidates.add(pid)
+        # Condition B: Running longer than max_age_seconds (1 hour)
+        elif etimes >= max_age_seconds:
+            candidates.add(pid)
+
+    if not candidates:
+        return []
+
+    # Expand candidates to include all child chrome processes belonging to them
+    to_terminate = set(candidates)
+    added = True
+    while added:
+        added = False
+        for pid, info in chrome_procs.items():
+            if pid not in to_terminate and info["ppid"] in to_terminate:
+                to_terminate.add(pid)
+                added = True
+
+    cleaned = [chrome_procs[pid] for pid in sorted(to_terminate)]
+
+    if dry_run:
+        print(f"[watchdog] [dry-run] Would terminate {len(cleaned)} orphaned/leftover Chrome process(es): {[p['pid'] for p in cleaned]}")
+        return cleaned
+
+    # 1. Send SIGTERM
+    for pid in to_terminate:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except Exception as exc:
+            print(f"[watchdog] Error sending SIGTERM to PID {pid}: {exc}", file=sys.stderr)
+
+    time.sleep(1.0)
+
+    # 2. Escalate to SIGKILL if still alive
+    for pid in to_terminate:
+        try:
+            os.kill(pid, 0)
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        except Exception:
+            pass
+
+    print(
+        f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Cleaned up {len(cleaned)} "
+        f"orphaned/leftover Chrome process(es) (PIDs: {[p['pid'] for p in cleaned]}).",
+        file=sys.stderr
+    )
+    return cleaned
 
 
 def get_system_metrics():
@@ -589,6 +715,9 @@ def run_watchdog(cron_mode=True, dry_run=False):
     """Runs all health checks, persists summary, and dispatches alerts."""
     start_time = datetime.now(timezone.utc)
 
+    # Clean up any leftover orphaned Chrome sessions (silent, no Slack alert)
+    cleaned_chrome = cleanup_orphaned_chrome_sessions(dry_run=dry_run)
+
     system = get_system_metrics()
     pg = get_postgres_metrics()
     cron_logs = get_cron_and_log_metrics()
@@ -609,6 +738,10 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "endpoints": endpoints,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
+        "chrome_cleanup": [
+            {"pid": p["pid"], "comm": p["comm"], "etimes": p["etimes"], "ppid": p["ppid"]}
+            for p in cleaned_chrome
+        ],
     }
 
     try:
@@ -655,6 +788,8 @@ def format_executive_summary(summary):
         f"- **Postgres Connections:** {pg.get('total_connections', 0)} total "
         f"({pg.get('active_connections', 0)} active, {pg.get('idle_connections', 0)} idle)"
     )
+    if summary.get("chrome_cleanup"):
+        lines.append(f"- **Chrome Cleanup:** Terminated {len(summary['chrome_cleanup'])} orphaned Chrome process(es).")
     lines.append("")
 
     # 2. Pipeline Bottlenecks & Late Alerts
@@ -724,8 +859,14 @@ def main():
     parser.add_argument("--dry-run", action="store_true", default=False, help="Simulate without posting to Slack")
     parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-knn")
     parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
+    parser.add_argument("--clean-chrome", action="store_true", default=False, help="Clean up leftover orphaned Chrome processes")
 
     args = parser.parse_args()
+
+    if args.clean_chrome:
+        cleaned = cleanup_orphaned_chrome_sessions(dry_run=args.dry_run)
+        print(f"Cleaned up {len(cleaned)} leftover Chrome process(es).")
+        return
 
     if args.clear_late_alerts:
         state = load_state()
