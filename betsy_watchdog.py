@@ -223,6 +223,7 @@ def get_postgres_metrics():
             JOIN public.sports_gameanalysissnapshot s ON m.snapshot_id = s.id
             JOIN sports.data d ON s.sports_data_id = d.id
             WHERE m.completed_at > d.date
+              AND s.created_at < d.date
               AND m.completed_at >= NOW() - INTERVAL '24 hours'
             ORDER BY m.completed_at DESC
             LIMIT 10;
@@ -541,7 +542,10 @@ def post_to_slack_if_new(warnings, dry_run=False):
     for w in warnings:
         key = w["key"]
         last_sent = sent_map.get(key, 0)
-        if (now - last_sent) > cooldown_seconds:
+        # Point-in-time events (e.g. late alerts) alert once with 24h cooldown;
+        # ongoing active system issues use standard 30 min cooldown.
+        cooldown = 86400 if key.startswith("pipeline:late_alert:") else cooldown_seconds
+        if (now - last_sent) > cooldown:
             to_post.append(w)
             sent_map[key] = now
 
@@ -719,8 +723,19 @@ def main():
     parser.add_argument("--json", action="store_true", default=False, help="Print raw telemetry JSON")
     parser.add_argument("--dry-run", action="store_true", default=False, help="Simulate without posting to Slack")
     parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-knn")
+    parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
 
     args = parser.parse_args()
+
+    if args.clear_late_alerts:
+        state = load_state()
+        sent_map = state.setdefault("sent_warnings", {})
+        keys_to_clear = [k for k in list(sent_map.keys()) if k.startswith("pipeline:late_alert:")]
+        for k in keys_to_clear:
+            del sent_map[k]
+        save_state(state)
+        print(f"Cleared {len(keys_to_clear)} late alert tracking entries from state.")
+        return
 
     if args.test_slack:
         print(f"Sending test alert to #{SLACK_CHANNEL} via {POST_SLACK_PY}...")
