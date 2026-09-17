@@ -29,6 +29,7 @@ from django.views.decorators.http import require_POST
 from .analysis import (
     PROVIDERS,
     average_latest_score,
+    compute_three_model_average,
     super_grok_fable_average_score,
     build_analysis_queue_model_correlation,
     cancel_snapshot_analysis,
@@ -1396,12 +1397,17 @@ def betsy_picks(request):
 
         attempts = {a.provider: a for a in snap.attempts.all() if a.status == "complete" and a.score is not None}
 
-        # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS
-        scores = []
-        for p in MAIN_AI_PROVIDERS:
-            att = attempts.get(p) or (attempts.get("oss") if p == "gpt_oss" else None)
+        # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS (Claude fallback if GPT-OSS is 5.0)
+        scores_dict = {}
+        for p in ("openai", "gemini", "claude"):
+            att = attempts.get(p)
             if att and att.score is not None:
-                scores.append(att.score)
+                scores_dict[p] = att.score
+        oss_att = attempts.get("gpt_oss") or attempts.get("oss")
+        if oss_att and oss_att.score is not None:
+            scores_dict["gpt_oss"] = oss_att.score
+
+        scores = compute_three_model_average(scores_dict)
 
         if not scores:
             continue

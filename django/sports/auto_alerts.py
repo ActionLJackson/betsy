@@ -15,6 +15,7 @@ from .analysis import (
     PROVIDER_ORDER,
     PROVIDERS,
     TERMINAL_STATUSES,
+    compute_three_model_average,
     create_attempt,
     create_snapshot,
     get_or_create_shared_snapshot,
@@ -435,13 +436,12 @@ def provider_results(snapshot):
 
 
 def successful_scores(results):
-    return [
-        float(result["score"])
+    scores_dict = {
+        result.get("provider", "openai"): result["score"]
         for result in results
-        if result.get("status") == "complete"
-        and result.get("score") is not None
-        and result.get("provider", "openai") in MAIN_PROVIDERS
-    ]
+        if result.get("status") == "complete" and result.get("score") is not None
+    }
+    return compute_three_model_average(scores_dict)
 
 
 def process_alert(alert, score_threshold=5.75, min_successful_models=2):

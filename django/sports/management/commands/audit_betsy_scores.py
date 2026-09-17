@@ -7,6 +7,7 @@ from curl_cffi import requests as cffi_requests
 
 from sports.models import GameAnalysisSnapshot
 from sports.board import MARKET_SPECS, first_present, grade_market_outcome
+from sports.analysis import compute_three_model_average
 import update_live_scores as uls
 
 MAIN_AI_PROVIDERS = ("openai", "gemini", "gpt_oss")
@@ -66,11 +67,16 @@ class Command(BaseCommand):
             if not raw:
                 continue
             attempts = {a.provider: a for a in snap.attempts.all() if a.status == "complete" and a.score is not None}
-            scores = []
-            for p in MAIN_AI_PROVIDERS:
-                att = attempts.get(p) or (attempts.get("oss") if p == "gpt_oss" else None)
+            scores_dict = {}
+            for p in ("openai", "gemini", "claude"):
+                att = attempts.get(p)
                 if att and att.score is not None:
-                    scores.append(att.score)
+                    scores_dict[p] = att.score
+            oss_att = attempts.get("gpt_oss") or attempts.get("oss")
+            if oss_att and oss_att.score is not None:
+                scores_dict["gpt_oss"] = oss_att.score
+
+            scores = compute_three_model_average(scores_dict)
             if not scores:
                 continue
             avg = round(sum(scores) / len(scores), 1)

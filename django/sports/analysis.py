@@ -538,20 +538,38 @@ def run_single_attempt_thread(attempt_id):
 def score_from_text(content):
     if not content:
         return None
-    # 1. Match explicit "Confidence: X/10" or "X/10"
-    match = re.search(r"(?:confidence|rating|score)?\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10", content, re.IGNORECASE)
-    if match:
-        try:
-            val = float(match.group(1))
-            if 0.0 <= val <= 10.0:
-                return round(val, 1)
-        except ValueError:
-            pass
 
-    # 2. Match "Prediction: stance"
-    pred_match = re.search(r"Prediction:\s*(strong_agree|lean_agree|neutral|lean_disagree|strong_disagree)", content, re.IGNORECASE)
-    if pred_match:
-        p = pred_match.group(1).lower()
+    # 1. Match structured prediction score / rating lines (taking the last match from the end)
+    # Handles: Prediction Score: 6.5/10, Prediction Value: 6.5/10, Confidence Score: 6.5/10, Confidence: 6.5/10, Score: 6.5/10
+    explicit_matches = list(re.finditer(
+        r"(?:prediction\s*(?:score|value)|confidence\s*score|confidence|score|rating)\s*:\s*(\d+(?:\.\d+)?)\s*(?:/\s*10)?",
+        content,
+        re.IGNORECASE
+    ))
+    if explicit_matches:
+        for m in reversed(explicit_matches):
+            try:
+                val = float(m.group(1))
+                if 0.0 <= val <= 10.0:
+                    return round(val, 1)
+            except ValueError:
+                continue
+
+    # 2. General X/10 pattern (search backwards from end to avoid picking up in-text player/game stats)
+    general_matches = list(re.finditer(r"(\d+(?:\.\d+)?)\s*/\s*10", content))
+    if general_matches:
+        for m in reversed(general_matches):
+            try:
+                val = float(m.group(1))
+                if 0.0 <= val <= 10.0:
+                    return round(val, 1)
+            except ValueError:
+                continue
+
+    # 3. Match "Prediction: stance"
+    pred_matches = list(re.finditer(r"Prediction:\s*(strong_agree|lean_agree|neutral|lean_disagree|strong_disagree)", content, re.IGNORECASE))
+    if pred_matches:
+        p = pred_matches[-1].group(1).lower()
         mapping = {
             "strong_agree": 8.5,
             "lean_agree": 6.5,
@@ -562,13 +580,59 @@ def score_from_text(content):
         if p in mapping:
             return mapping[p]
 
-    # 3. Match keywords
+    # 4. Match keywords
     if "MAD_GOOD_BET" in content:
         return 8.0
     if "VERY_BAD_BET" in content:
         return 2.0
 
     return 5.0
+
+
+def compute_three_model_average(scores_dict):
+    """
+    Computes qualifying scores for the 3-model average across the primary models
+    (OpenAI, Gemini, and GPT-OSS).
+
+    If GPT-OSS returns a 5/10 score (neutral/unopinionated), it is excluded from
+    the average and Claude (Fable 5.1) is used as a fallback if available.
+    If Claude is not available or has no score, GPT-OSS (5.0) remains excluded,
+    averaging the remaining completed primary models (OpenAI and Gemini).
+
+    Returns a list of float scores.
+    """
+    valid_scores = []
+    for p in ("openai", "gemini"):
+        sc = scores_dict.get(p)
+        if sc is not None:
+            try:
+                f_sc = float(sc)
+                if f_sc >= 0.0:
+                    valid_scores.append(f_sc)
+            except (ValueError, TypeError):
+                pass
+
+    oss_sc = scores_dict.get("gpt_oss")
+    if oss_sc is not None:
+        try:
+            f_oss = float(oss_sc)
+            if f_oss >= 0.0:
+                if abs(f_oss - 5.0) < 1e-4:
+                    # GPT-OSS returned 5/10: don't use it, try Claude instead
+                    claude_sc = scores_dict.get("claude")
+                    if claude_sc is not None:
+                        try:
+                            f_claude = float(claude_sc)
+                            if f_claude >= 0.0:
+                                valid_scores.append(f_claude)
+                        except (ValueError, TypeError):
+                            pass
+                else:
+                    valid_scores.append(f_oss)
+        except (ValueError, TypeError):
+            pass
+
+    return valid_scores
 
 
 def log_tail(log_file, limit=5000):
@@ -884,19 +948,16 @@ def sync_snapshot_to_temp_picks(snapshot):
     active_keys = ("openai", "gemini", "gpt_oss", "claude", "grok")
     scores = {}
     texts = {}
-    valid_scores = []
     for key in active_keys:
         att = attempts.get(key)
         if att:
             scores[key] = att.score
             texts[key] = att.analysis_text or ""
-            # Only average the main 3 models: OpenAI, Gemini, GPT-OSS
-            if key in MAIN_PROVIDERS and att.score is not None and att.score >= 0:
-                valid_scores.append(att.score)
         else:
             scores[key] = None
             texts[key] = ""
 
+    valid_scores = compute_three_model_average(scores)
     avg_score = round(sum(valid_scores) / len(valid_scores), 2) if valid_scores else None
 
     # Find matching picks in temp.picks
@@ -1159,11 +1220,12 @@ def provider_payloads(snapshot):
 
 def average_latest_score(snapshot):
     payloads = provider_payloads(snapshot)
-    scores = [
-        payloads[p]["score"]
-        for p in MAIN_PROVIDERS
+    scores_dict = {
+        p: payloads[p]["score"]
+        for p in ("openai", "gemini", "gpt_oss", "claude")
         if p in payloads and payloads[p]["status"] == "complete" and payloads[p]["score"] is not None
-    ]
+    }
+    scores = compute_three_model_average(scores_dict)
     return round(sum(scores) / len(scores), 1) if scores else None
 
 
