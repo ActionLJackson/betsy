@@ -10,6 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 DEFAULT_MODEL = os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)")
+BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.1-pro")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -84,7 +85,7 @@ def read_context_file(arg):
     print(f"[gpt-oss-120b] Attached local file: {path.name}", file=sys.stderr)
     return f"\n\n--- Attached file: {path.name} ---\n{content}"
 
-def extract_prediction_json(text):
+def extract_prediction_json(text, model=DEFAULT_MODEL):
     if not text:
         return None
 
@@ -133,55 +134,115 @@ def extract_prediction_json(text):
         "analysis": text.strip(),
         "prediction": "neutral",
         "confidence_score": 5.0,
-        "supporting_factors": ["Handicapping analysis completed by GPT-OSS 120B (Medium)"],
+        "supporting_factors": [f"Handicapping analysis completed by {model}"],
         "keyword": ""
     }
 
-def run_gpt_oss_agy(input_text, model="GPT-OSS 120B (Medium)"):
+def is_503_error(err_msg="", stderr="", stdout=""):
+    combined = f"{err_msg}\n{stderr}\n{stdout}".lower()
+    return (
+        "503" in combined
+        or "service unavailable" in combined
+        or "no capacity available" in combined
+        or "capacity available for model" in combined
+    )
+
+def build_agy_cmd(agy_bin, input_text, model):
+    cmd = [
+        agy_bin,
+        "--print", input_text,
+        "--output-format", "json",
+        "--dangerously-skip-permissions",
+    ]
+    m_lower = model.lower()
+    # agy requires --effort (e.g. high/low) for models like gemini-3.1-pro unless a suffix like -high is present
+    if any(base in m_lower for base in ("gemini-3.", "gemini-3-")):
+        if not any(suffix in m_lower for suffix in ("-high", "-medium", "-low")):
+            effort = os.environ.get("GEMINI_EFFORT", "high")
+            cmd.extend(["--model", model, "--effort", effort])
+        else:
+            cmd.extend(["--model", model])
+    else:
+        cmd.extend(["--model", model])
+    return cmd
+
+def run_single_model_agy(input_text, model, max_retries=3):
     import time
     agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if not os.path.exists(agy_bin):
         print(f"[gpt-oss-120b] ERROR: agy executable not found at {agy_bin}", file=sys.stderr)
-        return None
+        return None, False, "agy executable not found"
 
-    cmd = [
-        agy_bin,
-        "--print", input_text,
-        "--model", model,
-        "--output-format", "json",
-        "--dangerously-skip-permissions"
-    ]
-    max_retries = 3
+    cmd = build_agy_cmd(agy_bin, input_text, model)
+    last_err = ""
+
     for attempt in range(1, max_retries + 1):
         sleep_sec = 5 * (2 ** (attempt - 1))
         try:
             print(f"[gpt-oss-120b] Executing agy CLI runner with model '{model}' (attempt {attempt}/{max_retries})...", file=sys.stderr)
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            if proc.stdout:
+            err_text = proc.stderr or ""
+            out_text = proc.stdout or ""
+
+            if out_text:
                 try:
-                    data = json.loads(proc.stdout)
+                    data = json.loads(out_text)
                     if data.get("status") == "ERROR":
                         err_msg = data.get("error", "")
+                        last_err = err_msg
                         print(f"[gpt-oss-120b] agy returned error status: {err_msg}", file=sys.stderr)
+                        if is_503_error(err_msg, err_text, out_text):
+                            return None, True, err_msg
                         if attempt < max_retries:
                             print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
                             time.sleep(sleep_sec)
                             continue
-                    resp_text = data.get("response") or data.get("text") or proc.stdout
-                    pred = extract_prediction_json(resp_text)
+                        else:
+                            return None, is_503_error(last_err, err_text, out_text), last_err
+
+                    resp_text = data.get("response") or data.get("text") or out_text
+                    pred = extract_prediction_json(resp_text, model=model)
                     if pred:
-                        return pred
+                        return pred, False, ""
                 except Exception as exc:
                     print(f"[gpt-oss-120b] agy JSON parse error: {exc}", file=sys.stderr)
+                    last_err = str(exc)
+
+            if is_503_error(last_err, err_text, out_text):
+                return None, True, last_err or err_text
+
             if attempt < max_retries:
                 print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
                 time.sleep(sleep_sec)
         except Exception as e:
             print(f"[gpt-oss-120b] agy CLI exception: {e}", file=sys.stderr)
+            last_err = str(e)
+            if is_503_error(last_err):
+                return None, True, last_err
             if attempt < max_retries:
                 print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
                 time.sleep(sleep_sec)
-    return None
+
+    return None, is_503_error(last_err), last_err
+
+def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL):
+    pred, is_503, err_msg = run_single_model_agy(input_text, model=model, max_retries=3)
+    if pred:
+        return pred, model
+
+    if is_503 and backup_model and backup_model != model:
+        print(
+            f"[gpt-oss-120b] ⚠️ Model '{model}' returned 503 ({err_msg}). "
+            f"Switching to backup model '{backup_model}'...",
+            file=sys.stderr,
+        )
+        backup_pred, _, backup_err = run_single_model_agy(input_text, model=backup_model, max_retries=3)
+        if backup_pred:
+            print(f"[gpt-oss-120b] Successfully received analysis from backup model '{backup_model}'!", file=sys.stderr)
+            return backup_pred, backup_model
+        print(f"[gpt-oss-120b] ERROR: Backup model '{backup_model}' also failed: {backup_err}", file=sys.stderr)
+
+    return None, model
 
 def build_input_text(prompt, context_blocks):
     instructions = (
@@ -237,10 +298,11 @@ def generate():
 
     input_text = build_input_text(prompt, context_blocks)
     model = os.environ.get("GPT_OSS_MODEL", DEFAULT_MODEL)
-    prediction = run_gpt_oss_agy(input_text, model=model)
+    backup_model = os.environ.get("GPT_OSS_BACKUP_MODEL", BACKUP_MODEL)
+    prediction, used_model = run_gpt_oss_agy(input_text, model=model, backup_model=backup_model)
 
     if not prediction:
-        print("[gpt-oss-120b] ERROR: GPT-OSS 120B handicapping analysis failed.", file=sys.stderr)
+        print(f"[gpt-oss-120b] ERROR: Handicapping analysis failed (primary: {model}, backup: {backup_model}).", file=sys.stderr)
         return 1
 
     full_response = build_response_text(prediction)
@@ -252,6 +314,12 @@ def generate():
         print(f"[gpt-oss-120b] Written to {out_path}", file=sys.stdout)
     except Exception as exc:
         print(f"[gpt-oss-120b] WARNING: Failed to write output file: {exc}", file=sys.stderr)
+
+    last_model_path = BASE_DIR / "last_model_used.txt"
+    try:
+        last_model_path.write_text(f"{used_model}\n", encoding="utf-8")
+    except Exception as exc:
+        pass
 
     return 0
 

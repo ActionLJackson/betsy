@@ -48,12 +48,19 @@ if [ -n "$CUSTOM_PROMPT" ]; then
   FULL_PROMPT="$CUSTOM_PROMPT"
 fi
 
+rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
+
 python3 gpt-oss-120b.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 
 if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== GPT-OSS 120B: $GAME ===*\n\" if $. == 1" approval.md
+  USED_MODEL=$(cat last_model_used.txt 2>/dev/null || echo "GPT-OSS 120B")
+  if [[ "$USED_MODEL" == *"gemini"* ]]; then
+    perl -i -pe "print \"*== GPT-OSS 120B (Backup: Gemini 3.1 Pro): $GAME ===*\n\" if $. == 1" approval.md
+  else
+    perl -i -pe "print \"*== GPT-OSS 120B: $GAME ===*\n\" if $. == 1" approval.md
+  fi
   cp -f approval.md raw_response_${GAME_ID}.gpt_oss.txt
   mkdir -p ~/tmp/responses
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
