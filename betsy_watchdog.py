@@ -462,28 +462,28 @@ def get_cron_and_log_metrics():
             except Exception:
                 data["services"][svc] = "unknown"
 
-    # 3. Check journalctl for betsy-web failures in last 15m
+    # 3. Check journalctl for betsy-web failures in last 6m (aligns with 5m cron interval)
     if shutil.which("journalctl"):
         try:
             out = subprocess.check_output(
-                ["journalctl", "-u", "betsy-web", "--since", "15 minutes ago", "--no-pager"],
+                ["journalctl", "-u", "betsy-web", "--since", "6 minutes ago", "--no-pager"],
                 stderr=subprocess.DEVNULL,
                 text=True,
                 timeout=5
             )
             for line in out.splitlines():
-                # Extract actual exception line (e.g. AttributeError, VariableDoesNotExist, NameError, etc.)
-                m_exc = re.search(r'\b([A-Za-z0-9_.]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$', line)
-                if m_exc and not line.strip().startswith("File "):
-                    err_msg = m_exc.group(0).strip()
+                clean_line = re.sub(r'^[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+[\w-]+\s+[\w.-]+\[\d+\]:\s*', '', line).strip()
+                # Match genuine Python exceptions (e.g. AttributeError, VariableDoesNotExist, NameError, etc.)
+                m_exc = re.match(r'^(?:[A-Za-z0-9_.]+\.)?([A-Za-z0-9_]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$', clean_line)
+                if m_exc:
+                    err_msg = clean_line
                     if err_msg not in data["web_errors"] and len(data["web_errors"]) < 5:
                         data["web_errors"].append(err_msg)
                         data["recent_errors"].append(f"[betsy-web] {err_msg}")
-                elif ("exit code: 1" in line.lower() or "exit code: 2" in line.lower()) and "File " not in line:
-                    clean_l = line.strip()
-                    if clean_l not in data["web_errors"] and len(data["web_errors"]) < 5:
-                        data["web_errors"].append(clean_l)
-                        data["recent_errors"].append(f"[betsy-web] {clean_l}")
+                elif ("exit code: 1" in clean_line.lower() or "exit code: 2" in clean_line.lower()) and "File " not in clean_line:
+                    if clean_line not in data["web_errors"] and len(data["web_errors"]) < 5:
+                        data["web_errors"].append(clean_line)
+                        data["recent_errors"].append(f"[betsy-web] {clean_line}")
         except Exception:
             pass
 
@@ -629,7 +629,7 @@ def evaluate_warnings(system, pg, cron_logs, endpoints):
             "key": f"cron:error:{err_hash}",
             "level": "warning",
             "category": "cron",
-            "message": f"⚠️ CRON ERROR: {err}",
+            "message": f"CRON ERROR: {err}",
         })
 
     for err in cron_logs.get("web_errors", [])[:3]:
@@ -638,7 +638,7 @@ def evaluate_warnings(system, pg, cron_logs, endpoints):
             "key": f"web:server_error:{err_hash}",
             "level": "warning",
             "category": "web",
-            "message": f"⚠️ WEB SERVER ERROR (betsy-web): {err}",
+            "message": f"WEB SERVER ERROR (betsy-web): {err}",
         })
 
     # 6. Web endpoint warnings
