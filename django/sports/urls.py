@@ -24,6 +24,7 @@ urlpatterns = [
     path('vsin/refresh/', views.vsin_refresh_picks, name='vsin_refresh_picks'),
     path('scores/refresh/', views.refresh_live_scores, name='refresh_live_scores'),
     path('vsin/<int:mid>/run-model/', views.vsin_run_model, name='vsin_run_model'),
+    path('vsin/<int:mid>/analysis/', views.vsin_prop_analysis_detail, name='vsin_prop_analysis_detail'),
     path('queue/', views.analysis_queue, name='analysis_queue'),
     path('sides/', views.my_view_list, name='my_view_list'),
     path('total/', views.my_view_list_total, name='my_view_list_total'),

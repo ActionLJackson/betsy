@@ -367,8 +367,8 @@ def start_background_vsin_scheduler():
 
         while True:
             try:
-                print("[vsin-cron] Running scheduled VSiN picks refresh...")
-                refresh_vsin_picks_no_slack()
+                print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...")
+                refresh_vsin_picks_with_slack(post_to_slack=True)
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
 
@@ -828,9 +828,21 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         row["analysis_url"] = ""
         row["button_text"] = "Future"
     elif is_prop or prop_detected:
-        row["analysis_button_state"] = "prop_disabled"
-        row["analysis_url"] = ""
-        row["button_text"] = "Prop"
+        has_prop_scores = (
+            row.get("average_score") is not None
+            or any(p.get("score") is not None or bool(p.get("text")) for p in row.get("providers", []))
+        )
+        if has_prop_scores and row.get("mid"):
+            row["analysis_button_state"] = "active"
+            try:
+                row["analysis_url"] = reverse("vsin_prop_analysis_detail", args=[row["mid"]])
+            except Exception:
+                row["analysis_url"] = f"/vsin/{row['mid']}/analysis/"
+            row["button_text"] = "View Analysis →"
+        else:
+            row["analysis_button_state"] = "prop_disabled"
+            row["analysis_url"] = ""
+            row["button_text"] = "Prop"
     elif not sd_id or not game_ctx:
         row["analysis_button_state"] = "unlinked_disabled"
         row["analysis_url"] = ""
@@ -983,14 +995,52 @@ def summarize_vsin_rows(rows, source_path):
     }
 
 
-def refresh_vsin_picks_no_slack():
+def add_pick_bold_encoding(text):
+    t = text
+    if re.search(r'2 unit', t, re.IGNORECASE):
+        t = re.sub(r'(?i)\b2\s+unit\b', '*2 unit*', t)
+    if re.search(r'Somich', t, re.IGNORECASE):
+        t = re.sub(r'(?i)\bSomich\b', '*Somich*', t)
+    return t
+
+
+def get_vsin_slack_client():
+    try:
+        from slack_sdk import WebClient
+    except ImportError:
+        return None
+    token = os.environ.get("PICKALERTS_SLACK_TOKEN") or os.environ.get("SLACK_BOT_TOKEN")
+    if not token:
+        repo_dir = Path(settings.BASE_DIR).resolve().parent
+        for fname in (".env", ".env.local", "env.txt"):
+            fpath = repo_dir / fname
+            if fpath.exists():
+                try:
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        for line in f:
+                            if "=" in line and not line.strip().startswith("#"):
+                                k, v = line.strip().split("=", 1)
+                                if k.strip() in ("PICKALERTS_SLACK_TOKEN", "SLACK_BOT_TOKEN"):
+                                    token = v.strip().strip('"').strip("'")
+                                    break
+                except Exception:
+                    pass
+            if token:
+                break
+    if token:
+        return WebClient(token=token)
+    return None
+
+
+def refresh_vsin_picks_with_slack(post_to_slack=True):
     """
     Refreshes VSiN picks by downloading latest active picks, converting to markdown,
-    and storing/updating new picks in temp.picks database table WITHOUT posting to Slack.
+    storing/updating picks in temp.picks database table, and optionally posting new picks
+    to #ai-service-plays while tracking prop outcomes from the VSiN site.
     """
     import subprocess
     import sys
-    from datetime import datetime
+    from datetime import datetime, timedelta
     import psycopg2
 
     repo_dir = Path(settings.BASE_DIR).resolve().parent
@@ -1089,9 +1139,11 @@ def refresh_vsin_picks_no_slack():
     # 4. Load parsed markdown picks
     markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
 
-    # 5. Connect to DB and update/insert picks into temp.picks WITHOUT posting to Slack
+    # 5. Connect to DB and update/insert picks into temp.picks with Slack integration
     updated_count = 0
     new_count = 0
+    slack_client = get_vsin_slack_client() if post_to_slack else None
+
     try:
         db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
         conn = psycopg2.connect(db_dsn)
@@ -1107,6 +1159,7 @@ def refresh_vsin_picks_no_slack():
             "ALTER TABLE temp.picks ALTER COLUMN sport TYPE text",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS result boolean",
+            "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS slack_message_id double precision",
             "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now()",
         ):
             try:
@@ -1131,22 +1184,57 @@ def refresh_vsin_picks_no_slack():
             elif result_label == "LOSS":
                 outcome = False
 
-            c.execute("SELECT mid, result FROM temp.picks WHERE mid = %s", (mid,))
+            c.execute("SELECT mid, result, slack_message_id, prop FROM temp.picks WHERE mid = %s", (mid,))
             db_row = c.fetchone()
             if not db_row:
+                slack_ts = None
+                if post_to_slack and slack_client:
+                    try:
+                        warning_text = ""
+                        g_dt = row.get("game_datetime") or parse_match_datetime(row.get("event_date"), row.get("event_time"))
+                        if g_dt and g_dt.time() != datetime.min.time():
+                            if g_dt <= datetime.now() + timedelta(minutes=30):
+                                warning_text = " *Starting within 30 min! or less!*"
+                        msg = f"{expert} -- {pick_text}{warning_text}"
+                        msg = add_pick_bold_encoding(msg)
+                        slack_resp = slack_client.chat_postMessage(channel="C0AKB9QPHJ8", text=msg)
+                        if slack_resp and slack_resp.get("ts"):
+                            slack_ts = float(slack_resp["ts"])
+                            print(f"[vsin] Posted pick to #ai-service-plays: ts={slack_ts}")
+                    except Exception as slack_err:
+                        print(f"[vsin] Error posting pick to Slack: {slack_err}")
+
                 c.execute(
                     """
-                    INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, result, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                    INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, result, slack_message_id, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
                     """,
-                    (mid, gameid, expert, pick_text, sport, is_prop, outcome),
+                    (mid, gameid, expert, pick_text, sport, is_prop, outcome, slack_ts),
                 )
                 new_count += 1
             else:
-                c.execute(
-                    "UPDATE temp.picks SET sport = COALESCE(%s, sport), result = COALESCE(%s, result) WHERE mid = %s",
-                    (sport, outcome, mid),
-                )
+                prev_result = db_row[1]
+                prev_slack_id = db_row[2] if len(db_row) > 2 else None
+                prev_prop = db_row[3] if len(db_row) > 3 else is_prop
+                is_prop_row = prev_prop if prev_prop is not None else is_prop
+
+                # For props: track win/loss outcomes from VSiN website updates
+                if is_prop_row and outcome is not None and prev_result is None:
+                    c.execute("UPDATE temp.picks SET result = %s WHERE mid = %s", (outcome, mid))
+                    print(f"[vsin] Updated prop mid={mid} result={outcome} from VSiN website")
+                    if post_to_slack and slack_client and prev_slack_id:
+                        try:
+                            emoji = "white_check_mark" if outcome else "x"
+                            str_ts = f"{float(prev_slack_id):.6f}"
+                            slack_client.reactions_add(channel="C0AKB9QPHJ8", name=emoji, timestamp=str_ts)
+                            print(f"[vsin] Added reaction :{emoji}: to Slack ts={str_ts} for prop mid={mid}")
+                        except Exception as r_err:
+                            print(f"[vsin] Error adding Slack reaction for prop mid={mid}: {r_err}")
+                else:
+                    c.execute(
+                        "UPDATE temp.picks SET sport = COALESCE(%s, sport) WHERE mid = %s",
+                        (sport, mid),
+                    )
                 updated_count += 1
 
         deduplicate_temp_picks(c)
@@ -1165,6 +1253,11 @@ def refresh_vsin_picks_no_slack():
 
     update_last_refreshed_info()
     return {"new_count": new_count, "updated_count": updated_count, "total_markdown": len(markdown_rows)}
+
+
+def refresh_vsin_picks_no_slack():
+    """Backward-compatible wrapper that refreshes VSiN picks without posting to Slack."""
+    return refresh_vsin_picks_with_slack(post_to_slack=False)
 
 
 def deduplicate_temp_picks(cursor):

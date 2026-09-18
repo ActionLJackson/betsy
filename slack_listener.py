@@ -578,11 +578,174 @@ def launch_analysis_jobs(jobs, args, channel_id, message_ts, mid, reaction_added
         daemon=True,
     ).start()
 
+def handle_ai_thread_request(channel, thread_ts, user_msg_ts, requested_providers, text):
+    print(f"Handling AI thread request in {channel} (thread={thread_ts}, user_ts={user_msg_ts}) for {requested_providers}")
+    add_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+
+    try:
+        float_ts = float(thread_ts)
+    except Exception as e:
+        print(f"Invalid thread_ts {thread_ts}: {e}")
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+        add_slack_reaction(channel, user_msg_ts, "warning")
+        return
+
+    pick_row = None
+    try:
+        conn = db_connect()
+        c = conn.cursor()
+        c.execute("""
+            SELECT mid, vsingameid, expert_name, pick_text, sport, sports_data_id, prop
+            FROM temp.picks
+            WHERE abs(slack_message_id - %s) < 0.001
+            LIMIT 1;
+        """, (float_ts,))
+        pick_row = c.fetchone()
+
+        # Fallback: match by parent message text if slack_message_id not matched
+        if not pick_row:
+            try:
+                res = web_client.conversations_replies(channel=channel, ts=thread_ts, limit=1)
+                messages = res.get("messages", [])
+                if messages:
+                    p_text = messages[0].get("text", "")
+                    c.execute("""
+                        SELECT mid, vsingameid, expert_name, pick_text, sport, sports_data_id, prop
+                        FROM temp.picks
+                        WHERE %s LIKE '%%' || pick_text || '%%'
+                        ORDER BY created_at DESC LIMIT 1;
+                    """, (p_text,))
+                    pick_row = c.fetchone()
+            except Exception as slack_fetch_err:
+                print(f"Error fetching parent message from Slack: {slack_fetch_err}")
+    except Exception as db_err:
+        print(f"Database error querying pick: {db_err}")
+    finally:
+        try:
+            c.close()
+            conn.close()
+        except Exception:
+            pass
+
+    if not pick_row:
+        print(f"Could not find pick record for slack_message_id={thread_ts}")
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+        add_slack_reaction(channel, user_msg_ts, "question")
+        return
+
+    mid, vsingameid, expert_name, pick_text, sport, sports_data_id, is_prop = pick_row
+    print(f"Found pick mid={mid}, expert={expert_name}, pick='{pick_text}', sports_data_id={sports_data_id}")
+
+    # Build market data context if linked to sports.data
+    market_context_lines = []
+    if sports_data_id and sports_data_id > 0:
+        try:
+            conn = db_connect()
+            c = conn.cursor()
+            c.execute("""
+                SELECT home_team, away_team, sport, date,
+                       close, close_t, close_ml, total,
+                       line_spread_dk, line_total_dk, line_moneyline_dk,
+                       tickets_sbd, cash_sbd, tickets_sbd_t, cash_sbd_t, tickets_sbd_ml, cash_sbd_ml
+                FROM sports.data WHERE id = %s
+            """, (sports_data_id,))
+            sd = c.fetchone()
+            if sd:
+                h_team, a_team, s_sport, g_date, close, close_t, close_ml, total, \
+                dk_spread, dk_total, dk_ml, sbd_tkts, sbd_cash, sbd_tkts_t, sbd_cash_t, sbd_tkts_ml, sbd_cash_ml = sd
+
+                market_context_lines.append(f"Associated Matchup: {a_team} @ {h_team} ({s_sport})")
+                if g_date:
+                    market_context_lines.append(f"Game Start: {g_date}")
+
+                sp_val = dk_spread if dk_spread is not None else close
+                if sp_val is not None:
+                    line_str = f"Spread Line: {sp_val}"
+                    if sbd_cash is not None and sbd_tkts is not None:
+                        diff = round(float(sbd_cash) - float(sbd_tkts), 1)
+                        line_str += f" | Cash: {sbd_cash}% vs Tkts: {sbd_tkts}% (Divergence: {diff:+}%)"
+                    market_context_lines.append(line_str)
+
+                tot_val = dk_total if dk_total is not None else (close_t if close_t is not None else total)
+                if tot_val is not None:
+                    tot_str = f"Total (Over/Under) Line: {tot_val}"
+                    if sbd_cash_t is not None and sbd_tkts_t is not None:
+                        diff_t = round(float(sbd_cash_t) - float(sbd_tkts_t), 1)
+                        tot_str += f" | Cash: {sbd_cash_t}% vs Tkts: {sbd_tkts_t}% (Divergence: {diff_t:+}%)"
+                    market_context_lines.append(tot_str)
+
+                if dk_ml is not None or close_ml is not None:
+                    ml_val = dk_ml if dk_ml is not None else close_ml
+                    ml_str = f"Moneyline: {ml_val}"
+                    if sbd_cash_ml is not None and sbd_tkts_ml is not None:
+                        diff_ml = round(float(sbd_cash_ml) - float(sbd_tkts_ml), 1)
+                        ml_str += f" | Cash: {sbd_cash_ml}% vs Tkts: {sbd_tkts_ml}% (Divergence: {diff_ml:+}%)"
+                    market_context_lines.append(ml_str)
+            c.close()
+            conn.close()
+        except Exception as sd_err:
+            print(f"Error fetching game context from sports.data: {sd_err}")
+
+    market_block = "\n".join(f"- {line}" for line in market_context_lines) if market_context_lines else "- No linked sports.data game context."
+
+    custom_prompt = (
+        f"Succinctly handicap this player prop / service play: '{expert_name} -- {pick_text}'.\n\n"
+        f"Game Market Context & Sharp Signals:\n{market_block}\n\n"
+        f"Handicapping Instructions:\n"
+        f"- In 1-2 tight paragraphs, evaluate how the game script, team matchup, pace/total, and sharp market divergence impact this play.\n"
+        f"- Conclude with your overall prediction stance ('Prediction: strong_agree', 'Prediction: lean_agree', 'Prediction: lean_disagree', or 'Prediction: strong_disagree') and confidence formatted strictly as 'Confidence: X/10'.\n"
+        f"- If confidence >= 7.5 emit MAD_GOOD_BET. If confidence <= 2.5 emit VERY_BAD_BET."
+    )
+
+    env = os.environ.copy()
+    env["CUSTOM_PROMPT"] = custom_prompt
+    env["SLACK_CHANNEL_ID"] = channel
+    env["AGY_EFFORT"] = "low"
+
+    str_ts = f"{float_ts:.6f}"
+    args = [pick_text, str(mid), str_ts]
+
+    jobs = [ANALYSIS_JOBS[k] for k in requested_providers if k in ANALYSIS_JOBS]
+    try:
+        for job in jobs:
+            run_analysis_job(job, args, env)
+    finally:
+        remove_slack_reaction(channel, user_msg_ts, "hourglass_flowing_sand")
+
+
 def process_event(client, req):
     print(f"DEBUG: process_event called! Type: {req.type}")
     # Acknowledge the request immediately
     acknowledgment = SocketModeResponse(envelope_id=req.envelope_id)
     client.send_socket_mode_response(acknowledgment)
+
+    if req.type == "events_api":
+        payload = req.payload
+        event = payload.get("event", {})
+        event_type = event.get("type")
+        if event_type == "message" and not event.get("subtype") and not event.get("bot_id"):
+            thread_ts = event.get("thread_ts")
+            if thread_ts:
+                channel = event.get("channel")
+                text = event.get("text", "")
+                user_msg_ts = event.get("ts")
+                text_lower = text.lower()
+                requested = []
+                if "openai" in text_lower or "@openai" in text_lower or "chatgpt" in text_lower:
+                    requested.append("openai")
+                if "gemini" in text_lower or "@gemini" in text_lower:
+                    requested.append("gemini")
+                if "claude" in text_lower or "@claude" in text_lower:
+                    requested.append("claude")
+
+                if requested:
+                    print(f"Recognized AI thread request for {requested} in channel {channel}, thread {thread_ts}")
+                    Thread(
+                        target=handle_ai_thread_request,
+                        args=(channel, thread_ts, user_msg_ts, requested, text),
+                        daemon=True,
+                    ).start()
+        return
 
     if req.type != "interactive":
         return

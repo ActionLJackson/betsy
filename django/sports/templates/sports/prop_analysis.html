@@ -1,0 +1,366 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}{{ pick.pick_text }} | VSiN Prop Analysis | Betsy{% endblock %}
+
+{% block extra_head %}
+<style>
+.prop-detail-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+}
+.prop-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--muted, #94a3b8);
+    margin-bottom: 1.25rem;
+}
+.prop-breadcrumb a {
+    color: #60a5fa;
+    text-decoration: none;
+}
+.prop-breadcrumb a:hover {
+    text-decoration: underline;
+}
+.prop-header {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+.prop-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.75rem;
+}
+.prop-title {
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: #f8fafc;
+    margin: 0.35rem 0 0.75rem;
+    line-height: 1.35;
+}
+.prop-expert {
+    font-size: 1rem;
+    color: #cbd5e1;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
+.prop-avg-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 1rem;
+    background: rgba(30, 41, 59, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-top: 1rem;
+}
+.prop-avg-score-box {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+}
+.prop-avg-val {
+    font-size: 1.85rem;
+    font-weight: 900;
+    font-family: var(--font-mono, monospace);
+}
+.vsin-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.vsin-badge-win {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.5);
+}
+.vsin-badge-loss {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+.vsin-badge-pending {
+    background: rgba(100, 116, 139, 0.2);
+    color: #94a3b8;
+    border: 1px solid #475569;
+}
+.vsin-badge-prop {
+    background: rgba(168, 85, 247, 0.2);
+    color: #c084fc;
+    border: 1px solid rgba(168, 85, 247, 0.5);
+}
+.market-context-card {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    border-radius: 8px;
+    padding: 1.15rem;
+    margin-bottom: 1.5rem;
+}
+.market-context-title {
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: #93c5fd;
+    margin-bottom: 0.75rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.market-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem;
+}
+.market-item {
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+    padding: 0.75rem;
+}
+.market-item-label {
+    font-size: 0.75rem;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 700;
+}
+.market-item-val {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #f8fafc;
+    margin-top: 0.25rem;
+}
+.models-section-title {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #f8fafc;
+    margin-bottom: 1rem;
+}
+.models-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 1.25rem;
+}
+.model-card {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 1.25rem;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    display: flex;
+    flex-direction: column;
+}
+.model-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 0.75rem;
+    margin-bottom: 0.85rem;
+}
+.model-card-title {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #f8fafc;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.model-card-score {
+    font-size: 1.15rem;
+    font-weight: 900;
+    font-family: var(--font-mono, monospace);
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+.score-high {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+}
+.score-low {
+    background: rgba(239, 68, 68, 0.2);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.score-mid {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+}
+.score-na {
+    background: rgba(148, 163, 184, 0.15);
+    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.model-text-content {
+    font-size: 0.9rem;
+    line-height: 1.6;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-radius: 6px;
+    padding: 1rem;
+    flex-grow: 1;
+}
+.no-analysis-notice {
+    background: rgba(30, 41, 59, 0.7);
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    border-radius: 8px;
+    padding: 2rem;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 0.95rem;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="prop-detail-container">
+    <div class="prop-breadcrumb">
+        <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
+        <span>/</span>
+        <span>Prop Analysis</span>
+        <span>/</span>
+        <span>Pick #{{ pick.mid }}</span>
+    </div>
+
+    <header class="prop-header">
+        <div class="prop-meta-row">
+            <span class="pill pill-green">{{ pick.sport|default:"PROP" }}</span>
+            <span class="vsin-badge vsin-badge-prop">Player Prop</span>
+            <span class="vsin-badge vsin-badge-{{ result_class }}">{{ result_label }}</span>
+            {% if pick.created_at %}
+                <span class="pill" style="color: #94a3b8; font-size: 0.8rem;">Recorded {{ pick.created_at|date:"M j, g:i A" }}</span>
+            {% endif %}
+        </div>
+
+        <h1 class="prop-title">{{ pick.pick_text }}</h1>
+        <div class="prop-expert">👤 Expert: <strong>{{ pick.expert_name|default:"VSiN Expert" }}</strong></div>
+
+        {% if game %}
+            <div style="font-size: 0.9rem; color: #94a3b8; margin-top: 0.4rem;">
+                🏟️ Associated Matchup: <strong style="color: #f1f5f9;">{{ game.away_team }} @ {{ game.home_team }}</strong>
+                {% if game.date %} ({{ game.date|date:"M j, Y" }}){% endif %}
+                {% if game.is_final %}
+                    <span style="margin-left: 0.5rem; color: #60a5fa; font-weight: 700;">[Final: {{ game.away_score }}-{{ game.home_score }}]</span>
+                {% endif %}
+            </div>
+        {% endif %}
+
+        <div class="prop-avg-banner">
+            <div class="prop-avg-score-box">
+                <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Composite Score:</span>
+                <span class="prop-avg-val {% if average_score >= 7.5 %}score-high{% elif average_score <= 2.5 and average_score is not None %}score-low{% elif average_score is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
+                    {{ average_score_label }} / 10
+                </span>
+            </div>
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                {% for provider in providers %}
+                    <span class="pill" style="font-size: 0.78rem;">
+                        <strong>{{ provider.label }}:</strong>
+                        <span style="font-weight: 800; font-family: var(--font-mono, monospace); margin-left: 0.25rem;">{{ provider.score_label }}</span>
+                    </span>
+                {% endfor %}
+            </div>
+        </div>
+    </header>
+
+    {% if game %}
+    <section class="market-context-card">
+        <div class="market-context-title">
+            <span>📊 Game Market Context & Sharp Splits (DK / Circa)</span>
+        </div>
+        <div class="market-grid">
+            <div class="market-item">
+                <div class="market-item-label">Spread Lines</div>
+                <div class="market-item-val">
+                    {% if game.line_spread_dk %}DK: {{ game.line_spread_dk }}{% elif game.close %}Close: {{ game.close }}{% else %}N/A{% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">Total Lines</div>
+                <div class="market-item-val">
+                    {% if game.line_total_dk %}DK: {{ game.line_total_dk }}{% elif game.close_t %}Close: {{ game.close_t }}{% else %}N/A{% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">Spread Cash vs Tickets</div>
+                <div class="market-item-val" style="font-size: 0.85rem;">
+                    {% if game.cash_sbd and game.tickets_sbd %}
+                        Cash: <strong>{{ game.cash_sbd }}%</strong> | Tkts: <strong>{{ game.tickets_sbd }}%</strong>
+                    {% else %}
+                        No split data
+                    {% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">Total Cash vs Tickets</div>
+                <div class="market-item-val" style="font-size: 0.85rem;">
+                    {% if game.cash_sbd_t and game.tickets_sbd_t %}
+                        Cash: <strong>{{ game.cash_sbd_t }}%</strong> | Tkts: <strong>{{ game.tickets_sbd_t }}%</strong>
+                    {% else %}
+                        No split data
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <section>
+        <h2 class="models-section-title">🤖 AI Model Handicapping & Reasoning</h2>
+
+        {% if has_analysis %}
+            <div class="models-grid">
+                {% for provider in providers %}
+                    {% if provider.text or provider.score is not None %}
+                    <article class="model-card">
+                        <div class="model-card-header">
+                            <span class="model-card-title">
+                                {% if provider.key == "openai" %}🟢{% elif provider.key == "gemini" %}🔷{% elif provider.key == "claude" %}🟣{% else %}⭐{% endif %}
+                                {{ provider.label }}
+                            </span>
+                            <span class="model-card-score {% if provider.score >= 7.5 %}score-high{% elif provider.score <= 2.5 and provider.score is not None %}score-low{% elif provider.score is not None %}score-mid{% else %}score-na{% endif %}">
+                                {{ provider.score_label }} / 10
+                            </span>
+                        </div>
+                        {% if provider.text %}
+                            <div class="model-text-content">{{ provider.text }}</div>
+                        {% else %}
+                            <div style="color: #94a3b8; font-size: 0.85rem; font-style: italic; padding: 1rem;">
+                                Score recorded ({{ provider.score_label }}), but full reasoning text was not archived.
+                            </div>
+                        {% endif %}
+                    </article>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="no-analysis-notice">
+                <p style="font-size: 1.1rem; font-weight: 700; color: #e2e8f0; margin-bottom: 0.5rem;">No AI analyses recorded yet for this prop.</p>
+                <p>To request an on-demand analysis, reply in the pick's Slack thread in <strong style="color: #60a5fa;">#ai-service-plays</strong> mentioning <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">@Gemini</code>, <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">@Claude</code>, or <code style="background: rgba(0,0,0,0.4); padding: 2px 6px; border-radius: 4px;">@openAI</code>.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <div style="margin-top: 2.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 1.25rem;">
+        <a href="{% url 'vsin_picks' %}" class="primary-button" style="text-decoration: none; display: inline-block;">← Back to VSiN Picks</a>
+    </div>
+</div>
+{% endblock %}

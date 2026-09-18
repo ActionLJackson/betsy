@@ -103,6 +103,8 @@ from .vsin import (
     merge_vsin_picks,
     provider_rows,
     refresh_vsin_picks_no_slack,
+    refresh_vsin_picks_with_slack,
+    score_class,
     score_label,
     summarize_vsin_rows,
 )
@@ -1888,7 +1890,7 @@ def betsy_picks(request):
 @login_required
 @require_POST
 def vsin_refresh_picks(request):
-    res = refresh_vsin_picks_no_slack()
+    res = refresh_vsin_picks_with_slack(post_to_slack=True)
     return JsonResponse({"status": "ok", "details": res})
 
 
@@ -1926,6 +1928,75 @@ def refresh_live_scores(request):
 def vsin_run_model(request, mid):
     res = analyze_vsin_pick(mid)
     return JsonResponse(res)
+
+
+@login_required
+def vsin_prop_analysis_detail(request, mid):
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+    if is_public_paid_request(request) or not is_vip_user(request.user, request):
+        return render(
+            request,
+            "sports/beta_access.html",
+            {
+                "is_upgrade": True,
+                "is_public_paid": True,
+            },
+        )
+
+    pick = get_object_or_404(VsinPick, mid=mid)
+    providers_list = provider_rows(pick)
+    analyzed_cards = [
+        p for p in providers_list
+        if p.get("score") is not None or bool(p.get("text"))
+    ]
+    display_cards = analyzed_cards if analyzed_cards else providers_list
+
+    game_ctx = None
+    if pick.sports_data_id and pick.sports_data_id > 0:
+        score_cols = [
+            "id", "home_team", "away_team", "sport", "date",
+            "away_score", "home_score", "away_reg_score", "home_reg_score",
+            "status", "is_final", "close", "close_t", "close_ml", "total",
+            "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+            "tickets_sbd", "cash_sbd", "tickets_sbd_t", "cash_sbd_t", "tickets_sbd_ml", "cash_sbd_ml",
+        ]
+        try:
+            with connection.cursor() as cur:
+                cur.execute(f"SELECT {', '.join(score_cols)} FROM sports.data WHERE id = %s;", (pick.sports_data_id,))
+                row = cur.fetchone()
+                if row:
+                    cols = [desc[0] for desc in cur.description]
+                    game_ctx = dict(zip(cols, row))
+        except Exception as g_err:
+            print(f"[vsin] Error fetching game context for prop {mid}: {g_err}")
+
+    result_label = "PENDING"
+    result_class = "pending"
+    if pick.result is True:
+        result_label = "WIN"
+        result_class = "win"
+    elif pick.result is False:
+        result_label = "LOSS"
+        result_class = "loss"
+
+    avg_score = pick.average_score
+    avg_score_label = score_label(avg_score)
+    avg_score_class = score_class(avg_score)
+
+    context = {
+        "pick": pick,
+        "game": game_ctx,
+        "providers": display_cards,
+        "all_providers": providers_list,
+        "has_analysis": bool(analyzed_cards),
+        "average_score": avg_score,
+        "average_score_label": avg_score_label,
+        "average_score_class": avg_score_class,
+        "result_label": result_label,
+        "result_class": result_class,
+    }
+    return render(request, "sports/prop_analysis.html", context)
 
 
 @login_required
