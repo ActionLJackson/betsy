@@ -603,8 +603,8 @@
             </header>
             <div class="slack-modal-body">
                 <div class="slack-modal-preview">
-                    <span class="pill pill-green" id="live-modal-sport">{{ game.sport_prefix|default:snapshot.sport_name }}</span>
-                    <strong id="live-modal-matchup">{{ snapshot.selection_text|default:game.matchup_display }}</strong>
+                    <span class="pill pill-green" id="live-modal-sport">{{ game.sport_prefix }}</span>
+                    <strong id="live-modal-matchup">{{ snapshot.selection_text }}</strong>
                     <span class="slack-modal-meta">Model: <strong id="live-modal-model">Claude Fable</strong></span>
                     <span class="slack-modal-meta" id="live-modal-score-wrap">Score: <strong id="live-modal-score"></strong></span>
                 </div>
