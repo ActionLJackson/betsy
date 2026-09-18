@@ -1913,18 +1913,13 @@ def build_live_in_play_alert_message(live_obj, username="user", comments=None, b
     away = ""
     home = ""
     analysis_url = ""
+    sports_data_id = live_obj.sports_data_id or (snapshot.sports_data_id if snapshot else None)
 
-    if snapshot:
-        sport_prefix = (snapshot.sport_name or "").upper()
-        away = snapshot.away_team or ""
-        home = snapshot.home_team or ""
-        instruction = f"Live In-Play: {snapshot.selection_text}" if snapshot.selection_text else f"Live In-Play: {away} @ {home}"
-        analysis_url = f"{base_url}/betsy/analysis/{snapshot.pk}/"
-    else:
+    if sports_data_id:
         from django.db import connection
         try:
             with connection.cursor() as cur:
-                cur.execute("SELECT sport, away_team, home_team FROM sports.data WHERE id = %s", (live_obj.sports_data_id,))
+                cur.execute("SELECT sport, away_team, home_team FROM sports.data WHERE id = %s", [sports_data_id])
                 row = cur.fetchone()
                 if row:
                     sport_prefix = (row[0] or "").upper()
@@ -1932,8 +1927,22 @@ def build_live_in_play_alert_message(live_obj, username="user", comments=None, b
                     home = row[2] or ""
         except Exception:
             pass
-        instruction = f"Live In-Play: {away} @ {home}" if away and home else f"Live In-Play: Game #{live_obj.sports_data_id}"
-        analysis_url = f"{base_url}/betsy/games/{live_obj.sports_data_id}/"
+
+    if not away and snapshot and hasattr(snapshot, "raw_data") and isinstance(snapshot.raw_data, dict):
+        game_raw = snapshot.raw_data.get("game") or snapshot.raw_data
+        if isinstance(game_raw, dict):
+            sport_prefix = sport_prefix or (game_raw.get("sport_prefix") or game_raw.get("sport") or "").upper()
+            away = away or game_raw.get("away_team", "")
+            home = home or game_raw.get("home_team", "")
+
+    if snapshot:
+        instruction = f"Live In-Play: {snapshot.selection_text}" if getattr(snapshot, "selection_text", None) else (
+            f"Live In-Play: {away} @ {home}" if away and home else f"Live In-Play: Game #{sports_data_id}"
+        )
+        analysis_url = f"{base_url}/betsy/analysis/{snapshot.pk}/"
+    else:
+        instruction = f"Live In-Play: {away} @ {home}" if away and home else f"Live In-Play: Game #{sports_data_id}"
+        analysis_url = f"{base_url}/betsy/games/{sports_data_id}/" if sports_data_id else base_url
 
     provider_name = live_obj.provider_label or live_obj.get_provider_display() or live_obj.provider
     clean_text = extract_clean_response(live_obj.analysis_text or "")

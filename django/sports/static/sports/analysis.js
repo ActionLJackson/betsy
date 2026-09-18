@@ -785,7 +785,14 @@ document.addEventListener("click", async (event) => {
                 },
                 body: JSON.stringify({ comments: comments })
             });
-            const data = await response.json();
+            let data = {};
+            const contentType = response.headers.get("content-type") || "";
+            if (contentType.includes("application/json")) {
+                data = await response.json();
+            } else {
+                const text = await response.text();
+                throw new Error(text ? text.slice(0, 200) : `Server error (${response.status})`);
+            }
             if (!response.ok || !data.ok) {
                 throw new Error(data.error || "Failed to post to Slack.");
             }
@@ -857,7 +864,14 @@ document.addEventListener("click", async (event) => {
                 },
                 body: JSON.stringify({ comments: comments, channel: "betsy-live" })
             });
-            const data = await response.json();
+            let data = {};
+            const contentType = response.headers.get("content-type") || "";
+            if (contentType.includes("application/json")) {
+                data = await response.json();
+            } else {
+                const text = await response.text();
+                throw new Error(text ? text.slice(0, 200) : `Server error (${response.status})`);
+            }
             if (!response.ok || !data.ok) {
                 throw new Error(data.error || "Failed to post to #betsy-live.");
             }

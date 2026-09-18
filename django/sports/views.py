@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import copy
 import json
+import logging
 import os
 import re
 import subprocess
@@ -8,6 +9,8 @@ import sys
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from django.conf import settings
 from django.contrib import messages
