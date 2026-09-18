@@ -23,10 +23,12 @@ Monitors:
 
 import os
 import sys
+import re
 import json
 import time
 import shutil
 import signal
+import hashlib
 import argparse
 import subprocess
 import urllib.request
@@ -402,6 +404,8 @@ def get_cron_and_log_metrics():
     data = {
         "logs": {},
         "services": {},
+        "cron_errors": [],
+        "web_errors": [],
         "recent_errors": [],
     }
 
@@ -434,7 +438,9 @@ def get_cron_and_log_metrics():
                     "last_error": errors[-1] if errors else None,
                 }
                 if errors:
-                    data["recent_errors"].append(f"[{log_name}] {errors[-1]}")
+                    err_entry = f"[{log_name}] {errors[-1]}"
+                    data["cron_errors"].append(err_entry)
+                    data["recent_errors"].append(err_entry)
             except Exception as e:
                 data["logs"][log_name] = {"exists": True, "error": str(e)}
         else:
@@ -466,9 +472,18 @@ def get_cron_and_log_metrics():
                 timeout=5
             )
             for line in out.splitlines():
-                if "exit code: 1" in line.lower() or "exit code: 2" in line.lower() or "traceback" in line.lower():
-                    if len(data["recent_errors"]) < 10:
-                        data["recent_errors"].append(f"[journalctl] {line.strip()}")
+                # Extract actual exception line (e.g. AttributeError, VariableDoesNotExist, NameError, etc.)
+                m_exc = re.search(r'\b([A-Za-z0-9_.]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$', line)
+                if m_exc and not line.strip().startswith("File "):
+                    err_msg = m_exc.group(0).strip()
+                    if err_msg not in data["web_errors"] and len(data["web_errors"]) < 5:
+                        data["web_errors"].append(err_msg)
+                        data["recent_errors"].append(f"[betsy-web] {err_msg}")
+                elif ("exit code: 1" in line.lower() or "exit code: 2" in line.lower()) and "File " not in line:
+                    clean_l = line.strip()
+                    if clean_l not in data["web_errors"] and len(data["web_errors"]) < 5:
+                        data["web_errors"].append(clean_l)
+                        data["recent_errors"].append(f"[betsy-web] {clean_l}")
         except Exception:
             pass
 
@@ -608,12 +623,22 @@ def evaluate_warnings(system, pg, cron_logs, endpoints):
                 "message": f"CRITICAL: Service '{svc}' is not active (state: {status}).",
             })
 
-    for err in cron_logs.get("recent_errors", [])[:3]:
+    for err in cron_logs.get("cron_errors", [])[:3]:
+        err_hash = hashlib.md5(err.encode("utf-8")).hexdigest()[:10]
         warnings.append({
-            "key": f"cron:error:{hash(err) % 1000000}",
+            "key": f"cron:error:{err_hash}",
             "level": "warning",
             "category": "cron",
             "message": f"⚠️ CRON ERROR: {err}",
+        })
+
+    for err in cron_logs.get("web_errors", [])[:3]:
+        err_hash = hashlib.md5(err.encode("utf-8")).hexdigest()[:10]
+        warnings.append({
+            "key": f"web:server_error:{err_hash}",
+            "level": "warning",
+            "category": "web",
+            "message": f"⚠️ WEB SERVER ERROR (betsy-web): {err}",
         })
 
     # 6. Web endpoint warnings
@@ -826,13 +851,19 @@ def format_executive_summary(summary):
         svc_parts = [f"`{k}`: {v}" for k, v in svcs.items()]
         lines.append(f"- **Services:** {', '.join(svc_parts)}")
 
-    log_errors = cron.get("recent_errors", [])
-    if log_errors:
-        lines.append(f"- ⚠️ **Recent Script Errors ({len(log_errors)}):**")
-        for err in log_errors[:4]:
+    cron_errors = cron.get("cron_errors", [])
+    web_errors = cron.get("web_errors", [])
+    if cron_errors:
+        lines.append(f"- ⚠️ **Cron Script Errors ({len(cron_errors)}):**")
+        for err in cron_errors[:3]:
             lines.append(f"  • {err}")
     else:
         lines.append("- **Cron Logs:** ✅ All monitored scraper loops running cleanly.")
+
+    if web_errors:
+        lines.append(f"- ⚠️ **Recent Web Server Exceptions ({len(web_errors)}):**")
+        for err in web_errors[:3]:
+            lines.append(f"  • {err}")
     lines.append("")
 
     # 4. Web Endpoint Performance
