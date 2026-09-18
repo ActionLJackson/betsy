@@ -46,6 +46,9 @@ except Exception as e:
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play). Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). For player props, you can search projections at https://data.vsin.com/projections/?sport=mlb and https://data.vsin.com/projections/?sport=nba or DFS projections at dailyfantasyfuel.com.\n\nDo NOT run shell commands or search the local disk. Immediately analyze the matchup using the provided data.\n\nAt the end of your analysis, state your overall stance (e.g. 'Prediction: strong_agree' or 'Prediction: lean_agree') and rank your confidence on a 0-10 scale formatted as 'Confidence: X/10' (e.g. 'Confidence: 8.5/10'). If you strongly agree the play is valuable (confidence >= 7.5), emit MAD_GOOD_BET at the end. If you strongly disagree (confidence <= 2.5), emit VERY_BAD_BET."
+if [ -n "$CUSTOM_PROMPT" ]; then
+  FULL_PROMPT="$CUSTOM_PROMPT"
+fi
 rm -f answer_approval.html approval.md ../approval.md
 
 # Find the local Codex CLI. The app bundle path changed from Codex.app to
@@ -67,12 +70,16 @@ if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
 fi
 
 # Combine prompt and files into a single prompt for codex
-COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
-for f in "${LOCAL_FILES[@]}"; do
-  if [ -f "$f" ]; then
-    COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
-  fi
-done
+if [ -n "$CUSTOM_PROMPT" ]; then
+  COMBINED_PROMPT="$FULL_PROMPT"
+else
+  COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
+  for f in "${LOCAL_FILES[@]}"; do
+    if [ -f "$f" ]; then
+      COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
+    fi
+  done
+fi
 
 # Normalize model names / aliases to official Codex slugs
 normalize_model_slug() {

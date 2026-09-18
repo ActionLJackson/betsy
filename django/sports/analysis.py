@@ -1900,3 +1900,84 @@ def post_manual_analysis_to_slack(snapshot, username="user", comments=None, chan
         raise RuntimeError(f"post_slack failed (code {res.returncode}): {res.stderr or res.stdout}")
     return {"ok": True, "channel": channel, "output": res.stdout}
 
+
+def build_live_in_play_alert_message(live_obj, username="user", comments=None, base_url="https://betsy.gpt-bet.com"):
+    """
+    Builds the Slack alert message payload for live in-play analysis runs.
+    Formatted to be parsed by post_slack.py with --alert (Block Kit).
+    """
+    from sports.live_in_play import extract_clean_response
+
+    snapshot = live_obj.snapshot
+    sport_prefix = ""
+    away = ""
+    home = ""
+    analysis_url = ""
+
+    if snapshot:
+        sport_prefix = (snapshot.sport_name or "").upper()
+        away = snapshot.away_team or ""
+        home = snapshot.home_team or ""
+        instruction = f"Live In-Play: {snapshot.selection_text}" if snapshot.selection_text else f"Live In-Play: {away} @ {home}"
+        analysis_url = f"{base_url}/betsy/analysis/{snapshot.pk}/"
+    else:
+        from django.db import connection
+        try:
+            with connection.cursor() as cur:
+                cur.execute("SELECT sport, away_team, home_team FROM sports.data WHERE id = %s", (live_obj.sports_data_id,))
+                row = cur.fetchone()
+                if row:
+                    sport_prefix = (row[0] or "").upper()
+                    away = row[1] or ""
+                    home = row[2] or ""
+        except Exception:
+            pass
+        instruction = f"Live In-Play: {away} @ {home}" if away and home else f"Live In-Play: Game #{live_obj.sports_data_id}"
+        analysis_url = f"{base_url}/betsy/games/{live_obj.sports_data_id}/"
+
+    provider_name = live_obj.provider_label or live_obj.get_provider_display() or live_obj.provider
+    clean_text = extract_clean_response(live_obj.analysis_text or "")
+    score = score_from_text(clean_text)
+    score_str = f"{score:.1f}/10" if score is not None else ""
+
+    head_parts = ["⚡ LIVE IN-PLAY ANALYSIS:"]
+    if sport_prefix:
+        head_parts.append(sport_prefix)
+    head_parts.append(instruction)
+
+    msg_parts = [
+        " ".join(head_parts).strip(),
+        f"threshold: Triggered by {username} ({provider_name})",
+    ]
+    if live_obj.live_score:
+        msg_parts.append(f"live_score: {live_obj.live_score}")
+    if comments and str(comments).strip():
+        msg_parts.append(f"comments: {str(comments).strip()}")
+    if away and home:
+        msg_parts.append(f"matchup: {away} @ {home}")
+    if score_str:
+        msg_parts.append(f"ai_score: {score_str}")
+    if clean_text:
+        msg_parts.append(f"ai_summary: {clean_text}")
+    if analysis_url:
+        msg_parts.append(f"url: {analysis_url}")
+
+    return "\n".join(msg_parts)
+
+
+def post_live_analysis_to_slack(live_obj, username="user", comments=None, channel="betsy-live", base_url="https://betsy.gpt-bet.com"):
+    """
+    Posts a live in-play analysis card to Slack (defaulting to #betsy-live)
+    using post_slack.py with Slack Block Kit formatting.
+    """
+    message = build_live_in_play_alert_message(
+        live_obj, username=username, comments=comments, base_url=base_url
+    )
+    script_path = REPO_DIR / "post_slack.py"
+    cmd = [sys.executable, str(script_path), message, channel, "--alert"]
+    res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
+    if res.returncode != 0:
+        raise RuntimeError(f"post_slack failed (code {res.returncode}): {res.stderr or res.stdout}")
+    return {"ok": True, "channel": channel, "output": res.stdout}
+
+

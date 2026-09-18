@@ -280,9 +280,9 @@ def run_live_in_play_analysis(live_analysis_id):
         chat_url = ""
 
         if provider == LiveInPlayAnalysis.PROVIDER_DEEP_THINK:
-            analysis_text, chat_url = _execute_deep_think(live_obj, prompt)
+            analysis_text, chat_url = _execute_deep_think(live_obj, prompt, game_data=game_data)
         else:
-            analysis_text = _execute_cli_model(provider, prompt)
+            analysis_text = _execute_cli_model(provider, prompt, game_data=game_data)
 
         if not analysis_text:
             raise ValueError(f"No analysis text returned from {provider}.")
@@ -301,9 +301,57 @@ def run_live_in_play_analysis(live_analysis_id):
         live_obj.save(update_fields=["status", "error_message", "updated_at"])
 
 
-def _execute_cli_model(provider, prompt):
+def extract_clean_response(text, prompt=None):
     """
-    Executes one of the standard CLI/script AI providers (Gemini 3.8, GPT Sol 5.6, Claude Fable, Grok 4.6, GPT-OSS).
+    Extracts purely the AI analysis response, stripping any:
+    - Prepended banner headers: *== <Model>: ... ===*
+    - Echoed prompt content at the start of the output
+    """
+    if not text:
+        return ""
+    cleaned = str(text).strip()
+
+    # 1. Strip leading *== ... ===* banner if present (can be single or multi-line)
+    m = re.match(r"^\*==[\s\S]*?===\*\s*", cleaned)
+    if m:
+        cleaned = cleaned[m.end():].strip()
+
+    # 2. If prompt was echoed at the beginning of the text, strip it
+    if prompt:
+        p_clean = str(prompt).strip()
+        if cleaned.startswith(p_clean):
+            cleaned = cleaned[len(p_clean):].strip()
+
+        # Check if prompt instruction markers appear at the beginning and strip up to that point
+        markers = [
+            "4. Key Risks & In-Play Momentum Flags",
+            "Key Risks & In-Play Momentum Flags",
+            "4. Key Risks",
+        ]
+        for marker in markers:
+            if marker in cleaned:
+                idx = cleaned.find(marker)
+                tail = cleaned[idx + len(marker):].strip()
+                tail = re.sub(r"^[=:\*\s]+", "", tail).strip()
+                if len(tail) > 40:
+                    cleaned = tail
+                    break
+
+    # 3. Clean up any remaining leading banner artifacts like "*== " or trailing "===*"
+    cleaned = re.sub(r"^\*==[^\n]*\n+", "", cleaned).strip()
+
+    return cleaned
+
+
+def _execute_cli_model(provider, prompt, game_data=None):
+    """
+    Executes one of the standard CLI/script AI providers (Gemini 3.7, GPT Sol 5.6, Claude Fable, Grok 4.6, GPT-OSS).
+    Ensures:
+    - SKIP_SLACK=1 is set so output is never automatically posted to Slack.
+    - CUSTOM_PROMPT=prompt is passed in the environment.
+    - $1 is passed as a short descriptive game label (not the multi-thousand char prompt).
+    - answer_approval.html is preferred over approval.md to avoid banner header pollution.
+    - extract_clean_response() isolates purely the model's generated handicap.
     """
     provider_info = MODEL_PROVIDERS.get(provider)
     if not provider_info:
@@ -312,18 +360,38 @@ def _execute_cli_model(provider, prompt):
     provider_dir = REPO_DIR / provider_info["directory"]
     script_path = provider_dir / provider_info["script"]
 
-    # Write prompt to a temporary file in provider dir
+    # Short label for $1 so script banner does not paste the full prompt
+    away = (game_data or {}).get("away_team", "Away")
+    home = (game_data or {}).get("home_team", "Home")
+    sports_data_id = str((game_data or {}).get("sports_data_id", ""))
+    game_label = f"{away} @ {home} (Live In-Play)"
+
+    # Clean up any leftover outputs from prior runs
+    approval_file = provider_dir / "approval.md"
+    answer_file = provider_dir / "answer_approval.html"
+    for f in (approval_file, answer_file):
+        try:
+            if f.exists():
+                f.unlink()
+        except Exception:
+            pass
+
+    # Write prompt to a temporary file in provider dir as well
     prompt_file = provider_dir / f"live_prompt_{os.getpid()}.md"
     try:
         prompt_file.write_text(prompt, encoding="utf-8")
         timeout = provider_info.get("timeout", 900)
 
-        cmd = [str(script_path), prompt]
+        cmd = [str(script_path), game_label, sports_data_id, ""]
         env = dict(os.environ)
+        # CRITICAL: Do not post automatically to Slack on live in-play background runs
+        env["SKIP_SLACK"] = "1"
+        env["CUSTOM_PROMPT"] = prompt
 
         # Provider specific flags / model overrides
         if provider == "gemini_38":
-            env["AGY_MODEL"] = "gemini-3.8-flash"
+            env["AGY_MODEL"] = "gemini-3.7-flash"
+            env["AGY_EFFORT"] = "high"
         elif provider == "gpt_sol_56":
             env["OPENAI_MODEL"] = "gpt-5.6-sol"
         elif provider == "claude_fable":
@@ -342,22 +410,32 @@ def _execute_cli_model(provider, prompt):
         )
 
         output = proc.stdout or proc.stderr or ""
-        approval_file = provider_dir / "approval.md"
 
-        # Check approval.md if written by the script
-        if approval_file.exists() and approval_file.stat().st_size > 50:
+        # Prefer answer_approval.html (pure model output without perl-prepended header)
+        raw_text = ""
+        if answer_file.exists() and answer_file.stat().st_size > 50:
             try:
-                candidate_text = approval_file.read_text(encoding="utf-8", errors="replace")
-                if candidate_text.strip():
-                    return candidate_text.strip()
+                candidate = answer_file.read_text(encoding="utf-8", errors="replace").strip()
+                if candidate:
+                    raw_text = candidate
             except Exception:
                 pass
 
-        if proc.returncode != 0 and not output.strip():
-            raise RuntimeError(f"Process {script_path} failed with return code {proc.returncode}")
+        if not raw_text and approval_file.exists() and approval_file.stat().st_size > 50:
+            try:
+                candidate = approval_file.read_text(encoding="utf-8", errors="replace").strip()
+                if candidate:
+                    raw_text = candidate
+            except Exception:
+                pass
 
-        # Parse JSON or structured text if returned
-        return output.strip() or "Analysis complete."
+        if not raw_text:
+            if proc.returncode != 0 and not output.strip():
+                raise RuntimeError(f"Process {script_path} failed with return code {proc.returncode}")
+            raw_text = output.strip()
+
+        clean_text = extract_clean_response(raw_text, prompt=prompt)
+        return clean_text or "Analysis complete."
 
     finally:
         if prompt_file.exists():
@@ -367,7 +445,7 @@ def _execute_cli_model(provider, prompt):
                 pass
 
 
-def _execute_deep_think(live_obj, prompt):
+def _execute_deep_think(live_obj, prompt, game_data=None):
     """
     Executes Gemini Deep Think workflow via ProfileWorker if available,
     falling back to gemini3-free.sh with deep think prompt.
@@ -394,7 +472,8 @@ def _execute_deep_think(live_obj, prompt):
                     if poll_url:
                         chat_url = poll_url
                     if text:
-                        return text, chat_url
+                        clean_text = extract_clean_response(text, prompt=prompt)
+                        return clean_text, chat_url
                 if not text:
                     return "Deep Think analysis initiated in browser profile. Generating response...", chat_url
             finally:
@@ -404,5 +483,6 @@ def _execute_deep_think(live_obj, prompt):
         logger.warning(f"[live_in_play] ProfileWorker Deep Think fallback due to: {dt_exc}")
 
     # Fallback to gemini3-free.sh
-    output = _execute_cli_model("gemini_38", f"[GEMINI DEEP THINK IN-PLAY ANALYSIS]\n\n{prompt}")
-    return output, ""
+    output = _execute_cli_model("gemini_38", f"[GEMINI DEEP THINK IN-PLAY ANALYSIS]\n\n{prompt}", game_data=game_data)
+    clean_text = extract_clean_response(output, prompt=prompt)
+    return clean_text, ""

@@ -44,6 +44,9 @@ except Exception as e:
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached for side or total play and check player props or projections if available. Also evaluate derivative market value: check if an implied team total Over/Under or 1H/First 5 Innings wager provides better value than the full game line. Provide handicapping analysis. Return the complete final answer in this run."
+if [ -n "$CUSTOM_PROMPT" ]; then
+  FULL_PROMPT="$CUSTOM_PROMPT"
+fi
 
 python3 gpt-oss-120b.py "$FULL_PROMPT" "${LOCAL_FILES[@]}"
 

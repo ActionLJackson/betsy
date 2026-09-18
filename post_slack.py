@@ -76,6 +76,7 @@ CHANNEL_ID_MAP = {
     "betsy-knn": "C02L4QT5GGZ",
     "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
+    "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "#betsy-live"),
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
@@ -334,28 +335,28 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
     )
 
     side_match = re.match(
-        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     total_match = re.match(
-        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     inst_match = re.match(
-        r"(?P<instruction>(?:Take|VSiN Pick)\s+[^:\n]+?)"
+        r"(?P<instruction>(?:Take|VSiN Pick|Live In-Play:?)\s+[^:\n]+?)"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
@@ -389,6 +390,7 @@ def parse_alert_line(line):
 
     patterns = {
         "matchup": r"\bmatchup:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "live_score": r"\blive_score:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "cash": r"(?<!spread )(?<!total )\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
@@ -493,6 +495,8 @@ def format_alert_card_title(pick):
 def format_alert_card_text(pick):
     lines = [format_alert_card_title(pick)]
 
+    if pick.get("live_score"):
+        lines.append(f"*Live Score:* {slack_escape(pick['live_score'])}")
     if pick.get("threshold"):
         th_val = format_threshold_link(pick["threshold"])
         lines.append(f"*Threshold:* {slack_escape(th_val)}")
@@ -583,6 +587,8 @@ def build_pick_fields(pick):
             # Inline formatting without newline for space efficiency
             fields.append(field_mrkdwn(f"*{label}:* {slack_escape(value)}"))
 
+    add_field("Live Score", pick.get("live_score"))
+    add_field("Comments", pick.get("comments"))
     add_field("Threshold", pick.get("threshold"))
     add_field("Volume", pick.get("volume"))
 
@@ -711,6 +717,12 @@ def split_alert_message(message):
     body = message.strip()
 
     prefixes = [
+        ("⚡ LIVE IN-PLAY ANALYSIS!:", "⚡ Live In-Play Analysis!"),
+        ("⚡ LIVE IN-PLAY ANALYSIS:", "⚡ Live In-Play Analysis"),
+        ("⚡ LIVE IN-PLAY ALERT!:", "⚡ Live In-Play Alert!"),
+        ("⚡ LIVE IN-PLAY ALERT:", "⚡ Live In-Play Alert"),
+        ("LIVE IN-PLAY ANALYSIS!:", "⚡ Live In-Play Analysis!"),
+        ("LIVE IN-PLAY ANALYSIS:", "⚡ Live In-Play Analysis"),
         ("🌳 🎾 DECISION TREE ALERT!:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 🎾 DECISION TREE ALERT:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
@@ -735,7 +747,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -909,6 +921,9 @@ def build_alert_blocks(message, channel_name=None):
     title, lines = split_alert_message(message)
     count = len(lines)
 
+    is_live_in_play = bool(
+        re.search(r"\b(?:live\s*in-?play)\b|⚡", message, re.IGNORECASE)
+    )
     is_decision_tree = bool(
         re.search(r"\b(?:decision\s*tree|dt|leaf)\b|🌳|🌲", message, re.IGNORECASE)
     )
@@ -917,7 +932,16 @@ def build_alert_blocks(message, channel_name=None):
     )
 
     blocks = []
-    if is_decision_tree:
+    if is_live_in_play:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "⚡ Live In-Play Analysis",
+                "emoji": True,
+            },
+        })
+    elif is_decision_tree:
         blocks.append({
             "type": "header",
             "text": {
@@ -952,17 +976,36 @@ def build_alert_blocks(message, channel_name=None):
             super_ai_score = pick.get("super_ai_score")
             ai_summary = pick.get("ai_summary")
             if ai_score or super_ai_score or ai_summary:
-                analysis_lines = []
+                header_title = "*⚡ Live In-Play Analysis:*" if is_live_in_play else "*Average AI & Analysis:*"
                 score_tag = f" {ai_score}" if ai_score else ""
                 if super_ai_score:
                     score_tag += f" | *Super Grok/Fable:* {super_ai_score}"
-                analysis_lines.append(f"*Average AI & Analysis:*{score_tag}")
-                if ai_summary:
-                    analysis_lines.append(ai_summary)
-                blocks.append({
-                    "type": "section",
-                    "text": mrkdwn("\n".join(analysis_lines))
-                })
+                header_line = f"{header_title}{score_tag}"
+
+                summary_text = (ai_summary or "").strip()
+                full_analysis_text = f"{header_line}\n{summary_text}".strip() if summary_text else header_line
+
+                # Slack Block Kit section text must not exceed 3,000 characters.
+                # Chunk safely to stay within limits.
+                chunk_size = 2800
+                if len(full_analysis_text) <= 3000:
+                    blocks.append({
+                        "type": "section",
+                        "text": mrkdwn(full_analysis_text)
+                    })
+                else:
+                    blocks.append({
+                        "type": "section",
+                        "text": mrkdwn(full_analysis_text[:chunk_size])
+                    })
+                    rem = full_analysis_text[chunk_size:]
+                    while rem:
+                        chunk = rem[:chunk_size]
+                        rem = rem[chunk_size:]
+                        blocks.append({
+                            "type": "section",
+                            "text": mrkdwn(chunk)
+                        })
 
             if pick.get("vsin"):
                 vsin_text = format_vsin_picks_alert(pick["vsin"], url=pick.get("url", ""))

@@ -319,7 +319,23 @@
                         <pre class="model-analysis-text" style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">{{ item.analysis_text }}</pre>
                     {% endif %}
 
-                    {% if item.chat_url %}
+                    {% if item.status == "complete" and item.analysis_text %}
+                        <div style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                            <button
+                                type="button"
+                                class="slack-post-button"
+                                data-post-live-slack-trigger
+                                data-live-analysis-id="{{ item.id }}"
+                                data-post-live-slack-url="{% url 'post_live_in_play_to_slack' item.id %}"
+                                data-provider-label="{{ item.get_provider_display|default:item.provider }}"
+                                data-live-score="{{ item.live_score|default:'' }}"
+                                style="background: rgba(147, 51, 234, 0.2); border: 1px solid rgba(168, 85, 247, 0.5); color: #d8b4fe; font-size: 0.78rem; font-weight: 700; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;"
+                            >📢 Post to #betsy-live</button>
+                            {% if item.chat_url %}
+                                <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
+                            {% endif %}
+                        </div>
+                    {% elif item.chat_url %}
                         <div style="margin-top: 0.75rem;">
                             <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
                         </div>
@@ -574,10 +590,43 @@
             </footer>
         </div>
     </div>
+
+    <!-- Live In-Play Slack Post Modal -->
+    <div class="slack-modal-backdrop" id="live-slack-post-modal" hidden>
+        <div class="slack-modal-card" role="dialog" aria-modal="true" aria-labelledby="live-slack-modal-title">
+            <header class="slack-modal-header">
+                <div class="slack-modal-title-row">
+                    <span class="slack-modal-icon">⚡</span>
+                    <h3 id="live-slack-modal-title">Post Live In-Play Analysis to #betsy-live</h3>
+                </div>
+                <button type="button" class="slack-modal-close" data-live-modal-close aria-label="Close">&times;</button>
+            </header>
+            <div class="slack-modal-body">
+                <div class="slack-modal-preview">
+                    <span class="pill pill-green" id="live-modal-sport">{{ game.sport_prefix|default:snapshot.sport_name }}</span>
+                    <strong id="live-modal-matchup">{{ snapshot.selection_text|default:game.matchup_display }}</strong>
+                    <span class="slack-modal-meta">Model: <strong id="live-modal-model">Claude Fable</strong></span>
+                    <span class="slack-modal-meta" id="live-modal-score-wrap">Score: <strong id="live-modal-score"></strong></span>
+                </div>
+                <label for="live-slack-modal-comments" class="slack-modal-label">Additional Comments (Optional):</label>
+                <textarea
+                    id="live-slack-modal-comments"
+                    class="slack-modal-textarea"
+                    rows="4"
+                    placeholder="Type any additional comments you want #betsy-live channel members to see...."
+                ></textarea>
+                <div class="slack-modal-error" data-live-modal-error hidden></div>
+            </div>
+            <footer class="slack-modal-footer">
+                <button type="button" class="link-button" data-live-modal-cancel>Cancel</button>
+                <button type="button" class="slack-modal-submit" data-live-modal-submit style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7;">Post to #betsy-live</button>
+            </footer>
+        </div>
+    </div>
     {% endif %}
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'sports/analysis.js' %}?v=20260903-delete-admin-1"></script>
+<script src="{% static 'sports/analysis.js' %}?v=20260917-live-in-play-slack-1"></script>
 {% endblock %}

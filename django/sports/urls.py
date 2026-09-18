@@ -104,6 +104,11 @@ urlpatterns = [
         name='delete_live_in_play_item',
     ),
     path(
+        'api/live-in-play/<int:analysis_id>/post-slack/',
+        views.post_live_in_play_to_slack,
+        name='post_live_in_play_to_slack',
+    ),
+    path(
         'api/ops/status/',
         views.ops_health_summary,
         name='ops_health_summary',

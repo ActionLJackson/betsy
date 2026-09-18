@@ -2761,6 +2761,54 @@ def post_analysis_to_slack(request, snapshot_id):
 
 @login_required
 @require_POST
+def post_live_in_play_to_slack(request, analysis_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+    from sports.models import LiveInPlayAnalysis
+    from sports.analysis import post_live_analysis_to_slack
+
+    live_obj = get_object_or_404(LiveInPlayAnalysis, pk=analysis_id)
+    if live_obj.status != LiveInPlayAnalysis.STATUS_COMPLETE or not (live_obj.analysis_text or "").strip():
+        return JsonResponse(
+            {"ok": False, "error": "Live in-play analysis must be completed before posting to Slack."},
+            status=400,
+        )
+
+    comments = request.POST.get("comments")
+    channel = request.POST.get("channel") or "betsy-live"
+    if request.body:
+        try:
+            body_json = json.loads(request.body.decode("utf-8"))
+            if "comments" in body_json and body_json.get("comments"):
+                comments = body_json.get("comments")
+            if "channel" in body_json and body_json.get("channel"):
+                channel = body_json.get("channel")
+        except Exception:
+            pass
+
+    username = request.user.get_username() if request.user and request.user.is_authenticated else "user"
+    base_url = request.build_absolute_uri("/").rstrip("/")
+
+    try:
+        post_live_analysis_to_slack(
+            live_obj,
+            username=username,
+            comments=comments,
+            channel=channel,
+            base_url=base_url,
+        )
+        return JsonResponse({
+            "ok": True,
+            "message": f"Successfully posted live in-play analysis to #{channel}!",
+            "channel": channel,
+        })
+    except Exception as exc:
+        logger.exception(f"Error posting live in-play analysis {analysis_id} to slack: {exc}")
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
 def run_live_in_play(request, snapshot_id):
     if not is_vip_user(request.user, request):
         return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)

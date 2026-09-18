@@ -21,6 +21,9 @@ if [ -n "$PIKKIT_FILE" ]; then
 fi
 
 FULL_PROMPT="$GAME : Combine the betting split data attached (if its a side or total play) and check player props or projections if available. Also evaluate derivative market value: check if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Provide handicapping analysis. Return the complete final answer in this run. Do not say you need to do more work, check back later, or get back to me; if a piece of external information is unavailable, state the assumption and finish the analysis."
+if [ -n "$CUSTOM_PROMPT" ]; then
+  FULL_PROMPT="$CUSTOM_PROMPT"
+fi
 CLAUDE_SYSTEM_PROMPT="You are running inside Slack automation. Produce the final handicapping analysis in one response. Do not defer, promise future work, or ask the user to wait. If external information is unavailable, use the attached context and clearly state the assumption."
 rm -f answer_approval.html approval.md
 

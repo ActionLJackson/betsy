@@ -113,14 +113,12 @@ Rating Guidelines for Prediction Score (1 to 10):
 - If you strongly agree this is a high-value bet (Prediction Score >= 7.5), append the keyword MAD_GOOD_BET on a new line at the very end.
 - If you strongly disagree enough to bet the opposite (Prediction Score <= 2.5), append the keyword VERY_BAD_BET on a new line at the very end."
 
+if [ -n "$CUSTOM_PROMPT" ]; then
+  FULL_PROMPT="$CUSTOM_PROMPT"
+fi
+
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
-# COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
-# for f in "${LOCAL_FILES[@]}"; do
-#   if [ -f "$f" ]; then
-#     COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
-#   fi
-# done
 
 # Check if agy CLI executable is available
 AGY_BIN="${AGY_BIN:-agy}"
@@ -132,12 +130,16 @@ fi
 
 if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   echo "Using Antigravity CLI (agy) for Gemini analysis..."
-  COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
-  for f in "${LOCAL_FILES[@]}"; do
-    if [ -f "$f" ]; then
-      COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
-    fi
-  done
+  if [ -n "$CUSTOM_PROMPT" ]; then
+    COMBINED_PROMPT="$FULL_PROMPT"
+  else
+    COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Here is the context data:"
+    for f in "${LOCAL_FILES[@]}"; do
+      if [ -f "$f" ]; then
+        COMBINED_PROMPT="$COMBINED_PROMPT"$'\n\n'"--- $(basename "$f") ---"$'\n'"$(cat "$f")"
+      fi
+    done
+  fi
   
   AGY_MODEL="${AGY_MODEL:-gemini-3.7-flash}"
   if [ "$AGY_MODEL" = "gemini-3.7" ]; then

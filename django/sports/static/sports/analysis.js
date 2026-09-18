@@ -334,11 +334,25 @@ function renderLiveInPlayAnalyses(analyses) {
             <pre class="model-analysis-text" style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">${item.analysis_text}</pre>
         ` : '';
 
-        const chatUrlHtml = item.chat_url ? `
+        const actionsHtml = (item.status === "complete" && item.analysis_text) ? `
+            <div style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                <button
+                    type="button"
+                    class="slack-post-button"
+                    data-post-live-slack-trigger
+                    data-live-analysis-id="${item.id}"
+                    data-post-live-slack-url="/betsy/api/live-in-play/${item.id}/post-slack/"
+                    data-provider-label="${item.provider_label || item.provider}"
+                    data-live-score="${item.live_score || ''}"
+                    style="background: rgba(147, 51, 234, 0.2); border: 1px solid rgba(168, 85, 247, 0.5); color: #d8b4fe; font-size: 0.78rem; font-weight: 700; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;"
+                >📢 Post to #betsy-live</button>
+                ${item.chat_url ? `<a class="link-button" href="${item.chat_url}" target="_blank" rel="noopener">Open Gemini conversation</a>` : ''}
+            </div>
+        ` : (item.chat_url ? `
             <div style="margin-top: 0.75rem;">
                 <a class="link-button" href="${item.chat_url}" target="_blank" rel="noopener">Open Gemini conversation</a>
             </div>
-        ` : '';
+        ` : '');
 
         const deleteItemHtml = isAdmin ? `
             <button
@@ -373,7 +387,7 @@ function renderLiveInPlayAnalyses(analyses) {
                 </div>
                 ${progressHtml}
                 ${textHtml}
-                ${chatUrlHtml}
+                ${actionsHtml}
             </article>
         `;
     }).join("");
@@ -507,6 +521,45 @@ function closeSlackModal() {
     const modal = document.getElementById("slack-post-modal");
     if (!modal) return;
     modal.hidden = true;
+}
+
+let currentLivePostUrl = "";
+
+function openLiveSlackModal(triggerBtn) {
+    const modal = document.getElementById("live-slack-post-modal");
+    if (!modal) return;
+    currentLivePostUrl = triggerBtn.dataset.postLiveSlackUrl || "";
+    const modelSpan = document.getElementById("live-modal-model");
+    if (modelSpan) modelSpan.textContent = triggerBtn.dataset.providerLabel || "AI Model";
+    const scoreSpan = document.getElementById("live-modal-score");
+    const scoreWrap = document.getElementById("live-modal-score-wrap");
+    if (scoreSpan && triggerBtn.dataset.liveScore) {
+        scoreSpan.textContent = triggerBtn.dataset.liveScore;
+        if (scoreWrap) scoreWrap.style.display = "inline";
+    } else if (scoreWrap) {
+        scoreWrap.style.display = "none";
+    }
+    const textarea = document.getElementById("live-slack-modal-comments");
+    if (textarea) textarea.value = "";
+    const errorBox = modal.querySelector("[data-live-modal-error]");
+    if (errorBox) {
+        errorBox.hidden = true;
+        errorBox.textContent = "";
+    }
+    const submitBtn = modal.querySelector("[data-live-modal-submit]");
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Post to #betsy-live";
+    }
+    modal.hidden = false;
+    if (textarea) textarea.focus();
+}
+
+function closeLiveSlackModal() {
+    const modal = document.getElementById("live-slack-post-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    currentLivePostUrl = "";
 }
 
 document.addEventListener("click", async (event) => {
@@ -746,12 +799,86 @@ document.addEventListener("click", async (event) => {
                 errorBox.hidden = false;
             }
         }
+        return;
+    }
+
+    const liveTrigger = event.target.closest("[data-post-live-slack-trigger]");
+    if (liveTrigger) {
+        event.preventDefault();
+        if (liveTrigger.disabled) return;
+        openLiveSlackModal(liveTrigger);
+        return;
+    }
+
+    const liveModalClose = event.target.closest("[data-live-modal-close], [data-live-modal-cancel]");
+    if (liveModalClose) {
+        event.preventDefault();
+        closeLiveSlackModal();
+        return;
+    }
+
+    const liveModal = document.getElementById("live-slack-post-modal");
+    if (liveModal && event.target === liveModal) {
+        closeLiveSlackModal();
+        return;
+    }
+
+    const liveSubmitBtn = event.target.closest("[data-live-modal-submit]");
+    if (liveSubmitBtn) {
+        event.preventDefault();
+        const postUrl = currentLivePostUrl;
+        if (!postUrl) {
+            const errorBox = liveModal ? liveModal.querySelector("[data-live-modal-error]") : null;
+            if (errorBox) {
+                errorBox.textContent = "Live post URL unavailable.";
+                errorBox.hidden = false;
+            }
+            return;
+        }
+
+        const textarea = document.getElementById("live-slack-modal-comments");
+        const comments = textarea ? textarea.value.trim() : "";
+        const errorBox = liveModal ? liveModal.querySelector("[data-live-modal-error]") : null;
+        if (errorBox) {
+            errorBox.hidden = true;
+            errorBox.textContent = "";
+        }
+
+        liveSubmitBtn.disabled = true;
+        liveSubmitBtn.textContent = "Posting to #betsy-live...";
+
+        try {
+            const response = await fetch(postUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                    "X-CSRFToken": analysisCookie("csrftoken")
+                },
+                body: JSON.stringify({ comments: comments, channel: "betsy-live" })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.ok) {
+                throw new Error(data.error || "Failed to post to #betsy-live.");
+            }
+            closeLiveSlackModal();
+            showPageMessage(data.message || "📢 Successfully posted live in-play analysis to #betsy-live!");
+        } catch (err) {
+            liveSubmitBtn.disabled = false;
+            liveSubmitBtn.textContent = "Post to #betsy-live";
+            if (errorBox) {
+                errorBox.textContent = err.message || "An unexpected error occurred.";
+                errorBox.hidden = false;
+            }
+        }
+        return;
     }
 });
 
 document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
         closeSlackModal();
+        closeLiveSlackModal();
     }
 });
 
