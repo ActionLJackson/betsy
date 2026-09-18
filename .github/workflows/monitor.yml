@@ -1,9 +1,9 @@
 name: Scheduled Monitor & State Backup
 
 on:
-  schedule:
-    # Peak hours (11:00 AM - 1:00 AM EDT / 15:00 - 05:00 UTC): Every 15 minutes
-    - cron: '*/30 * * * *'
+  # Schedule disabled: now running via Betsy local cron
+  # schedule:
+  #   - cron: '*/30 * * * *'
   workflow_dispatch:
       
 concurrency:
