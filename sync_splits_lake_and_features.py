@@ -75,7 +75,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
     where_clauses = [
         "d.sharpapi_id IS NOT NULL",
-        "(d.is_final IS TRUE OR d.status IN ('finished', 'closed') OR d.date <= CURRENT_TIMESTAMP)"
+        "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '15 minutes')"
     ]
     params = []
 
