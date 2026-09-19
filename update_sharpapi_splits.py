@@ -429,9 +429,9 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 live_spread or live_moneyline,
                 pre_spread_juice_mgm, pre_total_juice_mgm, pre_ml_mgm,
                 pre_spread_line_mgm, pre_total_line_mgm, pre_ml_mgm,
-                live_spread_juice or pre_spread_juice_mgm,
-                live_total_juice or pre_total_juice_mgm,
-                live_moneyline or pre_ml_mgm,
+                pre_spread_juice_mgm,
+                pre_total_juice_mgm,
+                pre_ml_mgm,
                 db_id
             )
             if not dry_run:

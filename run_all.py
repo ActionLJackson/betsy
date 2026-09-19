@@ -107,7 +107,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, use_legacy_start_times=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -158,11 +158,15 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             bg_state["pikkit"] = entry
         pikkit_bg = entry
 
+    start_times_script = "update_game_start_times.py" if use_legacy_start_times else "update_sharpapi_start_times.py"
+    start_times_log = "update_game_start_times.log" if use_legacy_start_times else "update_sharpapi_start_times.log"
+    start_times_name = "Game Start Times (Legacy Sofascore/Gemini)" if use_legacy_start_times else "SharpAPI Start Times & Status Update"
+
     primary_tasks = [
         {
-            "name": "Game Start Times & Status Update",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
-            "log": "update_game_start_times.log",
+            "name": start_times_name,
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, start_times_script), "--today"],
+            "log": start_times_log,
         },
         {
             "name": "SharpAPI Splits & Live Odds Monitor",
@@ -238,6 +242,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
     parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
     parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping (disabled by default; SharpAPI is active).")
+    parser.add_argument("--use-legacy-start-times", action="store_true", help="Use legacy update_game_start_times.py (Sofascore/Gemini) instead of SharpAPI.")
     args = parser.parse_args()
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
@@ -252,14 +257,28 @@ def main():
         bg_state = {}
         while True:
             cycle_start = time.monotonic()
-            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, bg_state=bg_state, enable_vsin=args.enable_vsin)
+            run_cycle(
+                repo_dir, env,
+                force_morning=args.force_morning,
+                dry_run=args.dry_run,
+                bg_state=bg_state,
+                enable_vsin=args.enable_vsin,
+                use_legacy_start_times=args.use_legacy_start_times
+            )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
             next_run_time = datetime.datetime.now() + datetime.timedelta(seconds=sleep_duration)
             print(f"\n⏳ Cycle took {elapsed:.1f}s. Sleeping {sleep_duration:.1f}s until next run at {next_run_time.strftime('%I:%M:%S %p')}...\n")
             time.sleep(sleep_duration)
     else:
-        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, wait_for_bg=args.wait_pikkit, enable_vsin=args.enable_vsin)
+        run_cycle(
+            repo_dir, env,
+            force_morning=args.force_morning,
+            dry_run=args.dry_run,
+            wait_for_bg=args.wait_pikkit,
+            enable_vsin=args.enable_vsin,
+            use_legacy_start_times=args.use_legacy_start_times
+        )
 
 
 if __name__ == "__main__":
