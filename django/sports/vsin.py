@@ -400,6 +400,8 @@ def start_background_vsin_scheduler():
 
             try:
                 # Check SQL for active started games (date <= NOW() and is_final != True) before hitting live score APIs
+                if str(repo_dir) not in sys.path:
+                    sys.path.insert(0, str(repo_dir))
                 import update_live_scores as uls
                 if uls.has_active_started_games():
                     print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
