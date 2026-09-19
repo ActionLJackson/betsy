@@ -60,14 +60,27 @@ sys.path.insert(0, repo_root)
 
 django_mod = ModuleType("django")
 django_db = ModuleType("django.db")
-try:
-    real_conn = psycopg2.connect("dbname=sports user=postgres host=localhost port=5432")
-except Exception:
-    real_conn = psycopg2.connect("dbname=sports")
-django_db.connection = real_conn
-django_mod.db = django_db
-sys.modules["django"] = django_mod
-sys.modules["django.db"] = django_db
+real_conn = None
+if os.environ.get("SPORTS_DB_DSN"):
+    try:
+        real_conn = psycopg2.connect(os.environ["SPORTS_DB_DSN"])
+    except Exception:
+        pass
+
+if real_conn is None:
+    try:
+        real_conn = psycopg2.connect("dbname=sports user=postgres host=localhost port=5432")
+    except Exception:
+        try:
+            real_conn = psycopg2.connect("dbname=sports")
+        except Exception:
+            real_conn = None
+
+if real_conn is not None:
+    django_db.connection = real_conn
+    django_mod.db = django_db
+    sys.modules["django"] = django_mod
+    sys.modules["django.db"] = django_db
 for m in ["django.utils", "django.utils.timezone", "django.conf", "sports.models"]:
     sys.modules[m] = MagicMock()
 
