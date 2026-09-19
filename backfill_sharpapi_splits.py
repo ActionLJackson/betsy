@@ -6,13 +6,13 @@ Backfills missing betting splits (DraftKings, Circa Sports, BetMGM) in sports.da
 Strict Rules & Strategy:
 1. Queries candidate games from PostgreSQL sports.data that have missing DraftKings, Circa, or BetMGM splits.
 2. Checks /api/v1/splits first for current or recent reported records.
-3. Pre-discovers completed and upcoming events across leagues via /api/v1/events to map exact SharpAPI event IDs.
+3. Pre-discovers completed and upcoming events across leagues via /api/v1/events (with strict date matching).
 4. If not found or missing requested books, queries the Splits History API:
    /api/v1/splits/history?event_id={eid}
-   Takes the LAST REPORTED RECORD (latest snapshot) for each sportsbook (draftkings, circa, betmgm).
+   Paginates through history and captures the TRUE CLOSING RECORD right at kickoff (ts <= kickoff + 15 min).
 5. Compares with what is currently stored in sports.data:
    - ONLY updates the DB if the DB field is NULL.
-   - If the DB field is NOT NULL and differs from SharpAPI:
+   - If the DB field is NOT NULL and differs from SharpAPI closing snapshot:
      - Prints the discrepancy to stdout.
      - Records the discrepancy (game id, date, sport, teams, column, DB value, Sharp value, event_id, cache_file)
        into a CSV file.
@@ -266,9 +266,13 @@ def discover_recent_events(api_key):
                     for item in r.json().get("data") or []:
                         eid = item.get("id")
                         if eid:
+                            # Extract date string from event_id or start_time
+                            m = re.search(r"(\d{4}-\d{2}-\d{2})", eid)
+                            ev_date = m.group(1) if m else ""
                             discovered.append({
                                 "id": eid,
                                 "league": lg,
+                                "date": ev_date,
                                 "away": (item.get("away_team") or "").lower().strip(),
                                 "home": (item.get("home_team") or "").lower().strip(),
                                 "start_time": item.get("start_time") or item.get("completed_at")
@@ -282,59 +286,90 @@ def discover_recent_events(api_key):
 _HISTORY_CACHE = {}
 
 
-def fetch_splits_history_for_eid(api_key, eid, cache_dir):
+def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
     """
-    Query /api/v1/splits/history?event_id={eid}.
-    Caches the full history response in .json.gz format and returns (latest_by_book, cache_filepath).
+    Query /api/v1/splits/history?event_id={eid} with pagination.
+    Collects full history, caches it in .json.gz format, and extracts the TRUE CLOSING SNAPSHOT
+    right at/before kickoff (ts <= kickoff_utc + 15 min).
     """
     if eid in _HISTORY_CACHE:
         return _HISTORY_CACHE[eid]
 
     headers = {"X-API-Key": api_key}
+    kickoff_utc = game_date_eastern.replace(tzinfo=ZoneInfo("America/New_York")).astimezone(ZoneInfo("UTC"))
+    kickoff_buffer = kickoff_utc + dt.timedelta(minutes=15)
+
     try:
-        resp = requests.get(f"{API_BASE_URL}/splits/history?event_id={eid}", headers=headers, timeout=12)
+        all_records = []
+        cur_start = None
 
-        remaining = resp.headers.get("X-Ratelimit-Remaining")
-        if remaining and int(remaining) < 5:
-            print(f"⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
-            time.sleep(2)
+        # Fetch all snapshots from opening to closing
+        for _ in range(15):
+            params = {"event_id": eid, "limit": 200}
+            if cur_start:
+                params["start_time"] = cur_start
+            resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=params, timeout=12)
 
-        if resp.status_code != 200:
+            remaining = resp.headers.get("X-Ratelimit-Remaining")
+            if remaining and int(remaining) < 5:
+                print(f"⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
+                time.sleep(2)
+
+            if resp.status_code != 200:
+                break
+
+            items = resp.json().get("data") or []
+            if not items:
+                break
+
+            all_records.extend(items)
+            last_ts = items[-1].get("ts")
+            if len(items) < 200 or last_ts == cur_start:
+                break
+            cur_start = last_ts
+
+        if not all_records:
             _HISTORY_CACHE[eid] = (None, None)
             return None, None
 
-        payload = resp.json()
-        data = payload.get("data") or []
-        if not data:
-            _HISTORY_CACHE[eid] = (None, None)
-            return None, None
-
-        # Cache full history records into .json.gz file
+        # Cache complete lifecycle history into .json.gz file
         safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(eid))
         cache_payload = {
             "event_id": eid,
             "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "record_count": len(data),
-            "data": data
+            "record_count": len(all_records),
+            "data": all_records
         }
         cache_file = cache_json_gz(cache_dir, f"splits_history_{safe_eid}.json.gz", cache_payload)
 
-        # Group snapshots by book
-        by_book = {}
-        for item in data:
+        # Filter for snapshots before or right at kickoff
+        pregame_records = []
+        for x in all_records:
+            ts_str = x.get("ts")
+            if ts_str:
+                try:
+                    ts_dt = dt.datetime.fromisoformat(ts_str)
+                    if ts_dt <= kickoff_buffer:
+                        pregame_records.append(x)
+                except Exception:
+                    pregame_records.append(x)
+            else:
+                pregame_records.append(x)
+
+        # If all records occurred after kickoff_buffer, fall back to all records
+        records_to_use = pregame_records if pregame_records else all_records
+
+        # Group pregame snapshots by book and pick the latest pregame snapshot for each book
+        closing_by_book = {}
+        for item in records_to_use:
             book = (item.get("book") or item.get("sportsbook") or "").lower()
             if book:
-                by_book.setdefault(book, []).append(item)
+                closing_by_book[book] = item
 
-        # Pick the latest reported snapshot for each book
-        latest_by_book = {}
-        for book, snapshots in by_book.items():
-            latest_by_book[book] = snapshots[-1]
-
-        res = (latest_by_book, cache_file)
+        res = (closing_by_book, cache_file)
         _HISTORY_CACHE[eid] = res
         return res
-    except Exception:
+    except Exception as e:
         _HISTORY_CACHE[eid] = (None, None)
         return None, None
 
@@ -387,8 +422,8 @@ def construct_possible_eids(sport, away_team, home_team, game_date):
 def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_date, splits_pool, discovered_events, cache_dir):
     """
     Find splits using:
-    1. Current live splits pool
-    2. Exact pre-discovered events map from /events
+    1. Current live splits pool (if game is today/upcoming)
+    2. Exact pre-discovered events map from /events (strictly matching date and teams)
     3. Targeted candidate event ID lookups in /splits/history
     """
     date_str = game_date.strftime("%Y-%m-%d")
@@ -419,13 +454,14 @@ def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_dat
     if "draftkings" in resolved_books and "circa" in resolved_books and "betmgm" in resolved_books:
         return resolved_books, matched_eid, cache_filepath
 
-    # 2. Check pre-discovered events map
+    # 2. Check pre-discovered events map (STRICT DATE MATCHING)
     target_league = "ncaaf" if norm_sport in ("CFB", "NCAAF") else norm_sport.lower()
     away_lookup = MLB_CODE_TO_NAME.get(away_team, away_team.lower()) if norm_sport == "MLB" else clean_team_name(away_team).lower()
     home_lookup = MLB_CODE_TO_NAME.get(home_team, home_team.lower()) if norm_sport == "MLB" else clean_team_name(home_team).lower()
 
     for ev in discovered_events:
-        if ev["league"] == target_league:
+        # STRICT: Must match target league and game date!
+        if ev["league"] == target_league and (ev.get("date") == date_str or date_str in ev["id"]):
             e_a = ev["away"]
             e_h = ev["home"]
             matched = False
@@ -435,7 +471,7 @@ def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_dat
                 matched = True
             if matched:
                 matched_eid = ev["id"]
-                hist_data, cf = fetch_splits_history_for_eid(api_key, matched_eid, cache_dir)
+                hist_data, cf = fetch_closing_splits_for_eid(api_key, matched_eid, game_date, cache_dir)
                 if hist_data:
                     cache_filepath = cf
                     for book, snap in hist_data.items():
@@ -451,7 +487,7 @@ def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_dat
     # 3. If still missing, query candidate event IDs
     possible_eids = construct_possible_eids(sport, away_team, home_team, game_date)
     for eid in possible_eids:
-        hist_data, cf = fetch_splits_history_for_eid(api_key, eid, cache_dir)
+        hist_data, cf = fetch_closing_splits_for_eid(api_key, eid, game_date, cache_dir)
         if hist_data:
             matched_eid = eid
             cache_filepath = cf
