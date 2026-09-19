@@ -824,8 +824,10 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                         print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                         result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 6. Pikkit targeted fallback if event has pk_id
-        if not result and pk_id and pk_id.strip() and not pikkit:
+        # 6. Pikkit targeted fallback if event has pk_id (for other sports only)
+        if not result and pk_id and pk_id.strip() and not pikkit and g_sport_up not in (
+            'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'
+        ):
             try:
                 if pikkit_source is None:
                     pikkit_source = PikkitScoreSource(conn)

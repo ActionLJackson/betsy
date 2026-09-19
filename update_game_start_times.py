@@ -1227,8 +1227,11 @@ def main():
                     print(f"   [Sofascore] Searching Sofascore API...")
                     result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
-            # 4. agy CLI Fallback for unmapped games (e.g. CFB/CBB small schools, Tennis; excluding major pro leagues, Asian baseball, and high-volume soccer)
-            if not result and not args.no_agy and not is_soccer and sport_prefix not in ('MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE'):
+            # 4. agy CLI Fallback for unmapped games (e.g. CBB small schools; excluding CFB, UFC, TEN, MLB, and major pro leagues)
+            if not result and not args.no_agy and not is_soccer and sport_prefix not in (
+                'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
+                'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
+            ):
                 print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {args.agy_model}, effort: {args.agy_effort})...")
                 result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations, model=args.agy_model, effort=args.agy_effort)
 
