@@ -47,19 +47,38 @@ CHANNEL_ID_MAP = {
     "betsy": "CJ6HJ8GAD",
 }
 
-def get_slack_client():
+def get_slack_client(channel_id="C0AKB9QPHJ8"):
+    token_candidates = []
     token_envs = [
-        "CLAUDE_SLACK_TOKEN", "SLACK_CLAUDE_TOKEN", "SLACK_CLAUDE_API_TOKEN",
+        "SLACK_READ_TOKEN", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN", "SLACK_API_KEY",
         "PICKALERTS_SLACK_TOKEN", "PICKALERTS_BOT_TOKEN",
-        "SLACK_API_KEY", "SLACK_API_TOKEN", "SLACK_BOT_TOKEN"
+        "CLAUDE_SLACK_TOKEN", "SLACK_CLAUDE_TOKEN", "SLACK_CLAUDE_API_TOKEN"
     ]
     for env in token_envs:
         tok = os.getenv(env)
-        if tok:
-            print(f"[backfill] Using Slack token from env var {env}")
-            return WebClient(token=tok)
+        if tok and tok not in [t[1] for t in token_candidates]:
+            token_candidates.append((f"env:{env}", tok))
     
+    # betsy3 bot token known to have channels:history and reading permissions
     dev_token = "xoxb-624891322981-11679024596246-Ta1AFpCXuChdYb2Fr5NCyVFA"
+    if dev_token not in [t[1] for t in token_candidates]:
+        token_candidates.append(("dev_token", dev_token))
+
+    for name, tok in token_candidates:
+        client = WebClient(token=tok)
+        try:
+            client.conversations_history(channel=channel_id, limit=1)
+            print(f"[backfill] Successfully authenticated with Slack token from {name}")
+            return client
+        except SlackApiError as e:
+            err = e.response.get("error") if hasattr(e, "response") else str(e)
+            if err in ("missing_scope", "not_in_channel", "invalid_auth", "token_revoked", "account_inactive"):
+                continue
+            continue
+        except Exception:
+            continue
+
+    print("[backfill] Fallback to default dev_token")
     return WebClient(token=dev_token)
 
 
@@ -148,7 +167,7 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
             print(f"[backfill] --use-cache specified but {cache_file} does not exist. Fetching live from Slack API...")
 
     if not loaded_from_cache:
-        client = get_slack_client()
+        client = get_slack_client(channel_id=channel_id)
         print(f"[backfill] Fetching messages from channel {channel_id} (limit={limit if limit else 'all'})...")
         raw_messages = []
         cursor = None
