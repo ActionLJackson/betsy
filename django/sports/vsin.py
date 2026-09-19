@@ -391,30 +391,30 @@ def start_background_vsin_scheduler():
 
             try:
                 if is_vsin_paused():
-                    print("[vsin-cron] VSiN requests temporarily PAUSED until 11:00 PM EDT (throttled). Skipping picks refresh.")
+                    print("[vsin-cron] VSiN requests temporarily PAUSED until 11:00 PM EDT (throttled). Skipping picks refresh.", flush=True)
                 else:
-                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...")
+                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...", flush=True)
                     refresh_vsin_picks_with_slack(post_to_slack=True)
             except Exception as exc:
-                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
+                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
 
             try:
                 # Check SQL for active started games (date <= NOW() and is_final != True) before hitting live score APIs
                 import update_live_scores as uls
                 if uls.has_active_started_games():
-                    print("[vsin-cron] Active started games detected -> running update_live_scores.py...")
+                    print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
                     uls.update_live_scores(sport="ALL", only_started=True)
                 else:
-                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.")
+                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
             except Exception as exc:
-                print(f"[vsin-cron] Scheduled live scores update error: {exc}")
+                print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
 
             if should_run_all and run_all_script.exists():
                 try:
-                    print("[vsin-cron] Running scheduled run_all.py market monitors & starting-soon alert check...")
+                    print("[vsin-cron] Running scheduled run_all.py market monitors & starting-soon alert check...", flush=True)
                     subprocess.run([sys.executable, str(run_all_script)], cwd=str(repo_dir), check=False)
                 except Exception as exc:
-                    print(f"[vsin-cron] Scheduled run_all.py error: {exc}")
+                    print(f"[vsin-cron] Scheduled run_all.py error: {exc}", flush=True)
 
             cycle_end = time.time()
             cycle_duration = cycle_end - cycle_start
@@ -422,11 +422,11 @@ def start_background_vsin_scheduler():
 
             if sleep_secs > 0:
                 next_dt_str = datetime.fromtimestamp(slot_boundary).strftime("%H:%M:%S")
-                print(f"[vsin-cron] Cycle completed in {cycle_duration:.1f}s. Next cycle in {sleep_secs:.1f}s at {next_dt_str} (15m slot).")
+                print(f"[vsin-cron] Cycle completed in {cycle_duration:.1f}s. Next cycle in {sleep_secs:.1f}s at {next_dt_str} (15m slot).", flush=True)
                 time.sleep(sleep_secs)
             else:
                 overrun = -sleep_secs
-                print(f"[vsin-cron] Cycle overran scheduled slot by {overrun:.1f}s (duration: {cycle_duration:.1f}s). Starting next cycle immediately; subsequent cycle will align back to 15m boundary.")
+                print(f"[vsin-cron] Cycle overran scheduled slot by {overrun:.1f}s (duration: {cycle_duration:.1f}s). Starting next cycle immediately; subsequent cycle will align back to 15m boundary.", flush=True)
 
     thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
     thread.start()
