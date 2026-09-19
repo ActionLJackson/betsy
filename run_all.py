@@ -123,11 +123,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
                 "log": "pikkit_get_today.log",
             },
-            {
-                "name": "DraftKings Other Monitor",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
-                "log": "monitor_dk_other.log",
-            },
+#            {
+#                "name": "DraftKings Other Monitor",
+#                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
+#                "log": "monitor_dk_other.log",
+#            },
         ]
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
