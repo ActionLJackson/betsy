@@ -375,6 +375,10 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             pre_total_line_mgm = None
             pre_ml_mgm = None
 
+            spread_markets = ("spread", "run_line", "point_spread", "puck_line")
+            total_markets = ("total", "total_runs", "total_points", "total_goals", "over_under")
+            ml_markets = ("moneyline", "ml")
+
             for o in event_odds:
                 o_book = o.get("sportsbook")
                 o_market = o.get("market_type")
@@ -382,27 +386,38 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 o_line = o.get("line")
                 o_juice = o.get("odds_american")
                 is_live = bool(o.get("is_live"))
+                is_main = bool(o.get("is_main_line", True))
 
                 if is_live:
-                    live_book = o_book
-                    if o_market in ("spread", "run_line") and o_sel == "home":
-                        live_spread = o_line
-                        live_spread_juice = o_juice
-                    elif o_market in ("total", "total_runs") and o_sel == "over":
-                        live_total = o_line
-                        live_total_juice = o_juice
-                    elif o_market == "moneyline" and o_sel == "home":
-                        live_moneyline = o_juice
+                    if o_market in spread_markets and o_sel == "home":
+                        if live_spread is None or is_main:
+                            live_spread = o_line
+                            live_spread_juice = o_juice
+                            live_book = o_book
+                    elif o_market in total_markets and o_sel == "over":
+                        if live_total is None or is_main:
+                            live_total = o_line
+                            live_total_juice = o_juice
+                            if not live_book:
+                                live_book = o_book
+                    elif o_market in ml_markets and o_sel == "home":
+                        if live_moneyline is None or is_main:
+                            live_moneyline = o_juice
+                            if not live_book:
+                                live_book = o_book
                 else:
                     if o_book == "betmgm":
-                        if o_market in ("spread", "run_line") and o_sel == "home":
-                            pre_spread_line_mgm = o_line
-                            pre_spread_juice_mgm = o_juice
-                        elif o_market in ("total", "total_runs") and o_sel == "over":
-                            pre_total_line_mgm = o_line
-                            pre_total_juice_mgm = o_juice
-                        elif o_market == "moneyline" and o_sel == "home":
-                            pre_ml_mgm = o_juice
+                        if o_market in spread_markets and o_sel == "home":
+                            if pre_spread_line_mgm is None or is_main:
+                                pre_spread_line_mgm = o_line
+                                pre_spread_juice_mgm = o_juice
+                        elif o_market in total_markets and o_sel == "over":
+                            if pre_total_line_mgm is None or is_main:
+                                pre_total_line_mgm = o_line
+                                pre_total_juice_mgm = o_juice
+                        elif o_market in ml_markets and o_sel == "home":
+                            if pre_ml_mgm is None or is_main:
+                                pre_ml_mgm = o_juice
 
             odds_update_query = """
                 UPDATE sports.data
