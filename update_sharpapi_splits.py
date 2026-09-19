@@ -187,7 +187,7 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
             (away_team = %s AND home_team = %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
-            OR (%s ILIKE ('%' || away_team || '%') AND %s ILIKE ('%' || home_team || '%'))
+            OR (%s ILIKE ('%%' || away_team || '%%') AND %s ILIKE ('%%' || home_team || '%%'))
             OR (
                 REGEXP_REPLACE(UPPER(away_team), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(UPPER(%s), '[^A-Z0-9]', '', 'g')
                 AND REGEXP_REPLACE(UPPER(home_team), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(UPPER(%s), '[^A-Z0-9]', '', 'g')
