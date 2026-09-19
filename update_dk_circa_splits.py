@@ -228,7 +228,7 @@ def pace_vsin_request():
 
 
 def is_vsin_paused():
-    val = os.getenv("VSIN_PAUSED")
+    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
     if val in ("0", "false", "no"):
         return False
     if val in ("1", "true", "yes"):
