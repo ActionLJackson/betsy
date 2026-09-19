@@ -1242,6 +1242,17 @@ def normalize_board_row(raw):
         except (ValueError, TypeError):
             return str(val)
 
+    def _safe_money_float(val):
+        if val is None:
+            return 0.0
+        if isinstance(val, (int, float)):
+            return float(val)
+        try:
+            s = str(val).replace("$", "").replace(",", "").strip()
+            return float(s) if s else 0.0
+        except (ValueError, TypeError):
+            return 0.0
+
     def _clean_team_name(val):
         if not val:
             return ""
@@ -1265,9 +1276,9 @@ def normalize_board_row(raw):
         "dk_id": raw.get("dk_id"),
         "pk_id": raw.get("pk_id"),
         "tickets_pk": raw.get("tickets_pk"),
-        "raw_wager_sum": float(raw.get("wager_sum") or 0.0),
-        "raw_total_wagered_pk": float(raw.get("total_wagered_pk") or 0.0),
-        "volume_glow_class": "volume-glow-1m" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 1000000.0 else ("volume-glow-100k" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 100000.0 else ("volume-glow-30k" if (float(raw.get("total_wagered_pk") or 0.0) or float(raw.get("wager_sum") or 0.0)) >= 30000.0 else "volume-glow-none")),
+        "raw_wager_sum": _safe_money_float(raw.get("wager_sum")),
+        "raw_total_wagered_pk": _safe_money_float(raw.get("total_wagered_pk")),
+        "volume_glow_class": "volume-glow-1m" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 1000000.0 else ("volume-glow-100k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 100000.0 else ("volume-glow-30k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 30000.0 else "volume-glow-none")),
         "markets": markets,
         "source_badges": source_badges,
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
@@ -3897,7 +3908,11 @@ def _format_line(value, market_key=None):
 def _format_money(value):
     if value is None:
         return "-"
-    return f"${float(value):,.0f}"
+    try:
+        s = str(value).replace("$", "").replace(",", "").strip()
+        return f"${float(s):,.0f}" if s else "-"
+    except (ValueError, TypeError):
+        return str(value)
 
 
 def _format_count(value):
