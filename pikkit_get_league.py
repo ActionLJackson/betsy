@@ -276,6 +276,57 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
     return all_events
 
 
+def extract_events_from_daily_cache(daily_file: str, sport: str):
+    """Extracts events matching sport/league from a cached daily events/all payload."""
+    sport_lower = (sport or "").lower().strip()
+    aliases = {
+        "ncaafb": ["cfb", "ncaaf", "ncaafb", "college_football", "college football", "american football"],
+        "cfb": ["cfb", "ncaaf", "ncaafb", "college_football", "college football", "american football"],
+        "nfl": ["nfl"],
+        "nba": ["nba"],
+        "ncaab": ["ncaab", "cbb", "college_basketball", "college basketball"],
+        "cbb": ["ncaab", "cbb", "college_basketball", "college basketball"],
+        "mlb": ["mlb", "baseball"],
+        "nhl": ["nhl", "hockey"],
+        "wnba": ["wnba"],
+    }
+    match_targets = aliases.get(sport_lower, [sport_lower])
+
+    try:
+        with gzip.open(daily_file, 'rt', encoding='utf-8') as f:
+            data = json.load(f)
+    except Exception as e:
+        print(f"Error reading {daily_file}: {e}")
+        return []
+
+    extracted = []
+    seen_ids = set()
+    pages = data if isinstance(data, list) else [data]
+    for page in pages:
+        if not isinstance(page, dict):
+            continue
+        for league in page.get("leagues", []):
+            if not isinstance(league, list):
+                continue
+            for item in league:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "event" and "value" in item:
+                    val = item["value"]
+                    eid = val.get("_id")
+                    if not eid or eid in seen_ids:
+                        continue
+                    e_info = val.get("event_info", {})
+                    sp_obj = e_info.get("sport") or {}
+                    sp_name = (sp_obj.get("short") or sp_obj.get("key") or sp_obj.get("name") or "").lower()
+                    l_obj = e_info.get("league") or {}
+                    l_name = (l_obj.get("short") or l_obj.get("key") or l_obj.get("name") or "").lower()
+                    if any(a in sp_name or a in l_name for a in match_targets):
+                        seen_ids.add(eid)
+                        extracted.append(item)
+    return extracted
+
+
 def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retries: int = 5, retry_delay: float = 8.0, delay: float = 5.0):
     """
     Fetches the specific event data, including % bets and % tickets. Handles HTTP 429 rate limits with retries.
@@ -447,12 +498,16 @@ def main():
     if not args.start_date and not args.today and not args.tom and not args.week:
         args.today = True
 
-    try:
-        with pikkit_lock(blocking=False, caller="pikkit_get_league"):
-            _run_league_main(args)
-    except PikkitLockBusy:
-        print("[pikkit_get_league] Another Pikkit job is currently active. Skipping to prevent 429/403.")
-        sys.exit(0)
+    if args.cached:
+        print("[pikkit_get_league] Running in --cached mode (skipping lock & network requests).")
+        _run_league_main(args)
+    else:
+        try:
+            with pikkit_lock(blocking=False, caller="pikkit_get_league"):
+                _run_league_main(args)
+        except PikkitLockBusy:
+            print("[pikkit_get_league] Another Pikkit job is currently active. Skipping to prevent 429/403.")
+            sys.exit(0)
 
 
 def _run_league_main(args):
@@ -518,14 +573,55 @@ def _run_league_main(args):
             events_file = f"./pikkit_splits/pikkit_events_{args.sport}_{date_str}.json.gz"
 
         # 3. Fetch the event list for the day
-        if not os.path.exists(events_file) or args.refresh_events or args.force:
-            events_data = fetch_event_list(session_id, date_str, args.sport)
-            with gzip.open(events_file, 'wt', encoding='utf-8') as f:
-                json.dump(events_data, f)
+        events_data = None
+        if args.cached:
+            if os.path.exists(events_file):
+                print(f"Loading cached event list from {events_file}...")
+                with gzip.open(events_file, 'rt', encoding='utf-8') as f:
+                    events_data = json.load(f)
+            else:
+                daily_fallback = f"./pikkit_db/clean/pikkit_events_{date_str}.json.gz" if args.clean else f"./pikkit_splits/pikkit_events_{date_str}.json.gz"
+                if os.path.exists(daily_fallback):
+                    print(f"Extracting {args.sport} events from cached daily feed {daily_fallback}...")
+                    events_data = extract_events_from_daily_cache(daily_fallback, args.sport)
+                else:
+                    print(f"Notice: No cached events file found for {date_str} in --cached mode.")
+                    events_data = []
         else:
-            with gzip.open(events_file, 'rt', encoding='utf-8') as f:
-                events_data = json.load(f)
-    
+            if not os.path.exists(events_file) or args.refresh_events or args.force:
+                events_data = fetch_event_list(session_id, date_str, args.sport)
+                with gzip.open(events_file, 'wt', encoding='utf-8') as f:
+                    json.dump(events_data, f)
+            else:
+                with gzip.open(events_file, 'rt', encoding='utf-8') as f:
+                    events_data = json.load(f)
+
+        # In cached mode, also supplement events_data with any known pk_id from sports.data
+        if args.cached and events_data is not None:
+            existing_ids = {
+                item["value"].get("_id")
+                for item in events_data
+                if isinstance(item, dict) and item.get("type") == "event" and "value" in item
+            }
+            try:
+                import psycopg2
+                conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
+                with conn.cursor() as cur:
+                    sport_filter = 'CFB' if args.sport.lower() in ('cfb', 'ncaafb') else args.sport
+                    cur.execute("""
+                        SELECT pk_id FROM sports.data 
+                        WHERE pk_id IS NOT NULL 
+                          AND date::date = %s::date 
+                          AND (UPPER(sport) = UPPER(%s) OR UPPER(sport) = UPPER(%s) OR %s ILIKE '%%' || sport || '%%');
+                    """, (date_str, args.sport, sport_filter, args.sport))
+                    for (pk_id,) in cur.fetchall():
+                        if pk_id and pk_id not in existing_ids:
+                            existing_ids.add(pk_id)
+                            events_data.append({"type": "event", "value": {"_id": pk_id}})
+                conn.close()
+            except Exception:
+                pass
+
         if events_data and isinstance(events_data, list):
             print(f"\n--- Found {len(events_data)} events for {date_str} ---")
             
@@ -544,12 +640,15 @@ def _run_league_main(args):
                 fetched = False
                 cached_data = None
                 cached_p = None
-                if not args.force:
+                if not args.force or args.cached:
                     cached_data, cached_p = find_cached_response_file(event_id)
 
                 if cached_data:
                     print(f"Loading cached response for event: {event_id} from {cached_p}...")
                     event_data = cached_data
+                elif args.cached:
+                    print(f"Skipping event: {event_id} (not cached and running in --cached mode)")
+                    continue
                 else:
                     event_data = fetch_event_foryou(event_id, session_id, delay=args.delay)
                     fetched = True
