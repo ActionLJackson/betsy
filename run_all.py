@@ -12,8 +12,8 @@ runs the morning data seeding startup scripts in parallel first:
 
 Then continues running the normal targeted update tasks in parallel:
 1. update_game_start_times.py
-2. update_dk_circa_splits.py --within-minutes 300
-3. pikkit_refresh_event.py --all-open --within-minutes 120
+2. update_dk_circa_splits.py --within-minutes 90
+3. pikkit_refresh_event.py --all-open --within-minutes 90
 4. monitor_sbd_all.py --within-minutes 1000
 5. update_sicscore_gametime.py
 6. update_live_scores.py --only-started
@@ -30,6 +30,20 @@ import time
 from zoneinfo import ZoneInfo
 
 from pikkit_lock import is_pikkit_busy
+
+
+def is_vsin_paused():
+    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
+    if val in ("0", "false", "no"):
+        return False
+    if val in ("1", "true", "yes"):
+        return True
+    try:
+        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
+        ban_until = datetime.datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        return now_est < ban_until
+    except Exception:
+        return False
 
 
 def is_morning_seeding_window():
@@ -145,21 +159,23 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         pikkit_bg = entry
 
     primary_tasks = [
-        # {
-        #     "name": "Sportradar Tennis Start Times & Live Scoring",
-        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "sportradar_tennis.py")],
-        #     "log": "sportradar_tennis.log",
-        # },
         {
             "name": "Game Start Times & Status Update",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
             "log": "update_game_start_times.log",
         },
-        {
+    ]
+
+    if is_vsin_paused():
+        print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Skipping.")
+    else:
+        primary_tasks.append({
             "name": "Targeted DraftKings & Circa Splits Update",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "300"],
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
             "log": "update_dk_circa_splits.log",
-        },
+        })
+
+    primary_tasks.extend([
         {
             "name": "SportsBettingDime Targeted Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
@@ -175,7 +191,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
             "log": "update_live_scores.log",
         },
-    ]
+    ])
 
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)

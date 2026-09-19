@@ -214,11 +214,40 @@ def load_vsin_cookies(cookie_file="vsin_cookies.pkl"):
         return {}
 
 
+_LAST_VSIN_REQUEST_TIME = 0.0
+VSIN_REQUEST_DELAY = 3.0  # 3 second paced queue delay
+
+
+def pace_vsin_request():
+    global _LAST_VSIN_REQUEST_TIME
+    now = time.time()
+    elapsed = now - _LAST_VSIN_REQUEST_TIME
+    if elapsed < VSIN_REQUEST_DELAY:
+        time.sleep(VSIN_REQUEST_DELAY - elapsed)
+    _LAST_VSIN_REQUEST_TIME = time.time()
+
+
+def is_vsin_paused():
+    val = os.getenv("VSIN_PAUSED")
+    if val in ("0", "false", "no"):
+        return False
+    if val in ("1", "true", "yes"):
+        return True
+    try:
+        now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+        ban_until = dt.datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        return now_est < ban_until
+    except Exception:
+        return False
+
+
 def fetch_vsin_page_requests(url, output_base=None, timeout=15, allow_fallback=True):
     """
     Fetches VSiN split pages using requests with saved cookies directly.
     If cookies expire or content lacks tables, falls back to test_dk_gz_cookie.py to refresh.
+    Paces requests with a 3.0-second delay between calls.
     """
+    pace_vsin_request()
     cookies = load_vsin_cookies()
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
@@ -515,6 +544,159 @@ def scrape_and_insert_all_splits(cur, dry_run=False, allow_batch=True):
     return inserted_count
 
 
+def scrape_and_update_all_circa_splits(cur, dry_run=False, allow_batch=True):
+    today_str = dt.datetime.now().strftime("%Y-%m-%d")
+    filename = f"selenium/circa-{today_str}.all"
+    gz_filepath = filename + ".html.gz"
+
+    if not dry_run:
+        fetch_vsin_page_requests("https://data.vsin.com/betting-splits/?source=CIRCA", filename)
+        try:
+            os.makedirs("todays_splits", exist_ok=True)
+            subprocess.call(["cp", filename + ".html", "todays_splits/circa.all.html"], stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
+    if not os.path.exists(gz_filepath):
+        print(f"Main Circa splits file not found: {gz_filepath}")
+        return 0
+
+    with gzip.open(gz_filepath, 'rb') as fp:
+        soup = BeautifulSoup(fp, "html.parser")
+
+    all_sports_containers = soup.find_all(class_='sp-table-wrap')
+    updated_count = 0
+
+    query = """
+        UPDATE sports.data
+        SET tickets_circa = %s,
+            tickets_circa_t = %s,
+            tickets_circa_ml = %s,
+            cash_circa = %s,
+            cash_circa_t = %s,
+            cash_circa_ml = %s,
+            modified_at = CURRENT_TIMESTAMP
+        WHERE id = (
+            SELECT id
+            FROM sports.data
+            WHERE (
+                (%s IS NOT NULL AND %s != 'n/a' AND dk_id = %s)
+                OR (
+                    date::date = %s::date
+                    AND (UPPER(sport) = UPPER(%s) OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3))
+                    AND (
+                        (away_team = %s AND home_team = %s)
+                        OR (away_team ILIKE %s AND home_team ILIKE %s)
+                    )
+                )
+            )
+            ORDER BY
+                CASE WHEN %s IS NOT NULL AND %s != 'n/a' AND dk_id = %s THEN 0 ELSE 1 END,
+                id ASC
+            LIMIT 1
+        )
+        RETURNING id;
+    """
+
+    for container in all_sports_containers:
+        table = container.find('table', class_='sp-table')
+        if not table:
+            continue
+
+        for thead in table.find_all('thead'):
+            tbody = thead.find_next_sibling('tbody')
+            if not tbody:
+                continue
+
+            sport_name_th = thead.find('th', class_='sp-sport-name') or thead.find('th')
+            if not sport_name_th:
+                continue
+
+            sport_id = "ALL"
+            try:
+                link = sport_name_th.find('a')
+                if link:
+                    sport_id = link.text.split('-')[0].strip()
+                date_val = parse_vsin_section_date(sport_name_th)
+            except Exception:
+                date_val = dt.datetime.now().date()
+
+            if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
+                continue
+            if is_batch_scheduled_sport(sport_id) and not allow_batch:
+                continue
+
+            all_rows = tbody.find_all('tr', class_='sp-row')
+            for i in range(0, len(all_rows), 2):
+                try:
+                    away_row = all_rows[i]
+                    home_row = all_rows[i + 1]
+                    away_data = away_row.find_all('td')
+                    if len(away_data) < 11:
+                        continue
+
+                    gameid = parse_dkid(away_row)
+                    if gameid == "n/a":
+                        gameid = parse_dkid(home_row)
+                    if gameid == "n/a":
+                        gameid = None
+
+                    away_team_link = away_row.find('a', class_='sp-team-link')
+                    home_team_link = home_row.find('a', class_='sp-team-link')
+                    if not away_team_link or not home_team_link:
+                        continue
+
+                    for btn in away_team_link.find_all(['button', 'span']):
+                        btn.extract()
+                    for btn in home_team_link.find_all(['button', 'span']):
+                        btn.extract()
+
+                    away_team = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", away_team_link.text.strip(), flags=re.IGNORECASE)
+                    home_team = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", home_team_link.text.strip(), flags=re.IGNORECASE)
+
+                    if sport_id in ["NFL", "NBA"]:
+                        away_team = away_team.split()[-1]
+                        home_team = home_team.split()[-1]
+                    elif sport_id == "MLB":
+                        away_team = translate_team_name_to_code(away_team)
+                        home_team = translate_team_name_to_code(home_team)
+                    elif sport_id == "NHL":
+                        away_team = away_team.split()[0]
+                        home_team = home_team.split()[0]
+                    else:
+                        away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
+                        home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)
+
+                    handle_rl = parse_perc(away_data[3].text)
+                    tickets_rl = parse_perc(away_data[4].text)
+                    handle_total = parse_perc(away_data[6].text)
+                    tickets_total = parse_perc(away_data[7].text)
+                    handle_ml = parse_perc(away_data[9].text)
+                    tickets_ml = parse_perc(away_data[10].text)
+
+                    g_date = date_val.date() if isinstance(date_val, dt.datetime) else date_val
+
+                    if not dry_run:
+                        cur.execute(query, (
+                            tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml,
+                            gameid, gameid, gameid,
+                            g_date,
+                            sport_id, sport_id,
+                            away_team, home_team,
+                            f"%{away_team}%", f"%{home_team}%",
+                            gameid, gameid, gameid
+                        ))
+                        if cur.rowcount > 0:
+                            updated_count += 1
+                            print(f"  [Circa Update] {away_team} @ {home_team} (dk_id: {gameid})")
+                    else:
+                        print(f"  [DRY-RUN Circa] Would update {away_team} @ {home_team} (dk_id: {gameid})")
+                except Exception as e:
+                    continue
+
+    return updated_count
+
+
 def fetch_and_save_split_gz(url, output_gz_path, timeout=15):
     content = fetch_vsin_page_requests(url, output_base=output_gz_path, timeout=timeout, allow_fallback=False)
     if not content or len(content) < 50 or b"<table" not in content.lower():
@@ -575,18 +757,29 @@ def update_game_splits(cur, dk_id, source, split_data):
 
 
 def main():
+    if is_vsin_paused():
+        print("⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Exiting cleanly.")
+        return
+
     parser = argparse.ArgumentParser(description="Flexible DraftKings & Circa betting splits refresh and game discoverer.")
     parser.add_argument(
         "--within-minutes",
         type=int,
-        default=300,
-        help="Only update games starting within N minutes (default: 300). Use -1 for all open games.",
+        default=90,
+        help="Only update games starting within N minutes (default: 90). Use -1 for all open games.",
     )
     parser.add_argument("--sport", type=str, default="%", help="Filter by sport pattern (default: %).")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of games to update.")
     parser.add_argument("--dry-run", action="store_true", help="Print actions without modifying DB or downloading.")
     parser.add_argument("--force", action="store_true", help="Force re-download even if file exists and game is final.")
     parser.add_argument("--skip-main-scrape", action="store_true", help="Skip scraping the main DK page for new games.")
+    parser.add_argument("--skip-circa", action="store_true", help="Skip scraping the main CIRCA page.")
+    parser.add_argument("--skip-tennis", action="store_true", help="Skip active tennis leagues scraping.")
+    parser.add_argument(
+        "--per-game",
+        action="store_true",
+        help="Run legacy per-game history scraping loop (default: False to avoid rate limits).",
+    )
     parser.add_argument(
         "--include-soc", "--force-soc", "--include-nas", "--force-nas",
         action="store_true",
@@ -614,10 +807,10 @@ def main():
 
     # Step 1: Discover and insert any new games from main DK splits page
     if not args.skip_main_scrape:
-        print("Scraping main DraftKings splits page to discover/insert new games...")
+        print("Scraping main DraftKings splits page (https://data.vsin.com/betting-splits/?source=DK)...")
         ensure_dk_line_columns(cur)
         inserted_count = scrape_and_insert_all_splits(cur, dry_run=args.dry_run, allow_batch=allow_batch)
-        print(f"Main splits scrape complete. New games inserted: {inserted_count}")
+        print(f"Main DK splits scrape complete. New games inserted: {inserted_count}")
 
         # Step 2: If new games were inserted, invoke SBD to match and populate sbd_id
         if inserted_count > 0 and not args.dry_run:
@@ -627,115 +820,137 @@ def main():
             except Exception as exc:
                 print(f"Warning: Failed to run monitor_sbd_all on new game insertion: {exc}", file=sys.stderr)
 
-    # Step 3: Targeted refresh for open games
-    batch_exclude_clause = ""
-    if not allow_batch and not explicit_batch:
-        batch_exclude_clause = "AND LEFT(UPPER(sport), 3) NOT IN ('SOC', 'NAS') AND UPPER(sport) NOT IN ('SOCCER', 'MLS', 'WSOC', 'EPL', 'UCL', 'UEL', 'WC', 'NASCAR', 'AUTO', 'RACING')"
+    # Step 3: Scrape main CIRCA splits page
+    if not args.skip_circa:
+        print("\nScraping main Circa splits page (https://data.vsin.com/betting-splits/?source=CIRCA)...")
+        circa_updated = scrape_and_update_all_circa_splits(cur, dry_run=args.dry_run, allow_batch=allow_batch)
+        print(f"Main CIRCA splits scrape complete. Games updated: {circa_updated}")
 
-    if args.within_minutes >= 0:
-        query = f"""
-            SELECT id, sport, date, dk_id, away_team, home_team, is_final
-            FROM sports.data
-            WHERE dk_id IS NOT NULL AND dk_id <> ''
-              AND (is_final IS NOT TRUE)
-              AND date <= CURRENT_TIMESTAMP + (%s * INTERVAL '1 minute')
-              AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
-              AND sport LIKE %s
-              AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
-              {batch_exclude_clause}
-            ORDER BY date ASC, id ASC
-        """
-        cur.execute(query, (args.within_minutes, args.sport))
-    else:
-        query = f"""
-            SELECT id, sport, date, dk_id, away_team, home_team, is_final
-            FROM sports.data
-            WHERE dk_id IS NOT NULL AND dk_id <> ''
-              AND (is_final IS NOT TRUE)
-              AND sport LIKE %s
-              AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
-              {batch_exclude_clause}
-            ORDER BY date ASC, id ASC
-        """
-        cur.execute(query, (args.sport,))
+    # Step 4: Scrape active tennis leagues
+    if not args.skip_tennis:
+        print("\nScraping active tennis leagues via monitor_dk_init_tennis (paced with 3s delay)...")
+        try:
+            from monitor_dk_init_tennis import scrape_tennis_splits
+            tennis_updated = scrape_tennis_splits(cur, dry_run=args.dry_run)
+            print(f"Tennis splits update complete. Games processed: {tennis_updated}")
+        except Exception as tennis_exc:
+            print(f"Warning: Failed to run tennis splits scraper: {tennis_exc}")
 
-    rows = cur.fetchall()
-    print(f"Found {len(rows)} candidate open games matching criteria for targeted refresh.")
+    # Step 5: Optional per-game history refresh (bypassed by default to prevent VSiN rate limiting)
+    if args.per_game:
+        print("\nRunning targeted per-game history splits refresh (--per-game flag specified)...")
+        batch_exclude_clause = ""
+        if not allow_batch and not explicit_batch:
+            batch_exclude_clause = "AND LEFT(UPPER(sport), 3) NOT IN ('SOC', 'NAS') AND UPPER(sport) NOT IN ('SOCCER', 'MLS', 'WSOC', 'EPL', 'UCL', 'UEL', 'WC', 'NASCAR', 'AUTO', 'RACING')"
 
-    processed = 0
-    updated_count = 0
+        if args.within_minutes >= 0:
+            query = f"""
+                SELECT id, sport, date, dk_id, away_team, home_team, is_final
+                FROM sports.data
+                WHERE dk_id IS NOT NULL AND dk_id <> ''
+                  AND (is_final IS NOT TRUE)
+                  AND date <= CURRENT_TIMESTAMP + (%s * INTERVAL '1 minute')
+                  AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
+                  AND sport LIKE %s
+                  AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+                  {batch_exclude_clause}
+                ORDER BY date ASC, id ASC
+            """
+            cur.execute(query, (args.within_minutes, args.sport))
+        else:
+            query = f"""
+                SELECT id, sport, date, dk_id, away_team, home_team, is_final
+                FROM sports.data
+                WHERE dk_id IS NOT NULL AND dk_id <> ''
+                  AND (is_final IS NOT TRUE)
+                  AND sport LIKE %s
+                  AND UPPER(sport) NOT IN ('BOX', 'BOXING', 'CBASE')
+                  {batch_exclude_clause}
+                ORDER BY date ASC, id ASC
+            """
+            cur.execute(query, (args.sport,))
 
-    for game_id, sport, game_date, dk_id, away_team, home_team, is_final in rows:
-        if (sport or '').upper() in ('BOX', 'BOXING', 'CBASE'):
-            continue
-        if is_batch_scheduled_sport(sport) and not allow_batch:
-            continue
-        if args.limit and processed >= args.limit:
-            print(f"Limit of {args.limit} reached. Stopping.")
-            break
+        rows = cur.fetchall()
+        print(f"Found {len(rows)} candidate open games matching criteria for targeted refresh.")
 
-        print(f"\n--- Processing Game {game_id} ({sport}): {away_team} @ {home_team} (dk_id: {dk_id}) ---")
+        processed = 0
+        updated_count = 0
 
-        downloads = []
-        # DK
-        dk_url = f"https://data.vsin.com/betting-splits/splits_history.php?gamecode={dk_id}&source=DK"
-        dk_path = os.path.join("selenium", f"dk-{dk_id}.html.gz")
-        downloads.append(("DK", dk_url, dk_path))
+        for game_id, sport, game_date, dk_id, away_team, home_team, is_final in rows:
+            if (sport or '').upper() in ('BOX', 'BOXING', 'CBASE'):
+                continue
+            if is_batch_scheduled_sport(sport) and not allow_batch:
+                continue
+            if args.limit and processed >= args.limit:
+                print(f"Limit of {args.limit} reached. Stopping.")
+                break
 
-        # CIRCA
-        if is_circa_sport(sport):
-            circa_url = f"https://data.vsin.com/betting-splits/splits_history.php?gamecode={dk_id}&source=CIRCA"
-            circa_path = os.path.join("selenium", f"circa-{dk_id}.html.gz")
-            downloads.append(("CIRCA", circa_url, circa_path))
+            print(f"\n--- Processing Game {game_id} ({sport}): {away_team} @ {home_team} (dk_id: {dk_id}) ---")
 
-        for source, url, output_path in downloads:
-            file_exists = os.path.exists(output_path)
-            skip_download = file_exists and is_final and not args.force
+            downloads = []
+            # DK
+            dk_url = f"https://data.vsin.com/betting-splits/splits_history.php?gamecode={dk_id}&source=DK"
+            dk_path = os.path.join("selenium", f"dk-{dk_id}.html.gz")
+            downloads.append(("DK", dk_url, dk_path))
 
-            if skip_download:
-                print(f"File {output_path} exists and game is final. Skipping download.")
-            else:
-                if args.dry_run:
-                    print(f"[DRY-RUN] Would fetch {source} split: {url} -> {output_path}")
+            # CIRCA
+            if is_circa_sport(sport):
+                circa_url = f"https://data.vsin.com/betting-splits/splits_history.php?gamecode={dk_id}&source=CIRCA"
+                circa_path = os.path.join("selenium", f"circa-{dk_id}.html.gz")
+                downloads.append(("CIRCA", circa_url, circa_path))
+
+            for source, url, output_path in downloads:
+                file_exists = os.path.exists(output_path)
+                skip_download = file_exists and is_final and not args.force
+
+                if skip_download:
+                    print(f"File {output_path} exists and game is final. Skipping download.")
                 else:
-                    try:
-                        print(f"Fetching {source} split from {url}")
-                        success = fetch_and_save_split_gz(url, output_path)
-                        if not success:
-                            print(f"Warning: Fetch {source} for {dk_id} returned no valid table content.")
+                    if args.dry_run:
+                        print(f"[DRY-RUN] Would fetch {source} split: {url} -> {output_path}")
+                    else:
+                        try:
+                            print(f"Fetching {source} split from {url}")
+                            success = fetch_and_save_split_gz(url, output_path)
+                            if not success:
+                                print(f"Warning: Fetch {source} for {dk_id} returned no valid table content.")
+                                continue
+                        except Exception as exc:
+                            print(f"Error fetching {source} split for {dk_id}: {exc}")
                             continue
-                    except Exception as exc:
-                        print(f"Error fetching {source} split for {dk_id}: {exc}")
-                        continue
 
-            if not args.dry_run and os.path.exists(output_path):
-                split_data = scrape_latest_split(output_path)
-                if split_data:
-                    update_game_splits(cur, dk_id, source, split_data)
-                    print(f"Updated DB ({source}) for {away_team} @ {home_team}: <Handle>  : ML={split_data['ml_handle']}%, Spread={split_data['spread_handle']}%, Total={split_data['total_handle']}%")
-                    print(f"Updated DB ({source}) for {away_team} @ {home_team}: <Tickets> : ML={split_data['ml_bets']}%, Spread={split_data['spread_bets']}%, Total={split_data['total_bets']}%")
-                    updated_count += 1
-                else:
-                    print(f"Warning: Could not parse splits from {output_path}")
+                if not args.dry_run and os.path.exists(output_path):
+                    split_data = scrape_latest_split(output_path)
+                    if split_data:
+                        update_game_splits(cur, dk_id, source, split_data)
+                        print(f"Updated DB ({source}) for {away_team} @ {home_team}: <Handle>  : ML={split_data['ml_handle']}%, Spread={split_data['spread_handle']}%, Total={split_data['total_handle']}%")
+                        print(f"Updated DB ({source}) for {away_team} @ {home_team}: <Tickets> : ML={split_data['ml_bets']}%, Spread={split_data['spread_bets']}%, Total={split_data['total_bets']}%")
+                        updated_count += 1
+                    else:
+                        print(f"Warning: Could not parse splits from {output_path}")
 
-        if not args.dry_run and dk_id:
-            p_saved = fetch_and_store_vsin_picks(
-                cur,
-                dk_id,
-                away_team=away_team,
-                home_team=home_team,
-                game_date=game_date,
-                sport=sport
-            )
-            if p_saved > 0:
-                print(f"  [VSiN Picks] Updated {p_saved} expert picks for {away_team} @ {home_team} (dk_id: {dk_id})")
+            if not args.dry_run and dk_id:
+                p_saved = fetch_and_store_vsin_picks(
+                    cur,
+                    dk_id,
+                    away_team=away_team,
+                    home_team=home_team,
+                    game_date=game_date,
+                    sport=sport
+                )
+                if p_saved > 0:
+                    print(f"  [VSiN Picks] Updated {p_saved} expert picks for {away_team} @ {home_team} (dk_id: {dk_id})")
 
-        processed += 1
+            processed += 1
+        print(f"\nPer-game refresh finished. Processed: {processed}, DB Updates: {updated_count}")
+    else:
+        print("\n✅ Per-game splits history download bypassed (major sports updated via DK & CIRCA main pages; tennis updated via active leagues).")
 
     cur.close()
     conn.close()
-    print(f"\nFlexible DK/Circa refresh finished. Processed: {processed}, DB Updates: {updated_count}")
+    print("\nFlexible DK/Circa refresh finished.")
 
 
 if __name__ == "__main__":
     main()
+

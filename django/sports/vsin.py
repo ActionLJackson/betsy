@@ -329,6 +329,22 @@ _SCHEDULER_STARTED = False
 _SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
 
 
+def is_vsin_paused():
+    val = os.getenv("VSIN_PAUSED")
+    if val in ("0", "false", "no"):
+        return False
+    if val in ("1", "true", "yes"):
+        return True
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        now_est = datetime.now(ZoneInfo("America/New_York"))
+        ban_until = datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        return now_est < ban_until
+    except Exception:
+        return False
+
+
 def start_background_vsin_scheduler():
     import sys
     # Only run scheduler when running dev server (runserver) or if explicitly enabled via environment variable
@@ -357,7 +373,11 @@ def start_background_vsin_scheduler():
 
     def _worker():
         import time
+        import math
         import subprocess
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+
         status_str = "ENABLED" if should_run_all else "DISABLED"
         deep_think_live = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower() in ("1", "true", "yes")
         ht_status = "LIVE" if deep_think_live else "DRY-RUN (default)"
@@ -366,9 +386,15 @@ def start_background_vsin_scheduler():
         run_all_script = repo_dir / "run_all.py"
 
         while True:
+            cycle_start = time.time()
+            slot_boundary = (math.floor(cycle_start / 900.0) + 1) * 900.0
+
             try:
-                print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...")
-                refresh_vsin_picks_with_slack(post_to_slack=True)
+                if is_vsin_paused():
+                    print("[vsin-cron] VSiN requests temporarily PAUSED until 11:00 PM EDT (throttled). Skipping picks refresh.")
+                else:
+                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...")
+                    refresh_vsin_picks_with_slack(post_to_slack=True)
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}")
 
@@ -390,7 +416,17 @@ def start_background_vsin_scheduler():
                 except Exception as exc:
                     print(f"[vsin-cron] Scheduled run_all.py error: {exc}")
 
-            time.sleep(300)
+            cycle_end = time.time()
+            cycle_duration = cycle_end - cycle_start
+            sleep_secs = slot_boundary - cycle_end
+
+            if sleep_secs > 0:
+                next_dt_str = datetime.fromtimestamp(slot_boundary).strftime("%H:%M:%S")
+                print(f"[vsin-cron] Cycle completed in {cycle_duration:.1f}s. Next cycle in {sleep_secs:.1f}s at {next_dt_str} (15m slot).")
+                time.sleep(sleep_secs)
+            else:
+                overrun = -sleep_secs
+                print(f"[vsin-cron] Cycle overran scheduled slot by {overrun:.1f}s (duration: {cycle_duration:.1f}s). Starting next cycle immediately; subsequent cycle will align back to 15m boundary.")
 
     thread = Thread(target=_worker, daemon=True, name="vsin_background_scheduler")
     thread.start()
