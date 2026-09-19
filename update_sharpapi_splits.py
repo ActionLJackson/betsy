@@ -485,21 +485,36 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
         except Exception:
             pass
 
-    for sp in ["baseball", "football", "basketball"]:
-        try:
-            r = requests.get(f"{API_BASE_URL}/events?date={effective_date}&sport={sp}&limit=100", headers=headers, timeout=10)
-            if r.status_code == 200:
-                evs = r.json().get("data") or []
+    target_leagues = ["mlb", "ncaaf", "nfl", "wnba", "nhl", "ufc", "cbb"]
+    for lg in target_leagues:
+        offset = 0
+        while True:
+            params = {"date": effective_date, "league": lg, "limit": 100, "offset": offset}
+            try:
+                r = requests.get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=12)
+                if r.status_code != 200:
+                    break
+                payload = r.json()
+                evs = payload.get("data") or []
+                if not evs:
+                    break
                 for ev in evs:
                     eid = ev.get("id") or ev.get("canonical_event_id")
-                    lg = (ev.get("league") or "").lower()
-                    sport = LEAGUE_TO_SPORT.get(lg, lg.upper())
+                    ev_lg = (ev.get("league") or lg).lower()
+                    sport = LEAGUE_TO_SPORT.get(ev_lg, ev_lg.upper())
                     raw_a = ev.get("away_team") or ""
                     raw_h = ev.get("home_team") or ""
                     if eid and raw_a and raw_h:
                         event_map[(sport, raw_a, raw_h)] = eid
-        except Exception:
-            pass
+                pagination = payload.get("pagination") or {}
+                if not pagination.get("has_more") or not pagination.get("next_offset"):
+                    break
+                next_offset = pagination.get("next_offset")
+                if next_offset <= offset:
+                    break
+                offset = next_offset
+            except Exception:
+                break
 
     tasks = []
     for g in missing_games:

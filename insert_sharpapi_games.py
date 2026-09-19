@@ -163,9 +163,58 @@ def to_percentage_int(val):
         return None
 
 
+DEFAULT_TARGET_LEAGUES = ["mlb", "ncaaf", "nfl", "wnba", "ufc", "nhl", "ncaab"]
+
+
+def fetch_fixtures_for_date(api_key, target_date, target_leagues=None):
+    """
+    Fetch all scheduled match fixtures directly from /api/v1/events for target leagues.
+    Paginates cleanly through all offsets and extracts confirmed start times, teams, and external IDs.
+    Returns: dict mapping eid -> event dict
+    """
+    headers = {"X-API-Key": api_key}
+    leagues = target_leagues or DEFAULT_TARGET_LEAGUES
+    events_by_id = {}
+
+    for lg in leagues:
+        offset = 0
+        while True:
+            params = {"date": target_date, "league": lg.lower(), "limit": 100, "offset": offset}
+            try:
+                resp = requests.get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=15)
+                if resp.status_code != 200:
+                    break
+                payload = resp.json()
+                items = payload.get("data") or []
+                if not items:
+                    break
+                for it in items:
+                    eid = it.get("id") or ""
+                    if it.get("event_type") == "outright" or eid.startswith("kalshi_fut_") or "_fut_" in eid:
+                        continue
+                    if not it.get("away_team") or not it.get("home_team"):
+                        continue
+                    events_by_id[eid] = it
+                    base_eid = re.sub(r"_b\d+$", "", eid)
+                    events_by_id.setdefault(base_eid, it)
+
+                pagination = payload.get("pagination") or {}
+                if not pagination.get("has_more") or not pagination.get("next_offset"):
+                    break
+                next_offset = pagination.get("next_offset")
+                if next_offset <= offset:
+                    break
+                offset = next_offset
+            except Exception as e:
+                print(f"⚠️ Error fetching {lg} events from SharpAPI: {e}")
+                break
+
+    return events_by_id
+
+
 def fetch_splits_for_date(api_key, target_date):
     """
-    Fetch betting splits from SharpAPI and filter for records matching target_date.
+    Fetch betting splits from SharpAPI across all sportsbooks and filter for records matching target_date.
     Returns: dict mapping base_event_id -> list of split dicts
     """
     headers = {"X-API-Key": api_key}
@@ -173,7 +222,7 @@ def fetch_splits_for_date(api_key, target_date):
     offset = 0
 
     while True:
-        params = {"limit": 100, "offset": offset, "sportsbook": "draftkings"}
+        params = {"limit": 100, "offset": offset}
         try:
             resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
             if resp.status_code != 200:
@@ -184,7 +233,10 @@ def fetch_splits_for_date(api_key, target_date):
             all_splits.extend(items)
             pagination = payload.get("pagination") or {}
             if pagination.get("has_more") and pagination.get("next_offset") is not None:
-                offset = pagination.get("next_offset")
+                next_offset = pagination.get("next_offset")
+                if next_offset <= offset:
+                    break
+                offset = next_offset
             else:
                 break
         except Exception as e:
@@ -564,8 +616,8 @@ def upsert_game_record(cur, game, dry_run=False):
 def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=False):
     """
     Main function to ingest and upsert games from SharpAPI for the specified date.
-    Step 1: Uses Splits API to select which events to ingest.
-    Step 2: Uses Events API to enrich with start times, DK ID, status, and metadata.
+    Step 1: Uses Events API to discover scheduled fixtures across target leagues.
+    Step 2: Uses Splits API to enrich events with DraftKings, Circa & BetMGM splits.
     Step 3: Uses Odds API to enrich lines and closing juice.
     Step 4: Executes safe deduplicating UPSERT into sports.data.
     """
@@ -577,22 +629,42 @@ def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=
     effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
     print(f"🚀 [SharpAPI Ingestion] Starting game ingestion for {effective_date} (dry_run={dry_run})...")
 
-    # Step 1: Use Splits API to decide which events to insert
-    splits_by_event, all_splits = fetch_splits_for_date(api_key, effective_date)
-    print(f"📦 Fetched {len(all_splits)} total split records, identified {len(splits_by_event)} events for {effective_date}.")
+    # Step 1: Discover fixtures directly from Events API
+    target_leagues = None
+    if target_sport:
+        s_upper = target_sport.upper()
+        if s_upper in ("CFB", "NCAAF", "NCAAFB"):
+            target_leagues = ["ncaaf"]
+        elif s_upper in ("NFL", "MLB", "WNBA", "NHL", "NBA"):
+            target_leagues = [s_upper.lower()]
+        elif s_upper in ("UFC", "MMA"):
+            target_leagues = ["ufc"]
+        elif s_upper in ("CBB", "NCAAB"):
+            target_leagues = ["ncaab"]
 
-    if not splits_by_event:
-        print(f"ℹ️ No splits found for {effective_date}. Nothing to insert.")
+    events_by_id = fetch_fixtures_for_date(api_key, effective_date, target_leagues=target_leagues)
+    print(f"📅 Discovered {len(events_by_id)} fixture events across target leagues from SharpAPI Events API.")
+
+    # Step 2: Fetch available splits from Splits API across all books
+    splits_by_event, all_splits = fetch_splits_for_date(api_key, effective_date)
+    print(f"📦 Fetched {len(all_splits)} total split records, identified {len(splits_by_event)} events with splits.")
+
+    # Merge splits into events_by_id in case splits contain any valid event not yet in events_by_id
+    if splits_by_event:
+        missing_eids = [eid for eid in splits_by_event if eid not in events_by_id]
+        if missing_eids:
+            extra_details = enrich_event_details(api_key, missing_eids)
+            for eid, ev in extra_details.items():
+                if ev and ev.get("away_team") and ev.get("home_team"):
+                    events_by_id[eid] = ev
+
+    if not events_by_id:
+        print(f"ℹ️ No events found for {effective_date}. Nothing to insert.")
         return 0, 0
 
-    # Step 2: Use Events API to enrich each split event with confirmed start time and metadata
-    unique_eids = list(splits_by_event.keys())
-    print(f"🔍 Enriching metadata from Events API for {len(unique_eids)} events...")
-    event_details = enrich_event_details(api_key, unique_eids)
-    print(f"✅ Resolved event details for {len(event_details)} event IDs.")
-
     # Step 3: Fetch closing odds & juice
-    print("📈 Fetching closing odds & juice for events...")
+    unique_eids = list(set(re.sub(r"_b\d+$", "", eid) for eid in events_by_id.keys()))
+    print(f"📈 Fetching closing odds & juice for {len(unique_eids)} events...")
     odds_details = enrich_closing_odds(api_key, unique_eids)
     print(f"✅ Resolved odds for {len(odds_details)} events.")
 
@@ -607,13 +679,12 @@ def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=
     processed_events = set()
 
     try:
-        for eid, split_records in splits_by_event.items():
+        for eid, ev in events_by_id.items():
             base_eid = re.sub(r"_b\d+$", "", eid)
             if base_eid in processed_events:
                 continue
             processed_events.add(base_eid)
-
-            ev = event_details.get(eid) or event_details.get(base_eid) or {}
+            split_records = splits_by_event.get(eid) or splits_by_event.get(base_eid) or []
             raw_league = (ev.get("league") or split_records[0].get("league") or "").lower()
             sport = LEAGUE_TO_SPORT.get(raw_league, raw_league.upper())
 
@@ -744,11 +815,12 @@ def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=
                 "juice_moneyline": juice_moneyline, "juice_ml_book": juice_ml_book
             }
 
-            # Enforce user requirement: Do not insert/upsert any game that doesn't have at least DK split data
+            # Enforce requirement: Ingest if game has DK splits, or is a core scheduled sport with DK/event ID
             has_dk_splits = any(v is not None for v in [
                 tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_dk_t, cash_dk_t
             ])
-            if not has_dk_splits:
+            is_core_league = sport in ("CFB", "NFL", "MLB", "WNBA", "UFC", "NHL", "NBA", "CBB")
+            if not (has_dk_splits or (is_core_league and (dk_id or ev.get("id")))):
                 skipped_count += 1
                 avail_books = ", ".join(set((s.get("sportsbook") or "unknown").upper() for s in split_records))
                 print(f"  ⏭️ [SKIPPED - No DK Splits] [{sport}] {away_team} @ {home_team} (Only available books: {avail_books})")

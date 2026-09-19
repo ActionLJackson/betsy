@@ -140,39 +140,56 @@ def parse_tennis_name(name):
     return variants
 
 
-def fetch_events_for_date(api_key, target_date, sport=None):
-    """Fetch events from SharpAPI /api/v1/events for target_date."""
+SPORT_TO_SHARPAPI_FILTER = {
+    "CFB": ("league", "ncaaf"),
+    "NCAAF": ("league", "ncaaf"),
+    "NCAAFB": ("league", "ncaaf"),
+    "NFL": ("league", "nfl"),
+    "MLB": ("league", "mlb"),
+    "WNBA": ("league", "wnba"),
+    "NBA": ("league", "nba"),
+    "NHL": ("league", "nhl"),
+    "UFC": ("league", "ufc"),
+    "MMA": ("league", "ufc"),
+    "BOX": ("league", "boxing"),
+    "CBB": ("league", "ncaab"),
+    "NCAAB": ("league", "ncaab"),
+    "TEN": ("sport", "tennis"),
+    "SOC": ("sport", "soccer"),
+}
+
+DEFAULT_TARGET_LEAGUES = ["mlb", "ncaaf", "nfl", "wnba", "nhl", "ufc", "ncaab"]
+
+
+def fetch_events_for_target(api_key, target_date, league=None, sport=None):
+    """Fetch events from SharpAPI /api/v1/events with pagination for target date and filter."""
     headers = {"X-API-Key": api_key}
     all_events = []
     limit = 100
     offset = 0
 
-    params = {"date": target_date, "limit": limit}
-    if sport:
-        s_lower = sport.lower()
-        if s_lower in ("ufc", "mma"):
-            params["league"] = "ufc"
-        else:
-            params["sport"] = s_lower
-
     while True:
-        params["offset"] = offset
+        params = {"date": target_date, "limit": limit, "offset": offset}
+        if league:
+            params["league"] = league.lower()
+        elif sport:
+            params["sport"] = sport.lower()
+
         try:
             r = requests.get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=15)
             if r.status_code != 200:
-                print(f"Warning: /api/v1/events returned {r.status_code}: {r.text[:200]}")
                 break
             res = r.json()
             items = res.get("data") or []
             if not items:
                 break
             all_events.extend(items)
-            
+
             pagination = res.get("pagination", {})
-            if not pagination.get("has_more"):
+            if not pagination.get("has_more") or not pagination.get("next_offset"):
                 break
             next_offset = pagination.get("next_offset")
-            if next_offset is None or next_offset <= offset:
+            if next_offset <= offset:
                 break
             offset = next_offset
         except Exception as e:
@@ -180,6 +197,51 @@ def fetch_events_for_date(api_key, target_date, sport=None):
             break
 
     return all_events
+
+
+def fetch_events_for_date(api_key, target_date, sport=None, target_sports=None):
+    """Fetch events from SharpAPI /api/v1/events targeted by active sports or league."""
+    if sport and sport.upper() != "ALL":
+        s_upper = sport.upper()
+        if s_upper in SPORT_TO_SHARPAPI_FILTER:
+            ftype, fval = SPORT_TO_SHARPAPI_FILTER[s_upper]
+            if ftype == "league":
+                return fetch_events_for_target(api_key, target_date, league=fval)
+            else:
+                return fetch_events_for_target(api_key, target_date, sport=fval)
+        elif s_upper in ("UFC", "MMA"):
+            return fetch_events_for_target(api_key, target_date, league="ufc")
+        else:
+            return fetch_events_for_target(api_key, target_date, sport=sport.lower())
+
+    # If specific target sports from DB are passed, fetch only those
+    events = []
+    seen_ids = set()
+
+    filters_to_run = []
+    if target_sports:
+        for sp in target_sports:
+            sp_clean = sp.upper()
+            if sp_clean in SPORT_TO_SHARPAPI_FILTER:
+                filters_to_run.append(SPORT_TO_SHARPAPI_FILTER[sp_clean])
+            elif sp_clean in ("UFC", "MMA"):
+                filters_to_run.append(("league", "ufc"))
+
+    if not filters_to_run:
+        # Default to standard major US sports
+        filters_to_run = [("league", lg) for lg in DEFAULT_TARGET_LEAGUES]
+
+    for ftype, fval in set(filters_to_run):
+        lg_kw = fval if ftype == "league" else None
+        sp_kw = fval if ftype == "sport" else None
+        res = fetch_events_for_target(api_key, target_date, league=lg_kw, sport=sp_kw)
+        for ev in res:
+            eid = ev.get("id")
+            if eid and eid not in seen_ids:
+                seen_ids.add(eid)
+                events.append(ev)
+
+    return events
 
 
 def convert_utc_to_ny(utc_str):
@@ -292,28 +354,11 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
     target_dt = dt.datetime.strptime(target_date, "%Y-%m-%d").date()
     next_day_str = (target_dt + dt.timedelta(days=1)).strftime("%Y-%m-%d")
 
-    print(f"⏱️ Fetching SharpAPI events for start times (Dates: {target_date} & {next_day_str} UTC, Sport: {sport_filter or 'ALL'})...")
-    events = fetch_events_for_date(api_key, target_date, sport=sport_filter)
-
-    # Also fetch next UTC day for evening events that roll over in UTC (e.g. UFC, West Coast CFB/MLB)
-    next_events = fetch_events_for_date(api_key, next_day_str, sport=sport_filter)
-    seen_ids = {e.get("id") for e in events if e.get("id")}
-    for ne in next_events:
-        nid = ne.get("id")
-        if nid and nid not in seen_ids:
-            st = ne.get("start_time")
-            ny_st = convert_utc_to_ny(st)
-            if ny_st and ny_st.strftime("%Y-%m-%d") == target_date:
-                events.append(ne)
-                seen_ids.add(nid)
-
-    print(f"✅ Retrieved {len(events)} relevant events from SharpAPI.")
-
     conn = get_db_connection()
     cur = conn.cursor()
 
     query = """
-        SELECT id, sport, date, away_team, home_team, status, is_final, sharpapi_id, dk_id
+        SELECT id, sport, date, away_team, home_team, status, is_final, sharpapi_id, dk_id, start_time_confirmed
         FROM sports.data
         WHERE date::date = %s
     """
@@ -326,7 +371,11 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
     rows = cur.fetchall()
 
     db_games = []
+    target_sports = set()
     for r in rows:
+        sp = r[1]
+        if sp:
+            target_sports.add(sp.upper())
         db_games.append({
             "id": r[0],
             "sport": r[1],
@@ -337,10 +386,28 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             "is_final": r[6],
             "sharpapi_id": r[7],
             "dk_id": r[8],
+            "start_time_confirmed": r[9],
             "matched": False
         })
 
-    print(f"📊 Found {len(db_games)} games in sports.data for {target_date}.")
+    print(f"📊 Found {len(db_games)} games in sports.data for {target_date} (Sports: {', '.join(sorted(target_sports)) or 'None'}).")
+
+    print(f"⏱️ Fetching SharpAPI events for start times (Dates: {target_date} & {next_day_str} UTC, Sport: {sport_filter or 'Targeted Leagues'})...")
+    events = fetch_events_for_date(api_key, target_date, sport=sport_filter, target_sports=target_sports)
+
+    # Also fetch next UTC day for evening events that roll over in UTC (e.g. UFC, West Coast CFB/MLB)
+    next_events = fetch_events_for_date(api_key, next_day_str, sport=sport_filter, target_sports=target_sports)
+    seen_ids = {e.get("id") for e in events if e.get("id")}
+    for ne in next_events:
+        nid = ne.get("id")
+        if nid and nid not in seen_ids:
+            st = ne.get("start_time")
+            ny_st = convert_utc_to_ny(st)
+            if ny_st and ny_st.strftime("%Y-%m-%d") == target_date:
+                events.append(ne)
+                seen_ids.add(nid)
+
+    print(f"✅ Retrieved {len(events)} relevant events from SharpAPI.")
 
     matched_count = 0
     updated_times = 0
@@ -411,6 +478,8 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             if force:
                 needs_time_update = True
             elif curr_dt is None:
+                needs_time_update = True
+            elif not matched.get("start_time_confirmed"):
                 needs_time_update = True
             elif curr_dt.strftime("%H:%M:%S") == "00:00:00" and ny_start.strftime("%H:%M:%S") != "00:00:00":
                 needs_time_update = True
