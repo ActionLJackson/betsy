@@ -347,15 +347,13 @@ def is_vsin_paused():
 
 def start_background_vsin_scheduler():
     import sys
-    # If running via runserver without --noreload, ONLY run in the main child worker (RUN_MAIN=true),
-    # otherwise the parent watcher process also launches a duplicate background scheduler.
-    if "runserver" in sys.argv and "--noreload" not in sys.argv and os.environ.get("RUN_MAIN") != "true":
+    # Only run scheduler when running the dev web server (runserver)
+    if "runserver" not in sys.argv:
         return
 
-    # Only run scheduler when running dev server (runserver) or if explicitly enabled via environment variable
-    is_runserver = "runserver" in sys.argv
-    is_explicit = os.environ.get("VSIN_CRON_ENABLED") in ("1", "true", "yes")
-    if not (is_runserver or is_explicit):
+    # If running via runserver without --noreload, ONLY run in the main child worker (RUN_MAIN=true),
+    # otherwise the parent watcher process also launches a duplicate background scheduler.
+    if "--noreload" not in sys.argv and os.environ.get("RUN_MAIN") != "true":
         return
 
     # Check CLI args and environment variable for toggling run_all.py execution
@@ -1229,6 +1227,41 @@ def refresh_vsin_picks_with_slack(post_to_slack=True):
 
             c.execute("SELECT mid, result, slack_message_id, prop FROM temp.picks WHERE mid = %s", (mid,))
             db_row = c.fetchone()
+
+            # Secondary lookup: if canonical mid was not found, check if pick already exists by (expert, clean_text)
+            if not db_row:
+                clean_pick = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', pick_text or "")
+                clean_pick = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_pick).strip()
+                c.execute(
+                    """
+                    SELECT mid, result, slack_message_id, prop, vsingameid
+                    FROM temp.picks
+                    WHERE LOWER(TRIM(expert_name)) = LOWER(TRIM(%s))
+                      AND (
+                          LOWER(TRIM(pick_text)) = LOWER(TRIM(%s))
+                          OR LOWER(REGEXP_REPLACE(pick_text, '\\[(.*?)\\]\\(/propicks/game/\\?[^)]+\\)', '\\1', 'g')) = LOWER(%s)
+                      )
+                    ORDER BY (slack_message_id IS NOT NULL) DESC, created_at DESC
+                    LIMIT 1
+                    """,
+                    (expert, pick_text, clean_pick.lower()),
+                )
+                alt_row = c.fetchone()
+                if alt_row:
+                    alt_mid, alt_result, alt_slack_id, alt_prop, alt_vsingameid = alt_row
+                    print(f"[vsin] Found existing pick with alt mid={alt_mid} -> migrating to canonical mid={mid} (vsingameid={gameid})")
+                    c.execute(
+                        """
+                        UPDATE temp.picks
+                        SET mid = %s,
+                            vsingameid = COALESCE(NULLIF(vsingameid, ''), %s),
+                            sport = COALESCE(sport, %s)
+                        WHERE mid = %s
+                        """,
+                        (mid, gameid, sport, alt_mid),
+                    )
+                    db_row = (mid, alt_result, alt_slack_id, alt_prop)
+
             if not db_row:
                 slack_ts = None
                 if post_to_slack and slack_client:
@@ -1305,85 +1338,135 @@ def refresh_vsin_picks_no_slack():
 
 def deduplicate_temp_picks(cursor):
     """
-    Purges duplicate pick rows from temp.picks based on MATCH DATE (from vsingameid YYYYMMDD or sports.data.date),
-    prioritizing rows with AI predictions / sports_data_id, and merges all AI scores & texts into the kept row.
+    Purges duplicate pick rows from temp.picks:
+    - Clusters rows by (expert_name, clean_pick_text) within 3 days of match/creation date.
+    - Always preserves the canonical pick_mid (derived from vsingameid + expert + pick_text).
+    - Merges all AI prediction scores, analysis texts, and Slack message IDs into the kept row.
     """
     try:
+        from collections import defaultdict
+        from datetime import date, timedelta
+
         cursor.execute("""
             SELECT p.mid, p.sports_data_id, p.vsingameid, p.expert_name, p.pick_text, p.created_at,
                    p.average_score, p.score, p.score_openai, p.score_gemini, p.score_claude, p.score_ai,
                    p.prediction_openai_text, p.prediction_gemini_text, p.prediction_claude_text,
-                   p.slack_message_id, p.result, p.prop, d.date::date AS match_date
+                   p.slack_message_id, p.result, p.prop, d.date::date AS match_date,
+                   p.score_grok, p.prediction_grok_text, p.score_kimi, p.prediction_kimi_text,
+                   p.score_gpt_oss, p.gpt_oss_score, p.prediction_gpt_oss_text, p.gpt_oss_text, p.ai_summary
             FROM temp.picks p
             LEFT JOIN sports.data d ON p.sports_data_id = d.id
             WHERE p.pick_text IS NOT NULL AND p.pick_text != ''
             ORDER BY p.created_at ASC;
         """)
         rows = cursor.fetchall()
-        grouped = {}
-        for row in rows:
-            mid, sd_id, vs_id, expert, raw_text, created_at, avg_s, s_val, s_oai, s_gem, s_cla, s_ai, p_oai, p_gem, p_cla, slack_id, res, is_prop, sd_match_date = row
-            clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
-            clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt).strip().lower()
-            exp_clean = (expert or "").strip().lower()
-            vs_clean = (vs_id or "").strip().lower()
-            
-            # Determine match date:
-            # 1. vsingameid YYYYMMDD prefix (e.g. 20260731WNBA06113 -> 2026-07-31)
-            # 2. sports.data.date if linked
-            # 3. fallback to created_at.date()
-            match_date_str = ""
+
+        def parse_row_date(r):
+            vs_clean = (r[2] or "").strip()
             if vs_clean:
                 m_dt = re.search(r'^(\d{4})(\d{2})(\d{2})', vs_clean)
                 if m_dt:
-                    match_date_str = f"{m_dt.group(1)}-{m_dt.group(2)}-{m_dt.group(3)}"
-            if not match_date_str and sd_match_date:
-                match_date_str = str(sd_match_date)
-            if not match_date_str and created_at:
-                match_date_str = str(created_at.date())
+                    return date(int(m_dt.group(1)), int(m_dt.group(2)), int(m_dt.group(3)))
+            if r[18]:  # sd_match_date
+                return r[18]
+            if r[5]:   # created_at
+                return r[5].date()
+            return None
 
-            key = (match_date_str, exp_clean, clean_txt)
-            if key not in grouped:
-                grouped[key] = []
-            grouped[key].append(row)
+        by_expert_pick = defaultdict(list)
+        for row in rows:
+            expert = row[3]
+            raw_text = row[4]
+            clean_txt = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', raw_text or "")
+            clean_txt = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_txt).strip().lower()
+            exp_clean = (expert or "").strip().lower()
+            by_expert_pick[(exp_clean, clean_txt)].append(row)
+
+        clusters = []
+        for (exp_clean, clean_txt), group in by_expert_pick.items():
+            if len(group) == 1:
+                continue
+            visited = set()
+            for i in range(len(group)):
+                if i in visited:
+                    continue
+                cluster = [group[i]]
+                visited.add(i)
+                d_i = parse_row_date(group[i])
+                vs_i = (group[i][2] or "").strip()
+                for j in range(i + 1, len(group)):
+                    if j in visited:
+                        continue
+                    d_j = parse_row_date(group[j])
+                    vs_j = (group[j][2] or "").strip()
+                    # Do not merge if both have different non-empty vsingameid (different games in a series)
+                    if vs_i and vs_j and vs_i != vs_j:
+                        continue
+                    # Merge if dates are within 3 days (or either date is unknown)
+                    if (d_i and d_j and abs((d_i - d_j).days) <= 3) or not d_i or not d_j:
+                        cluster.append(group[j])
+                        visited.add(j)
+                if len(cluster) > 1:
+                    clusters.append(cluster)
 
         col_names = [
             "mid", "sports_data_id", "vsingameid", "expert_name", "pick_text", "created_at",
             "average_score", "score", "score_openai", "score_gemini", "score_claude", "score_ai",
             "prediction_openai_text", "prediction_gemini_text", "prediction_claude_text",
-            "slack_message_id", "result", "prop"
+            "slack_message_id", "result", "prop", "match_date",
+            "score_grok", "prediction_grok_text", "score_kimi", "prediction_kimi_text",
+            "score_gpt_oss", "gpt_oss_score", "prediction_gpt_oss_text", "gpt_oss_text", "ai_summary"
         ]
 
         mids_to_delete = []
         merged_count = 0
-        for key, group in grouped.items():
-            if len(group) > 1:
-                # Rank rows by number of populated AI prediction fields, result, sports_data_id
-                def score_row(r):
-                    ai_field_count = sum(1 for val in r[6:15] if val is not None)
-                    has_result = 1 if r[16] is not None else 0
-                    has_sd = 1 if r[1] is not None else 0
-                    return (-ai_field_count, -has_result, -has_sd, r[0])
+        for group in clusters:
+            # Rank rows:
+            # 1. Canonical mid (derived from vsingameid)
+            # 2. Has vsingameid
+            # 3. Number of populated AI fields
+            # 4. Has result
+            # 5. Has sports_data_id
+            def score_row(r):
+                vs_id = (r[2] or "").strip()
+                canon_mid = pick_mid(vs_id, r[3], r[4]) if vs_id else None
+                is_canonical = 1 if (canon_mid and r[0] == canon_mid) else 0
+                has_vs = 1 if vs_id else 0
+                ai_field_count = sum(1 for val in list(r[6:15]) + list(r[19:28]) if val is not None)
+                has_result = 1 if r[16] is not None else 0
+                has_sd = 1 if r[1] is not None else 0
+                return (-is_canonical, -has_vs, -ai_field_count, -has_result, -has_sd, r[0])
 
-                group.sort(key=score_row)
-                best_row = list(group[0])
-                best_mid = best_row[0]
+            group.sort(key=score_row)
+            best_row = list(group[0])
+            best_mid = best_row[0]
 
-                fields_to_update = {}
-                for dup in group[1:]:
-                    mids_to_delete.append(dup[0])
-                    for idx in range(len(col_names)):
-                        col_name = col_names[idx]
-                        # Merge field if kept row is missing it and duplicate has it
-                        if col_name and idx not in (0, 3, 4, 5) and best_row[idx] is None and dup[idx] is not None:
-                            best_row[idx] = dup[idx]
-                            fields_to_update[col_name] = dup[idx]
+            fields_to_update = {}
+            for dup in group[1:]:
+                mids_to_delete.append(dup[0])
+                for idx in range(len(col_names)):
+                    col_name = col_names[idx]
+                    if col_name in ("mid", "expert_name", "pick_text", "created_at", "match_date"):
+                        continue
+                    if best_row[idx] is None and dup[idx] is not None:
+                        best_row[idx] = dup[idx]
+                        fields_to_update[col_name] = dup[idx]
 
-                if fields_to_update:
-                    set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
-                    params = list(fields_to_update.values()) + [best_mid]
-                    cursor.execute(f"UPDATE temp.picks SET {', '.join(set_clauses)} WHERE mid = %s;", params)
-                    merged_count += 1
+            # If best_row was missing vsingameid and a duplicate had it, update vsingameid and canonical mid
+            for dup in group[1:]:
+                dup_vs = (dup[2] or "").strip()
+                if dup_vs and not (best_row[2] or "").strip():
+                    best_row[2] = dup_vs
+                    fields_to_update["vsingameid"] = dup_vs
+                    canon_mid = pick_mid(dup_vs, best_row[3], best_row[4])
+                    if canon_mid and canon_mid != best_mid:
+                        fields_to_update["mid"] = canon_mid
+
+            if fields_to_update:
+                set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
+                params = list(fields_to_update.values()) + [best_mid]
+                cursor.execute(f"UPDATE temp.picks SET {', '.join(set_clauses)} WHERE mid = %s;", params)
+                merged_count += 1
 
         if mids_to_delete:
             cursor.execute("DELETE FROM temp.picks WHERE mid IN %s;", [tuple(mids_to_delete)])

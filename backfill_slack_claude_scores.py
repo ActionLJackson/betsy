@@ -347,11 +347,31 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
                     ))
                     updated_count += 1
             else:
-                print(f"[backfill] Found AI reply on ts={ts_str} but no matching slack_message_id in DB. Upserting with generated mid={generated_mid}...")
+                # Secondary lookup by expert_name and clean pick text
+                clean_pick = re.sub(r'\[(.*?)\]\(/propicks/game/\?[^)]+\)', r'\1', pick_text or "")
+                clean_pick = re.sub(r'\(/propicks/game/\?[^)]+\)', '', clean_pick).strip()
+                c.execute("""
+                    SELECT mid, vsingameid FROM temp.picks
+                    WHERE LOWER(TRIM(expert_name)) = LOWER(TRIM(%s))
+                      AND (
+                          LOWER(TRIM(pick_text)) = LOWER(TRIM(%s))
+                          OR LOWER(REGEXP_REPLACE(pick_text, '\\[(.*?)\\]\\(/propicks/game/\\?[^)]+\\)', '\\1', 'g')) = LOWER(%s)
+                      )
+                    ORDER BY (vsingameid IS NOT NULL AND vsingameid <> '') DESC, (slack_message_id IS NOT NULL) DESC, created_at DESC
+                    LIMIT 1
+                """, (expert_name, pick_text, clean_pick.lower()))
+                matched_pick = c.fetchone()
+
+                target_mid = matched_pick[0] if matched_pick else generated_mid
+                if matched_pick:
+                    print(f"[backfill] Matched by text to existing DB mid={target_mid} (vsingameid={matched_pick[1]}) -> Claude={scores['claude']}")
+                else:
+                    print(f"[backfill] Found AI reply on ts={ts_str} but no matching row in DB. Upserting with generated mid={generated_mid}...")
+
                 if not dry_run:
                     c.execute("""
                         SELECT mid FROM temp.picks WHERE mid = %s
-                    """, (generated_mid,))
+                    """, (target_mid,))
                     existing = c.fetchone()
                     if existing:
                         c.execute("""
@@ -371,7 +391,7 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
                             scores["claude"], prediction_texts["claude"],
                             scores["openai"], prediction_texts["openai"],
                             scores["gemini"], prediction_texts["gemini"],
-                            expert_name, pick_text, generated_mid
+                            expert_name, pick_text, target_mid
                         ))
                     else:
                         c.execute("""
@@ -384,7 +404,7 @@ def backfill_claude_scores(channel_id="C0AKB9QPHJ8", dry_run=False, limit=100, o
                             )
                             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                         """, (
-                            generated_mid, expert_name, pick_text, slack_ts_float,
+                            target_mid, expert_name, pick_text, slack_ts_float,
                             scores["claude"], prediction_texts["claude"],
                             scores["openai"], prediction_texts["openai"],
                             scores["gemini"], prediction_texts["gemini"]
