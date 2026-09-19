@@ -252,21 +252,26 @@ def fetch_live_splits_pool(api_key, cache_dir):
 
 def discover_recent_events(api_key):
     """
-    Pre-queries /api/v1/events across key leagues (MLB, NCAAF, NFL, WNBA)
+    Pre-queries /api/v1/events across key leagues (MLB, NCAAF, NFL, WNBA, NBA, NHL, UFC)
     to discover exact event IDs directly without guessing candidate variants.
+    Paginates to capture all active upcoming and recent final events.
     """
     headers = {"X-API-Key": api_key}
     discovered = []
-    leagues = ["mlb", "ncaaf", "nfl", "wnba"]
+    leagues = ["mlb", "ncaaf", "nfl", "wnba", "nba", "nhl", "ufc"]
     for lg in leagues:
         for st in ["final", "upcoming"]:
-            try:
-                r = requests.get(f"{API_BASE_URL}/events?league={lg}&status={st}&limit=100", headers=headers, timeout=10)
-                if r.status_code == 200:
-                    for item in r.json().get("data") or []:
+            offset = 0
+            while True:
+                try:
+                    r = requests.get(f"{API_BASE_URL}/events?league={lg}&status={st}&limit=100&offset={offset}", headers=headers, timeout=10)
+                    if r.status_code != 200:
+                        break
+                    payload = r.json()
+                    items = payload.get("data") or []
+                    for item in items:
                         eid = item.get("id")
                         if eid:
-                            # Extract date string from event_id or start_time
                             m = re.search(r"(\d{4}-\d{2}-\d{2})", eid)
                             ev_date = m.group(1) if m else ""
                             discovered.append({
@@ -277,8 +282,15 @@ def discover_recent_events(api_key):
                                 "home": (item.get("home_team") or "").lower().strip(),
                                 "start_time": item.get("start_time") or item.get("completed_at")
                             })
-            except Exception:
-                pass
+                    pagination = payload.get("pagination") or {}
+                    if pagination.get("has_more") and pagination.get("next_offset") is not None:
+                        offset = pagination.get("next_offset")
+                        if offset > 300:  # Safety cap per league/status
+                            break
+                    else:
+                        break
+                except Exception:
+                    break
     return discovered
 
 
@@ -291,56 +303,71 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
     Query /api/v1/splits/history?event_id={eid} with pagination.
     Collects full history, caches it in .json.gz format, and extracts the TRUE CLOSING SNAPSHOT
     right at/before kickoff (ts <= kickoff_utc + 15 min).
+    If cached .json.gz exists on disk, loads directly from disk cache without network call.
     """
     if eid in _HISTORY_CACHE:
         return _HISTORY_CACHE[eid]
 
-    headers = {"X-API-Key": api_key}
+    safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(eid))
+    expected_cache_file = Path(cache_dir) / f"splits_history_{safe_eid}.json.gz"
+    cache_file = str(expected_cache_file.resolve()) if expected_cache_file.exists() else ""
+
     kickoff_utc = game_date_eastern.replace(tzinfo=ZoneInfo("America/New_York")).astimezone(ZoneInfo("UTC"))
     kickoff_buffer = kickoff_utc + dt.timedelta(minutes=15)
 
-    try:
-        all_records = []
-        cur_start = None
+    all_records = []
+    if expected_cache_file.exists():
+        try:
+            with gzip.open(expected_cache_file, "rt", encoding="utf-8") as f:
+                cached_payload = json.load(f)
+                all_records = cached_payload.get("data") or []
+        except Exception:
+            all_records = []
 
-        # Fetch all snapshots from opening to closing
-        for _ in range(15):
-            params = {"event_id": eid, "limit": 200}
-            if cur_start:
-                params["start_time"] = cur_start
-            resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=params, timeout=12)
+    if not all_records:
+        headers = {"X-API-Key": api_key}
+        try:
+            cur_start = None
+            # Fetch all snapshots from opening to closing
+            for _ in range(15):
+                params = {"event_id": eid, "limit": 200}
+                if cur_start:
+                    params["start_time"] = cur_start
+                resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=params, timeout=12)
 
-            remaining = resp.headers.get("X-Ratelimit-Remaining")
-            if remaining and int(remaining) < 5:
-                print(f"⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
-                time.sleep(2)
+                remaining = resp.headers.get("X-Ratelimit-Remaining")
+                if remaining and int(remaining) < 5:
+                    print(f"⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
+                    time.sleep(2)
 
-            if resp.status_code != 200:
-                break
+                if resp.status_code != 200:
+                    break
 
-            items = resp.json().get("data") or []
-            if not items:
-                break
+                items = resp.json().get("data") or []
+                if not items:
+                    break
 
-            all_records.extend(items)
-            last_ts = items[-1].get("ts")
-            if len(items) < 200 or last_ts == cur_start:
-                break
-            cur_start = last_ts
+                all_records.extend(items)
+                last_ts = items[-1].get("ts")
+                if len(items) < 200 or last_ts == cur_start:
+                    break
+                cur_start = last_ts
 
-        if not all_records:
+            if not all_records:
+                _HISTORY_CACHE[eid] = (None, None)
+                return None, None
+
+            # Cache complete lifecycle history into .json.gz file
+            cache_payload = {
+                "event_id": eid,
+                "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "record_count": len(all_records),
+                "data": all_records
+            }
+            cache_file = cache_json_gz(cache_dir, f"splits_history_{safe_eid}.json.gz", cache_payload)
+        except Exception as e:
             _HISTORY_CACHE[eid] = (None, None)
             return None, None
-
-        # Cache complete lifecycle history into .json.gz file
-        safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(eid))
-        cache_payload = {
-            "event_id": eid,
-            "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "record_count": len(all_records),
-            "data": all_records
-        }
-        cache_file = cache_json_gz(cache_dir, f"splits_history_{safe_eid}.json.gz", cache_payload)
 
         # Filter for snapshots before or right at kickoff
         pregame_records = []
@@ -369,9 +396,6 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
         res = (closing_by_book, cache_file)
         _HISTORY_CACHE[eid] = res
         return res
-    except Exception as e:
-        _HISTORY_CACHE[eid] = (None, None)
-        return None, None
 
 
 def construct_possible_eids(sport, away_team, home_team, game_date):
@@ -655,11 +679,15 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
                     all_missing=False, dry_run=False, limit=None,
                     csv_filepath="discrepancies_sharpapi.csv",
                     cache_dir="cache_sharpapi",
-                    log_filepath="backfill_sharpapi_splits.log"):
+                    log_filepath="backfill_sharpapi_splits.log",
+                    resume=False, restart=False,
+                    lookback_days=7):
     """
     Main backfill orchestration function.
     Finds games needing splits backfill, compares with SharpAPI, enriches NULLs,
     logs discrepancies to CSV without overwriting DB, and caches all JSON payloads.
+    Supports --resume to continue from existing CSV, --restart to start clean,
+    and --lookback-days to scope missing sweep within SharpAPI's retention window.
     """
     # Setup Tee Logger to pipe stdout to log file
     dual_logger = DualLogger(log_filepath)
@@ -677,12 +705,14 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
     print(f"  Cache Dir      : {Path(cache_dir).resolve()}")
     print(f"  Discrepancy CSV: {Path(csv_filepath).resolve()}")
     print(f"  Log File       : {Path(log_filepath).resolve()}")
+    print(f"  Resume Mode    : {'✅ Enabled' if resume else '❌ Disabled'}")
+    print(f"  Restart Mode   : {'⚠️ Clean Restart' if restart else '❌ Disabled'}")
     if target_date:
         print(f"  Target Date    : {target_date}")
     elif start_date and end_date:
         print(f"  Date Range     : {start_date} to {end_date}")
     elif all_missing:
-        print("  Scope          : All missing games in sports.data (DK, Circa, BetMGM)")
+        print(f"  Scope          : Missing games in sports.data (DK, Circa, BetMGM) [Lookback: {lookback_days or 'All Time'} days]")
     if target_sport:
         print(f"  Sport          : {target_sport.upper()}")
     print("=" * 70)
@@ -690,13 +720,32 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
     # Initialize CSV file with header if not exists
     csv_path = Path(csv_filepath)
     csv_path.parent.mkdir(parents=True, exist_ok=True)
-    write_header = not csv_path.exists() or csv_path.stat().st_size == 0
-    csv_file = open(csv_path, "a", newline="", encoding="utf-8")
     csv_fields = [
         "db_id", "game_date", "sport", "away_team", "home_team",
         "sportsbook", "column_name", "db_value", "sharp_value",
         "event_id", "cache_file"
     ]
+
+    processed_ids = set()
+    if restart:
+        print("🔄 Restart flag set: Truncating discrepancy CSV and starting fresh...")
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            csv_writer_init = csv.DictWriter(f, fieldnames=csv_fields)
+            csv_writer_init.writeheader()
+    elif resume and csv_path.exists():
+        try:
+            with open(csv_path, "r", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    gid = row.get("db_id")
+                    if gid:
+                        processed_ids.add(int(gid))
+            print(f"⏩ Resume active: Found {len(processed_ids)} already-recorded games in CSV to skip.")
+        except Exception as e:
+            print(f"⚠️ Warning reading resume CSV: {e}")
+
+    write_header = not csv_path.exists() or csv_path.stat().st_size == 0
+    csv_file = open(csv_path, "a", newline="", encoding="utf-8")
     csv_writer = csv.DictWriter(csv_file, fieldnames=csv_fields)
     if write_header:
         csv_writer.writeheader()
@@ -736,6 +785,9 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
             tickets_circa IS NULL OR cash_circa IS NULL OR
             tickets_mgm IS NULL OR cash_mgm IS NULL
         )""")
+        if lookback_days is not None:
+            where_clauses.append("date >= CURRENT_DATE - INTERVAL '%s days'")
+            params.append(int(lookback_days))
 
     if target_sport:
         where_clauses.append("(UPPER(sport) = %s OR LEFT(UPPER(sport), 3) = LEFT(%s, 3))")
@@ -780,6 +832,11 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
         for g in games:
             db_id, sport, game_date, away_team, home_team = g[0], g[1], g[2], g[3], g[4]
             total_scanned += 1
+
+            if resume and db_id in processed_ids:
+                if total_scanned % 50 == 0:
+                    print(f"  ... skipped {total_scanned}/{len(games)} (already recorded in CSV)")
+                continue
 
             splits_data, matched_eid, cache_file = resolve_sharp_splits_for_game(
                 api_key, sport, away_team, home_team, game_date, splits_pool, discovered_events, cache_dir
@@ -860,11 +917,16 @@ def main():
     parser.add_argument("--csv", type=str, default="discrepancies_sharpapi.csv", help="CSV path for discrepancies")
     parser.add_argument("--cache-dir", type=str, default="cache_sharpapi", help="Directory for cached .json.gz responses")
     parser.add_argument("--log", type=str, default="backfill_sharpapi_splits.log", help="Log filepath for stdout")
+    parser.add_argument("--resume", action="store_true", help="Resume backfill skipping games already evaluated in CSV")
+    parser.add_argument("--restart", action="store_true", help="Clear discrepancy CSV and restart backfill from scratch")
+    parser.add_argument("--lookback-days", type=int, default=7, help="Lookback window in days when scanning all missing (default: 7)")
+    parser.add_argument("--no-lookback-limit", action="store_true", help="Disable lookback limit and scan entire historical DB")
 
     args = parser.parse_args()
 
     # If no date filters passed, default to all-missing
     all_missing = args.all_missing or (not args.date and not args.start_date)
+    lookback = None if args.no_lookback_limit else args.lookback_days
 
     backfill_splits(
         target_date=args.date,
@@ -876,7 +938,10 @@ def main():
         limit=args.limit,
         csv_filepath=args.csv,
         cache_dir=args.cache_dir,
-        log_filepath=args.log
+        log_filepath=args.log,
+        resume=args.resume,
+        restart=args.restart,
+        lookback_days=lookback
     )
 
 

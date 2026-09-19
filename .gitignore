@@ -49,3 +49,6 @@ vsin_cookies.pkl
 *.log
 debug_output.txt
 *.
+data_lake/
+cache_sharpapi/
+models/*.pkl
