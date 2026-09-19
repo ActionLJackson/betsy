@@ -23,6 +23,13 @@ import re
 UPDATE_TARGET_GAME_SQL = """
 UPDATE sports.data
 SET pk_id = %(pk_id)s,
+    date = CASE 
+        WHEN (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) 
+             AND %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' 
+        THEN %(game_date)s ELSE date END,
+    start_time_confirmed = CASE 
+        WHEN %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' 
+        THEN TRUE ELSE start_time_confirmed END,
     tickets_pk = COALESCE(%(tickets_pk)s, tickets_pk),
     cash_pk = COALESCE(%(cash_pk)s, cash_pk),
     tickets_pk_t = COALESCE(%(tickets_pk_t)s, tickets_pk_t),

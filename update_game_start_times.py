@@ -1041,7 +1041,8 @@ def main():
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
+            start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
             is_final = COALESCE(%s, is_final),
             home_score = COALESCE(%s, home_score),
             away_score = COALESCE(%s, away_score),
@@ -1064,7 +1065,7 @@ def main():
             "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
         ]
         if not args.force:
-            sql_conditions.append("date::time = '00:00:00'")
+            sql_conditions.append("(date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)")
         if sport_filter:
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
@@ -1197,7 +1198,7 @@ def main():
 
                 if not args.dry_run:
                     try:
-                        cur.execute(update_sql, (new_date_naive, new_date_naive, is_final, h_score, a_score, gid))
+                        cur.execute(update_sql, (new_date_naive, new_date_naive, new_date_naive, is_final, h_score, a_score, gid))
                         if is_final is True:
                             try:
                                 cur.execute("SELECT grade_sports_data_game(%s);", (gid,))

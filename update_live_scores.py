@@ -609,7 +609,8 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN date::time = '00:00:00' AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
+            start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
             is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
             home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
             away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
@@ -814,6 +815,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                         update_sql,
                         (
                             new_date_naive, new_date_naive,
+                            new_date_naive,
                             is_final, is_final,
                             h_score, h_score,
                             a_score, a_score,
