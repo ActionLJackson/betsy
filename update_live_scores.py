@@ -39,9 +39,12 @@ from update_game_start_times import (
     clean_team_name,
     fetch_espn_schedule,
     match_espn_game,
+    resolve_sports_data_duplicates,
+    search_agy_fallback,
 )
 
-load_dotenv()
+load_dotenv('.env.local')
+load_dotenv('.env')
 
 MLB_ABBR_MAP = {
     'ATH': 'OAK', 'AZ': 'ARI', 'CUB': 'CHC', 'KC': 'KAN', 'KCR': 'KAN',
@@ -506,17 +509,33 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
             conn.close()
 
 
-def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, only_started=False, force=False, pikkit=False):
+def update_live_scores(
+    sport="ALL",
+    target_date=None,
+    dry_run=False,
+    conn=None,
+    only_started=False,
+    force=False,
+    pikkit=False,
+    sync_all=False,
+    no_agy=False,
+    include_tomorrow=False,
+    agy_model="gemini-3.8-flash",
+    agy_effort="low",
+):
     """
-    Updates live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore for a given sport and date.
+    Updates live and final scores & game start times from MLB StatsAPI / ESPN / SBD / SofaScore.
     
     :param sport: Sport code (e.g. 'MLB', 'TEN', 'WNBA', 'ALL'). Defaults to 'ALL' (excludes SOC).
     :param target_date: datetime.date object (defaults to today EST).
     :param dry_run: If True, do not commit to database.
     :param conn: Existing psycopg2 connection or None.
     :param only_started: If True, only check games that have started (date <= NOW() + 5m) and are not final.
-    :param force: If True, re-check even games that are already final.
+    :param force: If True, re-check even games that are already final / confirmed.
     :param pikkit: If True, use only stored Pikkit IDs and skip all other providers.
+    :param sync_all: If True, unified mode: confirm unconfirmed start times AND update scores together.
+    :param no_agy: If True, disable agy CLI fallback for unmapped games.
+    :param include_tomorrow: If True, also include tomorrow's games in the check.
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
@@ -530,21 +549,46 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
     sport_filter = (sport or "ALL").strip().upper()
     is_all = (sport_filter in ("ALL", "", "NONE"))
 
+    if sync_all and not dry_run:
+        try:
+            resolve_sports_data_duplicates(conn, dry_run=dry_run)
+        except Exception as dup_err:
+            print(f"⚠️ [Duplicate Resolution] Warning: {dup_err}")
+
     if target_date is None:
         target_dates = [now_est.date()]
+        if include_tomorrow:
+            target_dates.append(now_est.date() + datetime.timedelta(days=1))
         yesterday = now_est.date() - datetime.timedelta(days=1)
         if has_active_started_games(target_date=yesterday, sport=sport_filter, conn=conn):
-            print(f"ℹ️ Detected unfinalized started games from yesterday ({yesterday}). Including yesterday in live score update.\n", flush=True)
+            print(f"ℹ️ Detected unfinalized started games from yesterday ({yesterday}). Including yesterday in update.\n", flush=True)
             target_dates.insert(0, yesterday)
     elif isinstance(target_date, (list, tuple)):
         target_dates = list(target_date)
+        if include_tomorrow:
+            target_dates.append(target_dates[-1] + datetime.timedelta(days=1))
     else:
         target_dates = [target_date]
+        if include_tomorrow:
+            target_dates.append(target_date + datetime.timedelta(days=1))
 
     if len(target_dates) > 1:
         summaries = []
         for td in target_dates:
-            res = update_live_scores(sport=sport, target_date=td, dry_run=dry_run, conn=conn, only_started=only_started, force=force, pikkit=pikkit)
+            res = update_live_scores(
+                sport=sport,
+                target_date=td,
+                dry_run=dry_run,
+                conn=conn,
+                only_started=False if sync_all else only_started,
+                force=force,
+                pikkit=pikkit,
+                sync_all=sync_all,
+                no_agy=no_agy,
+                include_tomorrow=False,
+                agy_model=agy_model,
+                agy_effort=agy_effort,
+            )
             summaries.append(res)
         if close_conn:
             conn.close()
@@ -578,13 +622,24 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             sql_conditions.append("UPPER(sport) = %s")
             params.append(sport_filter)
 
-    # Exclude games that are already marked final with scores unless force is specified
-    if not force:
-        sql_conditions.append("(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)")
+    if sync_all:
+        sql_conditions.extend([
+            "sport IS NOT NULL",
+            "home_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
+            "away_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
+            "(home_team ~* '(49ers|76ers)' OR home_team !~ '^[+-]?[0-9]')",
+            "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
+        ])
+        if not force:
+            sql_conditions.append("((date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) OR (is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL))")
+    else:
+        # Exclude games that are already marked final with scores unless force is specified
+        if not force:
+            sql_conditions.append("(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)")
 
-    if only_started:
-        sql_conditions.append("date <= NOW() + INTERVAL '5 minutes' AND date::time != '23:59:00'")
-        sql_conditions.append("(date::time != '00:00:00' OR start_time_confirmed IS TRUE)")
+        if only_started:
+            sql_conditions.append("date <= NOW() + INTERVAL '5 minutes' AND date::time != '23:59:00'")
+            sql_conditions.append("(date::time != '00:00:00' OR start_time_confirmed IS TRUE)")
 
     query = f"""
         SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id
@@ -663,7 +718,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE WHEN (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE OR %s IS TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
             start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
             is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
             home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
@@ -837,6 +892,13 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
             except Exception as pk_exc:
                 pass
 
+        if not result and sync_all and not no_agy and not is_soc and g_sport_up not in (
+            'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
+            'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
+        ):
+            print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {agy_model}, effort: {agy_effort})...")
+            result = search_agy_fallback(home, away, g_sport, target_date, conn=conn, translations=translations, model=agy_model, effort=agy_effort)
+
         if not result:
             unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
             if g_sport_up in unsupported_leagues and not pk_id:
@@ -889,6 +951,7 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                     cur.execute(
                         update_sql,
                         (
+                            force,
                             new_date_naive, new_date_naive,
                             new_date_naive,
                             is_final, is_final,
@@ -1007,20 +1070,44 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Update live and final scores from MLB StatsAPI / ESPN / SBD / SofaScore.")
+    parser = argparse.ArgumentParser(description="Update live and final scores & game start times from MLB StatsAPI / ESPN / SBD / SofaScore.")
     parser.add_argument("--sport", default="ALL", help="Sport code to update (e.g. MLB, TEN, WNBA, ALL). Defaults to ALL (excludes SOC).")
     parser.add_argument("--date", default=None, help="Target date YYYY-MM-DD (defaults to today EST).")
+    parser.add_argument("--today", action="store_true", help="Target today EST.")
+    parser.add_argument("--yesterday", action="store_true", help="Target yesterday EST.")
+    parser.add_argument("--tomorrow", "--include-tomorrow", action="store_true", help="Include tomorrow EST in start times check.")
+    parser.add_argument("--sync-all", action="store_true", help="Unified sync: confirm unconfirmed start times AND update live/final scores together in one pass.")
     parser.add_argument("--only-started", action="store_true", default=False, help="Only check games that have started (date <= NOW() + 5m) and are not marked final.")
-    parser.add_argument("--force", action="store_true", default=False, help="Force re-checking scores even for finalized games.")
+    parser.add_argument("--force", action="store_true", default=False, help="Force re-checking scores & start times even for finalized/confirmed games.")
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
+    parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback.")
+    parser.add_argument("--agy-model", default="gemini-3.8-flash", help="Model for agy CLI fallback (default: gemini-3.8-flash).")
+    parser.add_argument("--agy-effort", default="low", help="Effort for agy CLI fallback (default: low).")
     args = parser.parse_args()
 
+    now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
     tdate = None
     if args.date:
         tdate = datetime.datetime.strptime(args.date, "%Y-%m-%d").date()
+    elif args.yesterday:
+        tdate = now_est.date() - datetime.timedelta(days=1)
+    elif args.today:
+        tdate = now_est.date()
 
-    update_live_scores(sport=args.sport, target_date=tdate, dry_run=args.dry_run, only_started=args.only_started, force=args.force, pikkit=args.pikkit)
+    update_live_scores(
+        sport=args.sport,
+        target_date=tdate,
+        dry_run=args.dry_run,
+        only_started=args.only_started,
+        force=args.force,
+        pikkit=args.pikkit,
+        sync_all=args.sync_all,
+        no_agy=args.no_agy,
+        include_tomorrow=args.tomorrow,
+        agy_model=args.agy_model,
+        agy_effort=args.agy_effort,
+    )
 
 
 if __name__ == "__main__":

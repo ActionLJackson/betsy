@@ -154,24 +154,30 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             bg_state["pikkit"] = entry
         pikkit_bg = entry
 
-    start_times_script = "update_sharpapi_start_times.py" if enable_sharpapi else "update_game_start_times.py"
-    start_times_log = "update_sharpapi_start_times.log" if enable_sharpapi else "update_game_start_times.log"
-    start_times_name = "SharpAPI Start Times & Status Update" if enable_sharpapi else "Game Start Times (Sofascore/Gemini)"
-
-    primary_tasks = [
-        {
-            "name": start_times_name,
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, start_times_script), "--today"],
-            "log": start_times_log,
-        },
-    ]
-
     if enable_sharpapi:
-        primary_tasks.append({
-            "name": "SharpAPI Splits & Live Odds Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
-            "log": "update_sharpapi_splits.log",
-        })
+        primary_tasks = [
+            {
+                "name": "SharpAPI Start Times & Status Update",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_start_times.py"), "--today"],
+                "log": "update_sharpapi_start_times.log",
+            },
+            {
+                "name": "SharpAPI Splits & Live Odds Monitor",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
+                "log": "update_sharpapi_splits.log",
+            },
+        ]
+    else:
+        sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all"]
+        if dry_run:
+            sync_cmd.append("--dry-run")
+        primary_tasks = [
+            {
+                "name": "Game Start Times & Live Scores Monitor",
+                "cmd": sync_cmd,
+                "log": "update_live_scores.log",
+            },
+        ]
 
     if enable_vsin:
         if is_vsin_paused():
@@ -193,11 +199,6 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "SICScore Gametime Health Grades Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sicscore_gametime.py")],
             "log": "update_sicscore_gametime.log",
-        },
-        {
-            "name": "Live & Final Scores Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
-            "log": "update_live_scores.log",
         },
     ])
 

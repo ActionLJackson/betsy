@@ -1041,12 +1041,29 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
         print(f"[Deduplication] Merged {merged_count} duplicate group(s), transferred {picks_transferred} pick(s), deleted {deleted_count} duplicate row(s).\n")
 
 
+def update_game_start_times(sport="ALL", target_dates=None, force=False, dry_run=False, no_agy=False, conn=None, include_tomorrow=False):
+    """
+    Unified entrypoint: delegates to update_live_scores with sync_all=True.
+    """
+    from update_live_scores import update_live_scores
+    return update_live_scores(
+        sport=sport or "ALL",
+        target_date=target_dates,
+        dry_run=dry_run,
+        force=force,
+        sync_all=True,
+        no_agy=no_agy,
+        include_tomorrow=include_tomorrow,
+        conn=conn,
+    )
+
+
 def main():
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except Exception:
         pass
-    parser = argparse.ArgumentParser(description="Update start times of games in sports.data")
+    parser = argparse.ArgumentParser(description="Update start times and scores of games in sports.data (Unified Wrapper)")
     parser.add_argument("--date", type=str, help="Target date YYYY-MM-DD")
     parser.add_argument("--sport", "-s", type=str, help="Filter by sport (e.g. CFL, TEN, SOC, MLB)")
     parser.add_argument("--today", action="store_true", help="Set target date to today only")
@@ -1065,299 +1082,31 @@ def main():
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
     today_est = now_est.date()
 
+    include_tomorrow = False
     if args.date:
         target_dates = [datetime.datetime.strptime(d.strip(), "%Y-%m-%d").date() for d in args.date.split(",") if d.strip()]
     elif args.yesterday:
-        target_dates = [(today_est - datetime.timedelta(days=1))]
+        target_dates = [today_est - datetime.timedelta(days=1)]
     elif args.today:
         target_dates = [today_est]
     elif args.days_ago is not None:
-        target_dates = [(today_est - datetime.timedelta(days=args.days_ago))]
+        target_dates = [today_est - datetime.timedelta(days=args.days_ago)]
     else:
-        # Default: TODAY and TOMORROW
-        target_dates = [today_est, today_est + datetime.timedelta(days=1)]
+        target_dates = [today_est]
+        include_tomorrow = True
 
-    sport_filter = args.sport.strip().upper() if args.sport else None
-
-    print(f"=== Game Start Time Fetcher & Updater ===")
-    print(f"Target Dates: {', '.join(str(d) for d in target_dates)}")
-    if sport_filter:
-        print(f"Sport Filter: {sport_filter}")
-    print(f"Dry Run: {args.dry_run}")
-    print(f"Force Update: {args.force}\n")
-
-    conn = psycopg2.connect(DB_DSN)
-    conn.autocommit = True
-
-    # First run automatic duplicate resolution
-    resolve_sports_data_duplicates(conn, dry_run=args.dry_run)
-
-    # Pre-load learned team translations from PostgreSQL
-    translations = load_team_translations(conn, sport_filter)
-    if translations:
-        print(f"Loaded {len(translations)} remembered team translation(s) from sports.team_translations.\n")
-    conn.commit()
-
-    cur = conn.cursor()
-    session = get_sofascore_session()
-
-    update_sql = """
-        UPDATE sports.data
-        SET date = CASE WHEN UPPER(sport) NOT IN ('TEN', 'TENNIS') AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
-            start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
-            is_final = COALESCE(%s, is_final),
-            home_score = COALESCE(%s, home_score),
-            away_score = COALESCE(%s, away_score),
-            modified_at = NOW()
-        WHERE id = %s;
-    """
-
-    for target_date in target_dates:
-        print(f"\n--- Checking games for target date: {target_date} ---")
-
-        params = [target_date]
-        sql_conditions = [
-            "date::date = %s",
-            "UPPER(sport) NOT IN ('BOX', 'BOXING', 'TEN', 'TENNIS', 'UNKNOWN')",
-            "(status IS NULL OR status != 'unscoreable')",
-            "sport IS NOT NULL",
-            "home_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
-            "away_team NOT IN ('-', '+', '', 'Draw', 'DRAW', 'Tie', 'TIE')",
-            "(home_team ~* '(49ers|76ers)' OR home_team !~ '^[+-]?[0-9]')",
-            "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
-        ]
-        if not args.force:
-            sql_conditions.append("(date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)")
-        if sport_filter:
-            sql_conditions.append("UPPER(sport) = %s")
-            params.append(sport_filter)
-
-        query = f"SELECT id, sport, home_team, away_team, date FROM sports.data WHERE {' AND '.join(sql_conditions)} ORDER BY id ASC;"
-
-        cur.execute(query, tuple(params))
-        games = cur.fetchall()
-
-        print(f"Found {len(games)} eligible games to check for {target_date}.\n")
-
-        # 0. Sportradar Tennis Start Times Sync (DISABLED FOR NOW)
-        # if not sport_filter or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
-        #     try:
-        #         from update_tennis_start_times_sr import run_tennis_sportradar_sync
-        #         print(f"🎾 [Sportradar] Syncing Tennis start times for {target_date}...")
-        #         sr_res = run_tennis_sportradar_sync(target_date, days_ahead=2, days_back=1, conn=conn, dry_run=args.dry_run)
-        #         print(f"   -> [Sportradar] Linked {sr_res.get('matched', 0)} matches, updated {sr_res.get('updated', 0)} records in DB.")
-        #     except Exception as sr_err:
-        #         print(f"   -> [Sportradar] Tennis sync error: {sr_err}")
-
-        if not games:
-            print(f"No other pending/unfinalized games found for {target_date}.")
-            continue
-
-        matched_count = 0
-        updated_count = 0
-        matchup_index_map = Counter()
-
-        mlb_cache = {}
-        if not sport_filter or sport_filter in ('MLB', 'BASEBALL'):
-            try:
-                from update_live_scores import fetch_mlb_live_scores, normalize_abbr
-                mlb_cache = fetch_mlb_live_scores(target_date)
-            except Exception:
-                pass
-
-        espn_schedules = {}
-
-        for idx, (gid, sport, home, away, current_date) in enumerate(games, 1):
-            sport_prefix = (sport or '').upper()
-            if sport_prefix in ('BOX', 'BOXING'):
-                print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Boxing)")
-                continue
-            if sport_prefix in ('TEN', 'TENNIS') or sport_prefix.startswith('TEN'):
-                print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}... Skipped (Tennis start times sourced exclusively from Pikkit)")
-                continue
-
-            is_soccer = sport_prefix in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sport_prefix.startswith('SOC')
-
-            m_key = (home, away)
-            match_index = matchup_index_map[m_key]
-            matchup_index_map[m_key] += 1
-
-            dh_str = f" (Game {match_index + 1})" if match_index > 0 else ""
-            print(f"[{idx}/{len(games)}] Game ID {gid} | [{sport}] {home} vs {away}{dh_str}...")
-
-            result = None
-
-            # 1. CFB and UFC: Exclusively use ESPN API
-            if sport_prefix in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
-                if sport_prefix not in espn_schedules:
-                    print(f"   [ESPN API] Fetching schedule for {sport_prefix} on {target_date}...")
-                    espn_schedules[sport_prefix] = fetch_espn_schedule(sport_prefix, target_date)
-                events = espn_schedules.get(sport_prefix, [])
-                if events:
-                    result = match_espn_game(home, away, events, sport=sport_prefix)
-
-            # 2. TEN and MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
-            elif sport_prefix in ('TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'):
-                if sport_prefix in ('MLB', 'BASEBALL') and mlb_cache:
-                    try:
-                        from update_live_scores import normalize_abbr
-                        h_norm = normalize_abbr(home)
-                        a_norm = normalize_abbr(away)
-                        cands = mlb_cache.get((h_norm, a_norm), [])
-                        if cands:
-                            idx_pick = min(match_index, len(cands) - 1)
-                            result = cands[idx_pick]
-                    except Exception:
-                        pass
-                if not result:
-                    print(f"   [Sofascore] Searching Sofascore API (with delay)...")
-                    result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
-
-            # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, Soccer, etc.)
-            else:
-                if sport_prefix in ESPN_SPORT_MAP:
-                    if sport_prefix not in espn_schedules:
-                        print(f"   [ESPN API] Fetching schedule for {sport_prefix} on {target_date}...")
-                        espn_schedules[sport_prefix] = fetch_espn_schedule(sport_prefix, target_date)
-                    events = espn_schedules.get(sport_prefix, [])
-                    if events:
-                        result = match_espn_game(home, away, events, sport=sport_prefix)
-
-                if not result:
-                    print(f"   [Sofascore] Searching Sofascore API...")
-                    result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
-
-            # 4. agy CLI Fallback for unmapped games (e.g. CBB small schools; excluding CFB, UFC, TEN, MLB, and major pro leagues)
-            if not result and not args.no_agy and not is_soccer and sport_prefix not in (
-                'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
-                'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
-            ):
-                print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {args.agy_model}, effort: {args.agy_effort})...")
-                result = search_agy_fallback(home, away, sport, target_date, conn=conn, translations=translations, model=args.agy_model, effort=args.agy_effort)
-
-            if not result and sport_prefix in ('KBO', 'NPB', 'CPB', 'CBASE'):
-                print(f"   -> [Unscoreable] Marking {sport_prefix} game {gid} as 'unscoreable' (no provider available).")
-                if not args.dry_run:
-                    cur.execute("UPDATE sports.data SET status = 'unscoreable', modified_at = NOW() WHERE id = %s;", (gid,))
-                    conn.commit()
-
-            if result:
-                dt_est = result['dt_est']
-                new_date_naive = dt_est.replace(tzinfo=None)
-                is_final = result.get('is_final')
-                status_type = (result.get('status_type') or '').lower()
-                h_score = result.get('home_score')
-                a_score = result.get('away_score')
-
-                if status_type in ('notstarted', 'scheduled', 'preview', 'not_started'):
-                    h_score = None
-                    a_score = None
-
-                # Soccer rules:
-                # 1. Ignore SOC for in-progress games completely
-                # 2. Only update final if the game has a non 00:00:00 start time in DB
-                if is_soccer:
-                    curr_time = current_date.time() if hasattr(current_date, 'time') else None
-                    has_non_zero_start_time = (curr_time is not None and curr_time != datetime.time(0, 0, 0))
-
-                    if is_final is not True and status_type in ('inprogress', 'live', 'in_progress'):
-                        print(f"   -> [Soccer] In-progress game ignored for {home} vs {away} (status: {status_type}).")
-                        continue
-
-                    if is_final is True and not has_non_zero_start_time:
-                        print(f"   -> [Soccer] Final update ignored for {home} vs {away} because start time in DB is 00:00:00.")
-                        continue
-
-                matched_count += 1
-                status_str = f" | Status: {result.get('status_type', 'unknown')}"
-                if is_final is True:
-                    status_str += f" [FINAL {h_score}-{a_score}]"
-                print(f"   -> MATCHED via {result['source']}! Start Time: {new_date_naive.strftime('%Y-%m-%d %H:%M:%S')} EST{status_str}")
-
-                if not args.dry_run:
-                    try:
-                        cur.execute(update_sql, (new_date_naive, new_date_naive, new_date_naive, is_final, h_score, a_score, gid))
-                        if is_final is True:
-                            try:
-                                cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
-                            except Exception as grade_err:
-                                print(f"   -> Grading warning for game {gid}: {grade_err}")
-                        conn.commit()
-                        updated_count += 1
-                    except psycopg2.errors.UniqueViolation:
-                        conn.rollback()
-                        print(f"   -> Duplicate collision for game {gid}! Merging with existing game starting at {new_date_naive}...")
-                        try:
-                            # Transfer picks and merge fields from gid into existing target row with new_date_naive
-                            cur.execute("""
-                                WITH target_game AS (
-                                    SELECT id FROM sports.data
-                                    WHERE home_team = %s AND away_team = %s AND date = %s AND id != %s
-                                    LIMIT 1
-                                ), reattach_picks AS (
-                                    UPDATE temp.picks
-                                    SET sports_data_id = (SELECT id FROM target_game)
-                                    WHERE sports_data_id = %s
-                                ), merged AS (
-                                    UPDATE sports.data t
-                                    SET 
-                                        pk_id = COALESCE(t.pk_id, s.pk_id),
-                                        dk_id = COALESCE(t.dk_id, s.dk_id),
-                                        sbd_id = COALESCE(t.sbd_id, s.sbd_id),
-                                        tickets_dk = COALESCE(t.tickets_dk, s.tickets_dk),
-                                        cash_dk = COALESCE(t.cash_dk, s.cash_dk),
-                                        tickets_dk_t = COALESCE(t.tickets_dk_t, s.tickets_dk_t),
-                                        cash_dk_t = COALESCE(t.cash_dk_t, s.cash_dk_t),
-                                        tickets_dk_ml = COALESCE(t.tickets_dk_ml, s.tickets_dk_ml),
-                                        cash_dk_ml = COALESCE(t.cash_dk_ml, s.cash_dk_ml),
-                                        line_spread_dk = COALESCE(t.line_spread_dk, s.line_spread_dk),
-                                        line_total_dk = COALESCE(t.line_total_dk, s.line_total_dk),
-                                        line_moneyline_dk = COALESCE(t.line_moneyline_dk, s.line_moneyline_dk),
-                                        is_final = COALESCE(%s, t.is_final, s.is_final),
-                                        home_score = COALESCE(%s, t.home_score, s.home_score),
-                                        away_score = COALESCE(%s, t.away_score, s.away_score)
-                                    FROM sports.data s, target_game tg
-                                    WHERE t.id = tg.id AND s.id = %s
-                                    RETURNING t.id
-                                )
-                                DELETE FROM sports.data WHERE id = %s AND EXISTS (SELECT 1 FROM merged) RETURNING id;
-                            """, (home, away, new_date_naive, gid, gid, is_final, h_score, a_score, gid, gid))
-                            merged_res = cur.fetchone()
-                            if is_final is True:
-                                cur.execute("SELECT grade_sports_data_game(id) FROM sports.data WHERE home_team = %s AND away_team = %s AND date = %s LIMIT 1;", (home, away, new_date_naive))
-                            conn.commit()
-                            print(f"   -> Successfully merged game {gid} into master row and cleaned up duplicate!")
-                            updated_count += 1
-                        except Exception as merge_err:
-                            conn.rollback()
-                            print(f"   -> MERGE SKIPPED: ({merge_err})")
-                        except psycopg2.Error as db_err:
-                            conn.rollback()
-                            print(f"   -> DB UPDATE SKIPPED: ({db_err})")
-            else:
-                if is_soccer:
-                    special_dt = datetime.datetime.combine(target_date, datetime.time(23, 59, 0))
-                    print(f"   -> [Soccer Fallback] No match found. Marking as special start time 23:59:00 EST (ignored until final).")
-                    if not args.dry_run:
-                        try:
-                            cur.execute("UPDATE sports.data SET date = %s, modified_at = NOW() WHERE id = %s;", (special_dt, gid))
-                            conn.commit()
-                            updated_count += 1
-                        except Exception as soc_err:
-                            conn.rollback()
-                            print(f"   -> Error saving soccer 23:59:00 fallback: {soc_err}")
-                else:
-                    print(f"   -> NO MATCH FOUND")
-
-        print("\n" + "=" * 50)
-        print(f"Summary for {target_date}:")
-        print(f"  Total Games Checked: {len(games)}")
-        print(f"  Total Matched:       {matched_count}")
-        print(f"  Total DB Updated:    {updated_count if not args.dry_run else 0} (Dry Run = {args.dry_run})")
-        print("=" * 50)
-
-    cur.close()
-    conn.close()
+    from update_live_scores import update_live_scores
+    update_live_scores(
+        sport=args.sport or "ALL",
+        target_date=target_dates,
+        dry_run=args.dry_run,
+        force=args.force,
+        sync_all=True,
+        no_agy=args.no_agy,
+        include_tomorrow=include_tomorrow,
+        agy_model=args.agy_model,
+        agy_effort=args.agy_effort,
+    )
 
 
 if __name__ == "__main__":
