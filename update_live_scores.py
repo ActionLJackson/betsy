@@ -609,7 +609,11 @@ def update_live_scores(
 
     cur = conn.cursor()
 
-    sql_conditions = ["date::date = %s", "UPPER(sport) NOT IN ('BOX', 'BOXING')", "(status IS NULL OR status != 'unscoreable')"]
+    sql_conditions = [
+        "date::date = %s",
+        "UPPER(sport) NOT IN ('BOX', 'BOXING', 'NAS', 'NASCAR', 'PGA', 'GOLF', 'F1')",
+        "(status IS NULL OR status != 'unscoreable')",
+    ]
     params = [target_date]
 
     if is_all:

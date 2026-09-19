@@ -168,7 +168,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             },
         ]
     else:
-        sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today"]
+        sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
         if dry_run:
             sync_cmd.append("--dry-run")
         primary_tasks = [
