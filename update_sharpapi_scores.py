@@ -3,7 +3,7 @@
 update_sharpapi_scores.py
 
 Fast, official live scores and game status synchronizer powered by SharpAPI
-(/api/v1/gamestate/{sport} and /api/v1/events?status=final).
+(/api/v1/gamestate/{sport}).
 Updates in-progress game clocks, periods, live scores, halftimes, and final results in sports.data.
 
 Usage:
@@ -43,6 +43,7 @@ LEAGUE_TO_SPORT = {
     "mlb": "MLB",
     "ncaaf": "CFB",
     "cfb": "CFB",
+    "ncaa_fcs": "CFB",
     "nfl": "NFL",
     "wnba": "WNBA",
     "nba": "NBA",
@@ -54,6 +55,10 @@ LEAGUE_TO_SPORT = {
     "atp": "TEN",
     "wta": "TEN",
     "itf": "TEN",
+    "ufc": "UFC",
+    "mma": "UFC",
+    "boxing": "BOX",
+    "soccer": "SOC",
 }
 
 
@@ -100,11 +105,20 @@ def clean_team_name(name):
     """Normalize team names for fuzzy matching."""
     if not name:
         return ""
+    # Remove rankings like (5), (#5), (#14) anywhere in the string
+    name = re.sub(r"\s*\([#\d\w\s]+\)\s*", " ", name)
     name = re.sub(r"^\(\d+\)\s*", "", name)
     name = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*\(W\)$", "", name, flags=re.IGNORECASE)
     name = name.replace(".", "").replace("-", " ")
     return " ".join(name.split()).strip()
+
+
+def normalize_slug(s):
+    """Strip bookmaker suffixes (_b0, _b1, _b2, etc.) from SharpAPI event IDs."""
+    if not s:
+        return ""
+    return re.sub(r"_b\d+$", "", s.strip().lower())
 
 
 def parse_tennis_name(name):
@@ -149,48 +163,29 @@ def fetch_all_gamestates(api_key, sports=None):
     return all_games
 
 
-def fetch_final_events(api_key, target_date, max_pages=5):
-    """Fetch completed games from /api/v1/events?date={target_date}&status=final."""
-    headers = {"X-API-Key": api_key}
-    final_events = []
-    offset = 0
-    pages = 0
-
-    while pages < max_pages:
-        pages += 1
-        params = {"date": target_date, "status": "final", "limit": 100, "offset": offset}
-        try:
-            r = requests.get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=12)
-            if r.status_code != 200:
-                break
-            res = r.json()
-            items = res.get("data") or []
-            if not items:
-                break
-            final_events.extend(items)
-            pagination = res.get("pagination", {})
-            if not pagination.get("has_more"):
-                break
-            next_offset = pagination.get("next_offset")
-            if next_offset is None or next_offset <= offset:
-                break
-            offset = next_offset
-        except Exception as e:
-            print(f"Warning: error fetching final events: {e}")
-            break
-
-    return final_events
-
-
-def match_game_to_db(db_games, event_data):
+def match_game_to_db(db_games, eid, event_data):
     """Match gamestate entry to a game in sports.data."""
     if event_data.get("event_type") == "outright":
         return None
 
-    eid = (event_data.get("id") or "").lower()
-    if eid.startswith("kalshi") or "_fut_" in eid or "future" in eid:
+    raw_eid = (eid or event_data.get("id") or "").lower()
+    if raw_eid.startswith("kalshi") or "_fut_" in raw_eid or "future" in raw_eid:
         return None
 
+    norm_eid_slug = normalize_slug(raw_eid)
+
+    # Pass 1: Match by sharpapi_id or normalized base slug
+    if norm_eid_slug:
+        for g in db_games:
+            if g.get("matched"):
+                continue
+            g_sharp_id = (g.get("sharpapi_id") or "").lower()
+            if not g_sharp_id:
+                continue
+            if g_sharp_id == raw_eid or normalize_slug(g_sharp_id) == norm_eid_slug:
+                return g
+
+    # Pass 2: Clean team names & sport matching
     raw_away = event_data.get("away_team") or ""
     raw_home = event_data.get("home_team") or ""
     if not raw_away.strip() or not raw_home.strip():
@@ -204,12 +199,21 @@ def match_game_to_db(db_games, event_data):
     e_sport = (event_data.get("sport") or "").lower()
     e_league = (event_data.get("league") or "").lower()
     norm_sport = LEAGUE_TO_SPORT.get(e_league, LEAGUE_TO_SPORT.get(e_sport, e_sport.upper()))
+    if e_sport == "soccer":
+        norm_sport = "SOC"
+    elif e_sport == "football" and ("ncaa" in e_league or e_league in ("cfb", "ncaaf")):
+        norm_sport = "CFB"
 
     for g in db_games:
         if g.get("matched"):
             continue
         g_sport = (g["sport"] or "").upper()
-        if g_sport != norm_sport and not (g_sport == "TEN" and e_sport == "tennis"):
+        if (
+            g_sport != norm_sport
+            and not (g_sport == "TEN" and e_sport == "tennis")
+            and not (g_sport == "SOC" and e_sport == "soccer")
+            and not (g_sport == "UFC" and (e_sport in ("mma", "ufc") or e_league == "ufc"))
+        ):
             continue
 
         db_away = clean_team_name(g["away_team"])
@@ -242,21 +246,27 @@ def match_game_to_db(db_games, event_data):
     return None
 
 
-def run_scores_update(target_date=None, sport_filter=None, only_started=False, force=False, dry_run=False):
+def run_scores_update(target_date=None, sport_filter=None, only_started=False, force=False, dry_run=False, conn=None):
+    """
+    Fetch SharpAPI gamestate across sports, match against sports.data,
+    and update live clocks, periods, scores, halftimes, and final statuses.
+    """
     api_key = load_api_key()
     if not api_key:
         print("ERROR: SHARP_API_KEY could not be found.")
-        sys.exit(1)
+        return 0
 
     if not target_date:
         target_date = dt.datetime.now(NY_TZ).strftime("%Y-%m-%d")
 
-    print(f"📊 Fetching SharpAPI gamestates and final events (Date: {target_date}, Only Started: {only_started})...")
+    print(f"📊 Fetching SharpAPI gamestates (Date: {target_date}, Only Started: {only_started})...")
     gamestates = fetch_all_gamestates(api_key)
-    final_events = fetch_final_events(api_key, target_date)
-    print(f"✅ Loaded {len(gamestates)} active gamestates and {len(final_events)} final events.")
+    print(f"✅ Loaded {len(gamestates)} active gamestates.")
 
-    conn = get_db_connection()
+    close_conn = False
+    if conn is None:
+        conn = get_db_connection()
+        close_conn = True
     cur = conn.cursor()
 
     query = """
@@ -314,9 +324,9 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
 
     updated_count = 0
 
-    # 1. Process active gamestates (in-progress, halftime, or recently final)
+    # Process active and completed gamestates from /gamestate
     for eid, gstate in gamestates.items():
-        matched = match_game_to_db(db_games, gstate)
+        matched = match_game_to_db(db_games, eid, gstate)
         if not matched:
             continue
 
@@ -328,21 +338,27 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
         g_status = (gstate.get("status") or "").lower()
         period = (gstate.get("game_period") or "").upper()
         clock = gstate.get("game_clock") or ""
+        completed_at = gstate.get("completed_at")
 
-        # Normalize status
+        # Determine normalized status and is_final
         new_status = None
         new_is_final = None
 
-        if g_status == "final" or not is_live and gstate.get("completed_at"):
-            new_status = "finished"
-            new_is_final = True
-        elif is_live:
+        if is_live:
+            # Active in-play game
+            new_is_final = False
             if period in ("HALF", "HT", "HALFTIME"):
                 new_status = "halftime"
             else:
                 new_status = "inprogress"
+        elif completed_at or g_status == "final":
+            # Genuine final game with completed scores
+            if raw_h is not None and raw_a is not None:
+                new_status = "finished"
+                new_is_final = True
 
-        if not force and matched["is_final"] is True and matched["home_score"] is not None and (not eid or matched.get("sharpapi_id")):
+        # If game is genuinely final, already recorded, and not live, skip unless forced
+        if not force and not is_live and matched["is_final"] is True and matched["home_score"] is not None and (not eid or matched.get("sharpapi_id")):
             continue
 
         needs_update = False
@@ -373,41 +389,13 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             updated_count += 1
             clock_str = f" ({clock})" if clock else ""
             period_str = f" | Period: {period}{clock_str}" if period else ""
-            final_tag = " (FINAL)" if new_is_final else ""
+            final_tag = " (FINAL)" if new_is_final else (" (LIVE)" if is_live else "")
             print(f"  [SCORE UPDATE] #{matched['id']} [{matched['sport']}] {matched['away_team']} {raw_a} @ {matched['home_team']} {raw_h}{period_str} | Status: {new_status or matched['status']}{final_tag} | SharpID: {eid}")
 
-    # 2. Process final events list
-    for fev in final_events:
-        matched = match_game_to_db(db_games, fev)
-        if not matched:
-            continue
-
-        matched["matched"] = True
-        fev_id = fev.get("id")
-        if matched["is_final"] is True and matched["status"] == "finished" and (not fev_id or matched.get("sharpapi_id")):
-            continue
-
-        if not dry_run:
-            cur.execute("""
-                UPDATE sports.data
-                SET is_final = TRUE,
-                    status = 'finished',
-                    status_updated_at = CASE WHEN status IS DISTINCT FROM 'finished' THEN CURRENT_TIMESTAMP ELSE status_updated_at END,
-                    live_spread = NULL,
-                    live_spread_juice = NULL,
-                    live_total = NULL,
-                    live_total_juice = NULL,
-                    live_moneyline = NULL,
-                    live_odds_book = NULL,
-                    sharpapi_id = COALESCE(sharpapi_id, %s),
-                    modified_at = CURRENT_TIMESTAMP
-                WHERE id = %s;
-            """, (fev_id, matched["id"]))
-        updated_count += 1
-        print(f"  [FINAL EVENT] #{matched['id']} [{matched['sport']}] {matched['away_team']} @ {matched['home_team']} -> Status: finished (FINAL) | SharpID: {fev_id}")
-
-    conn.close()
+    if close_conn:
+        conn.close()
     print(f"\n🎉 Completed SharpAPI Scores Update: {updated_count} games updated.")
+    return updated_count
 
 
 def main():

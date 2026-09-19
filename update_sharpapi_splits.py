@@ -123,7 +123,8 @@ def clean_team_name(name):
     """Clean team rankings, pick metadata, and extraneous whitespace."""
     if not name:
         return ""
-    # Remove rankings like (5) Miami FL
+    # Remove rankings like (5), (#5), (#14) anywhere in the string
+    name = re.sub(r"\s*\([#\d\w\s]+\)\s*", " ", name)
     name = re.sub(r"^\(\d+\)\s*", "", name)
     # Remove trailing picks/vsin tags
     name = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", name, flags=re.IGNORECASE)
@@ -161,8 +162,9 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
             SELECT id, sport, date::date, away_team, home_team, dk_id
             FROM sports.data
             WHERE sharpapi_id = %s
+               OR (sharpapi_id IS NOT NULL AND REGEXP_REPLACE(sharpapi_id, '_b[0-9]+$', '') = REGEXP_REPLACE(%s, '_b[0-9]+$', ''))
             LIMIT 1;
-        """, (eid,))
+        """, (eid, eid))
         row = cur.fetchone()
         if row:
             return row
