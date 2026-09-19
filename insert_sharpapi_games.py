@@ -18,7 +18,10 @@ Designed for automated execution in run_all.py during the 7:00 AM EST morning se
 
 import argparse
 import datetime as dt
+import gzip
+import json
 import os
+from pathlib import Path
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +29,8 @@ from zoneinfo import ZoneInfo
 import requests
 import psycopg2
 
+REPO_DIR = Path(__file__).resolve().parent
+TODAYS_SPLITS_DIR = REPO_DIR / "todays_splits"
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
 
@@ -185,6 +190,18 @@ def fetch_splits_for_date(api_key, target_date):
         except Exception as e:
             print(f"⚠️ Error fetching splits: {e}")
             break
+
+    # Save fetched splits to todays_splits/sharp_api.<datestring>.json.gz
+    if all_splits:
+        try:
+            TODAYS_SPLITS_DIR.mkdir(parents=True, exist_ok=True)
+            date_str = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+            gz_path = TODAYS_SPLITS_DIR / f"sharp_api.{date_str}.json.gz"
+            with gzip.open(gz_path, "wt", encoding="utf-8") as f:
+                json.dump(all_splits, f, indent=2)
+            print(f"💾 Saved {len(all_splits)} SharpAPI split records to {gz_path}")
+        except Exception as e:
+            print(f"⚠️ Error saving splits to gz file: {e}")
 
     # Group splits matching target_date
     splits_by_event = {}
