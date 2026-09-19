@@ -2347,41 +2347,42 @@ def find_matching_vsin_claude_pick(sports_data_id, market, pick, context_data=No
     for the specified sports_data_id, market, and pick.
     """
     try:
-        query = Q(sports_data_id=sports_data_id)
-        pick_mids = [p.get("mid") for p in (vsin_picks or []) if p.get("mid")]
-        if pick_mids:
-            query |= Q(mid__in=pick_mids)
+        with transaction.atomic():
+            query = Q(sports_data_id=sports_data_id)
+            pick_mids = [p.get("mid") for p in (vsin_picks or []) if p.get("mid")]
+            if pick_mids:
+                query |= Q(mid__in=pick_mids)
 
-        dk_id = (context_data.get("dk_id") if context_data else None) or (game.get("dk_id") if game else None)
-        if dk_id:
-            query |= Q(vsingameid=dk_id)
+            dk_id = (context_data.get("dk_id") if context_data else None) or (game.get("dk_id") if game else None)
+            if dk_id:
+                query |= Q(vsingameid=dk_id)
 
-        candidates = list(
-            VsinPick.objects.filter(query)
-            .exclude(Q(prediction_claude_text__isnull=True) | Q(prediction_claude_text=""))
-            .order_by("-created_at")
-        )
-        if not candidates:
-            return None
-
-        # 1. Exact match on resolved target (market, pick)
-        for cand in candidates:
-            mkt, p_pick, _ = resolve_pick_analysis_target(
-                cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
+            candidates = list(
+                VsinPick.objects.filter(query)
+                .exclude(Q(prediction_claude_text__isnull=True) | Q(prediction_claude_text=""))
+                .order_by("-created_at")
             )
-            if mkt == market and p_pick == pick:
-                return cand
+            if not candidates:
+                return None
 
-        # 2. Match on market
-        for cand in candidates:
-            mkt, p_pick, _ = resolve_pick_analysis_target(
-                cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
-            )
-            if mkt == market:
-                return cand
+            # 1. Exact match on resolved target (market, pick)
+            for cand in candidates:
+                mkt, p_pick, _ = resolve_pick_analysis_target(
+                    cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
+                )
+                if mkt == market and p_pick == pick:
+                    return cand
 
-        # 3. Fallback to newest candidate with Claude text
-        return candidates[0]
+            # 2. Match on market
+            for cand in candidates:
+                mkt, p_pick, _ = resolve_pick_analysis_target(
+                    cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
+                )
+                if mkt == market:
+                    return cand
+
+            # 3. Fallback to newest candidate with Claude text
+            return candidates[0]
     except Exception as exc:
         logger.warning("Error matching VsinPick Claude text: %s", exc)
         return None
