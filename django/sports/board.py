@@ -3918,7 +3918,11 @@ def _format_money(value):
 def _format_count(value):
     if value is None:
         return "-"
-    return f"{int(value):,}"
+    try:
+        s = str(value).replace(",", "").strip()
+        return f"{int(float(s)):,}" if s else "-"
+    except (ValueError, TypeError):
+        return str(value)
 
 
 MLB_MAP = {
