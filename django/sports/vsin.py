@@ -402,6 +402,14 @@ def start_background_vsin_scheduler():
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
 
             try:
+                backfill_script = repo_dir / "backfill_slack_claude_scores.py"
+                if backfill_script.exists():
+                    print("[vsin-cron] Running scheduled Slack Claude/AI score backfill...", flush=True)
+                    subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
+
+            try:
                 # Check SQL for active started games (date <= NOW() and is_final != True) before hitting live score APIs
                 if str(repo_dir) not in sys.path:
                     sys.path.insert(0, str(repo_dir))
