@@ -311,7 +311,7 @@ def find_candidate_in_db(cur, sport, away_team, home_team, target_date, incoming
             FROM sports.data
             WHERE dk_id = %s
                OR dk_id = (%s || %s)
-               OR dk_id LIKE ('%' || %s)
+               OR dk_id LIKE ('%%' || %s)
             ORDER BY id ASC
             LIMIT 1;
         """, (incoming_dk_id, sport, incoming_dk_id, incoming_dk_id))
