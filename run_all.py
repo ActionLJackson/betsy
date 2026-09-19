@@ -120,7 +120,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             },
             {
                 "name": "Pikkit Import Today",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")],
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
                 "log": "pikkit_get_today.log",
             },
             {

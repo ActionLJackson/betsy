@@ -293,7 +293,7 @@
         {% endif %}
         <label>
             Sport
-            <select name="sport" onchange="submitBoardFilterForm(this)">
+            <select name="sport" onchange="onSportChange(this)">
                 {% for sport in sport_choices %}
                     <option value="{{ sport }}" {% if sport == selected_sport %}selected{% endif %}>{{ sport }}</option>
                 {% endfor %}
@@ -309,7 +309,7 @@
         </label>
         <label>
             Sources
-            <select name="min_sources" onchange="submitBoardFilterForm(this)">
+            <select id="min-sources-select" name="min_sources" onchange="submitBoardFilterForm(this)">
                 {% for count in min_source_choices %}
                     <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+ sources</option>
                 {% endfor %}
@@ -425,10 +425,11 @@ function onDaysChange(selectEl) {
 
 function onSportChange(selectEl) {
     const majorSports = new Set(["WNBA", "NBA", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB", "ALL"]);
-    const minSourcesSelect = document.getElementById('min-sources-select');
+    const minSourcesSelect = document.getElementById('min-sources-select') || (selectEl.form ? selectEl.form.querySelector('select[name="min_sources"]') : null);
     if (minSourcesSelect && !majorSports.has(selectEl.value.toUpperCase())) {
         minSourcesSelect.value = "1";
     }
+    submitBoardFilterForm(selectEl);
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -798,6 +799,8 @@ function triggerRefreshScores(btn) {
                             {% if not is_public_paid %}
                                 {% if row.dk_id %}
                                     <div class="metric-detail">DK {{ row.dk_id }}</div>
+                                {% elif row.pk_id %}
+                                    <div class="metric-detail">PK {{ row.pk_id }}</div>
                                 {% endif %}
                                 {% if row.vsin_side_picks_grouped %}
                                     <div class="vsin-pick-list">

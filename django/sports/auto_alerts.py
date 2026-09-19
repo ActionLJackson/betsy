@@ -67,9 +67,13 @@ def fetch_upcoming_contexts(now=None, window_minutes=30):
               AND date <= %s
               AND (
                 dk_id IS NOT NULL
+                OR pk_id IS NOT NULL
                 OR tickets_dk IS NOT NULL
                 OR tickets_dk_t IS NOT NULL
                 OR tickets_dk_ml IS NOT NULL
+                OR tickets_pk IS NOT NULL
+                OR tickets_pk_t IS NOT NULL
+                OR tickets_pk_ml IS NOT NULL
               )
             ORDER BY date, id
             """,

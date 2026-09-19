@@ -156,9 +156,57 @@ def fetch_event_foryou(event_id: str, session_id: str, delay: float = 10.0):
         return None
 
 
-def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=None) -> bool:
+INSERT_PIKKIT_UPSERT_SQL = """
+INSERT INTO sports.data (
+    pk_id, sport, date, home_team, away_team,
+    close, total, close_ml,
+    close_spread_pk, close_total_pk, close_ml_pk,
+    tickets_pk, cash_pk, tickets_pk_t, cash_pk_t, tickets_pk_ml, cash_pk_ml,
+    total_wagered_pk, num_bets_pk,
+    lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
+    home_score, away_score, home_reg_score, away_reg_score, is_final, is_overtime
+) VALUES (
+    %(pk_id)s, %(sport)s, %(game_date)s, %(home_team)s, %(away_team)s,
+    %(close_spread_pk)s, %(close_total_pk)s, %(close_ml_pk)s,
+    %(close_spread_pk)s, %(close_total_pk)s, %(close_ml_pk)s,
+    %(tickets_pk)s, %(cash_pk)s, %(tickets_pk_t)s, %(cash_pk_t)s, %(tickets_pk_ml)s, %(cash_pk_ml)s,
+    %(total_wagered_pk)s, %(num_bets_pk)s,
+    %(lm_spread_change_pk)s, %(lm_total_change_pk)s, %(lm_ml_change_pk)s,
+    %(home_score)s, %(away_score)s, %(home_reg_score)s, %(away_reg_score)s, %(is_final)s, %(is_overtime)s
+)
+ON CONFLICT (home_team, away_team, date) DO UPDATE SET
+    pk_id = COALESCE(EXCLUDED.pk_id, sports.data.pk_id),
+    close = COALESCE(sports.data.close, EXCLUDED.close),
+    total = COALESCE(sports.data.total, EXCLUDED.total),
+    close_ml = COALESCE(sports.data.close_ml, EXCLUDED.close_ml),
+    close_spread_pk = COALESCE(EXCLUDED.close_spread_pk, sports.data.close_spread_pk),
+    close_total_pk = COALESCE(EXCLUDED.close_total_pk, sports.data.close_total_pk),
+    close_ml_pk = COALESCE(EXCLUDED.close_ml_pk, sports.data.close_ml_pk),
+    tickets_pk = COALESCE(EXCLUDED.tickets_pk, sports.data.tickets_pk),
+    cash_pk = COALESCE(EXCLUDED.cash_pk, sports.data.cash_pk),
+    tickets_pk_t = COALESCE(EXCLUDED.tickets_pk_t, sports.data.tickets_pk_t),
+    cash_pk_t = COALESCE(EXCLUDED.cash_pk_t, sports.data.cash_pk_t),
+    tickets_pk_ml = COALESCE(EXCLUDED.tickets_pk_ml, sports.data.tickets_pk_ml),
+    cash_pk_ml = COALESCE(EXCLUDED.cash_pk_ml, sports.data.cash_pk_ml),
+    total_wagered_pk = COALESCE(EXCLUDED.total_wagered_pk, sports.data.total_wagered_pk),
+    num_bets_pk = COALESCE(EXCLUDED.num_bets_pk, sports.data.num_bets_pk),
+    lm_spread_change_pk = COALESCE(EXCLUDED.lm_spread_change_pk, sports.data.lm_spread_change_pk),
+    lm_total_change_pk = COALESCE(EXCLUDED.lm_total_change_pk, sports.data.lm_total_change_pk),
+    lm_ml_change_pk = COALESCE(EXCLUDED.lm_ml_change_pk, sports.data.lm_ml_change_pk),
+    home_score = COALESCE(EXCLUDED.home_score, sports.data.home_score),
+    away_score = COALESCE(EXCLUDED.away_score, sports.data.away_score),
+    home_reg_score = COALESCE(EXCLUDED.home_reg_score, sports.data.home_reg_score),
+    away_reg_score = COALESCE(EXCLUDED.away_reg_score, sports.data.away_reg_score),
+    is_final = CASE WHEN EXCLUDED.is_final THEN true ELSE sports.data.is_final END,
+    is_overtime = COALESCE(EXCLUDED.is_overtime, sports.data.is_overtime)
+RETURNING id, is_final;
+"""
+
+
+def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=None, upsert: bool = False, db_dry_run: bool = False) -> bool:
     """
     Enriches PostgreSQL sports.data row immediately upon grabbing response.
+    If upsert is True, inserts new row into sports.data if no matching game is found.
     """
     if not db_cur or not event_data:
         return False
@@ -168,37 +216,61 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
             return False
 
         matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed, translations=translations)
+        is_final = parsed.get("is_final")
+        h_score = parsed.get("home_score")
+        a_score = parsed.get("away_score")
+        final_str = f" [FINAL {h_score}-{a_score}]" if is_final else ""
+        vol_str = ""
+        tot_wag = parsed.get("total_wagered_pk")
+        num_b = parsed.get("num_bets_pk")
+        if tot_wag is not None or num_b is not None:
+            vol_str = f" | Vol: ${tot_wag or 0:,.0f} ({num_b or 0} bets)"
+
+        lm_parts = []
+        if parsed.get("lm_spread_change_pk") is not None:
+            val = parsed["lm_spread_change_pk"]
+            lm_parts.append(f"Spd: {val:+.1%}" if abs(val) <= 1 else f"Spd: {val:+.0f}%")
+        if parsed.get("lm_total_change_pk") is not None:
+            val = parsed["lm_total_change_pk"]
+            lm_parts.append(f"Tot: {val:+.1%}" if abs(val) <= 1 else f"Tot: {val:+.0f}%")
+        if parsed.get("lm_ml_change_pk") is not None:
+            val = parsed["lm_ml_change_pk"]
+            lm_parts.append(f"ML: {val:+.1%}" if abs(val) <= 1 else f"ML: {val:+.0f}%")
+        lm_str = f" | LM: [{', '.join(lm_parts)}]" if lm_parts else ""
+
         if matched_id:
             parsed["target_id"] = matched_id
+            if db_dry_run:
+                print(f"   ↳ [DB DRY RUN] Would update DK Game ID {matched_id}: {m_away} @ {m_home} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+                return True
+
             db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
-            is_final = parsed.get("is_final")
-            h_score = parsed.get("home_score")
-            a_score = parsed.get("away_score")
             if is_final and h_score is not None and a_score is not None:
                 try:
                     db_cur.execute("SELECT grade_sports_data_game(%s)", (matched_id,))
                 except Exception:
                     pass
-            final_str = f" [FINAL {h_score}-{a_score}]" if is_final else ""
-            vol_str = ""
-            tot_wag = parsed.get("total_wagered_pk")
-            num_b = parsed.get("num_bets_pk")
-            if tot_wag is not None or num_b is not None:
-                vol_str = f" | Vol: ${tot_wag or 0:,.0f} ({num_b or 0} bets)"
-
-            lm_parts = []
-            if parsed.get("lm_spread_change_pk") is not None:
-                val = parsed["lm_spread_change_pk"]
-                lm_parts.append(f"Spd: {val:+.1%}" if abs(val) <= 1 else f"Spd: {val:+.0f}%")
-            if parsed.get("lm_total_change_pk") is not None:
-                val = parsed["lm_total_change_pk"]
-                lm_parts.append(f"Tot: {val:+.1%}" if abs(val) <= 1 else f"Tot: {val:+.0f}%")
-            if parsed.get("lm_ml_change_pk") is not None:
-                val = parsed["lm_ml_change_pk"]
-                lm_parts.append(f"ML: {val:+.1%}" if abs(val) <= 1 else f"ML: {val:+.0f}%")
-            lm_str = f" | LM: [{', '.join(lm_parts)}]" if lm_parts else ""
 
             print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+            return True
+        elif upsert:
+            if not parsed.get("game_date"):
+                print(f"   ↳ [DB] Cannot upsert game without valid date: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
+                return False
+
+            if db_dry_run:
+                print(f"   ↳ [DB DRY RUN] Would upsert game: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}, date: {parsed.get('game_date')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+                return True
+
+            db_cur.execute(INSERT_PIKKIT_UPSERT_SQL, parsed)
+            res = db_cur.fetchone()
+            upserted_id = res[0] if res else None
+            if upserted_id and is_final and h_score is not None and a_score is not None:
+                try:
+                    db_cur.execute("SELECT grade_sports_data_game(%s)", (upserted_id,))
+                except Exception:
+                    pass
+            print(f"   ↳ [DB UPSERT] Upserted Game ID {upserted_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
             return True
         else:
             print(f"   ↳ [DB] No matching game found in sports.data for {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
@@ -317,19 +389,26 @@ def _run_today_main(args):
 
                         # Live DB Enrichment
                         if db_cur:
-                            if enrich_db_with_event(db_cur, event_id, event_data, translations=translations):
+                            if enrich_db_with_event(
+                                db_cur, event_id, event_data,
+                                translations=translations,
+                                upsert=getattr(args, "upsert", False),
+                                db_dry_run=getattr(args, "db_dry_run", False)
+                            ):
                                 enriched_count += 1
 
     if db_conn:
         db_conn.close()
 
-    print(f"\nAll done! Enriched {enriched_count} games in sports.data across {processed_count} Pikkit events.")
+    print(f"\nAll done! Enriched/Upserted {enriched_count} games in sports.data across {processed_count} Pikkit events.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fetch Pikkit today data and enrich DB directly")
     parser.add_argument("--ignore_sports", type=str, default="golf", help="Comma-separated list of sports to ignore (default: golf)")
     parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
+    parser.add_argument("--db-dry-run", "--db_dry_run", dest="db_dry_run", action="store_true", help="Simulate DB updates/upserts without modifying PostgreSQL")
+    parser.add_argument("--upsert", action="store_true", help="Upsert (insert new rows) for games not already found in DB")
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
     parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 10.0s)")

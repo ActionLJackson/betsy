@@ -196,7 +196,7 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
             LIMIT 1;
         """, (pk_id,))
         row = db_cur.fetchone()
-        if row and row[3] is not None:
+        if row and (row[3] is not None or row[0] is not None):
             return row[0], row[1], row[2]
 
     if not game_date:
@@ -208,12 +208,12 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     norm_parsed_away = resolve_team_alias(away_team, sport, translations)
     norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
-    # 2. Candidate search around game_date (+/- 1 day) for games with DK or Circa data
+    # 2. Candidate search around game_date (+/- 1 day) for games with DK, PK or Circa data
     # Order candidates: exact date first, active dk_id first, unclaimed pk_id first, closest time
     db_cur.execute("""
         SELECT id, away_team, home_team, date, UPPER(sport), pk_id, dk_id 
         FROM sports.data 
-        WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
+        WHERE (dk_id IS NOT NULL OR pk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1
         ORDER BY
           CASE WHEN date::date = %s::date THEN 0 ELSE 1 END,
@@ -501,7 +501,7 @@ def get_target_date_dk_status(db_cur, target_date: str, sport: str = None) -> li
     query = """
         SELECT id, away_team, home_team, sport, pk_id
         FROM sports.data
-        WHERE (dk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL) AND date::date = %s::date
+        WHERE (dk_id IS NOT NULL OR pk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL) AND date::date = %s::date
     """
     params = [target_date]
     if sport:

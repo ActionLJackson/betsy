@@ -200,9 +200,13 @@ BOARD_SQL = """
     WHERE d.date::date = %s::date
       AND (
         d.dk_id IS NOT NULL
+        OR d.pk_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
+        OR d.tickets_pk IS NOT NULL
+        OR d.tickets_pk_t IS NOT NULL
+        OR d.tickets_pk_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -307,9 +311,13 @@ BOARD_RANGE_SQL = """
     WHERE d.date::date >= %s::date AND d.date::date <= %s::date
       AND (
         d.dk_id IS NOT NULL
+        OR d.pk_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
+        OR d.tickets_pk IS NOT NULL
+        OR d.tickets_pk_t IS NOT NULL
+        OR d.tickets_pk_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -414,9 +422,13 @@ BOARD_MULTI_DATE_SQL = """
     WHERE d.date::date = ANY(%s::date[])
       AND (
         d.dk_id IS NOT NULL
+        OR d.pk_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
+        OR d.tickets_pk IS NOT NULL
+        OR d.tickets_pk_t IS NOT NULL
+        OR d.tickets_pk_ml IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -763,7 +775,7 @@ def attach_vsin_picks(rows, model_type="moe"):
                 p.sports_data_id = d.id
                 OR (
                     (p.sports_data_id IS NULL OR p.sports_data_id = 0)
-                    AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND p.vsingameid = d.dk_id
+                    AND p.vsingameid IS NOT NULL AND p.vsingameid != '' AND (p.vsingameid = d.dk_id OR p.vsingameid = d.pk_id)
                 )
             )
             AND (

@@ -2354,8 +2354,11 @@ def find_matching_vsin_claude_pick(sports_data_id, market, pick, context_data=No
                 query |= Q(mid__in=pick_mids)
 
             dk_id = (context_data.get("dk_id") if context_data else None) or (game.get("dk_id") if game else None)
+            pk_id = (context_data.get("pk_id") if context_data else None) or (game.get("pk_id") if game else None)
             if dk_id:
                 query |= Q(vsingameid=dk_id)
+            if pk_id:
+                query |= Q(vsingameid=pk_id)
 
             candidates = list(
                 VsinPick.objects.filter(query)
