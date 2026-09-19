@@ -60,31 +60,45 @@ def parse_timestamp(ts_val):
 def match_event_to_db_game(cur, event_id, game_date_str, away_raw, home_raw, sport_str):
     """
     Find corresponding game_id in PostgreSQL sports.data.
-    Uses date and team names.
+    First tries direct sharpapi_id match, then falls back to date and team names.
     """
-    norm_sport = sport_str.upper()
-    cur.execute(
-        "SELECT id, sport, date, away_team, home_team FROM sports.data WHERE date::date = %s::date",
-        (game_date_str,)
-    )
-    rows = cur.fetchall()
-    if not rows:
-        return None, None
+    if event_id and cur:
+        base_eid = re.sub(r"_b\d+$", "", event_id)
+        cur.execute("""
+            SELECT id, date FROM sports.data
+            WHERE (sharpapi_id = %s OR sharpapi_id LIKE %s OR sharpapi_id = %s)
+              AND date::date = %s::date
+            ORDER BY CASE WHEN sharpapi_id = %s THEN 0 ELSE 1 END, id ASC
+            LIMIT 1;
+        """, (event_id, f"{base_eid}%", base_eid, game_date_str, event_id))
+        row = cur.fetchone()
+        if row:
+            return row[0], row[1]
 
-    # Try matching
-    for r in rows:
-        gid, r_sport, r_date, r_away, r_home = r
-        if norm_sport == "MLB":
-            a_nick = MLB_CODE_TO_NICK.get(r_away, "")
-            h_nick = MLB_CODE_TO_NICK.get(r_home, "")
-            if (away_raw in (a_nick, h_nick)) and (home_raw in (a_nick, h_nick)):
-                return gid, r_date
-        else:
-            c_a = re.sub(r"[^a-z0-9]", "", clean_team_name(r_away).lower())
-            c_h = re.sub(r"[^a-z0-9]", "", clean_team_name(r_home).lower())
-            if (away_raw in c_a or c_a in away_raw or away_raw in c_h or c_h in away_raw) and \
-               (home_raw in c_a or c_a in home_raw or home_raw in c_h or c_h in home_raw):
-                return gid, r_date
+    norm_sport = sport_str.upper()
+    if cur:
+        cur.execute(
+            "SELECT id, sport, date, away_team, home_team FROM sports.data WHERE date::date = %s::date",
+            (game_date_str,)
+        )
+        rows = cur.fetchall()
+        if not rows:
+            return None, None
+
+        # Try matching
+        for r in rows:
+            gid, r_sport, r_date, r_away, r_home = r
+            if norm_sport == "MLB":
+                a_nick = MLB_CODE_TO_NICK.get(r_away, "")
+                h_nick = MLB_CODE_TO_NICK.get(r_home, "")
+                if (away_raw in (a_nick, h_nick)) and (home_raw in (a_nick, h_nick)):
+                    return gid, r_date
+            else:
+                c_a = re.sub(r"[^a-z0-9]", "", clean_team_name(r_away).lower())
+                c_h = re.sub(r"[^a-z0-9]", "", clean_team_name(r_home).lower())
+                if (away_raw in c_a or c_a in away_raw or away_raw in c_h or c_h in away_raw) and \
+                   (home_raw in c_a or c_a in home_raw or home_raw in c_h or c_h in home_raw):
+                    return gid, r_date
 
     return None, None
 
@@ -98,9 +112,10 @@ def extract_metadata_from_eid(eid):
     return "UNKNOWN", "", "", ""
 
 
-def process_cache_file(filepath, cur):
+def process_cache_file(filepath, cur=None, target_gid=None, target_game_datetime=None):
     """
     Reads a single .json.gz cache file, matches to DB, and returns flat DataFrame.
+    If target_gid is provided, uses it directly instead of heuristic re-matching.
     """
     try:
         with gzip.open(filepath, "rt", encoding="utf-8") as f:
@@ -115,7 +130,17 @@ def process_cache_file(filepath, cur):
         return None, None, None, None
 
     sport_code, t1, t2, date_str = extract_metadata_from_eid(eid)
-    gid, game_datetime = match_event_to_db_game(cur, eid, date_str, t1, t2, sport_code)
+
+    if target_gid is not None:
+        gid = target_gid
+        game_datetime = target_game_datetime
+        if game_datetime is None:
+            try:
+                game_datetime = dt.datetime.strptime(date_str, "%Y-%m-%d")
+            except Exception:
+                game_datetime = dt.datetime.now()
+    else:
+        gid, game_datetime = match_event_to_db_game(cur, eid, date_str, t1, t2, sport_code)
 
     # If no match found in DB, generate synthetic/fallback ID using date and teams
     if not gid:

@@ -24,6 +24,7 @@ Usage:
 import os
 import sys
 import re
+import time
 import gzip
 import json
 import argparse
@@ -75,6 +76,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
     where_clauses = [
         "d.sharpapi_id IS NOT NULL",
+        "(d.tickets_dk IS NOT NULL OR d.cash_dk IS NOT NULL OR d.tickets_circa IS NOT NULL OR d.cash_circa IS NOT NULL OR d.tickets_mgm IS NOT NULL OR d.cash_mgm IS NOT NULL)",
         "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '120 minutes')"
     ]
     params = []
@@ -108,7 +110,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
     cur.execute(query, params)
     games = cur.fetchall()
-    print(f"🔍 Found {len(games)} candidate games with SharpAPI ID ready for lake/feature sync.")
+    print(f"🔍 Found {len(games)} candidate games with SharpAPI ID & splits ready for lake/feature sync.")
 
     if not games:
         print("All candidate games are already up-to-date in sports.splits_features.")
@@ -119,6 +121,36 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
     headers = {"X-API-Key": api_key}
     synced_count = 0
 
+    def query_eid_history(target_eid):
+        """Fetch history snapshots for a target event ID with rate limit protection."""
+        records = []
+        cur_start = None
+        for _ in range(15):
+            q_params = {"event_id": target_eid, "limit": 200}
+            if cur_start:
+                q_params["start_time"] = cur_start
+            try:
+                resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=q_params, timeout=12)
+                remaining = resp.headers.get("X-Ratelimit-Remaining")
+                if remaining and int(remaining) < 5:
+                    print(f"  ⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
+                    time.sleep(2)
+
+                if resp.status_code != 200:
+                    break
+                items = resp.json().get("data") or []
+                if not items:
+                    break
+                records.extend(items)
+                last_ts = items[-1].get("ts")
+                if len(items) < 200 or last_ts == cur_start:
+                    break
+                cur_start = last_ts
+            except Exception as e:
+                print(f"  ⚠️ Error querying history for {target_eid}: {e}")
+                break
+        return records
+
     for g in games:
         gid, sport, game_date, away, home, eid = g
         date_str = game_date.strftime("%Y-%m-%d %I:%M %p")
@@ -128,37 +160,45 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
         cache_file = cache_dir / f"splits_history_{safe_eid}.json.gz"
 
         all_records = []
+        is_negative_cache = False
         if cache_file.exists():
             try:
                 with gzip.open(cache_file, "rt", encoding="utf-8") as f:
                     payload = json.load(f)
-                    all_records = payload.get("data") or []
-                    print(f"  📂 Loaded {len(all_records)} snapshots from existing disk cache.")
+                    rec_count = payload.get("record_count", 0)
+                    cached_at_str = payload.get("cached_at")
+
+                    if rec_count == 0:
+                        # Negative cache entry: check TTL (12 hours)
+                        if cached_at_str:
+                            try:
+                                cached_at_dt = dt.datetime.fromisoformat(cached_at_str)
+                                if dt.datetime.now(dt.timezone.utc) - cached_at_dt < dt.timedelta(hours=12):
+                                    is_negative_cache = True
+                                    print(f"  📂 Negative cache hit (no history in SharpAPI within TTL). Skipping.")
+                            except Exception:
+                                pass
+                    else:
+                        all_records = payload.get("data") or []
+                        print(f"  📂 Loaded {len(all_records)} snapshots from existing disk cache.")
             except Exception:
                 all_records = []
 
+        if is_negative_cache:
+            continue
+
         if not all_records:
-            # Query SharpAPI /splits/history
-            cur_start = None
-            for _ in range(15):
-                q_params = {"event_id": eid, "limit": 200}
-                if cur_start:
-                    q_params["start_time"] = cur_start
-                try:
-                    resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=q_params, timeout=12)
-                    if resp.status_code != 200:
-                        break
-                    items = resp.json().get("data") or []
-                    if not items:
-                        break
-                    all_records.extend(items)
-                    last_ts = items[-1].get("ts")
-                    if len(items) < 200 or last_ts == cur_start:
-                        break
-                    cur_start = last_ts
-                except Exception as e:
-                    print(f"  ⚠️ Error querying history for {eid}: {e}")
-                    break
+            # Pass 1: Query exact EID
+            all_records = query_eid_history(eid)
+
+            # Pass 2: If no records, try base EID without bookmaker suffix (_b1, _b2, etc.)
+            base_eid = re.sub(r"_b\d+$", "", str(eid))
+            if not all_records and base_eid != str(eid):
+                print(f"  🔍 Suffix fallback: querying base event ID '{base_eid}'...")
+                base_records = query_eid_history(base_eid)
+                if base_records:
+                    all_records = base_records
+                    print(f"  ✅ Recovered {len(all_records)} snapshots using base event ID '{base_eid}'!")
 
             if all_records:
                 payload = {
@@ -169,13 +209,24 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
                 }
                 cache_json_gz(str(cache_dir), f"splits_history_{safe_eid}.json.gz", payload)
                 print(f"  💾 Cached {len(all_records)} history snapshots to {cache_file.name}.")
+            else:
+                # Write negative cache entry to avoid querying SharpAPI on every monitor cycle
+                empty_payload = {
+                    "event_id": eid,
+                    "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+                    "record_count": 0,
+                    "data": []
+                }
+                cache_json_gz(str(cache_dir), f"splits_history_{safe_eid}.json.gz", empty_payload)
+                print(f"  ⚠️ No splits history available in SharpAPI for {eid}. Cached negative result.")
 
         if not all_records:
-            print(f"  ⚠️ No splits history available in SharpAPI for {eid}.")
             continue
 
-        # 2. Build / Update Parquet Lake Partition
-        df, s_code, year, g_id = process_cache_file(str(cache_file), cur)
+        # 2. Build / Update Parquet Lake Partition with explicit PostgreSQL game ID
+        df, s_code, year, g_id = process_cache_file(
+            str(cache_file), cur=cur, target_gid=gid, target_game_datetime=game_date
+        )
         if df is not None and not df.empty:
             sport_dir = lake_dir / sport.lower() / str(year)
             sport_dir.mkdir(parents=True, exist_ok=True)
