@@ -627,6 +627,10 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         raw_away = item.get("away_team") or ""
         raw_home = item.get("home_team") or ""
         eid = item.get("event_id") or ""
+        if not raw_away.strip() or not raw_home.strip():
+            continue
+        if eid.lower().startswith("kalshi") or "_fut_" in eid.lower() or item.get("event_type") == "outright":
+            continue
 
         # Extract date from event_id or fetched_at
         m = re.search(r"(\d{4}-\d{2}-\d{2})", eid)

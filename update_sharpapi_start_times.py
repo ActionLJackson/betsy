@@ -184,12 +184,26 @@ def convert_utc_to_ny(utc_str):
 
 def match_event_to_db(db_games, event):
     """Match a SharpAPI event against the list of games from sports.data."""
+    if event.get("event_type") == "outright":
+        return None
+
+    eid = (event.get("id") or "").lower()
+    if eid.startswith("kalshi") or "_fut_" in eid or "future" in eid:
+        return None
+
+    raw_away = event.get("away_team") or ""
+    raw_home = event.get("home_team") or ""
+    if not raw_away.strip() or not raw_home.strip():
+        return None
+
+    e_away = clean_team_name(raw_away)
+    e_home = clean_team_name(raw_home)
+    if len(e_away) < 2 or len(e_home) < 2:
+        return None
+
     e_sport = (event.get("sport") or "").lower()
     e_league = (event.get("league") or "").lower()
     norm_sport = LEAGUE_TO_SPORT.get(e_league, LEAGUE_TO_SPORT.get(e_sport, e_sport.upper()))
-
-    e_away = clean_team_name(event.get("away_team") or "")
-    e_home = clean_team_name(event.get("home_team") or "")
 
     for g in db_games:
         if g.get("matched"):
@@ -200,6 +214,8 @@ def match_event_to_db(db_games, event):
 
         db_away = clean_team_name(g["away_team"])
         db_home = clean_team_name(g["home_team"])
+        if len(db_away) < 2 or len(db_home) < 2:
+            continue
 
         if norm_sport == "MLB":
             e_away_code = MLB_TEAMS.get(event.get("away_team"), e_away)
