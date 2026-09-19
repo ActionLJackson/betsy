@@ -62,10 +62,14 @@ MARKET_SPECS = [
     {
         "key": "spread",
         "label": "Spread",
-        "line_fields": ("close_spread_pk", "line_spread_dk", "close"),
+        "line_fields": ("line_spread_mgm", "close_spread_pk", "line_spread_dk", "close"),
+        "juice_fields": ("juice_spread", "juice_spread_mgm", "juice_spread_dk"),
+        "live_line_field": "live_spread",
+        "live_juice_field": "live_spread_juice",
         "sources": [
             ("dk", "DK", "tickets_dk", "cash_dk", False),
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
+            ("mgm", "BetMGM", "tickets_mgm", "cash_mgm", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
         ],
@@ -73,10 +77,14 @@ MARKET_SPECS = [
     {
         "key": "moneyline",
         "label": "Moneyline",
-        "line_fields": ("close_ml_pk", "line_moneyline_dk", "close_ml"),
+        "line_fields": ("line_moneyline_mgm", "close_ml_pk", "line_moneyline_dk", "close_ml"),
+        "juice_fields": ("juice_moneyline", "juice_moneyline_mgm"),
+        "live_line_field": "live_moneyline",
+        "live_juice_field": "live_moneyline",
         "sources": [
             ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
+            ("mgm", "BetMGM", "tickets_mgm_ml", "cash_mgm_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
         ],
@@ -85,10 +93,14 @@ MARKET_SPECS = [
         "key": "total",
         "label": "Total",
         "cash_minus_tickets": True,
-        "line_fields": ("close_total_pk", "line_total_dk", "close_t", "total"),
+        "line_fields": ("line_total_mgm", "close_total_pk", "line_total_dk", "close_t", "total"),
+        "juice_fields": ("juice_total", "juice_total_mgm", "juice_total_dk"),
+        "live_line_field": "live_total",
+        "live_juice_field": "live_total_juice",
         "sources": [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
+            ("mgm", "BetMGM", "tickets_mgm_t", "cash_mgm_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
         ],
@@ -131,6 +143,30 @@ BOARD_SQL = """
         d.cash_circa_ml,
         d.tickets_circa_t,
         d.cash_circa_t,
+        d.tickets_mgm,
+        d.cash_mgm,
+        d.tickets_mgm_ml,
+        d.cash_mgm_ml,
+        d.tickets_mgm_t,
+        d.cash_mgm_t,
+        d.line_spread_mgm,
+        d.line_total_mgm,
+        d.line_moneyline_mgm,
+        d.juice_spread,
+        d.juice_spread_mgm,
+        d.juice_spread_dk,
+        d.juice_total,
+        d.juice_total_mgm,
+        d.juice_total_dk,
+        d.juice_moneyline,
+        d.juice_moneyline_mgm,
+        d.live_spread,
+        d.live_spread_juice,
+        d.live_total,
+        d.live_total_juice,
+        d.live_moneyline,
+        d.live_odds_book,
+        d.live_odds_updated_at,
         d.tickets_pk,
         d.cash_pk,
         d.tickets_pk_ml,
@@ -214,6 +250,30 @@ BOARD_RANGE_SQL = """
         d.cash_circa_ml,
         d.tickets_circa_t,
         d.cash_circa_t,
+        d.tickets_mgm,
+        d.cash_mgm,
+        d.tickets_mgm_ml,
+        d.cash_mgm_ml,
+        d.tickets_mgm_t,
+        d.cash_mgm_t,
+        d.line_spread_mgm,
+        d.line_total_mgm,
+        d.line_moneyline_mgm,
+        d.juice_spread,
+        d.juice_spread_mgm,
+        d.juice_spread_dk,
+        d.juice_total,
+        d.juice_total_mgm,
+        d.juice_total_dk,
+        d.juice_moneyline,
+        d.juice_moneyline_mgm,
+        d.live_spread,
+        d.live_spread_juice,
+        d.live_total,
+        d.live_total_juice,
+        d.live_moneyline,
+        d.live_odds_book,
+        d.live_odds_updated_at,
         d.tickets_pk,
         d.cash_pk,
         d.tickets_pk_ml,
@@ -297,6 +357,30 @@ BOARD_MULTI_DATE_SQL = """
         d.cash_circa_ml,
         d.tickets_circa_t,
         d.cash_circa_t,
+        d.tickets_mgm,
+        d.cash_mgm,
+        d.tickets_mgm_ml,
+        d.cash_mgm_ml,
+        d.tickets_mgm_t,
+        d.cash_mgm_t,
+        d.line_spread_mgm,
+        d.line_total_mgm,
+        d.line_moneyline_mgm,
+        d.juice_spread,
+        d.juice_spread_mgm,
+        d.juice_spread_dk,
+        d.juice_total,
+        d.juice_total_mgm,
+        d.juice_total_dk,
+        d.juice_moneyline,
+        d.juice_moneyline_mgm,
+        d.live_spread,
+        d.live_spread_juice,
+        d.live_total,
+        d.live_total_juice,
+        d.live_moneyline,
+        d.live_odds_book,
+        d.live_odds_updated_at,
         d.tickets_pk,
         d.cash_pk,
         d.tickets_pk_ml,
@@ -1452,6 +1536,47 @@ def build_market(raw, spec):
             lm_pct = None
             lm_label = ""
 
+    raw_line_label = _format_line(line_value, market_key=spec["key"])
+    juice_fields = spec.get("juice_fields") or ()
+    juice_value = first_present(raw, juice_fields) if juice_fields else None
+    juice_label = ""
+    if juice_value is not None:
+        try:
+            j_int = int(round(float(juice_value)))
+            juice_label = f"({j_int:+d})"
+        except (ValueError, TypeError):
+            juice_label = f"({juice_value})"
+
+    if juice_label and raw_line_label != "-" and spec["key"] != "moneyline":
+        display_line_label = f"{raw_line_label} {juice_label}"
+    else:
+        display_line_label = raw_line_label
+
+    # Live odds tracking
+    live_line_field = spec.get("live_line_field")
+    live_juice_field = spec.get("live_juice_field")
+    raw_live_line = raw.get(live_line_field) if live_line_field else None
+    raw_live_juice = raw.get(live_juice_field) if live_juice_field else None
+    live_odds_book = raw.get("live_odds_book") or ""
+
+    has_live_odds = False
+    live_line_label = ""
+    if raw_live_line is not None or (spec["key"] == "moneyline" and raw.get("live_moneyline") is not None):
+        has_live_odds = True
+        if spec["key"] == "moneyline":
+            live_val = raw.get("live_moneyline")
+            live_line_label = _format_line(live_val, market_key="moneyline")
+        else:
+            live_str = _format_line(raw_live_line, market_key=spec["key"])
+            if raw_live_juice is not None:
+                try:
+                    lj_int = int(round(float(raw_live_juice)))
+                    live_line_label = f"{live_str} ({lj_int:+d})"
+                except (ValueError, TypeError):
+                    live_line_label = f"{live_str} ({raw_live_juice})"
+            else:
+                live_line_label = live_str
+
     return {
         "key": spec["key"],
         "label": spec["label"],
@@ -1470,7 +1595,13 @@ def build_market(raw, spec):
         "sharp_pick_label": sharp_pick_label(sharp_pick, raw),
         "sharp_reason": sharp_reason(spec["key"], combined_gap),
         "line": line_value,
-        "line_label": _format_line(line_value, market_key=spec["key"]),
+        "raw_line_label": raw_line_label,
+        "line_label": display_line_label,
+        "juice": juice_value,
+        "juice_label": juice_label,
+        "has_live_odds": has_live_odds,
+        "live_line_label": live_line_label,
+        "live_odds_book": live_odds_book,
         "winning_side": winning_side,
         "lm_pct": lm_pct,
         "lm_label": lm_label,

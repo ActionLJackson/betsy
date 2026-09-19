@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""
+update_sharpapi_splits.py
+
+Ingests public betting splits (DraftKings, Circa Sports, BetMGM) and 
+live / closing odds with juice from SharpAPI into PostgreSQL (sports.data).
+
+Usage:
+    python update_sharpapi_splits.py [--date YYYY-MM-DD] [--sportsbook BOOK] [--sport SPORT] [--dry-run]
+"""
+
+import os
+import sys
+import re
+import argparse
+import datetime as dt
+from zoneinfo import ZoneInfo
+import requests
+import psycopg2
+from dotenv import dotenv_values
+
+API_BASE_URL = "https://api.sharpapi.io/api/v1"
+
+# MLB Team translation map (Full names -> 3-letter codes)
+MLB_TEAMS = {
+    "Atlanta Braves": "ATL", "Arizona Diamondbacks": "ARI", "Chicago Cubs": "CHC",
+    "Cincinnati Reds": "CIN", "San Francisco Giants": "SFO", "Houston Astros": "HOU",
+    "St. Louis Cardinals": "STL", "St Louis Cardinals": "STL", "Colorado Rockies": "COL",
+    "Kansas City Royals": "KAN", "Los Angeles Angels": "LAA", "Los Angeles Dodgers": "LAD",
+    "Miami Marlins": "MIA", "Detroit Tigers": "DET", "New York Yankees": "NYY",
+    "Athletics": "OAK", "Oakland Athletics": "OAK", "The Athletics": "OAK", "A's": "OAK",
+    "Tampa Bay Rays": "TAM", "Pittsburgh Pirates": "PIT", "Minnesota Twins": "MIN",
+    "Toronto Blue Jays": "TOR", "Philadelphia Phillies": "PHI", "Washington Nationals": "WAS",
+    "Chicago White Sox": "CWS", "Cleveland Guardians": "CLE", "San Diego Padres": "SDG",
+    "Texas Rangers": "TEX", "Boston Red Sox": "BOS", "New York Mets": "NYM",
+    "Milwaukee Brewers": "MIL", "Baltimore Orioles": "BAL", "Seattle Mariners": "SEA"
+}
+
+LEAGUE_TO_SPORT = {
+    "mlb": "MLB",
+    "ncaaf": "CFB",
+    "cfb": "CFB",
+    "nfl": "NFL",
+    "wnba": "WNBA",
+    "nba": "NBA",
+    "nhl": "NHL",
+    "cfl": "CFL",
+    "kbo": "KBO",
+    "npb": "NPB"
+}
+
+
+def load_api_key():
+    """Find and return SHARP_API_KEY from env or .env.local without printing/exposing it."""
+    # Check current env
+    if os.environ.get("SHARP_API_KEY"):
+        return os.environ.get("SHARP_API_KEY")
+
+    # Search likely paths for .env.local
+    candidates = [
+        "/home/ubuntu/git/betsy/.env.local",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env.local"),
+        ".env.local",
+        os.path.expanduser("~/.env.local")
+    ]
+    for p in candidates:
+        if os.path.exists(p):
+            vals = dotenv_values(p)
+            if vals.get("SHARP_API_KEY"):
+                return vals.get("SHARP_API_KEY")
+    return None
+
+
+def get_db_connection():
+    """Connect to PostgreSQL sports database."""
+    dsn_options = [
+        "dbname='sports' user='postgres' host='localhost' port='5432'",
+        "dbname='sports' user='ubuntu' host='localhost' port='5432'",
+        "dbname='sports' user='joe' host='localhost' port='5432'",
+        os.environ.get("DATABASE_URL")
+    ]
+    for dsn in dsn_options:
+        if not dsn:
+            continue
+        try:
+            conn = psycopg2.connect(dsn)
+            conn.autocommit = True
+            return conn
+        except Exception:
+            continue
+    raise RuntimeError("Could not connect to PostgreSQL sports database using any standard DSN.")
+
+
+def clean_team_name(name):
+    """Clean team rankings, pick metadata, and extraneous whitespace."""
+    if not name:
+        return ""
+    # Remove rankings like (5) Miami FL
+    name = re.sub(r"^\(\d+\)\s*", "", name)
+    # Remove trailing picks/vsin tags
+    name = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", name, flags=re.IGNORECASE)
+    return name.strip()
+
+
+def get_mlb_code(name):
+    """Translate full MLB team name to 3-letter abbreviation."""
+    cleaned = clean_team_name(name)
+    for full_name, code in MLB_TEAMS.items():
+        if cleaned.lower() == full_name.lower() or full_name.lower() in cleaned.lower():
+            return code
+    return cleaned
+
+
+def to_percentage_int(val):
+    """Convert decimal 0.0-1.0 to 0-100 integer percentage."""
+    if val is None:
+        return None
+    try:
+        return int(round(float(val) * 100.0))
+    except (ValueError, TypeError):
+        return None
+
+
+def match_game_in_db(cur, sport, away_team, home_team, event_date):
+    """
+    Find corresponding sports.data record matching sport, teams, and date.
+    """
+    norm_sport = sport.upper()
+    if norm_sport == "MLB":
+        m_away = get_mlb_code(away_team)
+        m_home = get_mlb_code(home_team)
+    else:
+        m_away = clean_team_name(away_team)
+        m_home = clean_team_name(home_team)
+
+    away_last = m_away.split()[-1] if " " in m_away else m_away
+    home_last = m_home.split()[-1] if " " in m_home else m_home
+
+    query = """
+        SELECT id, sport, date::date, away_team, home_team, dk_id
+        FROM sports.data
+        WHERE (date::date = %s::date OR %s IS NULL)
+          AND (UPPER(sport) = UPPER(%s) OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3))
+          AND (
+            (away_team = %s AND home_team = %s)
+            OR (away_team ILIKE %s AND home_team ILIKE %s)
+            OR (away_team ILIKE %s AND home_team ILIKE %s)
+          )
+        ORDER BY CASE WHEN date::date = %s::date THEN 0 ELSE 1 END, id ASC
+        LIMIT 1;
+    """
+    cur.execute(query, (
+        event_date, event_date,
+        norm_sport, norm_sport,
+        m_away, m_home,
+        f"%{m_away}%", f"%{m_home}%",
+        f"%{away_last}%", f"%{home_last}%",
+        event_date
+    ))
+    return cur.fetchone()
+
+
+def fetch_splits(api_key, sport=None, league=None, sportsbook=None):
+    """Fetch all betting splits from SharpAPI."""
+    headers = {"X-API-Key": api_key}
+    all_data = []
+    limit = 200
+    offset = 0
+
+    while True:
+        params = {"limit": limit, "offset": offset}
+        if sport and sport.lower() != "all":
+            params["sport"] = sport.lower()
+        if league and league.lower() != "all":
+            params["league"] = league.lower()
+        if sportsbook and sportsbook.lower() != "all":
+            params["sportsbook"] = sportsbook.lower()
+
+        resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
+        if resp.status_code != 200:
+            print(f"⚠️ SharpAPI /splits returned HTTP {resp.status_code}: {resp.text[:200]}")
+            break
+
+        payload = resp.json()
+        items = payload.get("data") or []
+        all_data.extend(items)
+
+        pagination = payload.get("pagination") or {}
+        if pagination.get("has_more") and pagination.get("next_offset") is not None:
+            offset = pagination.get("next_offset")
+        else:
+            break
+
+    return all_data
+
+
+def fetch_odds_for_leagues(api_key, leagues):
+    """Fetch main market odds across requested leagues to capture juice & live odds."""
+    headers = {"X-API-Key": api_key}
+    odds_by_event = {}
+
+    for league in leagues:
+        params = {"league": league.lower(), "market": "main", "limit": 100}
+        try:
+            resp = requests.get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
+            if resp.status_code == 200:
+                data = resp.json().get("data") or []
+                for item in data:
+                    eid = item.get("canonical_event_id") or item.get("event_id") or ""
+                    # Strip trailing _b3 if present for clean grouping
+                    base_id = re.sub(r"_b\d+$", "", eid)
+                    odds_by_event.setdefault(base_id, []).append(item)
+                    odds_by_event.setdefault(eid, []).append(item)
+            elif resp.status_code == 403:
+                # Dashboard selection restriction, fall back to querying without sportsbook filter
+                pass
+        except Exception as e:
+            print(f"⚠️ Error fetching odds for league {league}: {e}")
+
+    return odds_by_event
+
+
+def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, target_book=None, include_odds=True):
+    """Main execution function to fetch SharpAPI splits/odds and update PostgreSQL."""
+    api_key = load_api_key()
+    if not api_key:
+        print("❌ Error: SHARP_API_KEY could not be loaded from environment or .env.local.")
+        sys.exit(1)
+
+    print("🔑 Authenticated with SharpAPI key.")
+    splits = fetch_splits(api_key, sport=target_sport, sportsbook=target_book)
+    print(f"📦 Fetched {len(splits)} betting split records from SharpAPI.")
+
+    if not splits:
+        print("No split records returned.")
+        return
+
+    # Determine unique leagues in splits to query odds
+    active_leagues = list(set(item.get("league") for item in splits if item.get("league")))
+    odds_by_event = {}
+    if include_odds and active_leagues:
+        print(f"📈 Fetching live & main odds with juice for leagues: {', '.join(active_leagues)}...")
+        odds_by_event = fetch_odds_for_leagues(api_key, active_leagues)
+        print(f"✅ Cached odds for {len(odds_by_event)} event groups.")
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    updated_counts = {"draftkings": 0, "circa": 0, "betmgm": 0, "odds_juice": 0}
+    matched_ids = set()
+
+    for item in splits:
+        book = (item.get("sportsbook") or "").lower()
+        league = (item.get("league") or "").lower()
+        sport = LEAGUE_TO_SPORT.get(league, league.upper())
+        raw_away = item.get("away_team") or ""
+        raw_home = item.get("home_team") or ""
+        eid = item.get("event_id") or ""
+
+        # Extract date from event_id or fetched_at
+        m = re.search(r"(\d{4}-\d{2}-\d{2})", eid)
+        event_date = m.group(1) if m else (target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d"))
+
+        if target_date and event_date != target_date:
+            continue
+
+        db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date)
+        if not db_row:
+            print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
+            continue
+
+        db_id, db_sport, db_date, db_away, db_home, db_dk_id = db_row
+        matched_ids.add(db_id)
+
+        # Parse split fields
+        spread = item.get("spread") or {}
+        spread_handle_away = spread.get("handle_pct", {}).get("away") if isinstance(spread.get("handle_pct"), dict) else None
+        spread_bets_away = spread.get("bets_pct", {}).get("away") if isinstance(spread.get("bets_pct"), dict) else None
+        home_spread_line = spread.get("home_odds") or spread.get("home_line")
+
+        total = item.get("total") or {}
+        total_handle_over = total.get("handle_pct", {}).get("over") if isinstance(total.get("handle_pct"), dict) else None
+        total_bets_over = total.get("bets_pct", {}).get("over") if isinstance(total.get("bets_pct"), dict) else None
+        total_line = total.get("line")
+
+        ml = item.get("moneyline") or {}
+        ml_handle_away = ml.get("handle_pct", {}).get("away") if isinstance(ml.get("handle_pct"), dict) else None
+        ml_bets_away = ml.get("bets_pct", {}).get("away") if isinstance(ml.get("bets_pct"), dict) else None
+        home_ml_line = ml.get("home_odds")
+
+        # Convert to 0-100 ints
+        sp_cash = to_percentage_int(spread_handle_away)
+        sp_tix = to_percentage_int(spread_bets_away)
+        tot_cash = to_percentage_int(total_handle_over)
+        tot_tix = to_percentage_int(total_bets_over)
+        ml_cash = to_percentage_int(ml_handle_away)
+        ml_tix = to_percentage_int(ml_bets_away)
+
+        if book == "draftkings":
+            query = """
+                UPDATE sports.data
+                SET tickets_dk = COALESCE(%s, tickets_dk),
+                    cash_dk = COALESCE(%s, cash_dk),
+                    tickets_dk_ml = COALESCE(%s, tickets_dk_ml),
+                    cash_dk_ml = COALESCE(%s, cash_dk_ml),
+                    tickets_dk_t = COALESCE(%s, tickets_dk_t),
+                    cash_dk_t = COALESCE(%s, cash_dk_t),
+                    line_spread_dk = COALESCE(%s, line_spread_dk),
+                    line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
+                    line_total_dk = COALESCE(%s, line_total_dk),
+                    modified_at = CURRENT_TIMESTAMP
+                WHERE id = %s;
+            """
+            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
+                      home_spread_line, home_ml_line, total_line, db_id)
+            if not dry_run:
+                cur.execute(query, params)
+            updated_counts["draftkings"] += 1
+            print(f"  [UPDATE DK] #{db_id} ({db_sport}) {db_away} @ {db_home} | ML: {ml_tix}%/{ml_cash}% | Spread: {sp_tix}%/{sp_cash}% | Total: {tot_tix}%/{tot_cash}%")
+
+        elif book == "circa":
+            query = """
+                UPDATE sports.data
+                SET tickets_circa = COALESCE(%s, tickets_circa),
+                    cash_circa = COALESCE(%s, cash_circa),
+                    tickets_circa_ml = COALESCE(%s, tickets_circa_ml),
+                    cash_circa_ml = COALESCE(%s, cash_circa_ml),
+                    tickets_circa_t = COALESCE(%s, tickets_circa_t),
+                    cash_circa_t = COALESCE(%s, cash_circa_t),
+                    modified_at = CURRENT_TIMESTAMP
+                WHERE id = %s;
+            """
+            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash, db_id)
+            if not dry_run:
+                cur.execute(query, params)
+            updated_counts["circa"] += 1
+            print(f"  [UPDATE Circa] #{db_id} ({db_sport}) {db_away} @ {db_home} | ML: {ml_tix}%/{ml_cash}% | Spread: {sp_tix}%/{sp_cash}% | Total: {tot_tix}%/{tot_cash}%")
+
+        elif book == "betmgm":
+            query = """
+                UPDATE sports.data
+                SET tickets_mgm = COALESCE(%s, tickets_mgm),
+                    cash_mgm = COALESCE(%s, cash_mgm),
+                    tickets_mgm_ml = COALESCE(%s, tickets_mgm_ml),
+                    cash_mgm_ml = COALESCE(%s, cash_mgm_ml),
+                    tickets_mgm_t = COALESCE(%s, tickets_mgm_t),
+                    cash_mgm_t = COALESCE(%s, cash_mgm_t),
+                    line_spread_mgm = COALESCE(%s, line_spread_mgm),
+                    line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
+                    line_total_mgm = COALESCE(%s, line_total_mgm),
+                    modified_at = CURRENT_TIMESTAMP
+                WHERE id = %s;
+            """
+            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
+                      home_spread_line, home_ml_line, total_line, db_id)
+            if not dry_run:
+                cur.execute(query, params)
+            updated_counts["betmgm"] += 1
+            print(f"  [UPDATE BetMGM] #{db_id} ({db_sport}) {db_away} @ {db_home} | ML: {ml_tix}% (cash: {ml_cash or '-'}) | Spread: {sp_tix}% | Total: {tot_tix}%")
+
+        # Enrich Odds, Juice, and Live Lines for matched games
+        base_eid = re.sub(r"_b\d+$", "", eid)
+        event_odds = odds_by_event.get(eid) or odds_by_event.get(base_eid) or []
+        if event_odds:
+            live_spread = None
+            live_spread_juice = None
+            live_total = None
+            live_total_juice = None
+            live_moneyline = None
+            live_book = None
+
+            pre_spread_juice_mgm = None
+            pre_total_juice_mgm = None
+            pre_spread_line_mgm = None
+            pre_total_line_mgm = None
+            pre_ml_mgm = None
+
+            for o in event_odds:
+                o_book = o.get("sportsbook")
+                o_market = o.get("market_type")
+                o_sel = o.get("selection_type")
+                o_line = o.get("line")
+                o_juice = o.get("odds_american")
+                is_live = bool(o.get("is_live"))
+
+                if is_live:
+                    live_book = o_book
+                    if o_market in ("spread", "run_line") and o_sel == "home":
+                        live_spread = o_line
+                        live_spread_juice = o_juice
+                    elif o_market in ("total", "total_runs") and o_sel == "over":
+                        live_total = o_line
+                        live_total_juice = o_juice
+                    elif o_market == "moneyline" and o_sel == "home":
+                        live_moneyline = o_juice
+                else:
+                    if o_book == "betmgm":
+                        if o_market in ("spread", "run_line") and o_sel == "home":
+                            pre_spread_line_mgm = o_line
+                            pre_spread_juice_mgm = o_juice
+                        elif o_market in ("total", "total_runs") and o_sel == "over":
+                            pre_total_line_mgm = o_line
+                            pre_total_juice_mgm = o_juice
+                        elif o_market == "moneyline" and o_sel == "home":
+                            pre_ml_mgm = o_juice
+
+            odds_update_query = """
+                UPDATE sports.data
+                SET live_spread = COALESCE(%s, live_spread),
+                    live_spread_juice = COALESCE(%s, live_spread_juice),
+                    live_total = COALESCE(%s, live_total),
+                    live_total_juice = COALESCE(%s, live_total_juice),
+                    live_moneyline = COALESCE(%s, live_moneyline),
+                    live_odds_book = COALESCE(%s, live_odds_book),
+                    live_odds_updated_at = CASE WHEN %s IS NOT NULL THEN CURRENT_TIMESTAMP ELSE live_odds_updated_at END,
+                    juice_spread_mgm = COALESCE(%s, juice_spread_mgm),
+                    juice_total_mgm = COALESCE(%s, juice_total_mgm),
+                    juice_moneyline_mgm = COALESCE(%s, juice_moneyline_mgm),
+                    line_spread_mgm = COALESCE(%s, line_spread_mgm),
+                    line_total_mgm = COALESCE(%s, line_total_mgm),
+                    line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
+                    juice_spread = COALESCE(%s, juice_spread),
+                    juice_total = COALESCE(%s, juice_total),
+                    juice_moneyline = COALESCE(%s, juice_moneyline)
+                WHERE id = %s;
+            """
+            odds_params = (
+                live_spread, live_spread_juice, live_total, live_total_juice, live_moneyline, live_book,
+                live_spread or live_moneyline,
+                pre_spread_juice_mgm, pre_total_juice_mgm, pre_ml_mgm,
+                pre_spread_line_mgm, pre_total_line_mgm, pre_ml_mgm,
+                live_spread_juice or pre_spread_juice_mgm,
+                live_total_juice or pre_total_juice_mgm,
+                live_moneyline or pre_ml_mgm,
+                db_id
+            )
+            if not dry_run:
+                cur.execute(odds_update_query, odds_params)
+            updated_counts["odds_juice"] += 1
+            if live_spread is not None or live_moneyline is not None:
+                print(f"    ⚡ [LIVE ODDS] #{db_id} {live_book}: Spread {live_spread} ({live_spread_juice}), ML {live_moneyline}, Total {live_total} ({live_total_juice})")
+            elif pre_spread_juice_mgm is not None:
+                print(f"    🏷️ [JUICE] #{db_id} BetMGM: Spread {pre_spread_line_mgm} ({pre_spread_juice_mgm}), Total {pre_total_line_mgm} ({pre_total_juice_mgm})")
+
+    print("\n" + "=" * 55)
+    print("SharpAPI Betting Splits & Odds Ingestion Summary:")
+    print(f"  • DraftKings updates : {updated_counts['draftkings']}")
+    print(f"  • Circa updates      : {updated_counts['circa']}")
+    print(f"  • BetMGM updates     : {updated_counts['betmgm']}")
+    print(f"  • Odds/Juice updates : {updated_counts['odds_juice']}")
+    print(f"  • Unique games enriched: {len(matched_ids)}")
+    print("=" * 55)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Update DraftKings, Circa, BetMGM splits & odds via SharpAPI")
+    parser.add_argument("--date", type=str, default=None, help="Target game date (YYYY-MM-DD), default: today")
+    parser.add_argument("--sport", type=str, default=None, help="Filter by sport (baseball, football, basketball, etc.)")
+    parser.add_argument("--sportsbook", type=str, default=None, help="Filter by sportsbook (draftkings, circa, betmgm)")
+    parser.add_argument("--no-odds", action="store_true", help="Skip fetching live/pre-match odds and juice")
+    parser.add_argument("--dry-run", action="store_true", help="Preview matches without database writes")
+
+    args = parser.parse_args()
+    update_splits_and_odds(
+        dry_run=args.dry_run,
+        target_date=args.date,
+        target_sport=args.sport,
+        target_book=args.sportsbook,
+        include_odds=not args.no_odds
+    )
+
+
+if __name__ == "__main__":
+    main()

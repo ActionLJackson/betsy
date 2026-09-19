@@ -867,6 +867,12 @@ function triggerRefreshScores(btn) {
                                                 <span>Line</span>
                                                 <strong>{{ market.line_label }}</strong>
                                             </div>
+                                            {% if market.has_live_odds %}
+                                                <div class="line-row live-odds-row" style="margin-top: 2px;">
+                                                    <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">⚡ Live</span>
+                                                    <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
+                                                </div>
+                                            {% endif %}
                                         </div>
                                         <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
                                             {{ market.combined_gap_label }}
@@ -891,7 +897,7 @@ function triggerRefreshScores(btn) {
                                     <div class="source-list">
                                         {% for source in market.sources %}
                                             <div class="source-row">
-                                                <span>{{ source.label }} <small class="muted">({{ source.tickets_label }} / {{ source.cash_label }})</small></span>
+                                                <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
                                                 <span class="source-bar">
                                                     <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
                                                 </span>
@@ -1095,6 +1101,12 @@ function triggerRefreshScores(btn) {
                                             <span>Line</span>
                                             <strong>{{ market.line_label }}</strong>
                                         </div>
+                                        {% if market.has_live_odds %}
+                                            <div class="line-row live-odds-row" style="margin-top: 2px;">
+                                                <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">⚡ Live</span>
+                                                <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
+                                            </div>
+                                        {% endif %}
                                     </div>
                                     <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
                                         {{ market.combined_gap_label }}
@@ -1119,7 +1131,7 @@ function triggerRefreshScores(btn) {
                                 <div class="source-list">
                                     {% for source in market.sources %}
                                         <div class="source-row">
-                                            <span>{{ source.label }} <small class="muted">({{ source.tickets_label }} / {{ source.cash_label }})</small></span>
+                                            <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
                                             <span class="source-bar">
                                                 <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
                                             </span>

@@ -107,7 +107,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -164,16 +164,24 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_game_start_times.py"), "--today"],
             "log": "update_game_start_times.log",
         },
+        {
+            "name": "SharpAPI Splits & Live Odds Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
+            "log": "update_sharpapi_splits.log",
+        },
     ]
 
-    if is_vsin_paused():
-        print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Skipping.")
+    if enable_vsin:
+        if is_vsin_paused():
+            print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Skipping.")
+        else:
+            primary_tasks.append({
+                "name": "Targeted DraftKings & Circa Splits Update (Legacy VSiN)",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
+                "log": "update_dk_circa_splits.log",
+            })
     else:
-        primary_tasks.append({
-            "name": "Targeted DraftKings & Circa Splits Update",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
-            "log": "update_dk_circa_splits.log",
-        })
+        print("\n⚡ [SharpAPI Active] DraftKings, Circa & BetMGM splits powered by SharpAPI JSON API. Legacy VSiN scraping is disabled.")
 
     primary_tasks.extend([
         {
@@ -229,6 +237,7 @@ def main():
     parser.add_argument("--interval", type=int, default=None, help="Interval in minutes when running in a loop.")
     parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
     parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
+    parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping (disabled by default; SharpAPI is active).")
     args = parser.parse_args()
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
@@ -243,14 +252,14 @@ def main():
         bg_state = {}
         while True:
             cycle_start = time.monotonic()
-            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, bg_state=bg_state)
+            run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, bg_state=bg_state, enable_vsin=args.enable_vsin)
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
             next_run_time = datetime.datetime.now() + datetime.timedelta(seconds=sleep_duration)
             print(f"\n⏳ Cycle took {elapsed:.1f}s. Sleeping {sleep_duration:.1f}s until next run at {next_run_time.strftime('%I:%M:%S %p')}...\n")
             time.sleep(sleep_duration)
     else:
-        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, wait_for_bg=args.wait_pikkit)
+        run_cycle(repo_dir, env, force_morning=args.force_morning, dry_run=args.dry_run, wait_for_bg=args.wait_pikkit, enable_vsin=args.enable_vsin)
 
 
 if __name__ == "__main__":
