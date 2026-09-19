@@ -52,6 +52,9 @@ LEAGUE_TO_SPORT = {
     "atp": "TEN",
     "wta": "TEN",
     "itf": "TEN",
+    "ufc": "UFC",
+    "mma": "UFC",
+    "boxing": "BOX",
 }
 
 
@@ -95,12 +98,19 @@ def get_db_connection():
 
 
 def clean_team_name(name):
-    """Normalize names: remove seeds/rankings, trailing tags, and extra spaces."""
+    """Normalize names: remove seeds/rankings, weight classes, trailing tags, and extra spaces."""
     if not name:
         return ""
     name = re.sub(r"^\(\d+\)\s*", "", name)
     name = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s*\(W\)$", "", name, flags=re.IGNORECASE)
+    # Remove weight classes and card tags, e.g. (Lightweight, Main Card), (Bantamweight, Prelims)
+    name = re.sub(r"\s*\([^)]*(?:weight|card|prelim|bout|round)[^)]*\)", "", name, flags=re.IGNORECASE)
+    # Handle "Last, First" format
+    if "," in name:
+        parts = [p.strip() for p in name.split(",", 1)]
+        if len(parts) == 2 and parts[0] and parts[1]:
+            name = f"{parts[1]} {parts[0]}"
     # Remove dots and hyphens
     name = name.replace(".", "").replace("-", " ")
     return " ".join(name.split()).strip()
@@ -139,7 +149,11 @@ def fetch_events_for_date(api_key, target_date, sport=None):
 
     params = {"date": target_date, "limit": limit}
     if sport:
-        params["sport"] = sport.lower()
+        s_lower = sport.lower()
+        if s_lower in ("ufc", "mma"):
+            params["league"] = "ufc"
+        else:
+            params["sport"] = s_lower
 
     while True:
         params["offset"] = offset
@@ -191,6 +205,17 @@ def match_event_to_db(db_games, event):
     if eid.startswith("kalshi") or "_fut_" in eid or "future" in eid:
         return None
 
+    # 1. Match by DraftKings ID if present on both sides
+    ev_dk = str(event.get("external_ids", {}).get("draftkings") or "").strip()
+    if ev_dk:
+        for g in db_games:
+            if g.get("matched"):
+                continue
+            g_dk = str(g.get("dk_id") or "").strip()
+            g_dk_clean = re.sub(r"^[A-Za-z]+", "", g_dk)
+            if g_dk and (g_dk == ev_dk or g_dk_clean == ev_dk):
+                return g
+
     raw_away = event.get("away_team") or ""
     raw_home = event.get("home_team") or ""
     if not raw_away.strip() or not raw_home.strip():
@@ -209,7 +234,7 @@ def match_event_to_db(db_games, event):
         if g.get("matched"):
             continue
         g_sport = (g["sport"] or "").upper()
-        if g_sport != norm_sport and not (g_sport == "TEN" and e_sport == "tennis"):
+        if g_sport != norm_sport and not (g_sport == "TEN" and e_sport == "tennis") and not (g_sport in ("UFC", "MMA") and norm_sport in ("UFC", "MMA")):
             continue
 
         db_away = clean_team_name(g["away_team"])
@@ -237,6 +262,15 @@ def match_event_to_db(db_games, event):
             if bool(away_vars.intersection(db_home_vars)) and bool(home_vars.intersection(db_away_vars)):
                 return g
 
+        elif norm_sport in ("UFC", "MMA", "BOX"):
+            # Individual combat sports: check both standard and swapped fighter positions
+            if ((db_away.lower() in e_away.lower() or e_away.lower() in db_away.lower()) and
+                (db_home.lower() in e_home.lower() or e_home.lower() in db_home.lower())):
+                return g
+            if ((db_away.lower() in e_home.lower() or e_home.lower() in db_away.lower()) and
+                (db_home.lower() in e_away.lower() or e_away.lower() in db_home.lower())):
+                return g
+
         else:
             # Generic team name matching
             if (db_away.lower() in e_away.lower() or e_away.lower() in db_away.lower()) and \
@@ -255,15 +289,31 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
     if not target_date:
         target_date = dt.datetime.now(NY_TZ).strftime("%Y-%m-%d")
 
-    print(f"⏱️ Fetching SharpAPI events for start times (Date: {target_date}, Sport: {sport_filter or 'ALL'})...")
+    target_dt = dt.datetime.strptime(target_date, "%Y-%m-%d").date()
+    next_day_str = (target_dt + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+
+    print(f"⏱️ Fetching SharpAPI events for start times (Dates: {target_date} & {next_day_str} UTC, Sport: {sport_filter or 'ALL'})...")
     events = fetch_events_for_date(api_key, target_date, sport=sport_filter)
-    print(f"✅ Retrieved {len(events)} events from SharpAPI.")
+
+    # Also fetch next UTC day for evening events that roll over in UTC (e.g. UFC, West Coast CFB/MLB)
+    next_events = fetch_events_for_date(api_key, next_day_str, sport=sport_filter)
+    seen_ids = {e.get("id") for e in events if e.get("id")}
+    for ne in next_events:
+        nid = ne.get("id")
+        if nid and nid not in seen_ids:
+            st = ne.get("start_time")
+            ny_st = convert_utc_to_ny(st)
+            if ny_st and ny_st.strftime("%Y-%m-%d") == target_date:
+                events.append(ne)
+                seen_ids.add(nid)
+
+    print(f"✅ Retrieved {len(events)} relevant events from SharpAPI.")
 
     conn = get_db_connection()
     cur = conn.cursor()
 
     query = """
-        SELECT id, sport, date, away_team, home_team, status, is_final, sharpapi_id
+        SELECT id, sport, date, away_team, home_team, status, is_final, sharpapi_id, dk_id
         FROM sports.data
         WHERE date::date = %s
     """
@@ -286,6 +336,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             "status": r[5],
             "is_final": r[6],
             "sharpapi_id": r[7],
+            "dk_id": r[8],
             "matched": False
         })
 
@@ -298,6 +349,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
     update_query = """
         UPDATE sports.data
         SET date = CASE WHEN %s THEN %s ELSE date END,
+            start_time_confirmed = CASE WHEN %s THEN TRUE ELSE start_time_confirmed END,
             status = CASE WHEN %s IS NOT NULL AND %s <> '' THEN %s ELSE status END,
             status_updated_at = CASE 
                 WHEN %s IS NOT NULL AND %s <> '' AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
@@ -307,12 +359,35 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
         WHERE id = %s;
     """
 
-    for ev in events:
-        matched = match_event_to_db(db_games, ev)
-        if not matched:
-            continue
+    matched_events = []
 
-        matched["matched"] = True
+    # Pass 1: Match by exact DraftKings ID
+    for g in db_games:
+        raw_dk = str(g.get("dk_id") or "").strip()
+        clean_dk = re.sub(r"^[A-Za-z]+", "", raw_dk)
+        if not clean_dk:
+            continue
+        for ev in events:
+            if ev.get("_matched"):
+                continue
+            ev_dk = str(ev.get("external_ids", {}).get("draftkings") or "").strip()
+            if ev_dk and (ev_dk == clean_dk or ev_dk == raw_dk):
+                ev["_matched"] = True
+                g["matched"] = True
+                matched_events.append((g, ev))
+                break
+
+    # Pass 2: Match remaining games by team / player names
+    for ev in events:
+        if ev.get("_matched"):
+            continue
+        matched = match_event_to_db(db_games, ev)
+        if matched:
+            matched["matched"] = True
+            ev["_matched"] = True
+            matched_events.append((matched, ev))
+
+    for matched, ev in matched_events:
         matched_count += 1
 
         raw_start = ev.get("start_time")
@@ -350,6 +425,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             if not dry_run:
                 cur.execute(update_query, (
                     needs_time_update, ny_start,
+                    needs_time_update,
                     norm_status, norm_status, norm_status,
                     norm_status, norm_status, norm_status,
                     ev_id,
