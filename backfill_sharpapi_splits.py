@@ -2,40 +2,44 @@
 """
 backfill_sharpapi_splits.py
 
-Backfills missing betting splits (DraftKings and Circa) in sports.data using SharpAPI.
-Data Flow & Strategy:
-1. Queries candidate games from PostgreSQL sports.data that have missing DraftKings or Circa split data.
+Backfills missing betting splits (DraftKings, Circa Sports, BetMGM) in sports.data using SharpAPI.
+Strict Rules & Strategy:
+1. Queries candidate games from PostgreSQL sports.data that have missing DraftKings, Circa, or BetMGM splits.
 2. Checks /api/v1/splits first for current or recent reported records.
-3. If not found or missing requested books, queries the Splits History API:
+3. Pre-discovers completed and upcoming events across leagues via /api/v1/events to map exact SharpAPI event IDs.
+4. If not found or missing requested books, queries the Splits History API:
    /api/v1/splits/history?event_id={eid}
-   Takes the LAST REPORTED RECORD (latest snapshot) for each sportsbook (draftkings, circa).
-4. Compares with what is currently stored in sports.data:
-   - In --dry-run mode:
-     - If DB is NULL: reports what would be enriched.
-     - If DB is not NULL and values differ: reports [DISCREPANCY] DB vs SharpAPI without DB writes.
-   - In live mode (without --dry-run):
-     - If DB is NULL: enriches the DB with the SharpAPI values.
-     - If DB is not NULL and values differ: reports [DISCREPANCY UPDATED] and updates the DB with SharpAPI values.
-5. Captures reported lines, odds, and volume data.
-6. Archives all raw JSON responses as .gz files in ~/tmp/ and appends them to ~/tmp/responses/sharpapi_responses.tar.gz.
+   Takes the LAST REPORTED RECORD (latest snapshot) for each sportsbook (draftkings, circa, betmgm).
+5. Compares with what is currently stored in sports.data:
+   - ONLY updates the DB if the DB field is NULL.
+   - If the DB field is NOT NULL and differs from SharpAPI:
+     - Prints the discrepancy to stdout.
+     - Records the discrepancy (game id, date, sport, teams, column, DB value, Sharp value, event_id, cache_file)
+       into a CSV file.
+     - Leaves the DB value intact.
+6. All full API responses (with complete history series) are cached in compressed .json.gz files in cache_sharpapi/.
+7. Captures reported lines, odds, and volume data.
+8. Logs all stdout/stderr to backfill_sharpapi_splits.log.
 """
 
 import argparse
+import csv
 import datetime as dt
 import gzip
 import json
 import os
 import re
 import sys
-import tarfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 import psycopg2
 
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
+
+SUPPORTED_SPLITS_SPORTS = {"MLB", "CFB", "NFL", "WNBA", "NBA", "NHL", "UFC", "TEN"}
 
 MLB_TEAMS = {
     "Arizona Diamondbacks": "ARI", "Atlanta Braves": "ATL", "Baltimore Orioles": "BAL",
@@ -51,6 +55,17 @@ MLB_TEAMS = {
     "Athletics": "OAK", "The Athletics": "OAK", "A's": "OAK", "D-backs": "ARI"
 }
 
+MLB_CODE_TO_NAME = {
+    "ARI": "arizona diamondbacks", "ATL": "atlanta braves", "BAL": "baltimore orioles", "BOS": "boston red sox",
+    "CHC": "chicago cubs", "CWS": "chicago white sox", "CIN": "cincinnati reds", "CLE": "cleveland guardians",
+    "COL": "colorado rockies", "DET": "detroit tigers", "HOU": "houston astros", "KAN": "kansas city royals",
+    "LAA": "los angeles angels", "LAD": "los angeles dodgers", "MIA": "miami marlins", "MIL": "milwaukee brewers",
+    "MIN": "minnesota twins", "NYM": "new york mets", "NYY": "new york yankees", "OAK": "athletics",
+    "PHI": "philadelphia phillies", "PIT": "pittsburgh pirates", "SDG": "san diego padres", "SFO": "san francisco giants",
+    "SEA": "seattle mariners", "STL": "st. louis cardinals", "TAM": "tampa bay rays", "TEX": "texas rangers",
+    "TOR": "toronto blue jays", "WAS": "washington nationals"
+}
+
 MLB_NICKNAMES = {
     "Diamondbacks": "ARI", "Braves": "ATL", "Orioles": "BAL", "Red Sox": "BOS",
     "Cubs": "CHC", "White Sox": "CWS", "Reds": "CIN", "Guardians": "CLE",
@@ -60,6 +75,17 @@ MLB_NICKNAMES = {
     "Phillies": "PHI", "Pirates": "PIT", "Padres": "SDG", "Giants": "SFO",
     "Mariners": "SEA", "Cardinals": "STL", "Rays": "TAM", "Rangers": "TEX",
     "Blue Jays": "TOR", "Nationals": "WAS"
+}
+
+MLB_CODE_TO_NICK = {
+    "ARI": "diamondbacks", "ATL": "braves", "BAL": "orioles", "BOS": "redsox",
+    "CHC": "cubs", "CWS": "whitesox", "CIN": "reds", "CLE": "guardians",
+    "COL": "rockies", "DET": "tigers", "HOU": "astros", "KAN": "royals",
+    "LAA": "angels", "LAD": "dodgers", "MIA": "marlins", "MIL": "brewers",
+    "MIN": "twins", "NYM": "mets", "NYY": "yankees", "OAK": "athletics",
+    "PHI": "phillies", "PIT": "pirates", "SDG": "padres", "SFO": "giants",
+    "SEA": "mariners", "STL": "cardinals", "TAM": "rays", "TEX": "rangers",
+    "TOR": "bluejays", "WAS": "nationals"
 }
 
 LEAGUE_TO_SPORT = {
@@ -76,6 +102,24 @@ SPORT_TO_LEAGUE = {
 }
 
 
+class DualLogger:
+    """Tee logger to write output to stdout and logfile concurrently."""
+    def __init__(self, log_filepath):
+        self.terminal = sys.__stdout__
+        log_path = Path(log_filepath)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.log_file = open(log_path, "a", encoding="utf-8")
+
+    def write(self, message):
+        self.terminal.write(message)
+        self.log_file.write(message)
+        self.log_file.flush()
+
+    def flush(self):
+        self.terminal.flush()
+        self.log_file.flush()
+
+
 def load_api_key():
     """Load SHARP_API_KEY from environment or .env.local without exposing it."""
     if os.environ.get("SHARP_API_KEY"):
@@ -84,6 +128,8 @@ def load_api_key():
         "/home/ubuntu/git/betsy/.env.local",
         os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env.local"),
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env.local"),
+        os.path.expanduser("~/.env.local"),
+        ".env.local"
     ]
     for p in candidates:
         if os.path.exists(p):
@@ -104,7 +150,7 @@ def get_db_connection():
     if dsn:
         return psycopg2.connect(dsn)
     try:
-        return psycopg2.connect(dbname="sports", user="postgres", host="localhost", port="5432")
+        return psycopg2.connect(dbname="sports", user="postgres", host="localhost", port=5432)
     except Exception:
         return psycopg2.connect(dbname="sports")
 
@@ -150,37 +196,33 @@ def to_percentage_int(val):
         return None
 
 
-def archive_response(endpoint_type, identifier, raw_bytes):
-    """
-    Saves raw response to ~/tmp/{endpoint_type}_{identifier}.json.gz
-    and appends to ~/tmp/responses/sharpapi_responses.tar.gz.
-    """
+def values_differ(v1, v2):
+    """Check if DB value and SharpAPI value differ significantly."""
+    if v1 is None or v2 is None:
+        return False
     try:
-        tmp_dir = os.path.expanduser("~/tmp")
-        os.makedirs(tmp_dir, exist_ok=True)
-        safe_id = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(identifier))
-        gz_filename = f"sharpapi_{endpoint_type}_{safe_id}.json.gz"
-        gz_path = os.path.join(tmp_dir, gz_filename)
+        # Compare as floats rounded to 2 decimals to avoid floating point precision noise
+        return abs(float(v1) - float(v2)) > 1e-4
+    except (ValueError, TypeError):
+        return str(v1).strip() != str(v2).strip()
 
-        with gzip.open(gz_path, "wb") as f:
-            f.write(raw_bytes)
 
-        responses_dir = os.path.join(tmp_dir, "responses")
-        os.makedirs(responses_dir, exist_ok=True)
-        tar_path = os.path.join(responses_dir, "sharpapi_responses.tar.gz")
-
-        with tarfile.open(tar_path, "a") as tar:
-            tarinfo = tarfile.TarInfo(name=gz_filename)
-            tarinfo.size = os.path.getsize(gz_path)
-            tarinfo.mtime = time.time()
-            with open(gz_path, "rb") as f:
-                tar.addfile(tarinfo, f)
+def cache_json_gz(cache_dir, filename, payload):
+    """Saves raw JSON payload into a compressed .json.gz file."""
+    try:
+        target_dir = Path(cache_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        filepath = target_dir / filename
+        with gzip.open(filepath, "wt", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        return str(filepath.resolve())
     except Exception as e:
-        print(f"⚠️ Warning: Archiving failed for {identifier}: {e}")
+        print(f"⚠️ Warning: Failed to cache {filename}: {e}")
+        return ""
 
 
-def fetch_live_splits_pool(api_key):
-    """Fetch current splits from /api/v1/splits to inspect recent/live reported records."""
+def fetch_live_splits_pool(api_key, cache_dir):
+    """Fetch all current splits from /api/v1/splits and cache to .json.gz."""
     headers = {"X-API-Key": api_key}
     all_splits = []
     offset = 0
@@ -190,7 +232,6 @@ def fetch_live_splits_pool(api_key):
             resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
             if resp.status_code != 200:
                 break
-            archive_response("splits_pool", f"offset_{offset}", resp.content)
             payload = resp.json()
             items = payload.get("data") or []
             all_splits.extend(items)
@@ -201,28 +242,87 @@ def fetch_live_splits_pool(api_key):
                 break
         except Exception:
             break
+
+    if all_splits:
+        today_str = dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+        cache_json_gz(cache_dir, f"splits_pool_{today_str}.json.gz", all_splits)
+
     return all_splits
 
 
-def fetch_splits_history_for_eid(api_key, eid):
+def discover_recent_events(api_key):
+    """
+    Pre-queries /api/v1/events across key leagues (MLB, NCAAF, NFL, WNBA)
+    to discover exact event IDs directly without guessing candidate variants.
+    """
+    headers = {"X-API-Key": api_key}
+    discovered = []
+    leagues = ["mlb", "ncaaf", "nfl", "wnba"]
+    for lg in leagues:
+        for st in ["final", "upcoming"]:
+            try:
+                r = requests.get(f"{API_BASE_URL}/events?league={lg}&status={st}&limit=100", headers=headers, timeout=10)
+                if r.status_code == 200:
+                    for item in r.json().get("data") or []:
+                        eid = item.get("id")
+                        if eid:
+                            discovered.append({
+                                "id": eid,
+                                "league": lg,
+                                "away": (item.get("away_team") or "").lower().strip(),
+                                "home": (item.get("home_team") or "").lower().strip(),
+                                "start_time": item.get("start_time") or item.get("completed_at")
+                            })
+            except Exception:
+                pass
+    return discovered
+
+
+# In-memory lookup cache to prevent redundant API queries across games sharing events
+_HISTORY_CACHE = {}
+
+
+def fetch_splits_history_for_eid(api_key, eid, cache_dir):
     """
     Query /api/v1/splits/history?event_id={eid}.
-    Archives response and returns latest snapshot per sportsbook.
+    Caches the full history response in .json.gz format and returns (latest_by_book, cache_filepath).
     """
+    if eid in _HISTORY_CACHE:
+        return _HISTORY_CACHE[eid]
+
     headers = {"X-API-Key": api_key}
     try:
         resp = requests.get(f"{API_BASE_URL}/splits/history?event_id={eid}", headers=headers, timeout=12)
-        archive_response("history", eid, resp.content)
+
+        remaining = resp.headers.get("X-Ratelimit-Remaining")
+        if remaining and int(remaining) < 5:
+            print(f"⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
+            time.sleep(2)
+
         if resp.status_code != 200:
-            return None
-        data = resp.json().get("data") or []
+            _HISTORY_CACHE[eid] = (None, None)
+            return None, None
+
+        payload = resp.json()
+        data = payload.get("data") or []
         if not data:
-            return None
+            _HISTORY_CACHE[eid] = (None, None)
+            return None, None
+
+        # Cache full history records into .json.gz file
+        safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(eid))
+        cache_payload = {
+            "event_id": eid,
+            "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "record_count": len(data),
+            "data": data
+        }
+        cache_file = cache_json_gz(cache_dir, f"splits_history_{safe_eid}.json.gz", cache_payload)
 
         # Group snapshots by book
         by_book = {}
         for item in data:
-            book = (item.get("book") or "").lower()
+            book = (item.get("book") or item.get("sportsbook") or "").lower()
             if book:
                 by_book.setdefault(book, []).append(item)
 
@@ -231,42 +331,77 @@ def fetch_splits_history_for_eid(api_key, eid):
         for book, snapshots in by_book.items():
             latest_by_book[book] = snapshots[-1]
 
-        return latest_by_book
+        res = (latest_by_book, cache_file)
+        _HISTORY_CACHE[eid] = res
+        return res
     except Exception:
-        return None
+        _HISTORY_CACHE[eid] = (None, None)
+        return None, None
 
 
-def construct_possible_eids(sport, away_team, home_team, date_str):
-    """Generate canonical SharpAPI event ID strings across common variants."""
-    clean_a = re.sub(r"[^a-z0-9]", "", clean_team_name(away_team).lower())
-    clean_h = re.sub(r"[^a-z0-9]", "", clean_team_name(home_team).lower())
-    lg = SPORT_TO_LEAGUE.get(sport.upper(), sport.lower())
-
-    variants = ["b3", "b2", "b1", "b0"]
+def construct_possible_eids(sport, away_team, home_team, game_date):
+    """Generate high-probability candidate SharpAPI event IDs (_b3 then _b2)."""
+    norm_sport = sport.upper()
+    lg = SPORT_TO_LEAGUE.get(norm_sport, norm_sport.lower())
+    d_str = game_date.strftime("%Y-%m-%d")
     eids = []
-    # 1. Standard league_away_home_date_bN
-    for b in variants:
-        eids.append(f"{lg}_{clean_a}_{clean_h}_{date_str}_{b}")
-    # 2. Standard league_home_away_date_bN (in case home is first)
-    for b in variants:
-        eids.append(f"{lg}_{clean_h}_{clean_a}_{date_str}_{b}")
+
+    if norm_sport == "MLB":
+        a_nick = MLB_CODE_TO_NICK.get(away_team) or re.sub(r"[^a-z0-9]", "", away_team.lower())
+        h_nick = MLB_CODE_TO_NICK.get(home_team) or re.sub(r"[^a-z0-9]", "", home_team.lower())
+        eids.extend([
+            f"mlb_{h_nick}_{a_nick}_{d_str}_b3",
+            f"mlb_{a_nick}_{h_nick}_{d_str}_b3",
+            f"mlb_{h_nick}_{a_nick}_{d_str}_b2",
+            f"mlb_{a_nick}_{h_nick}_{d_str}_b2",
+        ])
+    elif norm_sport in ("CFB", "NCAAF"):
+        c_a = re.sub(r"[^a-z0-9]", "", clean_team_name(away_team).lower())
+        c_h = re.sub(r"[^a-z0-9]", "", clean_team_name(home_team).lower())
+        eids.extend([
+            f"ncaaf_{c_h}_{c_a}_{d_str}_b3",
+            f"ncaaf_{c_a}_{c_h}_{d_str}_b3",
+            f"ncaaf_{c_h}_{c_a}_{d_str}_b2",
+            f"ncaaf_{c_a}_{c_h}_{d_str}_b2",
+        ])
+    elif norm_sport == "NFL":
+        c_a = re.sub(r"[^a-z0-9]", "", clean_team_name(away_team).lower().split()[-1])
+        c_h = re.sub(r"[^a-z0-9]", "", clean_team_name(home_team).lower().split()[-1])
+        eids.extend([
+            f"nfl_{c_h}_{c_a}_{d_str}_b3",
+            f"nfl_{c_a}_{c_h}_{d_str}_b3",
+            f"nfl_{c_h}_{c_a}_{d_str}_b2",
+            f"nfl_{c_a}_{c_h}_{d_str}_b2",
+        ])
+    else:
+        c_a = re.sub(r"[^a-z0-9]", "", clean_team_name(away_team).lower())
+        c_h = re.sub(r"[^a-z0-9]", "", clean_team_name(home_team).lower())
+        eids.extend([
+            f"{lg}_{c_h}_{c_a}_{d_str}_b3",
+            f"{lg}_{c_a}_{c_h}_{d_str}_b3",
+        ])
+
     return eids
 
 
-def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_date, splits_pool):
+def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_date, splits_pool, discovered_events, cache_dir):
     """
-    Find splits from live splits pool or query Splits History API.
-    Returns: dict with 'draftkings' and 'circa' latest split data if found.
+    Find splits using:
+    1. Current live splits pool
+    2. Exact pre-discovered events map from /events
+    3. Targeted candidate event ID lookups in /splits/history
     """
     date_str = game_date.strftime("%Y-%m-%d")
     norm_sport = sport.upper()
     resolved_books = {}
+    matched_eid = None
+    cache_filepath = ""
 
     # 1. Check live splits pool first
     for s in splits_pool:
         s_eid = s.get("event_id") or ""
-        s_book = (s.get("sportsbook") or "").lower()
-        if date_str in s_eid and s_book in ("draftkings", "circa"):
+        s_book = (s.get("sportsbook") or s.get("book") or "").lower()
+        if date_str in s_eid and s_book in ("draftkings", "circa", "betmgm"):
             s_away = s.get("away_team") or ""
             s_home = s.get("home_team") or ""
             matched = False
@@ -279,23 +414,54 @@ def resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_dat
                     matched = True
             if matched:
                 resolved_books[s_book] = s
+                matched_eid = s_eid
 
-    # If both DraftKings and Circa already resolved, return early
-    if "draftkings" in resolved_books and "circa" in resolved_books:
-        return resolved_books
+    if "draftkings" in resolved_books and "circa" in resolved_books and "betmgm" in resolved_books:
+        return resolved_books, matched_eid, cache_filepath
 
-    # 2. Query Splits History API for missing books
-    possible_eids = construct_possible_eids(sport, away_team, home_team, date_str)
-    for eid in possible_eids:
-        hist_data = fetch_splits_history_for_eid(api_key, eid)
-        if hist_data:
-            for book, snap in hist_data.items():
-                if book not in resolved_books:
-                    resolved_books[book] = snap
-            if "draftkings" in resolved_books and "circa" in resolved_books:
+    # 2. Check pre-discovered events map
+    target_league = "ncaaf" if norm_sport in ("CFB", "NCAAF") else norm_sport.lower()
+    away_lookup = MLB_CODE_TO_NAME.get(away_team, away_team.lower()) if norm_sport == "MLB" else clean_team_name(away_team).lower()
+    home_lookup = MLB_CODE_TO_NAME.get(home_team, home_team.lower()) if norm_sport == "MLB" else clean_team_name(home_team).lower()
+
+    for ev in discovered_events:
+        if ev["league"] == target_league:
+            e_a = ev["away"]
+            e_h = ev["home"]
+            matched = False
+            if (away_lookup in e_a or e_a in away_lookup) and (home_lookup in e_h or e_h in home_lookup):
+                matched = True
+            elif (home_lookup in e_a or e_a in home_lookup) and (away_lookup in e_h or e_h in away_lookup):
+                matched = True
+            if matched:
+                matched_eid = ev["id"]
+                hist_data, cf = fetch_splits_history_for_eid(api_key, matched_eid, cache_dir)
+                if hist_data:
+                    cache_filepath = cf
+                    for book, snap in hist_data.items():
+                        if book not in resolved_books and book in ("draftkings", "circa", "betmgm"):
+                            resolved_books[book] = snap
+                    if "draftkings" in resolved_books and "circa" in resolved_books and "betmgm" in resolved_books:
+                        return resolved_books, matched_eid, cache_filepath
                 break
 
-    return resolved_books
+    if resolved_books:
+        return resolved_books, matched_eid, cache_filepath
+
+    # 3. If still missing, query candidate event IDs
+    possible_eids = construct_possible_eids(sport, away_team, home_team, game_date)
+    for eid in possible_eids:
+        hist_data, cf = fetch_splits_history_for_eid(api_key, eid, cache_dir)
+        if hist_data:
+            matched_eid = eid
+            cache_filepath = cf
+            for book, snap in hist_data.items():
+                if book not in resolved_books and book in ("draftkings", "circa", "betmgm"):
+                    resolved_books[book] = snap
+            if "draftkings" in resolved_books and "circa" in resolved_books and "betmgm" in resolved_books:
+                break
+
+    return resolved_books, matched_eid, cache_filepath
 
 
 def parse_split_item(item):
@@ -327,25 +493,30 @@ def parse_split_item(item):
     }
 
 
-def compare_and_backfill_game(cur, game_row, splits_data, dry_run=False):
+def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_file, dry_run=False):
     """
     Compares database row against SharpAPI splits data:
-    - If DB field was NULL: enriches it.
-    - If DB field had discrepancy: reports discrepancy and updates it in live mode.
-    Returns: (was_enriched, had_discrepancy, discrepancies_list)
+    - ONLY updates the DB if the DB field is NULL.
+    - If DB field is NOT NULL and differs from SharpAPI:
+      - Does NOT update DB!
+      - Returns discrepancy details for stdout printing and CSV recording.
+    Returns: (was_enriched, discrepancies_list, enriched_descriptions)
     """
     (
         db_id, sport, game_date, away_team, home_team,
         db_tix_dk, db_cash_dk, db_tix_dk_t, db_cash_dk_t, db_tix_dk_ml, db_cash_dk_ml,
         db_sp_dk, db_tot_dk, db_ml_dk,
-        db_tix_circa, db_cash_circa, db_tix_circa_t, db_cash_circa_t, db_tix_circa_ml, db_cash_circa_ml
+        db_tix_circa, db_cash_circa, db_tix_circa_t, db_cash_circa_t, db_tix_circa_ml, db_cash_circa_ml,
+        db_tix_mgm, db_cash_mgm, db_tix_mgm_t, db_cash_mgm_t, db_tix_mgm_ml, db_cash_mgm_ml,
+        db_sp_mgm, db_tot_mgm, db_ml_mgm
     ) = game_row
 
     dk_split = parse_split_item(splits_data.get("draftkings"))
     circa_split = parse_split_item(splits_data.get("circa"))
+    mgm_split = parse_split_item(splits_data.get("betmgm"))
 
-    if not dk_split and not circa_split:
-        return False, False, []
+    if not dk_split and not circa_split and not mgm_split:
+        return False, [], []
 
     fields_to_update = {}
     discrepancies = []
@@ -370,9 +541,14 @@ def compare_and_backfill_game(cur, game_row, splits_data, dry_run=False):
         if db_val is None:
             enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
-        elif str(db_val) != str(sharp_val):
-            discrepancies.append(f"{col}: DB={db_val} vs SharpAPI={sharp_val}")
-            fields_to_update[col] = sharp_val
+        elif values_differ(db_val, sharp_val):
+            discrepancies.append({
+                "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
+                "sport": sport, "away_team": away_team, "home_team": home_team,
+                "sportsbook": "draftkings", "column_name": col,
+                "db_value": db_val, "sharp_value": sharp_val,
+                "event_id": matched_eid or "", "cache_file": cache_file or ""
+            })
 
     # Comparisons for Circa
     circa_mapping = [
@@ -390,61 +566,127 @@ def compare_and_backfill_game(cur, game_row, splits_data, dry_run=False):
         if db_val is None:
             enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
-        elif str(db_val) != str(sharp_val):
-            discrepancies.append(f"{col}: DB={db_val} vs SharpAPI={sharp_val}")
+        elif values_differ(db_val, sharp_val):
+            discrepancies.append({
+                "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
+                "sport": sport, "away_team": away_team, "home_team": home_team,
+                "sportsbook": "circa", "column_name": col,
+                "db_value": db_val, "sharp_value": sharp_val,
+                "event_id": matched_eid or "", "cache_file": cache_file or ""
+            })
+
+    # Comparisons for BetMGM
+    mgm_mapping = [
+        ("tickets_mgm", db_tix_mgm, mgm_split.get("sp_tix")),
+        ("cash_mgm", db_cash_mgm, mgm_split.get("sp_cash")),
+        ("tickets_mgm_t", db_tix_mgm_t, mgm_split.get("tot_tix")),
+        ("cash_mgm_t", db_cash_mgm_t, mgm_split.get("tot_cash")),
+        ("tickets_mgm_ml", db_tix_mgm_ml, mgm_split.get("ml_tix")),
+        ("cash_mgm_ml", db_cash_mgm_ml, mgm_split.get("ml_cash")),
+        ("line_spread_mgm", db_sp_mgm, mgm_split.get("sp_line")),
+        ("line_total_mgm", db_tot_mgm, mgm_split.get("tot_line")),
+        ("line_moneyline_mgm", db_ml_mgm, mgm_split.get("ml_line")),
+    ]
+
+    for col, db_val, sharp_val in mgm_mapping:
+        if sharp_val is None:
+            continue
+        if db_val is None:
+            enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
+        elif values_differ(db_val, sharp_val):
+            discrepancies.append({
+                "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
+                "sport": sport, "away_team": away_team, "home_team": home_team,
+                "sportsbook": "betmgm", "column_name": col,
+                "db_value": db_val, "sharp_value": sharp_val,
+                "event_id": matched_eid or "", "cache_file": cache_file or ""
+            })
 
-    was_enriched = len(enriched_fields) > 0
-    had_discrepancy = len(discrepancies) > 0
+    was_enriched = len(fields_to_update) > 0
 
-    if not fields_to_update:
-        return False, False, []
-
-    if not dry_run:
+    if was_enriched and not dry_run:
         set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
         set_clauses.append("modified_at = CURRENT_TIMESTAMP")
         sql = f"UPDATE sports.data SET {', '.join(set_clauses)} WHERE id = %s;"
         params = list(fields_to_update.values()) + [db_id]
         cur.execute(sql, params)
 
-    return was_enriched, had_discrepancy, discrepancies + enriched_fields
+    return was_enriched, discrepancies, enriched_fields
 
 
-def backfill_splits(target_date=None, start_date=None, end_date=None, target_sport=None, all_missing=False, dry_run=True, limit=None):
+def backfill_splits(target_date=None, start_date=None, end_date=None, target_sport=None,
+                    all_missing=False, dry_run=False, limit=None,
+                    csv_filepath="discrepancies_sharpapi.csv",
+                    cache_dir="cache_sharpapi",
+                    log_filepath="backfill_sharpapi_splits.log"):
     """
     Main backfill orchestration function.
-    Finds games needing splits backfill, compares with SharpAPI, and reports/updates.
+    Finds games needing splits backfill, compares with SharpAPI, enriches NULLs,
+    logs discrepancies to CSV without overwriting DB, and caches all JSON payloads.
     """
+    # Setup Tee Logger to pipe stdout to log file
+    dual_logger = DualLogger(log_filepath)
+    sys.stdout = dual_logger
+    sys.stderr = dual_logger
+
     api_key = load_api_key()
     if not api_key:
         print("❌ Error: SHARP_API_KEY could not be loaded from environment or .env.local.")
         sys.exit(1)
 
-    print("=" * 65)
+    print("=" * 70)
     print("SharpAPI Betting Splits Backfill & Reconciliation")
-    print(f"  Mode: {'🔍 DRY-RUN (Preview Only)' if dry_run else '🚀 LIVE (Database Updates Enabled)'}")
+    print(f"  Mode           : {'🔍 DRY-RUN (Preview Only)' if dry_run else '🚀 LIVE (Update NULLs Only)'}")
+    print(f"  Cache Dir      : {Path(cache_dir).resolve()}")
+    print(f"  Discrepancy CSV: {Path(csv_filepath).resolve()}")
+    print(f"  Log File       : {Path(log_filepath).resolve()}")
     if target_date:
-        print(f"  Target Date: {target_date}")
+        print(f"  Target Date    : {target_date}")
     elif start_date and end_date:
-        print(f"  Date Range : {start_date} to {end_date}")
+        print(f"  Date Range     : {start_date} to {end_date}")
     elif all_missing:
-        print("  Scope      : All missing games in sports.data")
+        print("  Scope          : All missing games in sports.data (DK, Circa, BetMGM)")
     if target_sport:
-        print(f"  Sport      : {target_sport.upper()}")
-    print("=" * 65)
+        print(f"  Sport          : {target_sport.upper()}")
+    print("=" * 70)
+
+    # Initialize CSV file with header if not exists
+    csv_path = Path(csv_filepath)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not csv_path.exists() or csv_path.stat().st_size == 0
+    csv_file = open(csv_path, "a", newline="", encoding="utf-8")
+    csv_fields = [
+        "db_id", "game_date", "sport", "away_team", "home_team",
+        "sportsbook", "column_name", "db_value", "sharp_value",
+        "event_id", "cache_file"
+    ]
+    csv_writer = csv.DictWriter(csv_file, fieldnames=csv_fields)
+    if write_header:
+        csv_writer.writeheader()
+        csv_file.flush()
 
     # 1. Fetch current live splits pool
     print("\n📦 Fetching current splits pool from SharpAPI...")
-    splits_pool = fetch_live_splits_pool(api_key)
+    splits_pool = fetch_live_splits_pool(api_key, cache_dir)
     print(f"✅ Loaded {len(splits_pool)} live split records into memory.")
 
-    # 2. Query target games from PostgreSQL
+    # 2. Pre-discover recent events across major leagues
+    print("🔍 Discovering completed & upcoming events across leagues from SharpAPI...")
+    discovered_events = discover_recent_events(api_key)
+    print(f"✅ Pre-discovered {len(discovered_events)} events with exact event IDs.")
+
+    # 3. Query target games from PostgreSQL
     conn = get_db_connection()
     conn.autocommit = False
     cur = conn.cursor()
 
     where_clauses = ["1=1"]
     params = []
+
+    # Restrict to sports that US sportsbooks actually offer splits for
+    supported_sports_sql = ", ".join([f"'{s}'" for s in SUPPORTED_SPLITS_SPORTS])
+    where_clauses.append(f"UPPER(sport) IN ({supported_sports_sql})")
 
     if target_date:
         where_clauses.append("date::date = %s::date")
@@ -453,7 +695,11 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
         where_clauses.append("date::date >= %s::date AND date::date <= %s::date")
         params.extend([start_date, end_date])
     elif all_missing:
-        where_clauses.append("(tickets_dk IS NULL OR cash_dk IS NULL OR tickets_circa IS NULL OR cash_circa IS NULL)")
+        where_clauses.append("""(
+            tickets_dk IS NULL OR cash_dk IS NULL OR
+            tickets_circa IS NULL OR cash_circa IS NULL OR
+            tickets_mgm IS NULL OR cash_mgm IS NULL
+        )""")
 
     if target_sport:
         where_clauses.append("(UPPER(sport) = %s OR LEFT(UPPER(sport), 3) = LEFT(%s, 3))")
@@ -461,63 +707,86 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
 
     limit_sql = f"LIMIT {int(limit)}" if limit else ""
 
+    # ORDER BY date DESC, id DESC to sweep backwards from newest games as far back as possible
     query = f"""
         SELECT
             id, sport, date, away_team, home_team,
             tickets_dk, cash_dk, tickets_dk_t, cash_dk_t, tickets_dk_ml, cash_dk_ml,
             line_spread_dk, line_total_dk, line_moneyline_dk,
-            tickets_circa, cash_circa, tickets_circa_t, cash_circa_t, tickets_circa_ml, cash_circa_ml
+            tickets_circa, cash_circa, tickets_circa_t, cash_circa_t, tickets_circa_ml, cash_circa_ml,
+            tickets_mgm, cash_mgm, tickets_mgm_t, cash_mgm_t, tickets_mgm_ml, cash_mgm_ml,
+            line_spread_mgm, line_total_mgm, line_moneyline_mgm
         FROM sports.data
         WHERE {' AND '.join(where_clauses)}
-        ORDER BY date ASC, id ASC
+        ORDER BY date DESC, id DESC
         {limit_sql};
     """
 
     cur.execute(query, params)
     games = cur.fetchall()
-    print(f"\n🔍 Found {len(games)} target games in PostgreSQL sports.data to evaluate.")
+    print(f"\n🔍 Found {len(games)} candidate games in PostgreSQL sports.data to evaluate.")
 
     if not games:
         print("No games match the specified criteria.")
         cur.close()
         conn.close()
+        csv_file.close()
         return
 
     total_scanned = 0
-    total_enriched = 0
-    total_discrepancies = 0
-    games_updated = 0
+    total_enriched_games = 0
+    total_discrepancy_games = 0
+    total_discrepancy_items = 0
 
-    print("\nStarting evaluation against SharpAPI Splits & History...")
+    print("\nStarting evaluation against SharpAPI Splits & History (sweeping backwards)...")
 
     try:
         for g in games:
             db_id, sport, game_date, away_team, home_team = g[0], g[1], g[2], g[3], g[4]
             total_scanned += 1
 
-            splits_data = resolve_sharp_splits_for_game(api_key, sport, away_team, home_team, game_date, splits_pool)
+            splits_data, matched_eid, cache_file = resolve_sharp_splits_for_game(
+                api_key, sport, away_team, home_team, game_date, splits_pool, discovered_events, cache_dir
+            )
+
             if not splits_data:
+                if total_scanned % 25 == 0:
+                    d_str = game_date.strftime("%Y-%m-%d")
+                    print(f"  ... scanned {total_scanned}/{len(games)} games (currently at {d_str})")
                 continue
 
-            was_enriched, had_discrepancy, changes = compare_and_backfill_game(cur, g, splits_data, dry_run=dry_run)
+            was_enriched, discrepancies, enriched_fields = compare_and_backfill_game(
+                cur, g, splits_data, matched_eid, cache_file, dry_run=dry_run
+            )
 
-            if was_enriched or had_discrepancy:
-                date_str = game_date.strftime("%Y-%m-%d %I:%M %p")
-                books_found = ", ".join(splits_data.keys()).upper()
-                status_prefix = "🔍 [DRY-RUN]" if dry_run else "💾 [APPLIED]"
-                print(f"\n{status_prefix} Game #{db_id} [{sport}] {away_team} @ {home_team} ({date_str}) [Books: {books_found}]:")
-                for c in changes:
-                    print(f"    • {c}")
+            date_str = game_date.strftime("%Y-%m-%d %I:%M %p")
+            books_found = ", ".join(splits_data.keys()).upper()
 
-                if was_enriched:
-                    total_enriched += 1
-                if had_discrepancy:
-                    total_discrepancies += 1
-                games_updated += 1
+            # Report Enrichments
+            if was_enriched:
+                total_enriched_games += 1
+                status_prefix = "🔍 [DRY-RUN ENRICH]" if dry_run else "💾 [ENRICHED NULLs]"
+                print(f"\n{status_prefix} Game #{db_id} [{sport}] {away_team} @ {home_team} ({date_str}) [Books: {books_found}] (EID: {matched_eid}):")
+                for ef in enriched_fields:
+                    print(f"    ✅ {ef}")
+
+            # Report & Record Discrepancies
+            if discrepancies:
+                total_discrepancy_games += 1
+                total_discrepancy_items += len(discrepancies)
+                print(f"\n⚠️  [DISCREPANCY DETECTED] Game #{db_id} [{sport}] {away_team} @ {home_team} ({date_str}) (EID: {matched_eid}):")
+                for d in discrepancies:
+                    print(f"    ⚡ [{d['sportsbook'].upper()}] {d['column_name']}: DB={d['db_value']} vs SharpAPI={d['sharp_value']}")
+                    csv_writer.writerow(d)
+                csv_file.flush()
+
+            # Commit periodically to keep transactions short
+            if not dry_run and was_enriched:
+                conn.commit()
 
         if not dry_run:
             conn.commit()
-            print("\n💾 All backfill changes committed successfully to PostgreSQL.")
+            print("\n💾 All enriched NULL fields committed successfully to PostgreSQL.")
         else:
             conn.rollback()
             print("\n🔍 Dry-run complete. Database remained untouched.")
@@ -529,42 +798,49 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
     finally:
         cur.close()
         conn.close()
+        csv_file.close()
 
-    print("\n" + "=" * 65)
-    print("SharpAPI Splits Backfill Summary:")
-    print(f"  • Total games scanned     : {total_scanned}")
-    print(f"  • Games enriched (was NULL): {total_enriched}")
-    print(f"  • Games with discrepancies: {total_discrepancies}")
-    print(f"  • Games updated in DB     : {0 if dry_run else games_updated}")
-    print(f"  • Raw responses archived  : ~/tmp/*.json.gz & ~/tmp/responses/sharpapi_responses.tar.gz")
-    print("=" * 65)
+    print("\n" + "=" * 70)
+    print("SharpAPI Splits Backfill & Reconciliation Summary:")
+    print(f"  • Total games evaluated          : {total_scanned}")
+    print(f"  • Games enriched (NULLs populated): {total_enriched_games}")
+    print(f"  • Games with discrepancies        : {total_discrepancy_games}")
+    print(f"  • Total discrepancy items recorded: {total_discrepancy_items}")
+    print(f"  • Discrepancies CSV saved to      : {csv_filepath}")
+    print(f"  • Raw history cached in           : {cache_dir}/*.json.gz")
+    print(f"  • Full stdout log saved to        : {log_filepath}")
+    print("=" * 70)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Backfill missing betting splits (DK & Circa) from SharpAPI")
-    parser.add_argument("--date", type=str, default=None, help="Target specific date (YYYY-MM-DD), default: today")
+    parser = argparse.ArgumentParser(description="Backfill missing betting splits (DK, Circa, BetMGM) from SharpAPI")
+    parser.add_argument("--date", type=str, default=None, help="Target specific date (YYYY-MM-DD)")
     parser.add_argument("--start-date", type=str, default=None, help="Start date (YYYY-MM-DD)")
     parser.add_argument("--end-date", type=str, default=None, help="End date (YYYY-MM-DD)")
     parser.add_argument("--sport", type=str, default=None, help="Filter by sport (MLB, CFB, NFL, etc.)")
-    parser.add_argument("--all-missing", action="store_true", help="Scan all games missing DK or Circa splits")
-    parser.add_argument("--dry-run", action="store_true", help="Preview discrepancies and updates without writing to DB")
+    parser.add_argument("--all-missing", action="store_true", help="Scan all games missing DK, Circa, or BetMGM splits")
+    parser.add_argument("--dry-run", action="store_true", help="Preview without writing to DB")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of games to evaluate")
+    parser.add_argument("--csv", type=str, default="discrepancies_sharpapi.csv", help="CSV path for discrepancies")
+    parser.add_argument("--cache-dir", type=str, default="cache_sharpapi", help="Directory for cached .json.gz responses")
+    parser.add_argument("--log", type=str, default="backfill_sharpapi_splits.log", help="Log filepath for stdout")
 
     args = parser.parse_args()
 
-    target_date = args.date
-    if not target_date and not args.start_date and not args.all_missing:
-        # Default to today's date if no date arguments passed
-        target_date = dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    # If no date filters passed, default to all-missing
+    all_missing = args.all_missing or (not args.date and not args.start_date)
 
     backfill_splits(
-        target_date=target_date,
+        target_date=args.date,
         start_date=args.start_date,
         end_date=args.end_date,
         target_sport=args.sport,
-        all_missing=args.all_missing,
+        all_missing=all_missing,
         dry_run=args.dry_run,
-        limit=args.limit
+        limit=args.limit,
+        csv_filepath=args.csv,
+        cache_dir=args.cache_dir,
+        log_filepath=args.log
     )
 
 
