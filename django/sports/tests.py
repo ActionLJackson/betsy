@@ -1046,6 +1046,40 @@ class VsinPickParserTests(SimpleTestCase):
         self.assertEqual(rows[0]["vsingameid"], "20260709MLB00029")
         self.assertEqual(rows[0]["pick_text"], "Rockies at Giants - UNDER (9) (-109)")
 
+    def test_parse_vsin_markdown_pair_with_nested_brackets(self):
+        from .vsin import strip_markdown_links
+        content = """
+| [MLB](/propicks/sport/?sportid=mlb&timeframe=current) | [Zachary Cohen](/propicks/vsinexpert/?timeframe=current&filter=&vsinexpertid=1213)  - VSiN.com - 2026-09-19 @ 12:58 PM EDT | Player |  |
+| 0   --- | [Tue September 19th, 2026](/propicks/eventdate/?eventdate=2026-09-19) - 7:10 PM ET   ---   [Sean Burke (White Sox) OVER 5.5 [ Strikeouts ] (+105)](/propicks/game/?gameid=20260919MLB00006) | | |
+| [CFB](/propicks/sport/?sportid=cfb&timeframe=current) | [Kelley Bydlon](/propicks/vsinexpert/?timeframe=current&filter=&vsinexpertid=1050)  - VSiN - 2026-09-20 @ 11:44 AM EDT | | |
+| -   --- | [Sun September 20th, 2026](/propicks/eventdate/?eventdate=2026-09-20) - 1:00 PM ET   ---   [1Q - Ravens (-2.5) (-116) vs Saints [ 0.5 units ]](/propicks/game/?gameid=20260920NFL00035) | | |
+"""
+        rows = parse_vsin_picks_markdown(content)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["pick_text"], "Sean Burke (White Sox) OVER 5.5 [ Strikeouts ] (+105)")
+        self.assertNotIn("/propicks/", rows[0]["pick_text"])
+        self.assertEqual(rows[1]["pick_text"], "1Q - Ravens (-2.5) (-116) vs Saints [ 0.5 units ]")
+        self.assertNotIn("/propicks/", rows[1]["pick_text"])
+
+    def test_strip_markdown_links_edge_cases(self):
+        from .vsin import strip_markdown_links
+        self.assertEqual(strip_markdown_links(""), "")
+        self.assertEqual(strip_markdown_links(None), "")
+        self.assertEqual(strip_markdown_links("No link here"), "No link here")
+        self.assertEqual(strip_markdown_links("[Simple Link](https://foo.bar)"), "Simple Link")
+        self.assertEqual(
+            strip_markdown_links("[Money Line - Rangers (-126) vs Red Sox [P. Sandoval vs J. Degrom] [ 2 units ]](/propicks/game/?gameid=20260915MLB00013)"),
+            "Money Line - Rangers (-126) vs Red Sox [P. Sandoval vs J. Degrom] [ 2 units ]"
+        )
+        self.assertEqual(
+            strip_markdown_links("[Link A [sub]](url1) and [Link B](url2)"),
+            "Link A [sub] and Link B"
+        )
+        self.assertEqual(
+            strip_markdown_links("Orphan path (/propicks/game/?gameid=123)"),
+            "Orphan path"
+        )
+
 
 class VsinViewsAndPropMatchingTests(TestCase):
     def setUp(self):

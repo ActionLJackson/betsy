@@ -21,7 +21,49 @@ def normalize_spaces(value):
 
 
 def strip_markdown_links(value):
-    return normalize_spaces(LINK_RE.sub(lambda match: match.group(1), value or ""))
+    """
+    Strips Markdown links [text](url) from value, correctly handling nested brackets
+    inside the anchor text (e.g. `[Pick text [1.5 units]](/propicks/...)` -> `Pick text [1.5 units]`).
+    Also strips HTML tags, raw markdown URLs, and normalizes whitespace.
+    """
+    if not value:
+        return ""
+    text = str(value)
+    result = []
+    i = 0
+    pattern = re.compile(r"\]\(([^)]+)\)")
+    while i < len(text):
+        m = pattern.search(text, i)
+        if not m:
+            result.append(text[i:])
+            break
+        close_bracket_idx = m.start()
+        url_end_idx = m.end()
+        # Find matching opening bracket [
+        depth = 0
+        open_idx = -1
+        for j in range(close_bracket_idx - 1, -1, -1):
+            if text[j] == "]":
+                depth += 1
+            elif text[j] == "[":
+                if depth == 0:
+                    open_idx = j
+                    break
+                else:
+                    depth -= 1
+        if open_idx != -1:
+            result.append(text[i:open_idx])
+            anchor = text[open_idx + 1:close_bracket_idx]
+            result.append(strip_markdown_links(anchor))
+            i = url_end_idx
+        else:
+            result.append(text[i:close_bracket_idx + 1])
+            i = close_bracket_idx + 1
+    res = "".join(result)
+    res = re.sub(r"\[(.*?)\]\(/[^)]+\)", r"\1", res)
+    res = re.sub(r"\(/[^)]+\)", "", res)
+    res = re.sub(r"<[^>]+>", "", res)
+    return normalize_spaces(res)
 
 
 def markdown_cells(line):
@@ -79,6 +121,7 @@ def parse_vsin_pair(meta_cells, pick_cells):
     event_date_match = EVENT_DATE_RE.search(event_cell_raw)
     event_time_match = EVENT_TIME_RE.search(event_cell)
     pick_text = event_cell.split("---", 1)[-1].strip() if "---" in event_cell else event_cell
+    pick_text = strip_markdown_links(pick_text)
     vsingameid = vsingameid_match.group(1) if vsingameid_match else ""
 
     return {
@@ -1279,7 +1322,8 @@ def refresh_vsin_picks_with_slack(post_to_slack=True):
                         if g_dt and g_dt.time() != datetime.min.time():
                             if g_dt <= datetime.now() + timedelta(minutes=30):
                                 warning_text = " *Starting within 30 min! or less!*"
-                        msg = f"{expert} -- {pick_text}{warning_text}"
+                        clean_pick_text = strip_markdown_links(pick_text)
+                        msg = f"{expert} -- {clean_pick_text}{warning_text}"
                         msg = add_pick_bold_encoding(msg)
                         slack_resp = slack_client.chat_postMessage(channel="C0AKB9QPHJ8", text=msg)
                         if slack_resp and slack_resp.get("ts"):
@@ -1288,12 +1332,13 @@ def refresh_vsin_picks_with_slack(post_to_slack=True):
                     except Exception as slack_err:
                         print(f"[vsin] Error posting pick to Slack: {slack_err}")
 
+                clean_pick_text = strip_markdown_links(pick_text)
                 c.execute(
                     """
                     INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, result, slack_message_id, created_at)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())
                     """,
-                    (mid, gameid, expert, pick_text, sport, is_prop, outcome, slack_ts),
+                    (mid, gameid, expert, clean_pick_text, sport, is_prop, outcome, slack_ts),
                 )
                 new_count += 1
             else:

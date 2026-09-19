@@ -526,10 +526,8 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
 def clean_vsin_pick_text(text):
     if not text:
         return ""
-    text = re.sub(r'\[(.*)\]\(/propicks/game/\?[^)]+\)', r'\1', text)
-    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
-    text = re.sub(r'\(/propicks/game/\?[^)]+\)', '', text)
-    return text.strip()
+    from .vsin import strip_markdown_links
+    return strip_markdown_links(text)
 
 
 def norm_person_name_list(name):

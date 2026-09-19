@@ -123,6 +123,46 @@ def format_threshold_link(threshold_val):
     return val
 
 
+def strip_markdown_links(value):
+    if not value:
+        return ""
+    text = str(value)
+    result = []
+    i = 0
+    pattern = re.compile(r"\]\(([^)]+)\)")
+    while i < len(text):
+        m = pattern.search(text, i)
+        if not m:
+            result.append(text[i:])
+            break
+        close_bracket_idx = m.start()
+        url_end_idx = m.end()
+        depth = 0
+        open_idx = -1
+        for j in range(close_bracket_idx - 1, -1, -1):
+            if text[j] == "]":
+                depth += 1
+            elif text[j] == "[":
+                if depth == 0:
+                    open_idx = j
+                    break
+                else:
+                    depth -= 1
+        if open_idx != -1:
+            result.append(text[i:open_idx])
+            anchor = text[open_idx + 1:close_bracket_idx]
+            result.append(strip_markdown_links(anchor))
+            i = url_end_idx
+        else:
+            result.append(text[i:close_bracket_idx + 1])
+            i = close_bracket_idx + 1
+    res = "".join(result)
+    res = re.sub(r"\[(.*?)\]\(/[^)]+\)", r"\1", res)
+    res = re.sub(r"\(/[^)]+\)", "", res)
+    res = re.sub(r"<[^>]+>", "", res)
+    return re.sub(r"\s+", " ", res.replace("\xa0", " ")).strip()
+
+
 def strip_slack_emphasis(value):
     return str(value).replace("*", "").strip()
 
@@ -891,6 +931,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
 
 
 def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, sport):
+    clean_pick = strip_markdown_links(pick_text)
     blocks = [
         {
             "type": "header",
@@ -902,7 +943,7 @@ def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, s
         },
         {
             "type": "section",
-            "text": mrkdwn(f"*Expert Selection*:\n*Expert*: {expert_name}\n*Pick*: *{pick_text}*")
+            "text": mrkdwn(f"*Expert Selection*:\n*Expert*: {expert_name}\n*Pick*: *{clean_pick}*")
         },
         {
             "type": "section",
@@ -911,7 +952,7 @@ def build_expert_alert_blocks(expert_name, pick_text, game_time, mid, game_id, s
                 field_mrkdwn(f"*ID:* #{mid}")
             ]
         },
-        build_pick_actions(pick_text, mid, game_id, expert_name, sport),
+        build_pick_actions(clean_pick, mid, game_id, expert_name, sport),
         {"type": "divider"}
     ]
     return blocks[:50]
