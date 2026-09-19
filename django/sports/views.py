@@ -104,6 +104,7 @@ from .vsin import (
     provider_rows,
     refresh_vsin_picks_no_slack,
     refresh_vsin_picks_with_slack,
+    resolve_pick_analysis_target,
     score_class,
     score_label,
     summarize_vsin_rows,
@@ -2340,6 +2341,52 @@ def game_analysis_detail(request, sports_data_id, market, pick):
     return render_preview_analysis(request, sports_data_id, market, pick)
 
 
+def find_matching_vsin_claude_pick(sports_data_id, market, pick, context_data=None, vsin_picks=None, game=None):
+    """
+    Looks up a matching VsinPick / temp.picks row that contains Claude prediction text
+    for the specified sports_data_id, market, and pick.
+    """
+    try:
+        query = Q(sports_data_id=sports_data_id)
+        pick_mids = [p.get("mid") for p in (vsin_picks or []) if p.get("mid")]
+        if pick_mids:
+            query |= Q(mid__in=pick_mids)
+
+        dk_id = (context_data.get("dk_id") if context_data else None) or (game.get("dk_id") if game else None)
+        if dk_id:
+            query |= Q(vsingameid=dk_id)
+
+        candidates = list(
+            VsinPick.objects.filter(query)
+            .exclude(Q(prediction_claude_text__isnull=True) | Q(prediction_claude_text=""))
+            .order_by("-created_at")
+        )
+        if not candidates:
+            return None
+
+        # 1. Exact match on resolved target (market, pick)
+        for cand in candidates:
+            mkt, p_pick, _ = resolve_pick_analysis_target(
+                cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
+            )
+            if mkt == market and p_pick == pick:
+                return cand
+
+        # 2. Match on market
+        for cand in candidates:
+            mkt, p_pick, _ = resolve_pick_analysis_target(
+                cand.pick_text, is_prop=bool(cand.prop), game_ctx=context_data or game
+            )
+            if mkt == market:
+                return cand
+
+        # 3. Fallback to newest candidate with Claude text
+        return candidates[0]
+    except Exception as exc:
+        logger.warning("Error matching VsinPick Claude text: %s", exc)
+        return None
+
+
 def render_preview_analysis(request, sports_data_id, market, pick):
     from .analysis import fetch_game_context, json_safe, selection_text
     from .board import normalize_board_row
@@ -2408,6 +2455,26 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to preview: {exc}", file=sys.stderr)
 
+    matched_claude = find_matching_vsin_claude_pick(
+        sports_data_id, market, pick, context_data=context_data, vsin_picks=vsin_picks, game=game
+    )
+    preview_super_score = None
+    preview_avg_score = None
+    if matched_claude and matched_claude.prediction_claude_text:
+        claude_score = matched_claude.score_claude
+        preview_super_score = claude_score
+        preview_avg_score = matched_claude.average_score
+        claude_time = matched_claude.created_at or matched_claude.modified_at
+        time_str = claude_time.strftime("%b %d, %I:%M %p ET").replace(" 0", " ") if claude_time else ""
+
+        for card in provider_cards:
+            if card["provider"] == "claude":
+                card["status"] = "complete"
+                card["status_label"] = "Complete"
+                card["score"] = claude_score
+                card["analysis_text"] = matched_claude.prediction_claude_text
+                card["completed_at"] = time_str
+
     from sports.analysis import is_game_in_progress, check_halftime_deep_think_in_progress
     in_progress = is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(sports_data_id, game=game)
@@ -2434,7 +2501,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "game": game,
         "selected_market": selected_market,
         "provider_cards": provider_cards,
-        "average_score": None,
+        "average_score": preview_avg_score,
+        "super_grok_fable_avg_score": preview_super_score,
         "vsin_picks": vsin_picks,
         "live_in_play_analyses": list(
             LiveInPlayAnalysis.objects.filter(sports_data_id=sports_data_id).order_by("-created_at")
@@ -2475,7 +2543,6 @@ def analysis_snapshot_detail(request, snapshot_id):
 
 def render_analysis_snapshot(request, snapshot, follow_latest):
     payloads = provider_payloads(snapshot)
-    provider_cards = [payloads[provider] for provider in PROVIDERS]
     game = snapshot.raw_data.get("game") or {}
     selected_market = next(
         (item for item in game.get("markets", []) if item.get("key") == snapshot.market),
@@ -2490,6 +2557,23 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
                 current_game = fetch_game_context(snapshot.sports_data_id)
         except Exception:
             current_game = None
+
+    if payloads.get("claude", {}).get("status") != "complete":
+        matched_claude = find_matching_vsin_claude_pick(
+            snapshot.sports_data_id, snapshot.market, snapshot.pick,
+            context_data=current_game or game, game=game
+        )
+        if matched_claude and matched_claude.prediction_claude_text:
+            claude_card = payloads.get("claude", {})
+            claude_card["status"] = "complete"
+            claude_card["status_label"] = "Complete"
+            claude_card["score"] = matched_claude.score_claude
+            claude_card["analysis_text"] = matched_claude.prediction_claude_text
+            claude_time = matched_claude.created_at or matched_claude.modified_at
+            if claude_time:
+                claude_card["completed_at"] = claude_time.strftime("%b %d, %I:%M %p ET").replace(" 0", " ")
+
+    provider_cards = [payloads[provider] for provider in PROVIDERS]
     in_progress = is_game_in_progress(current_game) if current_game else is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(
         snapshot.sports_data_id,

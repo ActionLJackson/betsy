@@ -173,7 +173,7 @@ def fetch_splits_for_date(api_key, target_date):
     offset = 0
 
     while True:
-        params = {"limit": 100, "offset": offset}
+        params = {"limit": 100, "offset": offset, "sportsbook": "draftkings"}
         try:
             resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
             if resp.status_code != 200:
