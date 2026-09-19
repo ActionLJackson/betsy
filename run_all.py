@@ -107,7 +107,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, use_legacy_start_times=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, use_legacy_start_times=False, skip_browser_splits=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -203,14 +203,19 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_scores.py"), "--only-started"],
             "log": "update_sharpapi_scores.log",
         },
-        # NOTE: Legacy update_live_scores.py is commented out in favor of SharpAPI.
-        # Retained here in case it is needed for tennis scoring or fallback:
-        # {
-        #     "name": "Live & In-Progress Scores Monitor (Legacy)",
-        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
-        #     "log": "update_live_scores.log",
-        # },
     ])
+
+    if not skip_browser_splits:
+        browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
+        if os.path.exists(browser_splits_script):
+            bs_cmd = [sys.executable, "-u", browser_splits_script]
+            if dry_run:
+                bs_cmd.append("--dry-run")
+            primary_tasks.append({
+                "name": "DraftKings & Circa Browser Splits Monitor",
+                "cmd": bs_cmd,
+                "log": "update_dk_circa_browser.log",
+            })
 
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)
@@ -260,6 +265,7 @@ def main():
     parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
     parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping (disabled by default; SharpAPI is active).")
     parser.add_argument("--use-legacy-start-times", action="store_true", help="Use legacy update_game_start_times.py (Sofascore/Gemini) instead of SharpAPI.")
+    parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     args = parser.parse_args()
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
@@ -280,7 +286,8 @@ def main():
                 dry_run=args.dry_run,
                 bg_state=bg_state,
                 enable_vsin=args.enable_vsin,
-                use_legacy_start_times=args.use_legacy_start_times
+                use_legacy_start_times=args.use_legacy_start_times,
+                skip_browser_splits=args.skip_browser_splits,
             )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
@@ -294,7 +301,8 @@ def main():
             dry_run=args.dry_run,
             wait_for_bg=args.wait_pikkit,
             enable_vsin=args.enable_vsin,
-            use_legacy_start_times=args.use_legacy_start_times
+            use_legacy_start_times=args.use_legacy_start_times,
+            skip_browser_splits=args.skip_browser_splits,
         )
 
 

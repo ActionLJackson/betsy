@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""
+update_dk_circa_browser.py
+
+Polls betting splits from an existing Chrome debugging session on port 9222
+without issuing HTTP requests or reloading pages.
+
+Cycles through all open tabs in the attached browser (e.g. DK All, Circa All,
+DK UFC, Circa MMA), saves timestamped DOM snapshots into selenium/, parses
+splits with BeautifulSoup, and enriches PostgreSQL sports.data.
+"""
+
+import argparse
+import datetime as dt
+import gzip
+import os
+import re
+import sys
+import unicodedata
+import urllib.parse
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from bs4 import BeautifulSoup
+import psycopg2
+
+REPO_DIR = Path(__file__).resolve().parent
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines
+
+DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+
+MLB_MAP = {
+    'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
+    'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
+    'CHC': 'Chicago Cubs', 'MIL': 'Milwaukee Brewers', 'STL': 'St. Louis Cardinals',
+    'CIN': 'Cincinnati Reds', 'PIT': 'Pittsburgh Pirates', 'LAD': 'Los Angeles Dodgers',
+    'SD': 'San Diego Padres', 'SDP': 'San Diego Padres', 'SF': 'San Francisco Giants',
+    'SFG': 'San Francisco Giants', 'ARI': 'Arizona Diamondbacks', 'AZ': 'Arizona Diamondbacks',
+    'COL': 'Colorado Rockies', 'NYY': 'New York Yankees', 'BAL': 'Baltimore Orioles',
+    'BOS': 'Boston Red Sox', 'TB': 'Tampa Bay Rays', 'TAM': 'Tampa Bay Rays',
+    'TBR': 'Tampa Bay Rays', 'TOR': 'Toronto Blue Jays', 'CLE': 'Cleveland Guardians',
+    'MIN': 'Minnesota Twins', 'DET': 'Detroit Tigers', 'CWS': 'Chicago White Sox',
+    'CHW': 'Chicago White Sox', 'KC': 'Kansas City Royals', 'KCR': 'Kansas City Royals',
+    'HOU': 'Houston Astros', 'TEX': 'Texas Rangers', 'SEA': 'Seattle Mariners',
+    'OAK': 'Oakland Athletics', 'ATH': 'Oakland Athletics', 'LAA': 'Los Angeles Angels'
+}
+
+TEAM_NAME_MAPPING = {
+    'Ball ST': 'Ball State', 'Ohio ST': 'Ohio State', 'Mississippi ST': 'Mississippi State',
+    'Kent ST': 'Kent State', 'Penn ST': 'Penn State', 'Florida ST': 'Florida State',
+    'Iowa ST': 'Iowa State', 'Illinois ST': 'Illinois State', 'SE Missouri ST': 'Southeast Missouri State',
+    'Arkansas ST': 'Arkansas State', 'Kansas ST': 'Kansas State', 'Morgan ST': 'Morgan State',
+    'Nicholls ST': 'Nicholls State', 'Utah ST': 'Utah State', 'Missouri ST': 'Missouri State',
+    'Georgia ST': 'Georgia State', 'Texas ST': 'Texas State', 'Fresno ST': 'Fresno State',
+    'Oregon ST': 'Oregon State', 'Colorado ST': 'Colorado State', 'Washington ST': 'Washington State',
+    'Arizona ST': 'Arizona State', 'Portland ST': 'Portland State', 'New Mexico ST': 'New Mexico State',
+    'Weber ST': 'Weber State', 'Montana ST': 'Montana State', 'C Conn ST': 'Central Connecticut State',
+    'Southern Miss': 'Southern Mississippi', 'UConn': 'Connecticut', 'UMass': 'Massachusetts',
+    'UTSA': 'UT San Antonio', 'LIU': 'Long Island University', 'SE Louisiana': 'Southeastern Louisiana',
+    'UTEP': 'UT El Paso', 'LSU': 'Louisiana State', 'USC': 'Southern California',
+    'SMU': 'Southern Methodist', 'BYU': 'Brigham Young', 'Albany NY': 'Albany', 'Ole Miss': 'Mississippi'
+}
+
+
+def remove_accents(s):
+    return ''.join(c for c in unicodedata.normalize('NFKD', s or '') if not unicodedata.combining(c))
+
+
+def translate_team_name(name, mapping):
+    return mapping.get(name, name)
+
+
+def translate_team_name_to_code(team_name):
+    teams = {
+        "Atlanta Braves": "ATL", "Arizona Diamondbacks": "ARI", "Chicago Cubs": "CHC",
+        "Cincinnati Reds": "CIN", "San Francisco Giants": "SFO", "Houston Astros": "HOU",
+        "St Louis Cardinals": "STL", "Colorado Rockies": "COL", "Kansas City Royals": "KAN",
+        "Los Angeles Angels": "LAA", "Los Angeles Dodgers": "LAD", "Miami Marlins": "MIA",
+        "Detroit Tigers": "DET", "New York Yankees": "NYY", "Athletics": "OAK",
+        "Tampa Bay Rays": "TAM", "Pittsburgh Pirates": "PIT", "Minnesota Twins": "MIN",
+        "Toronto Blue Jays": "TOR", "Philadelphia Phillies": "PHI", "Washington Nationals": "WAS",
+        "Chicago White Sox": "CWS", "Cleveland Guardians": "CLE", "San Diego Padres": "SDG",
+        "Texas Rangers": "TEX", "Boston Red Sox": "BOS", "New York Mets": "NYM",
+        "Milwaukee Brewers": "MIL", "Baltimore Orioles": "BAL", "Seattle Mariners": "SEA"
+    }
+    matching = [team_code for team, team_code in teams.items() if team_name.lower() in team.lower()]
+    return matching[0] if matching else team_name
+
+
+def parse_perc(text):
+    text = re.sub(r'[▲▼]', '', text or '').strip()
+    match = re.search(r'(\d+)%', text)
+    return int(match.group(1)) if match else 0
+
+
+def parse_dkid(row):
+    btn = row.find('button', class_='sp-act-history')
+    if btn and btn.has_attr('data-gamecode'):
+        return btn['data-gamecode']
+    btn2 = row.find('button', class_='sp-act-count')
+    if btn2 and btn2.has_attr('data-gamecode'):
+        return btn2['data-gamecode']
+    return None
+
+
+def extract_team_name(row):
+    """
+    Extracts team or fighter name cleanly from row, supporting both
+    a.sp-team-link (regular team sports) and td.sp-cell-team (UFC/individual sports).
+    """
+    cell = row.find('a', class_='sp-team-link') or row.find('td', class_='sp-cell-team')
+    if not cell:
+        return ""
+    cell_copy = BeautifulSoup(str(cell), 'html.parser')
+    for el in cell_copy.find_all(['button', 'span', 'img', 'svg']):
+        el.extract()
+    raw = cell_copy.text.strip()
+    # Remove any trailing " 4 VSiN Pro Picks" text
+    cleaned = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", raw, flags=re.IGNORECASE).strip()
+    return cleaned
+
+
+def standardize_team_name(team_name, sport_id):
+    if not team_name:
+        return ""
+    if sport_id in ["NFL", "NBA"]:
+        return team_name.split()[-1]
+    elif sport_id == "MLB":
+        return translate_team_name_to_code(team_name)
+    elif sport_id == "NHL":
+        return team_name.split()[0]
+    elif sport_id in ["UFC", "MMA"]:
+        # Circa uses all uppercase names like BRIAN ORTEGA -> title case for DB matching
+        if team_name.isupper():
+            return team_name.title()
+        return team_name
+    else:
+        return translate_team_name(team_name, TEAM_NAME_MAPPING)
+
+
+def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
+    """
+    Parses all betting split tables in the DOM soup for DK or CIRCA and updates sports.data.
+    """
+    all_sports_containers = soup.find_all(class_='sp-table-wrap')
+    inserted_dk = 0
+    updated_dk = 0
+    updated_circa = 0
+
+    circa_query = """
+        UPDATE sports.data
+        SET tickets_circa = %s,
+            tickets_circa_t = %s,
+            tickets_circa_ml = %s,
+            cash_circa = %s,
+            cash_circa_t = %s,
+            cash_circa_ml = %s,
+            modified_at = CURRENT_TIMESTAMP
+        WHERE id = (
+            SELECT id
+            FROM sports.data
+            WHERE (
+                (%s IS NOT NULL AND %s != 'n/a' AND dk_id = %s)
+                OR (
+                    date::date = %s::date
+                    AND (
+                        UPPER(sport) = UPPER(%s)
+                        OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3)
+                        OR (UPPER(%s) IN ('MMA', 'UFC') AND UPPER(sport) IN ('MMA', 'UFC'))
+                    )
+                    AND (
+                        (away_team = %s AND home_team = %s)
+                        OR (away_team ILIKE %s AND home_team ILIKE %s)
+                    )
+                )
+            )
+            ORDER BY
+                CASE WHEN %s IS NOT NULL AND %s != 'n/a' AND dk_id = %s THEN 0 ELSE 1 END,
+                id ASC
+            LIMIT 1
+        )
+        RETURNING id;
+    """
+
+    for container in all_sports_containers:
+        table = container.find('table', class_='sp-table')
+        if not table:
+            continue
+
+        for thead in table.find_all('thead'):
+            tbody = thead.find_next_sibling('tbody')
+            if not tbody:
+                continue
+
+            sport_th = thead.find('th', class_='sp-sport-name') or thead.find('th')
+            if not sport_th:
+                continue
+
+            sport_id = "ALL"
+            try:
+                link = sport_th.find('a')
+                if link:
+                    sport_id = link.text.split('-')[0].strip()
+                else:
+                    sport_id = sport_th.text.split('-')[0].strip()
+                date_val = parse_vsin_section_date(sport_th)
+            except Exception:
+                date_val = dt.datetime.now().date()
+
+            # Normalize MMA to UFC to match Betsy DB sport convention
+            if (sport_id or '').upper() == 'MMA':
+                sport_id = 'UFC'
+
+            if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
+                continue
+
+            g_date = date_val.date() if isinstance(date_val, dt.datetime) else date_val
+
+            all_rows = tbody.find_all('tr', class_='sp-row')
+            for i in range(0, len(all_rows), 2):
+                if i + 1 >= len(all_rows):
+                    break
+                try:
+                    away_row = all_rows[i]
+                    home_row = all_rows[i + 1]
+                    away_data = away_row.find_all('td')
+                    home_data = home_row.find_all('td')
+                    if len(away_data) < 11:
+                        continue
+
+                    gameid = parse_dkid(away_row) or parse_dkid(home_row)
+
+                    away_team_raw = extract_team_name(away_row)
+                    home_team_raw = extract_team_name(home_row)
+                    if not away_team_raw or not home_team_raw:
+                        continue
+
+                    away_team = standardize_team_name(away_team_raw, sport_id)
+                    home_team = standardize_team_name(home_team_raw, sport_id)
+
+                    handle_rl = parse_perc(away_data[3].text)
+                    tickets_rl = parse_perc(away_data[4].text)
+                    handle_total = parse_perc(away_data[6].text)
+                    tickets_total = parse_perc(away_data[7].text)
+                    handle_ml = parse_perc(away_data[9].text)
+                    tickets_ml = parse_perc(away_data[10].text)
+
+                    if source == "DK":
+                        line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
+                        if not dry_run:
+                            result = upsert_dk_game(
+                                cur,
+                                tickets_spread=tickets_rl,
+                                tickets_total=tickets_total,
+                                tickets_moneyline=tickets_ml,
+                                cash_spread=handle_rl,
+                                cash_total=handle_total,
+                                cash_moneyline=handle_ml,
+                                line_spread=line_spread,
+                                line_total=line_total,
+                                line_moneyline=line_moneyline,
+                                dk_id=gameid,
+                                sport=sport_id,
+                                game_date=g_date,
+                                away_team=away_team,
+                                home_team=home_team,
+                            )
+                            if result:
+                                if result[1] == 'insert':
+                                    inserted_dk += 1
+                                    if not quiet:
+                                        print(f"  [DK Insert] {sport_id}: {away_team} @ {home_team} (ID: {result[0]}, dk_id: {gameid})")
+                                else:
+                                    updated_dk += 1
+                                    if not quiet:
+                                        print(f"  [DK Update] {sport_id}: {away_team} @ {home_team} (ID: {result[0]}, dk_id: {gameid})")
+                        else:
+                            if not quiet:
+                                print(f"  [DRY-RUN DK] Would upsert {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                    else:  # CIRCA
+                        if not dry_run:
+                            cur.execute(circa_query, (
+                                tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml,
+                                gameid, gameid, gameid,
+                                g_date,
+                                sport_id, sport_id, sport_id,
+                                away_team, home_team,
+                                f"%{away_team}%", f"%{home_team}%",
+                                gameid, gameid, gameid
+                            ))
+                            if cur.rowcount > 0:
+                                updated_circa += 1
+                                if not quiet:
+                                    print(f"  [Circa Update] {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                        else:
+                            if not quiet:
+                                print(f"  [DRY-RUN Circa] Would update {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+
+                except Exception as exc:
+                    continue
+
+    return {
+        "inserted_dk": inserted_dk,
+        "updated_dk": updated_dk,
+        "updated_circa": updated_circa,
+    }
+
+
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_run=False, quiet=False):
+    """
+    Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
+    and enriches the database.
+    """
+    from selenium import webdriver
+    from selenium.webdriver.chrome.options import Options
+
+    debugger_address = f"{host}:{port}"
+    chrome_options = Options()
+    chrome_options.add_experimental_option("debuggerAddress", debugger_address)
+
+    print(f"🌐 [browser-splits] Connecting to Chrome debugger at {debugger_address}...")
+    try:
+        driver = webdriver.Chrome(options=chrome_options)
+    except Exception as exc:
+        print(f"⚠️ [browser-splits] Unable to connect to Chrome on {debugger_address}: {exc}")
+        print("  Ensure Chrome is running with --remote-debugging-port=9222. Skipping cleanly.")
+        return 0
+
+    try:
+        handles = driver.window_handles
+    except Exception as exc:
+        print(f"⚠️ [browser-splits] Error querying window handles: {exc}")
+        try:
+            driver.quit()
+        except Exception:
+            pass
+        return 0
+
+    print(f"✅ [browser-splits] Attached to Chrome. Found {len(handles)} window handles/tabs.")
+
+    conn = None
+    cur = None
+    if not dry_run:
+        try:
+            conn = psycopg2.connect(DB_DSN)
+            conn.autocommit = True
+            cur = conn.cursor()
+            ensure_dk_line_columns(cur)
+        except Exception as exc:
+            print(f"❌ [browser-splits] Database connection error: {exc}", file=sys.stderr)
+            try:
+                driver.quit()
+            except Exception:
+                pass
+            return 1
+
+    os.makedirs(output_dir, exist_ok=True)
+    todays_splits_dir = REPO_DIR / "todays_splits"
+    todays_splits_dir.mkdir(parents=True, exist_ok=True)
+
+    now_ny = dt.datetime.now(ZoneInfo("America/New_York"))
+    timestamp_str = now_ny.strftime("%Y-%m-%d_%H%M%S")
+    today_str = now_ny.strftime("%Y-%m-%d")
+
+    total_inserted_dk = 0
+    total_updated_dk = 0
+    total_updated_circa = 0
+    tabs_processed = 0
+
+    for idx, handle in enumerate(handles):
+        try:
+            driver.switch_to.window(handle)
+            url = driver.current_url or ""
+        except Exception as exc:
+            print(f"  [Tab {idx+1}] Warning switching to window: {exc}")
+            continue
+
+        if not url.startswith("http") or "vsin.com" not in url:
+            continue
+
+        try:
+            html = driver.page_source or ""
+        except Exception as exc:
+            print(f"  [Tab {idx+1}] Warning reading DOM for {url}: {exc}")
+            continue
+
+        if "sp-table-wrap" not in html and "<table" not in html.lower():
+            print(f"  [Tab {idx+1}] Skipping {url}: No betting splits tables found in DOM.")
+            continue
+
+        # Parse query params to determine source and sport tag
+        parsed_url = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed_url.query)
+
+        raw_source = qs.get("source", ["DK"])[0].upper()
+        source = "CIRCA" if "CIRCA" in raw_source else "DK"
+
+        raw_sport = qs.get("sport", [""])[0].upper()
+        if raw_sport:
+            sport_tag = "ufc" if raw_sport in ("UFC", "MMA") else raw_sport.lower()
+        else:
+            sport_tag = "all"
+
+        # Generate snapshot filenames adhering to user specification:
+        # e.g. dk-2026-09-19_163000.all.html.gz or dk-2026-09-19_163000-ufc.html.gz
+        src_prefix = source.lower()
+        if sport_tag == "all":
+            archive_filename = f"{src_prefix}-{timestamp_str}.all.html.gz"
+            daily_filename = f"{src_prefix}-{today_str}.all.html.gz"
+            todays_html_filename = f"{src_prefix}.all.html"
+        else:
+            archive_filename = f"{src_prefix}-{timestamp_str}-{sport_tag}.html.gz"
+            daily_filename = f"{src_prefix}-{today_str}-{sport_tag}.html.gz"
+            todays_html_filename = f"{src_prefix}.{sport_tag}.html"
+
+        archive_path = os.path.join(output_dir, archive_filename)
+        daily_path = os.path.join(output_dir, daily_filename)
+
+        if not dry_run:
+            html_bytes = html.encode("utf-8")
+            with gzip.open(archive_path, "wb") as f_gz:
+                f_gz.write(html_bytes)
+            with gzip.open(daily_path, "wb") as f_gz:
+                f_gz.write(html_bytes)
+            try:
+                with open(todays_splits_dir / todays_html_filename, "w", encoding="utf-8") as f_html:
+                    f_html.write(html)
+            except Exception:
+                pass
+
+        tabs_processed += 1
+        print(f"\n📂 [Tab {idx+1}] Processed {source} ({sport_tag.upper()}): {url}")
+        print(f"   💾 Archived snapshot: {archive_path}")
+
+        soup = BeautifulSoup(html, "html.parser")
+        stats = parse_tab_splits(soup, source, cur, dry_run=dry_run, quiet=quiet)
+        total_inserted_dk += stats["inserted_dk"]
+        total_updated_dk += stats["updated_dk"]
+        total_updated_circa += stats["updated_circa"]
+
+    # Disconnect driver cleanly without closing Chrome or any tabs
+    try:
+        driver.quit()
+    except Exception:
+        pass
+
+    if cur:
+        cur.close()
+    if conn:
+        conn.close()
+
+    print(f"\n🏁 [browser-splits] Finished polling {tabs_processed} tabs.")
+    print(f"   DK New Games Inserted: {total_inserted_dk} | DK Games Updated: {total_updated_dk} | CIRCA Games Updated: {total_updated_circa}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Poll betting splits directly from open Chrome debugging session.")
+    parser.add_argument("--port", type=int, default=9222, help="Chrome remote debugging port (default: 9222).")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Chrome remote debugging host (default: 127.0.0.1).")
+    parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
+    parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
+    parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
+    args = parser.parse_args()
+
+    sys.exit(poll_browser_splits(
+        host=args.host,
+        port=args.port,
+        output_dir=args.output_dir,
+        dry_run=args.dry_run,
+        quiet=args.quiet
+    ))
+
+
+if __name__ == "__main__":
+    main()
