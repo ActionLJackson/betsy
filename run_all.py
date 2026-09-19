@@ -199,10 +199,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "update_sicscore_gametime.log",
         },
         {
-            "name": "Live & In-Progress Scores Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
-            "log": "update_live_scores.log",
+            "name": "SharpAPI Live & Final Scores Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_scores.py"), "--only-started"],
+            "log": "update_sharpapi_scores.log",
         },
+        # NOTE: Legacy update_live_scores.py is commented out in favor of SharpAPI.
+        # Retained here in case it is needed for tennis scoring or fallback:
+        # {
+        #     "name": "Live & In-Progress Scores Monitor (Legacy)",
+        #     "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
+        #     "log": "update_live_scores.log",
+        # },
     ])
 
     print("\nRunning primary monitor tasks in parallel:")
