@@ -61,6 +61,8 @@ ESPN_SPORT_MAP = {
     'TENNIS': 'tennis',
     'ATP': 'tennis',
     'WTA': 'tennis',
+    'UFC': 'mma/ufc',
+    'MMA': 'mma/ufc',
 }
 
 
@@ -177,6 +179,58 @@ def fetch_espn_live_scores(sport, target_date=None, session=None):
         data = r.json()
     except Exception:
         return {}
+
+    if espn_path == 'mma/ufc':
+        events_by_matchup = {}
+        for ev in data.get('events', []):
+            for comp in ev.get('competitions', []):
+                comps = comp.get('competitors', [])
+                if len(comps) < 2:
+                    continue
+                p0, p1 = comps[0], comps[1]
+                h_name = (p0.get('athlete', {}).get('displayName') or '').upper().strip()
+                a_name = (p1.get('athlete', {}).get('displayName') or '').upper().strip()
+                if not h_name or not a_name:
+                    continue
+
+                status_info = comp.get('status', {}).get('type', {}) or {}
+                status_name = status_info.get('name') or ''
+                status_detail = status_info.get('shortDetail') or status_info.get('detail') or ''
+                is_final = bool(status_info.get('completed', False))
+                status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in status_name or 'LIVE' in status_name else 'notstarted')
+
+                h_winner = bool(p0.get('winner', False))
+                a_winner = bool(p1.get('winner', False))
+                h_score = 1 if h_winner else (0 if a_winner else None)
+                a_score = 1 if a_winner else (0 if h_winner else None)
+
+                game_date = comp.get('date') or ev.get('date')
+                dt_est = None
+                if game_date:
+                    try:
+                        dt_est = datetime.datetime.fromisoformat(game_date.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+                    except Exception:
+                        pass
+
+                item = {
+                    'source': 'ESPN UFC',
+                    'dt_est': dt_est,
+                    'status_type': status_type,
+                    'detailed_state': status_detail,
+                    'is_final': is_final,
+                    'home_score': h_score,
+                    'away_score': a_score,
+                    'h_name': h_name,
+                    'a_name': a_name,
+                    'h_abbr': '',
+                    'a_abbr': '',
+                }
+
+                for k in [(h_name, a_name), (a_name, h_name)]:
+                    if k not in events_by_matchup:
+                        events_by_matchup[k] = []
+                    events_by_matchup[k].append(item)
+        return events_by_matchup
 
     events_by_matchup = {}
     for ev in data.get('events', []):
@@ -708,17 +762,8 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
         #             }
         #             break
 
-        # 1. Check MLB StatsAPI for Baseball
-        if not result and g_sport_up in ('MLB', 'BASEBALL'):
-            h_norm = normalize_abbr(home)
-            a_norm = normalize_abbr(away)
-            candidates = mlb_cache.get((h_norm, a_norm), [])
-            if candidates:
-                idx_pick = min(match_index, len(candidates) - 1)
-                result = candidates[idx_pick]
-
-        # 2. Check ESPN API Schedule & Scores (CFB, NFL, NBA, WNBA, NHL, CBB)
-        if not result and g_sport_up in ESPN_SPORT_MAP:
+        # 1. CFB and UFC: Exclusively use ESPN Scoreboard
+        if g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
             if g_sport_up not in espn_caches:
                 espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
             events = espn_caches.get(g_sport_up, [])
@@ -730,26 +775,54 @@ def update_live_scores(sport="ALL", target_date=None, dry_run=False, conn=None, 
                     if h_tr != home or a_tr != away:
                         result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
 
-        # 3. Check SBD cache
-        if not result and sbd_cache:
-            h_norm = normalize_abbr(home)
-            a_norm = normalize_abbr(away)
-            candidates = sbd_cache.get((h_norm, a_norm), [])
-            if candidates:
-                idx_pick = min(match_index, len(candidates) - 1)
-                result = candidates[idx_pick]
+        # 2. TEN and MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
+        elif g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'):
+            if g_sport_up in ('MLB', 'BASEBALL') and mlb_cache:
+                h_norm = normalize_abbr(home)
+                a_norm = normalize_abbr(away)
+                candidates = mlb_cache.get((h_norm, a_norm), [])
+                if candidates:
+                    idx_pick = min(match_index, len(candidates) - 1)
+                    result = candidates[idx_pick]
+            if not result:
+                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+                if not result and translations:
+                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+                    if h_trans != home or a_trans != away:
+                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
+                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 4. Fallback to SofaScore (Attempt 1)
-        if not result:
-            result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+        # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, SBD, etc.)
+        else:
+            if not result and g_sport_up in ESPN_SPORT_MAP:
+                if g_sport_up not in espn_caches:
+                    espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
+                events = espn_caches.get(g_sport_up, [])
+                if events:
+                    result = match_espn_game(home, away, events, sport=g_sport_up)
+                    if not result and translations:
+                        h_tr = translations.get((g_sport_up, home.lower().strip()), home)
+                        a_tr = translations.get((g_sport_up, away.lower().strip()), away)
+                        if h_tr != home or a_tr != away:
+                            result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
 
-        # 5. SofaScore Attempt 2 using saved translations
-        if not result and translations:
-            h_trans = translations.get((g_sport_up, home.lower().strip()), home)
-            a_trans = translations.get((g_sport_up, away.lower().strip()), away)
-            if h_trans != home or a_trans != away:
-                print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
-                result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
+            if not result and sbd_cache:
+                h_norm = normalize_abbr(home)
+                a_norm = normalize_abbr(away)
+                candidates = sbd_cache.get((h_norm, a_norm), [])
+                if candidates:
+                    idx_pick = min(match_index, len(candidates) - 1)
+                    result = candidates[idx_pick]
+
+            if not result:
+                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+                if not result and translations:
+                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+                    if h_trans != home or a_trans != away:
+                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
+                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
         # 6. Pikkit targeted fallback if event has pk_id
         if not result and pk_id and pk_id.strip() and not pikkit:

@@ -453,26 +453,17 @@ def start_background_vsin_scheduler():
                 print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
 
             try:
-                if str(repo_dir) not in sys.path:
-                    sys.path.insert(0, str(repo_dir))
-                import update_sharpapi_scores as uss
-                print("[vsin-cron] Running SharpAPI live scores & game status synchronizer...", flush=True)
-                uss.run_scores_update(only_started=True)
-            except Exception as exc:
-                print(f"[vsin-cron] Scheduled SharpAPI live scores update error: {exc}", flush=True)
-
-            try:
-                # Check SQL for active started games (date <= NOW() and is_final != True) before running supplementary live score updater
+                # Check SQL for active started games (date <= NOW() and is_final != True) before running live score updater
                 if str(repo_dir) not in sys.path:
                     sys.path.insert(0, str(repo_dir))
                 import update_live_scores as uls
                 if uls.has_active_started_games():
-                    print("[vsin-cron] Active started games detected -> running supplementary update_live_scores.py...", flush=True)
+                    print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
                     uls.update_live_scores(sport="ALL", only_started=True)
                 else:
-                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping supplementary live score update.", flush=True)
+                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
             except Exception as exc:
-                print(f"[vsin-cron] Scheduled supplementary live scores update error: {exc}", flush=True)
+                print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
 
             if should_run_all and run_all_script.exists():
                 try:

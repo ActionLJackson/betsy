@@ -107,28 +107,24 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, use_legacy_start_times=False, skip_browser_splits=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
         startup_tasks = [
             {
-                "name": "SharpAPI Morning Game Seeding & Upsert",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "insert_sharpapi_games.py")],
-                "log": "insert_sharpapi_games.log",
-            },
-            {
                 "name": "Pikkit Import Today",
                 "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
                 "log": "pikkit_get_today.log",
             },
-#            {
-#                "name": "DraftKings Other Monitor",
-#                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_other.py"), "print"],
-#                "log": "monitor_dk_other.log",
-#            },
         ]
+        if enable_sharpapi:
+            startup_tasks.insert(0, {
+                "name": "SharpAPI Morning Game Seeding & Upsert",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "insert_sharpapi_games.py")],
+                "log": "insert_sharpapi_games.log",
+            })
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
 
@@ -158,9 +154,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             bg_state["pikkit"] = entry
         pikkit_bg = entry
 
-    start_times_script = "update_game_start_times.py" if use_legacy_start_times else "update_sharpapi_start_times.py"
-    start_times_log = "update_game_start_times.log" if use_legacy_start_times else "update_sharpapi_start_times.log"
-    start_times_name = "Game Start Times (Legacy Sofascore/Gemini)" if use_legacy_start_times else "SharpAPI Start Times & Status Update"
+    start_times_script = "update_sharpapi_start_times.py" if enable_sharpapi else "update_game_start_times.py"
+    start_times_log = "update_sharpapi_start_times.log" if enable_sharpapi else "update_game_start_times.log"
+    start_times_name = "SharpAPI Start Times & Status Update" if enable_sharpapi else "Game Start Times (Sofascore/Gemini)"
 
     primary_tasks = [
         {
@@ -168,12 +164,14 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, start_times_script), "--today"],
             "log": start_times_log,
         },
-        {
+    ]
+
+    if enable_sharpapi:
+        primary_tasks.append({
             "name": "SharpAPI Splits & Live Odds Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
             "log": "update_sharpapi_splits.log",
-        },
-    ]
+        })
 
     if enable_vsin:
         if is_vsin_paused():
@@ -184,8 +182,6 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
                 "log": "update_dk_circa_splits.log",
             })
-    else:
-        print("\n⚡ [SharpAPI Active] DraftKings, Circa & BetMGM splits powered by SharpAPI JSON API. Legacy VSiN scraping is disabled.")
 
     primary_tasks.extend([
         {
@@ -199,11 +195,18 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "update_sicscore_gametime.log",
         },
         {
+            "name": "Live & Final Scores Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--only-started"],
+            "log": "update_live_scores.log",
+        },
+    ])
+
+    if enable_sharpapi:
+        primary_tasks.append({
             "name": "SharpAPI Live & Final Scores Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_scores.py"), "--only-started"],
             "log": "update_sharpapi_scores.log",
-        },
-    ])
+        })
 
     if not skip_browser_splits:
         browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
@@ -233,15 +236,16 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
 
-    # Synchronize Splits Lake & Warm Features for games starting or finished
-    sync_script = os.path.join(repo_dir, "sync_splits_lake_and_features.py")
-    if os.path.exists(sync_script):
-        print("\n🌊 Synchronizing Splits Lake and sports.splits_features...")
-        try:
-            res = subprocess.run([sys.executable, "-u", sync_script, "--today"], cwd=repo_dir, env=env)
-            print(f"Finished Splits Lake & Features Sync (Exit Code: {res.returncode})")
-        except Exception as e:
-            print(f"Failed to execute Splits Lake sync: {e}")
+    # Synchronize Splits Lake & Warm Features for games starting or finished (only if SharpAPI enabled)
+    if enable_sharpapi:
+        sync_script = os.path.join(repo_dir, "sync_splits_lake_and_features.py")
+        if os.path.exists(sync_script):
+            print("\n🌊 Synchronizing Splits Lake and sports.splits_features...")
+            try:
+                res = subprocess.run([sys.executable, "-u", sync_script, "--today"], cwd=repo_dir, env=env)
+                print(f"Finished Splits Lake & Features Sync (Exit Code: {res.returncode})")
+            except Exception as e:
+                print(f"Failed to execute Splits Lake sync: {e}")
 
     if wait_for_bg and pikkit_bg:
         if pikkit_bg["proc"].poll() is None:
@@ -263,8 +267,8 @@ def main():
     parser.add_argument("--interval", type=int, default=None, help="Interval in minutes when running in a loop.")
     parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
     parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
-    parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping (disabled by default; SharpAPI is active).")
-    parser.add_argument("--use-legacy-start-times", action="store_true", help="Use legacy update_game_start_times.py (Sofascore/Gemini) instead of SharpAPI.")
+    parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping.")
+    parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     args = parser.parse_args()
 
@@ -286,7 +290,7 @@ def main():
                 dry_run=args.dry_run,
                 bg_state=bg_state,
                 enable_vsin=args.enable_vsin,
-                use_legacy_start_times=args.use_legacy_start_times,
+                enable_sharpapi=args.enable_sharpapi,
                 skip_browser_splits=args.skip_browser_splits,
             )
             elapsed = time.monotonic() - cycle_start
@@ -301,7 +305,7 @@ def main():
             dry_run=args.dry_run,
             wait_for_bg=args.wait_pikkit,
             enable_vsin=args.enable_vsin,
-            use_legacy_start_times=args.use_legacy_start_times,
+            enable_sharpapi=args.enable_sharpapi,
             skip_browser_splits=args.skip_browser_splits,
         )
 

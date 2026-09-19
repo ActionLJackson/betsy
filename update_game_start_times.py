@@ -20,6 +20,9 @@ from zoneinfo import ZoneInfo
 import psycopg2
 from dotenv import load_dotenv
 
+load_dotenv('.env.local')
+load_dotenv('.env')
+
 # Try importing curl_cffi for Sofascore bypass
 try:
     from curl_cffi import requests as cffi_requests
@@ -285,7 +288,7 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     for q in candidate_queries:
         url = f"https://api.sofascore.com/api/v1/search/all?q={cffi_requests.utils.quote(q)}"
         try:
-            time.sleep(0.3)  # Gentle rate limit delay
+            time.sleep(SOFASCORE_DELAY)  # Paced rate limit delay for SofaScore
             resp = session.get(url, timeout=5)
             if resp.status_code == 403:
                 session.is_challenge_blocked = True
@@ -354,7 +357,7 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
 
     event_id = target_event['event_id']
     try:
-        time.sleep(0.5)
+        time.sleep(SOFASCORE_DELAY)
         det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
         if det_resp.status_code == 200:
             det_entity = det_resp.json().get('event', {})
@@ -446,7 +449,11 @@ ESPN_SPORT_MAP = {
     'TENNIS': 'tennis',
     'ATP': 'tennis',
     'WTA': 'tennis',
+    'UFC': 'mma/ufc',
+    'MMA': 'mma/ufc',
 }
+
+SOFASCORE_DELAY = 1.5  # Rate limit delay for SofaScore to prevent 403s
 
 
 def clean_team_name_fuzzy(name):
@@ -545,6 +552,61 @@ def fetch_espn_schedule(sport, target_date):
                 pass
         return all_events
 
+    if espn_path == 'mma/ufc':
+        all_events = []
+        seen_ids = set()
+        url = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
+        try:
+            r = s.get(url, timeout=10)
+            if r.status_code == 200:
+                data = r.json()
+                for ev in data.get('events', []):
+                    for comp in ev.get('competitions', []):
+                        cid = comp.get('id')
+                        if cid in seen_ids:
+                            continue
+                        seen_ids.add(cid)
+                        comps = comp.get('competitors', [])
+                        if len(comps) < 2:
+                            continue
+                        p0, p1 = comps[0], comps[1]
+                        h_name = p0.get('athlete', {}).get('displayName', '')
+                        a_name = p1.get('athlete', {}).get('displayName', '')
+                        if not h_name or not a_name:
+                            continue
+
+                        date_utc = comp.get('date') or ev.get('date')
+                        dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York')) if date_utc else None
+
+                        st = comp.get('status', {}).get('type', {})
+                        is_final = st.get('completed', False)
+                        st_name = (st.get('name') or '').upper()
+                        status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in st_name or 'LIVE' in st_name else 'notstarted')
+
+                        h_winner = p0.get('winner', False)
+                        a_winner = p1.get('winner', False)
+                        h_score = 1.0 if h_winner else (0.0 if a_winner else None)
+                        a_score = 1.0 if a_winner else (0.0 if h_winner else None)
+
+                        all_events.append({
+                            'source': 'ESPN UFC API',
+                            'home': h_name,
+                            'away': a_name,
+                            'home_abbr': '',
+                            'away_abbr': '',
+                            'dt_est': dt_est,
+                            'is_final': is_final,
+                            'status_type': status_type,
+                            'home_score': h_score,
+                            'away_score': a_score,
+                            'home_reg_score': h_score,
+                            'away_reg_score': a_score,
+                            'event_name': ev.get('name', ''),
+                        })
+        except Exception:
+            pass
+        return all_events
+
     group_ids = ["80", "81"] if sport_key in ('CFB', 'NCAAF', 'NCAAFB') else [None]
     all_events = []
     seen_ids = set()
@@ -619,7 +681,7 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     best_score = 0
     clean_h = clean_team_name_fuzzy(home)
     clean_a = clean_team_name_fuzzy(away)
-    is_tennis = str(sport).upper().strip() in ('TEN', 'TENNIS', 'ATP', 'WTA')
+    is_individual = str(sport).upper().strip() in ('TEN', 'TENNIS', 'ATP', 'WTA', 'UFC', 'MMA')
 
     for ev in espn_events:
         ev_h_clean = clean_team_name_fuzzy(ev['home'])
@@ -642,7 +704,7 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
             best_score = tot_sc
             best_match = ev
 
-        if is_tennis:
+        if is_individual:
             if fuzz:
                 h_sc_inv = fuzz.token_set_ratio(clean_h, ev_a_clean)
                 a_sc_inv = fuzz.token_set_ratio(clean_a, ev_h_clean)
@@ -1125,21 +1187,8 @@ def main():
 
             result = None
 
-            # 1. Official MLB StatsAPI for Baseball
-            if sport_prefix in ('MLB', 'BASEBALL') and mlb_cache:
-                try:
-                    from update_live_scores import normalize_abbr
-                    h_norm = normalize_abbr(home)
-                    a_norm = normalize_abbr(away)
-                    cands = mlb_cache.get((h_norm, a_norm), [])
-                    if cands:
-                        idx_pick = min(match_index, len(cands) - 1)
-                        result = cands[idx_pick]
-                except Exception:
-                    pass
-
-            # 2. Fast ESPN API Schedule for CFB, NFL, NBA, WNBA, NHL, CBB
-            if not result and sport_prefix in ESPN_SPORT_MAP:
+            # 1. CFB and UFC: Exclusively use ESPN API
+            if sport_prefix in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
                 if sport_prefix not in espn_schedules:
                     print(f"   [ESPN API] Fetching schedule for {sport_prefix} on {target_date}...")
                     espn_schedules[sport_prefix] = fetch_espn_schedule(sport_prefix, target_date)
@@ -1147,10 +1196,36 @@ def main():
                 if events:
                     result = match_espn_game(home, away, events, sport=sport_prefix)
 
-            # 3. Sofascore Search (for soccer/tennis/MMA or unmapped games)
-            if not result:
-                print(f"   [Sofascore] Searching Sofascore API...")
-                result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
+            # 2. TEN and MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
+            elif sport_prefix in ('TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'):
+                if sport_prefix in ('MLB', 'BASEBALL') and mlb_cache:
+                    try:
+                        from update_live_scores import normalize_abbr
+                        h_norm = normalize_abbr(home)
+                        a_norm = normalize_abbr(away)
+                        cands = mlb_cache.get((h_norm, a_norm), [])
+                        if cands:
+                            idx_pick = min(match_index, len(cands) - 1)
+                            result = cands[idx_pick]
+                    except Exception:
+                        pass
+                if not result:
+                    print(f"   [Sofascore] Searching Sofascore API (with delay)...")
+                    result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
+
+            # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, Soccer, etc.)
+            else:
+                if sport_prefix in ESPN_SPORT_MAP:
+                    if sport_prefix not in espn_schedules:
+                        print(f"   [ESPN API] Fetching schedule for {sport_prefix} on {target_date}...")
+                        espn_schedules[sport_prefix] = fetch_espn_schedule(sport_prefix, target_date)
+                    events = espn_schedules.get(sport_prefix, [])
+                    if events:
+                        result = match_espn_game(home, away, events, sport=sport_prefix)
+
+                if not result:
+                    print(f"   [Sofascore] Searching Sofascore API...")
+                    result = search_sofascore(session, home, away, sport, target_date, match_index=match_index, translations=translations)
 
             # 4. agy CLI Fallback for unmapped games (e.g. CFB/CBB small schools, Tennis; excluding major pro leagues, Asian baseball, and high-volume soccer)
             if not result and not args.no_agy and not is_soccer and sport_prefix not in ('MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE'):
