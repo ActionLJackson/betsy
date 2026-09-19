@@ -152,10 +152,21 @@ def to_percentage_int(val):
         return None
 
 
-def match_game_in_db(cur, sport, away_team, home_team, event_date):
+def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
     """
     Find corresponding sports.data record matching sport, teams, and date.
     """
+    if eid:
+        cur.execute("""
+            SELECT id, sport, date::date, away_team, home_team, dk_id
+            FROM sports.data
+            WHERE sharpapi_id = %s
+            LIMIT 1;
+        """, (eid,))
+        row = cur.fetchone()
+        if row:
+            return row
+
     norm_sport = sport.upper()
     if norm_sport == "MLB":
         m_away = get_mlb_code(away_team)
@@ -176,6 +187,11 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date):
             (away_team = %s AND home_team = %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
+            OR (%s ILIKE ('%' || away_team || '%') AND %s ILIKE ('%' || home_team || '%'))
+            OR (
+                REGEXP_REPLACE(UPPER(away_team), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(UPPER(%s), '[^A-Z0-9]', '', 'g')
+                AND REGEXP_REPLACE(UPPER(home_team), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(UPPER(%s), '[^A-Z0-9]', '', 'g')
+            )
           )
         ORDER BY CASE WHEN date::date = %s::date THEN 0 ELSE 1 END, id ASC
         LIMIT 1;
@@ -186,6 +202,8 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date):
         m_away, m_home,
         f"%{m_away}%", f"%{m_home}%",
         f"%{away_last}%", f"%{home_last}%",
+        m_away, m_home,
+        m_away, m_home,
         event_date
     ))
     return cur.fetchone()
@@ -321,7 +339,7 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
                 raw_away = gstate.get("away_team") or ""
                 raw_home = gstate.get("home_team") or ""
 
-                db_row = match_game_in_db(cur, sport, raw_away, raw_home, effective_date)
+                db_row = match_game_in_db(cur, sport, raw_away, raw_home, effective_date, eid=eid)
                 if db_row:
                     db_id = db_row[0]
                     if db_id not in active_games_by_db_id:
@@ -639,7 +657,7 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         if target_date and event_date != target_date:
             continue
 
-        db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date)
+        db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date, eid=eid)
         if not db_row:
             print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
             continue
