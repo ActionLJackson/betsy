@@ -366,6 +366,7 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
             "sport": info["sport"],
             "away": info["away"],
             "home": info["home"],
+            "eid": info.get("eid"),
             "book": chosen_book,
             "live_spread": sp_line,
             "live_spread_juice": sp_juice,
@@ -386,7 +387,8 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
             live_total_juice = %s,
             live_moneyline = %s,
             live_odds_book = %s,
-            live_odds_updated_at = CURRENT_TIMESTAMP
+            live_odds_updated_at = CURRENT_TIMESTAMP,
+            sharpapi_id = COALESCE(sharpapi_id, %s)
         WHERE id = %s AND (is_final IS NOT TRUE OR is_final IS NULL);
     """
 
@@ -400,12 +402,13 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
         tot_line = res["live_total"]
         tot_juice = res["live_total_juice"]
         ml_val = res["live_moneyline"]
+        ev_id = res.get("eid")
 
         if sp_line is None and tot_line is None and ml_val is None:
             continue
 
         if not dry_run:
-            cur.execute(update_sql, (sp_line, sp_juice, tot_line, tot_juice, ml_val, book, db_id))
+            cur.execute(update_sql, (sp_line, sp_juice, tot_line, tot_juice, ml_val, book, ev_id, db_id))
         update_count += 1
 
         parts = []
@@ -552,7 +555,7 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
                     if ml_odds:
                         ml_j = ml_odds[0].get("odds_american")
 
-            return (db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j)
+            return (db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j, eid)
         except Exception:
             return None
 
@@ -563,7 +566,7 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
     for res in results:
         if not res:
             continue
-        db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j = res
+        db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j, eid = res
         if sp_j is None and tot_j is None and ml_j is None:
             continue
 
@@ -577,9 +580,10 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
                     juice_total_dk = CASE WHEN %s = 'draftkings' THEN COALESCE(juice_total_dk, %s) ELSE juice_total_dk END,
                     juice_total_mgm = CASE WHEN %s = 'betmgm' THEN COALESCE(juice_total_mgm, %s) ELSE juice_total_mgm END,
                     juice_moneyline = COALESCE(juice_moneyline, %s),
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
-            """, (sp_j, sp_b, sp_j, sp_b, sp_j, tot_j, tot_b, tot_j, tot_b, tot_j, ml_j, db_id))
+            """, (sp_j, sp_b, sp_j, sp_b, sp_j, tot_j, tot_b, tot_j, tot_b, tot_j, ml_j, eid, db_id))
         update_count += 1
         print(f"  🏷️ [JUICE ENRICHED] #{db_id} [{sport}] {away} @ {home} | Spread: {sp_j} ({sp_b}) | Total: {tot_j} ({tot_b}) | ML: {ml_j}")
 
@@ -675,11 +679,12 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                     line_spread_dk = COALESCE(%s, line_spread_dk),
                     line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
                     line_total_dk = COALESCE(%s, line_total_dk),
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
             """
             params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
-                      home_spread_line, home_ml_line, total_line, db_id)
+                      home_spread_line, home_ml_line, total_line, eid, db_id)
             if not dry_run:
                 cur.execute(query, params)
             updated_counts["draftkings"] += 1
@@ -694,10 +699,11 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                     cash_circa_ml = COALESCE(%s, cash_circa_ml),
                     tickets_circa_t = COALESCE(%s, tickets_circa_t),
                     cash_circa_t = COALESCE(%s, cash_circa_t),
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
             """
-            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash, db_id)
+            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash, eid, db_id)
             if not dry_run:
                 cur.execute(query, params)
             updated_counts["circa"] += 1
@@ -715,11 +721,12 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                     line_spread_mgm = COALESCE(%s, line_spread_mgm),
                     line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
                     line_total_mgm = COALESCE(%s, line_total_mgm),
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
             """
             params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
-                      home_spread_line, home_ml_line, total_line, db_id)
+                      home_spread_line, home_ml_line, total_line, eid, db_id)
             if not dry_run:
                 cur.execute(query, params)
             updated_counts["betmgm"] += 1
@@ -803,7 +810,8 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                     line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
                     juice_spread = COALESCE(%s, juice_spread),
                     juice_total = COALESCE(%s, juice_total),
-                    juice_moneyline = COALESCE(%s, juice_moneyline)
+                    juice_moneyline = COALESCE(%s, juice_moneyline),
+                    sharpapi_id = COALESCE(sharpapi_id, %s)
                 WHERE id = %s;
             """
             odds_params = (
@@ -814,6 +822,7 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 pre_spread_juice_mgm,
                 pre_total_juice_mgm,
                 pre_ml_mgm,
+                eid,
                 db_id
             )
             if not dry_run:

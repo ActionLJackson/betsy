@@ -228,6 +228,16 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
 
+    # Synchronize Splits Lake & Warm Features for games starting or finished
+    sync_script = os.path.join(repo_dir, "sync_splits_lake_and_features.py")
+    if os.path.exists(sync_script):
+        print("\n🌊 Synchronizing Splits Lake and sports.splits_features...")
+        try:
+            res = subprocess.run([sys.executable, "-u", sync_script, "--today"], cwd=repo_dir, env=env)
+            print(f"Finished Splits Lake & Features Sync (Exit Code: {res.returncode})")
+        except Exception as e:
+            print(f"Failed to execute Splits Lake sync: {e}")
+
     if wait_for_bg and pikkit_bg:
         if pikkit_bg["proc"].poll() is None:
             print("\nWaiting for background Pikkit refresh to finish before exiting...")

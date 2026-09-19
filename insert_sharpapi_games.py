@@ -313,14 +313,28 @@ def enrich_closing_odds(api_key, event_ids):
     return odds_data
 
 
-def find_candidate_in_db(cur, sport, away_team, home_team, target_date, incoming_dk_id=None):
+def find_candidate_in_db(cur, sport, away_team, home_team, target_date, incoming_dk_id=None, incoming_sharpapi_id=None):
     """
     Search PostgreSQL sports.data for an existing candidate game to update.
     Deduplication rules:
+    0. Match by sharpapi_id if provided.
     1. Match by dk_id (exact or sport-prefixed, e.g. '34689943' or 'MLB34689943' or 'UFC34609059').
     2. Match by date::date = target_date AND sport AND clean/abbreviated team names.
     Returns: (id, existing_date, existing_dk_id) or None
     """
+    # 0. Search by sharpapi_id
+    if incoming_sharpapi_id:
+        cur.execute("""
+            SELECT id, date, dk_id, away_team, home_team
+            FROM sports.data
+            WHERE sharpapi_id = %s
+            ORDER BY id ASC
+            LIMIT 1;
+        """, (incoming_sharpapi_id,))
+        row = cur.fetchone()
+        if row:
+            return row[0], row[1], row[2]
+
     # 1. Search by dk_id
     if incoming_dk_id:
         cur.execute("""
@@ -380,8 +394,9 @@ def upsert_game_record(cur, game, dry_run=False):
     game_date = game["date"]
     target_date_str = game_date.strftime("%Y-%m-%d")
     incoming_dk_id = game["dk_id"]
+    incoming_sharpapi_id = game.get("sharpapi_id")
 
-    candidate = find_candidate_in_db(cur, sport, away_team, home_team, target_date_str, incoming_dk_id)
+    candidate = find_candidate_in_db(cur, sport, away_team, home_team, target_date_str, incoming_dk_id, incoming_sharpapi_id)
 
     if candidate:
         db_id, existing_date, existing_dk_id = candidate
@@ -393,6 +408,7 @@ def upsert_game_record(cur, game, dry_run=False):
             SET date = %s,
                 start_time_confirmed = TRUE,
                 dk_id = COALESCE(sports.data.dk_id, %s),
+                sharpapi_id = COALESCE(sports.data.sharpapi_id, %s),
                 status = COALESCE(%s, sports.data.status),
                 status_updated_at = CURRENT_TIMESTAMP,
                 tickets_dk = COALESCE(%s, tickets_dk),
@@ -434,7 +450,7 @@ def upsert_game_record(cur, game, dry_run=False):
             WHERE id = %s;
         """
         params = (
-            update_date, incoming_dk_id, game["status"],
+            update_date, incoming_dk_id, incoming_sharpapi_id, game["status"],
             game["tickets_dk"], game["cash_dk"], game["tickets_dk_ml"], game["cash_dk_ml"], game["tickets_dk_t"], game["cash_dk_t"],
             game["line_spread_dk"], game["line_total_dk"], game["line_moneyline_dk"],
             game["tickets_circa"], game["cash_circa"], game["tickets_circa_ml"], game["cash_circa_ml"], game["tickets_circa_t"], game["cash_circa_t"],
@@ -454,7 +470,7 @@ def upsert_game_record(cur, game, dry_run=False):
         # Insert brand new game
         insert_sql = """
             INSERT INTO sports.data (
-                sport, date, away_team, home_team, dk_id, status, start_time_confirmed,
+                sport, date, away_team, home_team, dk_id, sharpapi_id, status, start_time_confirmed,
                 tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_dk_t, cash_dk_t,
                 line_spread_dk, line_total_dk, line_moneyline_dk,
                 tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml, tickets_circa_t, cash_circa_t,
@@ -466,7 +482,7 @@ def upsert_game_record(cur, game, dry_run=False):
                 juice_moneyline, juice_moneyline_mgm,
                 created_at, modified_at
             ) VALUES (
-                %s, %s, %s, %s, %s, %s, TRUE,
+                %s, %s, %s, %s, %s, %s, %s, TRUE,
                 %s, %s, %s, %s, %s, %s,
                 %s, %s, %s,
                 %s, %s, %s, %s, %s, %s,
@@ -480,6 +496,7 @@ def upsert_game_record(cur, game, dry_run=False):
             )
             ON CONFLICT (home_team, away_team, date) DO UPDATE SET
                 dk_id = COALESCE(EXCLUDED.dk_id, sports.data.dk_id),
+                sharpapi_id = COALESCE(EXCLUDED.sharpapi_id, sports.data.sharpapi_id),
                 status = COALESCE(EXCLUDED.status, sports.data.status),
                 tickets_dk = COALESCE(EXCLUDED.tickets_dk, sports.data.tickets_dk),
                 cash_dk = COALESCE(EXCLUDED.cash_dk, sports.data.cash_dk),
@@ -526,7 +543,7 @@ def upsert_game_record(cur, game, dry_run=False):
         mgm_ml_j = game["juice_moneyline"] if game["juice_ml_book"] == "betmgm" else None
 
         params = (
-            sport, game_date, away_team, home_team, incoming_dk_id, game["status"],
+            sport, game_date, away_team, home_team, incoming_dk_id, incoming_sharpapi_id, game["status"],
             game["tickets_dk"], game["cash_dk"], game["tickets_dk_ml"], game["cash_dk_ml"], game["tickets_dk_t"], game["cash_dk_t"],
             game["line_spread_dk"], game["line_total_dk"], game["line_moneyline_dk"],
             game["tickets_circa"], game["cash_circa"], game["tickets_circa_ml"], game["cash_circa_ml"], game["tickets_circa_t"], game["cash_circa_t"],
@@ -709,6 +726,7 @@ def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=
                 "away_team": away_team,
                 "home_team": home_team,
                 "dk_id": dk_id,
+                "sharpapi_id": ev.get("id"),
                 "status": ev.get("status") or "upcoming",
                 "tickets_dk": tickets_dk, "cash_dk": cash_dk,
                 "tickets_dk_ml": tickets_dk_ml, "cash_dk_ml": cash_dk_ml,

@@ -244,7 +244,7 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
     cur = conn.cursor()
 
     query = """
-        SELECT id, sport, date, away_team, home_team, status, is_final, home_score, away_score
+        SELECT id, sport, date, away_team, home_team, status, is_final, home_score, away_score, sharpapi_id
         FROM sports.data
         WHERE date::date = %s
     """
@@ -270,6 +270,7 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             "is_final": r[6],
             "home_score": r[7],
             "away_score": r[8],
+            "sharpapi_id": r[9],
             "matched": False
         })
 
@@ -290,6 +291,7 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             live_total_juice = CASE WHEN %s IS TRUE THEN NULL ELSE live_total_juice END,
             live_moneyline = CASE WHEN %s IS TRUE THEN NULL ELSE live_moneyline END,
             live_odds_book = CASE WHEN %s IS TRUE THEN NULL ELSE live_odds_book END,
+            sharpapi_id = COALESCE(sharpapi_id, %s),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = %s;
     """
@@ -324,7 +326,7 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             else:
                 new_status = "inprogress"
 
-        if not force and matched["is_final"] is True and matched["home_score"] is not None:
+        if not force and matched["is_final"] is True and matched["home_score"] is not None and (not eid or matched.get("sharpapi_id")):
             continue
 
         needs_update = False
@@ -335,6 +337,8 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
         if raw_a is not None and raw_a != matched["away_score"]:
             needs_update = True
         if new_is_final is not None and new_is_final != matched["is_final"]:
+            needs_update = True
+        if eid and not matched.get("sharpapi_id"):
             needs_update = True
 
         if needs_update:
@@ -347,13 +351,14 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
                     new_status, new_status, new_status,
                     new_is_final, new_is_final, new_is_final,
                     new_is_final, new_is_final, new_is_final,
+                    eid,
                     matched["id"]
                 ))
             updated_count += 1
             clock_str = f" ({clock})" if clock else ""
             period_str = f" | Period: {period}{clock_str}" if period else ""
             final_tag = " (FINAL)" if new_is_final else ""
-            print(f"  [SCORE UPDATE] #{matched['id']} [{matched['sport']}] {matched['away_team']} {raw_a} @ {matched['home_team']} {raw_h}{period_str} | Status: {new_status or matched['status']}{final_tag}")
+            print(f"  [SCORE UPDATE] #{matched['id']} [{matched['sport']}] {matched['away_team']} {raw_a} @ {matched['home_team']} {raw_h}{period_str} | Status: {new_status or matched['status']}{final_tag} | SharpID: {eid}")
 
     # 2. Process final events list
     for fev in final_events:
@@ -362,7 +367,8 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             continue
 
         matched["matched"] = True
-        if matched["is_final"] is True and matched["status"] == "finished":
+        fev_id = fev.get("id")
+        if matched["is_final"] is True and matched["status"] == "finished" and (not fev_id or matched.get("sharpapi_id")):
             continue
 
         if not dry_run:
@@ -377,11 +383,12 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
                     live_total_juice = NULL,
                     live_moneyline = NULL,
                     live_odds_book = NULL,
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
-            """, (matched["id"],))
+            """, (fev_id, matched["id"]))
         updated_count += 1
-        print(f"  [FINAL EVENT] #{matched['id']} [{matched['sport']}] {matched['away_team']} @ {matched['home_team']} -> Status: finished (FINAL)")
+        print(f"  [FINAL EVENT] #{matched['id']} [{matched['sport']}] {matched['away_team']} @ {matched['home_team']} -> Status: finished (FINAL) | SharpID: {fev_id}")
 
     conn.close()
     print(f"\n🎉 Completed SharpAPI Scores Update: {updated_count} games updated.")

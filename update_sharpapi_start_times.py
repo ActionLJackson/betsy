@@ -247,7 +247,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
     cur = conn.cursor()
 
     query = """
-        SELECT id, sport, date, away_team, home_team, status, is_final
+        SELECT id, sport, date, away_team, home_team, status, is_final, sharpapi_id
         FROM sports.data
         WHERE date::date = %s
     """
@@ -269,6 +269,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             "home_team": r[4],
             "status": r[5],
             "is_final": r[6],
+            "sharpapi_id": r[7],
             "matched": False
         })
 
@@ -285,6 +286,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
             status_updated_at = CASE 
                 WHEN %s IS NOT NULL AND %s <> '' AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
                 THEN CURRENT_TIMESTAMP ELSE status_updated_at END,
+            sharpapi_id = COALESCE(sharpapi_id, %s),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = %s;
     """
@@ -300,6 +302,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
         raw_start = ev.get("start_time")
         ny_start = convert_utc_to_ny(raw_start)
         ev_status = ev.get("status")
+        ev_id = ev.get("id")
 
         # Normalize status to Betsy DB conventions: 'notstarted', 'inprogress', 'finished'
         norm_status = None
@@ -325,13 +328,15 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
                 needs_time_update = True
 
         needs_status_update = bool(norm_status and norm_status != matched["status"])
+        needs_sharp_id_update = bool(ev_id and not matched.get("sharpapi_id"))
 
-        if needs_time_update or needs_status_update:
+        if needs_time_update or needs_status_update or needs_sharp_id_update:
             if not dry_run:
                 cur.execute(update_query, (
                     needs_time_update, ny_start,
                     norm_status, norm_status, norm_status,
                     norm_status, norm_status, norm_status,
+                    ev_id,
                     matched["id"]
                 ))
             if needs_time_update:
@@ -340,7 +345,7 @@ def run_start_times_update(target_date=None, sport_filter=None, force=False, dry
                 updated_statuses += 1
 
             time_str = ny_start.strftime('%Y-%m-%d %H:%M:%S EDT') if ny_start else 'Unchanged'
-            print(f"  [START TIME] #{matched['id']} [{matched['sport']}] {matched['away_team']} @ {matched['home_team']} -> {time_str} | Status: {norm_status or matched['status']}")
+            print(f"  [START TIME] #{matched['id']} [{matched['sport']}] {matched['away_team']} @ {matched['home_team']} -> {time_str} | Status: {norm_status or matched['status']} | SharpID: {ev_id}")
 
     conn.close()
     print(f"\n🎉 Completed SharpAPI Start Times Update:")
