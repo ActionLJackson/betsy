@@ -17,11 +17,7 @@ headers = {'X-API-Key': api_key}
 
 print(f"📡 Fetching SharpAPI events for {target_date}...")
 response = requests.get(
-    'https://api.sharpapi.io/api/v1/events',
-    params={
-        'date': target_date,
-        'sportsbook': 'draftkings,fanduel'
-    },
+    'https://api.sharpapi.io/api/v1/splits?sportsbook=draftkings',
     headers=headers
 )
 data = response.json()
