@@ -128,6 +128,30 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
 
+        # Pikkit Search Backfill: Fill in missing game associations via Pikkit search
+        backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+        if os.path.isfile(backfill_script):
+            backfill_log = os.path.join(repo_dir, "pikkit_backfill_search.log")
+            print("🔍 Running morning Pikkit Backfill Search for missing game associations...")
+            backfill_cmd = [sys.executable, "-u", backfill_script]
+            if not force_morning:
+                backfill_cmd.append("--check-marker")
+            else:
+                backfill_cmd.append("--force")
+            try:
+                with open(backfill_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        backfill_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning Pikkit Backfill Search finished (logged to {os.path.basename(backfill_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning Pikkit Backfill Search failed to execute: {e}\n")
+
     # Pikkit Targeted Refresh runs asynchronously in the background so check_starting_soon_alerts.py
     # does NOT get delayed waiting for rate-limited Pikkit network calls.
     pikkit_task = {
@@ -271,11 +295,18 @@ def main():
     parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping.")
     parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
+    parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+
+    if args.backfill_pikkit:
+        backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+        print("🔍 Manually running pikkit_backfill_search.py...")
+        subprocess.run([sys.executable, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
+        return
 
     interval_minutes = args.interval or args.loop
 
