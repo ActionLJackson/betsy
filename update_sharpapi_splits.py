@@ -422,6 +422,171 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
     return update_count
 
 
+def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False):
+    """
+    Fetch and populate pre-game closing juice for spreads, totals, and moneylines
+    using SharpAPI /odds/closing?event_id={eid} (prioritizing DraftKings, BetMGM, Bovada, etc.).
+    """
+    headers = {"X-API-Key": api_key}
+    effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+
+    # Find games on target date that are missing closing juice
+    cur.execute("""
+        SELECT id, sport, away_team, home_team, line_spread_dk, line_total_dk
+        FROM sports.data
+        WHERE date::date = %s::date
+          AND (juice_spread IS NULL OR juice_total IS NULL OR juice_moneyline IS NULL)
+        ORDER BY id;
+    """, (effective_date,))
+    missing_games = cur.fetchall()
+
+    if not missing_games:
+        return 0
+
+    print(f"\n🏷️ [Closing Juice Pass] Resolving closing juice for {len(missing_games)} games on {effective_date}...")
+
+    # Fetch event mappings from gamestate and events to resolve eids
+    event_map = {}
+    sports_to_scan = ["baseball", "football", "basketball", "tennis", "hockey"]
+    for sp in sports_to_scan:
+        try:
+            r = requests.get(f"{API_BASE_URL}/gamestate/{sp}", headers=headers, timeout=10)
+            if r.status_code == 200:
+                data = r.json().get("data", {}).get(sp, {})
+                for eid, g in data.items():
+                    lg = (g.get("league") or "").lower()
+                    sport = LEAGUE_TO_SPORT.get(lg, lg.upper())
+                    raw_a = g.get("away_team") or ""
+                    raw_h = g.get("home_team") or ""
+                    event_map[(sport, raw_a, raw_h)] = eid
+        except Exception:
+            pass
+
+    for sp in ["baseball", "football", "basketball"]:
+        try:
+            r = requests.get(f"{API_BASE_URL}/events?date={effective_date}&sport={sp}&limit=100", headers=headers, timeout=10)
+            if r.status_code == 200:
+                evs = r.json().get("data") or []
+                for ev in evs:
+                    eid = ev.get("id") or ev.get("canonical_event_id")
+                    lg = (ev.get("league") or "").lower()
+                    sport = LEAGUE_TO_SPORT.get(lg, lg.upper())
+                    raw_a = ev.get("away_team") or ""
+                    raw_h = ev.get("home_team") or ""
+                    if eid and raw_a and raw_h:
+                        event_map[(sport, raw_a, raw_h)] = eid
+        except Exception:
+            pass
+
+    tasks = []
+    for g in missing_games:
+        db_id, sport, away, home, target_sp, target_tot = g
+        matched_eid = None
+        for (e_sport, e_a, e_h), eid in event_map.items():
+            if e_sport == sport:
+                cleaned_a = clean_team_name(e_a)
+                cleaned_h = clean_team_name(e_h)
+                if sport == "MLB":
+                    m_a = get_mlb_code(e_a)
+                    m_h = get_mlb_code(e_h)
+                    if (m_a == away and m_h == home) or (away in e_a and home in e_h):
+                        matched_eid = eid
+                        break
+                else:
+                    if (cleaned_a.lower() in away.lower() or away.lower() in cleaned_a.lower()) and \
+                       (cleaned_h.lower() in home.lower() or home.lower() in cleaned_h.lower()):
+                        matched_eid = eid
+                        break
+        if matched_eid:
+            tasks.append((db_id, sport, matched_eid, away, home, target_sp, target_tot))
+
+    if not tasks:
+        print("  No event mappings found for missing juice games.")
+        return 0
+
+    book_prio = ["draftkings", "betmgm", "bovada", "thescorebet", "betway", "pinnacle", "ballybet", "betonline", "onexbet"]
+
+    def fetch_game_closing_juice(t):
+        db_id, sport, eid, away, home, target_sp, target_tot = t
+        try:
+            r = requests.get(f"{API_BASE_URL}/odds/closing?event_id={eid}", headers=headers, timeout=10)
+            if r.status_code != 200:
+                return None
+            books = r.json().get("data", {}).get("books", {})
+            sp_j, tot_j, ml_j, sp_b, tot_b = None, None, None, None, None
+
+            for b in book_prio:
+                if b in books and sp_j is None:
+                    odds = books[b].get("odds", [])
+                    sp_odds = [o for o in odds if o.get("market_type") in ("spread", "run_line", "point_spread") and o.get("selection_type") == "home"]
+                    if sp_odds:
+                        exact = [o for o in sp_odds if target_sp is not None and abs(float(o.get("line") or 0) - float(target_sp)) < 0.01]
+                        if exact:
+                            sp_j = exact[0].get("odds_american")
+                            sp_b = b
+                        else:
+                            closest = sorted(sp_odds, key=lambda o: abs(abs(float(o.get("line") or 1.5)) - 1.5))[0]
+                            sp_j = closest.get("odds_american")
+                            sp_b = b
+
+            for b in book_prio:
+                if b in books and tot_j is None:
+                    odds = books[b].get("odds", [])
+                    tot_odds = [o for o in odds if o.get("market_type") in ("total", "total_runs", "total_points") and o.get("selection_type") == "over"]
+                    if tot_odds:
+                        exact = [o for o in tot_odds if target_tot is not None and abs(float(o.get("line") or 0) - float(target_tot)) < 0.01]
+                        if exact:
+                            tot_j = exact[0].get("odds_american")
+                            tot_b = b
+                        else:
+                            reasonable = [o for o in tot_odds if 5 <= float(o.get("line") or 0) <= 14]
+                            if reasonable:
+                                closest = sorted(reasonable, key=lambda o: abs(float(o.get("odds_american") or -110) - (-110)))[0]
+                                tot_j = closest.get("odds_american")
+                                tot_b = b
+
+            for b in book_prio:
+                if b in books and ml_j is None:
+                    odds = books[b].get("odds", [])
+                    ml_odds = [o for o in odds if o.get("market_type") in ("moneyline", "ml") and o.get("selection_type") == "home"]
+                    if ml_odds:
+                        ml_j = ml_odds[0].get("odds_american")
+
+            return (db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j)
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(fetch_game_closing_juice, tasks))
+
+    update_count = 0
+    for res in results:
+        if not res:
+            continue
+        db_id, sport, away, home, sp_j, sp_b, tot_j, tot_b, ml_j = res
+        if sp_j is None and tot_j is None and ml_j is None:
+            continue
+
+        if not dry_run:
+            cur.execute("""
+                UPDATE sports.data
+                SET juice_spread = COALESCE(juice_spread, %s),
+                    juice_spread_dk = CASE WHEN %s = 'draftkings' THEN COALESCE(juice_spread_dk, %s) ELSE juice_spread_dk END,
+                    juice_spread_mgm = CASE WHEN %s = 'betmgm' THEN COALESCE(juice_spread_mgm, %s) ELSE juice_spread_mgm END,
+                    juice_total = COALESCE(juice_total, %s),
+                    juice_total_dk = CASE WHEN %s = 'draftkings' THEN COALESCE(juice_total_dk, %s) ELSE juice_total_dk END,
+                    juice_total_mgm = CASE WHEN %s = 'betmgm' THEN COALESCE(juice_total_mgm, %s) ELSE juice_total_mgm END,
+                    juice_moneyline = COALESCE(juice_moneyline, %s),
+                    modified_at = CURRENT_TIMESTAMP
+                WHERE id = %s;
+            """, (sp_j, sp_b, sp_j, sp_b, sp_j, tot_j, tot_b, tot_j, tot_b, tot_j, ml_j, db_id))
+        update_count += 1
+        print(f"  🏷️ [JUICE ENRICHED] #{db_id} [{sport}] {away} @ {home} | Spread: {sp_j} ({sp_b}) | Total: {tot_j} ({tot_b}) | ML: {ml_j}")
+
+    print(f"✅ Enriched closing juice for {update_count} games.")
+    return update_count
+
+
 def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, target_book=None, include_odds=True):
     """Main execution function to fetch SharpAPI splits/odds and update PostgreSQL."""
     api_key = load_api_key()
@@ -660,8 +825,10 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 print(f"    🏷️ [JUICE] #{db_id} BetMGM: Spread {pre_spread_line_mgm} ({pre_spread_juice_mgm}), Total {pre_total_line_mgm} ({pre_total_juice_mgm})")
 
     live_in_play_count = 0
+    closing_juice_count = 0
     if include_odds:
         live_in_play_count = enrich_live_in_play_odds(cur, api_key, target_date=target_date, dry_run=dry_run)
+        closing_juice_count = enrich_closing_odds_and_juice(cur, api_key, target_date=target_date, dry_run=dry_run)
 
     cur.close()
     conn.close()
@@ -673,7 +840,8 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
     print(f"  • BetMGM updates        : {updated_counts['betmgm']}")
     print(f"  • Pre-game juice updates: {updated_counts['odds_juice']}")
     print(f"  • Live in-play updates  : {live_in_play_count}")
-    print(f"  • Unique games enriched : {len(matched_ids) + live_in_play_count}")
+    print(f"  • Closing juice updates : {closing_juice_count}")
+    print(f"  • Unique games enriched : {len(matched_ids) + live_in_play_count + closing_juice_count}")
     print("=" * 55)
 
 

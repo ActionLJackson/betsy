@@ -63,7 +63,7 @@ MARKET_SPECS = [
         "key": "spread",
         "label": "Spread",
         "line_fields": ("close_spread_pk", "line_spread_dk", "close"),
-        "juice_fields": ("juice_spread", "juice_spread_dk"),
+        "juice_fields": ("juice_spread", "juice_spread_dk", "juice_spread_mgm"),
         "live_line_field": "live_spread",
         "live_juice_field": "live_spread_juice",
         "sources": [
@@ -77,7 +77,7 @@ MARKET_SPECS = [
         "key": "moneyline",
         "label": "Moneyline",
         "line_fields": ("close_ml_pk", "line_moneyline_dk", "close_ml"),
-        "juice_fields": ("juice_moneyline",),
+        "juice_fields": ("juice_moneyline", "juice_moneyline_mgm"),
         "live_line_field": "live_moneyline",
         "live_juice_field": "live_moneyline",
         "sources": [
@@ -92,7 +92,7 @@ MARKET_SPECS = [
         "label": "Total",
         "cash_minus_tickets": True,
         "line_fields": ("close_total_pk", "line_total_dk", "close_t", "total"),
-        "juice_fields": ("juice_total", "juice_total_dk"),
+        "juice_fields": ("juice_total", "juice_total_dk", "juice_total_mgm"),
         "live_line_field": "live_total",
         "live_juice_field": "live_total_juice",
         "sources": [
