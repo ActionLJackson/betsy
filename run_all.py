@@ -172,11 +172,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         if dry_run:
             sync_cmd.append("--dry-run")
         primary_tasks = [
-            {
-                "name": "Game Start Times & Live Scores Monitor",
-                "cmd": sync_cmd,
-                "log": "update_live_scores.log",
-            },
+            # {
+            #     "name": "Game Start Times & Live Scores Monitor",
+            #     "cmd": sync_cmd,
+            #     "log": "update_live_scores.log",
+            # },
         ]
 
     if enable_vsin:
