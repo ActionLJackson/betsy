@@ -347,8 +347,13 @@ def is_vsin_paused():
 
 def start_background_vsin_scheduler():
     import sys
+    # If running via runserver without --noreload, ONLY run in the main child worker (RUN_MAIN=true),
+    # otherwise the parent watcher process also launches a duplicate background scheduler.
+    if "runserver" in sys.argv and "--noreload" not in sys.argv and os.environ.get("RUN_MAIN") != "true":
+        return
+
     # Only run scheduler when running dev server (runserver) or if explicitly enabled via environment variable
-    is_runserver = "runserver" in sys.argv and os.environ.get("RUN_MAIN") == "true"
+    is_runserver = "runserver" in sys.argv
     is_explicit = os.environ.get("VSIN_CRON_ENABLED") in ("1", "true", "yes")
     if not (is_runserver or is_explicit):
         return
