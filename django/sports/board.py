@@ -1569,7 +1569,8 @@ def build_market(raw, spec):
 
     has_live_odds = False
     live_line_label = ""
-    if raw_live_line is not None or (spec["key"] == "moneyline" and raw.get("live_moneyline") is not None):
+    is_game_final = bool(raw.get("is_final"))
+    if not is_game_final and (raw_live_line is not None or (spec["key"] == "moneyline" and raw.get("live_moneyline") is not None)):
         has_live_odds = True
         if spec["key"] == "moneyline":
             live_val = raw.get("live_moneyline")

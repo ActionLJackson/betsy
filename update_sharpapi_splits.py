@@ -15,6 +15,7 @@ import re
 import argparse
 import datetime as dt
 from zoneinfo import ZoneInfo
+from concurrent.futures import ThreadPoolExecutor
 import requests
 import psycopg2
 from dotenv import dotenv_values
@@ -46,8 +47,35 @@ LEAGUE_TO_SPORT = {
     "nhl": "NHL",
     "cfl": "CFL",
     "kbo": "KBO",
-    "npb": "NPB"
+    "npb": "NPB",
+    "atp": "TEN",
+    "wta": "TEN",
+    "davis_cup": "TEN",
+    "itf": "TEN"
 }
+
+SUPPORTED_LIVE_LEAGUES = {
+    "mlb", "ncaaf", "cfb", "nfl", "wnba", "nba", "nhl", "cfl",
+    "atp", "wta", "davis_cup", "itf"
+}
+
+EXCLUDED_ODDS_BOOKS = {"polymarket", "kalshi", "manifold", "predictit"}
+
+LIVE_BOOK_PRIORITY = {
+    "betmgm": 1,
+    "draftkings": 2,
+    "fanduel": 3,
+    "ballybet": 4,
+    "bovada": 5,
+    "betway": 6,
+    "pinnacle": 7,
+    "betonline": 8,
+    "onexbet": 9
+}
+
+SPREAD_MARKETS = ("spread", "run_line", "point_spread", "puck_line")
+TOTAL_MARKETS = ("total", "total_runs", "total_points", "total_goals", "over_under")
+ML_MARKETS = ("moneyline", "ml")
 
 
 def load_api_key():
@@ -99,7 +127,10 @@ def clean_team_name(name):
     name = re.sub(r"^\(\d+\)\s*", "", name)
     # Remove trailing picks/vsin tags
     name = re.sub(r"\s+\d+\s+(?:VSiN\s+)?(?:Pro\s+)?Picks?.*$", "", name, flags=re.IGNORECASE)
-    return name.strip()
+    cleaned = name.strip()
+    if cleaned.lower() == "miami florida":
+        return "Miami FL"
+    return cleaned
 
 
 def get_mlb_code(name):
@@ -218,6 +249,177 @@ def fetch_odds_for_leagues(api_key, leagues):
             print(f"⚠️ Error fetching odds for league {league}: {e}")
 
     return odds_by_event
+
+
+def get_best_market_line(candidates):
+    """Pick the primary/main line from prioritized real sportsbooks, avoiding prediction markets."""
+    if not candidates:
+        return None, None, None
+    valid = [c for c in candidates if (c.get("sportsbook") or "").lower() not in EXCLUDED_ODDS_BOOKS]
+    if not valid:
+        return None, None, None
+    mains = [c for c in valid if c.get("is_main_line")]
+    pool = mains if mains else valid
+
+    def sort_key(c):
+        b = (c.get("sportsbook") or "").lower()
+        prio = LIVE_BOOK_PRIORITY.get(b, 20)
+        try:
+            j = float(c.get("odds_american") or -110)
+            diff = abs(j - (-110))
+        except (ValueError, TypeError):
+            diff = 999
+        return (prio, diff)
+
+    best = sorted(pool, key=sort_key)[0]
+    return best.get("line"), best.get("odds_american"), best.get("sportsbook")
+
+
+def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
+    """
+    Pass 2: Fetch real-time live in-play odds for all active games across sports
+    via SharpAPI gamestate and /odds?event_id={eid}&market=main.
+    """
+    headers = {"X-API-Key": api_key}
+    effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+
+    # Clear stale live odds for games that have ended today
+    if not dry_run:
+        cur.execute("""
+            UPDATE sports.data
+            SET live_spread = NULL,
+                live_spread_juice = NULL,
+                live_total = NULL,
+                live_total_juice = NULL,
+                live_moneyline = NULL,
+                live_odds_book = NULL
+            WHERE date::date = %s::date AND (is_final IS TRUE OR status = 'finished')
+              AND (live_spread IS NOT NULL OR live_total IS NOT NULL OR live_moneyline IS NOT NULL);
+        """, (effective_date,))
+
+    print(f"\n⚡ [Live In-Play Odds Pass] Scanning active games for {effective_date}...")
+    sports_to_poll = ["baseball", "football", "basketball", "tennis", "hockey"]
+    active_games_by_db_id = {}
+
+    for sp in sports_to_poll:
+        try:
+            url = f"{API_BASE_URL}/gamestate/{sp}"
+            r = requests.get(url, headers=headers, timeout=10)
+            if r.status_code != 200:
+                continue
+            data = r.json().get("data", {}).get(sp, {})
+            for eid, gstate in data.items():
+                league = (gstate.get("league") or "").lower()
+                if league not in SUPPORTED_LIVE_LEAGUES:
+                    continue
+                is_live = bool(gstate.get("is_live"))
+                g_status = (gstate.get("status") or "").lower()
+                if not is_live and g_status not in ("inprogress", "halftime", "break"):
+                    continue
+
+                sport = LEAGUE_TO_SPORT.get(league, league.upper())
+                raw_away = gstate.get("away_team") or ""
+                raw_home = gstate.get("home_team") or ""
+
+                db_row = match_game_in_db(cur, sport, raw_away, raw_home, effective_date)
+                if db_row:
+                    db_id = db_row[0]
+                    if db_id not in active_games_by_db_id:
+                        active_games_by_db_id[db_id] = {
+                            "db_id": db_id,
+                            "sport": db_row[1],
+                            "date": db_row[2],
+                            "away": db_row[3],
+                            "home": db_row[4],
+                            "eid": eid,
+                        }
+        except Exception as e:
+            print(f"⚠️ Error querying gamestate for {sp}: {e}")
+
+    if not active_games_by_db_id:
+        print("  No active in-play games found in gamestate matching today's board.")
+        return 0
+
+    print(f"  Found {len(active_games_by_db_id)} active games on today's board. Fetching live lines...")
+
+    def fetch_event_live_odds(info):
+        eid = info["eid"]
+        try:
+            r = requests.get(f"{API_BASE_URL}/odds?event_id={eid}&market=main", headers=headers, timeout=10)
+            if r.status_code != 200:
+                return None
+            items = r.json().get("data") or []
+        except Exception:
+            return None
+
+        spread_c = [o for o in items if o.get("is_live") and o.get("market_type") in SPREAD_MARKETS and o.get("selection_type") == "home"]
+        total_c = [o for o in items if o.get("is_live") and o.get("market_type") in TOTAL_MARKETS and o.get("selection_type") == "over"]
+        ml_c = [o for o in items if o.get("is_live") and o.get("market_type") in ML_MARKETS and o.get("selection_type") == "home"]
+
+        sp_line, sp_juice, sp_book = get_best_market_line(spread_c)
+        tot_line, tot_juice, tot_book = get_best_market_line(total_c)
+        ml_line, ml_juice, ml_book = get_best_market_line(ml_c)
+        chosen_book = sp_book or tot_book or ml_book
+
+        return {
+            "db_id": info["db_id"],
+            "sport": info["sport"],
+            "away": info["away"],
+            "home": info["home"],
+            "book": chosen_book,
+            "live_spread": sp_line,
+            "live_spread_juice": sp_juice,
+            "live_total": tot_line,
+            "live_total_juice": tot_juice,
+            "live_moneyline": ml_juice,
+        }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        odds_results = list(pool.map(fetch_event_live_odds, list(active_games_by_db_id.values())))
+
+    update_count = 0
+    update_sql = """
+        UPDATE sports.data
+        SET live_spread = %s,
+            live_spread_juice = %s,
+            live_total = %s,
+            live_total_juice = %s,
+            live_moneyline = %s,
+            live_odds_book = %s,
+            live_odds_updated_at = CURRENT_TIMESTAMP
+        WHERE id = %s AND (is_final IS NOT TRUE OR is_final IS NULL);
+    """
+
+    for res in odds_results:
+        if not res:
+            continue
+        db_id = res["db_id"]
+        book = res["book"]
+        sp_line = res["live_spread"]
+        sp_juice = res["live_spread_juice"]
+        tot_line = res["live_total"]
+        tot_juice = res["live_total_juice"]
+        ml_val = res["live_moneyline"]
+
+        if sp_line is None and tot_line is None and ml_val is None:
+            continue
+
+        if not dry_run:
+            cur.execute(update_sql, (sp_line, sp_juice, tot_line, tot_juice, ml_val, book, db_id))
+        update_count += 1
+
+        parts = []
+        if sp_line is not None:
+            parts.append(f"Spread {sp_line:+g} ({sp_juice:+d})" if isinstance(sp_line, (int, float)) and isinstance(sp_juice, (int, float)) else f"Spread {sp_line} ({sp_juice})")
+        if tot_line is not None:
+            parts.append(f"Total {tot_line} ({tot_juice:+d})" if isinstance(tot_juice, (int, float)) else f"Total {tot_line} ({tot_juice})")
+        if ml_val is not None:
+            parts.append(f"ML {ml_val:+d}" if isinstance(ml_val, (int, float)) else f"ML {ml_val}")
+
+        print(f"  ⚡ [LIVE IN-PLAY] #{db_id} [{res['sport']}] {res['away']} @ {res['home']} ({book or 'n/a'}) | {' | '.join(parts)}")
+
+    print(f"✅ Enriched {update_count} games with live in-play lines.")
+    return update_count
 
 
 def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, target_book=None, include_odds=True):
@@ -457,13 +659,21 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             elif pre_spread_juice_mgm is not None:
                 print(f"    🏷️ [JUICE] #{db_id} BetMGM: Spread {pre_spread_line_mgm} ({pre_spread_juice_mgm}), Total {pre_total_line_mgm} ({pre_total_juice_mgm})")
 
+    live_in_play_count = 0
+    if include_odds:
+        live_in_play_count = enrich_live_in_play_odds(cur, api_key, target_date=target_date, dry_run=dry_run)
+
+    cur.close()
+    conn.close()
+
     print("\n" + "=" * 55)
     print("SharpAPI Betting Splits & Odds Ingestion Summary:")
-    print(f"  • DraftKings updates : {updated_counts['draftkings']}")
-    print(f"  • Circa updates      : {updated_counts['circa']}")
-    print(f"  • BetMGM updates     : {updated_counts['betmgm']}")
-    print(f"  • Odds/Juice updates : {updated_counts['odds_juice']}")
-    print(f"  • Unique games enriched: {len(matched_ids)}")
+    print(f"  • DraftKings updates    : {updated_counts['draftkings']}")
+    print(f"  • Circa updates         : {updated_counts['circa']}")
+    print(f"  • BetMGM updates        : {updated_counts['betmgm']}")
+    print(f"  • Pre-game juice updates: {updated_counts['odds_juice']}")
+    print(f"  • Live in-play updates  : {live_in_play_count}")
+    print(f"  • Unique games enriched : {len(matched_ids) + live_in_play_count}")
     print("=" * 55)
 
 

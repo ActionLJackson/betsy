@@ -284,6 +284,12 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
             status_updated_at = CASE 
                 WHEN %s IS NOT NULL AND %s <> '' AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
                 THEN CURRENT_TIMESTAMP ELSE status_updated_at END,
+            live_spread = CASE WHEN %s IS TRUE THEN NULL ELSE live_spread END,
+            live_spread_juice = CASE WHEN %s IS TRUE THEN NULL ELSE live_spread_juice END,
+            live_total = CASE WHEN %s IS TRUE THEN NULL ELSE live_total END,
+            live_total_juice = CASE WHEN %s IS TRUE THEN NULL ELSE live_total_juice END,
+            live_moneyline = CASE WHEN %s IS TRUE THEN NULL ELSE live_moneyline END,
+            live_odds_book = CASE WHEN %s IS TRUE THEN NULL ELSE live_odds_book END,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = %s;
     """
@@ -339,6 +345,8 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
                     raw_a, raw_a,
                     new_status, new_status, new_status,
                     new_status, new_status, new_status,
+                    new_is_final, new_is_final, new_is_final,
+                    new_is_final, new_is_final, new_is_final,
                     matched["id"]
                 ))
             updated_count += 1
@@ -363,6 +371,12 @@ def run_scores_update(target_date=None, sport_filter=None, only_started=False, f
                 SET is_final = TRUE,
                     status = 'finished',
                     status_updated_at = CASE WHEN status IS DISTINCT FROM 'finished' THEN CURRENT_TIMESTAMP ELSE status_updated_at END,
+                    live_spread = NULL,
+                    live_spread_juice = NULL,
+                    live_total = NULL,
+                    live_total_juice = NULL,
+                    live_moneyline = NULL,
+                    live_odds_book = NULL,
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
             """, (matched["id"],))
