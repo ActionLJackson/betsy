@@ -6,7 +6,7 @@ Runs major monitor scripts concurrently in parallel and redirects output to sepa
 
 If executed during the morning seeding window (between 7:00 AM and 7:15 AM EST/EDT) or with --force-morning,
 runs the morning data seeding startup scripts in parallel first:
-1. run_all_monitors_early.sh
+1. insert_sharpapi_games.py
 2. pikkit_get_today.py --import_db
 3. monitor_dk_other.py print
 
@@ -114,9 +114,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
         startup_tasks = [
             {
-                "name": "Early Monitors Script (run_all_monitors_early.sh)",
-                "cmd": ["bash", os.path.join(repo_dir, "run_all_monitors_early.sh")],
-                "log": "run_all_monitors_early.log",
+                "name": "SharpAPI Morning Game Seeding & Upsert",
+                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "insert_sharpapi_games.py")],
+                "log": "insert_sharpapi_games.log",
             },
             {
                 "name": "Pikkit Import Today",
