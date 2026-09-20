@@ -252,20 +252,6 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                     handle_ml = parse_perc(away_data[9].text)
                     tickets_ml = parse_perc(away_data[10].text)
 
-                    # In combat sports (UFC/MMA), betting splits on VSiN are maintained via Circa.
-                    # Point spread is non-existent (lines are '-' and handle/tickets are dummy values).
-                    is_combat = (sport_id or "").upper() in ("UFC", "MMA")
-                    if is_combat and source == "DK":
-                        # Skip updating fake 0% DK spreads or polluting UFC with DK data
-                        continue
-
-                    if is_combat:
-                        # Spread/total does not exist for UFC/MMA, preserve NULLs rather than dummy 50% or 0%
-                        tickets_rl = None
-                        handle_rl = None
-                        tickets_total = None
-                        handle_total = None
-
                     if source == "DK":
                         line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
                         if not dry_run:
@@ -416,23 +402,18 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
             print(f"  [Tab {idx+1}] Skipping {url}: No betting splits tables found in DOM.")
             continue
 
-        # Determine source strictly by checking URL query parameters for CIRCA:
-        # If the URL contains source=CIRCA or bookid=circa (case-insensitive), it is CIRCA; else DK.
-        url_lower = url.lower()
-        if "source=circa" in url_lower or "bookid=circa" in url_lower:
-            source = "CIRCA"
-        elif "source=dk" in url_lower or "bookid=dk" in url_lower:
-            source = "DK"
-        else:
-            source = "CIRCA" if "circa" in url_lower else "DK"
-
-        # If a tab happens to be a DK UFC/MMA tab, skip it because combat sports splits on VSiN are maintained via Circa
-        if source == "DK" and ("sport=ufc" in url_lower or "sport=mma" in url_lower):
-            print(f"  [Tab {idx+1}] Skipping {url}: Combat sports (UFC/MMA) splits on VSiN are maintained via Circa.")
-            continue
-
         parsed_url = urllib.parse.urlparse(url)
         qs = urllib.parse.parse_qs(parsed_url.query)
+
+        # Determine source by checking URL:
+        # If the URL contains source=CIRCA (case-insensitive), it is CIRCA.
+        # If source=DK or source is left out, it is DK.
+        url_lower = url.lower()
+        source_param = qs.get("source", [""])[0].upper()
+        if "CIRCA" in source_param or "source=circa" in url_lower:
+            source = "CIRCA"
+        else:
+            source = "DK"
 
         raw_sport = qs.get("sport", [""])[0].upper()
         if raw_sport:
