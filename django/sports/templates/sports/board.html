@@ -112,6 +112,67 @@
     border-bottom: 1px solid rgba(168, 85, 247, 0.25) !important;
 }
 
+.vsin-collapsible {
+    margin-top: 0.35rem !important;
+    position: relative !important;
+}
+
+.vsin-collapsible-body {
+    max-height: 125px !important;
+    overflow: hidden !important;
+    position: relative !important;
+    transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.vsin-collapsible:not(.is-expanded) .vsin-collapsible-body:not(.no-fade) {
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%) !important;
+    -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%) !important;
+}
+
+.vsin-collapsible.is-expanded .vsin-collapsible-body {
+    max-height: 2500px !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+}
+
+.vsin-toggle-expand {
+    width: 100% !important;
+    margin-top: 5px !important;
+    padding: 3px 8px !important;
+    font-size: 0.67rem !important;
+    font-weight: 750 !important;
+    color: #d8b4fe !important;
+    background: rgba(147, 51, 234, 0.16) !important;
+    border: 1px solid rgba(168, 85, 247, 0.38) !important;
+    border-radius: 4px !important;
+    cursor: pointer !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    line-height: 1.25 !important;
+    transition: all 0.18s ease !important;
+    user-select: none !important;
+    box-sizing: border-box !important;
+}
+
+.vsin-toggle-expand:hover {
+    background: rgba(147, 51, 234, 0.32) !important;
+    border-color: #c084fc !important;
+    color: #ffffff !important;
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.35) !important;
+}
+
+.vsin-toggle-expand:active {
+    transform: scale(0.98) !important;
+}
+
+.vsin-toggle-icon {
+    font-size: 0.72rem !important;
+    transition: transform 0.2s ease !important;
+    display: inline-block !important;
+}
+
 .vsin-pick-list {
     margin-top: 0.25rem !important;
     display: flex !important;
@@ -565,6 +626,40 @@ function onSportChange(selectEl) {
     selectBoardSport(selectEl.value);
 }
 
+function toggleVsinExpand(btn) {
+    if (!btn) return;
+    const container = btn.closest('.vsin-collapsible');
+    if (!container) return;
+    const isExpanded = container.classList.toggle('is-expanded');
+    const count = btn.getAttribute('data-vsin-count') || '';
+    const textSpan = btn.querySelector('.vsin-toggle-text');
+    const iconSpan = btn.querySelector('.vsin-toggle-icon');
+    if (isExpanded) {
+        if (textSpan) textSpan.textContent = 'See less';
+        if (iconSpan) iconSpan.textContent = '▴';
+        btn.setAttribute('aria-expanded', 'true');
+    } else {
+        if (textSpan) textSpan.textContent = count ? `See more (${count})` : 'See more';
+        if (iconSpan) iconSpan.textContent = '▾';
+        btn.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function checkVsinCollapsibles() {
+    document.querySelectorAll('.vsin-collapsible').forEach(el => {
+        const body = el.querySelector('.vsin-collapsible-body');
+        const btn = el.querySelector('.vsin-toggle-expand');
+        if (!body) return;
+        if (body.scrollHeight <= 128) {
+            if (btn) btn.style.display = 'none';
+            body.classList.add('no-fade');
+        } else {
+            if (btn) btn.style.display = '';
+            body.classList.remove('no-fade');
+        }
+    });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     const filterForm = document.getElementById('board-filter-form');
     if (filterForm) {
@@ -572,6 +667,7 @@ document.addEventListener('DOMContentLoaded', function() {
             showBoardLoading();
         });
     }
+    checkVsinCollapsibles();
 });
 
 function triggerRefreshScores(btn) {
@@ -937,40 +1033,52 @@ function triggerRefreshScores(btn) {
                                 {% elif row.pk_id %}
                                     <div class="metric-detail">PK {{ row.pk_id }}</div>
                                 {% endif %}
-                                {% if row.vsin_side_picks_grouped %}
-                                    <div class="vsin-pick-list">
-                                        <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
-                                        {% for pick in row.vsin_side_picks_grouped %}
-                                            <div class="vsin-pick-item">
-                                                {% if pick.experts_count > 1 %}
-                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                                {% else %}
-                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                                {% endif %}
-                                                <span class="vsin-text">{{ pick.text }}</span>
-                                                {% if pick.score %}
-                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                                {% endif %}
-                                            </div>
-                                        {% endfor %}
-                                    </div>
-                                {% endif %}
-                                {% if row.vsin_total_picks_grouped %}
-                                    <div class="vsin-pick-list">
-                                        <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
-                                        {% for pick in row.vsin_total_picks_grouped %}
-                                            <div class="vsin-pick-item">
-                                                {% if pick.experts_count > 1 %}
-                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                                {% else %}
-                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                                {% endif %}
-                                                <span class="vsin-text">{{ pick.text }}</span>
-                                                {% if pick.score %}
-                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                                {% endif %}
-                                            </div>
-                                        {% endfor %}
+                                {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
+                                    <div class="vsin-collapsible" id="vsin-collapsible-{{ row.id }}">
+                                        <div class="vsin-collapsible-body">
+                                            {% if row.vsin_side_picks_grouped %}
+                                                <div class="vsin-pick-list">
+                                                    <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
+                                                    {% for pick in row.vsin_side_picks_grouped %}
+                                                        <div class="vsin-pick-item">
+                                                            {% if pick.experts_count > 1 %}
+                                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                            {% else %}
+                                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                            {% endif %}
+                                                            <span class="vsin-text">{{ pick.text }}</span>
+                                                            {% if pick.score %}
+                                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                            {% if row.vsin_total_picks_grouped %}
+                                                <div class="vsin-pick-list">
+                                                    <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
+                                                    {% for pick in row.vsin_total_picks_grouped %}
+                                                        <div class="vsin-pick-item">
+                                                            {% if pick.experts_count > 1 %}
+                                                                <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                            {% else %}
+                                                                <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                            {% endif %}
+                                                            <span class="vsin-text">{{ pick.text }}</span>
+                                                            {% if pick.score %}
+                                                                <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                        </div>
+                                        {% if row.vsin_count > 2 %}
+                                            <button type="button" class="vsin-toggle-expand" data-vsin-count="{{ row.vsin_count }}" onclick="toggleVsinExpand(this)" aria-expanded="false" title="Expand {{ row.vsin_count }} VSiN picks">
+                                                <span class="vsin-toggle-text">See more ({{ row.vsin_count }})</span>
+                                                <span class="vsin-toggle-icon">▾</span>
+                                            </button>
+                                        {% endif %}
                                     </div>
                                 {% endif %}
                             {% endif %}
@@ -1163,40 +1271,52 @@ function triggerRefreshScores(btn) {
                     </div>
                     {% endif %}
                     {% if not is_public_paid %}
-                    {% if row.vsin_side_picks_grouped %}
-                        <div class="vsin-pick-list">
-                            <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
-                            {% for pick in row.vsin_side_picks_grouped %}
-                                <div class="vsin-pick-item">
-                                    {% if pick.experts_count > 1 %}
-                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                    {% else %}
-                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                    {% endif %}
-                                    <span class="vsin-text">{{ pick.text }}</span>
-                                    {% if pick.score %}
-                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                    {% endif %}
-                                </div>
-                            {% endfor %}
-                        </div>
-                    {% endif %}
-                    {% if row.vsin_total_picks_grouped %}
-                        <div class="vsin-pick-list">
-                            <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
-                            {% for pick in row.vsin_total_picks_grouped %}
-                                <div class="vsin-pick-item">
-                                    {% if pick.experts_count > 1 %}
-                                        <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
-                                    {% else %}
-                                        <span class="vsin-expert">{{ pick.expert_label }}</span>
-                                    {% endif %}
-                                    <span class="vsin-text">{{ pick.text }}</span>
-                                    {% if pick.score %}
-                                        <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
-                                    {% endif %}
-                                </div>
-                            {% endfor %}
+                    {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
+                        <div class="vsin-collapsible" id="vsin-collapsible-mobile-{{ row.id }}">
+                            <div class="vsin-collapsible-body">
+                                {% if row.vsin_side_picks_grouped %}
+                                    <div class="vsin-pick-list">
+                                        <div class="vsin-column-header">Sides ({{ row.vsin_side_picks|length }})</div>
+                                        {% for pick in row.vsin_side_picks_grouped %}
+                                            <div class="vsin-pick-item">
+                                                {% if pick.experts_count > 1 %}
+                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                {% else %}
+                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                {% endif %}
+                                                <span class="vsin-text">{{ pick.text }}</span>
+                                                {% if pick.score %}
+                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                {% endif %}
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                                {% if row.vsin_total_picks_grouped %}
+                                    <div class="vsin-pick-list">
+                                        <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
+                                        {% for pick in row.vsin_total_picks_grouped %}
+                                            <div class="vsin-pick-item">
+                                                {% if pick.experts_count > 1 %}
+                                                    <span class="vsin-expert vsin-expert-group" title="{{ pick.experts_csv }}">{{ pick.expert_label }}<span class="vsin-experts-tooltip">{{ pick.experts_csv }}</span></span>
+                                                {% else %}
+                                                    <span class="vsin-expert">{{ pick.expert_label }}</span>
+                                                {% endif %}
+                                                <span class="vsin-text">{{ pick.text }}</span>
+                                                {% if pick.score %}
+                                                    <span class="vsin-ai-badge" title="AI Score: {{ pick.score }}">AI {{ pick.score|floatformat:0 }}</span>
+                                                {% endif %}
+                                            </div>
+                                        {% endfor %}
+                                    </div>
+                                {% endif %}
+                            </div>
+                            {% if row.vsin_count > 2 %}
+                                <button type="button" class="vsin-toggle-expand" data-vsin-count="{{ row.vsin_count }}" onclick="toggleVsinExpand(this)" aria-expanded="false" title="Expand {{ row.vsin_count }} VSiN picks">
+                                    <span class="vsin-toggle-text">See more ({{ row.vsin_count }})</span>
+                                    <span class="vsin-toggle-icon">▾</span>
+                                </button>
+                            {% endif %}
                         </div>
                     {% endif %}
                     {% endif %}

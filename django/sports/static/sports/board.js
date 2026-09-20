@@ -551,8 +551,43 @@ function initBoardSearch() {
     }
 }
 
+function toggleVsinExpand(btn) {
+    if (!btn) return;
+    const container = btn.closest('.vsin-collapsible');
+    if (!container) return;
+    const isExpanded = container.classList.toggle('is-expanded');
+    const count = btn.getAttribute('data-vsin-count') || '';
+    const textSpan = btn.querySelector('.vsin-toggle-text');
+    const iconSpan = btn.querySelector('.vsin-toggle-icon');
+    if (isExpanded) {
+        if (textSpan) textSpan.textContent = 'See less';
+        if (iconSpan) iconSpan.textContent = '▴';
+        btn.setAttribute('aria-expanded', 'true');
+    } else {
+        if (textSpan) textSpan.textContent = count ? `See more (${count})` : 'See more';
+        if (iconSpan) iconSpan.textContent = '▾';
+        btn.setAttribute('aria-expanded', 'false');
+    }
+}
+
+function checkVsinCollapsibles() {
+    document.querySelectorAll('.vsin-collapsible').forEach(el => {
+        const body = el.querySelector('.vsin-collapsible-body');
+        const btn = el.querySelector('.vsin-toggle-expand');
+        if (!body) return;
+        if (body.scrollHeight <= 128) {
+            if (btn) btn.style.display = 'none';
+            body.classList.add('no-fade');
+        } else {
+            if (btn) btn.style.display = '';
+            body.classList.remove('no-fade');
+        }
+    });
+}
+
 document.addEventListener("DOMContentLoaded", function() {
     updateInMemoryPagination();
     initBoardSearch();
+    checkVsinCollapsibles();
 });
 

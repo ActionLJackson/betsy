@@ -716,6 +716,67 @@ select {
     border-bottom: 1px solid rgba(168, 85, 247, 0.25);
 }
 
+.vsin-collapsible {
+    margin-top: 0.35rem;
+    position: relative;
+}
+
+.vsin-collapsible-body {
+    max-height: 125px;
+    overflow: hidden;
+    position: relative;
+    transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.vsin-collapsible:not(.is-expanded) .vsin-collapsible-body:not(.no-fade) {
+    mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 28px), transparent 100%);
+}
+
+.vsin-collapsible.is-expanded .vsin-collapsible-body {
+    max-height: 2500px;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+}
+
+.vsin-toggle-expand {
+    width: 100%;
+    margin-top: 5px;
+    padding: 3px 8px;
+    font-size: 0.67rem;
+    font-weight: 750;
+    color: #d8b4fe;
+    background: rgba(147, 51, 234, 0.16);
+    border: 1px solid rgba(168, 85, 247, 0.38);
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    line-height: 1.25;
+    transition: all 0.18s ease;
+    user-select: none;
+    box-sizing: border-box;
+}
+
+.vsin-toggle-expand:hover {
+    background: rgba(147, 51, 234, 0.32);
+    border-color: #c084fc;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(168, 85, 247, 0.35);
+}
+
+.vsin-toggle-expand:active {
+    transform: scale(0.98);
+}
+
+.vsin-toggle-icon {
+    font-size: 0.72rem;
+    transition: transform 0.2s ease;
+    display: inline-block;
+}
+
 .vsin-pick-list {
     margin-top: 0.25rem;
     display: flex;
