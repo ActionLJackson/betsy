@@ -287,6 +287,10 @@ def run_live_in_play_analysis(live_analysis_id):
         if not analysis_text:
             raise ValueError(f"No analysis text returned from {provider}.")
 
+        if not LiveInPlayAnalysis.objects.filter(id=live_analysis_id).exists():
+            logger.info(f"[live_in_play] Analysis {live_analysis_id} was removed; skipping save.")
+            return
+
         live_obj.analysis_text = analysis_text
         live_obj.chat_url = chat_url
         live_obj.status = LiveInPlayAnalysis.STATUS_COMPLETE
@@ -296,9 +300,13 @@ def run_live_in_play_analysis(live_analysis_id):
 
     except Exception as exc:
         logger.exception(f"[live_in_play] Error running analysis {live_analysis_id}: {exc}")
-        live_obj.status = LiveInPlayAnalysis.STATUS_FAILED
-        live_obj.error_message = str(exc)
-        live_obj.save(update_fields=["status", "error_message", "updated_at"])
+        if LiveInPlayAnalysis.objects.filter(id=live_analysis_id).exists():
+            live_obj.status = LiveInPlayAnalysis.STATUS_FAILED
+            live_obj.error_message = str(exc)
+            try:
+                live_obj.save(update_fields=["status", "error_message", "updated_at"])
+            except Exception:
+                pass
 
 
 def extract_clean_response(text, prompt=None):
