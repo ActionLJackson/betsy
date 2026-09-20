@@ -3092,7 +3092,9 @@ class LiveInPlayTests(TestCase):
     def setUp(self):
         from sports.models import UserProfile
         self.user = User.objects.create_user(username="inplay_vip_user", password="secret_password", email="inplay@example.com")
-        UserProfile.objects.create(user=self.user, role="VIP")
+        profile, _ = UserProfile.objects.get_or_create(user=self.user)
+        profile.role = "VIP"
+        profile.save()
         self.snapshot = GameAnalysisSnapshot.objects.create(
             sports_data_id=987654,
             market="moneyline",
