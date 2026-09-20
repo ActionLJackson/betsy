@@ -204,12 +204,26 @@ def save_and_verify_cookies(driver):
     # Test pure requests.get()
     cookie_dict = {c["name"]: c["value"] for c in raw_cookies if isinstance(c, dict) and "name" in c and "value" in c}
     headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Host": "data.vsin.com",
+        "Connection": "keep-alive",
+        "Upgrade-Insecure-Requests": "1",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-User": "?1",
+        "Sec-Fetch-Dest": "document",
+        "sec-ch-ua": '"Google Chrome";v="153", "Chromium";v="153", "Not?A_Brand";v="24"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"macOS"',
         "Referer": "https://data.vsin.com/",
+        "Accept-Encoding": "gzip, deflate",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cache-Control": "max-age=0",
+        "Priority": "u=0, i",
     }
     print("[vsin-login] Testing HTTP requests fast path with saved cookies...")
-    res = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookie_dict, headers=headers, timeout=12)
+    res = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookie_dict, headers=headers, timeout=15)
     print(f"[vsin-login] HTTP Response Status: {res.status_code} ({len(res.content):,} bytes)")
 
     has_table = "<table" in res.text.lower() or "vsinexpertid=" in res.text.lower() or "sp-table" in res.text.lower()

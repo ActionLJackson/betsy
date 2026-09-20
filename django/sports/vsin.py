@@ -439,8 +439,8 @@ def start_background_vsin_scheduler():
                 if is_vsin_paused():
                     print("[vsin-cron] VSiN requests temporarily PAUSED until 11:00 PM EDT (throttled). Skipping picks refresh.", flush=True)
                 else:
-                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack)...", flush=True)
-                    refresh_vsin_picks_with_slack(post_to_slack=True)
+                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
+                    refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
 
@@ -1124,14 +1124,46 @@ def get_vsin_slack_client():
     return None
 
 
-def refresh_vsin_picks_with_slack(post_to_slack=True):
+def get_vsin_chrome_headers():
+    """
+    Returns realistic modern Google Chrome browser headers to avoid detection as a headless bot.
+    Includes full Client Hints (sec-ch-ua), navigation fetch metadata (Sec-Fetch-*),
+    platform, and standard headers for macOS Chrome.
+    """
+    return {
+        "Host": "data.vsin.com",
+        "Connection": "keep-alive",
+        "Upgrade-Insecure-Requests": "1",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-User": "?1",
+        "Sec-Fetch-Dest": "document",
+        "sec-ch-ua": '"Google Chrome";v="153", "Chromium";v="153", "Not?A_Brand";v="24"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"macOS"',
+        "Referer": "https://data.vsin.com/",
+        "Accept-Encoding": "gzip, deflate",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cache-Control": "max-age=0",
+        "Priority": "u=0, i",
+    }
+
+
+def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sleep=60, max_sleep=300):
     """
     Refreshes VSiN picks by downloading latest active picks, converting to markdown,
     storing/updating picks in temp.picks database table, and optionally posting new picks
     to #ai-service-plays while tracking prop outcomes from the VSiN site.
+
+    If random_sleep is True (or VSIN_RANDOM_SLEEP env is set), sleeps a random duration
+    between min_sleep and max_sleep (1-5m / 60-300s) before issuing the request,
+    preventing predictable requests on exact 0/15/30/45 slot boundaries.
     """
     import subprocess
     import sys
+    import time
     from datetime import datetime, timedelta
     import psycopg2
 
@@ -1141,24 +1173,44 @@ def refresh_vsin_picks_with_slack(post_to_slack=True):
     os.makedirs(repo_dir / "selenium", exist_ok=True)
     os.makedirs(repo_dir / "todays_splits", exist_ok=True)
 
+    # Random jitter sleep from 1-5 minutes (60-300 seconds) before issuing the request
+    # so requests do not strictly land on the 0/15/30/45 minute mark
+    should_sleep = random_sleep or os.environ.get("VSIN_RANDOM_SLEEP") in ("1", "true", "yes")
+    if should_sleep:
+        import random
+        sleep_secs = random.randint(min_sleep, max_sleep)
+        print(f"[vsin] Random delay before request: sleeping {sleep_secs}s ({sleep_secs / 60:.1f}m) to avoid fixed 0/15/30/45 timing...", flush=True)
+        time.sleep(sleep_secs)
+
     # 1. Direct requests fast path using saved cookies (no chromedriver/browser needed)
     fetched_direct = False
-    cookie_path = repo_dir / "vsin_cookies.pkl"
-    if cookie_path.exists():
+    cookie_pkl = repo_dir / "vsin_cookies.pkl"
+    cookie_json = repo_dir / "vsin_cookies.json"
+    cookies = {}
+    if cookie_pkl.exists():
         try:
             import pickle
-            import gzip
-            import requests
-            with open(cookie_path, "rb") as f:
+            with open(cookie_pkl, "rb") as f:
                 c_list = pickle.load(f)
                 cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+        except Exception as e:
+            print(f"[vsin] Cookie PKL load warning: {e}")
+    if not cookies and cookie_json.exists():
+        try:
+            import json
+            with open(cookie_json, "r") as f:
+                c_list = json.load(f)
+                cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+        except Exception as e:
+            print(f"[vsin] Cookie JSON load warning: {e}")
 
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                "Referer": "https://data.vsin.com/",
-            }
-            resp = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookies, headers=headers, timeout=12)
+    if cookies:
+        try:
+            import gzip
+            import requests
+
+            headers = get_vsin_chrome_headers()
+            resp = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookies, headers=headers, timeout=15)
             if resp.status_code == 200 and len(resp.content) > 100:
                 raw_lower = resp.text.lower()
                 if "<table" in raw_lower or "vsinexpertid=" in raw_lower or "sp-table" in raw_lower:

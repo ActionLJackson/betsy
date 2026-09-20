@@ -17,14 +17,19 @@ import requests
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
+COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
 
 # Ensure command line arguments exist
 use_stealth = "--stealth" in sys.argv
 if use_stealth:
     sys.argv.remove("--stealth")
 
+random_sleep = "--random-sleep" in sys.argv
+if random_sleep:
+    sys.argv.remove("--random-sleep")
+
 if len(sys.argv) < 3:
-    print("Usage: python test_dk_gz_cookie.py <url> <output_gz_file> [port]")
+    print("Usage: python test_dk_gz_cookie.py <url> <output_gz_file> [port] [--random-sleep] [--stealth]")
     sys.exit(1)
 
 target_url = sys.argv[1]
@@ -33,6 +38,13 @@ port = sys.argv[3] if len(sys.argv) > 3 else "9222"
 
 if os.path.dirname(output_file):
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
+
+# Random jitter sleep from 1-5 minutes (60-300 seconds) before issuing the request
+if random_sleep or os.environ.get("VSIN_RANDOM_SLEEP") in ("1", "true", "yes"):
+    import random
+    sleep_secs = random.randint(60, 300)
+    print(f"[vsin-cookie] Random sleep before request: waiting {sleep_secs}s ({sleep_secs / 60:.1f}m) to avoid fixed 0/15/30/45 timing...")
+    time.sleep(sleep_secs)
 
 
 def save_output_content(content_bytes: bytes, output_path: str):
@@ -55,27 +67,59 @@ def save_output_content(content_bytes: bytes, output_path: str):
         pass
 
 
-def try_requests_fast_path(url: str, output_path: str) -> bool:
-    """Attempts to fetch URL using requests and saved cookies."""
-    if not os.path.exists(COOKIE_PATH):
-        return False
-
-    try:
-        with open(COOKIE_PATH, "rb") as f:
-            c_list = pickle.load(f)
-            cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
-    except Exception:
-        return False
-
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
+def get_chrome_headers() -> dict:
+    """Returns modern desktop Chrome browser headers to avoid detection as a headless bot."""
+    return {
+        "Host": "data.vsin.com",
+        "Connection": "keep-alive",
+        "Upgrade-Insecure-Requests": "1",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-User": "?1",
+        "Sec-Fetch-Dest": "document",
+        "sec-ch-ua": '"Google Chrome";v="153", "Chromium";v="153", "Not?A_Brand";v="24"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"macOS"',
         "Referer": "https://data.vsin.com/",
+        "Accept-Encoding": "gzip, deflate",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Cache-Control": "max-age=0",
+        "Priority": "u=0, i",
     }
 
+
+def load_vsin_cookies() -> dict:
+    """Loads cookies from vsin_cookies.pkl or falls back to vsin_cookies.json."""
+    if os.path.exists(COOKIE_PATH):
+        try:
+            with open(COOKIE_PATH, "rb") as f:
+                c_list = pickle.load(f)
+                return {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+        except Exception:
+            pass
+    if os.path.exists(COOKIE_JSON_PATH):
+        try:
+            import json
+            with open(COOKIE_JSON_PATH, "r") as f:
+                c_list = json.load(f)
+                return {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
+        except Exception:
+            pass
+    return {}
+
+
+def try_requests_fast_path(url: str, output_path: str) -> bool:
+    """Attempts to fetch URL using requests and saved cookies."""
+    cookies = load_vsin_cookies()
+    if not cookies:
+        return False
+
+    headers = get_chrome_headers()
+
     try:
-        resp = requests.get(url, cookies=cookies, headers=headers, timeout=12)
+        resp = requests.get(url, cookies=cookies, headers=headers, timeout=15)
         if resp.status_code == 200 and len(resp.content) > 100:
             text_lower = resp.text.lower()
             if "sp-table-wrap" in resp.text or "<table" in text_lower or "picks" in url.lower() or "sp-league" in text_lower or "view=all" in url.lower():
@@ -102,6 +146,10 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 chrome_options = Options()
 chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+chrome_options.add_argument("--disable-blink-features=AutomationControlled")
+chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
+chrome_options.add_experimental_option("useAutomationExtension", False)
+chrome_options.add_argument("user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36")
 
 driver = None
 if use_stealth:
