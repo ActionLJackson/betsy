@@ -106,6 +106,9 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
             # Exclude python, bash, or watchdog wrapper scripts
             if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh"):
                 continue
+            # Specifically protect persistent remote debugging Chrome session and its profile
+            if "--remote-debugging-port=" in args or "/tmp/chrome-profile" in args:
+                continue
             chrome_procs[pid] = {
                 "pid": pid,
                 "ppid": ppid,
@@ -142,6 +145,13 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
                 to_terminate.add(pid)
                 added = True
 
+    # Safety assertion: Never terminate any process associated with debugging port or chrome-profile
+    to_terminate = {
+        pid for pid in to_terminate
+        if "--remote-debugging-port=" not in chrome_procs[pid]["args"]
+        and "/tmp/chrome-profile" not in chrome_procs[pid]["args"]
+    }
+
     cleaned = [chrome_procs[pid] for pid in sorted(to_terminate)]
 
     if dry_run:
@@ -175,6 +185,167 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
         file=sys.stderr
     )
     return cleaned
+
+
+def is_chrome_debugger_responsive(port=9222, timeout=2.0):
+    """Check if Chrome is responsive on the remote debugging port."""
+    url = f"http://127.0.0.1:{port}/json/version"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "betsy-watchdog"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8"))
+                return True, data.get("Browser", "Google Chrome")
+    except Exception:
+        pass
+    return False, None
+
+
+def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
+    """Remove stale SingletonLock/SingletonSocket if target PID is dead."""
+    lock_file = os.path.join(profile_dir, "SingletonLock")
+    if os.path.islink(lock_file) or os.path.exists(lock_file):
+        try:
+            target = os.readlink(lock_file)
+            parts = target.split("-")
+            target_pid = int(parts[-1])
+            os.kill(target_pid, 0)
+        except (ValueError, IndexError, ProcessLookupError, PermissionError, OSError):
+            for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+                p = os.path.join(profile_dir, name)
+                try:
+                    if os.path.islink(p) or os.path.exists(p):
+                        os.unlink(p)
+                except Exception:
+                    pass
+
+
+def check_and_restore_chrome(port=9222, auto_restore=True, dry_run=False):
+    """
+    Checks whether the Chrome remote debugging session is running on `port` (default 9222).
+    If unresponsive or crashed, kills any hung zombie process on that port, removes stale locks,
+    and restores it via `source open_chrome_linux.sh`.
+    """
+    responsive, browser = is_chrome_debugger_responsive(port=port)
+    if responsive:
+        return {
+            "running": True,
+            "port": port,
+            "browser": browser,
+            "restored": False,
+            "error": None,
+        }
+
+    if not auto_restore:
+        return {
+            "running": False,
+            "port": port,
+            "browser": None,
+            "restored": False,
+            "error": f"Chrome remote debugging port {port} is not responding",
+        }
+
+    if dry_run:
+        print(f"[watchdog] [dry-run] Chrome is down on port {port}. Would execute 'source open_chrome_linux.sh' to restore.")
+        return {
+            "running": False,
+            "port": port,
+            "browser": None,
+            "restored": False,
+            "error": "Chrome is down (dry-run)",
+        }
+
+    # Terminate any dead or hung Chrome processes specifically bound to this debug port
+    try:
+        res = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True, timeout=5)
+        for line in res.stdout.splitlines():
+            if f"--remote-debugging-port={port}" in line and "betsy_watchdog" not in line:
+                parts = line.strip().split()
+                if parts:
+                    try:
+                        p = int(parts[0])
+                        os.kill(p, signal.SIGTERM)
+                    except Exception:
+                        pass
+        time.sleep(0.5)
+    except Exception:
+        pass
+
+    # Clear stale locks in profile directory
+    clear_stale_chrome_locks("/tmp/chrome-profile")
+
+    # Locate restore script (open_chrome_linux.sh or open_chrome.sh)
+    script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
+    script_path = os.path.join(REPO_DIR, script_name)
+    if not os.path.exists(script_path):
+        script_path = os.path.join(REPO_DIR, "open_chrome_linux.sh")
+
+    if not os.path.exists(script_path):
+        err = f"Restore script {script_path} does not exist"
+        print(f"[watchdog] Error: {err}", file=sys.stderr)
+        return {
+            "running": False,
+            "port": port,
+            "browser": None,
+            "restored": False,
+            "error": err,
+        }
+
+    # Ensure DISPLAY and XAUTHORITY are populated for GUI/X11 environment (especially under cron)
+    env = os.environ.copy()
+    if "DISPLAY" not in env or not env["DISPLAY"]:
+        env["DISPLAY"] = ":0"
+    if "XAUTHORITY" not in env or not env["XAUTHORITY"]:
+        default_xauth = os.path.expanduser("~/.Xauthority")
+        if os.path.exists(default_xauth):
+            env["XAUTHORITY"] = default_xauth
+
+    log_path = "/tmp/chrome_launch.log"
+    try:
+        with open(log_path, "a") as log_f:
+            subprocess.Popen(
+                ["bash", "-c", f"source '{script_path}'"],
+                cwd=REPO_DIR,
+                env=env,
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+    except Exception as exc:
+        err = f"Failed to execute 'source {script_name}': {exc}"
+        print(f"[watchdog] Error restoring Chrome: {err}", file=sys.stderr)
+        return {
+            "running": False,
+            "port": port,
+            "browser": None,
+            "restored": False,
+            "error": err,
+        }
+
+    # Wait up to 5 seconds for Chrome to initialize and respond on the debugging port
+    for _ in range(10):
+        time.sleep(0.5)
+        responsive, browser = is_chrome_debugger_responsive(port=port)
+        if responsive:
+            print(
+                f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Restored Chrome remote debugging session on port {port} ({browser}) via 'source {script_name}'.",
+                file=sys.stderr
+            )
+            return {
+                "running": True,
+                "port": port,
+                "browser": browser,
+                "restored": True,
+                "error": None,
+            }
+
+    return {
+        "running": False,
+        "port": port,
+        "browser": None,
+        "restored": False,
+        "error": f"Chrome launched via 'source {script_name}' but did not respond on port {port} within 5s (check {log_path})",
+    }
 
 
 def get_system_metrics():
@@ -537,7 +708,7 @@ def get_endpoint_metrics():
     return results
 
 
-def evaluate_warnings(system, pg, cron_logs, endpoints):
+def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
     """Evaluates all metrics and identifies actionable warnings."""
     warnings = []
 
@@ -658,6 +829,23 @@ def evaluate_warnings(system, pg, cron_logs, endpoints):
                 "message": f"⚠️ WEB LATENCY: Endpoint '{ep_name}' slow response time ({res['latency_ms']}ms).",
             })
 
+    # 7. Chrome remote debugger warnings
+    if chrome_status:
+        if not chrome_status.get("running"):
+            warnings.append({
+                "key": "chrome:debugger_down",
+                "level": "critical",
+                "category": "chrome",
+                "message": f"CRITICAL: Chrome remote debugging session on port {chrome_status.get('port', 9222)} is DOWN and failed to restore ({chrome_status.get('error')}).",
+            })
+        elif chrome_status.get("restored"):
+            warnings.append({
+                "key": f"chrome:restored:{int(time.time() // 1800)}",
+                "level": "warning",
+                "category": "chrome",
+                "message": f"⚠️ RECOVERED: Chrome remote debugging session on port {chrome_status.get('port', 9222)} crashed or shut down; automatically restored via 'source open_chrome_linux.sh'.",
+            })
+
     return warnings
 
 
@@ -743,12 +931,15 @@ def run_watchdog(cron_mode=True, dry_run=False):
     # Clean up any leftover orphaned Chrome sessions (silent, no Slack alert)
     cleaned_chrome = cleanup_orphaned_chrome_sessions(dry_run=dry_run)
 
+    # Check Chrome remote debugging session and auto-restore if down
+    chrome_status = check_and_restore_chrome(port=9222, auto_restore=True, dry_run=dry_run)
+
     system = get_system_metrics()
     pg = get_postgres_metrics()
     cron_logs = get_cron_and_log_metrics()
     endpoints = get_endpoint_metrics()
 
-    warnings = evaluate_warnings(system, pg, cron_logs, endpoints)
+    warnings = evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
 
     dispatched = []
     if cron_mode:
@@ -761,6 +952,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "postgres": pg,
         "cron_and_logs": cron_logs,
         "endpoints": endpoints,
+        "chrome_status": chrome_status,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
         "chrome_cleanup": [
@@ -851,6 +1043,14 @@ def format_executive_summary(summary):
         svc_parts = [f"`{k}`: {v}" for k, v in svcs.items()]
         lines.append(f"- **Services:** {', '.join(svc_parts)}")
 
+    chrome_s = summary.get("chrome_status", {})
+    if chrome_s:
+        if chrome_s.get("running"):
+            restored_tag = " *(🔄 auto-restored this cycle)*" if chrome_s.get("restored") else ""
+            lines.append(f"- **Chrome Debugger (Port {chrome_s.get('port', 9222)}):** 🟢 Active ({chrome_s.get('browser', 'Google Chrome')}){restored_tag}")
+        else:
+            lines.append(f"- **Chrome Debugger (Port {chrome_s.get('port', 9222)}):** 🔴 DOWN ({chrome_s.get('error', 'Unresponsive')})")
+
     cron_errors = cron.get("cron_errors", [])
     web_errors = cron.get("web_errors", [])
     if cron_errors:
@@ -891,8 +1091,14 @@ def main():
     parser.add_argument("--test-slack", action="store_true", default=False, help="Send a test alert to #betsy-knn")
     parser.add_argument("--clear-late-alerts", action="store_true", default=False, help="Clear recorded late alert warnings from state")
     parser.add_argument("--clean-chrome", action="store_true", default=False, help="Clean up leftover orphaned Chrome processes")
+    parser.add_argument("--check-chrome", action="store_true", default=False, help="Check Chrome debugger on port 9222 and restore if down")
 
     args = parser.parse_args()
+
+    if args.check_chrome:
+        status = check_and_restore_chrome(port=9222, auto_restore=True, dry_run=args.dry_run)
+        print(json.dumps(status, indent=2))
+        return
 
     if args.clean_chrome:
         cleaned = cleanup_orphaned_chrome_sessions(dry_run=args.dry_run)
