@@ -226,26 +226,7 @@
 
 {% block content %}
 <section class="hero">
-    <div class="hero-brand-wrap">
-        <div class="hero-title-group">
-            <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
-            <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
-        </div>
-        {% if not is_beta %}
-        <p class="hero-copy">
-            {% if is_historical %}
-                Completed games with final scores and graded consensus gap outcomes.
-            {% else %}
-                {% if is_public_paid %}
-                    Multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
-                {% else %}
-                    Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
-                {% endif %}
-            {% endif %}
-        </p>
-        {% endif %}
-    </div>
-    <form id="board-filter-form" class="board-control-deck" method="get">
+    <form id="board-filter-form" class="board-filter-form" method="get">
         {% if is_vip_preview %}
             <input type="hidden" name="preview" value="vip">
         {% elif is_public_paid_preview %}
@@ -282,171 +263,200 @@
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
-        <!-- DECK ROW 1: Date Pills (Screenshot 2 style) & Real-Time Search Bar -->
-        <div class="deck-row deck-date-search-row">
-            <div class="date-pill-group" role="tablist" aria-label="Select Date Slate">
-                {% for pill in date_quick_pills %}
-                    <button type="button" class="date-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardDate('{{ pill.val }}')" title="{{ pill.label }} ({{ pill.sublabel }})">
-                        {% if pill.icon == 'football' %}
-                            <span class="date-icon">🏈</span>
-                        {% else %}
-                            <span class="date-icon">📅</span>
-                        {% endif %}
-                        <span class="date-label">{{ pill.label }}</span>
-                        {% if pill.sublabel %}<span class="date-sublabel">{{ pill.sublabel }}</span>{% endif %}
-                    </button>
-                {% endfor %}
-
-                <!-- Inline compact dropdown for custom / historical slates -->
-                <div class="date-dropdown-wrap">
-                    <select class="date-dropdown-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" title="More Dates / Custom Ranges">
-                        <option value="" disabled {% if not is_custom_date %}selected{% endif %}>📅 More Dates ▾</option>
-                        {% if is_historical %}
-                            {% for val, label in days_choices %}
-                                <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        {% else %}
-                            {% for iso_val, label_val in date_choices %}
-                                <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
-                            {% endfor %}
-                        {% endif %}
-                    </select>
+        <!-- TOP BAR: Brand / Title on Left & Prominent Search on Right -->
+        <div class="hero-top-bar">
+            <div class="hero-brand-wrap">
+                <div class="hero-title-group">
+                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
+                    <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
                 </div>
+                {% if not is_beta %}
+                <p class="hero-copy">
+                    {% if is_historical %}
+                        Completed games with final scores and graded consensus gap outcomes.
+                    {% else %}
+                        {% if is_public_paid %}
+                            Multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
+                        {% else %}
+                            Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+                        {% endif %}
+                    {% endif %}
+                </p>
+                {% endif %}
             </div>
 
-            <!-- Instant Search Bar with shortcut hint and clear button -->
-            <div class="board-search-wrap">
-                <span class="board-search-icon" aria-hidden="true">🔍</span>
-                <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player... [/]" value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
-                <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
-                <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+            <!-- Prominent Search Bar with shortcut hint and clear button -->
+            <div class="hero-search-prominent">
+                <div class="board-search-wrap">
+                    <span class="board-search-icon" aria-hidden="true">🔍</span>
+                    <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player... [/]" value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
+                    <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
+                    <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
+                </div>
             </div>
         </div>
 
-        <!-- DECK ROW 2: Sport Selector Cards (Screenshot 1 style in Betsy's color scheme) -->
-        <div class="deck-row deck-sport-row">
-            <div class="sport-deck-container">
-                <div class="sport-deck" role="tablist" aria-label="Select Sport">
-                    {% for card in sport_cards %}
-                        <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
-                            <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
-                                {% include "sports/icons/sport_icon.html" with icon=card.icon %}
-                            </span>
-                            <span class="sport-card-label">{{ card.label }}</span>
+        <!-- FULL-WIDTH CONTROL DECK -->
+        <div class="board-control-deck">
+            <!-- ROW 1: Sport Selector Cards -->
+            <div class="deck-row deck-sport-row">
+                <div class="sport-deck-container">
+                    <div class="sport-deck" role="tablist" aria-label="Select Sport">
+                        {% for card in sport_cards %}
+                            <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
+                                <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
+                                    {% include "sports/icons/sport_icon.html" with icon=card.icon %}
+                                </span>
+                                <span class="sport-card-label">{{ card.label }}</span>
+                            </button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- ROW 2: Slates, Icon-Based Sorting & Refinements Toolbar -->
+            <div class="deck-row deck-controls-row">
+                <!-- Date Slates -->
+                <div class="date-pill-group" role="tablist" aria-label="Select Date Slate">
+                    {% for pill in date_quick_pills %}
+                        <button type="button" class="date-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardDate('{{ pill.val }}')" title="{{ pill.label }} ({{ pill.sublabel }})">
+                            {% if pill.icon == 'football' %}
+                                <span class="date-icon">🏈</span>
+                            {% else %}
+                                <span class="date-icon">📅</span>
+                            {% endif %}
+                            <span class="date-label">{{ pill.label }}</span>
+                            {% if pill.sublabel %}<span class="date-sublabel">{{ pill.sublabel }}</span>{% endif %}
                         </button>
                     {% endfor %}
-                </div>
-            </div>
-        </div>
 
-        <!-- DECK ROW 3: Icon-Based Sorting (Top signals, Best values, VSiN, Health gap, Time) & Refinements -->
-        <div class="deck-row deck-sort-refine-row">
-            <div class="sort-pill-group" role="tablist" aria-label="Sort Games">
-                <span class="sort-group-label">Sort:</span>
-                {% for pill in sort_pills %}
-                    {% if pill.key != 'health' or pill.is_available %}
-                        <button type="button" class="sort-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardSort('{{ pill.key }}')" title="{{ pill.tooltip }}">
-                            {% if pill.icon == 'signal' %}
-                                <span class="sort-icon">⚡</span>
-                            {% elif pill.icon == 'value' %}
-                                <span class="sort-icon">💎</span>
-                            {% elif pill.icon == 'vsin' %}
-                                <span class="sort-icon">🎙️</span>
-                            {% elif pill.icon == 'health' %}
-                                <span class="sort-icon">🩺</span>
-                            {% elif pill.icon == 'time' %}
-                                <span class="sort-icon">⏰</span>
+                    <div class="date-dropdown-wrap">
+                        <select class="date-dropdown-select" onchange="{% if is_historical %}onDaysChange(this){% else %}onDateChange(this){% endif %}" title="More Dates / Custom Ranges">
+                            <option value="" disabled {% if not is_custom_date %}selected{% endif %}>📅 More Dates ▾</option>
+                            {% if is_historical %}
+                                {% for val, label in days_choices %}
+                                    <option value="{{ val }}" {% if val == selected_days %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            {% else %}
+                                {% for iso_val, label_val in date_choices %}
+                                    <option value="{{ iso_val }}" {% if iso_val == selected_date %}selected{% endif %}>{{ label_val }}</option>
+                                {% endfor %}
                             {% endif %}
-                            <span class="sort-label">{{ pill.label }}</span>
-                        </button>
-                    {% endif %}
-                {% endfor %}
-
-                <!-- More Sorts Dropdown -->
-                <div class="sort-dropdown-wrap">
-                    <select class="sort-dropdown-select" onchange="selectBoardSort(this.value)" title="More Sorting Options">
-                        <option value="" disabled {% if selected_sort in "individual_gap,per_source,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
-                        <option value="ai_score" {% if selected_sort == "ai_score" %}selected{% endif %}>🤖 Highest AI score</option>
-                        <option value="sides" {% if selected_sort == "sides" %}selected{% endif %}>↔️ Largest combined side gap</option>
-                        <option value="spread" {% if selected_sort == "spread" %}selected{% endif %}>📊 Largest spread gap</option>
-                        <option value="moneyline" {% if selected_sort == "moneyline" %}selected{% endif %}>💲 Largest moneyline gap</option>
-                        <option value="total" {% if selected_sort == "total" %}selected{% endif %}>↕️ Largest total gap</option>
-                        <option value="cash_majority" {% if selected_sort == "cash_majority" %}selected{% endif %}>💵 Combined cash majority vs 50%</option>
-                        <option value="total_combined" {% if selected_sort == "total_combined" %}selected{% endif %}>➕ Team total combined gap</option>
-                    </select>
+                        </select>
+                    </div>
                 </div>
-            </div>
 
-            <!-- Compact Secondary Controls: Sources, Thresholds, Refresh -->
-            <div class="refinements-group">
-                <label class="compact-filter-label" title="Minimum number of bookmaker sources">
-                    <span class="filter-tag">Sources:</span>
-                    <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
-                        {% for count in min_source_choices %}
-                            <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
-                        {% endfor %}
-                    </select>
-                </label>
+                <!-- Sort Pills -->
+                <div class="sort-pill-group" role="tablist" aria-label="Sort Games">
+                    <span class="sort-group-label">Sort:</span>
+                    {% for pill in sort_pills %}
+                        {% if pill.key != 'health' or pill.is_available %}
+                            <button type="button" class="sort-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardSort('{{ pill.key }}')" title="{{ pill.tooltip }}">
+                                {% if pill.icon == 'signal' %}
+                                    <span class="sort-icon">⚡</span>
+                                {% elif pill.icon == 'value' %}
+                                    <span class="sort-icon">💎</span>
+                                {% elif pill.icon == 'vsin' %}
+                                    <span class="sort-icon">🎙️</span>
+                                {% elif pill.icon == 'health' %}
+                                    <span class="sort-icon">🩺</span>
+                                {% elif pill.icon == 'time' %}
+                                    <span class="sort-icon">⏰</span>
+                                {% endif %}
+                                <span class="sort-label">{{ pill.label }}</span>
+                            </button>
+                        {% endif %}
+                    {% endfor %}
 
-                {% if is_historical %}
-                    <label class="compact-filter-label" title="Top Signals Gap Threshold">
-                        <span class="filter-tag">Gap:</span>
-                        <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
-                            {% for key, label in top_signal_choices %}
-                                <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
+                    <div class="sort-dropdown-wrap">
+                        <select class="sort-dropdown-select" onchange="selectBoardSort(this.value)" title="More Sorting Options">
+                            <option value="" disabled {% if selected_sort in "individual_gap,per_source,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
+                            <option value="ai_score" {% if selected_sort == "ai_score" %}selected{% endif %}>🤖 Highest AI score</option>
+                            <option value="sides" {% if selected_sort == "sides" %}selected{% endif %}>↔️ Largest combined side gap</option>
+                            <option value="spread" {% if selected_sort == "spread" %}selected{% endif %}>📊 Largest spread gap</option>
+                            <option value="moneyline" {% if selected_sort == "moneyline" %}selected{% endif %}>💲 Largest moneyline gap</option>
+                            <option value="total" {% if selected_sort == "total" %}selected{% endif %}>↕️ Largest total gap</option>
+                            <option value="cash_majority" {% if selected_sort == "cash_majority" %}selected{% endif %}>💵 Combined cash majority vs 50%</option>
+                            <option value="total_combined" {% if selected_sort == "total_combined" %}selected{% endif %}>➕ Team total combined gap</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Refinements: Sources + Dropdowns (Beta only) + Actions -->
+                <div class="refinements-group">
+                    <label class="compact-filter-label" title="Minimum number of bookmaker sources">
+                        <span class="filter-tag">Sources:</span>
+                        <select id="min-sources-select" name="min_sources" class="compact-select" onchange="submitBoardFilterForm(this)">
+                            {% for count in min_source_choices %}
+                                <option value="{{ count }}" {% if count == selected_min_sources %}selected{% endif %}>{{ count }}+</option>
                             {% endfor %}
                         </select>
                     </label>
-                    <label class="compact-filter-label" title="Combined Thresholds">
-                        <span class="filter-tag">Combined:</span>
-                        <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
-                            {% for key, label in top_threshold_choices %}
-                                <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                {% else %}
-                    <label class="compact-filter-label" title="Top Signals Threshold">
-                        <span class="filter-tag">Top Gap:</span>
-                        <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
-                            {% for key, label in top_threshold_choices %}
-                                <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                {% endif %}
 
-                <label class="compact-filter-label" title="Average Gap per Source">
-                    <span class="filter-tag">Avg/Src:</span>
-                    <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
-                        {% for key, label in per_source_threshold_choices %}
-                            <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
+                    {% if is_beta %}
+                        {% if is_historical %}
+                            <label class="compact-filter-label" title="Top Signals Gap Threshold">
+                                <span class="filter-tag">Gap:</span>
+                                <select name="thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                    {% for key, label in top_signal_choices %}
+                                        <option value="{{ key }}" {% if key == selected_thresh_key %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                            <label class="compact-filter-label" title="Combined Thresholds">
+                                <span class="filter-tag">Combined:</span>
+                                <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                    {% for key, label in top_threshold_choices %}
+                                        <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                        {% else %}
+                            <label class="compact-filter-label" title="Top Signals Threshold">
+                                <span class="filter-tag">Top Gap:</span>
+                                <select name="top_threshold" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                    {% for key, label in top_threshold_choices %}
+                                        <option value="{{ key }}" {% if key == selected_top_threshold %}selected{% endif %}>{{ label }}</option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                        {% endif %}
 
-                {% if is_beta %}
-                    <label class="compact-filter-label ai-accent-label" title="AI Model">
-                        <span class="filter-tag">🤖 Model:</span>
-                        <select name="ai_model" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
-                            {% for val, label in ai_model_choices %}
-                                <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                    <label class="compact-filter-label ai-accent-label" title="AI Threshold">
-                        <span class="filter-tag">🎯 Thresh:</span>
-                        <select name="ai_thresh" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
-                            {% for val, label in ai_thresh_choices %}
-                                <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                {% endif %}
+                        <label class="compact-filter-label" title="Average Gap per Source">
+                            <span class="filter-tag">Avg/Src:</span>
+                            <select name="per_source_thresh" class="compact-select" onchange="submitBoardFilterForm(this)">
+                                {% for key, label in per_source_threshold_choices %}
+                                    <option value="{{ key }}" {% if key == selected_per_source_thresh %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
 
-                <div class="deck-actions">
-                    <button class="primary-button compact-btn" type="submit" title="Reload board with current filters">Refresh</button>
-                    <button class="primary-button compact-btn refresh-scores-btn" type="button" id="refresh-scores-btn" onclick="triggerRefreshScores(this)" title="Fetch latest live and final scores from SofaScore for the selected sport">⚡ Scores</button>
+                        <label class="compact-filter-label ai-accent-label" title="AI Model">
+                            <span class="filter-tag">🤖 Model:</span>
+                            <select name="ai_model" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
+                                {% for val, label in ai_model_choices %}
+                                    <option value="{{ val }}" {% if val == selected_ai_model %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                        <label class="compact-filter-label ai-accent-label" title="AI Threshold">
+                            <span class="filter-tag">🎯 Thresh:</span>
+                            <select name="ai_thresh" class="compact-select ai-accent-select" onchange="submitBoardFilterForm(this)">
+                                {% for val, label in ai_thresh_choices %}
+                                    <option value="{{ val }}" {% if val == selected_ai_thresh_str %}selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    {% else %}
+                        <input type="hidden" name="top_threshold" value="{{ selected_top_threshold }}">
+                        <input type="hidden" name="thresh" value="{{ selected_thresh_key }}">
+                        <input type="hidden" name="per_source_thresh" value="{{ selected_per_source_thresh }}">
+                    {% endif %}
+
+                    <div class="deck-actions">
+                        <button class="primary-button compact-btn" type="submit" title="Reload board with current filters">Refresh</button>
+                        <button class="primary-button compact-btn refresh-scores-btn" type="button" id="refresh-scores-btn" onclick="triggerRefreshScores(this)" title="Fetch latest live and final scores from SofaScore for the selected sport">⚡ Scores</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -614,7 +624,7 @@ function triggerRefreshScores(btn) {
 }
 </script>
 
-<section class="metric-grid metric-grid-5" aria-label="Board summary">
+<section class="metric-grid {% if is_beta or is_historical %}metric-grid-5{% else %}metric-grid-2{% endif %}" aria-label="Board summary">
     <div class="metric">
         <div class="metric-label">Games</div>
         <div class="metric-value">{{ summary.game_count }}</div>
@@ -669,6 +679,7 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">Optimal Multi-Sport &amp; Tennis ML Models</div>
     </div>
     {% endif %}
+    {% if is_beta %}
     <div class="metric metric-interactive" onclick="window.location.href='?filter=ai'" style="border-color: rgba(245, 158, 11, 0.45); background: rgba(45, 30, 15, 0.42); cursor: pointer;" title="Click to view AI-actionable graded games">
         <div class="metric-label">⚡ AI-Actionable Games</div>
         <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
@@ -748,6 +759,7 @@ function triggerRefreshScores(btn) {
         </div>
         <div class="metric-detail">Indiv &ge;{{ summary.min_side_gap }}, Side &ge;{{ summary.min_combined_side_gap }} & TT &ge;{{ summary.min_tt_gap }}</div>
     </div>
+    {% endif %}
     {% endif %}
 </section>
 

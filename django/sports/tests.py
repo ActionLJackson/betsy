@@ -4479,6 +4479,105 @@ class MobileHealthGradesTests(TestCase):
         self.assertIn("Health Grade Gap (Bears +7.6)", html)
 
 
+class BoardLayoutAndFilterTests(SimpleTestCase):
+    def test_regular_board_has_prominent_search_and_no_threshold_dropdowns(self):
+        from django.template.loader import render_to_string
+        context = {
+            "is_beta": False,
+            "is_historical": False,
+            "selected_sport": "ALL",
+            "selected_sort": "time",
+            "selected_date": "today",
+            "selected_min_sources": 2,
+            "selected_top_threshold": "100_175",
+            "selected_per_source_thresh": "25",
+            "selected_thresh_key": "85",
+            "min_source_choices": [1, 2, 3],
+            "top_threshold_choices": [("100_175", "Indiv >=85 / Side >=100 / TT >=175")],
+            "per_source_threshold_choices": [("25", "25.0")],
+            "top_signal_choices": [("85", ">=85")],
+            "sport_cards": [{"code": "ALL", "label": "All", "is_active": True, "icon": "all", "icon_color": "#22c55e"}],
+            "date_quick_pills": [{"val": "today", "label": "Today", "sublabel": "Sep 20", "is_active": True, "icon": "calendar"}],
+            "sort_pills": [{"key": "signal", "label": "Top Signals", "icon": "signal", "is_active": False, "tooltip": "Sort by signal"}],
+            "summary": {"game_count": 10, "market_count": 20, "decision_tree_game_count": 2},
+            "rows": [],
+        }
+        html = render_to_string("sports/board.html", context)
+
+        # Prominent search feature in hero top bar
+        self.assertIn('class="hero-top-bar"', html)
+        self.assertIn('class="hero-search-prominent"', html)
+        self.assertIn('id="board-search-input"', html)
+
+        # Threshold / top gap dropdowns are removed from regular board
+        self.assertNotIn('<select name="top_threshold"', html)
+        self.assertNotIn('<select name="per_source_thresh"', html)
+        self.assertNotIn('<select name="thresh"', html)
+
+        # Hidden inputs preserve state on regular board
+        self.assertIn('<input type="hidden" name="top_threshold"', html)
+        self.assertIn('<input type="hidden" name="per_source_thresh"', html)
+        self.assertIn('<input type="hidden" name="thresh"', html)
+
+        # AI-graded and Top Signals summary blocks are removed on regular live board
+        self.assertNotIn('🤖 AI Graded Games', html)
+        self.assertNotIn('⚡ AI-Actionable Games', html)
+        self.assertNotIn('🔥 Top Signals', html)
+
+        # Games metric block remains
+        self.assertIn('class="metric-label">Games</div>', html)
+        self.assertIn('metric-grid-2', html)
+
+    def test_beta_board_preserves_threshold_dropdowns_and_all_cards(self):
+        from django.template.loader import render_to_string
+        context = {
+            "is_beta": True,
+            "is_historical": True,
+            "selected_sport": "ALL",
+            "selected_sort": "time",
+            "selected_days": "today_yesterday",
+            "selected_min_sources": 2,
+            "selected_top_threshold": "100_175",
+            "selected_per_source_thresh": "25",
+            "selected_thresh_key": "85",
+            "selected_thresh": "85",
+            "selected_thresh_label": "≥85",
+            "selected_ai_model": "moe",
+            "selected_ai_thresh_str": "7.8",
+            "selected_ai_model_label": "MoE",
+            "selected_ai_thresh": 7.8,
+            "selected_combined_side": "100",
+            "selected_combined_tt": "175",
+            "min_source_choices": [1, 2, 3],
+            "top_threshold_choices": [("100_175", "Indiv >=85 / Side >=100 / TT >=175")],
+            "per_source_threshold_choices": [("25", "25.0")],
+            "top_signal_choices": [("85", ">=85")],
+            "ai_model_choices": [("moe", "MoE")],
+            "ai_thresh_choices": [("7.8", ">= 7.8")],
+            "sport_cards": [{"code": "ALL", "label": "All", "is_active": True, "icon": "all", "icon_color": "#22c55e"}],
+            "date_quick_pills": [{"val": "today", "label": "Today", "sublabel": "Sep 20", "is_active": True, "icon": "calendar"}],
+            "sort_pills": [{"key": "signal", "label": "Top Signals", "icon": "signal", "is_active": False, "tooltip": "Sort by signal"}],
+            "summary": {"game_count": 10, "market_count": 20, "decision_tree_wins": 5, "decision_tree_losses": 2, "decision_tree_pct": "71.4%", "ai_wins": 4, "ai_losses": 1, "ai_pct": "80%", "top_signal_wins": 3, "top_signal_losses": 1, "top_signal_pct": "75%", "combined_wins": 2, "combined_losses": 0, "combined_pct": "100%"},
+            "rows": [],
+        }
+        html = render_to_string("sports/board.html", context)
+
+        # Prominent search feature exists on beta board
+        self.assertIn('class="hero-top-bar"', html)
+        self.assertIn('id="board-search-input"', html)
+
+        # Threshold and top gap dropdowns remain on beta board
+        self.assertIn('<select name="top_threshold"', html)
+        self.assertIn('<select name="per_source_thresh"', html)
+        self.assertIn('<select name="thresh"', html)
+        self.assertIn('<select name="ai_model"', html)
+        self.assertIn('<select name="ai_thresh"', html)
+
+        # Summary cards remain on beta board
+        self.assertIn('metric-grid-5', html)
+        self.assertIn('Games', html)
+
+
 
 
 
