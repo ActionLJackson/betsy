@@ -180,6 +180,30 @@ class BoardGapTests(SimpleTestCase):
         sorted_rows = sort_board_rows(rows, "total_combined")
         self.assertEqual([row["id"] for row in sorted_rows], [1, 2, 3])
 
+    def test_health_sort_ranks_by_abs_health_diff_descending(self):
+        rows = [
+            {"id": 1, "abs_health_diff": 4.5, "away_team": "Team A", "home_team": "Team B"},
+            {"id": 2, "abs_health_diff": 18.2, "away_team": "Team C", "home_team": "Team D"},
+            {"id": 3, "abs_health_diff": None, "away_team": "Team E", "home_team": "Team F"},
+            {"id": 4, "abs_health_diff": 9.0, "away_team": "Team G", "home_team": "Team H"},
+        ]
+        sorted_rows = sort_board_rows(rows, "health")
+        self.assertEqual([r["id"] for r in sorted_rows], [2, 4, 1, 3])
+
+    def test_sort_aliases_and_health_choices(self):
+        from sports.board import SORT_CHOICES
+        sort_keys = [k for k, _ in SORT_CHOICES]
+        self.assertIn("health", sort_keys)
+        self.assertIn("individual_gap", sort_keys)
+        self.assertIn("per_source", sort_keys)
+
+        rows = [
+            {"id": 1, "markets": [{"combined_gap": 20.0}, {"combined_gap": 10.0}, {"combined_gap": 5.0}]},
+            {"id": 2, "markets": [{"combined_gap": 85.0}, {"combined_gap": 40.0}, {"combined_gap": 10.0}]},
+        ]
+        sorted_alias = sort_board_rows(rows, "top_signals")
+        self.assertEqual([r["id"] for r in sorted_alias], [2, 1])
+
     def test_sort_uses_absolute_market_gap_and_places_missing_last(self):
         rows = [
             normalize_board_row({"id": 1, "tickets_dk_ml": 55, "cash_dk_ml": 45}),

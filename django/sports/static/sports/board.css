@@ -2460,3 +2460,439 @@ tr.game-row-target,
     color: #cbd5e1;
     border: 1px solid rgba(148, 163, 184, 0.4);
 }
+
+/* ==========================================================================
+   BOARD CONTROL DECK: Modern Search, Sport Cards, Date Pills, and Icon Sorts
+   ========================================================================== */
+
+.board-control-deck {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    width: 100%;
+    margin-top: 1rem;
+    padding: 1rem 1.15rem;
+    background: rgba(18, 24, 35, 0.75);
+    border: 1px solid rgba(214, 221, 231, 0.1);
+    border-radius: 0.85rem;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+.deck-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+/* ---------------- Row 1: Date Pills & Real-Time Search Bar ---------------- */
+.deck-date-search-row {
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.date-pill-group {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.date-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.35rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 0.55rem;
+    border: 1.5px solid rgba(214, 221, 231, 0.16);
+    background: rgba(21, 26, 36, 0.88);
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+    user-select: none;
+}
+
+.date-pill-btn:hover {
+    border-color: rgba(214, 221, 231, 0.38);
+    color: #ffffff;
+    background: rgba(29, 36, 48, 0.95);
+    transform: translateY(-1px);
+}
+
+.date-pill-btn.is-active {
+    border-color: #2fbf71;
+    background: rgba(47, 191, 113, 0.16);
+    color: #8ff0bd;
+    box-shadow: 0 0 12px rgba(47, 191, 113, 0.25);
+}
+
+.date-pill-btn .date-icon {
+    font-size: 0.95rem;
+}
+
+.date-pill-btn .date-sublabel {
+    font-size: 0.72rem;
+    font-weight: 500;
+    opacity: 0.75;
+    margin-left: 0.2rem;
+}
+
+.date-dropdown-wrap {
+    position: relative;
+    display: inline-block;
+}
+
+.date-dropdown-select {
+    min-height: 2.35rem;
+    border-radius: 0.55rem;
+    border: 1.5px solid rgba(214, 221, 231, 0.16);
+    background: rgba(21, 26, 36, 0.88);
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.35rem 0.75rem;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.date-dropdown-select:hover {
+    border-color: rgba(214, 221, 231, 0.38);
+    color: #ffffff;
+}
+
+.board-search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 17rem;
+    flex: 1 1 20rem;
+    max-width: 28rem;
+    margin-left: auto;
+}
+
+.board-search-icon {
+    position: absolute;
+    left: 0.85rem;
+    font-size: 0.95rem;
+    pointer-events: none;
+    opacity: 0.6;
+}
+
+.board-search-input {
+    width: 100%;
+    min-height: 2.45rem;
+    padding: 0.4rem 2.4rem 0.4rem 2.4rem;
+    border-radius: 0.55rem;
+    background: rgba(13, 16, 23, 0.92);
+    border: 1.5px solid rgba(96, 165, 250, 0.28);
+    color: var(--text);
+    font-size: 0.85rem;
+    font-weight: 600;
+    outline: none;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.board-search-input:focus {
+    border-color: #60a5fa;
+    background: rgba(15, 23, 42, 0.98);
+    box-shadow: 0 0 14px rgba(96, 165, 250, 0.35), inset 0 0 8px rgba(96, 165, 250, 0.1);
+}
+
+.board-search-clear {
+    position: absolute;
+    right: 0.65rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    color: var(--muted);
+    font-size: 1.15rem;
+    cursor: pointer;
+    line-height: 1;
+    transition: all 0.15s ease;
+}
+
+.board-search-clear:hover {
+    background: rgba(239, 68, 68, 0.3);
+    color: #fca5a5;
+}
+
+.board-search-badge {
+    position: absolute;
+    right: 2.4rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #93c5fd;
+    background: rgba(30, 58, 138, 0.65);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    padding: 2px 7px;
+    border-radius: 4px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+/* ---------------- Row 2: Sport Selector Cards (Screenshot 1) ---------------- */
+.deck-sport-row {
+    width: 100%;
+}
+
+.sport-deck-container {
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.sport-deck {
+    display: flex;
+    align-items: stretch;
+    gap: 0.55rem;
+    overflow-x: auto;
+    padding: 0.35rem 0.15rem 0.55rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(214, 221, 231, 0.2) transparent;
+    -webkit-overflow-scrolling: touch;
+}
+
+.sport-deck::-webkit-scrollbar {
+    height: 4px;
+}
+
+.sport-deck::-webkit-scrollbar-thumb {
+    background: rgba(214, 221, 231, 0.2);
+    border-radius: 4px;
+}
+
+.sport-card-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    min-width: 4.4rem;
+    padding: 0.55rem 0.45rem;
+    border-radius: 0.65rem;
+    border: 1.5px solid rgba(214, 221, 231, 0.13);
+    background: rgba(21, 26, 36, 0.88);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.sport-card-btn:hover {
+    transform: translateY(-2px);
+    border-color: rgba(96, 165, 250, 0.45);
+    background: rgba(29, 36, 48, 0.96);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.sport-card-btn.is-active {
+    border: 2px solid #2fbf71;
+    background: linear-gradient(180deg, rgba(47, 191, 113, 0.18) 0%, rgba(21, 26, 36, 0.95) 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 18px rgba(47, 191, 113, 0.25), inset 0 0 10px rgba(47, 191, 113, 0.1);
+}
+
+.sport-card-icon-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    transition: transform 0.18s ease;
+}
+
+.sport-card-btn:hover .sport-card-icon-wrap {
+    transform: scale(1.1);
+}
+
+.sport-card-btn.is-active .sport-card-icon-wrap {
+    transform: scale(1.12);
+}
+
+.sport-card-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    line-height: 1;
+}
+
+.sport-card-btn.is-active .sport-card-label {
+    color: #8ff0bd;
+}
+
+/* ---------------- Row 3: Sort Deck & Refinements ---------------- */
+.deck-sort-refine-row {
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.sort-pill-group {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+
+.sort-group-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-right: 0.15rem;
+}
+
+.sort-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    min-height: 2.15rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 0.45rem;
+    border: 1px solid rgba(214, 221, 231, 0.15);
+    background: rgba(21, 26, 36, 0.88);
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+}
+
+.sort-pill-btn:hover {
+    border-color: rgba(167, 139, 250, 0.45);
+    color: #ffffff;
+    background: rgba(29, 36, 48, 0.95);
+    transform: translateY(-1px);
+}
+
+.sort-pill-btn.is-active {
+    border: 1.5px solid #a78bfa;
+    background: rgba(167, 139, 250, 0.18);
+    color: #e9d5ff;
+    box-shadow: 0 0 12px rgba(167, 139, 250, 0.28);
+}
+
+.sort-pill-btn .sort-icon {
+    font-size: 0.95rem;
+}
+
+.sort-dropdown-wrap {
+    position: relative;
+    display: inline-block;
+}
+
+.sort-dropdown-select {
+    min-height: 2.15rem;
+    border-radius: 0.45rem;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    background: rgba(21, 26, 36, 0.88);
+    border: 1px solid rgba(214, 221, 231, 0.15);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.sort-dropdown-select:hover {
+    border-color: rgba(214, 221, 231, 0.38);
+    color: #ffffff;
+}
+
+.refinements-group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-left: auto;
+    flex-wrap: wrap;
+}
+
+.compact-filter-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.compact-select {
+    min-height: 2.15rem;
+    padding: 0.25rem 0.55rem;
+    border-radius: 0.45rem;
+    background: rgba(21, 26, 36, 0.92);
+    border: 1px solid rgba(214, 221, 231, 0.15);
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.compact-select:hover {
+    border-color: rgba(214, 221, 231, 0.35);
+}
+
+.ai-accent-label {
+    border-radius: 0.45rem;
+    padding: 2px 4px;
+    background: rgba(88, 28, 135, 0.22);
+    border: 1px solid rgba(192, 132, 252, 0.4);
+}
+
+.ai-accent-select {
+    color: #e9d5ff !important;
+    background: rgba(45, 20, 75, 0.8) !important;
+}
+
+.deck-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.compact-btn {
+    min-height: 2.15rem;
+    padding: 0 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+    border-radius: 0.45rem;
+}
+
+.refresh-scores-btn {
+    background: rgba(37, 99, 235, 0.22) !important;
+    border: 1px solid #3b82f6 !important;
+    color: #93c5fd !important;
+}
+
+.refresh-scores-btn:hover {
+    background: rgba(37, 99, 235, 0.38) !important;
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+}
+
+/* Mobile responsive adjustments */
+@media (max-width: 900px) {
+    .board-search-wrap {
+        width: 100%;
+        max-width: none;
+        margin-left: 0;
+    }
+    .refinements-group {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-start;
+    }
+}

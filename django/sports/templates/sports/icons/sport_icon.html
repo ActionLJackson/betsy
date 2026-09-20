@@ -1,0 +1,86 @@
+{% if icon == 'football' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <!-- Football shape angled 45deg -->
+  <path d="M5.5 18.5C3 16 2.5 12 4.5 8c2.5-5 8-5.5 11.5-3.5 3.5 2 4 7.5 3.5 11.5-2 4-6 5-10 4-1.5-.4-3-1-4-1.5z" fill="#b45309" stroke="#78350f" stroke-width="0.8"/>
+  <!-- White end stripes -->
+  <path d="M7 6.5c1.2-.8 3-1.2 4.5-1M12.5 18.5c1.5-.2 3.3-.8 4.5-1.5" stroke="#fef3c7" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+  <!-- Laces -->
+  <line x1="8.5" y1="15.5" x2="15.5" y2="8.5" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>
+  <line x1="9.5" y1="11.5" x2="11.5" y2="13.5" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>
+  <line x1="11" y1="10" x2="13" y2="12" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>
+  <line x1="12.5" y1="8.5" x2="14.5" y2="10.5" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round"/>
+</svg>
+{% elif icon == 'basketball' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <circle cx="12" cy="12" r="9.5" fill="#ea580c" stroke="#9a3412" stroke-width="0.8"/>
+  <!-- Basketball seams -->
+  <line x1="2.5" y1="12" x2="21.5" y2="12" stroke="#1c1917" stroke-width="1.2" stroke-linecap="round"/>
+  <line x1="12" y1="2.5" x2="12" y2="21.5" stroke="#1c1917" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M5.5 5.5C8 8 9.5 10 9.5 12s-1.5 4-4 6.5" fill="none" stroke="#1c1917" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M18.5 5.5C16 8 14.5 10 14.5 12s1.5 4 4 6.5" fill="none" stroke="#1c1917" stroke-width="1.2" stroke-linecap="round"/>
+</svg>
+{% elif icon == 'baseball' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <circle cx="12" cy="12" r="9.5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.8"/>
+  <!-- Red seams -->
+  <path d="M7 3.5C9 7 9 17 7 20.5" fill="none" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="1.5,1.5" stroke-linecap="round"/>
+  <path d="M17 3.5C15 7 15 17 17 20.5" fill="none" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="1.5,1.5" stroke-linecap="round"/>
+</svg>
+{% elif icon == 'hockey' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <!-- Hockey puck 3D cylinder -->
+  <ellipse cx="12" cy="15.5" rx="8.5" ry="4" fill="#1e293b" stroke="#0f172a" stroke-width="0.8"/>
+  <rect x="3.5" y="8.5" width="17" height="7" fill="#334155"/>
+  <ellipse cx="12" cy="8.5" rx="8.5" ry="4" fill="#475569" stroke="#64748b" stroke-width="0.8"/>
+  <ellipse cx="12" cy="8.5" rx="6" ry="2.6" fill="none" stroke="#94a3b8" stroke-width="0.6"/>
+</svg>
+{% elif icon == 'soccer' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <circle cx="12" cy="12" r="9.5" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8"/>
+  <!-- Center pentagon -->
+  <polygon points="12,8 15.5,10.5 14,14.5 10,14.5 8.5,10.5" fill="#0f172a"/>
+  <!-- Connecting lines to edges -->
+  <line x1="12" y1="8" x2="12" y2="2.5" stroke="#0f172a" stroke-width="1.2"/>
+  <line x1="15.5" y1="10.5" x2="20.5" y2="8.5" stroke="#0f172a" stroke-width="1.2"/>
+  <line x1="14" y1="14.5" x2="18.5" y2="18.5" stroke="#0f172a" stroke-width="1.2"/>
+  <line x1="10" y1="14.5" x2="5.5" y2="18.5" stroke="#0f172a" stroke-width="1.2"/>
+  <line x1="8.5" y1="10.5" x2="3.5" y2="8.5" stroke="#0f172a" stroke-width="1.2"/>
+</svg>
+{% elif icon == 'tennis' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <circle cx="12" cy="12" r="9.5" fill="#a3e635" stroke="#65a30d" stroke-width="0.8"/>
+  <!-- Tennis ball curved seams -->
+  <path d="M5.5 5.5C8.5 8.5 8.5 15.5 5.5 18.5" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M18.5 5.5C15.5 8.5 15.5 15.5 18.5 18.5" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>
+</svg>
+{% elif icon == 'golf' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <!-- Golf ball with dimples -->
+  <circle cx="12" cy="9" r="6.5" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.8"/>
+  <circle cx="10" cy="8" r="0.7" fill="#94a3b8"/>
+  <circle cx="13" cy="7.5" r="0.7" fill="#94a3b8"/>
+  <circle cx="14" cy="10" r="0.7" fill="#94a3b8"/>
+  <circle cx="11.5" cy="10.5" r="0.7" fill="#94a3b8"/>
+  <!-- Golf tee -->
+  <polygon points="10,15.5 14,15.5 12.5,21.5 11.5,21.5" fill="#15803d"/>
+</svg>
+{% elif icon == 'ufc' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <!-- Combat glove / clenched fist -->
+  <path d="M7 11.5V8.5C7 7.7 7.7 7 8.5 7S10 7.7 10 8.5v3M10 8.5C10 7.7 10.7 7 11.5 7S13 7.7 13 8.5v3M13 8.5c0-.8.7-1.5 1.5-1.5s1.5.7 1.5 1.5v3M6 13c0 3.3 2.7 6 6 6s6-2.7 6-6v-2.5c0-1.4-1.1-2.5-2.5-2.5H7.5C6.7 8 6 8.7 6 9.5V13z" fill="#ef4444" stroke="#991b1b" stroke-width="0.8"/>
+  <!-- Wrist wrap -->
+  <rect x="8" y="18.5" width="8" height="3" rx="1" fill="#dc2626" stroke="#991b1b" stroke-width="0.8"/>
+</svg>
+{% elif icon == 'horse' %}
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <!-- Horse head / silhouette -->
+  <path d="M18.5 6.5C17.5 4 14.5 3 13 3.5c-.8.3-1.2 1-1.5 1.8-.4 1.2-1.5 2-2.8 2.2L6 8c-.6.1-1 .7-.9 1.3l.5 2.5c.1.7.7 1.2 1.4 1.2h1.5l.5 2.5c-1.5.5-2.5 1.8-2.5 3.5H8c0-1.1.9-2 2-2h1.5l1 3h2.5l-1-4c1.5-1 2.5-2.5 3-4.5.3-1 .8-2 1.5-2.8l.5-.7c.3-.5.2-1.2-.5-1.5z" fill="#a16207"/>
+</svg>
+{% else %}
+<!-- Globe / ALL sports -->
+<svg class="sport-svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+  <circle cx="12" cy="12" r="9.5" fill="none" stroke="#60a5fa" stroke-width="1.4"/>
+  <line x1="2.5" y1="12" x2="21.5" y2="12" stroke="#60a5fa" stroke-width="1.3"/>
+  <ellipse cx="12" cy="12" rx="4.5" ry="9.5" fill="none" stroke="#60a5fa" stroke-width="1.3"/>
+</svg>
+{% endif %}

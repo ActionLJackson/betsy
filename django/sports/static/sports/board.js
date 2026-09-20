@@ -475,7 +475,84 @@ function changeInMemoryPage(delta) {
     }
 }
 
+// Real-Time Client-Side Board Search & Live Filtering
+function initBoardSearch() {
+    const searchInput = document.getElementById("board-search-input");
+    const clearBtn = document.getElementById("board-search-clear");
+    const countBadge = document.getElementById("board-search-count");
+    if (!searchInput) return;
+
+    let debounceTimeout = null;
+
+    function performSearch() {
+        const query = searchInput.value.trim().toLowerCase();
+        if (clearBtn) {
+            clearBtn.style.display = query ? "flex" : "none";
+        }
+
+        const desktopRows = document.querySelectorAll(".game-row-target");
+        const mobileCards = document.querySelectorAll(".mobile-game-card");
+        const totalItems = Math.max(desktopRows.length, mobileCards.length);
+
+        if (!query) {
+            desktopRows.forEach((row) => { row.style.display = ""; });
+            mobileCards.forEach((card) => { card.style.display = ""; });
+            if (countBadge) countBadge.style.display = "none";
+            if (typeof updateInMemoryPagination === "function") {
+                updateInMemoryPagination();
+            }
+            return;
+        }
+
+        let matchCount = 0;
+
+        desktopRows.forEach((row) => {
+            const text = (row.textContent || "").toLowerCase();
+            const isMatch = text.includes(query);
+            row.style.display = isMatch ? "" : "none";
+            if (isMatch) matchCount++;
+        });
+
+        mobileCards.forEach((card) => {
+            const text = (card.textContent || "").toLowerCase();
+            const isMatch = text.includes(query);
+            card.style.display = isMatch ? "" : "none";
+        });
+
+        if (countBadge) {
+            countBadge.style.display = "inline-block";
+            countBadge.textContent = `${matchCount} of ${totalItems}`;
+        }
+    }
+
+    searchInput.addEventListener("input", () => {
+        clearTimeout(debounceTimeout);
+        debounceTimeout = setTimeout(performSearch, 80);
+    });
+
+    searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            searchInput.value = "";
+            performSearch();
+            searchInput.blur();
+        }
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "/" && document.activeElement !== searchInput && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+        }
+    });
+
+    if (searchInput.value) {
+        performSearch();
+    }
+}
+
 document.addEventListener("DOMContentLoaded", function() {
     updateInMemoryPagination();
+    initBoardSearch();
 });
 

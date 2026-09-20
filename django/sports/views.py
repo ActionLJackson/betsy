@@ -960,7 +960,30 @@ def _render_board(request, is_historical=False, is_beta=False):
             elif is_vsin_filter:
                 rows = [r for r in rows if is_unanimous_vsin_game(r)]
 
-            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_decision_tree_filter or is_per_source_filter or is_vsin_filter:
+            search_query = (request.GET.get("q") or "").strip()
+            if search_query:
+                q_lower = search_query.lower()
+                def matches_search(r):
+                    if q_lower in (r.get("away_team") or "").lower():
+                        return True
+                    if q_lower in (r.get("home_team") or "").lower():
+                        return True
+                    if q_lower in (r.get("sport") or "").lower():
+                        return True
+                    if q_lower in (r.get("away_name") or "").lower():
+                        return True
+                    if q_lower in (r.get("home_name") or "").lower():
+                        return True
+                    if q_lower in (r.get("away_pitcher") or "").lower() or q_lower in (r.get("home_pitcher") or "").lower():
+                        return True
+                    for vp in r.get("vsin_picks") or []:
+                        if q_lower in str(vp).lower():
+                            return True
+                    return False
+
+                rows = [r for r in rows if matches_search(r)]
+
+            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_decision_tree_filter or is_per_source_filter or is_vsin_filter or search_query:
                 summary_data["game_count"] = len(rows)
                 summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
 
@@ -1001,10 +1024,102 @@ def _render_board(request, is_historical=False, is_beta=False):
         from .board import sanitize_board_row_for_public
         rows = [sanitize_board_row_for_public(r) for r in rows]
 
+    # Sport metadata mapping for Screenshot 1 card buttons
+    SPORT_META = [
+        ("ALL", "ALL", "globe", "#60a5fa"),
+        ("NFL", "NFL", "football", "#b45309"),
+        ("CFB", "CFB", "football", "#d97706"),
+        ("CFL", "CFL", "football", "#ca8a04"),
+        ("NBA", "NBA", "basketball", "#ea580c"),
+        ("WNBA", "WNBA", "basketball", "#f97316"),
+        ("MLB", "MLB", "baseball", "#e11d48"),
+        ("NHL", "NHL", "hockey", "#38bdf8"),
+        ("GOLF", "GOLF", "golf", "#16a34a"),
+        ("SOC", "SOCCER", "soccer", "#10b981"),
+        ("TEN", "TENNIS", "tennis", "#84cc16"),
+        ("UFC", "UFC", "ufc", "#ef4444"),
+        ("HORSE", "HORSE", "horse", "#854d0e"),
+    ]
+    norm_selected_sport = selected_sport.upper()
+    sport_cards = []
+    for code, label, icon, icon_color in SPORT_META:
+        is_active = (code == norm_selected_sport) or (code == "SOC" and norm_selected_sport == "SOCCER") or (code == "CFL" and norm_selected_sport in ("XFB", "CFL"))
+        sport_cards.append({
+            "code": code,
+            "label": label,
+            "icon": icon,
+            "icon_color": icon_color,
+            "is_active": is_active,
+        })
+
+    # Date Quick Pills matching Screenshot 2 style
+    if is_historical:
+        date_quick_pills = [
+            {"val": "today_yesterday", "label": "Today + Yesterday", "sublabel": "Recent", "is_active": selected_days == "today_yesterday", "icon": "calendar"},
+            {"val": "3", "label": "Last 3 Days", "sublabel": "3 Days", "is_active": selected_days == "3", "icon": "calendar"},
+            {"val": "7", "label": "Last 7 Days", "sublabel": "1 Week", "is_active": selected_days == "7", "icon": "calendar"},
+            {"val": "14", "label": "Last 14 Days", "sublabel": "2 Weeks", "is_active": selected_days == "14", "icon": "calendar"},
+            {"val": "30", "label": "Last 30 Days", "sublabel": "1 Month", "is_active": selected_days == "30", "icon": "calendar"},
+            {"val": "nfl_week", "label": f"NFL Wk {week_num}", "sublabel": f"{thu_str}–{mon_str}", "is_active": selected_days in ("nfl_week", "nfl_thu_mon"), "icon": "football"},
+        ]
+    else:
+        yesterday_dt = today_dt - timedelta(days=1)
+        tomorrow_dt = today_dt + timedelta(days=1)
+        date_quick_pills = [
+            {"val": today_dt.isoformat(), "label": "Today", "sublabel": today_dt.strftime("%b %d"), "is_active": selected_date_str == today_dt.isoformat(), "icon": "today"},
+            {"val": tomorrow_dt.isoformat(), "label": "Tomorrow", "sublabel": tomorrow_dt.strftime("%b %d"), "is_active": selected_date_str == tomorrow_dt.isoformat(), "icon": "tomorrow"},
+            {"val": yesterday_dt.isoformat(), "label": "Yesterday", "sublabel": yesterday_dt.strftime("%b %d"), "is_active": selected_date_str == yesterday_dt.isoformat(), "icon": "yesterday"},
+            {"val": "nfl_week", "label": f"NFL Wk {week_num}", "sublabel": f"{thu_str}–{mon_str}", "is_active": selected_date_str in ("nfl_week", "nfl_thu_mon"), "icon": "football"},
+        ]
+
+    # Icon Sort Pills
+    sort_pills = [
+        {
+            "key": "individual_gap",
+            "label": "Top Signals",
+            "icon": "signal",
+            "is_active": selected_sort in ("individual_gap", "top_signals", "top_signal"),
+            "tooltip": "Largest individual combined ticket/cash gap",
+        },
+        {
+            "key": "per_source",
+            "label": "Best Values",
+            "icon": "value",
+            "is_active": selected_sort in ("per_source", "best_values", "best_value"),
+            "tooltip": "Highest average ticket/cash gap per source",
+        },
+        {
+            "key": "vsin_count",
+            "label": "Strong VSiN",
+            "icon": "vsin",
+            "is_active": selected_sort == "vsin_count",
+            "tooltip": "Most VSiN expert consensus picks",
+        },
+        {
+            "key": "health",
+            "label": "Health Gap",
+            "icon": "health",
+            "is_active": selected_sort in ("health", "health_gap"),
+            "is_available": norm_selected_sport in ("NFL", "NBA", "ALL"),
+            "tooltip": "Largest injury and roster health discrepancy (NFL & NBA)",
+        },
+        {
+            "key": "time",
+            "label": "Game Time",
+            "icon": "time",
+            "is_active": selected_sort == "time",
+            "tooltip": "Chronological game kickoff time",
+        },
+    ]
+
     context = {
         "is_public_paid": is_public_paid,
         "rows": rows,
         "summary": summary_data,
+        "search_query": search_query,
+        "sport_cards": sport_cards,
+        "date_quick_pills": date_quick_pills,
+        "sort_pills": sort_pills,
         "selected_date": selected_date_str,
         "date_choices": date_choices,
         "selected_days": selected_days,

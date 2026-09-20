@@ -27,10 +27,11 @@ SPORT_CHOICES = [
 ]
 
 SORT_CHOICES = [
+    ("individual_gap", "Top signals (Largest gap)"),
+    ("per_source", "Best values (Avg / source)"),
+    ("vsin_count", "Strong VSiN support"),
+    ("health", "Team health gap (NFL & NBA)"),
     ("time", "Game time"),
-    ("individual_gap", "Largest individual combined gap"),
-    ("per_source", "Highest average gap per source"),
-    ("vsin_count", "Most VSiN consensus picks"),
     ("ai_score", "Highest AI score"),
     ("sides", "Largest combined side gap"),
     ("spread", "Largest spread gap"),
@@ -2083,6 +2084,20 @@ def filter_rows_by_min_sources(rows, min_sources):
 
 
 def sort_board_rows(rows, sort_key):
+    if sort_key in ("top_signals", "top_signal"):
+        sort_key = "individual_gap"
+    elif sort_key in ("best_values", "best_value"):
+        sort_key = "per_source"
+
+    if sort_key in ("health", "health_gap"):
+        def health_sort_value(row):
+            h_diff = row.get("abs_health_diff")
+            if h_diff is None:
+                return (True, 0.0)
+            return (False, -float(h_diff))
+
+        return sorted(rows, key=health_sort_value)
+
     if sort_key == "time":
         def time_sort_value(row):
             raw_dt = row.get("raw_date") or row.get("date")
