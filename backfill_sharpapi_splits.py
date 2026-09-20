@@ -369,6 +369,11 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
             _HISTORY_CACHE[eid] = (None, None)
             return None, None
 
+    if not all_records:
+        _HISTORY_CACHE[eid] = (None, None)
+        return None, None
+
+    try:
         # Filter for snapshots before or right at kickoff
         pregame_records = []
         for x in all_records:
@@ -396,6 +401,9 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
         res = (closing_by_book, cache_file)
         _HISTORY_CACHE[eid] = res
         return res
+    except Exception as e:
+        _HISTORY_CACHE[eid] = (None, None)
+        return None, None
 
 
 def construct_possible_eids(sport, away_team, home_team, game_date):
