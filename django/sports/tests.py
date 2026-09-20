@@ -4577,6 +4577,13 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertIn('metric-grid-5', html)
         self.assertIn('Games', html)
 
+    def test_golf_and_horse_removed_from_sport_cards(self):
+        import inspect
+        from sports.views import board
+        source = inspect.getsource(board)
+        self.assertNotIn('("GOLF"', source)
+        self.assertNotIn('("HORSE"', source)
+
 
 
 

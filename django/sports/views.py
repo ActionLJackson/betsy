@@ -1034,11 +1034,9 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("WNBA", "WNBA", "basketball", "#f97316"),
         ("MLB", "MLB", "baseball", "#e11d48"),
         ("NHL", "NHL", "hockey", "#38bdf8"),
-        ("GOLF", "GOLF", "golf", "#16a34a"),
         ("SOC", "SOCCER", "soccer", "#10b981"),
         ("TEN", "TENNIS", "tennis", "#84cc16"),
         ("UFC", "UFC", "ufc", "#ef4444"),
-        ("HORSE", "HORSE", "horse", "#854d0e"),
     ]
     norm_selected_sport = selected_sport.upper()
     sport_cards = []
