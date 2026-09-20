@@ -431,6 +431,9 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
             print(f"  [Tab {idx+1}] Skipping {url}: Combat sports (UFC/MMA) splits on VSiN are maintained via Circa.")
             continue
 
+        parsed_url = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed_url.query)
+
         raw_sport = qs.get("sport", [""])[0].upper()
         if raw_sport:
             sport_tag = "ufc" if raw_sport in ("UFC", "MMA") else raw_sport.lower()
