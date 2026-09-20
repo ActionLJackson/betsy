@@ -703,7 +703,16 @@ def main():
                             matched_game = (g[0], g[1], g[2], g[3])
                             break
                     if not matched_game:
-                        cur.execute("SELECT id, home_team, away_team, date FROM sports.data WHERE pk_id = %s LIMIT 1", (str(event_id).strip(),))
+                        if is_tennis:
+                            cur.execute(
+                                "SELECT id, home_team, away_team, date FROM sports.data WHERE pk_id = %s AND date::date BETWEEN %s::date - 1 AND %s::date + 1 LIMIT 1",
+                                (str(event_id).strip(), date_cal, date_cal)
+                            )
+                        else:
+                            cur.execute(
+                                "SELECT id, home_team, away_team, date FROM sports.data WHERE pk_id = %s AND date::date = %s::date LIMIT 1",
+                                (str(event_id).strip(), date_cal)
+                            )
                         row_pk = cur.fetchone()
                         if row_pk:
                             matched_game = row_pk

@@ -11,6 +11,7 @@ import requests
 import subprocess
 import sys
 import time
+import shutil
 
 from cryptography import utils
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -805,6 +806,16 @@ def _run_league_main(args):
             print(f"No valid event data found for {date_str}.")
             
     print(f"\nAll done! Check {csv_filename} for your complete dataset.")
+
+    # Synchronize alternate CSV filenames (pikkit_{sport}.csv) and todays_splits copy
+    if not args.clean and os.path.exists(csv_filename):
+        alt_csv = os.path.join(repo_dir, "pikkit_splits", f"pikkit_{args.sport}.csv")
+        todays_csv = os.path.join(todays_splits_dir, f"pikkit_{args.sport}.csv")
+        for target_copy in (alt_csv, todays_csv):
+            try:
+                shutil.copy2(csv_filename, target_copy)
+            except Exception:
+                pass
 
     if args.import_db:
         print("\nStarting database import...")
