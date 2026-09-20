@@ -3090,7 +3090,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
 
 class LiveInPlayTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="inplay_user", password="secret_password")
+        self.user = User.objects.create_superuser(username="inplay_user", password="secret_password", email="inplay@example.com")
         self.snapshot = GameAnalysisSnapshot.objects.create(
             sports_data_id=987654,
             market="moneyline",
@@ -3191,24 +3191,23 @@ class LiveInPlayTests(TestCase):
         self.assertIn('id="live-in-play-controls" style="display: inline-flex;', content_live)
         self.assertIn("⚡ Run with live in-play context", content_live)
 
-        # When status=halftime and sport is NFL/CFB/NBA, Deep Think by Shared system is reflected
+        # When game is at halftime and no Deep Think task is running, in-play controls remain enabled
         mock_fetch.return_value["status"] = "halftime"
         mock_fetch.return_value["sport"] = "CFB"
         res_halftime = client.get(url)
         content_halftime = res_halftime.content.decode("utf-8")
         self.assertIn('id="live-in-play-controls" style="display: inline-flex;', content_halftime)
-        self.assertIn("Deep Think in progress (Shared system)", content_halftime)
-        self.assertIn("Deep Think in progress by <strong>Shared system</strong>", content_halftime)
-        self.assertIn("disabled", content_halftime)
+        self.assertIn("⚡ Run with live in-play context", content_halftime)
+        self.assertNotIn("Deep Think in progress (Shared system)", content_halftime)
 
     def test_check_halftime_deep_think_in_progress(self):
         from sports.analysis import check_halftime_deep_think_in_progress
+        from sports.models import LiveInPlayAnalysis
 
-        # Halftime in NFL, CFB, NBA indicates Deep Think in progress
-        self.assertTrue(check_halftime_deep_think_in_progress(101, game={"sport": "NFL", "status": "halftime"}))
-        self.assertTrue(check_halftime_deep_think_in_progress(102, game={"sport": "CFB", "status": "halftime"}))
-        self.assertTrue(check_halftime_deep_think_in_progress(103, game={"sport": "NBA", "status": "halftime"}))
-        self.assertTrue(check_halftime_deep_think_in_progress(104, game={"sport": "CFB", "status": "half"}))
+        # When no Deep Think task is actively running, returns False so users are not blocked
+        self.assertFalse(check_halftime_deep_think_in_progress(101, game={"sport": "NFL", "status": "halftime"}))
+        self.assertFalse(check_halftime_deep_think_in_progress(102, game={"sport": "CFB", "status": "halftime"}))
+        self.assertFalse(check_halftime_deep_think_in_progress(103, game={"sport": "NBA", "status": "halftime"}))
 
         # Other sports or statuses do not indicate automated halftime Deep Think
         self.assertFalse(check_halftime_deep_think_in_progress(105, game={"sport": "MLB", "status": "halftime"}))
@@ -3233,6 +3232,15 @@ class LiveInPlayTests(TestCase):
         snap.save()
         self.assertFalse(check_halftime_deep_think_in_progress(888999, game={"sport": "NFL", "status": "halftime"}, snapshot=snap))
 
+        # If LiveInPlayAnalysis has deep_think pending or running
+        live_task = LiveInPlayAnalysis.objects.create(
+            snapshot=snap,
+            sports_data_id=888999,
+            provider=LiveInPlayAnalysis.PROVIDER_DEEP_THINK,
+            status=LiveInPlayAnalysis.STATUS_RUNNING,
+        )
+        self.assertTrue(check_halftime_deep_think_in_progress(888999, game={"sport": "NFL", "status": "halftime"}, snapshot=snap))
+
     def test_is_game_in_progress_logic(self):
         from sports.analysis import is_game_in_progress
 
@@ -3253,6 +3261,38 @@ class LiveInPlayTests(TestCase):
         self.assertTrue(is_game_in_progress({"status": "3rd Quarter", "is_final": False}))
         self.assertTrue(is_game_in_progress({"status": "Top 5th", "is_final": False}))
         self.assertTrue(is_game_in_progress({"status": "delayed", "is_final": False, "away_score": 1, "home_score": 2}))
+        # Game with points on board is in-progress even if status string was left as notstarted
+        self.assertTrue(is_game_in_progress({"status": "notstarted", "is_final": False, "away_score": 45, "home_score": 14}))
+
+    def test_resolve_spread_and_total_line_outliers(self):
+        from sports.analysis import resolve_spread_line, resolve_total_line, selection_text
+
+        # Spread outlier rejection (Pikkit alt line 24.5 vs DK 3.0 and close 3.5)
+        corrupted_game = {
+            "away_team": "LSU Tigers",
+            "home_team": "Ole Miss Rebels",
+            "close_spread_pk": 24.5,
+            "line_spread_dk": 3.0,
+            "close": 3.5,
+        }
+        self.assertEqual(resolve_spread_line(corrupted_game), 3.0)
+        # Verify selection_text reflects the non-corrupted spread
+        text_away = selection_text(corrupted_game, "spread", "away")
+        self.assertIn("LSU Tigers (-3) Spread", text_away)
+        self.assertNotIn("24.5", text_away)
+
+        # Total outlier rejection (Pikkit alt line 31.5 vs DK 48.5)
+        corrupted_total_game = {
+            "away_team": "Team A",
+            "home_team": "Team B",
+            "close_total_pk": 31.5,
+            "line_total_dk": 48.5,
+            "close_t": 48.0,
+        }
+        self.assertEqual(resolve_total_line(corrupted_total_game), 48.5)
+        text_over = selection_text(corrupted_total_game, "total", "over")
+        self.assertIn("Over 48.5 Total", text_over)
+        self.assertNotIn("31.5", text_over)
 
     @patch("sports.live_in_play.run_live_in_play_analysis")
     def test_run_live_in_play_default_model(self, mock_run):

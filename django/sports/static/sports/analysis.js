@@ -569,6 +569,8 @@ document.addEventListener("click", async (event) => {
         const select = document.getElementById("in-play-model-select");
         const model = select ? select.value : "claude_fable";
         const root = document.querySelector("[data-analysis-detail]");
+        const market = runInPlayBtn.dataset.market || (root ? root.dataset.market : "") || "moneyline";
+        const pick = runInPlayBtn.dataset.pick || (root ? root.dataset.pick : "") || "away";
         let url = runInPlayBtn.dataset.runInPlayUrl;
         if (!url && root && root.dataset.snapshotId) {
             url = `/betsy/api/analysis/${root.dataset.snapshotId}/run-live-in-play/`;
@@ -590,7 +592,7 @@ document.addEventListener("click", async (event) => {
                     "Accept": "application/json",
                     "X-CSRFToken": analysisCookie("csrftoken"),
                 },
-                body: JSON.stringify({ model: model }),
+                body: JSON.stringify({ model: model, market: market, pick: pick }),
             });
             const data = await response.json();
             if (!response.ok || !data.ok) {

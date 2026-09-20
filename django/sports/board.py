@@ -3340,6 +3340,33 @@ def first_present(raw, fields, market_key=None):
         value = raw.get(field)
         if value is None or value == "":
             continue
+
+        # Reject alternate spread lines from Pikkit if they diverge wildly from DraftKings or consensus
+        if market_key == "spread" and field == "close_spread_pk":
+            dk_sp = raw.get("line_spread_dk")
+            cl_sp = raw.get("close")
+            try:
+                val_f = float(value)
+                if dk_sp not in (None, "") and abs(val_f - float(dk_sp)) >= 6.0:
+                    continue
+                elif cl_sp not in (None, "") and abs(val_f - float(cl_sp)) >= 6.0:
+                    continue
+            except (ValueError, TypeError):
+                pass
+
+        # Reject alternate total lines from Pikkit if they diverge wildly from DraftKings or consensus
+        if market_key == "total" and field == "close_total_pk":
+            dk_tot = raw.get("line_total_dk")
+            cl_tot = raw.get("close_t") or raw.get("total")
+            try:
+                val_f = float(value)
+                if dk_tot not in (None, "") and abs(val_f - float(dk_tot)) >= 8.0:
+                    continue
+                elif cl_tot not in (None, "") and abs(val_f - float(cl_tot)) >= 8.0:
+                    continue
+            except (ValueError, TypeError):
+                pass
+
         try:
             num = float(value)
             if num != 0.0:
@@ -3352,6 +3379,17 @@ def first_present(raw, fields, market_key=None):
         for field in fields:
             value = raw.get(field)
             if value is not None and value != "":
+                if field == "close_spread_pk":
+                    dk_sp = raw.get("line_spread_dk")
+                    cl_sp = raw.get("close")
+                    try:
+                        val_f = float(value)
+                        if dk_sp not in (None, "") and abs(val_f - float(dk_sp)) >= 6.0:
+                            continue
+                        elif cl_sp not in (None, "") and abs(val_f - float(cl_sp)) >= 6.0:
+                            continue
+                    except (ValueError, TypeError):
+                        pass
                 return value
 
     return None

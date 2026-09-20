@@ -77,9 +77,12 @@ def main():
                             closing_lines = event_data.get('closing_line') or event_data.get('odds') or []
                             for cl in closing_lines:
                                 if cl.get("key") == "full":
+                                    from pikkit_refresh_event import extract_pikkit_spread, extract_pikkit_total
                                     odds = cl.get("odds", {})
-                                    spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
-                                    total_line = odds.get("total", {}).get("over", {}).get("value") or 0
+                                    sp_val = extract_pikkit_spread(odds.get("spread"))
+                                    tot_val = extract_pikkit_total(odds.get("total"))
+                                    spread_line = sp_val if sp_val is not None else 0
+                                    total_line = tot_val if tot_val is not None else 0
                                     moneyline_line = odds.get("moneyline", {}).get("home", {}).get("odds") or ""
                                     break
                     except Exception as e:

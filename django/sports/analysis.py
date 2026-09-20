@@ -177,12 +177,52 @@ def fetch_game_context(sports_data_id):
     return dict(zip(columns, row))
 
 
+def resolve_spread_line(game):
+    if not game or not isinstance(game, dict):
+        return None
+    pk_sp = game.get("close_spread_pk")
+    dk_sp = game.get("line_spread_dk")
+    cl_sp = game.get("close")
+    
+    if pk_sp not in (None, ""):
+        try:
+            val_f = float(pk_sp)
+            if dk_sp not in (None, "") and abs(val_f - float(dk_sp)) >= 6.0:
+                return dk_sp
+            if cl_sp not in (None, "") and abs(val_f - float(cl_sp)) >= 6.0:
+                return cl_sp
+            return pk_sp
+        except (ValueError, TypeError):
+            pass
+    return dk_sp or cl_sp
+
+
+def resolve_total_line(game):
+    if not game or not isinstance(game, dict):
+        return None
+    pk_tot = game.get("close_total_pk")
+    dk_tot = game.get("line_total_dk")
+    cl_tot = game.get("close_t") or game.get("total")
+    
+    if pk_tot not in (None, ""):
+        try:
+            val_f = float(pk_tot)
+            if dk_tot not in (None, "") and abs(val_f - float(dk_tot)) >= 8.0:
+                return dk_tot
+            if cl_tot not in (None, "") and abs(val_f - float(cl_tot)) >= 8.0:
+                return cl_tot
+            return pk_tot
+        except (ValueError, TypeError):
+            pass
+    return dk_tot or cl_tot
+
+
 def selection_text(game, market, pick):
     away = game.get("away_team") or "Away"
     home = game.get("home_team") or "Home"
     matchup = f"{away} @ {home}"
     if market == "total":
-        total_line = game.get("close_total_pk") or game.get("line_total_dk") or game.get("close_t") or game.get("total")
+        total_line = resolve_total_line(game)
         line_str = ""
         if total_line not in (None, ""):
             try:
@@ -192,7 +232,7 @@ def selection_text(game, market, pick):
         selection = f"{pick.title()}{line_str}"
         return f"{matchup} - {selection} Total"
     elif market == "spread":
-        raw_spread = game.get("close_spread_pk") or game.get("line_spread_dk") or game.get("close")
+        raw_spread = resolve_spread_line(game)
         line_str = ""
         if raw_spread not in (None, ""):
             try:
@@ -234,8 +274,8 @@ def selection_text(game, market, pick):
         team_name = home if is_home else away
         direction = "Over" if "over" in pick_str else ("Under" if "under" in pick_str else pick.title())
 
-        total_line = game.get("close_total_pk") or game.get("line_total_dk") or game.get("close_t") or game.get("total")
-        spread_line = game.get("close_spread_pk") or game.get("line_spread_dk") or game.get("close")
+        total_line = resolve_total_line(game)
+        spread_line = resolve_spread_line(game)
 
         tot_num = None
         if total_line not in (None, ""):
@@ -290,19 +330,26 @@ def is_game_in_progress(game):
     if is_final is True or str(is_final).lower() in ("true", "1"):
         return False
 
-    if not raw_status:
-        # Pre-game matchup without status
-        return False
-
     if raw_status in (
         "finished", "closed", "final", "completed", "ended",
         "status_final", "unscoreable", "postponed", "cancelled",
-        "canceled", "suspended", "notstarted", "not_started",
-        "scheduled", "open", "status_scheduled",
+        "canceled", "suspended",
     ):
         return False
 
-    # 2. Explicit in-progress statuses
+    # 2. Check if active scores exist (> 0) while game is not marked final
+    try:
+        a_sc = float(away_score) if away_score is not None else 0
+        h_sc = float(home_score) if home_score is not None else 0
+        if a_sc > 0 or h_sc > 0:
+            return True
+    except (ValueError, TypeError):
+        pass
+
+    if raw_status in ("notstarted", "not_started", "scheduled", "open", "status_scheduled") or not raw_status:
+        return False
+
+    # 3. Explicit in-progress statuses
     IN_PROGRESS_KEYWORDS = (
         "inprogress", "in_progress", "in progress", "live",
         "halftime", "half_time", "half time", "half", "interrupted",
@@ -310,7 +357,7 @@ def is_game_in_progress(game):
     if any(kw in raw_status for kw in IN_PROGRESS_KEYWORDS):
         return True
 
-    # 3. Live periods / quarters / innings / sets
+    # 4. Live periods / quarters / innings / sets
     live_period_terms = (
         "quarter", "qtr", "inning", "1st", "2nd", "3rd", "4th",
         "ot", "overtime", "top ", "bot ", "bottom ", "set ",
@@ -318,7 +365,7 @@ def is_game_in_progress(game):
     if any(term in raw_status for term in live_period_terms):
         return True
 
-    # 4. Live scores present while not marked pregame/notstarted
+    # 5. Live scores present while not marked pregame/notstarted
     if away_score is not None and home_score is not None:
         return True
 
@@ -330,7 +377,6 @@ def check_halftime_deep_think_in_progress(sports_data_id, game=None, snapshot=No
     Checks if Gemini Deep Think is currently in progress for the game, specifically:
     1. If second_half_deep_think_status == 'running' on any GameAnalysisSnapshot for this game.
     2. If any LiveInPlayAnalysis for this game has provider='deep_think' and status in ('running', 'pending').
-    3. If status=halftime and sport is NFL, CFB, or NBA (automated Halftime Deep Think system target).
     """
     from datetime import timedelta
     from django.utils import timezone
@@ -365,36 +411,6 @@ def check_halftime_deep_think_in_progress(sports_data_id, game=None, snapshot=No
                 return True
         except Exception:
             pass
-
-    # 3. Check if status=halftime and sport is NFL, CFB, or NBA
-    if game:
-        sport = str(
-            game.get("sport")
-            or (snapshot.raw_data.get("game", {}).get("sport") if snapshot and snapshot.raw_data else "")
-            or ""
-        ).upper()
-        raw_status = str(game.get("status") or "").strip().lower()
-        is_final = game.get("is_final")
-        if is_final is True or str(is_final).lower() in ("true", "1"):
-            return False
-
-        HALFTIME_SPORTS = ("NFL", "CFB", "NBA")
-        if any(s in sport for s in HALFTIME_SPORTS):
-            if raw_status in ("halftime", "half_time", "half time", "half") or "half" in raw_status:
-                # If already completed with analysis text, it is finished, not in-progress
-                if snapshot and getattr(snapshot, "second_half_deep_think_text", None):
-                    return False
-                if sports_data_id:
-                    try:
-                        from sports.models import GameAnalysisSnapshot
-                        if GameAnalysisSnapshot.objects.filter(
-                            sports_data_id=sports_data_id,
-                            second_half_deep_think_text__isnull=False,
-                        ).exclude(second_half_deep_think_text="").exists():
-                            return False
-                    except Exception:
-                        pass
-                return True
 
     return False
 

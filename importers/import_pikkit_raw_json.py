@@ -82,15 +82,39 @@ def safe_extract_closing_line(raw_cl):
         sp = None
         if isinstance(odds.get('spread'), dict):
             sp_dict = odds['spread']
-            if isinstance(sp_dict.get('home'), dict):
-                sp = sp_dict['home'].get('value')
-            elif 'value' in sp_dict:
-                sp = sp_dict.get('value')
-            elif isinstance(sp_dict.get('away'), dict) and sp_dict['away'].get('value') is not None:
-                try:
-                    sp = - float(sp_dict['away']['value'])
-                except (ValueError, TypeError):
-                    pass
+            home_obj = sp_dict.get('home') or {}
+            away_obj = sp_dict.get('away') or {}
+            h_val = home_obj.get('value') if isinstance(home_obj, dict) else sp_dict.get('value')
+            a_val = away_obj.get('value') if isinstance(away_obj, dict) else None
+            h_odds = home_obj.get('odds') if isinstance(home_obj, dict) else None
+            a_odds = away_obj.get('odds') if isinstance(away_obj, dict) else None
+
+            try: h_v = float(h_val) if h_val is not None else None
+            except (ValueError, TypeError): h_v = None
+            try: a_v = float(a_val) if a_val is not None else None
+            except (ValueError, TypeError): a_v = None
+            try: h_o = float(h_odds) if h_odds is not None else None
+            except (ValueError, TypeError): h_o = None
+            try: a_o = float(a_odds) if a_odds is not None else None
+            except (ValueError, TypeError): a_o = None
+
+            TARGET_ODDS = 1.909
+            if h_v is not None and a_v is not None:
+                if abs(h_v + a_v) <= 2.0:
+                    sp = h_v
+                else:
+                    h_dist = abs(h_o - TARGET_ODDS) if h_o and h_o > 1.0 else 999.0
+                    a_dist = abs(a_o - TARGET_ODDS) if a_o and a_o > 1.0 else 999.0
+                    if a_dist < 0.40 and a_dist < h_dist:
+                        sp = -a_v
+                    elif h_dist < 0.40 and h_dist < a_dist:
+                        sp = h_v
+            elif h_v is not None:
+                if not (h_o and (h_o < 1.40 or h_o > 2.80)):
+                    sp = h_v
+            elif a_v is not None:
+                if not (a_o and (a_o < 1.40 or a_o > 2.80)):
+                    sp = -a_v
         elif raw_cl.get('spread') is not None:
             sp = raw_cl.get('spread')
 
@@ -98,10 +122,39 @@ def safe_extract_closing_line(raw_cl):
         tot = None
         if isinstance(odds.get('total'), dict):
             tot_dict = odds['total']
-            if isinstance(tot_dict.get('over'), dict):
-                tot = tot_dict['over'].get('value')
-            elif 'value' in tot_dict:
-                tot = tot_dict.get('value')
+            over_obj = tot_dict.get('over') or {}
+            under_obj = tot_dict.get('under') or {}
+            o_val = over_obj.get('value') if isinstance(over_obj, dict) else tot_dict.get('value')
+            u_val = under_obj.get('value') if isinstance(under_obj, dict) else None
+            o_odds = over_obj.get('odds') if isinstance(over_obj, dict) else None
+            u_odds = under_obj.get('odds') if isinstance(under_obj, dict) else None
+
+            try: o_v = float(o_val) if o_val is not None else None
+            except (ValueError, TypeError): o_v = None
+            try: u_v = float(u_val) if u_val is not None else None
+            except (ValueError, TypeError): u_v = None
+            try: o_o = float(o_odds) if o_odds is not None else None
+            except (ValueError, TypeError): o_o = None
+            try: u_o = float(u_odds) if u_odds is not None else None
+            except (ValueError, TypeError): u_o = None
+
+            TARGET_ODDS = 1.909
+            if o_v is not None and u_v is not None:
+                if abs(o_v - u_v) <= 2.0:
+                    tot = o_v
+                else:
+                    o_dist = abs(o_o - TARGET_ODDS) if o_o and o_o > 1.0 else 999.0
+                    u_dist = abs(u_o - TARGET_ODDS) if u_o and u_o > 1.0 else 999.0
+                    if u_dist < 0.40 and u_dist < o_dist:
+                        tot = u_v
+                    elif o_dist < 0.40 and o_dist < u_dist:
+                        tot = o_v
+            elif o_v is not None:
+                if not (o_o and (o_o < 1.40 or o_o > 2.80)):
+                    tot = o_v
+            elif u_v is not None:
+                if not (u_o and (u_o < 1.40 or u_o > 2.80)):
+                    tot = u_v
         elif raw_cl.get('total') is not None:
             tot = raw_cl.get('total')
 

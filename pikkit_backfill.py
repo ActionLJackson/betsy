@@ -562,15 +562,12 @@ if __name__ == "__main__":
                                 money_line_home = 0
                                 for cl in closing_lines:
                                     if cl.get("key") == "full":
+                                        from pikkit_refresh_event import extract_pikkit_spread, extract_pikkit_total
                                         odds = cl.get("odds", {})
-                                        if odds.get("spread", {}).get("home", {}):
-                                            spread_line = odds.get("spread", {}).get("home", {}).get("value") or 0
-                                        else:
-                                            spread_line = 0
-                                        if odds.get("total", {}).get("over", {}):
-                                            total_line = odds.get("total", {}).get("over", {}).get("value") or 0
-                                        else:
-                                            total_line = 0
+                                        sp_val = extract_pikkit_spread(odds.get("spread"))
+                                        tot_val = extract_pikkit_total(odds.get("total"))
+                                        spread_line = sp_val if sp_val is not None else 0
+                                        total_line = tot_val if tot_val is not None else 0
                                         if odds.get("moneyline", {}).get("home", {}):
                                             money_line_home = odds.get("moneyline", {}).get("home", {}).get("odds") or 0
                                         else:
