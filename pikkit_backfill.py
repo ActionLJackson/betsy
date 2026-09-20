@@ -562,7 +562,7 @@ if __name__ == "__main__":
                                 money_line_home = 0
                                 for cl in closing_lines:
                                     if cl.get("key") == "full":
-                                        from pikkit_refresh_event import extract_pikkit_spread, extract_pikkit_total
+                                        from pikkit_lines_helper import extract_pikkit_spread, extract_pikkit_total
                                         odds = cl.get("odds", {})
                                         sp_val = extract_pikkit_spread(odds.get("spread"))
                                         tot_val = extract_pikkit_total(odds.get("total"))
