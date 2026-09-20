@@ -151,33 +151,38 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
 
     circa_query = """
         UPDATE sports.data
-        SET tickets_circa = %s,
-            tickets_circa_t = %s,
-            tickets_circa_ml = %s,
-            cash_circa = %s,
-            cash_circa_t = %s,
-            cash_circa_ml = %s,
+        SET tickets_circa = %(tickets_circa)s,
+            tickets_circa_t = %(tickets_circa_t)s,
+            tickets_circa_ml = %(tickets_circa_ml)s,
+            cash_circa = %(cash_circa)s,
+            cash_circa_t = %(cash_circa_t)s,
+            cash_circa_ml = %(cash_circa_ml)s,
             modified_at = CURRENT_TIMESTAMP
         WHERE id = (
             SELECT id
             FROM sports.data
             WHERE (
-                (%s IS NOT NULL AND %s != 'n/a' AND dk_id = %s)
+                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s)
                 OR (
-                    date::date = %s::date
+                    (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
-                        UPPER(sport) = UPPER(%s)
-                        OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3)
-                        OR (UPPER(%s) IN ('MMA', 'UFC') AND UPPER(sport) IN ('MMA', 'UFC'))
+                        UPPER(sport) = UPPER(%(sport_id)s)
+                        OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%(sport_id)s), 3)
+                        OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND UPPER(sport) IN ('MMA', 'UFC'))
                     )
                     AND (
-                        (away_team = %s AND home_team = %s)
-                        OR (away_team ILIKE %s AND home_team ILIKE %s)
+                        (away_team = %(away_team)s AND home_team = %(home_team)s)
+                        OR (away_team ILIKE %(away_like)s AND home_team ILIKE %(home_like)s)
+                        OR (away_team = %(home_team)s AND home_team = %(away_team)s)
+                        OR (away_team ILIKE %(home_like)s AND home_team ILIKE %(away_like)s)
+                        OR (REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '') AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', ''))
+                        OR (REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '') AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', ''))
                     )
                 )
             )
             ORDER BY
-                CASE WHEN %s IS NOT NULL AND %s != 'n/a' AND dk_id = %s THEN 0 ELSE 1 END,
+                CASE WHEN %(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+                CASE WHEN (away_team = %(away_team)s AND home_team = %(home_team)s) THEN 0 ELSE 1 END,
                 id ASC
             LIMIT 1
         )
@@ -247,6 +252,20 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                     handle_ml = parse_perc(away_data[9].text)
                     tickets_ml = parse_perc(away_data[10].text)
 
+                    # In combat sports (UFC/MMA), betting splits on VSiN are maintained via Circa.
+                    # Point spread is non-existent (lines are '-' and handle/tickets are dummy values).
+                    is_combat = (sport_id or "").upper() in ("UFC", "MMA")
+                    if is_combat and source == "DK":
+                        # Skip updating fake 0% DK spreads or polluting UFC with DK data
+                        continue
+
+                    if is_combat:
+                        # Spread/total does not exist for UFC/MMA, preserve NULLs rather than dummy 50% or 0%
+                        tickets_rl = None
+                        handle_rl = None
+                        tickets_total = None
+                        handle_total = None
+
                     if source == "DK":
                         line_spread, line_total, line_moneyline = extract_dk_home_lines(away_data, home_data)
                         if not dry_run:
@@ -280,16 +299,23 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                             if not quiet:
                                 print(f"  [DRY-RUN DK] Would upsert {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
                     else:  # CIRCA
+                        circa_params = {
+                            "tickets_circa": tickets_rl,
+                            "tickets_circa_t": tickets_total,
+                            "tickets_circa_ml": tickets_ml,
+                            "cash_circa": handle_rl,
+                            "cash_circa_t": handle_total,
+                            "cash_circa_ml": handle_ml,
+                            "dk_id": gameid,
+                            "g_date": g_date,
+                            "sport_id": sport_id,
+                            "away_team": away_team,
+                            "home_team": home_team,
+                            "away_like": f"%{away_team}%",
+                            "home_like": f"%{home_team}%",
+                        }
                         if not dry_run:
-                            cur.execute(circa_query, (
-                                tickets_rl, tickets_total, tickets_ml, handle_rl, handle_total, handle_ml,
-                                gameid, gameid, gameid,
-                                g_date,
-                                sport_id, sport_id, sport_id,
-                                away_team, home_team,
-                                f"%{away_team}%", f"%{home_team}%",
-                                gameid, gameid, gameid
-                            ))
+                            cur.execute(circa_query, circa_params)
                             if cur.rowcount > 0:
                                 updated_circa += 1
                                 if not quiet:
@@ -390,12 +416,20 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
             print(f"  [Tab {idx+1}] Skipping {url}: No betting splits tables found in DOM.")
             continue
 
-        # Parse query params to determine source and sport tag
-        parsed_url = urllib.parse.urlparse(url)
-        qs = urllib.parse.parse_qs(parsed_url.query)
+        # Determine source strictly by checking URL query parameters for CIRCA:
+        # If the URL contains source=CIRCA or bookid=circa (case-insensitive), it is CIRCA; else DK.
+        url_lower = url.lower()
+        if "source=circa" in url_lower or "bookid=circa" in url_lower:
+            source = "CIRCA"
+        elif "source=dk" in url_lower or "bookid=dk" in url_lower:
+            source = "DK"
+        else:
+            source = "CIRCA" if "circa" in url_lower else "DK"
 
-        raw_source = qs.get("source", ["DK"])[0].upper()
-        source = "CIRCA" if "CIRCA" in raw_source else "DK"
+        # If a tab happens to be a DK UFC/MMA tab, skip it because combat sports splits on VSiN are maintained via Circa
+        if source == "DK" and ("sport=ufc" in url_lower or "sport=mma" in url_lower):
+            print(f"  [Tab {idx+1}] Skipping {url}: Combat sports (UFC/MMA) splits on VSiN are maintained via Circa.")
+            continue
 
         raw_sport = qs.get("sport", [""])[0].upper()
         if raw_sport:
