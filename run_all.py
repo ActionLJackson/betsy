@@ -107,18 +107,32 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
-        startup_tasks = [
-            {
-                "name": "Pikkit Import Today",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
-                "log": "pikkit_get_today.log",
-            },
-        ]
+        startup_tasks = []
+        if not skip_browser_splits:
+            browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
+            if os.path.exists(browser_splits_script):
+                bs_cmd = [sys.executable, "-u", browser_splits_script]
+                if no_browser_reload:
+                    bs_cmd.append("--no-reload")
+                else:
+                    bs_cmd.append("--reload")
+                if dry_run:
+                    bs_cmd.append("--dry-run")
+                startup_tasks.append({
+                    "name": "DraftKings & Circa Browser Splits Seeding",
+                    "cmd": bs_cmd,
+                    "log": "update_dk_circa_browser.log",
+                })
+        startup_tasks.append({
+            "name": "Pikkit Import Today",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
+            "log": "pikkit_get_today.log",
+        })
         if enable_sharpapi:
             startup_tasks.insert(0, {
                 "name": "SharpAPI Morning Game Seeding & Upsert",
@@ -237,6 +251,8 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
         if os.path.exists(browser_splits_script):
             bs_cmd = [sys.executable, "-u", browser_splits_script]
+            if no_browser_reload:
+                bs_cmd.append("--no-reload")
             if dry_run:
                 bs_cmd.append("--dry-run")
             primary_tasks.append({
@@ -295,6 +311,7 @@ def main():
     parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping.")
     parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
+    parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
     parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
 
@@ -324,6 +341,7 @@ def main():
                 enable_vsin=args.enable_vsin,
                 enable_sharpapi=args.enable_sharpapi,
                 skip_browser_splits=args.skip_browser_splits,
+                no_browser_reload=args.no_browser_reload,
             )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
@@ -339,6 +357,7 @@ def main():
             enable_vsin=args.enable_vsin,
             enable_sharpapi=args.enable_sharpapi,
             skip_browser_splits=args.skip_browser_splits,
+            no_browser_reload=args.no_browser_reload,
         )
 
 

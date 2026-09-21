@@ -148,6 +148,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     inserted_dk = 0
     updated_dk = 0
     updated_circa = 0
+    found_dates = []
 
     circa_query = """
         UPDATE sports.data
@@ -222,6 +223,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 continue
 
             g_date = date_val.date() if isinstance(date_val, dt.datetime) else date_val
+            found_dates.append(g_date)
 
             all_rows = tbody.find_all('tr', class_='sp-row')
             for i in range(0, len(all_rows), 2):
@@ -317,16 +319,21 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         "inserted_dk": inserted_dk,
         "updated_dk": updated_dk,
         "updated_circa": updated_circa,
+        "dates": [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in found_dates],
     }
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_run=False, quiet=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, dry_run=False, quiet=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
     """
+    import time
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support.ui import WebDriverWait
+    from selenium.webdriver.support import expected_conditions as EC
 
     debugger_address = f"{host}:{port}"
     chrome_options = Options()
@@ -350,7 +357,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
             pass
         return 0
 
-    print(f"✅ [browser-splits] Attached to Chrome. Found {len(handles)} window handles/tabs.")
+    print(f"✅ [browser-splits] Attached to Chrome. Found {len(handles)} window handles/tabs (reload={reload_tabs}).")
 
     conn = None
     cur = None
@@ -380,6 +387,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
     total_updated_dk = 0
     total_updated_circa = 0
     tabs_processed = 0
+    all_dates_seen = set()
 
     for idx, handle in enumerate(handles):
         try:
@@ -391,6 +399,20 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
 
         if not url.startswith("http") or "vsin.com" not in url:
             continue
+
+        if reload_tabs:
+            print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
+            try:
+                driver.refresh()
+                try:
+                    WebDriverWait(driver, 15).until(
+                        EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                    )
+                except Exception as wait_exc:
+                    print(f"     ⚠️ Timeout waiting for betting splits table: {wait_exc}")
+                time.sleep(1.5)
+            except Exception as ref_exc:
+                print(f"     ⚠️ Error refreshing tab: {ref_exc}")
 
         try:
             html = driver.page_source or ""
@@ -457,6 +479,8 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
         total_inserted_dk += stats["inserted_dk"]
         total_updated_dk += stats["updated_dk"]
         total_updated_circa += stats["updated_circa"]
+        for d in stats.get("dates", []):
+            all_dates_seen.add(d)
 
     # Disconnect driver cleanly without closing Chrome or any tabs
     try:
@@ -469,9 +493,58 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", dry_
     if conn:
         conn.close()
 
-    print(f"\n🏁 [browser-splits] Finished polling {tabs_processed} tabs.")
+    today_detected = today_str in all_dates_seen or any(d >= today_str for d in all_dates_seen)
+    max_slate_date = max(all_dates_seen) if all_dates_seen else today_str
+
+    try:
+        import json
+        status_file = todays_splits_dir / "vsin_slate_status.json"
+        first_detected_at = None
+        if status_file.exists():
+            try:
+                prev_status = json.loads(status_file.read_text(encoding="utf-8"))
+                if prev_status.get("today") == today_str and prev_status.get("first_detected_at"):
+                    first_detected_at = prev_status.get("first_detected_at")
+            except Exception:
+                pass
+
+        if today_detected and not first_detected_at:
+            first_detected_at = now_ny.isoformat()
+
+        slate_status = {
+            "today": today_str,
+            "today_slate_detected": today_detected,
+            "first_detected_at": first_detected_at,
+            "last_polled_at": now_ny.isoformat(),
+            "tabs_processed": tabs_processed,
+            "reloaded": reload_tabs,
+            "max_slate_date": str(max_slate_date),
+            "all_dates_seen": sorted(list(all_dates_seen)),
+        }
+        status_file.write_text(json.dumps(slate_status, indent=2), encoding="utf-8")
+
+        if reload_tabs:
+            last_refreshed_file = todays_splits_dir / "vsin_last_refreshed.json"
+            last_refreshed_file.write_text(json.dumps({"last_refreshed_at": now_ny.isoformat()}), encoding="utf-8")
+    except Exception as exc:
+        print(f"  ⚠️ Warning saving slate status: {exc}")
+
+    slate_desc = "TODAY'S SLATE POSTED" if today_detected else "YESTERDAY/STALE SLATE"
+    print(f"\n🏁 [browser-splits] Finished polling {tabs_processed} tabs (reload={reload_tabs}).")
     print(f"   DK New Games Inserted: {total_inserted_dk} | DK Games Updated: {total_updated_dk} | CIRCA Games Updated: {total_updated_circa}")
+    print(f"   Slate Status: [{slate_desc}] Max Date Seen: {max_slate_date} | Dates: {sorted(list(all_dates_seen))}")
     return 0
+
+
+def str_to_bool(val):
+    if isinstance(val, bool):
+        return val
+    if str(val).lower() in ("yes", "true", "t", "y", "1"):
+        return True
+    elif str(val).lower() in ("no", "false", "f", "n", "0"):
+        return False
+    else:
+        raise argparse.ArgumentTypeError(f"Boolean value expected, got {val!r}")
 
 
 def main():
@@ -479,6 +552,20 @@ def main():
     parser.add_argument("--port", type=int, default=9222, help="Chrome remote debugging port (default: 9222).")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Chrome remote debugging host (default: 127.0.0.1).")
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
+    parser.add_argument(
+        "--reload",
+        nargs="?",
+        const=True,
+        default=True,
+        type=str_to_bool,
+        help="Refresh open tabs before reading DOM (default: True). Pass --reload false or --no-reload to disable."
+    )
+    parser.add_argument(
+        "--no-reload",
+        dest="reload",
+        action="store_false",
+        help="Do not refresh tabs before reading DOM."
+    )
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     args = parser.parse_args()
@@ -487,6 +574,7 @@ def main():
         host=args.host,
         port=args.port,
         output_dir=args.output_dir,
+        reload_tabs=args.reload,
         dry_run=args.dry_run,
         quiet=args.quiet
     ))
@@ -494,3 +582,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
