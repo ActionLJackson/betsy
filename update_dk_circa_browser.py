@@ -14,6 +14,7 @@ import argparse
 import datetime as dt
 import gzip
 import os
+import random
 import re
 import sys
 import unicodedata
@@ -323,7 +324,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     }
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, dry_run=False, quiet=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=2.0, sleep_max=5.0, dry_run=False, quiet=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
@@ -401,6 +402,11 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             continue
 
         if reload_tabs:
+            if tabs_processed > 0 and sleep_max > 0:
+                jitter = round(random.uniform(sleep_min, sleep_max), 2)
+                print(f"  ⏳ Pausing {jitter}s before refreshing Tab {idx+1}...")
+                time.sleep(jitter)
+
             print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
             try:
                 driver.refresh()
@@ -566,6 +572,8 @@ def main():
         action="store_false",
         help="Do not refresh tabs before reading DOM."
     )
+    parser.add_argument("--sleep-min", type=float, default=2.0, help="Minimum random sleep between tab refreshes in seconds (default: 2.0).")
+    parser.add_argument("--sleep-max", type=float, default=5.0, help="Maximum random sleep between tab refreshes in seconds (default: 5.0).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     args = parser.parse_args()
@@ -575,6 +583,8 @@ def main():
         port=args.port,
         output_dir=args.output_dir,
         reload_tabs=args.reload,
+        sleep_min=args.sleep_min,
+        sleep_max=args.sleep_max,
         dry_run=args.dry_run,
         quiet=args.quiet
     ))
