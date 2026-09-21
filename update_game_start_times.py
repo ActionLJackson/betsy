@@ -835,6 +835,105 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
     return None
 
 
+MERGE_SPORTS_DATA_COLUMNS_SQL = """
+    UPDATE sports.data m
+    SET 
+        pk_id = COALESCE(m.pk_id, d.pk_id),
+        dk_id = COALESCE(m.dk_id, d.dk_id),
+        sbd_id = COALESCE(m.sbd_id, d.sbd_id),
+        sr_id = COALESCE(m.sr_id, d.sr_id),
+        sharpapi_id = COALESCE(m.sharpapi_id, d.sharpapi_id),
+        rot = COALESCE(m.rot, d.rot),
+        date = CASE WHEN m.date::time = '00:00:00' AND d.date::time != '00:00:00' THEN d.date ELSE m.date END,
+        tickets_dk = COALESCE(m.tickets_dk, d.tickets_dk),
+        cash_dk = COALESCE(m.cash_dk, d.cash_dk),
+        tickets_dk_t = COALESCE(m.tickets_dk_t, d.tickets_dk_t),
+        cash_dk_t = COALESCE(m.cash_dk_t, d.cash_dk_t),
+        tickets_dk_ml = COALESCE(m.tickets_dk_ml, d.tickets_dk_ml),
+        cash_dk_ml = COALESCE(m.cash_dk_ml, d.cash_dk_ml),
+        line_spread_dk = COALESCE(m.line_spread_dk, d.line_spread_dk),
+        line_total_dk = COALESCE(m.line_total_dk, d.line_total_dk),
+        line_moneyline_dk = COALESCE(m.line_moneyline_dk, d.line_moneyline_dk),
+        tickets_circa = COALESCE(m.tickets_circa, d.tickets_circa),
+        cash_circa = COALESCE(m.cash_circa, d.cash_circa),
+        tickets_circa_t = COALESCE(m.tickets_circa_t, d.tickets_circa_t),
+        cash_circa_t = COALESCE(m.cash_circa_t, d.cash_circa_t),
+        tickets_circa_ml = COALESCE(m.tickets_circa_ml, d.tickets_circa_ml),
+        cash_circa_ml = COALESCE(m.cash_circa_ml, d.cash_circa_ml),
+        tickets_mgm = COALESCE(m.tickets_mgm, d.tickets_mgm),
+        cash_mgm = COALESCE(m.cash_mgm, d.cash_mgm),
+        tickets_mgm_t = COALESCE(m.tickets_mgm_t, d.tickets_mgm_t),
+        cash_mgm_t = COALESCE(m.cash_mgm_t, d.cash_mgm_t),
+        tickets_mgm_ml = COALESCE(m.tickets_mgm_ml, d.tickets_mgm_ml),
+        cash_mgm_ml = COALESCE(m.cash_mgm_ml, d.cash_mgm_ml),
+        line_spread_mgm = COALESCE(m.line_spread_mgm, d.line_spread_mgm),
+        line_total_mgm = COALESCE(m.line_total_mgm, d.line_total_mgm),
+        line_moneyline_mgm = COALESCE(m.line_moneyline_mgm, d.line_moneyline_mgm),
+        tickets_sbd = COALESCE(m.tickets_sbd, d.tickets_sbd),
+        cash_sbd = COALESCE(m.cash_sbd, d.cash_sbd),
+        tickets_sbd_t = COALESCE(m.tickets_sbd_t, d.tickets_sbd_t),
+        cash_sbd_t = COALESCE(m.cash_sbd_t, d.cash_sbd_t),
+        tickets_sbd_ml = COALESCE(m.tickets_sbd_ml, d.tickets_sbd_ml),
+        cash_sbd_ml = COALESCE(m.cash_sbd_ml, d.cash_sbd_ml),
+        tickets_pk = COALESCE(m.tickets_pk, d.tickets_pk),
+        cash_pk = COALESCE(m.cash_pk, d.cash_pk),
+        tickets_pk_t = COALESCE(m.tickets_pk_t, d.tickets_pk_t),
+        cash_pk_t = COALESCE(m.cash_pk_t, d.cash_pk_t),
+        tickets_pk_ml = COALESCE(m.tickets_pk_ml, d.tickets_pk_ml),
+        cash_pk_ml = COALESCE(m.cash_pk_ml, d.cash_pk_ml),
+        total_wagered_pk = COALESCE(m.total_wagered_pk, d.total_wagered_pk),
+        num_bets_pk = COALESCE(m.num_bets_pk, d.num_bets_pk),
+        lm_spread_change_pk = COALESCE(m.lm_spread_change_pk, d.lm_spread_change_pk),
+        lm_total_change_pk = COALESCE(m.lm_total_change_pk, d.lm_total_change_pk),
+        lm_ml_change_pk = COALESCE(m.lm_ml_change_pk, d.lm_ml_change_pk),
+        close_spread_pk = COALESCE(m.close_spread_pk, d.close_spread_pk),
+        close_total_pk = COALESCE(m.close_total_pk, d.close_total_pk),
+        close_ml_pk = COALESCE(m.close_ml_pk, d.close_ml_pk),
+        juice_spread_dk = COALESCE(m.juice_spread_dk, d.juice_spread_dk),
+        juice_total_dk = COALESCE(m.juice_total_dk, d.juice_total_dk),
+        juice_spread_circa = COALESCE(m.juice_spread_circa, d.juice_spread_circa),
+        juice_total_circa = COALESCE(m.juice_total_circa, d.juice_total_circa),
+        juice_spread_mgm = COALESCE(m.juice_spread_mgm, d.juice_spread_mgm),
+        juice_total_mgm = COALESCE(m.juice_total_mgm, d.juice_total_mgm),
+        juice_moneyline_mgm = COALESCE(m.juice_moneyline_mgm, d.juice_moneyline_mgm),
+        gap = COALESCE(m.gap, d.gap),
+        gap_t = COALESCE(m.gap_t, d.gap_t),
+        gap_a = COALESCE(m.gap_a, d.gap_a),
+        is_final = COALESCE(m.is_final, d.is_final),
+        is_overtime = COALESCE(m.is_overtime, d.is_overtime),
+        home_score = COALESCE(m.home_score, d.home_score),
+        away_score = COALESCE(m.away_score, d.away_score),
+        home_reg_score = COALESCE(m.home_reg_score, d.home_reg_score),
+        away_reg_score = COALESCE(m.away_reg_score, d.away_reg_score),
+        status = COALESCE(m.status, d.status),
+        status_updated_at = COALESCE(m.status_updated_at, d.status_updated_at),
+        start_time_confirmed = COALESCE(m.start_time_confirmed, d.start_time_confirmed)
+    FROM sports.data d
+    WHERE m.id = %s AND d.id = %s;
+"""
+
+
+def _merge_duplicate_batch(cur, master_id, dup_ids, dry_run=False, canonical_away=None, canonical_home=None):
+    if not dup_ids:
+        return 0, 0
+    cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
+    p_count = cur.fetchone()[0]
+    if dry_run:
+        return p_count, len(dup_ids)
+
+    if p_count > 0:
+        cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = ANY(%s);", (master_id, dup_ids))
+
+    for dup_id in dup_ids:
+        cur.execute(MERGE_SPORTS_DATA_COLUMNS_SQL, (master_id, dup_id))
+
+    if canonical_away and canonical_home:
+        cur.execute("UPDATE sports.data SET away_team = %s, home_team = %s WHERE id = %s;", (canonical_away, canonical_home, master_id))
+
+    cur.execute("DELETE FROM sports.data WHERE id = ANY(%s);", (dup_ids,))
+    return p_count, len(dup_ids)
+
+
 def resolve_sports_data_duplicates(conn, dry_run=False):
     """
     Find duplicate rows in sports.data sharing the same dk_id OR (home_team, away_team, date::date).
@@ -842,11 +941,23 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
     For each duplicate group:
       1. Pick master row (prefer exact start time, non-null sbd_id/dk_id, latest id).
       2. Transfer temp.picks (UPDATE temp.picks SET sports_data_id = master_id WHERE sports_data_id IN (dup_ids)).
-      3. Merge columns (dk_id, sbd_id, pk_id, tickets_*, cash_*, line_*, etc.) from duplicate rows into master row.
-      4. Delete duplicate rows.
+      3. Merge columns (dk_id, sbd_id, pk_id, tickets_*, cash_*, line_*, juices, scores) into master row.
+      4. Standardize MLB team abbreviations to canonical 3-letter codes.
+      5. Delete duplicate rows.
     """
     cur = conn.cursor()
 
+    try:
+        from mlb_team_map import normalize_mlb_team
+    except ImportError:
+        def normalize_mlb_team(x): return str(x).strip()
+
+    merged_count = 0
+    picks_transferred = 0
+    deleted_count = 0
+    processed_ids = set()
+
+    # 1. Duplicate groups sharing the exact same non-empty dk_id
     cur.execute("""
         SELECT dk_id, array_agg(id ORDER BY 
             CASE WHEN date::time != '00:00:00' THEN 0 ELSE 1 END,
@@ -860,12 +971,6 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
     """)
     dk_groups = cur.fetchall()
 
-    merged_count = 0
-    picks_transferred = 0
-    deleted_count = 0
-
-    processed_ids = set()
-
     for dk_id, ids in dk_groups:
         master_id = ids[0]
         dup_ids = ids[1:]
@@ -873,89 +978,66 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
         if master_id in processed_ids or any(d in processed_ids for d in dup_ids):
             continue
 
-        cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
-        p_count = cur.fetchone()[0]
+        # Check sport and teams for canonical naming
+        cur.execute("SELECT UPPER(sport), away_team, home_team FROM sports.data WHERE id = %s;", (master_id,))
+        m_row = cur.fetchone()
+        c_away, c_home = None, None
+        if m_row and m_row[0] in ('MLB', 'BASEBALL'):
+            c_away = normalize_mlb_team(m_row[1])
+            c_home = normalize_mlb_team(m_row[2])
 
-        if not dry_run:
-            if p_count > 0:
-                cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = ANY(%s);", (master_id, dup_ids))
-                picks_transferred += p_count
+        p_trans, d_cnt = _merge_duplicate_batch(
+            cur, master_id, dup_ids, dry_run=dry_run, canonical_away=c_away, canonical_home=c_home
+        )
+        picks_transferred += p_trans
+        deleted_count += d_cnt
+        merged_count += 1
+        processed_ids.update(ids)
 
-            for dup_id in dup_ids:
-                cur.execute("""
-                    UPDATE sports.data m
-                    SET 
-                        pk_id = COALESCE(m.pk_id, d.pk_id),
-                        dk_id = COALESCE(m.dk_id, d.dk_id),
-                        sbd_id = COALESCE(m.sbd_id, d.sbd_id),
-                        tickets_dk = COALESCE(m.tickets_dk, d.tickets_dk),
-                        cash_dk = COALESCE(m.cash_dk, d.cash_dk),
-                        tickets_dk_t = COALESCE(m.tickets_dk_t, d.tickets_dk_t),
-                        cash_dk_t = COALESCE(m.cash_dk_t, d.cash_dk_t),
-                        tickets_dk_ml = COALESCE(m.tickets_dk_ml, d.tickets_dk_ml),
-                        cash_dk_ml = COALESCE(m.cash_dk_ml, d.cash_dk_ml),
-                        line_spread_dk = COALESCE(m.line_spread_dk, d.line_spread_dk),
-                        line_total_dk = COALESCE(m.line_total_dk, d.line_total_dk),
-                        line_moneyline_dk = COALESCE(m.line_moneyline_dk, d.line_moneyline_dk),
-                        tickets_sbd = COALESCE(m.tickets_sbd, d.tickets_sbd),
-                        cash_sbd = COALESCE(m.cash_sbd, d.cash_sbd),
-                        tickets_sbd_t = COALESCE(m.tickets_sbd_t, d.tickets_sbd_t),
-                        cash_sbd_t = COALESCE(m.cash_sbd_t, d.cash_sbd_t),
-                        tickets_sbd_ml = COALESCE(m.tickets_sbd_ml, d.tickets_sbd_ml),
-                        cash_sbd_ml = COALESCE(m.cash_sbd_ml, d.cash_sbd_ml),
-                        is_final = COALESCE(m.is_final, d.is_final),
-                        home_score = COALESCE(m.home_score, d.home_score),
-                        away_score = COALESCE(m.away_score, d.away_score)
-                    FROM sports.data d
-                    WHERE m.id = %s AND d.id = %s;
-                """, (master_id, dup_id))
-
-            cur.execute("DELETE FROM sports.data WHERE id = ANY(%s);", (dup_ids,))
-            deleted_count += len(dup_ids)
-            merged_count += 1
-            processed_ids.update(ids)
-
-    # 2. Duplicate groups by (home_team, away_team, date::date)
+    # 2. Duplicate groups by normalized team matchup & date (catches cross-format entries e.g. "Baltimore Orioles" vs "BAL")
     cur.execute("""
-        SELECT UPPER(home_team), UPPER(away_team), date::date, array_agg(id ORDER BY
+        SELECT id, dk_id, sbd_id, rot, date, UPPER(sport), away_team, home_team
+        FROM sports.data
+        WHERE is_final IS NOT TRUE AND date >= CURRENT_DATE - INTERVAL '5 days'
+        ORDER BY
             CASE WHEN date::time != '00:00:00' THEN 0 ELSE 1 END,
             CASE WHEN sbd_id IS NOT NULL THEN 0 ELSE 1 END,
-            id DESC
-        )
-        FROM sports.data
-        WHERE is_final IS NOT TRUE AND date >= CURRENT_DATE - INTERVAL '3 days'
-        GROUP BY UPPER(home_team), UPPER(away_team), date::date
-        HAVING COUNT(*) > 1;
+            id DESC;
     """)
-    team_groups = cur.fetchall()
+    all_active_rows = cur.fetchall()
 
-    for h_team, a_team, gdate, ids in team_groups:
-        remaining_ids = [i for i in ids if i not in processed_ids]
-        if len(remaining_ids) < 2:
+    team_groups = {}
+    for r in all_active_rows:
+        cid, c_dk, c_sbd, c_rot, c_date, c_sport, c_away, c_home = r
+        if cid in processed_ids:
             continue
+        sp = (c_sport or '').upper()
+        if sp in ('MLB', 'BASEBALL'):
+            norm_a = normalize_mlb_team(c_away)
+            norm_h = normalize_mlb_team(c_home)
+        else:
+            norm_a = clean_team_name_fuzzy(c_away) if 'clean_team_name_fuzzy' in globals() else (c_away or '').strip().upper()
+            norm_h = clean_team_name_fuzzy(c_home) if 'clean_team_name_fuzzy' in globals() else (c_home or '').strip().upper()
+        gdate = c_date.date() if c_date else None
+        if not norm_a or not norm_h or not gdate:
+            continue
+        key = (sp, norm_h, norm_a, gdate)
+        team_groups.setdefault(key, []).append(r)
 
-        # Fetch detailed candidate row attributes to distinguish MLB doubleheaders
-        cur.execute("""
-            SELECT id, dk_id, sbd_id, rot, date
-            FROM sports.data
-            WHERE id = ANY(%s);
-        """, (remaining_ids,))
-        candidate_rows = cur.fetchall()
-        cand_map = {row[0]: row for row in candidate_rows}
+    for (sp, norm_h, norm_a, gdate), candidate_rows in team_groups.items():
+        remaining_rows = [r for r in candidate_rows if r[0] not in processed_ids]
+        if len(remaining_rows) < 2:
+            continue
 
         # Cluster candidate IDs into distinct physical games (doubleheader differentiation)
         game_buckets = []
 
-        for cid in remaining_ids:
-            c_info = cand_map.get(cid)
-            if not c_info:
-                continue
-
-            c_id, c_dk, c_sbd, c_rot, c_date = c_info
+        for c_info in remaining_rows:
+            c_id, c_dk, c_sbd, c_rot, c_date = c_info[:5]
             placed = False
 
             for bucket in game_buckets:
-                m_id, m_dk, m_sbd, m_rot, m_date = bucket[0]
+                m_id, m_dk, m_sbd, m_rot, m_date = bucket[0][:5]
                 is_distinct_dh = False
 
                 # Rule 1: Different non-empty dk_ids (e.g. MLB34500001 vs MLB34500002) -> Doubleheader
@@ -992,47 +1074,16 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
             master_id = bucket[0][0]
             dup_ids = [b[0] for b in bucket[1:]]
 
-            cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
-            p_count = cur.fetchone()[0]
+            c_away = norm_a if sp in ('MLB', 'BASEBALL') else None
+            c_home = norm_h if sp in ('MLB', 'BASEBALL') else None
 
-            if not dry_run:
-                if p_count > 0:
-                    cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE sports_data_id = ANY(%s);", (master_id, dup_ids))
-                    picks_transferred += p_count
-
-                for dup_id in dup_ids:
-                    cur.execute("""
-                        UPDATE sports.data m
-                        SET 
-                            pk_id = COALESCE(m.pk_id, d.pk_id),
-                            dk_id = COALESCE(m.dk_id, d.dk_id),
-                            sbd_id = COALESCE(m.sbd_id, d.sbd_id),
-                            tickets_dk = COALESCE(m.tickets_dk, d.tickets_dk),
-                            cash_dk = COALESCE(m.cash_dk, d.cash_dk),
-                            tickets_dk_t = COALESCE(m.tickets_dk_t, d.tickets_dk_t),
-                            cash_dk_t = COALESCE(m.cash_dk_t, d.cash_dk_t),
-                            tickets_dk_ml = COALESCE(m.tickets_dk_ml, d.tickets_dk_ml),
-                            cash_dk_ml = COALESCE(m.cash_dk_ml, d.cash_dk_ml),
-                            line_spread_dk = COALESCE(m.line_spread_dk, d.line_spread_dk),
-                            line_total_dk = COALESCE(m.line_total_dk, d.line_total_dk),
-                            line_moneyline_dk = COALESCE(m.line_moneyline_dk, d.line_moneyline_dk),
-                            tickets_sbd = COALESCE(m.tickets_sbd, d.tickets_sbd),
-                            cash_sbd = COALESCE(m.cash_sbd, d.cash_sbd),
-                            tickets_sbd_t = COALESCE(m.tickets_sbd_t, d.tickets_sbd_t),
-                            cash_sbd_t = COALESCE(m.cash_sbd_t, d.cash_sbd_t),
-                            tickets_sbd_ml = COALESCE(m.tickets_sbd_ml, d.tickets_sbd_ml),
-                            cash_sbd_ml = COALESCE(m.cash_sbd_ml, d.cash_sbd_ml),
-                            is_final = COALESCE(m.is_final, d.is_final),
-                            home_score = COALESCE(m.home_score, d.home_score),
-                            away_score = COALESCE(m.away_score, d.away_score)
-                        FROM sports.data d
-                        WHERE m.id = %s AND d.id = %s;
-                    """, (master_id, dup_id))
-
-                cur.execute("DELETE FROM sports.data WHERE id = ANY(%s);", (dup_ids,))
-                deleted_count += len(dup_ids)
-                merged_count += 1
-                processed_ids.update([b[0] for b in bucket])
+            p_trans, d_cnt = _merge_duplicate_batch(
+                cur, master_id, dup_ids, dry_run=dry_run, canonical_away=c_away, canonical_home=c_home
+            )
+            picks_transferred += p_trans
+            deleted_count += d_cnt
+            merged_count += 1
+            processed_ids.update([b[0] for b in bucket])
 
     if not dry_run:
         conn.commit()

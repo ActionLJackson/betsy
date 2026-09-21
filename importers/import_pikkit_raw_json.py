@@ -245,6 +245,14 @@ def parse_single_pikkit_dict(d):
     
     if not home_name or not away_name or home_name.strip() in ('-', '+') or away_name.strip() in ('-', '+'):
         return None
+
+    if sport == 'MLB':
+        try:
+            from mlb_team_map import normalize_mlb_team
+            home_name = normalize_mlb_team(home_name)
+            away_name = normalize_mlb_team(away_name)
+        except Exception:
+            pass
     
     st_time_str = info.get('start_time')
     game_date = None

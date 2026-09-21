@@ -215,6 +215,16 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
         if not parsed:
             return False
 
+        if (parsed.get("sport") or "").upper() == "MLB":
+            try:
+                from mlb_team_map import normalize_mlb_team
+                if parsed.get("away_team"):
+                    parsed["away_team"] = normalize_mlb_team(parsed["away_team"])
+                if parsed.get("home_team"):
+                    parsed["home_team"] = normalize_mlb_team(parsed["home_team"])
+            except Exception:
+                pass
+
         matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed, translations=translations)
         is_final = parsed.get("is_final")
         h_score = parsed.get("home_score")

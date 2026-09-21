@@ -165,8 +165,14 @@ def resolve_team_alias(name, sport='', translations=None):
         return ''
     s_name = str(name).strip()
     sp = (sport or '').upper()
-    if sp == 'MLB' or s_name.upper() in MLB_MAP:
-        return MLB_MAP.get(s_name.upper(), s_name)
+    if sp == 'MLB':
+        try:
+            from mlb_team_map import normalize_mlb_team
+            return normalize_mlb_team(s_name)
+        except Exception:
+            return MLB_MAP.get(s_name.upper(), s_name)
+    if s_name.upper() in MLB_MAP:
+        return MLB_MAP[s_name.upper()]
     if translations:
         key = (sp, s_name.lower())
         if key in translations:

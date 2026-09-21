@@ -32,6 +32,11 @@ WITH candidate AS (
         AND (
             (existing.away_team = %(away_team)s AND existing.home_team = %(home_team)s)
             OR (
+                (existing.away_team = ANY(%(away_aliases)s) OR %(away_team)s = ANY(ARRAY[existing.away_team]))
+                AND
+                (existing.home_team = ANY(%(home_aliases)s) OR %(home_team)s = ANY(ARRAY[existing.home_team]))
+            )
+            OR (
                 REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(existing.away_team), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
                 = REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(UPPER(%(away_team)s), '\\yST\\y', 'STATE', 'g'), '^E\\y', 'EASTERN', 'g'), '[^A-Z0-9]', '', 'g')
                 AND
@@ -60,7 +65,9 @@ WITH candidate AS (
         close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
         dk_id = COALESCE(%(dk_id)s, target.dk_id),
-        sport = COALESCE(NULLIF(target.sport, ''), %(sport)s)
+        sport = COALESCE(NULLIF(target.sport, ''), %(sport)s),
+        away_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) = 'MLB' THEN %(away_team)s ELSE target.away_team END,
+        home_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) = 'MLB' THEN %(home_team)s ELSE target.home_team END
     FROM candidate
     WHERE target.id = candidate.id
     RETURNING target.id
@@ -203,6 +210,23 @@ def parse_vsin_section_date(header_cell, now=None):
 
 def upsert_dk_game(cursor, **values):
     """Update by stable DK ID/date matchup, or insert a newly discovered game."""
+    sport = (values.get('sport') or '').upper()
+    if sport in ('MLB', 'BASEBALL'):
+        try:
+            from mlb_team_map import normalize_mlb_team, mlb_team_aliases
+            a_norm = normalize_mlb_team(values.get('away_team'))
+            h_norm = normalize_mlb_team(values.get('home_team'))
+            values['away_team'] = a_norm
+            values['home_team'] = h_norm
+            values['away_aliases'] = mlb_team_aliases(a_norm)
+            values['home_aliases'] = mlb_team_aliases(h_norm)
+        except Exception:
+            values.setdefault('away_aliases', [values.get('away_team')])
+            values.setdefault('home_aliases', [values.get('home_team')])
+    else:
+        values.setdefault('away_aliases', [values.get('away_team')])
+        values.setdefault('home_aliases', [values.get('home_team')])
+
     cursor.execute(UPSERT_DK_GAME_SQL, values)
     return cursor.fetchone()
 
