@@ -58,6 +58,16 @@ def main():
         action="store_true",
         help="Run a single pass of the scheduler window check and exit.",
     )
+    parser.add_argument(
+        "--live-in-play",
+        action="store_true",
+        help="Run standard model live-in-play halftime handicap (NFL/CFB/NBA) instead of Deep Think browser automation.",
+    )
+    parser.add_argument(
+        "--model",
+        default="claude_fable",
+        help="Model identifier to use for live-in-play halftime handicaps (default: claude_fable).",
+    )
     args = parser.parse_args()
 
     deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
@@ -73,6 +83,8 @@ def main():
             poll_interval=args.poll_interval,
             once=args.once,
             dry_run=dry_run,
+            use_live_in_play=args.live_in_play,
+            model=args.model,
         )
     return run_once(
         dry_run=dry_run,
@@ -81,6 +93,8 @@ def main():
         skip_status_refresh=args.skip_status_refresh,
         no_slack=args.no_slack,
         selected_profile=args.profile,
+        use_live_in_play=args.live_in_play,
+        model=args.model,
     )
 
 

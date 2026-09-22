@@ -54,7 +54,7 @@ def user_role(request):
     is_public_paid_preview = False
 
     if raw_is_admin:
-        if preview in ('public_paid', 'public', 'public-paid') or '/public' in request.path:
+        if preview in ('public_paid', 'public', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/public' in request.path:
             is_public_paid_preview = True
         elif preview == 'free' or '/free' in request.path:
             is_free_preview = True

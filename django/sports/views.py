@@ -441,7 +441,7 @@ def is_public_paid_request(request):
     except Exception:
         pass
     preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
-    if preview in ('public', 'public_paid', 'public-paid') or '/public' in getattr(request, 'path', ''):
+    if preview in ('public', 'public_paid', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/public' in getattr(request, 'path', ''):
         return True
     user = getattr(request, 'user', None)
     if user and user.is_authenticated:
@@ -486,7 +486,7 @@ def is_vip_user(user, request=None):
         return False
     if request:
         preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
-        if preview in ('free', 'public_paid', 'public', 'public-paid') or '/free' in request.path or '/public' in request.path:
+        if preview in ('free', 'public_paid', 'public', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/free' in request.path or '/public' in request.path:
             return False
         if preview == 'vip' or '/vip' in request.path:
             return True
@@ -1680,44 +1680,46 @@ def betsy_picks(request):
             units_label = "0.00u"
             risk_label = "0.00u"
 
-        # Provider chips
+        # Provider chips (only shown to VIP/Admin users, hidden on free-paid view)
         providers = []
-        for p_key, p_label in (("openai", "OpenAI"), ("gemini", "Gemini"), ("gpt_oss", "GPT-OSS 120B")):
-            att = attempts.get(p_key) or (attempts.get("oss") if p_key == "gpt_oss" else None)
-            sc = att.score if att else None
-            txt = att.analysis_text if att else ""
-            sc_label = f"{sc:.1f}" if sc is not None else "-"
-            sc_class = "score-pending"
-            if sc is not None:
-                if sc >= 7.5:
-                    sc_class = "score-strong"
-                elif sc <= 2.5:
-                    sc_class = "score-fade"
-                else:
-                    sc_class = "score-pass"
-            providers.append({
-                "key": p_key,
-                "label": p_label,
-                "score": sc,
-                "score_label": sc_label,
-                "score_class": sc_class,
-                "text": txt,
-            })
-
-        for p_key, p_label in (("claude", "Claude Fable"), ("grok", "Grok 4.6")):
-            att = attempts.get(p_key)
-            if att:
-                sc = att.score
+        is_pub_paid = is_public_paid_request(request)
+        if not is_pub_paid and is_vip_user(request.user, request):
+            for p_key, p_label in (("openai", "OpenAI"), ("gemini", "Gemini"), ("gpt_oss", "GPT-OSS 120B")):
+                att = attempts.get(p_key) or (attempts.get("oss") if p_key == "gpt_oss" else None)
+                sc = att.score if att else None
+                txt = att.analysis_text if att else ""
                 sc_label = f"{sc:.1f}" if sc is not None else "-"
-                sc_class = "score-strong" if sc and sc >= 7.5 else ("score-fade" if sc and sc <= 2.5 else "score-pass")
+                sc_class = "score-pending"
+                if sc is not None:
+                    if sc >= 7.5:
+                        sc_class = "score-strong"
+                    elif sc <= 2.5:
+                        sc_class = "score-fade"
+                    else:
+                        sc_class = "score-pass"
                 providers.append({
                     "key": p_key,
                     "label": p_label,
                     "score": sc,
                     "score_label": sc_label,
                     "score_class": sc_class,
-                    "text": att.analysis_text or "",
+                    "text": txt,
                 })
+
+            for p_key, p_label in (("claude", "Claude Fable"), ("grok", "Grok 4.6")):
+                att = attempts.get(p_key)
+                if att:
+                    sc = att.score
+                    sc_label = f"{sc:.1f}" if sc is not None else "-"
+                    sc_class = "score-strong" if sc and sc >= 7.5 else ("score-fade" if sc and sc <= 2.5 else "score-pass")
+                    providers.append({
+                        "key": p_key,
+                        "label": p_label,
+                        "score": sc,
+                        "score_label": sc_label,
+                        "score_class": sc_class,
+                        "text": att.analysis_text or "",
+                    })
 
         try:
             analysis_url = reverse("game_analysis_detail", args=[gid, mkt, snap.pick])

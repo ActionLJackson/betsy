@@ -529,7 +529,7 @@
                 <th style="width: 110px;">Sport / Time</th>
                 <th style="width: 140px;">Expert / Source</th>
                 <th>Pick Selection & Result</th>
-                <th style="width: 440px;">AI Model Scores</th>
+                <th style="width: {% if is_public_paid or not is_vip %}220px{% else %}440px{% endif %};">{% if is_public_paid or not is_vip %}AI Consensus Score{% else %}AI Model Scores{% endif %}</th>
                 <th style="width: 130px; text-align: right;">Action</th>
             </tr>
         </thead>
@@ -567,16 +567,23 @@
                 </td>
                 <td class="vsin-cell-models">
                     <div class="vsin-model-chips">
-                        {% for provider in row.providers %}
-                            <span class="vsin-model-chip {{ provider.score_class }}" title="{{ provider.label }}: {{ provider.score_label }}{% if provider.text %} - {{ provider.text|truncatechars:120 }}{% endif %}">
-                                <span class="vsin-chip-name">{{ provider.key|upper }}</span>
-                                <span class="vsin-chip-score">{{ provider.score_label }}</span>
+                        {% if is_public_paid or not is_vip %}
+                            <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" style="padding: 4px 10px; font-size: 12.5px;" title="Betsy AI MoE Consensus Score">
+                                <span class="vsin-chip-name" style="font-size: 10.5px; font-weight: 700; opacity: 0.85;">AI SCORE</span>
+                                <span class="vsin-chip-score" style="font-weight: 800;">{{ row.average_score_label }}/10</span>
                             </span>
-                        {% endfor %}
-                        <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" title="Composite Average Score across active models">
-                            <span class="vsin-chip-name">AVG</span>
-                            <span class="vsin-chip-score">{{ row.average_score_label }}</span>
-                        </span>
+                        {% else %}
+                            {% for provider in row.providers %}
+                                <span class="vsin-model-chip {{ provider.score_class }}" title="{{ provider.label }}: {{ provider.score_label }}{% if provider.text %} - {{ provider.text|truncatechars:120 }}{% endif %}">
+                                    <span class="vsin-chip-name">{{ provider.key|upper }}</span>
+                                    <span class="vsin-chip-score">{{ provider.score_label }}</span>
+                                </span>
+                            {% endfor %}
+                            <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" title="Composite Average Score across active models">
+                                <span class="vsin-chip-name">AVG</span>
+                                <span class="vsin-chip-score">{{ row.average_score_label }}</span>
+                            </span>
+                        {% endif %}
                     </div>
                 </td>
                 <td class="vsin-cell-action" style="text-align: right;">

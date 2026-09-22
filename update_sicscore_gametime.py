@@ -701,11 +701,14 @@ def poll_halftime_deep_think_if_active(cur, dry_run: bool = None, poll_interval:
     """
     Checks today's NFL/CFB/NBA games and if any are in their 1-hour post-kickoff window,
     triggers second-half Deep Think analysis.
-    Runs in dry-run mode by default unless DEEP_THINK_HALFTIME=1 is set.
+    Google Deep Think browser automation is disabled by default unless ENABLE_GOOGLE_DEEP_THINK=1 is set.
     """
+    deep_think_env = os.getenv("ENABLE_GOOGLE_DEEP_THINK", "0").strip().lower()
+    if deep_think_env not in ("1", "true", "yes"):
+        return 0
+
     if dry_run is None:
-        deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
-        dry_run = deep_think_env not in ("1", "true", "yes")
+        dry_run = False
 
     games = check_todays_halftime_schedule(cur, pause_if_placeholder=False)
     in_window_games = [
@@ -736,20 +739,56 @@ def poll_halftime_deep_think_if_active(cur, dry_run: bool = None, poll_interval:
         return 1
 
 
+def poll_halftime_live_handicap_if_active(
+    cur,
+    dry_run: bool = False,
+    model: str = "claude_fable",
+    channel: str = "betsy-live",
+) -> int:
+    """
+    Checks active NFL/CFB/NBA games currently at halftime, triggers automatic live in-play
+    handicap using the configured model (default: claude_fable), and posts to #betsy-live.
+    """
+    try:
+        django_dir = REPO_DIR / "django"
+        if str(django_dir) not in sys.path:
+            sys.path.insert(0, str(django_dir))
+        if str(REPO_DIR) not in sys.path:
+            sys.path.insert(0, str(REPO_DIR))
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+        import django
+        django.setup()
+        from sports.halftime_live_monitor import check_and_run_halftime_live_handicap
+        res = check_and_run_halftime_live_handicap(dry_run=dry_run, model=model, channel=channel)
+        return len(res) if isinstance(res, list) else 0
+    except Exception as e:
+        print(f"[Halftime Live In-Play] Error executing live handicap: {e}", file=sys.stderr)
+        return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description="Targeted SICScore Gametime Health Grades Updater & Halftime Monitor for run_all.")
     parser.add_argument("--force", action="store_true", help="Force scrape without checking existing links.")
     parser.add_argument("--halftime-only", action="store_true", help="Only run halftime schedule & deep-think check.")
     parser.add_argument("--watch-halftime", action="store_true", help="Continuously poll halftime windows for today's NFL/CFB/NBA games.")
-    parser.add_argument("--dry-run", dest="dry_run", action="store_true", default=None, help="Force dry run for halftime deep think.")
-    parser.add_argument("--live", dest="dry_run", action="store_false", help="Force live execution for halftime deep think.")
+    parser.add_argument("--dry-run", dest="dry_run", action="store_true", default=None, help="Force dry run for halftime handicaps.")
+    parser.add_argument("--live", dest="dry_run", action="store_false", help="Force live execution for halftime handicaps.")
+    parser.add_argument("--live-in-play", action="store_true", help="Run live in-play halftime handicap (NFL/CFB/NBA) instead of Deep Think.")
+    parser.add_argument("--model", default="claude_fable", help="Model to use for live in-play halftime handicaps (default: claude_fable).")
+    parser.add_argument("--deep-think", action="store_true", help="Explicitly enable Google Deep Think browser automation check.")
     args = parser.parse_args()
 
     load_dotenv()
 
-    deep_think_env = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower()
+    deep_think_env = os.getenv("ENABLE_GOOGLE_DEEP_THINK", "0").strip().lower()
     is_live = deep_think_env in ("1", "true", "yes")
     dry_run = (not is_live) if args.dry_run is None else args.dry_run
+
+    enable_live_in_play = (
+        args.live_in_play
+        or os.getenv("ENABLE_HALFTIME_LIVE_HANDICAP", "0") in ("1", "true", "yes")
+        or os.getenv("HALFTIME_MODE", "").strip().lower() in ("live_in_play", "in_play", "live")
+    )
     
     import psycopg2
     conn = psycopg2.connect(DB_DSN)
@@ -758,7 +797,8 @@ def main():
 
     if args.watch_halftime:
         mode_str = "DRY RUN" if dry_run else "LIVE"
-        print(f"🏈 Starting continuous Halftime Deep Think schedule watcher ({mode_str})...")
+        watcher_type = f"Live In-Play ({args.model})" if enable_live_in_play else "Halftime Deep Think"
+        print(f"🏈 Starting continuous {watcher_type} schedule watcher ({mode_str})...")
         django_dir = REPO_DIR / "django"
         if str(django_dir) not in sys.path:
             sys.path.insert(0, str(django_dir))
@@ -768,17 +808,27 @@ def main():
         import django
         django.setup()
         from sports.second_half_deep_think import run_halftime_scheduler
-        ret = run_halftime_scheduler(dry_run=dry_run)
+        ret = run_halftime_scheduler(
+            dry_run=dry_run,
+            use_live_in_play=enable_live_in_play,
+            model=args.model,
+        )
         conn.close()
         return ret
 
     if args.halftime_only:
-        ret = poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
+        if enable_live_in_play:
+            ret = poll_halftime_live_handicap_if_active(cur, dry_run=dry_run, model=args.model)
+        else:
+            ret = poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
         conn.close()
         return ret
 
-    # Check and trigger any active halftime games (defaults to dry_run unless DEEP_THINK_HALFTIME=1)
-    poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
+    # Halftime checks (only run if explicitly requested or configured)
+    if enable_live_in_play:
+        poll_halftime_live_handicap_if_active(cur, dry_run=dry_run, model=args.model)
+    elif args.deep_think or os.getenv("ENABLE_GOOGLE_DEEP_THINK", "0") in ("1", "true", "yes"):
+        poll_halftime_deep_think_if_active(cur, dry_run=dry_run)
 
     nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
 

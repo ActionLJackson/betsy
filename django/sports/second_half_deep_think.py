@@ -88,7 +88,9 @@ def load_environment():
 
 def is_deep_think_halftime_enabled() -> bool:
     load_environment()
-    return os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower() in ("1", "true", "yes")
+    # Google Deep Think browser automation is disabled by default.
+    # Must explicitly set ENABLE_GOOGLE_DEEP_THINK=1 to enable it.
+    return os.getenv("ENABLE_GOOGLE_DEEP_THINK", "0").strip().lower() in ("1", "true", "yes")
 
 
 
@@ -1434,8 +1436,30 @@ def run_once(
     skip_status_refresh=False,
     no_slack=False,
     selected_profile=None,
+    use_live_in_play=False,
+    model="claude_fable",
 ):
     load_environment()
+    if not use_live_in_play:
+        use_live_in_play = os.getenv("HALFTIME_MODE", "").strip().lower() in ("live_in_play", "in_play", "live")
+
+    if use_live_in_play:
+        from sports.halftime_live_monitor import check_and_run_halftime_live_handicap
+        check_and_run_halftime_live_handicap(
+            dry_run=bool(dry_run),
+            game_id=game_id,
+            model=model,
+            channel="betsy-live",
+        )
+        return 0
+
+    if not is_deep_think_halftime_enabled():
+        print(
+            "[2h-deep-think] Google Deep Think browser automation is disabled. "
+            "Use --live-in-play to run live in-play halftime handicaps, or set ENABLE_GOOGLE_DEEP_THINK=1 to enable Deep Think."
+        )
+        return 0
+
     if dry_run is None:
         dry_run = not is_deep_think_halftime_enabled()
     with advisory_run_lock() as acquired:
@@ -1712,6 +1736,8 @@ def run_halftime_scheduler(
     once=False,
     dry_run=None,
     sleeper=time.sleep,
+    use_live_in_play=False,
+    model="claude_fable",
 ):
     """
     Gathers today's NFL/CFB/NBA games (waiting 15m if placeholder 00:00:00 times exist),
@@ -1719,14 +1745,26 @@ def run_halftime_scheduler(
     and polls on a 30-second interval for games entering halftime.
     """
     load_environment()
-    if dry_run is None:
-        dry_run = not is_deep_think_halftime_enabled()
-    games = wait_for_start_times_if_needed(target_date=target_date, sleeper=sleeper)
-    if not games:
-        print("[2h-deep-think] No NFL, CFB, or NBA games scheduled today.")
+    if not use_live_in_play:
+        use_live_in_play = os.getenv("HALFTIME_MODE", "").strip().lower() in ("live_in_play", "in_play", "live") or os.getenv("ENABLE_HALFTIME_LIVE_HANDICAP", "0") == "1"
+
+    if not use_live_in_play and not is_deep_think_halftime_enabled():
+        print(
+            "[2h-deep-think] Google Deep Think browser automation is disabled. "
+            "Use --live-in-play to run live in-play halftime handicaps, or set ENABLE_GOOGLE_DEEP_THINK=1 to enable Deep Think."
+        )
         return 0
 
-    print(f"[2h-deep-think] Found {len(games)} NFL/CFB/NBA game(s) for today:")
+    if dry_run is None:
+        dry_run = not is_deep_think_halftime_enabled() if not use_live_in_play else False
+
+    tag = "[halftime-live]" if use_live_in_play else "[2h-deep-think]"
+    games = wait_for_start_times_if_needed(target_date=target_date, sleeper=sleeper)
+    if not games:
+        print(f"{tag} No NFL, CFB, or NBA games scheduled today.")
+        return 0
+
+    print(f"{tag} Found {len(games)} NFL/CFB/NBA game(s) for today:")
     now = timezone.now()
     active_windows = []
     for g in games:
@@ -1744,13 +1782,20 @@ def run_halftime_scheduler(
             p_s, n = _normalize_pair(p_start, now)
             p_e, _ = _normalize_pair(p_end, now)
             is_active = (p_s <= n <= p_e) or g.get("status") in ("inprogress", "halftime")
-            if is_active and not g["has_deep_think"] and g["status"] != "final":
+            already_done = g["has_deep_think"]
+            if use_live_in_play:
+                try:
+                    from sports.halftime_live_monitor import is_game_already_handicapped
+                    already_done = is_game_already_handicapped(g["id"])
+                except Exception:
+                    pass
+            if is_active and not already_done and g["status"] != "final":
                 in_window.append(g)
         if in_window:
-            print(f"[2h-deep-think] {len(in_window)} game(s) in active halftime polling window. Running one pass...")
-            return run_once(dry_run=dry_run)
+            print(f"{tag} {len(in_window)} game(s) in active halftime polling window. Running one pass...")
+            return run_once(dry_run=dry_run, use_live_in_play=use_live_in_play, model=model)
         else:
-            print("[2h-deep-think] No games currently in active halftime window.")
+            print(f"{tag} No games currently in active halftime window.")
             return 0
 
     while True:
@@ -1759,7 +1804,14 @@ def run_halftime_scheduler(
         pending_in_window = []
         future_windows = []
         for g in current_games:
-            if g["has_deep_think"] or g["status"] == "final":
+            already_done = g["has_deep_think"]
+            if use_live_in_play:
+                try:
+                    from sports.halftime_live_monitor import is_game_already_handicapped
+                    already_done = is_game_already_handicapped(g["id"])
+                except Exception:
+                    pass
+            if already_done or g["status"] == "final":
                 continue
             gdate = g["date"]
             p_start, p_end = calculate_game_halftime_window(gdate)
@@ -1772,17 +1824,17 @@ def run_halftime_scheduler(
                 future_windows.append((g, p_start))
 
         if pending_in_window:
-            print(f"[2h-deep-think] Polling {len(pending_in_window)} game(s) in halftime window (30s interval)...")
-            run_once(dry_run=dry_run)
+            print(f"{tag} Polling {len(pending_in_window)} game(s) in halftime window ({poll_interval}s interval)...")
+            run_once(dry_run=dry_run, use_live_in_play=use_live_in_play, model=model)
             sleeper(poll_interval)
         elif future_windows:
             earliest_next = min(p_start for _, p_start in future_windows)
             e_norm, n_norm = _normalize_pair(earliest_next, now)
             wait_seconds = max(10, min(300, (e_norm - n_norm).total_seconds()))
-            print(f"[2h-deep-think] Next halftime window opens at {earliest_next.strftime('%I:%M %p')}. Sleeping {wait_seconds:.0f}s...")
+            print(f"{tag} Next halftime window opens at {earliest_next.strftime('%I:%M %p')}. Sleeping {wait_seconds:.0f}s...")
             sleeper(wait_seconds)
         else:
-            print("[2h-deep-think] All today's NFL/CFB/NBA games have finished or passed their halftime windows. Exiting.")
+            print(f"{tag} All today's NFL/CFB/NBA games have finished or passed their halftime windows. Exiting.")
             break
 
     return 0

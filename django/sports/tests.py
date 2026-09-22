@@ -476,6 +476,67 @@ class BoardGapTests(SimpleTestCase):
         self.assertIn("home_over", MARKET_PICK_OPTIONS["team_total"])
         self.assertIn("away_under", MARKET_PICK_OPTIONS["team_total"])
 
+    def test_deep_think_disabled_by_default(self):
+        from sports.second_half_deep_think import is_deep_think_halftime_enabled
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"ENABLE_GOOGLE_DEEP_THINK": "0", "DEEP_THINK_HALFTIME": "0"}):
+            self.assertFalse(is_deep_think_halftime_enabled())
+
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(is_deep_think_halftime_enabled())
+
+        with patch.dict(os.environ, {"ENABLE_GOOGLE_DEEP_THINK": "1"}):
+            self.assertTrue(is_deep_think_halftime_enabled())
+
+    def test_deep_think_run_once_quiet_when_disabled(self):
+        from sports.second_half_deep_think import run_once
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"ENABLE_GOOGLE_DEEP_THINK": "0", "DEEP_THINK_HALFTIME": "0"}):
+            # When disabled, run_once exits cleanly returning 0 without running any browser
+            self.assertEqual(run_once(dry_run=True), 0)
+
+    def test_halftime_live_sports_filtering(self):
+        from sports.halftime_live_monitor import get_configured_sports, ELIGIBLE_HALFTIME_SPORTS
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {}, clear=True):
+            sports = get_configured_sports()
+            self.assertIn("NFL", sports)
+            self.assertIn("CFB", sports)
+            self.assertIn("NBA", sports)
+            self.assertNotIn("MLB", sports)
+            self.assertNotIn("NHL", sports)
+
+        override = get_configured_sports("NFL,NBA")
+        self.assertEqual(override, ("NFL", "NBA"))
+
+    def test_halftime_live_dedup_and_already_handicapped(self):
+        from sports.halftime_live_monitor import is_game_already_handicapped
+
+        state = {"12345_halftime": "2026-09-22T19:00:00Z"}
+        self.assertTrue(is_game_already_handicapped(12345, state=state))
+        self.assertFalse(is_game_already_handicapped(99999, state=state))
+
+    def test_run_once_delegates_to_live_in_play(self):
+        from sports.second_half_deep_think import run_once
+        from unittest.mock import patch
+
+        with patch("sports.halftime_live_monitor.check_and_run_halftime_live_handicap") as mock_live:
+            mock_live.return_value = [{"status": "ok"}]
+            res = run_once(use_live_in_play=True, dry_run=True, model="claude_fable")
+            mock_live.assert_called_once_with(
+                dry_run=True,
+                game_id=None,
+                model="claude_fable",
+                channel="betsy-live",
+            )
+            self.assertEqual(res, 0)
+
     def test_analysis_score_parsing(self):
         self.assertEqual(score_from_text("Confidence 7.5/10"), 7.5)
         self.assertEqual(score_from_text("MAD_GOOD_BET"), 8.0)
@@ -1429,7 +1490,9 @@ class VsinViewsAndPropMatchingTests(TestCase):
         res = self.client.get(reverse("board"))
         self.assertEqual(res.status_code, 200)
         self.assertTemplateUsed(res, "sports/beta_access.html")
-        self.assertContains(res, "Private Beta Service")
+        self.assertContains(res, "latest and greatest GPT models")
+        for forbidden in ["OpenAI", "Gemini", "Claude", "Grok", "GPT-OSS"]:
+            self.assertNotContains(res, forbidden)
         self.assertContains(res, "contact the administrator if you need access")
         self.assertContains(res, "Free / Beta Pending")
 
@@ -4419,6 +4482,64 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("vsin-date-text", content)
         self.assertIn("Aug 30", content)
         self.assertIn("7:05 PM ET", content)
+
+    def test_betsy_picks_public_paid_hides_model_names(self):
+        from django.db import connection
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        # Insert game into sports.data
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, cover_t, home_score, away_score)
+                VALUES (999902, 'Dodgers', 'Giants', 'MLB', '2026-08-30 20:05:00', true, 'over', 5.0, 4.0)
+                ON CONFLICT (id) DO UPDATE SET is_final = true, cover_t = 'over';
+            """)
+
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=999902,
+            market="total",
+            pick="over",
+            selection_text="Giants @ Dodgers - OVER (8.0)",
+            context_hash="hash_999902",
+            context_markdown="Context",
+        )
+
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="gemini", status="complete", score=8.5)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="openai", status="complete", score=8.0)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="gpt_oss", status="complete", score=8.0)
+        ModelAnalysisAttempt.objects.create(snapshot=snap, provider="claude", status="complete", score=8.0)
+
+        # 1. Public-paid user sees AI Score but NO model names
+        self.client.force_login(self.public_paid_user)
+        resp_pub = self.client.get(reverse("betsy_picks") + "?days=30")
+        self.assertEqual(resp_pub.status_code, 200)
+        pub_content = resp_pub.content.decode("utf-8")
+
+        self.assertIn("AI Consensus Score", pub_content)
+        self.assertIn("AI SCORE", pub_content)
+        self.assertIn("8.2", pub_content)
+
+        # Must NOT show model names
+        for model_name in ["OPENAI", "OpenAI", "GEMINI", "Gemini", "CLAUDE", "Claude", "GROK", "Grok", "GPT-OSS", "GPT_OSS"]:
+            self.assertNotIn(model_name, pub_content)
+
+        # 2. Admin previewing free-paid via ?preview=free-paid also hides model names
+        self.client.force_login(self.admin_user)
+        resp_preview = self.client.get(reverse("betsy_picks") + "?days=30&preview=free-paid")
+        self.assertEqual(resp_preview.status_code, 200)
+        preview_content = resp_preview.content.decode("utf-8")
+        self.assertIn("AI Consensus Score", preview_content)
+        for model_name in ["OPENAI", "OpenAI", "GEMINI", "Gemini", "CLAUDE", "Claude", "GROK", "Grok", "GPT-OSS", "GPT_OSS"]:
+            self.assertNotIn(model_name, preview_content)
+
+        # 3. Regular VIP user DOES see model names
+        self.client.force_login(self.vip_user)
+        resp_vip = self.client.get(reverse("betsy_picks") + "?days=30")
+        self.assertEqual(resp_vip.status_code, 200)
+        vip_content = resp_vip.content.decode("utf-8")
+        self.assertIn("AI Model Scores", vip_content)
+        self.assertIn("OPENAI", vip_content)
+        self.assertIn("GEMINI", vip_content)
 
 
 class ScoreDisplayAndLiveCoveringTests(TestCase):
