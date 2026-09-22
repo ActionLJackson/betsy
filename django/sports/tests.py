@@ -389,6 +389,93 @@ class BoardGapTests(SimpleTestCase):
             "Take CIN OVER 4 Team Total Points against"
         )
 
+    def test_classify_pick_type(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from check_starting_soon_alerts import classify_pick_type
+
+        self.assertEqual(classify_pick_type("spread"), "side")
+        self.assertEqual(classify_pick_type("moneyline"), "side")
+        self.assertEqual(classify_pick_type("side"), "side")
+        self.assertEqual(classify_pick_type("total"), "total")
+        self.assertEqual(classify_pick_type("team_total"), "team_total")
+        self.assertEqual(classify_pick_type("tt"), "team_total")
+
+    def test_does_snapshot_match_pick(self):
+        import sys
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from check_starting_soon_alerts import does_snapshot_match_pick
+
+        # Matching side (spread home matches moneyline home, spread home matches spread home)
+        snap_side_home = MagicMock(market="spread", pick="home")
+        snap_ml_home = MagicMock(market="moneyline", pick="home")
+        snap_side_away = MagicMock(market="spread", pick="away")
+
+        self.assertTrue(does_snapshot_match_pick(snap_side_home, "spread", "home"))
+        self.assertTrue(does_snapshot_match_pick(snap_ml_home, "spread", "home"))
+        self.assertTrue(does_snapshot_match_pick(snap_side_home, "moneyline", "home"))
+        self.assertFalse(does_snapshot_match_pick(snap_side_away, "spread", "home"))
+
+        # Different pick type: side vs total vs team_total
+        snap_total_over = MagicMock(market="total", pick="over")
+        snap_total_under = MagicMock(market="total", pick="under")
+        snap_tt_home_over = MagicMock(market="team_total", pick="home_over")
+        snap_tt_away_under = MagicMock(market="team_total", pick="away_under")
+
+        # Side alert cannot match total or team_total snapshots
+        self.assertFalse(does_snapshot_match_pick(snap_total_over, "spread", "home"))
+        self.assertFalse(does_snapshot_match_pick(snap_tt_home_over, "spread", "home"))
+
+        # Total alert cannot match side or team_total snapshots
+        self.assertFalse(does_snapshot_match_pick(snap_side_home, "total", "over"))
+        self.assertFalse(does_snapshot_match_pick(snap_tt_home_over, "total", "over"))
+        self.assertTrue(does_snapshot_match_pick(snap_total_over, "total", "over"))
+        self.assertFalse(does_snapshot_match_pick(snap_total_under, "total", "over"))
+
+        # Team total alert cannot match side or total snapshots
+        self.assertFalse(does_snapshot_match_pick(snap_side_home, "team_total", "home_over"))
+        self.assertFalse(does_snapshot_match_pick(snap_total_over, "team_total", "home_over"))
+        self.assertTrue(does_snapshot_match_pick(snap_tt_home_over, "team_total", "home_over"))
+        self.assertFalse(does_snapshot_match_pick(snap_tt_away_under, "team_total", "home_over"))
+
+    def test_is_recent_snapshot(self):
+        import sys
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from check_starting_soon_alerts import is_recent_snapshot
+
+        now = datetime(2026, 9, 22, 18, 40, tzinfo=timezone.utc)
+        game_date = datetime(2026, 9, 22, 19, 0, tzinfo=timezone.utc)  # Game at 7:00 PM
+
+        # Snapshot taken at 6:15 PM (25 mins ago, 45 mins before game): recent!
+        snap_recent = MagicMock(created_at=datetime(2026, 9, 22, 18, 15, tzinfo=timezone.utc))
+        self.assertTrue(is_recent_snapshot(snap_recent, game_date=game_date, now=now, max_age_hours=1.0))
+
+        # Snapshot taken at 10:00 AM (8h 40m ago, 9h before game): older than hour!
+        snap_old = MagicMock(created_at=datetime(2026, 9, 22, 10, 0, tzinfo=timezone.utc))
+        self.assertFalse(is_recent_snapshot(snap_old, game_date=game_date, now=now, max_age_hours=1.0))
+
+        # Snapshot taken at 5:30 PM (1h 10m ago): older than 1 hour from now!
+        snap_1h10m = MagicMock(created_at=datetime(2026, 9, 22, 17, 30, tzinfo=timezone.utc))
+        self.assertFalse(is_recent_snapshot(snap_1h10m, game_date=game_date, now=now, max_age_hours=1.0))
+
+        # Snapshot taken at 5:45 PM for 7:00 PM game (1h 15m before gametime): not within 1h of gametime!
+        now_early = datetime(2026, 9, 22, 18, 35, tzinfo=timezone.utc)
+        snap_545pm = MagicMock(created_at=datetime(2026, 9, 22, 17, 45, tzinfo=timezone.utc))
+        self.assertFalse(is_recent_snapshot(snap_545pm, game_date=game_date, now=now_early, max_age_hours=1.0))
+
+    def test_market_pick_options_supports_team_total(self):
+        from sports.board import MARKET_PICK_OPTIONS
+        self.assertIn("team_total", MARKET_PICK_OPTIONS)
+        self.assertIn("tt", MARKET_PICK_OPTIONS)
+        self.assertIn("home_over", MARKET_PICK_OPTIONS["team_total"])
+        self.assertIn("away_under", MARKET_PICK_OPTIONS["team_total"])
+
     def test_analysis_score_parsing(self):
         self.assertEqual(score_from_text("Confidence 7.5/10"), 7.5)
         self.assertEqual(score_from_text("MAD_GOOD_BET"), 8.0)

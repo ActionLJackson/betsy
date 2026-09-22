@@ -67,6 +67,7 @@ class ConsensusPrediction(models.Model):
     MARKET_SPREAD = "spread"
     MARKET_MONEYLINE = "moneyline"
     MARKET_TOTAL = "total"
+    MARKET_TEAM_TOTAL = "team_total"
 
     PICK_AWAY = "away"
     PICK_HOME = "home"
@@ -78,6 +79,7 @@ class ConsensusPrediction(models.Model):
         (MARKET_SPREAD, "Spread"),
         (MARKET_MONEYLINE, "Moneyline"),
         (MARKET_TOTAL, "Total"),
+        (MARKET_TEAM_TOTAL, "Team Total"),
     ]
     PICK_CHOICES = [
         (PICK_AWAY, "Away"),
@@ -85,6 +87,10 @@ class ConsensusPrediction(models.Model):
         (PICK_OVER, "Over"),
         (PICK_UNDER, "Under"),
         (PICK_PASS, "Pass"),
+        ("away_over", "Away Over"),
+        ("away_under", "Away Under"),
+        ("home_over", "Home Over"),
+        ("home_under", "Home Under"),
     ]
 
     sports_data_id = models.IntegerField(db_index=True)

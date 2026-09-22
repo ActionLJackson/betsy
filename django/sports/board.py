@@ -49,6 +49,8 @@ MARKET_PICK_OPTIONS = {
     "spread": ("away", "home", "pass"),
     "moneyline": ("away", "home", "pass"),
     "total": ("over", "under", "pass"),
+    "team_total": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under", "pass"),
+    "tt": ("away_over", "away_under", "home_over", "home_under", "away", "home", "over", "under", "pass"),
 }
 
 PICK_LABELS = {
@@ -57,6 +59,10 @@ PICK_LABELS = {
     "over": "Over",
     "under": "Under",
     "pass": "Pass",
+    "away_over": "Away Over",
+    "away_under": "Away Under",
+    "home_over": "Home Over",
+    "home_under": "Home Under",
 }
 
 MARKET_SPECS = [

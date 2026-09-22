@@ -24,6 +24,7 @@ import json
 import math
 import argparse
 import subprocess
+from datetime import datetime, timedelta
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 DJANGO_DIR = os.path.join(REPO_DIR, "django")
@@ -98,6 +99,114 @@ def save_sent_state(state):
             json.dump(state, f, indent=2)
     except Exception as e:
         print(f"Error saving {STATE_FILE}: {e}")
+
+
+def classify_pick_type(market):
+    """
+    Classifies a market key into one of the 3 primary pick types:
+    'side', 'total', 'team_total'.
+    """
+    m = (market or "").lower().strip()
+    if m in ("spread", "moneyline", "side"):
+        return "side"
+    elif m in ("total",):
+        return "total"
+    elif m in ("team_total", "tt"):
+        return "team_total"
+    return m
+
+
+def does_snapshot_match_pick(snapshot, target_market, target_pick):
+    """
+    Determines if an existing snapshot matches the candidate alert's pick type
+    and selection (side vs side on same team, total vs total in same direction,
+    team_total vs team_total for same team & direction).
+    """
+    if not snapshot:
+        return False
+
+    target_type = classify_pick_type(target_market)
+    snap_type = classify_pick_type(getattr(snapshot, "market", ""))
+
+    # Must be the exact same pick type: side, total, or team_total
+    if target_type != snap_type:
+        return False
+
+    snap_p = (getattr(snapshot, "pick", "") or "").lower().strip()
+    tgt_p = (target_pick or "").lower().strip()
+
+    if target_type == "side":
+        # Both must be on the same team (both "home" or both "away")
+        return snap_p == tgt_p
+    elif target_type == "total":
+        # Both must be "over" or both "under"
+        return snap_p == tgt_p
+    elif target_type == "team_total":
+        if snap_p == tgt_p:
+            return True
+        snap_home = "home" in snap_p
+        tgt_home = "home" in tgt_p
+        snap_over = "over" in snap_p
+        tgt_over = "over" in tgt_p
+        return (snap_home == tgt_home) and (snap_over == tgt_over)
+
+    return snap_p == tgt_p
+
+
+def is_recent_snapshot(snapshot, game_date=None, now=None, max_age_hours=1.0):
+    """
+    Checks if a snapshot is recent:
+    1. Created within max_age_hours of current time (now).
+    2. If game_date is available, created within max_age_hours of gametime.
+    """
+    if not snapshot or not getattr(snapshot, "created_at", None):
+        return False
+
+    if now is None:
+        try:
+            now = timezone.now()
+        except Exception:
+            now = datetime.now()
+
+    created_at = snapshot.created_at
+    try:
+        if timezone.is_naive(created_at):
+            created_at = timezone.make_aware(created_at, timezone.utc)
+    except Exception:
+        pass
+
+    try:
+        if timezone.is_naive(now):
+            now = timezone.make_aware(now, timezone.utc)
+    except Exception:
+        pass
+
+    # Ensure snapshot was created within max_age_hours from current time
+    if (now - created_at) > timedelta(hours=max_age_hours):
+        return False
+
+    # Ensure snapshot was created within max_age_hours of gametime
+    if game_date:
+        g_date = game_date
+        if isinstance(g_date, str):
+            try:
+                g_date = datetime.fromisoformat(g_date.replace("Z", "+00:00"))
+            except Exception:
+                g_date = None
+        if isinstance(g_date, datetime):
+            try:
+                if timezone.is_naive(g_date):
+                    g_date = timezone.make_aware(g_date, timezone.utc)
+            except Exception:
+                pass
+            # Created no earlier than max_age_hours before gametime
+            if created_at < (g_date - timedelta(hours=max_age_hours)):
+                return False
+            # Also guard against snapshots created long after game kickoff (>15m)
+            if created_at > (g_date + timedelta(minutes=15)):
+                return False
+
+    return True
 
 
 def get_market_averages(board_row, market_keys):
@@ -456,8 +565,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             triggers.append({
                 "type": "tt",
                 "key": f"{game_id}_tt_35",
-                "market_key": "spread" if (spread_m and sp_src >= 2) else "total",
-                "pick_key": "home" if "home" in tt_pick_side else "away",
+                "market_key": "team_total",
+                "pick_key": tt_pick_side,
                 "instruction": rec,
                 "detail": f">35.0 TT Gap/Source (Combined TT Gap: {combined_tt_gap:.1f}, {tt_sources} sources)",
             })
@@ -554,32 +663,49 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             selection_text = primary_trig.get("instruction")
 
             try:
-                # 1. First check if an analysis was ALREADY completed for this game
+                # Check if a recent full analysis was ALREADY completed for this game matching this pick type
                 existing_snapshot = None
                 existing_scores = []
+                game_start_dt = raw_game.get("date")
+
                 try:
                     from sports.models import GameAnalysisSnapshot
-                    # Check exact market/pick first
-                    exact_snap = GameAnalysisSnapshot.objects.filter(sports_data_id=game_id, market=market_type, pick=pick_key).order_by("-created_at").first()
-                    if exact_snap:
-                        s_scores = successful_scores(provider_results(exact_snap))
-                        if s_scores:
-                            existing_snapshot = exact_snap
-                            existing_scores = s_scores
-                    
-                    # If not found, check if ANY snapshot for this game has completed scores
-                    if not existing_snapshot:
-                        for g_snap in GameAnalysisSnapshot.objects.filter(sports_data_id=game_id).order_by("-created_at"):
-                            s_scores = successful_scores(provider_results(g_snap))
+                    # 1. First check exact market/pick
+                    exact_snaps = GameAnalysisSnapshot.objects.filter(
+                        sports_data_id=game_id,
+                        market=market_type,
+                        pick=pick_key,
+                    ).order_by("-created_at")
+
+                    for snap in exact_snaps:
+                        if is_recent_snapshot(snap, game_date=game_start_dt, now=now, max_age_hours=1.0):
+                            s_scores = successful_scores(provider_results(snap))
                             if s_scores:
-                                existing_snapshot = g_snap
+                                existing_snapshot = snap
                                 existing_scores = s_scores
                                 break
-                except Exception:
-                    pass
+
+                    # 2. If not found, check if a snapshot matching the same pick type (side, total, team total)
+                    # and selection was completed within an hour of gametime
+                    if not existing_snapshot:
+                        all_game_snaps = GameAnalysisSnapshot.objects.filter(
+                            sports_data_id=game_id
+                        ).order_by("-created_at")
+
+                        for snap in all_game_snaps:
+                            if does_snapshot_match_pick(snap, market_type, pick_key):
+                                if is_recent_snapshot(snap, game_date=game_start_dt, now=now, max_age_hours=1.0):
+                                    s_scores = successful_scores(provider_results(snap))
+                                    if s_scores:
+                                        existing_snapshot = snap
+                                        existing_scores = s_scores
+                                        break
+                except Exception as snap_lookup_err:
+                    print(f"Warning: Error querying existing snapshots for game {game_id}: {snap_lookup_err}")
 
                 if existing_snapshot and existing_scores:
-                    # Analysis was already done for the game! Do NOT trigger a new one.
+                    # Recent full handicap of matching pick type already exists: re-use it!
+                    print(f"Re-using recent handicap snapshot {existing_snapshot.pk} for game {game_id} ({existing_snapshot.market} {existing_snapshot.pick})...")
                     snapshot = existing_snapshot
                     avg_val = sum(existing_scores) / len(existing_scores)
                     avg_score_num = avg_val
@@ -592,14 +718,24 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                             pass
                     analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
                 else:
-                    # No completed analysis exists yet: create/get shared snapshot and run pending models
+                    # No recent completed analysis of matching pick type: redo analysis with fresh snapshot
                     if market_type and pick_key and game_id:
-                        snapshot, _ = get_or_create_shared_snapshot(
-                            sports_data_id=game_id,
-                            market=market_type,
-                            pick=pick_key,
-                            requested_by=None,
-                        )
+                        print(f"Redoing analysis for game {game_id} ({market_type} {pick_key})...")
+                        try:
+                            snapshot = create_snapshot(
+                                sports_data_id=game_id,
+                                market=market_type,
+                                pick=pick_key,
+                                requested_by=None,
+                            )
+                        except Exception as create_exc:
+                            print(f"Note: create_snapshot failed ({create_exc}), falling back to get_or_create_shared_snapshot")
+                            snapshot, _ = get_or_create_shared_snapshot(
+                                sports_data_id=game_id,
+                                market=market_type,
+                                pick=pick_key,
+                                requested_by=None,
+                            )
                         attempts = latest_attempts(snapshot)
                         for provider in PROVIDER_ORDER:
                             if provider not in attempts:
