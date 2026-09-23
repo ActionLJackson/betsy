@@ -131,13 +131,13 @@ def fetch_mlb_live_scores(target_date):
         is_final = status_code in ('F', 'O', 'CR', 'FR')
         if is_final:
             status_type = 'finished'
-        elif status_code in ('I', 'IR', 'PR'):
+        elif status_code in ('I', 'IR', 'PR', 'PW'):
             status_type = 'inprogress'
-        elif status_code in ('DR', 'DI', 'P', 'PO') or 'POSTPONED' in detailed_state.upper():
+        elif status_code in ('DR', 'DI', 'PO') or 'POSTPONED' in detailed_state.upper():
             status_type = 'postponed'
         elif status_code in ('CO', 'CD') or 'CANCELLED' in detailed_state.upper() or 'CANCELED' in detailed_state.upper():
             status_type = 'cancelled'
-        elif status_code in ('S', 'SR') or 'SUSPENDED' in detailed_state.upper():
+        elif status_code in ('SU',) or 'SUSPENDED' in detailed_state.upper():
             status_type = 'suspended'
         else:
             status_type = 'notstarted'
