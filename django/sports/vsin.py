@@ -422,7 +422,7 @@ def start_background_vsin_scheduler():
         import math
         import subprocess
         from zoneinfo import ZoneInfo
-        from datetime import datetime
+        from datetime import datetime, timedelta
 
         status_str = "ENABLED" if should_run_all else "DISABLED"
         deep_think_live = os.getenv("DEEP_THINK_HALFTIME", "0").strip().lower() in ("1", "true", "yes")
@@ -430,6 +430,7 @@ def start_background_vsin_scheduler():
         print(f"[vsin-cron] Background 15-minute refresh scheduler started (run_all.py: {status_str}, deep_think_halftime: {ht_status}).")
         repo_dir = Path(settings.BASE_DIR).resolve().parent
         run_all_script = repo_dir / "run_all.py"
+        last_morning_sweep_date = None
 
         while True:
             cycle_start = time.time()
@@ -451,6 +452,22 @@ def start_background_vsin_scheduler():
                     subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
+
+            # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
+            try:
+                now_est = datetime.now(ZoneInfo("America/New_York"))
+                if now_est.hour == 7 and last_morning_sweep_date != now_est.date():
+                    yesterday = now_est.date() - timedelta(days=1)
+                    print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
+                    if str(repo_dir) not in sys.path:
+                        sys.path.insert(0, str(repo_dir))
+                    import update_live_scores as uls
+                    uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
+                    uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
+                    last_morning_sweep_date = now_est.date()
+                    print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
+            except Exception as exc:
+                print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
 
             try:
                 # Check SQL for active started games (date <= NOW() and is_final != True) before running live score updater

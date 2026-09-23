@@ -166,6 +166,26 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Morning Pikkit Backfill Search failed to execute: {e}\n")
 
+        # Morning Live Score & Grading Finalization for Yesterday's Games
+        scoring_script = os.path.join(repo_dir, "update_live_scores.py")
+        if os.path.isfile(scoring_script):
+            scoring_log = os.path.join(repo_dir, "update_live_scores_morning.log")
+            print("🏆 Running morning score finalization for yesterday's games...")
+            score_cmd = [sys.executable, "-u", scoring_script, "--yesterday", "--no-agy"]
+            try:
+                with open(scoring_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        score_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning score finalization finished (logged to {os.path.basename(scoring_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
+
     # Pikkit Targeted Refresh runs asynchronously in the background so check_starting_soon_alerts.py
     # does NOT get delayed waiting for rate-limited Pikkit network calls.
     pikkit_task = {

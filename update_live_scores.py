@@ -76,6 +76,12 @@ def normalize_espn_status(status_name="", status_detail="", completed=False):
         return "finished"
 
     combined = f"{status_name or ''} {status_detail or ''}".upper()
+    if "POSTPONED" in combined or "PPD" in combined:
+        return "postponed"
+    if "CANCELLED" in combined or "CANCELED" in combined:
+        return "cancelled"
+    if "SUSPENDED" in combined:
+        return "suspended"
     if "HALFTIME" in combined or "HALF TIME" in combined:
         return "halftime"
     if any(token in combined for token in ("IN_PROGRESS", "IN PROGRESS", "LIVE")):
@@ -127,10 +133,16 @@ def fetch_mlb_live_scores(target_date):
             status_type = 'finished'
         elif status_code in ('I', 'IR', 'PR'):
             status_type = 'inprogress'
+        elif status_code in ('DR', 'DI', 'P', 'PO') or 'POSTPONED' in detailed_state.upper():
+            status_type = 'postponed'
+        elif status_code in ('CO', 'CD') or 'CANCELLED' in detailed_state.upper() or 'CANCELED' in detailed_state.upper():
+            status_type = 'cancelled'
+        elif status_code in ('S', 'SR') or 'SUSPENDED' in detailed_state.upper():
+            status_type = 'suspended'
         else:
             status_type = 'notstarted'
 
-        if status_type == 'notstarted':
+        if status_type in ('notstarted', 'postponed', 'cancelled', 'suspended'):
             h_score = None
             a_score = None
         else:
@@ -415,9 +427,30 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
         raise ValueError('Pikkit teams could not be matched safely to this row')
 
     values = extract_scores_and_status(payload, sport)
-    if values['status'] not in ('finished', 'inprogress', 'halftime', 'notstarted'):
+    raw_status = (values.get('status') or '').lower()
+    if raw_status in ('cancelled', 'canceled', 'postponed', 'suspended'):
+        start = info.get('start_time')
+        dt_est = None
+        if start:
+            try:
+                dt_est = datetime.datetime.fromisoformat(start.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+            except Exception:
+                pass
+        return dict(
+            source='Pikkit',
+            status_type=raw_status,
+            is_final=False,
+            home_score=None,
+            away_score=None,
+            home_reg_score=None,
+            away_reg_score=None,
+            is_overtime=False,
+            dt_est=dt_est,
+        )
+
+    if raw_status not in ('finished', 'inprogress', 'halftime', 'notstarted'):
         raise ValueError(f"Pikkit status is not scoreable: {values['status']}")
-    if values['status'] != 'notstarted':
+    if raw_status != 'notstarted':
         if values['home_score'] is None or values['away_score'] is None:
             raise ValueError('Pikkit has no complete score pair')
         if sport.upper() in ('TEN', 'TENNIS'):
@@ -463,11 +496,16 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
 def has_active_started_games(target_date=None, sport="ALL", conn=None):
     """
     Quick SQL-only check to see if any games have started (date <= NOW() + 5m)
-    and are not yet marked final (is_final IS NOT TRUE), excluding unconfirmed placeholder 00:00:00 games.
+    and are not yet marked final or are missing scores, excluding unconfirmed placeholder 00:00:00 games.
+    If target_date is None, checks both today and yesterday.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
     if target_date is None:
-        target_date = now_est.date()
+        target_dates = [now_est.date(), now_est.date() - datetime.timedelta(days=1)]
+    elif isinstance(target_date, (list, tuple, set)):
+        target_dates = list(target_date)
+    else:
+        target_dates = [target_date]
 
     close_conn = False
     if conn is None:
@@ -480,16 +518,17 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
         sport_filter = (sport or "ALL").strip().upper()
         is_all = (sport_filter in ("ALL", "", "NONE"))
 
+        placeholders = ', '.join(['%s'] * len(target_dates))
         sql_conditions = [
-            "date::date = %s",
+            f"date::date IN ({placeholders})",
             "date <= NOW() + INTERVAL '5 minutes'",
-            "(is_final IS NOT TRUE)",
+            "(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)",
             "UPPER(sport) NOT IN ('BOX', 'BOXING')",
             "date::time != '23:59:00'",
             "(date::time != '00:00:00' OR start_time_confirmed IS TRUE)",
-            "(status IS NULL OR status != 'unscoreable')",
+            "(status IS NULL OR LOWER(status) NOT IN ('unscoreable', 'postponed', 'cancelled', 'canceled', 'suspended'))",
         ]
-        params = [target_date]
+        params = list(target_dates)
 
         if is_all:
             sql_conditions.append("UPPER(sport) NOT IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') AND LEFT(UPPER(sport), 3) != 'SOC'")
@@ -510,6 +549,52 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
             conn.close()
 
 
+def grade_ungraded_finished_games(conn=None, target_dates=None):
+    """
+    Grades any games in sports.data that are marked is_final = TRUE with valid scores
+    but have missing cover, cover_ml, or cover_t.
+    """
+    close_conn = False
+    if conn is None:
+        conn = psycopg2.connect(DB_DSN)
+        conn.autocommit = True
+        close_conn = True
+
+    try:
+        cur = conn.cursor()
+        if target_dates:
+            if not isinstance(target_dates, (list, tuple, set)):
+                target_dates = [target_dates]
+            placeholders = ', '.join(['%s'] * len(target_dates))
+            date_filter = f"date::date IN ({placeholders})"
+            params = list(target_dates)
+        else:
+            date_filter = "date >= NOW() - INTERVAL '3 days'"
+            params = []
+
+        query = f"""
+            SELECT id, grade_sports_data_game(id)
+            FROM sports.data
+            WHERE {date_filter}
+              AND is_final IS TRUE
+              AND home_score IS NOT NULL
+              AND away_score IS NOT NULL
+              AND (cover IS NULL OR cover_ml IS NULL);
+        """
+        cur.execute(query, tuple(params))
+        graded_rows = cur.fetchall()
+        if graded_rows:
+            print(f"📊 [Grading] Graded {len(graded_rows)} finished game(s) with missing cover/cover_ml.", flush=True)
+        cur.close()
+        return len(graded_rows)
+    except Exception as exc:
+        print(f"⚠️ Warning during grade_ungraded_finished_games: {exc}", flush=True)
+        return 0
+    finally:
+        if close_conn:
+            conn.close()
+
+
 def update_live_scores(
     sport="ALL",
     target_date=None,
@@ -523,6 +608,7 @@ def update_live_scores(
     include_tomorrow=False,
     agy_model="gemini-3.8-flash",
     agy_effort="low",
+    check_yesterday=True,
 ):
     """
     Updates live and final scores & game start times from MLB StatsAPI / ESPN / SBD / SofaScore.
@@ -537,6 +623,7 @@ def update_live_scores(
     :param sync_all: If True, unified mode: confirm unconfirmed start times AND update scores together.
     :param no_agy: If True, disable agy CLI fallback for unmapped games.
     :param include_tomorrow: If True, also include tomorrow's games in the check.
+    :param check_yesterday: If True, automatically include yesterday if it has active unfinalized games.
     :return: dict summary of results.
     """
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
@@ -556,7 +643,7 @@ def update_live_scores(
         except Exception as dup_err:
             print(f"⚠️ [Duplicate Resolution] Warning: {dup_err}")
 
-    if target_date is None:
+    if check_yesterday and (target_date is None or target_date == now_est.date()):
         target_dates = [now_est.date()]
         if include_tomorrow:
             target_dates.append(now_est.date() + datetime.timedelta(days=1))
@@ -569,9 +656,9 @@ def update_live_scores(
         if include_tomorrow:
             target_dates.append(target_dates[-1] + datetime.timedelta(days=1))
     else:
-        target_dates = [target_date]
+        target_dates = [target_date or now_est.date()]
         if include_tomorrow:
-            target_dates.append(target_date + datetime.timedelta(days=1))
+            target_dates.append(target_dates[0] + datetime.timedelta(days=1))
 
     if len(target_dates) > 1:
         summaries = []
@@ -589,8 +676,11 @@ def update_live_scores(
                 include_tomorrow=False,
                 agy_model=agy_model,
                 agy_effort=agy_effort,
+                check_yesterday=False,
             )
             summaries.append(res)
+        if not dry_run:
+            grade_ungraded_finished_games(conn=conn, target_dates=target_dates)
         if close_conn:
             conn.close()
         return {
@@ -886,9 +976,9 @@ def update_live_scores(
                         print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                         result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 6. Pikkit targeted fallback if event has pk_id (for other sports only)
+        # 6. Pikkit targeted fallback if event has pk_id
         if not result and pk_id and pk_id.strip() and not pikkit and g_sport_up not in (
-            'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'
+            'BOX', 'BOXING', 'NAS', 'NASCAR'
         ):
             try:
                 if pikkit_source is None:
@@ -924,7 +1014,7 @@ def update_live_scores(
             h_score = result.get('home_score')
             a_score = result.get('away_score')
 
-            if status_type in ('notstarted', 'scheduled', 'preview', 'not_started'):
+            if status_type in ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended'):
                 h_score = None
                 a_score = None
 
@@ -1049,6 +1139,9 @@ def update_live_scores(
                     print(f"   -> DB error: {db_err}")
         else:
             print(f"   -> No match found.")
+
+    if not dry_run:
+        grade_ungraded_finished_games(conn=conn, target_dates=[target_date])
 
     cur.close()
     if close_conn:
