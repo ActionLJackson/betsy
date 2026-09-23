@@ -64,6 +64,8 @@ ESPN_SPORT_MAP = {
     'TENNIS': 'tennis',
     'ATP': 'tennis',
     'WTA': 'tennis',
+    'UFC': 'mma/ufc',
+    'MMA': 'mma/ufc',
 }
 
 
@@ -608,25 +610,9 @@ def update_live_scores(
 
     cur = conn.cursor()
 
-    if not is_all and sport_filter.upper() in ('UFC', 'MMA'):
-        print(f"UFC/MMA live scoring is currently disabled. Skipping.")
-        cur.close()
-        if close_conn:
-            conn.close()
-        return {
-
-            "status": "skipped",
-            "sport": sport_filter,
-            "target_date": str(target_date),
-            "checked": 0,
-            "matched": 0,
-            "updated": 0,
-            "dry_run": dry_run,
-        }
-
     sql_conditions = [
         "date::date = %s",
-        "UPPER(sport) NOT IN ('BOX', 'BOXING', 'NAS', 'NASCAR', 'PGA', 'GOLF', 'F1', 'UFC', 'MMA')",
+        "UPPER(sport) NOT IN ('BOX', 'BOXING', 'NAS', 'NASCAR', 'PGA', 'GOLF', 'F1')",
         "(status IS NULL OR status != 'unscoreable')",
     ]
     params = [target_date]
@@ -837,8 +823,8 @@ def update_live_scores(
         #             }
         #             break
 
-        # 1. CFB: Exclusively use ESPN Scoreboard
-        if g_sport_up in ('CFB', 'NCAAF', 'NCAAFB'):
+        # 1. CFB and UFC: Exclusively use ESPN Scoreboard
+        if g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
 
             if g_sport_up not in espn_caches:
                 espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)

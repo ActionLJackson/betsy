@@ -555,56 +555,67 @@ def fetch_espn_schedule(sport, target_date):
     if espn_path == 'mma/ufc':
         all_events = []
         seen_ids = set()
-        url = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
-        try:
-            r = s.get(url, timeout=10)
-            if r.status_code == 200:
-                data = r.json()
-                for ev in data.get('events', []):
-                    for comp in ev.get('competitions', []):
-                        cid = comp.get('id')
-                        if cid in seen_ids:
-                            continue
-                        seen_ids.add(cid)
-                        comps = comp.get('competitors', [])
-                        if len(comps) < 2:
-                            continue
-                        p0, p1 = comps[0], comps[1]
-                        h_name = p0.get('athlete', {}).get('displayName', '')
-                        a_name = p1.get('athlete', {}).get('displayName', '')
-                        if not h_name or not a_name:
-                            continue
+        urls_to_try = [f"https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates={d_str}"]
+        if target_date:
+            prev_d_str = (target_date - datetime.timedelta(days=1)).strftime('%Y%m%d')
+            urls_to_try.append(f"https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates={prev_d_str}")
+        urls_to_try.append("https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard")
 
-                        date_utc = comp.get('date') or ev.get('date')
-                        dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York')) if date_utc else None
+        for url in urls_to_try:
+            try:
+                r = s.get(url, timeout=10)
+                if r.status_code == 200:
+                    data = r.json()
+                    events_list = data.get('events', [])
+                    if not events_list:
+                        continue
+                    for ev in events_list:
+                        for comp in ev.get('competitions', []):
+                            cid = comp.get('id')
+                            if cid in seen_ids:
+                                continue
+                            seen_ids.add(cid)
+                            comps = comp.get('competitors', [])
+                            if len(comps) < 2:
+                                continue
+                            p0, p1 = comps[0], comps[1]
+                            h_name = p0.get('athlete', {}).get('displayName', '')
+                            a_name = p1.get('athlete', {}).get('displayName', '')
+                            if not h_name or not a_name:
+                                continue
 
-                        st = comp.get('status', {}).get('type', {})
-                        is_final = st.get('completed', False)
-                        st_name = (st.get('name') or '').upper()
-                        status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in st_name or 'LIVE' in st_name else 'notstarted')
+                            date_utc = comp.get('date') or ev.get('date')
+                            dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York')) if date_utc else None
 
-                        h_winner = p0.get('winner', False)
-                        a_winner = p1.get('winner', False)
-                        h_score = 1.0 if h_winner else (0.0 if a_winner else None)
-                        a_score = 1.0 if a_winner else (0.0 if h_winner else None)
+                            st = comp.get('status', {}).get('type', {})
+                            is_final = st.get('completed', False)
+                            st_name = (st.get('name') or '').upper()
+                            status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in st_name or 'LIVE' in st_name else 'notstarted')
 
-                        all_events.append({
-                            'source': 'ESPN UFC API',
-                            'home': h_name,
-                            'away': a_name,
-                            'home_abbr': '',
-                            'away_abbr': '',
-                            'dt_est': dt_est,
-                            'is_final': is_final,
-                            'status_type': status_type,
-                            'home_score': h_score,
-                            'away_score': a_score,
-                            'home_reg_score': h_score,
-                            'away_reg_score': a_score,
-                            'event_name': ev.get('name', ''),
-                        })
-        except Exception:
-            pass
+                            h_winner = p0.get('winner', False)
+                            a_winner = p1.get('winner', False)
+                            h_score = 1.0 if h_winner else (0.0 if a_winner else None)
+                            a_score = 1.0 if a_winner else (0.0 if h_winner else None)
+
+                            all_events.append({
+                                'source': 'ESPN UFC API',
+                                'home': h_name,
+                                'away': a_name,
+                                'home_abbr': '',
+                                'away_abbr': '',
+                                'dt_est': dt_est,
+                                'is_final': is_final,
+                                'status_type': status_type,
+                                'home_score': h_score,
+                                'away_score': a_score,
+                                'home_reg_score': h_score,
+                                'away_reg_score': a_score,
+                                'event_name': ev.get('name', ''),
+                            })
+                    if all_events:
+                        break
+            except Exception:
+                pass
         return all_events
 
     group_ids = ["80", "81"] if sport_key in ('CFB', 'NCAAF', 'NCAAFB') else [None]
