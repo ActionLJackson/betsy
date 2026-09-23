@@ -464,16 +464,27 @@ def start_background_vsin_scheduler():
                     import update_live_scores as uls
                     uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
                     uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
+                    if uls.has_unconfirmed_start_times(target_date=now_est.date()):
+                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Syncing unconfirmed start times for today ({now_est.date()})...", flush=True)
+                        uls.update_live_scores(sport="ALL", target_date=now_est.date(), sync_all=True, no_agy=True)
                     last_morning_sweep_date = now_est.date()
                     print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
             except Exception as exc:
                 print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
 
             try:
-                # Check SQL for active started games (date <= NOW() and is_final != True) before running live score updater
                 if str(repo_dir) not in sys.path:
                     sys.path.insert(0, str(repo_dir))
                 import update_live_scores as uls
+                now_est = datetime.now(ZoneInfo("America/New_York"))
+                today_date = now_est.date()
+
+                # Check SQL for unconfirmed game start times (00:00:00 or start_time_confirmed != True)
+                if uls.has_unconfirmed_start_times(target_date=today_date):
+                    print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
+                    uls.update_live_scores(sport="ALL", target_date=today_date, sync_all=True, no_agy=True)
+
+                # Check SQL for active started games (date <= NOW() and is_final != True) before running live score updater
                 if uls.has_active_started_games():
                     print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
                     uls.update_live_scores(sport="ALL", only_started=True)

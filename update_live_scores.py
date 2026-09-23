@@ -522,11 +522,65 @@ def has_active_started_games(target_date=None, sport="ALL", conn=None):
         sql_conditions = [
             f"date::date IN ({placeholders})",
             "date <= NOW() + INTERVAL '5 minutes'",
+            "date >= NOW() - INTERVAL '24 hours'",
             "(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)",
             "UPPER(sport) NOT IN ('BOX', 'BOXING')",
             "date::time != '23:59:00'",
             "(date::time != '00:00:00' OR start_time_confirmed IS TRUE)",
-            "(status IS NULL OR LOWER(status) NOT IN ('unscoreable', 'postponed', 'cancelled', 'canceled', 'suspended'))",
+            "(status IS NULL OR LOWER(status) NOT IN ('unscoreable', 'postponed', 'cancelled', 'canceled', 'suspended', 'interrupted'))",
+        ]
+        params = list(target_dates)
+
+        if is_all:
+            sql_conditions.append("UPPER(sport) NOT IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') AND LEFT(UPPER(sport), 3) != 'SOC'")
+        else:
+            if is_soccer_sport(sport_filter):
+                sql_conditions.append("(UPPER(sport) IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') OR LEFT(UPPER(sport), 3) = 'SOC')")
+            else:
+                sql_conditions.append("UPPER(sport) = %s")
+                params.append(sport_filter)
+
+        query = f"SELECT COUNT(*) FROM sports.data WHERE {' AND '.join(sql_conditions)};"
+        cur.execute(query, tuple(params))
+        count = cur.fetchone()[0]
+        cur.close()
+        return count > 0
+    finally:
+        if close_conn:
+            conn.close()
+
+
+def has_unconfirmed_start_times(target_date=None, sport="ALL", conn=None):
+    """
+    Quick SQL-only check to see if any upcoming games have unconfirmed start times
+    (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE).
+    If target_date is None, checks today.
+    """
+    now_est = datetime.datetime.now(ZoneInfo('America/New_York'))
+    if target_date is None:
+        target_dates = [now_est.date()]
+    elif isinstance(target_date, (list, tuple, set)):
+        target_dates = list(target_date)
+    else:
+        target_dates = [target_date]
+
+    close_conn = False
+    if conn is None:
+        conn = psycopg2.connect(DB_DSN)
+        conn.autocommit = True
+        close_conn = True
+
+    try:
+        cur = conn.cursor()
+        sport_filter = (sport or "ALL").strip().upper()
+        is_all = (sport_filter in ("ALL", "", "NONE"))
+
+        placeholders = ', '.join(['%s'] * len(target_dates))
+        sql_conditions = [
+            f"date::date IN ({placeholders})",
+            "(date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)",
+            "UPPER(sport) NOT IN ('BOX', 'BOXING', 'NAS', 'NASCAR', 'PGA', 'GOLF', 'F1')",
+            "(status IS NULL OR LOWER(status) NOT IN ('unscoreable', 'postponed', 'cancelled', 'canceled', 'suspended', 'interrupted'))",
         ]
         params = list(target_dates)
 
@@ -727,7 +781,7 @@ def update_live_scores(
             "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
         ])
         if not force:
-            sql_conditions.append("((date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) OR (is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL))")
+            sql_conditions.append("((date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) OR (date <= NOW() + INTERVAL '30 minutes' AND date::time != '23:59:00' AND (is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)))")
     else:
         # Exclude games that are already marked final with scores unless force is specified
         if not force:

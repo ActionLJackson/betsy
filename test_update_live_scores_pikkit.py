@@ -153,6 +153,19 @@ class PikkitScoresTests(unittest.TestCase):
         query = next(c.args[0] for c in cursor.execute.call_args_list if 'SELECT id, sport' in c.args[0])
         self.assertNotIn('is_final IS NOT TRUE', query)
 
+    def test_has_unconfirmed_start_times(self):
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = [3]
+        result = updater.has_unconfirmed_start_times(target_date=datetime.date(2026, 9, 23), conn=conn)
+        self.assertTrue(result)
+        query = cursor.execute.call_args[0][0]
+        self.assertIn("start_time_confirmed IS NOT TRUE", query)
+
+        cursor.fetchone.return_value = [0]
+        result_empty = updater.has_unconfirmed_start_times(target_date=datetime.date(2026, 9, 23), conn=conn)
+        self.assertFalse(result_empty)
+
 
 if __name__ == '__main__':
     unittest.main()
