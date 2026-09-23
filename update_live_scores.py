@@ -914,7 +914,7 @@ def update_live_scores(
         #             break
 
         # 1. CFB and UFC: Exclusively use ESPN Scoreboard
-        if g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
+        if not result and g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
 
             if g_sport_up not in espn_caches:
                 espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)

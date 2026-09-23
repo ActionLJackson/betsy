@@ -882,6 +882,7 @@ def _render_board(request, is_historical=False, is_beta=False):
     rows = []
     db_error = ""
     consensus_warning = ""
+    search_query = (request.GET.get("q") or "").strip()
     summary_data = summarize_rows([])
     try:
         with transaction.atomic():
