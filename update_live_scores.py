@@ -1048,7 +1048,7 @@ def update_live_scores(
             'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
             'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
         ):
-            print(f"   [agy CLI] ESPN & Sofascore found no match -> Falling back to agy CLI (model: {agy_model}, effort: {agy_effort})...")
+            print(f"   [LLM Fallback] ESPN & Sofascore found no match -> Checking Codex CLI / agy CLI...")
             result = search_agy_fallback(home, away, g_sport, target_date, conn=conn, translations=translations, model=agy_model, effort=agy_effort)
 
         if not result:

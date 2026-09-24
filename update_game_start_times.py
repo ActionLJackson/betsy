@@ -801,6 +801,7 @@ def search_codex_web_fallback(home, away, sport, target_date, conn=None, transla
     from pathlib import Path
 
     for model in models:
+        print(f"   [Codex CLI] Searching web via {model} (reasoning: {reasoning_effort}, search: {web_search_mode})...", flush=True)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as out_file:
             out_path = out_file.name
 
