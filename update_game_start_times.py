@@ -451,6 +451,10 @@ ESPN_SPORT_MAP = {
     'WTA': 'tennis',
     'UFC': 'mma/ufc',
     'MMA': 'mma/ufc',
+    'SOC': 'soccer/all',
+    'SOCCER': 'soccer/all',
+    'WSOC': 'soccer/all',
+    'MLS': 'soccer/usa.1',
 }
 
 SOFASCORE_DELAY = 1.5  # Rate limit delay for SofaScore to prevent 403s
@@ -623,7 +627,8 @@ def fetch_espn_schedule(sport, target_date):
     seen_ids = set()
 
     for gid in group_ids:
-        url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/scoreboard?dates={d_str}&limit=200"
+        limit = 500 if 'soccer' in espn_path else 200
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/scoreboard?dates={d_str}&limit={limit}"
         if gid:
             url += f"&groups={gid}"
         try:
@@ -640,10 +645,15 @@ def fetch_espn_schedule(sport, target_date):
                 date_utc = ev.get('date')
                 if not date_utc:
                     continue
-                dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+                try:
+                    dt_est = datetime.datetime.fromisoformat(date_utc.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
+                except Exception:
+                    continue
                 comps = ev.get('competitions', [{}])[0].get('competitors', [])
-                home = next((c for c in comps if c.get('homeAway') == 'home'), {})
-                away = next((c for c in comps if c.get('homeAway') == 'away'), {})
+                if len(comps) < 2:
+                    continue
+                home = next((c for c in comps if c.get('homeAway') == 'home'), comps[0])
+                away = next((c for c in comps if c.get('homeAway') == 'away'), comps[1])
 
                 h_name = home.get('team', {}).get('displayName') or home.get('team', {}).get('name') or ''
                 a_name = away.get('team', {}).get('displayName') or away.get('team', {}).get('name') or ''
@@ -678,7 +688,7 @@ def fetch_espn_schedule(sport, target_date):
 def match_espn_game(home, away, espn_events, sport='CFB'):
     """
     Finds the best matching ESPN event for a given (home, away) matchup using fuzzy token matching.
-    Supports both direct and inverted player orientation for Tennis.
+    Supports both direct and inverted player/team orientation for Tennis, UFC, and Soccer (neutral venues).
     """
     if not espn_events:
         return None
@@ -692,7 +702,10 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
     best_score = 0
     clean_h = clean_team_name_fuzzy(home)
     clean_a = clean_team_name_fuzzy(away)
-    is_individual = str(sport).upper().strip() in ('TEN', 'TENNIS', 'ATP', 'WTA', 'UFC', 'MMA')
+    sport_upper = str(sport).upper().strip()
+    is_individual = sport_upper in ('TEN', 'TENNIS', 'ATP', 'WTA', 'UFC', 'MMA')
+    is_soccer = sport_upper in ('SOC', 'SOCCER', 'WSOC', 'MLS') or sport_upper.startswith('SOC')
+    allow_inverted = is_individual or is_soccer
 
     for ev in espn_events:
         ev_h_clean = clean_team_name_fuzzy(ev['home'])
@@ -715,7 +728,7 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
             best_score = tot_sc
             best_match = ev
 
-        if is_individual:
+        if allow_inverted:
             if fuzz:
                 h_sc_inv = fuzz.token_set_ratio(clean_h, ev_a_clean)
                 a_sc_inv = fuzz.token_set_ratio(clean_a, ev_h_clean)
@@ -723,7 +736,8 @@ def match_espn_game(home, away, espn_events, sport='CFB'):
                 h_sc_inv = int(difflib.SequenceMatcher(None, clean_h, ev_a_clean).ratio() * 100)
                 a_sc_inv = int(difflib.SequenceMatcher(None, clean_a, ev_h_clean).ratio() * 100)
             tot_sc_inv = h_sc_inv + a_sc_inv
-            if h_sc_inv >= 65 and a_sc_inv >= 65 and tot_sc_inv > best_score:
+            min_thresh = 65 if is_individual else 70
+            if h_sc_inv >= min_thresh and a_sc_inv >= min_thresh and tot_sc_inv > best_score:
                 best_score = tot_sc_inv
                 best_match = dict(ev)
                 best_match['home'] = ev['away']
@@ -738,15 +752,89 @@ _AGY_CONSECUTIVE_FAILURES = 0
 _AGY_DISABLED = False
 
 
+def search_openai_web_fallback(home, away, sport, target_date, conn=None, translations=None, model="gpt-4o"):
+    """
+    Attempts to use OpenAI API with web search to find exact game start time and score.
+    Returns matched event dict or None if unavailable/failed.
+    """
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        return None
+
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=api_key)
+        prompt = (
+            f"Search the web for the official {sport} match between '{home}' and '{away}' on {target_date.strftime('%B %d, %Y')}. "
+            f"Provide the exact kickoff/start time in US Eastern Time (EST/EDT, format YYYY-MM-DD HH:MM), whether it has finished, "
+            f"and the final score if finished.\n\n"
+            f"Reply ONLY in valid JSON with this exact format:\n"
+            f'{{"matched": true, "date_est": "YYYY-MM-DD HH:MM", "home_standard": "...", "away_standard": "...", "is_final": true, "home_score": 2, "away_score": 1}}\n'
+            f'If no such match exists, reply ONLY: {{"matched": false}}'
+        )
+
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.0,
+            max_tokens=250,
+            timeout=25,
+        )
+        text = resp.choices[0].message.content or ""
+        json_match = re.search(r'\{.*\}', text, re.DOTALL)
+        if json_match:
+            import json
+            data = json.loads(json_match.group(0))
+            if data.get("matched") is True and data.get("date_est"):
+                m = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', data["date_est"].strip())
+                if m:
+                    d_str, t_str = m.groups()
+                    dt_naive = datetime.datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M")
+                    dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
+                    is_fin = bool(data.get("is_final", False))
+                    h_sc = data.get("home_score")
+                    a_sc = data.get("away_score")
+                    try:
+                        h_sc = int(h_sc) if h_sc is not None else None
+                    except Exception:
+                        h_sc = None
+                    try:
+                        a_sc = int(a_sc) if a_sc is not None else None
+                    except Exception:
+                        a_sc = None
+                    return {
+                        'source': 'openai_web',
+                        'home': (data.get("home_standard") or home).strip(),
+                        'away': (data.get("away_standard") or away).strip(),
+                        'dt_est': dt_est,
+                        'is_final': is_fin,
+                        'home_score': h_sc,
+                        'away_score': a_sc,
+                        'status_type': 'finished' if is_fin else 'scheduled',
+                        'raw_response': text
+                    }
+    except Exception as e:
+        print(f"   [OpenAI Fallback Notice] {e}")
+
+    return None
+
+
 def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
     global _AGY_CONSECUTIVE_FAILURES, _AGY_DISABLED
+
+    # 1. Try OpenAI web search fallback first if configured
+    if os.environ.get("OPENAI_API_KEY"):
+        oa_res = search_openai_web_fallback(home, away, sport, target_date, conn=conn, translations=translations)
+        if oa_res:
+            return oa_res
+
     if _AGY_DISABLED:
         return None
 
     prompt = (
-        f"Search for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
+        f"Search the web for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
         f"Provide the exact start time in US Eastern Time (EST/EDT), game final status and final score if finished, "
-        f"and the standard/canonical team names used on FlashScore or Sofascore.\n\n"
+        f"and the standard/canonical team names used on FlashScore, Sofascore, or ESPN.\n\n"
         f"Reply ONLY in valid JSON with this exact format:\n"
         f"{{\n"
         f'  "matched": true,\n'
@@ -767,11 +855,11 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
     try:
         res = subprocess.run(
             [agy_path, "--print", prompt, f"--model={model}", f"--effort={effort}", "--dangerously-skip-permissions"],
-            capture_output=True, text=True, timeout=20
+            capture_output=True, text=True, timeout=45
         )
         if res.returncode != 0:
             _AGY_CONSECUTIVE_FAILURES += 1
-            if _AGY_CONSECUTIVE_FAILURES >= 3:
+            if _AGY_CONSECUTIVE_FAILURES >= 5:
                 _AGY_DISABLED = True
                 print(f"   ⚠️ [agy CLI] Too many consecutive failures ({_AGY_CONSECUTIVE_FAILURES}); disabling agy fallback for this run.")
             return None
@@ -799,6 +887,19 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
 
                 home_std = (data.get("home_standard") or "").strip()
                 away_std = (data.get("away_standard") or "").strip()
+                is_fin = bool(data.get("is_final", False))
+                h_sc = data.get("home_score")
+                a_sc = data.get("away_score")
+                try:
+                    h_sc = int(h_sc) if h_sc is not None else None
+                except Exception:
+                    h_sc = None
+                try:
+                    a_sc = int(a_sc) if a_sc is not None else None
+                except Exception:
+                    a_sc = None
+
+                status_type = 'finished' if is_fin else 'scheduled'
 
                 if conn:
                     if home_std and home_std.lower() != home.strip().lower():
@@ -815,10 +916,10 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                     'home': home_std or home,
                     'away': away_std or away,
                     'dt_est': dt_est,
-                    'is_final': None,
-                    'home_score': None,
-                    'away_score': None,
-                    'status_type': 'scheduled',
+                    'is_final': is_fin,
+                    'home_score': h_sc,
+                    'away_score': a_sc,
+                    'status_type': status_type,
                     'raw_response': text
                 }
 
@@ -838,7 +939,7 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
             }
     except Exception as e:
         _AGY_CONSECUTIVE_FAILURES += 1
-        if _AGY_CONSECUTIVE_FAILURES >= 3:
+        if _AGY_CONSECUTIVE_FAILURES >= 5:
             _AGY_DISABLED = True
             print(f"   ⚠️ [agy CLI] Too many consecutive failures ({_AGY_CONSECUTIVE_FAILURES}); disabling agy fallback for this run.")
         print(f"   [agy CLI Error] {e}")

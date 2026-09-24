@@ -66,6 +66,10 @@ ESPN_SPORT_MAP = {
     'WTA': 'tennis',
     'UFC': 'mma/ufc',
     'MMA': 'mma/ufc',
+    'SOC': 'soccer/all',
+    'SOCCER': 'soccer/all',
+    'WSOC': 'soccer/all',
+    'MLS': 'soccer/usa.1',
 }
 
 
@@ -762,10 +766,7 @@ def update_live_scores(
     params = [target_date]
 
 
-    if is_all:
-        # User requirement: If it's ALL, update all except SOC to avoid blasting servers
-        sql_conditions.append("UPPER(sport) NOT IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') AND LEFT(UPPER(sport), 3) != 'SOC'")
-    else:
+    if not is_all:
         if is_soccer_sport(sport_filter):
             sql_conditions.append("(UPPER(sport) IN ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') OR LEFT(UPPER(sport), 3) = 'SOC')")
         else:
@@ -967,8 +968,8 @@ def update_live_scores(
         #             }
         #             break
 
-        # 1. CFB and UFC: Exclusively use ESPN Scoreboard
-        if not result and g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA'):
+        # 1. CFB, UFC, and Soccer: Prioritize ESPN Scoreboard
+        if not result and g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'SOC', 'SOCCER', 'WSOC', 'MLS'):
 
             if g_sport_up not in espn_caches:
                 espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
@@ -1021,7 +1022,7 @@ def update_live_scores(
                     idx_pick = min(match_index, len(candidates) - 1)
                     result = candidates[idx_pick]
 
-            if not result:
+            if not result and not (is_all and is_soc):
                 result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
                 if not result and translations:
                     h_trans = translations.get((g_sport_up, home.lower().strip()), home)
@@ -1043,7 +1044,7 @@ def update_live_scores(
             except Exception as pk_exc:
                 pass
 
-        if not result and sync_all and not no_agy and not is_soc and g_sport_up not in (
+        if not result and sync_all and not no_agy and g_sport_up not in (
             'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
             'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
         ):
@@ -1074,17 +1075,18 @@ def update_live_scores(
 
             # Soccer rule check:
             # 1. Ignore in-progress soccer matches
-            # 2. Only update final if the game has a non 00:00:00 start time in DB
+            # 2. Update final if match is finished and start time is confirmed (either previously in DB or newly from ESPN)
             if is_soc:
                 curr_time = current_date.time() if hasattr(current_date, 'time') else None
-                has_non_zero_start = (curr_time is not None and curr_time != datetime.time(0, 0, 0))
+                new_time = new_date_naive.time() if hasattr(new_date_naive, 'time') else None
+                has_non_zero_start = (curr_time is not None and curr_time != datetime.time(0, 0, 0)) or (new_time is not None and new_time != datetime.time(0, 0, 0))
 
                 if is_final is not True and status_type in ('inprogress', 'live', 'in_progress'):
                     print(f"   -> [Soccer] In-progress game ignored for {home} vs {away} (status: {status_type}).")
                     continue
 
                 if is_final is True and not has_non_zero_start:
-                    print(f"   -> [Soccer] Final update ignored because start time in DB is 00:00:00.")
+                    print(f"   -> [Soccer] Final update ignored because neither DB nor feed has a valid kickoff time.")
                     continue
 
             h_reg = result.get('home_reg_score')
