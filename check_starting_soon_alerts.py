@@ -883,7 +883,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
             # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
             if is_soccer and (avg_score_num is None or avg_score_num >= 7.11):
-                alert_channel = "worldcup"
+                alert_channel = "#world-cup"
             elif avg_score_num is not None and avg_score_num >= 7.11:
                 alert_channel = channel
                 if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
@@ -907,7 +907,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 elif sport_prefix in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_prefix.startswith("CBA"):
                     alert_channel = "cbase"
                 elif sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC"):
-                    alert_channel = "worldcup"
+                    alert_channel = "world-cup"
                 elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
                     alert_channel = "olympics"
             else:
