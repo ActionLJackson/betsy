@@ -107,8 +107,8 @@ def resolve_pick_slack_channel(sport_code, gameid="", pick=""):
         return "ufc"
     elif "CBASE" in combined or "CBA" in combined:
         return "cbase"
-    elif "SOC" in combined or "WORLD-CUP" in combined or "SOCCER" in combined:
-        return "world-cup"
+    elif "SOC" in combined or "WORLD-CUP" in combined or "SOCCER" in combined or "WORLDCUP" in combined:
+        return "worldcup"
     elif "OLY" in combined or "OLYMPICS" in combined:
         return "olympics"
     elif sport_code == "MAJOR":

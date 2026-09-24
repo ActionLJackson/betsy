@@ -26,7 +26,7 @@ if str(REPO_DIR) not in sys.path:
 
 from splits_helper import CONTEXT_COLUMNS, generate_markdown  # noqa: E402
 
-from .board import MARKET_PICK_OPTIONS, normalize_board_row
+from .board import MARKET_PICK_OPTIONS, normalize_board_row, impute_three_way_soccer_moneyline
 from .models import GameAnalysisSnapshot, GameDataRefresh, ModelAnalysisAttempt
 
 
@@ -252,17 +252,22 @@ def selection_text(game, market, pick):
                 if pick == "home":
                     team_ml = fval
                 else:
-                    # Away moneyline: add 10% vig
-                    if fval < 0:
-                        # Home is favorite (-X) -> Away is dog (+), payout reduced by 10% vig (e.g. -195 -> +175)
-                        team_ml = abs(fval) * 0.90
-                        if abs(fval * 0.90 - int(fval * 0.90)) == 0.5:
-                            team_ml = int(abs(fval) * 0.90)
-                    elif fval > 0:
-                        # Home is dog (+X) -> Away is favorite (-), risk increased by 10% vig (e.g. +150 -> -165)
-                        team_ml = - (fval * 1.10)
+                    sport_upper = (game.get("sport") or game.get("sport_prefix") or "").upper().strip()
+                    is_soccer = sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC")
+                    if is_soccer:
+                        team_ml = impute_three_way_soccer_moneyline(fval)
                     else:
-                        team_ml = 0.0
+                        # Away moneyline: add 10% vig
+                        if fval < 0:
+                            # Home is favorite (-X) -> Away is dog (+), payout reduced by 10% vig (e.g. -195 -> +175)
+                            team_ml = abs(fval) * 0.90
+                            if abs(fval * 0.90 - int(fval * 0.90)) == 0.5:
+                                team_ml = int(abs(fval) * 0.90)
+                        elif fval > 0:
+                            # Home is dog (+X) -> Away is favorite (-), risk increased by 10% vig (e.g. +150 -> -165)
+                            team_ml = - (fval * 1.10)
+                        else:
+                            team_ml = 0.0
                 line_str = f" ({int(round(team_ml)):+d})"
             except (ValueError, TypeError):
                 line_str = f" ({raw_ml})"

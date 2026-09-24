@@ -38,7 +38,7 @@ try:
     django.setup()
     from django.db import connection
     from django.utils import timezone
-    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game
+    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
     from sports.models import ModelAnalysisAttempt
     from sports.analysis import (
         create_snapshot,
@@ -68,7 +68,7 @@ except Exception:
         sys.modules[m] = MagicMock()
     timezone = MagicMock()
     timezone.now = lambda: datetime.datetime.now(datetime.timezone.utc)
-    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game
+    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
     ModelAnalysisAttempt = MagicMock()
     def create_snapshot(*args, **kwargs): return MagicMock()
     def create_attempt(*args, **kwargs): return MagicMock()
@@ -369,8 +369,14 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
         if raw_line is not None and str(raw_line).strip() not in ("", "None", "nan"):
             try:
                 fval = float(raw_line)
-                # Flip moneyline for road team
-                team_ml = fval if is_home else -fval
+                is_soccer = sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC")
+                if is_home:
+                    team_ml = fval
+                else:
+                    if is_soccer:
+                        team_ml = impute_three_way_soccer_moneyline(fval)
+                    else:
+                        team_ml = -fval
                 if team_ml > 0:
                     ml_str = f"+{int(round(team_ml))}"
                 elif team_ml < 0:
@@ -428,17 +434,19 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Sport '{sport_prefix}' is excluded.")
             continue
 
-        # Filter 2: Must have Pikkit data
+        is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+
+        # Filter 2: Must have Pikkit data (exempt for Soccer)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
-        if not has_pikkit:
+        if not has_pikkit and not is_soccer:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum $30K Volume
+        # Filter 3: Minimum $30K Volume (exempt for Soccer)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
-        if wager_volume < MIN_VOLUME_THRESHOLD:
+        if not is_soccer and wager_volume < MIN_VOLUME_THRESHOLD:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
             continue
 
@@ -517,6 +525,26 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "pick_key": p_pick,
                     "instruction": instruction_str,
                     "detail": detail_str,
+                })
+
+        # Soccer Moneyline Gap >= 25 (min 1 source)
+        if is_soccer and ml_m:
+            soc_ml_gap = ml_m.get("combined_gap")
+            if soc_ml_gap is not None and abs(soc_ml_gap) >= 25:
+                target_side = "home" if soc_ml_gap > 0 else "away"
+                instruction_str = format_alert_pick_instruction(
+                    "moneyline", target_side, home, away,
+                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                )
+                soc_src = ml_m.get("source_count", 1)
+                triggers.append({
+                    "type": "soccer_ml_25",
+                    "prefix": "⚽ SOCCER ML ALERT!:",
+                    "key": f"{game_id}_soc_ml_{target_side}_25",
+                    "market_key": "moneyline",
+                    "pick_key": target_side,
+                    "instruction": instruction_str,
+                    "detail": f"Soccer ML Gap: {abs(soc_ml_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
                 })
 
         # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
@@ -854,7 +882,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             # Channel routing:
             # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
             # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
-            if avg_score_num is not None and avg_score_num >= 7.11:
+            if is_soccer and (avg_score_num is None or avg_score_num >= 7.11):
+                alert_channel = "worldcup"
+            elif avg_score_num is not None and avg_score_num >= 7.11:
                 alert_channel = channel
                 if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
                     alert_channel = "mlb"
@@ -877,7 +907,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 elif sport_prefix in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_prefix.startswith("CBA"):
                     alert_channel = "cbase"
                 elif sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC"):
-                    alert_channel = "world-cup"
+                    alert_channel = "worldcup"
                 elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
                     alert_channel = "olympics"
             else:

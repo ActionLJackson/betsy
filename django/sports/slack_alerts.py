@@ -180,7 +180,7 @@ def sport_alert_channel(sport):
     if sport_upper in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_upper.startswith("CBA"):
         return "cbase"
     if sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC"):
-        return "world-cup"
+        return "worldcup"
     if sport_upper in ("OLY", "OLYMPICS") or sport_upper.startswith("OLY"):
         return "olympics"
     return "betsy"

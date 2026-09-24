@@ -1350,6 +1350,8 @@ def is_actionable_game(r, window_minutes=30, now=None):
     if sport_prefix in ("BOX", "BOXING", "CBASE"):
         return False
 
+    is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+
     # Timing check if date is a datetime
     raw_dt = r.get("raw_date")
     if window_minutes is not None and isinstance(raw_dt, datetime):
@@ -1365,20 +1367,21 @@ def is_actionable_game(r, window_minutes=30, now=None):
         if not (start_threshold <= raw_dt <= end_threshold):
             return False
 
-    # Pikkit check
-    has_pikkit = bool(
-        r.get("pk_id")
-        or r.get("tickets_pk")
-        or (r.get("raw_total_wagered_pk", 0) > 0)
-    )
-    if not has_pikkit:
-        return False
+    if not is_soccer:
+        # Pikkit check
+        has_pikkit = bool(
+            r.get("pk_id")
+            or r.get("tickets_pk")
+            or (r.get("raw_total_wagered_pk", 0) > 0)
+        )
+        if not has_pikkit:
+            return False
 
-    # Volume check: >= $30,000
-    raw_vol = float(r.get("raw_wager_sum") or 0.0)
-    pk_vol = float(r.get("raw_total_wagered_pk") or 0.0)
-    if max(raw_vol, pk_vol) < 30000.0:
-        return False
+        # Volume check: >= $30,000
+        raw_vol = float(r.get("raw_wager_sum") or 0.0)
+        pk_vol = float(r.get("raw_total_wagered_pk") or 0.0)
+        if max(raw_vol, pk_vol) < 30000.0:
+            return False
 
     markets = {m["key"]: m for m in r.get("markets", [])}
     spread_m = markets.get("spread")
@@ -1403,6 +1406,12 @@ def is_actionable_game(r, window_minutes=30, now=None):
 
     combined_tt_gap = (abs(combined_side_gap or 0) + abs(tot_gap or 0)) if (combined_side_gap is not None or tot_gap is not None) else 0.0
     tt_avg = combined_tt_gap / tt_sources if tt_sources >= 2 else 0.0
+
+    # Soccer Moneyline trigger (abs(gap) >= 25)
+    if is_soccer and ml_m:
+        soc_ml_gap = ml_m.get("combined_gap")
+        if soc_ml_gap is not None and abs(soc_ml_gap) >= 25:
+            return True
 
     # Trigger 1: Side avg > 25.0 (min 2 sources)
     if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
@@ -2692,6 +2701,54 @@ def is_combined_signal_game(row, min_combined_side=100, min_tt=150, min_sources=
     )["qualifies"]
 
 
+def impute_three_way_soccer_moneyline(home_ml, round_to_5=True):
+    """
+    Imputes 3-way moneyline odds for the road team in a soccer match
+    given the home team's moneyline odds.
+    
+    Soccer is a 3-way market: Home Win, Draw, Away Win.
+    The sum of implied probabilities includes a bookmaker overround (~1.05 - 1.07).
+    Draw probability typically ranges from ~14% (heavy favorite) to ~28.5% (balanced match).
+    """
+    if home_ml is None:
+        return 0.0
+    try:
+        h_ml = float(home_ml)
+    except (ValueError, TypeError):
+        return 0.0
+
+    if h_ml == 0.0:
+        return 0.0
+
+    # Implied probability of Home win
+    if h_ml < 0:
+        p_h = -h_ml / (-h_ml + 100.0)
+    else:
+        p_h = 100.0 / (h_ml + 100.0)
+
+    # In soccer, balanced match has p_h ~ 0.38 (accounting for modest home advantage).
+    # Draw probability decreases as the favorite's dominance increases.
+    imbalance = abs(p_h - 0.38)
+    p_d = max(0.12, min(0.29, 0.285 - 0.24 * imbalance))
+
+    # Total market implied probability with typical ~1.06 overround (vig)
+    # p_h + p_d + p_a = 1.06
+    p_a = max(0.02, 1.06 - p_h - p_d)
+
+    # Convert away implied probability back to American odds
+    if p_a >= 0.50:
+        a_ml = - (p_a / (1.0 - p_a)) * 100.0
+    else:
+        a_ml = ((1.0 - p_a) / p_a) * 100.0
+
+    if round_to_5:
+        a_ml = round(a_ml / 5.0) * 5.0
+    else:
+        a_ml = float(round(a_ml))
+
+    return a_ml
+
+
 def _resolve_game_moneyline_odds(row):
     raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
     # close_ml_pk, line_moneyline_dk, and close_ml are all HOME team moneyline
@@ -2730,9 +2787,14 @@ def _resolve_game_moneyline_odds(row):
         except (ValueError, TypeError):
             pass
 
+    sport = (raw.get("sport") or raw.get("sport_prefix") or "").upper().strip()
+    is_soccer = sport in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport.startswith("SOC")
+
     if home_odds is not None and away_odds is None:
         if home_odds == 0:
             away_odds = 0
+        elif is_soccer:
+            away_odds = impute_three_way_soccer_moneyline(home_odds)
         elif abs(home_odds) <= 105:
             away_odds = -home_odds
         elif home_odds > 0:
@@ -2745,6 +2807,8 @@ def _resolve_game_moneyline_odds(row):
     elif away_odds is not None and home_odds is None:
         if away_odds == 0:
             home_odds = 0
+        elif is_soccer:
+            home_odds = impute_three_way_soccer_moneyline(away_odds)
         elif abs(away_odds) <= 105:
             home_odds = -away_odds
         elif away_odds > 0:
@@ -3475,7 +3539,11 @@ def format_top_signal_display(row, market, pick_override=None):
             line_val = 0.0
 
         if side == "away":
-            if line_val < 0:
+            sport = (game.get("sport") or game.get("sport_prefix") or "").upper().strip()
+            is_soccer = sport in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport.startswith("SOC")
+            if is_soccer:
+                away_val = impute_three_way_soccer_moneyline(line_val)
+            elif line_val < 0:
                 away_val = abs(line_val) * 0.90
                 if abs(line_val * 0.90 - int(abs(line_val) * 0.90)) == 0.5:
                     away_val = int(abs(line_val) * 0.90)

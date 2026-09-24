@@ -86,19 +86,28 @@ def qualifying_candidates(context, gap_threshold=50, min_sources=2):
     row = normalize_board_row(context)
     candidates = []
     sport_name = (context.get("sport") or "").strip()
+    sport_upper = sport_name.upper()
+    is_soccer = sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC")
     for market in row["markets"]:
+        is_soc_ml = is_soccer and market["key"] == "moneyline"
+        req_sources = 1 if is_soc_ml else min_sources
         directional_gaps = [
             float(source["gap"])
             for source in market["sources"]
             if source["gap"] not in (None, 0)
         ]
-        if len(directional_gaps) < min_sources:
+        if len(directional_gaps) < req_sources:
             continue
         if len({gap > 0 for gap in directional_gaps}) != 1:
             continue
         combined_gap = float(market["combined_gap"])
-        if abs(combined_gap) <= gap_threshold or not market["sharp_pick"]:
-            continue
+        thresh = 25.0 if is_soc_ml else gap_threshold
+        if is_soc_ml:
+            if abs(combined_gap) < thresh or not market["sharp_pick"]:
+                continue
+        else:
+            if abs(combined_gap) <= thresh or not market["sharp_pick"]:
+                continue
         candidates.append(
             AlertCandidate(
                 sports_data_id=context["id"],
@@ -151,7 +160,7 @@ def resolve_auto_alert_channel(candidate, default_channel="betsy", average_score
     if sport_upper in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_upper.startswith("CBA"):
         return "cbase"
     if sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC"):
-        return "world-cup"
+        return "worldcup"
     if sport_upper in ("OLY", "OLYMPICS") or sport_upper.startswith("OLY"):
         return "olympics"
     return default_channel or "betsy"
@@ -440,10 +449,17 @@ def provider_results(snapshot):
 
 
 def successful_scores(results):
+    has_provider = any("provider" in r for r in results if isinstance(r, dict))
+    if not has_provider:
+        return [
+            float(r["score"])
+            for r in results
+            if r.get("status") == "complete" and r.get("score") is not None
+        ]
     scores_dict = {
-        result.get("provider", "openai"): result["score"]
+        result.get("provider"): result["score"]
         for result in results
-        if result.get("status") == "complete" and result.get("score") is not None
+        if result.get("status") == "complete" and result.get("score") is not None and result.get("provider")
     }
     return compute_three_model_average(scores_dict)
 

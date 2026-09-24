@@ -866,7 +866,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_auto_alert_channel(nhl_cand), "hockey")
         self.assertEqual(resolve_channel(resolve_auto_alert_channel(nhl_cand)), "#hockey")
 
-        # SOC candidate should resolve to 'world-cup'
+        # SOC candidate should resolve to 'worldcup'
         soc_cand = AlertCandidate(
             sports_data_id=9906,
             game_start=datetime(2026, 8, 28, 15, 0),
@@ -876,8 +876,8 @@ class AutomatedAlertTests(SimpleTestCase):
             source_count=2,
             sport="SOC",
         )
-        self.assertEqual(resolve_auto_alert_channel(soc_cand), "world-cup")
-        self.assertEqual(resolve_channel(resolve_auto_alert_channel(soc_cand)), "#world-cup")
+        self.assertEqual(resolve_auto_alert_channel(soc_cand), "worldcup")
+        self.assertEqual(resolve_channel(resolve_auto_alert_channel(soc_cand)), "#worldcup")
 
         # OLY candidate should resolve to 'olympics'
         oly_cand = AlertCandidate(
@@ -1018,6 +1018,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(resolve_channel("cfb"), "#cfb")
         self.assertEqual(resolve_channel("mlb"), "#mlb")
         self.assertEqual(resolve_channel("hockey"), "#hockey")
+        self.assertEqual(resolve_channel("worldcup"), "#worldcup")
         self.assertEqual(resolve_channel("world-cup"), "#world-cup")
         self.assertEqual(resolve_channel("olympics"), "#olympics")
         self.assertEqual(resolve_channel("cbb"), "#cbb")
@@ -3670,6 +3671,82 @@ class DKHomeLinesTestCase(TestCase):
             selection_text(game, "moneyline", "away"),
             "Colorado Buffaloes @ Georgia Tech Yellow Jackets - Colorado Buffaloes (+175) Moneyline"
         )
+
+    def test_impute_three_way_soccer_moneyline(self):
+        from sports.board import impute_three_way_soccer_moneyline, _resolve_game_moneyline_odds
+        from sports.analysis import selection_text
+
+        # Test 1: Home Favorite -150 -> Away should be positive odds around +340 (3-way with draw), NOT +135
+        away_ml = impute_three_way_soccer_moneyline(-150.0)
+        self.assertEqual(away_ml, 340.0)
+
+        # Test 2: Home Underdog +200 -> Away should be around +120 (3-way with draw), NOT -220
+        away_ml_dog = impute_three_way_soccer_moneyline(200.0)
+        self.assertEqual(away_ml_dog, 120.0)
+
+        # Test 3: Home Heavy Underdog +320 -> Away is favorite around -135
+        away_ml_fav = impute_three_way_soccer_moneyline(320.0)
+        self.assertEqual(away_ml_fav, -135.0)
+
+        # Test 4: _resolve_game_moneyline_odds for SOC sport
+        soc_row = {
+            "raw": {
+                "sport": "SOC",
+                "line_moneyline_dk": 200.0,
+            }
+        }
+        away_odds, home_odds = _resolve_game_moneyline_odds(soc_row)
+        self.assertEqual(home_odds, 200.0)
+        self.assertEqual(away_odds, 120.0)
+
+        # Test 5: selection_text with SOC sport imputes 3-way line for away team
+        soc_game = {
+            "sport": "SOC",
+            "away_team": "Senegal",
+            "home_team": "Mozambique",
+            "line_moneyline_dk": 700.0,
+        }
+        # Home selection
+        self.assertEqual(
+            selection_text(soc_game, "moneyline", "home"),
+            "Senegal @ Mozambique - Mozambique (+700) Moneyline"
+        )
+        # Away selection: 3-way imputed odds (-245), not 2-way (-770)
+        self.assertEqual(
+            selection_text(soc_game, "moneyline", "away"),
+            "Senegal @ Mozambique - Senegal (-245) Moneyline"
+        )
+
+        # Test 6: format_alert_pick_instruction for soccer road team 3-way line
+        from check_starting_soon_alerts import format_alert_pick_instruction
+        inst_home = format_alert_pick_instruction("moneyline", "home", "Mozambique", "Senegal", raw_game=soc_game, sport_prefix="SOC")
+        self.assertEqual(inst_home, "Take Mozambique (+700) ML against")
+
+        inst_away = format_alert_pick_instruction("moneyline", "away", "Mozambique", "Senegal", raw_game=soc_game, sport_prefix="SOC")
+        self.assertEqual(inst_away, "Take Senegal (-245) ML against")
+
+        # Test 7: format_alert_pick_instruction for soccer where home is favorite -150
+        soc_fav = {"sport": "SOC", "line_moneyline_dk": -150.0}
+        inst_fav_away = format_alert_pick_instruction("moneyline", "away", "Arsenal", "Chelsea", raw_game=soc_fav, sport_prefix="SOC")
+        self.assertEqual(inst_fav_away, "Take Chelsea (+340) ML against")
+
+        # Test 8: is_actionable_game for soccer with ML gap >= 25 (exempt from Pikkit and volume requirements)
+        from sports.board import is_actionable_game, normalize_board_row
+        now_dt = datetime.now()
+        soc_board_raw = {
+            "id": 9999,
+            "sport": "SOC",
+            "home_team": "Algeria",
+            "away_team": "Zambia",
+            "date": now_dt + timedelta(minutes=15),
+            "line_moneyline_dk": -200.0,
+            "tickets_dk_ml": 20,
+            "cash_dk_ml": 55,  # gap = +35 >= 25
+            "pk_id": None,
+            "wager_sum": None,
+        }
+        soc_norm = normalize_board_row(soc_board_raw)
+        self.assertTrue(is_actionable_game(soc_norm, window_minutes=30, now=now_dt))
 
 
 class ParallelModelExecutionTests(TestCase):

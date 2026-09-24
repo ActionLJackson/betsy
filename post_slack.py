@@ -46,6 +46,7 @@ NUMBER_EMOJI = {
 }
 
 CHANNEL_ID_MAP = {
+    "worldcup": "C04CE1FSSHE",
     "world-cup": "C04CE1FSSHE",
     "soccer": "C04CE1FSSHE",
     "soc": "C04CE1FSSHE",
@@ -910,7 +911,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
         "CBB": "cbb", "NCAAB": "cbb",
         "UFC": "ufc", "MMA": "ufc", "BOX": "ufc", "BOXING": "ufc",
         "CBA": "cbase", "CBASE": "cbase",
-        "SOC": "world-cup", "SOCCER": "world-cup",
+        "SOC": "worldcup", "SOCCER": "worldcup",
         "OLY": "olympics", "OLYMPICS": "olympics",
     }
     target_chan = sport_chan_map.get(sport_str)

@@ -101,7 +101,7 @@ def slack_channel_for_sport(sport_id):
     elif sport_upper in ("CBASE", "CBA"):
         return "cbase"
     elif sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP"):
-        return "world-cup"
+        return "worldcup"
     elif sport_upper in ("OLY", "OLYMPICS"):
         return "olympics"
     else:

@@ -24,6 +24,7 @@ SLACK_TOKEN = (
 )
 DEFAULT_CHANNEL = "betsy-knn"
 CHANNEL_ID_MAP = {
+    "worldcup": "C04CE1FSSHE",
     "world-cup": "C04CE1FSSHE",
     "soccer": "C04CE1FSSHE",
     "soc": "C04CE1FSSHE",
