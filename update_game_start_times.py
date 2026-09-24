@@ -752,69 +752,194 @@ _AGY_CONSECUTIVE_FAILURES = 0
 _AGY_DISABLED = False
 
 
-def search_openai_web_fallback(home, away, sport, target_date, conn=None, translations=None, model="gpt-4o"):
+def find_codex_binary():
+    codex_bin = os.environ.get("CODEX_BIN", "codex")
+    if shutil.which(codex_bin):
+        return shutil.which(codex_bin)
+    for candidate in [
+        "/usr/bin/codex",
+        "/usr/local/bin/codex",
+        "/opt/homebrew/bin/codex",
+        "/Applications/ChatGPT.app/Contents/Resources/codex",
+        "/Applications/Codex.app/Contents/Resources/codex",
+    ]:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def search_codex_web_fallback(home, away, sport, target_date, conn=None, translations=None):
     """
-    Attempts to use OpenAI API with web search to find exact game start time and score.
-    Returns matched event dict or None if unavailable/failed.
+    Invokes OpenAI via Codex CLI with live web search enabled (matching openai-business.sh / openai-business.py).
+    Does NOT use an OpenAI API key. Uses local/remote ChatGPT account session in Codex CLI.
     """
-    api_key = os.environ.get("OPENAI_API_KEY")
-    if not api_key:
+    codex_bin = find_codex_binary()
+    if not codex_bin:
         return None
 
-    try:
-        from openai import OpenAI
-        client = OpenAI(api_key=api_key)
-        prompt = (
-            f"Search the web for the official {sport} match between '{home}' and '{away}' on {target_date.strftime('%B %d, %Y')}. "
-            f"Provide the exact kickoff/start time in US Eastern Time (EST/EDT, format YYYY-MM-DD HH:MM), whether it has finished, "
-            f"and the final score if finished.\n\n"
-            f"Reply ONLY in valid JSON with this exact format:\n"
-            f'{{"matched": true, "date_est": "YYYY-MM-DD HH:MM", "home_standard": "...", "away_standard": "...", "is_final": true, "home_score": 2, "away_score": 1}}\n'
-            f'If no such match exists, reply ONLY: {{"matched": false}}'
-        )
+    configured_candidates = os.environ.get("OPENAI_MODEL_CANDIDATES", "").strip()
+    if configured_candidates:
+        models = [m.strip() for m in configured_candidates.split(",") if m.strip()]
+    elif os.environ.get("OPENAI_MODEL"):
+        models = [os.environ.get("OPENAI_MODEL").strip()]
+    else:
+        models = ["gpt-5.6-sol", "gpt-6-astra", "gpt-5.6-luna", "gpt-5.6-terra"]
 
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.0,
-            max_tokens=250,
-            timeout=25,
-        )
-        text = resp.choices[0].message.content or ""
-        json_match = re.search(r'\{.*\}', text, re.DOTALL)
-        if json_match:
-            import json
-            data = json.loads(json_match.group(0))
-            if data.get("matched") is True and data.get("date_est"):
-                m = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', data["date_est"].strip())
-                if m:
-                    d_str, t_str = m.groups()
-                    dt_naive = datetime.datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M")
-                    dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
-                    is_fin = bool(data.get("is_final", False))
-                    h_sc = data.get("home_score")
-                    a_sc = data.get("away_score")
-                    try:
-                        h_sc = int(h_sc) if h_sc is not None else None
-                    except Exception:
-                        h_sc = None
-                    try:
-                        a_sc = int(a_sc) if a_sc is not None else None
-                    except Exception:
-                        a_sc = None
-                    return {
-                        'source': 'openai_web',
-                        'home': (data.get("home_standard") or home).strip(),
-                        'away': (data.get("away_standard") or away).strip(),
-                        'dt_est': dt_est,
-                        'is_final': is_fin,
-                        'home_score': h_sc,
-                        'away_score': a_sc,
-                        'status_type': 'finished' if is_fin else 'scheduled',
-                        'raw_response': text
-                    }
-    except Exception as e:
-        print(f"   [OpenAI Fallback Notice] {e}")
+    prompt = (
+        f"Search the web for the official {sport} match between '{home}' and '{away}' on {target_date.strftime('%B %d, %Y')}. "
+        f"Provide the exact kickoff/start time in US Eastern Time (EST/EDT, format YYYY-MM-DD HH:MM), whether it has finished, "
+        f"and the final score if finished.\n\n"
+        f"Reply ONLY in valid JSON with this exact format:\n"
+        f'{{"matched": true, "date_est": "YYYY-MM-DD HH:MM", "home_standard": "Canonical Home Team", "away_standard": "Canonical Away Team", "is_final": true, "home_score": 2, "away_score": 1}}\n'
+        f'If no such match exists, reply ONLY: {{"matched": false}}'
+    )
+
+    reasoning_effort = os.environ.get("OPENAI_REASONING_EFFORT", "low").strip()
+    web_search_mode = "live"
+
+    import tempfile
+    from pathlib import Path
+
+    for model in models:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as out_file:
+            out_path = out_file.name
+
+        cmd = [
+            codex_bin,
+            "exec",
+            "-m", model,
+            "-c", f"model_reasoning_effort={reasoning_effort}",
+            "-c", f'web_search="{web_search_mode}"',
+            "--ephemeral",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-o", out_path,
+        ]
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=prompt,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=45,
+            )
+
+            out_content = ""
+            if Path(out_path).is_file():
+                out_content = Path(out_path).read_text(encoding="utf-8", errors="replace").strip()
+                try:
+                    os.unlink(out_path)
+                except Exception:
+                    pass
+
+            if not out_content and proc.stdout:
+                out_content = proc.stdout.strip()
+
+            data = None
+            m = re.search(r'\{.*\}', out_content, re.DOTALL)
+            if m:
+                try:
+                    data = json.loads(m.group(0))
+                except Exception:
+                    pass
+
+            if proc.returncode == 0 and isinstance(data, dict):
+                if data.get("matched") is True and data.get("date_est"):
+                    m_date = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', data["date_est"].strip())
+                    if m_date:
+                        d_str, t_str = m_date.groups()
+                        dt_naive = datetime.datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M")
+                        dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
+                        is_fin = bool(data.get("is_final", False))
+                        h_sc = data.get("home_score")
+                        a_sc = data.get("away_score")
+                        try:
+                            h_sc = int(h_sc) if h_sc is not None else None
+                        except Exception:
+                            h_sc = None
+                        try:
+                            a_sc = int(a_sc) if a_sc is not None else None
+                        except Exception:
+                            a_sc = None
+
+                        home_std = (data.get("home_standard") or home).strip()
+                        away_std = (data.get("away_standard") or away).strip()
+
+                        if conn:
+                            if home_std and home_std.lower() != home.strip().lower():
+                                save_team_translation(conn, sport, home, home_std, source="codex")
+                                if translations is not None:
+                                    translations[(sport.upper(), home.lower().strip())] = home_std
+                            if away_std and away_std.lower() != away.strip().lower():
+                                save_team_translation(conn, sport, away, away_std, source="codex")
+                                if translations is not None:
+                                    translations[(sport.upper(), away.lower().strip())] = away_std
+
+                        return {
+                            'source': f'codex_{model}',
+                            'home': home_std,
+                            'away': away_std,
+                            'dt_est': dt_est,
+                            'is_final': is_fin,
+                            'home_score': h_sc,
+                            'away_score': a_sc,
+                            'status_type': 'finished' if is_fin else 'scheduled',
+                            'raw_response': out_content
+                        }
+
+            # Check for 429 rate limit and try rotating account via codex_accounts if available
+            err_msg = proc.stderr.strip() or proc.stdout.strip()
+            try:
+                from openai.codex_accounts import is_rate_limit_error, handle_rate_limit
+                if is_rate_limit_error(err_msg):
+                    print(f"   [Codex CLI] 429 rate limit on {model}. Attempting account rotation...", flush=True)
+                    if handle_rate_limit(error_text=err_msg, model=model):
+                        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as retry_file:
+                            retry_out_path = retry_file.name
+                        cmd[-1] = retry_out_path
+                        retry_proc = subprocess.run(
+                            cmd,
+                            input=prompt,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            text=True,
+                            timeout=45,
+                        )
+                        if Path(retry_out_path).is_file():
+                            retry_content = Path(retry_out_path).read_text(encoding="utf-8", errors="replace").strip()
+                            try:
+                                os.unlink(retry_out_path)
+                            except Exception:
+                                pass
+                            m_ret = re.search(r'\{.*\}', retry_content, re.DOTALL)
+                            if m_ret:
+                                retry_data = json.loads(m_ret.group(0))
+                                if retry_data.get("matched") is True and retry_data.get("date_est"):
+                                    m_date = re.search(r'(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})', retry_data["date_est"].strip())
+                                    if m_date:
+                                        d_str, t_str = m_date.groups()
+                                        dt_naive = datetime.datetime.strptime(f"{d_str} {t_str}", "%Y-%m-%d %H:%M")
+                                        dt_est = dt_naive.replace(tzinfo=ZoneInfo('America/New_York'))
+                                        is_fin = bool(retry_data.get("is_final", False))
+                                        h_sc = retry_data.get("home_score")
+                                        a_sc = retry_data.get("away_score")
+                                        return {
+                                            'source': f'codex_{model}',
+                                            'home': (retry_data.get("home_standard") or home).strip(),
+                                            'away': (retry_data.get("away_standard") or away).strip(),
+                                            'dt_est': dt_est,
+                                            'is_final': is_fin,
+                                            'home_score': int(h_sc) if h_sc is not None else None,
+                                            'away_score': int(a_sc) if a_sc is not None else None,
+                                            'status_type': 'finished' if is_fin else 'scheduled',
+                                            'raw_response': retry_content
+                                        }
+            except Exception:
+                pass
+
+        except Exception as exc:
+            print(f"   [Codex CLI Warning] {model}: {exc}")
 
     return None
 
@@ -822,11 +947,10 @@ def search_openai_web_fallback(home, away, sport, target_date, conn=None, transl
 def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
     global _AGY_CONSECUTIVE_FAILURES, _AGY_DISABLED
 
-    # 1. Try OpenAI web search fallback first if configured
-    if os.environ.get("OPENAI_API_KEY"):
-        oa_res = search_openai_web_fallback(home, away, sport, target_date, conn=conn, translations=translations)
-        if oa_res:
-            return oa_res
+    # 1. Try OpenAI via Codex CLI with live web search first (like openai-business.sh)
+    codex_res = search_codex_web_fallback(home, away, sport, target_date, conn=conn, translations=translations)
+    if codex_res:
+        return codex_res
 
     if _AGY_DISABLED:
         return None
