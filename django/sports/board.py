@@ -3539,7 +3539,8 @@ def format_top_signal_display(row, market, pick_override=None):
             line_val = 0.0
 
         if side == "away":
-            sport = (game.get("sport") or game.get("sport_prefix") or "").upper().strip()
+            raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
+            sport = (row.get("sport") or row.get("sport_prefix") or (raw.get("sport") if isinstance(raw, dict) else "") or "").upper().strip()
             is_soccer = sport in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport.startswith("SOC")
             if is_soccer:
                 away_val = impute_three_way_soccer_moneyline(line_val)
