@@ -619,7 +619,7 @@ def get_cron_and_log_metrics():
 
     # 2. Check systemd services if systemctl is available
     if shutil.which("systemctl"):
-        for svc in ["betsy-web", "betsy-autopull", "betsy-tunnel"]:
+        for svc in ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]:
             try:
                 out = subprocess.check_output(
                     ["systemctl", "is-active", svc],
