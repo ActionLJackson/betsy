@@ -531,6 +531,10 @@ def upsert_games_db(cur, games: list[dict]):
             moneyline = EXCLUDED.moneyline,
             over_under = EXCLUDED.over_under,
             game_datetime = EXCLUDED.game_datetime,
+            alert_sent = CASE 
+                WHEN sports.health_grades_gametime.team_overall IS DISTINCT FROM EXCLUDED.team_overall THEN FALSE 
+                ELSE sports.health_grades_gametime.alert_sent 
+            END,
             modified_at = NOW();
     """
 
@@ -642,20 +646,21 @@ def get_team_display_name(team_code: str, sport: str = "NFL") -> str:
     return team_code.upper()
 
 
-def format_health_grades_alert(games: list[dict]) -> str:
+def format_health_grades_alert(games: list[dict], is_update: bool = False) -> str:
     """
     Builds the Slack alert message for Dr. Chao's health grades.
-    Header: 📢 🩺 Dr. Chao has released his health grades for games:
+    Header: 📢 🩺 Dr. Chao has [released|updated] his health grades for games:
     Bulleted list:
-      - Gap >= 10: **bold**
-      - Gap >= 5: _italic_
+      - Gap >= 10: bold only the team with the higher score (*Team*)
+      - Gap >= 5: italic only the team with the higher score (_Team_)
       - Gap < 5: normal text
     """
     valid_games = [g for g in games if g.get("away_score") is not None and g.get("home_score") is not None]
     if not valid_games:
         return ""
 
-    lines = ["📢 🩺 Dr. Chao has released his health grades for games:"]
+    action_word = "updated" if is_update else "released"
+    lines = [f"📢 🩺 Dr. Chao has {action_word} his health grades for games:"]
     for g in valid_games:
         sport = g.get("sport", "NFL")
         away = get_team_display_name(g["away_team"], sport)
@@ -693,11 +698,13 @@ def format_health_grades_alert(games: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def fetch_recent_health_grades_from_db(cur, sport: str = "NFL") -> list[dict]:
+def fetch_unalerted_health_grades_from_db(cur, sport: str = "NFL", only_unalerted: bool = True) -> tuple[list[dict], bool]:
     """
-    Fetches the active week's games and health scores from sports.health_grades_gametime.
+    Fetches games from sports.health_grades_gametime that need alerting (alert_sent = FALSE).
+    Returns (games, is_update).
     """
-    cur.execute("""
+    unalerted_filter = "AND (h1.alert_sent = FALSE OR h2.alert_sent = FALSE)" if only_unalerted else ""
+    cur.execute(f"""
         SELECT h1.sport, h1.season, h1.season_type, h1.week,
                h1.team as t1, h1.team_overall as s1,
                h2.team as t2, h2.team_overall as s2,
@@ -715,6 +722,7 @@ def fetch_recent_health_grades_from_db(cur, sport: str = "NFL") -> list[dict]:
           AND h1.season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s)
           AND h1.season_type = 1
           AND h1.week = (SELECT MAX(week) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s AND season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s) AND season_type = 1)
+          {unalerted_filter}
         ORDER BY h1.game_datetime ASC, h1.id ASC;
     """, (sport.upper(), sport.upper(), sport.upper(), sport.upper()))
     rows = cur.fetchall()
@@ -732,7 +740,20 @@ def fetch_recent_health_grades_from_db(cur, sport: str = "NFL") -> list[dict]:
             "sic_edge": float(r[8]) if r[8] is not None else None,
             "game_datetime": r[9]
         })
-    return games
+
+    # Check if this is an update vs initial release:
+    # If there are already alerted games in this week, then any new unalerted records are updates!
+    cur.execute("""
+        SELECT COUNT(*) FROM sports.health_grades_gametime
+        WHERE UPPER(sport) = %s AND alert_sent = TRUE 
+          AND season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s)
+          AND season_type = 1
+          AND week = (SELECT MAX(week) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s AND season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s) AND season_type = 1);
+    """, (sport.upper(), sport.upper(), sport.upper(), sport.upper()))
+    already_alerted_count = cur.fetchone()[0]
+    is_update = bool(already_alerted_count > 0 and len(games) < 14)
+
+    return games, is_update
 
 
 def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy", with_button: bool = True) -> list[dict]:
@@ -778,12 +799,13 @@ def send_chao_health_grades_alert(
     channel: str = "betsy-knn",
     with_button: bool = True,
     target_channel_for_button: str = "betsy",
+    is_update: bool = False,
     cur = None,
 ) -> bool:
     """
     Sends the formatted Dr. Chao health grades alert to the designated Slack channel via WebClient.
     """
-    msg = format_health_grades_alert(games)
+    msg = format_health_grades_alert(games, is_update=is_update)
     if not msg:
         print("[SICScore Alert] No games with valid health scores to alert.")
         return False
@@ -1106,7 +1128,7 @@ def main():
 
     # Check if an alert should be sent:
     # 1. args.send_alert or args.preview is specified
-    # 2. OR there are unalerted records in sports.health_grades_gametime
+    # 2. OR there are unalerted records in sports.health_grades_gametime (newly discovered or score updated)
     cur.execute("""
         SELECT COUNT(*) FROM sports.health_grades_gametime
         WHERE alert_sent = FALSE AND team_overall IS NOT NULL
@@ -1115,25 +1137,26 @@ def main():
 
     should_alert = args.send_alert or args.preview or (unalerted_count > 0)
     if should_alert:
-        if not all_mined:
-            all_mined = fetch_recent_health_grades_from_db(cur, sport="NFL")
+        only_unalerted = not (args.send_alert or args.preview)
+        alert_games, is_update = fetch_unalerted_health_grades_from_db(cur, sport="NFL", only_unalerted=only_unalerted)
 
-        if all_mined:
+        if alert_games:
             # Per user workflow: default target is betsy-knn with a button to send to #betsy
             target_channel = args.channel or ("betsy" if args.no_button else "betsy-knn")
             include_button = not args.no_button and (args.with_button or target_channel == "betsy-knn")
 
             send_chao_health_grades_alert(
-                all_mined,
+                alert_games,
                 channel=target_channel,
                 with_button=include_button,
                 target_channel_for_button="betsy",
+                is_update=is_update,
                 cur=cur
             )
         else:
-            print("⚠️ No health records found to alert.")
-    elif not all_mined:
-        print("⚠️ No health records found from scraper.")
+            print("⚡ [SICScore Alert] All health scores up to date and alerted (no new games or score updates).")
+    else:
+        print("⚡ [SICScore Alert] All health scores up to date and alerted (no new games or score updates).")
 
     conn.close()
 
