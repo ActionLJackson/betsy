@@ -664,16 +664,75 @@ def format_health_grades_alert(games: list[dict]) -> str:
         h_sc = float(g["home_score"])
         diff = round(abs(a_sc - h_sc), 1)
 
-        text = f"{away} ({a_sc:.1f}) @ {home} ({h_sc:.1f}) - Gap: {diff:.1f}"
         if diff >= 10.0:
-            bullet = f"• **{text}**"
+            if a_sc > h_sc:
+                a_str = f"*{away}* ({a_sc:.1f})"
+                h_str = f"{home} ({h_sc:.1f})"
+            elif h_sc > a_sc:
+                a_str = f"{away} ({a_sc:.1f})"
+                h_str = f"*{home}* ({h_sc:.1f})"
+            else:
+                a_str = f"{away} ({a_sc:.1f})"
+                h_str = f"{home} ({h_sc:.1f})"
         elif diff >= 5.0:
-            bullet = f"• _{text}_"
+            if a_sc > h_sc:
+                a_str = f"_{away}_ ({a_sc:.1f})"
+                h_str = f"{home} ({h_sc:.1f})"
+            elif h_sc > a_sc:
+                a_str = f"{away} ({a_sc:.1f})"
+                h_str = f"_{home}_ ({h_sc:.1f})"
+            else:
+                a_str = f"{away} ({a_sc:.1f})"
+                h_str = f"{home} ({h_sc:.1f})"
         else:
-            bullet = f"• {text}"
-        lines.append(bullet)
+            a_str = f"{away} ({a_sc:.1f})"
+            h_str = f"{home} ({h_sc:.1f})"
+
+        lines.append(f"• {a_str} @ {h_str} - Gap: {diff:.1f}")
 
     return "\n".join(lines)
+
+
+def fetch_recent_health_grades_from_db(cur, sport: str = "NFL") -> list[dict]:
+    """
+    Fetches the active week's games and health scores from sports.health_grades_gametime.
+    """
+    cur.execute("""
+        SELECT h1.sport, h1.season, h1.season_type, h1.week,
+               h1.team as t1, h1.team_overall as s1,
+               h2.team as t2, h2.team_overall as s2,
+               COALESCE(h1.sic_edge, h2.sic_edge) as sic_edge,
+               h1.game_datetime
+        FROM sports.health_grades_gametime h1
+        JOIN sports.health_grades_gametime h2 
+          ON h1.sports_data_id = h2.sports_data_id 
+         AND h1.id < h2.id
+         AND h1.sport = h2.sport
+         AND h1.season = h2.season
+         AND h1.season_type = h2.season_type
+         AND h1.week = h2.week
+        WHERE UPPER(h1.sport) = %s
+          AND h1.season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s)
+          AND h1.season_type = 1
+          AND h1.week = (SELECT MAX(week) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s AND season = (SELECT MAX(season) FROM sports.health_grades_gametime WHERE UPPER(sport) = %s) AND season_type = 1)
+        ORDER BY h1.game_datetime ASC, h1.id ASC;
+    """, (sport.upper(), sport.upper(), sport.upper(), sport.upper()))
+    rows = cur.fetchall()
+    games = []
+    for r in rows:
+        games.append({
+            "sport": r[0],
+            "season": r[1],
+            "season_type": r[2],
+            "week": r[3],
+            "away_team": r[4],
+            "away_score": float(r[5]) if r[5] is not None else None,
+            "home_team": r[6],
+            "home_score": float(r[7]) if r[7] is not None else None,
+            "sic_edge": float(r[8]) if r[8] is not None else None,
+            "game_datetime": r[9]
+        })
+    return games
 
 
 def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy", with_button: bool = True) -> list[dict]:
@@ -1045,17 +1104,21 @@ def main():
         matched, inserted = upsert_games_db(cur, all_mined)
         print(f"✅ Upsert Complete: {matched} games matched to sports.data, {inserted} team health grade records updated.")
 
-        # Check if an alert should be sent:
-        # 1. args.send_alert or args.preview is specified
-        # 2. OR there are unalerted records in sports.health_grades_gametime
-        cur.execute("""
-            SELECT COUNT(*) FROM sports.health_grades_gametime
-            WHERE alert_sent = FALSE AND team_overall IS NOT NULL
-        """)
-        unalerted_count = cur.fetchone()[0]
+    # Check if an alert should be sent:
+    # 1. args.send_alert or args.preview is specified
+    # 2. OR there are unalerted records in sports.health_grades_gametime
+    cur.execute("""
+        SELECT COUNT(*) FROM sports.health_grades_gametime
+        WHERE alert_sent = FALSE AND team_overall IS NOT NULL
+    """)
+    unalerted_count = cur.fetchone()[0]
 
-        should_alert = args.send_alert or args.preview or (unalerted_count > 0)
-        if should_alert:
+    should_alert = args.send_alert or args.preview or (unalerted_count > 0)
+    if should_alert:
+        if not all_mined:
+            all_mined = fetch_recent_health_grades_from_db(cur, sport="NFL")
+
+        if all_mined:
             # Per user workflow: default target is betsy-knn with a button to send to #betsy
             target_channel = args.channel or ("betsy" if args.no_button else "betsy-knn")
             include_button = not args.no_button and (args.with_button or target_channel == "betsy-knn")
@@ -1067,7 +1130,9 @@ def main():
                 target_channel_for_button="betsy",
                 cur=cur
             )
-    else:
+        else:
+            print("⚠️ No health records found to alert.")
+    elif not all_mined:
         print("⚠️ No health records found from scraper.")
 
     conn.close()
