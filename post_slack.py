@@ -317,6 +317,10 @@ def update_pick_analysis_db(score_column, text_column, score, analysis_text, sla
 def parse_alert_line(line):
     cleaned = line.strip()
     for prefix in (
+        "⚽ SOCCER ML ALERT!:",
+        "⚽ SOCCER ML ALERT:",
+        "SOCCER ML ALERT!:",
+        "SOCCER ML ALERT:",
         "🌳 🎾 DECISION TREE ALERT!:",
         "🌳 🎾 DECISION TREE ALERT:",
         "🌳 DECISION TREE ALERT!:",
@@ -509,7 +513,8 @@ def format_alert_card_title(pick):
         if re.match(r"^(?:OVER|UNDER)\b", play, re.IGNORECASE):
             play = play.upper()
 
-        line1 = f"{prefix}*{slack_escape(play)}*{suffix}"
+        suffix_to_render = suffix if (suffix and not matchup) else ""
+        line1 = f"{prefix}*{slack_escape(play)}*{suffix_to_render}".strip()
     else:
         line1 = f"*{slack_escape(inst)}*"
 
@@ -764,6 +769,10 @@ def split_alert_message(message):
         ("⚡ LIVE IN-PLAY ALERT:", "⚡ Live In-Play Alert"),
         ("LIVE IN-PLAY ANALYSIS!:", "⚡ Live In-Play Analysis!"),
         ("LIVE IN-PLAY ANALYSIS:", "⚡ Live In-Play Analysis"),
+        ("⚽ SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
+        ("⚽ SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
+        ("SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
+        ("SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
         ("🌳 🎾 DECISION TREE ALERT!:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 🎾 DECISION TREE ALERT:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
@@ -788,7 +797,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -972,6 +981,9 @@ def build_alert_blocks(message, channel_name=None):
     is_manual_analysis = bool(
         re.search(r"\b(?:manual\s*analysis)\b|📢|📣", message, re.IGNORECASE)
     )
+    is_soccer_alert = bool(
+        re.search(r"\b(?:soccer\s*ml\s*alert|soccer\s*alert)\b|⚽", message, re.IGNORECASE)
+    )
 
     blocks = []
     if is_live_in_play:
@@ -998,6 +1010,15 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "📢 Manual Analysis",
+                "emoji": True,
+            },
+        })
+    elif is_soccer_alert:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "⚽ Soccer ML Alert",
                 "emoji": True,
             },
         })
@@ -1170,7 +1191,8 @@ def main(argv=None):
     else:
         is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
             "🌳", "🌲", "DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
-            "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT"
+            "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT",
+            "⚽", "SOCCER ML ALERT"
         )))
         blocks = build_alert_blocks(message, channel_name=channel_name) if is_alert_msg and message else None
 
@@ -1189,14 +1211,12 @@ def main(argv=None):
         print('Error: Message is empty. Nothing to send.')
         sys.exit(0)
 
-    if reply_to_ts and channel_name.startswith('#'):
-        channel_name = channel_name[1:]
-
     # Resolve channel ID or name for Slack API
-    if channel_name.startswith("C") or channel_name.startswith("D") or channel_name.startswith("G"):
-        resolved_channel = channel_name
+    clean_channel = channel_name.lstrip('#') if channel_name else 'ai-service-plays'
+    if clean_channel.startswith("C") or clean_channel.startswith("D") or clean_channel.startswith("G"):
+        resolved_channel = clean_channel
     else:
-        resolved_channel = CHANNEL_ID_MAP.get(channel_name, f"#{channel_name}")
+        resolved_channel = CHANNEL_ID_MAP.get(clean_channel, f"#{clean_channel}")
 
     try:
         if reply_to_ts:

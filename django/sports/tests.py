@@ -1799,6 +1799,57 @@ class VsinViewsAndPropMatchingTests(TestCase):
         knn_btn_texts = [e["text"]["text"] for e in knn_action_block["elements"]]
         self.assertTrue(any("Post to #mlb" in t for t in knn_btn_texts))
 
+    def test_soccer_ml_alert_block_kit_and_ongoing_status(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks, CHANNEL_ID_MAP
+
+        # Test channel resolution without double-hash
+        for chan in ("#world-cup", "world-cup", "#worldcup", "worldcup", "soccer"):
+            clean_chan = chan.lstrip("#")
+            resolved = CHANNEL_ID_MAP.get(clean_chan)
+            self.assertEqual(resolved, "C04CE1FSSHE")
+
+        # Test Soccer Alert with ongoing analysis status
+        msg = (
+            "⚽ SOCCER ML ALERT!: 8:00 PM SOC Take Nicaragua (+440) ML against "
+            "threshold: Soccer ML Gap: 46 (>=25, 1 source) "
+            "matchup: Nicaragua @ Dominican Republic avg_cash: 60% avg_tickets: 14% "
+            "ai_summary: • Analysis is currently ongoing. Click the link below to wait for it if you want. "
+            "url: https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["sport"], "SOC")
+        self.assertEqual(parsed["gametime"], "8:00 PM")
+        self.assertEqual(parsed["matchup"], "Nicaragua @ Dominican Republic")
+        self.assertEqual(parsed["avg_cash"], "60%")
+        self.assertEqual(parsed["avg_tickets"], "14%")
+        self.assertIn("Analysis is currently ongoing", parsed["ai_summary"])
+        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
+
+        blocks = build_alert_blocks(msg, channel_name="world-cup")
+        self.assertGreaterEqual(len(blocks), 3)
+
+        # Header block check
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "⚽ Soccer ML Alert")
+
+        # Card section: ensure dangling 'against' is removed
+        card_text = blocks[1]["text"]["text"]
+        self.assertIn("Take *Nicaragua (+440) ML*", card_text)
+        self.assertNotIn("Take *Nicaragua (+440) ML* against", card_text)
+        self.assertIn("*Matchup:* Nicaragua @ Dominican Republic", card_text)
+
+        # Analysis section
+        analysis_sec = next((b for b in blocks if "Analysis is currently ongoing" in b.get("text", {}).get("text", "")), None)
+        self.assertIsNotNone(analysis_sec)
+
+        # Actions block
+        act_block = next((b for b in blocks if b.get("type") == "actions"), None)
+        self.assertIsNotNone(act_block)
+        view_btn = next((e for e in act_block["elements"] if "View Analysis" in e["text"]["text"]), None)
+        self.assertIsNotNone(view_btn)
+        self.assertEqual(view_btn["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
+
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import parse_alert_line, build_alert_blocks, format_vsin_picks_alert

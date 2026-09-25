@@ -20,6 +20,8 @@ Deduplicates alerts using sent_starting_soon_alerts.json.
 
 import sys
 import os
+import time
+import threading
 import json
 import math
 import argparse
@@ -46,6 +48,7 @@ try:
         create_attempt,
         latest_attempts,
         run_attempts,
+        launch_attempts,
         generate_and_save_ai_summary,
         PROVIDER_ORDER,
     )
@@ -74,6 +77,7 @@ except Exception:
     def create_attempt(*args, **kwargs): return MagicMock()
     def latest_attempts(*args, **kwargs): return {}
     def run_attempts(*args, **kwargs): return None
+    def launch_attempts(*args, **kwargs): return None
     PROVIDER_ORDER = []
     def provider_results(*args, **kwargs): return []
     def successful_scores(*args, **kwargs): return []
@@ -695,6 +699,16 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 existing_snapshot = None
                 existing_scores = []
                 game_start_dt = raw_game.get("date")
+                if isinstance(game_start_dt, str):
+                    try:
+                        game_start_dt = datetime.fromisoformat(game_start_dt.replace("Z", "+00:00"))
+                    except Exception:
+                        game_start_dt = None
+                if isinstance(game_start_dt, datetime) and timezone.is_naive(game_start_dt):
+                    try:
+                        game_start_dt = timezone.make_aware(game_start_dt, timezone.utc)
+                    except Exception:
+                        pass
 
                 try:
                     from sports.models import GameAnalysisSnapshot
@@ -740,10 +754,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     avg_score_str = f"{avg_val:.1f}/10"
                     summary_text = getattr(snapshot, "ai_summary", "")
                     if not summary_text and not dry_run:
-                        try:
-                            summary_text = generate_and_save_ai_summary(snapshot)
-                        except Exception:
-                            pass
+                        now_sum = timezone.now()
+                        rem_sum = (game_start_dt - now_sum).total_seconds() if game_start_dt else 120.0
+                        if rem_sum > 20.0:
+                            try:
+                                summary_text = generate_and_save_ai_summary(snapshot)
+                            except Exception:
+                                pass
                     analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
                 else:
                     # No recent completed analysis of matching pick type: redo analysis with fresh snapshot
@@ -773,27 +790,63 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                             attempt.pk for attempt in attempts.values()
                             if attempt.status == ModelAnalysisAttempt.STATUS_PENDING
                         ]
-                        if runnable_ids and not dry_run:
-                            print(f"Running models for game {game_id} ({market_type} {pick_key})...")
-                            run_attempts(runnable_ids)
-
-                        results = provider_results(snapshot)
-                        scores = successful_scores(results)
-                        if scores:
-                            avg_val = sum(scores) / len(scores)
-                            avg_score_num = avg_val
-                            avg_score_str = f"{avg_val:.1f}/10"
-
-                        summary_text = getattr(snapshot, "ai_summary", "")
-                        if not summary_text and not dry_run and scores:
-                            try:
-                                summary_text = generate_and_save_ai_summary(snapshot)
-                            except Exception as sum_exc:
-                                print(f"Warning: AI summary generation failed: {sum_exc}")
-
                         analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
 
-                if snapshot:
+                        # Calculate how long we can afford to wait before game kickoff.
+                        # Leave at least 35 seconds safety buffer so the alert is posted before listed start time.
+                        KICKOFF_BUFFER_SECONDS = 35.0
+                        MAX_WAIT_SECONDS = 60.0
+                        now_check = timezone.now()
+                        rem_sec = (game_start_dt - now_check).total_seconds() if game_start_dt else 120.0
+                        allowed_wait = min(MAX_WAIT_SECONDS, max(0.0, rem_sec - KICKOFF_BUFFER_SECONDS))
+
+                        timed_out = False
+                        if runnable_ids and not dry_run:
+                            print(f"Running models for game {game_id} ({market_type} {pick_key}) with max wait {allowed_wait:.1f}s (kickoff in {rem_sec:.1f}s)...")
+                            if allowed_wait <= 0.0:
+                                # Not enough time before kickoff to wait for models!
+                                # Launch attempts in background daemon thread, do not block main thread
+                                timed_out = True
+                                launch_attempts(runnable_ids)
+                            else:
+                                launch_attempts(runnable_ids)
+                                deadline = time.time() + allowed_wait
+                                while time.time() < deadline:
+                                    time.sleep(1.0)
+                                    pending = ModelAnalysisAttempt.objects.filter(
+                                        pk__in=runnable_ids,
+                                        status__in=[ModelAnalysisAttempt.STATUS_PENDING, ModelAnalysisAttempt.STATUS_RUNNING]
+                                    ).count()
+                                    if pending == 0:
+                                        break
+                                else:
+                                    timed_out = True
+                                    print(f"AI analysis for game {game_id} took longer than allowed wait ({allowed_wait:.1f}s before kickoff). Posting alert with ongoing status.")
+
+                        if timed_out:
+                            summary_text = "• Analysis is currently ongoing. Click the link below to wait for it if you want."
+                        else:
+                            results = provider_results(snapshot)
+                            scores = successful_scores(results)
+                            if scores:
+                                avg_val = sum(scores) / len(scores)
+                                avg_score_num = avg_val
+                                avg_score_str = f"{avg_val:.1f}/10"
+
+                                summary_text = getattr(snapshot, "ai_summary", "")
+                                if not summary_text and not dry_run:
+                                    now_sum = timezone.now()
+                                    rem_sum = (game_start_dt - now_sum).total_seconds() if game_start_dt else 120.0
+                                    if rem_sum > 20.0:
+                                        try:
+                                            summary_text = generate_and_save_ai_summary(snapshot)
+                                        except Exception as sum_exc:
+                                            print(f"Warning: AI summary generation failed: {sum_exc}")
+                            else:
+                                summary_text = "• Analysis is currently ongoing. Click the link below to wait for it if you want."
+
+                has_completed_scores = bool(existing_scores or ('scores' in locals() and scores))
+                if snapshot and has_completed_scores:
                     super_val = getattr(snapshot, "super_grok_fable_avg_score", None)
                     if super_val is None:
                         try:
@@ -805,6 +858,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         super_score_str = f"{super_val:.1f}/10"
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
+                if not summary_text:
+                    summary_text = "• Analysis is currently ongoing. Click the link below to wait for it if you want."
 
             # Calculate cash and ticket averages based on trigger market scope
             trig_type = primary_trig.get("type", "")
@@ -880,10 +935,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             msg = " ".join(part for part in msg_parts if part).strip()
 
             # Channel routing:
+            # If soccer -> always send to #world-cup (world-cup)
             # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
             # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
-            if is_soccer and (avg_score_num is None or avg_score_num >= 7.11):
-                alert_channel = "#world-cup"
+            if is_soccer:
+                alert_channel = "world-cup"
             elif avg_score_num is not None and avg_score_num >= 7.11:
                 alert_channel = channel
                 if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
