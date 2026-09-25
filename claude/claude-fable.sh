@@ -35,7 +35,7 @@ if [ -f answer_approval.html ] || [ -f approval.md ]; then
     cp -f answer_approval.html approval.md
   fi
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Claude 5 Fable: $GAME ===*\n\" if $. == 1" approval.md
+  perl -i -pe "print \"*== Claude Opus 5.5 $GAME ===*\n\" if $. == 1" approval.md
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
   tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_*.txt
