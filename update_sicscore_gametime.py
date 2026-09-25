@@ -228,6 +228,8 @@ def ensure_gametime_table(cur):
         CREATE INDEX IF NOT EXISTS idx_hg_gt_sports_data_id ON sports.health_grades_gametime (sports_data_id);
         CREATE INDEX IF NOT EXISTS idx_hg_gt_season_week ON sports.health_grades_gametime (sport, season, season_type, week);
         CREATE INDEX IF NOT EXISTS idx_hg_gt_team ON sports.health_grades_gametime (team);
+
+        ALTER TABLE sports.health_grades_gametime ADD COLUMN IF NOT EXISTS alert_sent BOOLEAN DEFAULT FALSE;
     """)
 
 
@@ -541,8 +543,10 @@ def upsert_games_db(cur, games: list[dict]):
 
         if sport == "NFL":
             # Match NFL game: both away and home must match (allowing either orientation)
-            a_patterns = [f"%{g['away_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['away_team'], [])]
-            h_patterns = [f"%{g['home_team']}%"] + [f"%{alias}%" for alias in NFL_TEAM_CODE_TO_NAMES.get(g['home_team'], [])]
+            a_aliases = NFL_TEAM_CODE_TO_NAMES.get(g['away_team'], [])
+            h_aliases = NFL_TEAM_CODE_TO_NAMES.get(g['home_team'], [])
+            a_patterns = [f"%{alias}%" for alias in a_aliases] + [g['away_team']]
+            h_patterns = [f"%{alias}%" for alias in h_aliases] + [g['home_team']]
             cur.execute("""
                 SELECT id FROM sports.data
                 WHERE UPPER(sport) = 'NFL'
@@ -622,6 +626,162 @@ def upsert_games_db(cur, games: list[dict]):
             inserted += 1
 
     return matched, inserted
+
+
+def get_team_display_name(team_code: str, sport: str = "NFL") -> str:
+    sport_upper = (sport or "NFL").upper()
+    if sport_upper == "NFL":
+        aliases = NFL_TEAM_CODE_TO_NAMES.get(team_code.upper(), [])
+        if aliases:
+            name = aliases[0].title()
+            return name.replace("49Ers", "49ers")
+    elif sport_upper == "NBA":
+        for name, code in NBA_TEAM_MAP.items():
+            if code == team_code.upper() and len(name.split()) >= 2:
+                return name.title()
+    return team_code.upper()
+
+
+def format_health_grades_alert(games: list[dict]) -> str:
+    """
+    Builds the Slack alert message for Dr. Chao's health grades.
+    Header: 📢 🩺 Dr. Chao has released his health grades for games:
+    Bulleted list:
+      - Gap >= 10: **bold**
+      - Gap >= 5: _italic_
+      - Gap < 5: normal text
+    """
+    valid_games = [g for g in games if g.get("away_score") is not None and g.get("home_score") is not None]
+    if not valid_games:
+        return ""
+
+    lines = ["📢 🩺 Dr. Chao has released his health grades for games:"]
+    for g in valid_games:
+        sport = g.get("sport", "NFL")
+        away = get_team_display_name(g["away_team"], sport)
+        home = get_team_display_name(g["home_team"], sport)
+        a_sc = float(g["away_score"])
+        h_sc = float(g["home_score"])
+        diff = round(abs(a_sc - h_sc), 1)
+
+        text = f"{away} ({a_sc:.1f}) @ {home} ({h_sc:.1f}) - Gap: {diff:.1f}"
+        if diff >= 10.0:
+            bullet = f"• **{text}**"
+        elif diff >= 5.0:
+            bullet = f"• _{text}_"
+        else:
+            bullet = f"• {text}"
+        lines.append(bullet)
+
+    return "\n".join(lines)
+
+
+def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy", with_button: bool = True) -> list[dict]:
+    """Builds Slack Block Kit blocks containing the message text and optional interactive button."""
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": msg_text[:3000]
+            }
+        }
+    ]
+    if with_button:
+        val_payload = {
+            "action": "send_chao_health_grades",
+            "target_channel": target_channel,
+        }
+        if len(msg_text) < 1850:
+            val_payload["message"] = msg_text
+
+        blocks.append({
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {
+                        "type": "plain_text",
+                        "text": f"🚀 Send to #{target_channel}",
+                        "emoji": True
+                    },
+                    "style": "primary",
+                    "action_id": "send_to_betsy_chao_health",
+                    "value": json.dumps(val_payload)
+                }
+            ]
+        })
+    return blocks
+
+
+def send_chao_health_grades_alert(
+    games: list[dict],
+    channel: str = "betsy-knn",
+    with_button: bool = True,
+    target_channel_for_button: str = "betsy",
+    cur = None,
+) -> bool:
+    """
+    Sends the formatted Dr. Chao health grades alert to the designated Slack channel via WebClient.
+    """
+    msg = format_health_grades_alert(games)
+    if not msg:
+        print("[SICScore Alert] No games with valid health scores to alert.")
+        return False
+
+    blocks = build_health_grades_slack_blocks(
+        msg,
+        target_channel=target_channel_for_button,
+        with_button=with_button
+    ) if with_button else None
+
+    print(f"\n📢 [SICScore Alert] Posting Dr. Chao health grades alert to #{channel} (button={with_button})...")
+
+    try:
+        from post_slack import resolve_slack_token, CHANNEL_ID_MAP
+        from slack_sdk import WebClient
+        args_mock = type('Args', (), {
+            'slack_provider': 'pickalerts',
+            'update_score_db_openai': False,
+            'update_score_db_gemini': False,
+            'update_score_db_claude': False
+        })()
+        token, token_src = resolve_slack_token(args_mock)
+        if not token:
+            print("[SICScore Alert] Error: Slack token not found.", file=sys.stderr)
+            return False
+
+        client = WebClient(token=token)
+        clean_channel = channel.lstrip('#')
+        resolved_channel = CHANNEL_ID_MAP.get(clean_channel, f"#{clean_channel}")
+
+        post_kwargs = {
+            "channel": resolved_channel,
+            "text": msg,
+        }
+        if blocks:
+            post_kwargs["blocks"] = blocks
+
+        resp = client.chat_postMessage(**post_kwargs)
+        if resp.get("ok"):
+            print(f"[SICScore Alert] Successfully posted alert to #{channel} (ts={resp.get('ts')}).")
+            if cur:
+                try:
+                    for g in games:
+                        cur.execute("""
+                            UPDATE sports.health_grades_gametime
+                            SET alert_sent = TRUE
+                            WHERE sport = %s AND season = %s AND week = %s AND (team = %s OR team = %s)
+                        """, (g.get("sport", "NFL"), g["season"], g["week"], g["away_team"], g["home_team"]))
+                except Exception as db_err:
+                    print(f"[SICScore Alert] Warning updating alert_sent in DB: {db_err}")
+            return True
+        else:
+            print(f"[SICScore Alert] Slack API returned error: {resp}", file=sys.stderr)
+            return False
+    except Exception as e:
+        print(f"[SICScore Alert] Exception posting to Slack: {e}", file=sys.stderr)
+        return False
 
 
 def check_todays_halftime_schedule(
@@ -776,6 +936,11 @@ def main():
     parser.add_argument("--live-in-play", action="store_true", help="Run live in-play halftime handicap (NFL/CFB/NBA) instead of Deep Think.")
     parser.add_argument("--model", default="claude_fable", help="Model to use for live in-play halftime handicaps (default: claude_fable).")
     parser.add_argument("--deep-think", action="store_true", help="Explicitly enable Google Deep Think browser automation check.")
+    parser.add_argument("--send-alert", action="store_true", help="Send Dr. Chao health grades alert to Slack.")
+    parser.add_argument("--channel", default=None, help="Channel to send alert to (default: betsy-knn with button to #betsy).")
+    parser.add_argument("--with-button", action="store_true", help="Include 'Send to #betsy' interactive button.")
+    parser.add_argument("--no-button", action="store_true", help="Do not include interactive button.")
+    parser.add_argument("--preview", action="store_true", help="Send preview alert to #betsy-knn with 'Send to #betsy' button.")
     args = parser.parse_args()
 
     load_dotenv()
@@ -832,6 +997,13 @@ def main():
 
     nfl_needs, nfl_weeks, nba_needs, nba_dates = check_qualifying_games(cur, force_all=args.force)
 
+    # If --send-alert or --preview is explicitly requested, ensure we fetch the current week
+    if (args.send_alert or args.preview) and not nfl_needs and not nba_needs:
+        today = datetime.date.today()
+        s, w, st = get_nfl_season_and_week(today)
+        nfl_needs = True
+        nfl_weeks = [(s, w, st)]
+
     if not nfl_needs and not nba_needs:
         print("⚡ [SICScore Gametime Monitor] No upcoming NFL/NBA games requiring health updates (all linked & outside 12h kickoff window).")
         conn.close()
@@ -872,6 +1044,29 @@ def main():
     if all_mined:
         matched, inserted = upsert_games_db(cur, all_mined)
         print(f"✅ Upsert Complete: {matched} games matched to sports.data, {inserted} team health grade records updated.")
+
+        # Check if an alert should be sent:
+        # 1. args.send_alert or args.preview is specified
+        # 2. OR there are unalerted records in sports.health_grades_gametime
+        cur.execute("""
+            SELECT COUNT(*) FROM sports.health_grades_gametime
+            WHERE alert_sent = FALSE AND team_overall IS NOT NULL
+        """)
+        unalerted_count = cur.fetchone()[0]
+
+        should_alert = args.send_alert or args.preview or (unalerted_count > 0)
+        if should_alert:
+            # Per user workflow: default target is betsy-knn with a button to send to #betsy
+            target_channel = args.channel or ("betsy" if args.no_button else "betsy-knn")
+            include_button = not args.no_button and (args.with_button or target_channel == "betsy-knn")
+
+            send_chao_health_grades_alert(
+                all_mined,
+                channel=target_channel,
+                with_button=include_button,
+                target_channel_for_button="betsy",
+                cur=cur
+            )
     else:
         print("⚠️ No health records found from scraper.")
 

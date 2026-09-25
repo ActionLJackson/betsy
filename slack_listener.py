@@ -822,6 +822,33 @@ def process_event(client, req):
                 add_slack_reaction(channel_id, message_ts, "warning")
         return
 
+    # Handle send_to_betsy or send_chao_health_grades buttons
+    if "send_to_betsy" in action_id or action_id == "send_chao_health_grades":
+        val_str = action.get("value") or "{}"
+        try:
+            val_obj = json.loads(val_str) if isinstance(val_str, str) else val_str
+            target_chan = val_obj.get("target_channel", "betsy")
+            msg_text = val_obj.get("message") or val_obj.get("text") or ""
+
+            if msg_text:
+                print(f"Posting Dr. Chao health grades message to #{target_chan}...")
+                post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
+                cmd = [sys.executable, post_slack_py, msg_text, target_chan]
+                subprocess.Popen(cmd, cwd=REPO_DIR)
+            elif val_obj.get("action") == "send_chao_health_grades":
+                sic_script = os.path.join(REPO_DIR, "update_sicscore_gametime.py")
+                cmd = [sys.executable, sic_script, "--send-alert", "--channel", target_chan, "--no-button"]
+                print(f"Executing {cmd} to send Dr. Chao health grades to #{target_chan}...")
+                subprocess.Popen(cmd, cwd=REPO_DIR)
+
+            if channel_id and message_ts:
+                add_slack_reaction(channel_id, message_ts, "white_check_mark")
+        except Exception as e:
+            print(f"Error handling {action_id}: {e}")
+            if channel_id and message_ts:
+                add_slack_reaction(channel_id, message_ts, "warning")
+        return
+
     mid = value_data.get("mid")
     pick = value_data.get("pick")
     expert = value_data.get("expert")
