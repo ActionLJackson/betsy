@@ -40,8 +40,16 @@ UPDATE_SQL = """
             WHEN (%(set_time)s IS TRUE OR UPPER(sport) IN ('TEN', 'TENNIS')) AND %(start_date)s IS NOT NULL THEN %(start_date)s 
             ELSE date 
         END,
+        start_time_confirmed = CASE 
+            WHEN (%(set_time)s IS TRUE OR UPPER(sport) IN ('TEN', 'TENNIS')) AND %(start_date)s IS NOT NULL AND %(start_date)s::time != '00:00:00' THEN TRUE
+            ELSE start_time_confirmed 
+        END,
         pk_id = %(event_id)s,
-        is_final = CASE WHEN %(is_final)s THEN true ELSE is_final END,
+        is_final = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN false
+            WHEN %(is_final)s THEN true 
+            ELSE is_final 
+        END,
         status_updated_at = CASE
             WHEN %(status)s IS NOT NULL AND %(status)s <> ''
                  AND (status IS DISTINCT FROM %(status)s OR status_updated_at IS NULL)
@@ -49,11 +57,26 @@ UPDATE_SQL = """
             ELSE status_updated_at
         END,
         status = COALESCE(NULLIF(%(status)s, ''), status),
-        is_overtime = %(is_overtime)s,
-        home_score = COALESCE(%(home_score)s, home_score),
-        away_score = COALESCE(%(away_score)s, away_score),
-        home_reg_score = COALESCE(%(home_reg_score)s, home_reg_score),
-        away_reg_score = COALESCE(%(away_reg_score)s, away_reg_score),
+        is_overtime = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN false
+            ELSE %(is_overtime)s
+        END,
+        home_score = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            ELSE COALESCE(%(home_score)s, home_score)
+        END,
+        away_score = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            ELSE COALESCE(%(away_score)s, away_score)
+        END,
+        home_reg_score = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            ELSE COALESCE(%(home_reg_score)s, home_reg_score)
+        END,
+        away_reg_score = CASE 
+            WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
+            ELSE COALESCE(%(away_reg_score)s, away_reg_score)
+        END,
         tickets_pk = COALESCE(%(tickets_spread)s, tickets_pk),
         cash_pk = COALESCE(%(cash_spread)s, cash_pk),
         tickets_pk_ml = COALESCE(%(tickets_moneyline)s, tickets_pk_ml),
@@ -299,8 +322,20 @@ def extract_event_values(event_data, sport_code="", set_time=False):
 
 
 def validate_matchup(row, values, translations=None):
+    sport = (row.get("sport") or "")[:3].upper()
+    if sport == "MLB":
+        try:
+            from mlb_team_map import normalize_mlb_team
+            a_norm = normalize_mlb_team(values.get("away_name"))
+            h_norm = normalize_mlb_team(values.get("home_name"))
+            db_a = normalize_mlb_team(row.get("away_team"))
+            db_h = normalize_mlb_team(row.get("home_team"))
+            if a_norm == db_a and h_norm == db_h:
+                return True
+        except Exception:
+            pass
+
     candidates = [row["away_team"], row["home_team"]]
-    sport = (row["sport"] or "")[:3].upper()
     away_match = match_team(values["away_name"], candidates, sport, translations=translations)
     home_match = match_team(values["home_name"], candidates, sport, translations=translations)
     
@@ -351,29 +386,37 @@ def validate_matchup(row, values, translations=None):
     )
 
 
-def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False, delay=2.0, set_time=False):
+def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=30, dry_run=False, delay=2.0, set_time=False, use_cache=False):
     event_id = event_id_override or row.get("pk_id")
     if not event_id:
         print(f"Row {row['id']}: No Pikkit event ID is stored.", file=sys.stderr)
         return False
 
-    cache_gz = os.path.join("pikkit_splits", f"response_{event_id}.json.gz")
-    cache_json = os.path.join("pikkit_splits", f"response_{event_id}.json")
-    os.makedirs("pikkit_splits", exist_ok=True)
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    candidates = [
+        os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json.gz"),
+        os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json"),
+        os.path.join(repo_dir, "pikkit_db", "clean", f"response_{event_id}.json.gz"),
+        os.path.join(repo_dir, "pikkit_db", "clean", f"response_{event_id}.json"),
+    ]
 
     event_data = None
-    if dry_run and (os.path.exists(cache_gz) or os.path.exists(cache_json)):
-        try:
-            if os.path.exists(cache_gz):
-                with gzip.open(cache_gz, "rt", encoding="utf-8") as f:
-                    event_data = json.load(f)
-            else:
-                with open(cache_json, "r", encoding="utf-8") as f:
-                    event_data = json.load(f)
-        except Exception:
-            event_data = None
+    if use_cache or dry_run:
+        for cpath in candidates:
+            if os.path.isfile(cpath):
+                try:
+                    open_fn = gzip.open if cpath.endswith(".gz") else open
+                    with open_fn(cpath, "rt", encoding="utf-8") as f:
+                        event_data = json.load(f)
+                    if event_data:
+                        break
+                except Exception:
+                    pass
 
     if not event_data:
+        if use_cache:
+            print(f"Row {row['id']}: No cached file for pk_id {event_id}. Skipping online fetch.", file=sys.stderr)
+            return False
         try:
             event_data = fetch_event_foryou(event_id, session_id, timeout=timeout, delay=delay)
         except requests.RequestException as exc:
@@ -381,7 +424,9 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
             return False
 
         if event_data and not dry_run:
+            cache_gz = os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json.gz")
             try:
+                os.makedirs(os.path.join(repo_dir, "pikkit_splits"), exist_ok=True)
                 with gzip.open(cache_gz, "wt", encoding="utf-8") as f:
                     json.dump(event_data, f, indent=2)
             except Exception as exc:
@@ -488,6 +533,10 @@ def main():
     parser.add_argument("--within-minutes", type=int, default=100, help="Only fetch unstarted games starting within N minutes of start time (default: 100)")
     parser.add_argument("--ignore-window", "--all-time", default=False, dest="ignore_window", action="store_true", help="Ignore start time window and fetch all open games")
     parser.add_argument("--event-id", help="override and store a Pikkit event ID")
+    parser.add_argument("--cached", "--use-cache", dest="cached", action="store_true", help="Use local cached response files (in pikkit_splits/ or pikkit_db/clean/) without calling Pikkit API")
+    parser.add_argument("--sport", "-s", type=str, default=None, help="Filter games by sport (e.g. MLB, CFB, TEN)")
+    parser.add_argument("--today", action="store_true", help="Filter games to today only")
+    parser.add_argument("--force", action="store_true", help="Include games even if already marked final (useful when fixing false-final games)")
     parser.add_argument("--sleep", "--delay", type=float, default=9.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
@@ -495,6 +544,9 @@ def main():
 
     if not args.sports_data_id and not args.all_open and not args.pk_id:
         parser.error("Must specify either --sports-data-id, --pk-id, or --all-open.")
+
+    if args.cached:
+        return _run_refresh_main(args)
 
     is_batch = bool(args.all_open)
     try:
@@ -511,7 +563,7 @@ def main():
 def _run_refresh_main(args):
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
-    if not session_id:
+    if not session_id and not args.cached:
         print("PIKKIT_SESSION_ID is not set in the environment.", file=sys.stderr)
         return 2
 
@@ -543,7 +595,7 @@ def _run_refresh_main(args):
                 if args.pk_id and not row.get("pk_id"):
                     row["pk_id"] = args.pk_id
                 success = refresh_single_row(
-                    cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay, set_time=args.set_time
+                    cursor, row, session_id, event_id_override=args.event_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay, set_time=args.set_time, use_cache=args.cached
                 )
             else:
                 # Refresh open / in-progress unfinalized games with stored pk_id (ordered soonest starting first)
@@ -557,60 +609,73 @@ def _run_refresh_main(args):
                         date ASC,
                         id ASC
                 """
+                filters = ["pk_id IS NOT NULL", "pk_id <> ''"]
+                params = []
+
+                if not (args.force or args.set_time):
+                    filters.append("(is_final IS NOT TRUE)")
+
+                if args.sport:
+                    filters.append("UPPER(sport) = %s")
+                    params.append(args.sport.upper())
+
+                if args.today:
+                    filters.append("date::date = CURRENT_DATE")
+
                 if args.ignore_window or (args.within_minutes is not None and args.within_minutes < 0):
-                    cursor.execute(
-                        f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data WHERE pk_id IS NOT NULL AND pk_id <> '' AND (is_final IS NOT TRUE) {order_clause}"
-                    )
-                    window_msg = "all open / in-progress games"
+                    window_msg = "all matching games"
                 else:
-                    cursor.execute(
-                        f"""SELECT id, pk_id, sport, away_team, home_team, date 
-                            FROM sports.data 
-                            WHERE pk_id IS NOT NULL AND pk_id <> '' 
-                              AND (is_final IS NOT TRUE) 
-                              AND (
-                                  (date::date = CURRENT_DATE AND (tickets_pk IS NULL OR cash_pk IS NULL))
-                                  OR (date::time = '00:00:00' AND date::date = CURRENT_DATE) 
-                                  OR (date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes'))
-                              ) 
-                            {order_clause}""",
-                        (args.within_minutes,),
-                    )
+                    time_conds = [
+                        "(date::date = CURRENT_DATE AND (tickets_pk IS NULL OR cash_pk IS NULL))",
+                        "(date::time = '00:00:00' AND date::date = CURRENT_DATE)",
+                        "(date <= (NOW() + (%s || ' minutes')::interval) AND date >= (NOW() - INTERVAL '100 minutes'))"
+                    ]
+                    if args.set_time:
+                        time_conds.append("date::date = CURRENT_DATE")
+                    filters.append(f"({' OR '.join(time_conds)})")
+                    params.append(args.within_minutes)
                     window_msg = f"starting within {args.within_minutes}m, open today lacking splits, or in-progress / unfinalized"
 
+                where_clause = " WHERE " + " AND ".join(filters)
+                cursor.execute(
+                    f"SELECT id, pk_id, sport, away_team, home_team, date FROM sports.data {where_clause} {order_clause}",
+                    tuple(params),
+                )
+
                 rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
-                print(f"Found {len(rows)} open games with stored pk_id ({window_msg}) to refresh.")
+                print(f"Found {len(rows)} games with stored pk_id ({window_msg}) to refresh.")
                 count = 0
                 for r in rows:
                     try:
-                        if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
+                        if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay, set_time=args.set_time, use_cache=args.cached):
                             count += 1
                     except Exception as exc:
                         print(f"Row {r.get('id')}: Refresh error: {exc}", file=sys.stderr)
 
-                # End of script: re-update games starting within 20 minutes for freshest pre-game lines
-                cursor.execute(
-                    """
-                    SELECT id, pk_id, sport, away_team, home_team, date
-                    FROM sports.data
-                    WHERE pk_id IS NOT NULL AND pk_id <> ''
-                      AND (is_final IS NOT TRUE)
-                      AND date >= (NOW() - INTERVAL '15 minutes')
-                      AND date <= (NOW() + INTERVAL '5 minutes')
-                    ORDER BY date ASC, id ASC
-                    """
-                )
-                imminent_rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
-                if imminent_rows:
-                    print(f"\n[End-of-Script Re-check] Refreshing {len(imminent_rows)} game(s) starting within 30 minutes...")
-                    for r in imminent_rows:
-                        try:
-                            if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
-                                count += 1
-                        except Exception as exc:
-                            print(f"Row {r.get('id')}: Re-check refresh error: {exc}", file=sys.stderr)
+                # End of script: re-update games starting within 20 minutes for freshest pre-game lines (only when online)
+                if not args.cached and not args.set_time:
+                    cursor.execute(
+                        """
+                        SELECT id, pk_id, sport, away_team, home_team, date
+                        FROM sports.data
+                        WHERE pk_id IS NOT NULL AND pk_id <> ''
+                          AND (is_final IS NOT TRUE)
+                          AND date >= (NOW() - INTERVAL '15 minutes')
+                          AND date <= (NOW() + INTERVAL '5 minutes')
+                        ORDER BY date ASC, id ASC
+                        """
+                    )
+                    imminent_rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date"), r)) for r in cursor.fetchall()]
+                    if imminent_rows:
+                        print(f"\n[End-of-Script Re-check] Refreshing {len(imminent_rows)} game(s) starting within 30 minutes...")
+                        for r in imminent_rows:
+                            try:
+                                if refresh_single_row(cursor, r, session_id, timeout=args.timeout, dry_run=args.dry_run, delay=args.sleep_delay):
+                                    count += 1
+                            except Exception as exc:
+                                print(f"Row {r.get('id')}: Re-check refresh error: {exc}", file=sys.stderr)
 
-                print(f"Finished refreshing {count}/{len(rows)} games (including end-of-script re-checks).")
+                print(f"Finished refreshing {count}/{len(rows)} games.")
                 return 0
 
     except Exception as exc:
