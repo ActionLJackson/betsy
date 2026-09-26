@@ -153,9 +153,105 @@ def to_percentage_int(val):
         return None
 
 
-def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
+COLLEGE_SYNONYMS = {
+    'utsa': 'texas-san antonio',
+    'texas san antonio': 'texas-san antonio',
+    'texas-san antonio': 'utsa',
+    'uconn': 'connecticut',
+    'connecticut': 'uconn',
+    'umass': 'massachusetts',
+    'massachusetts': 'umass',
+    'miami oh': 'miami ohio',
+    'miami (oh)': 'miami ohio',
+    'miami fl': 'miami florida',
+    'miami (fl)': 'miami florida',
+}
+
+COMMON_NICKNAMES = [
+    'broncos', 'buckeyes', 'fighting illini', 'nittany lions', 'badgers', 'cyclones',
+    'utes', 'rams', 'roadrunners', 'bulldogs', 'tigers', 'spartans', 'cornhuskers',
+    'lobos', 'aggies', 'panthers', 'huskies', 'cowboys', 'mountaineers', 'beavers',
+    'miners', 'aztecs', 'rockets', 'redhawks', 'minutemen', 'hornets', 'bobcats',
+    'cardinals', 'runnin bulldogs', 'thundering herd', 'quakers', 'red foxes', 'blue hose',
+    'pioneers', 'setters', 'chargers', 'big green', 'big red', 'wildcats', 'sycamores',
+    'mountain hawks', 'golden bears', 'vulcans', 'fighting scots', 'golden eagles',
+    'colonials', 'bison', 'eagles', 'chippewas', 'hurricanes', 'volunteers', 'commodores',
+    'longhorns', 'razorbacks', 'rebels', 'gators', 'yellow jackets', 'tar heels',
+    'demon deacons', 'blue devils', 'hokies', 'cavaliers', 'terrapins', 'blackhawks',
+    'golden knights', 'oilers', 'canucks', 'sabres', 'bruins', 'flames', 'flyers',
+    'penguins', 'predators', 'maple leafs', 'islanders', 'rangers', 'devils', 'lightning'
+]
+
+
+def load_team_translations_map(conn_or_cur):
+    """Load persistent translation dictionary from sports.team_translations."""
+    try:
+        cur = conn_or_cur.cursor() if hasattr(conn_or_cur, 'cursor') else conn_or_cur
+        cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
+        t_map = {}
+        for sp, r_n, t_n in cur.fetchall():
+            if r_n and t_n:
+                t_map[(sp, r_n.lower().strip())] = t_n.strip()
+                t_map[(sp, t_n.lower().strip())] = r_n.strip()
+        return t_map
+    except Exception as e:
+        print(f"Warning loading team translations: {e}")
+        return {}
+
+
+def save_team_translation(conn_or_cur, sport, raw_name, translated_name, source='sharpapi'):
+    """Record a newly resolved team alias in sports.team_translations."""
+    if not raw_name or not translated_name or raw_name.strip().lower() == translated_name.strip().lower():
+        return
+    try:
+        cur = conn_or_cur.cursor() if hasattr(conn_or_cur, 'cursor') else conn_or_cur
+        cur.execute("""
+            INSERT INTO sports.team_translations (sport, raw_name, translated_name, source, modified_at)
+            VALUES (%s, %s, %s, %s, NOW())
+            ON CONFLICT (sport, raw_name)
+            DO UPDATE SET translated_name = EXCLUDED.translated_name, source = EXCLUDED.source, modified_at = NOW();
+        """, (sport.upper().strip(), raw_name.strip(), translated_name.strip(), source))
+    except Exception:
+        pass
+
+
+def normalize_team_for_matching(name, sport="CFB"):
+    """Normalizes team names across State/ST, directions, nicknames, and school synonyms."""
+    if not name:
+        return ""
+    n = name.strip().lower()
+    # Replace hyphens with spaces
+    n = n.replace("-", " ")
+    # Rankings / seeds
+    n = re.sub(r"\s*\([#\d\w\s]+\)\s*", " ", n)
+    n = re.sub(r"^\(\d+\)\s*", "", n)
+    # Common college State abbreviations
+    n = re.sub(r"\bst\b", "state", n)
+    # Common directions
+    n = re.sub(r"\bw\b\.?", "western", n)
+    n = re.sub(r"\be\b\.?", "eastern", n)
+    n = re.sub(r"\bn\b\.?", "northern", n)
+    n = re.sub(r"\bs\b\.?", "southern", n)
+    n = re.sub(r"\bc\b\.?", "central", n)
+    # Synonyms
+    for k, v in COLLEGE_SYNONYMS.items():
+        if k in n:
+            n = n.replace(k, v)
+    # Nicknames
+    for nick in COMMON_NICKNAMES:
+        n = re.sub(r"\b" + nick + r"\b", "", n)
+    n = re.sub(r"[^a-z0-9\s]", "", n)
+    return " ".join(n.split())
+
+
+def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None, translations=None):
     """
     Find corresponding sports.data record matching sport, teams, and date.
+    Uses multi-stage matching:
+    1. Direct sharpapi_id or base ID match
+    2. Exact / ILIKE / regex matching
+    3. sports.team_translations dictionary
+    4. Fuzzy school/team normalization (State/ST, directionals, nicknames)
     """
     if eid:
         cur.execute("""
@@ -180,6 +276,10 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
     away_last = m_away.split()[-1] if " " in m_away else m_away
     home_last = m_home.split()[-1] if " " in m_home else m_home
 
+    # Check translations map if provided
+    t_away = translations.get((norm_sport, m_away.lower()), m_away) if translations else m_away
+    t_home = translations.get((norm_sport, m_home.lower()), m_home) if translations else m_home
+
     query = """
         SELECT id, sport, date::date, away_team, home_team, dk_id
         FROM sports.data
@@ -189,6 +289,7 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
             (away_team = %s AND home_team = %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
             OR (away_team ILIKE %s AND home_team ILIKE %s)
+            OR (away_team = %s AND home_team = %s)
             OR (%s ILIKE ('%%' || away_team || '%%') AND %s ILIKE ('%%' || home_team || '%%'))
             OR (
                 REGEXP_REPLACE(UPPER(away_team), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(UPPER(%s), '[^A-Z0-9]', '', 'g')
@@ -204,11 +305,44 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None):
         m_away, m_home,
         f"%{m_away}%", f"%{m_home}%",
         f"%{away_last}%", f"%{home_last}%",
+        t_away, t_home,
         m_away, m_home,
         m_away, m_home,
         event_date
     ))
-    return cur.fetchone()
+    row = cur.fetchone()
+    if row:
+        return row
+
+    # Stage 4: Smart school / team normalization against candidate games for that sport and date
+    cur.execute("""
+        SELECT id, sport, date::date, away_team, home_team, dk_id
+        FROM sports.data
+        WHERE (date::date = %s::date OR %s IS NULL)
+          AND (UPPER(sport) = UPPER(%s) OR LEFT(UPPER(sport), 3) = LEFT(UPPER(%s), 3));
+    """, (event_date, event_date, norm_sport, norm_sport))
+    candidates = cur.fetchall()
+
+    norm_a = normalize_team_for_matching(m_away, norm_sport)
+    norm_h = normalize_team_for_matching(m_home, norm_sport)
+
+    for cand in candidates:
+        c_id, c_sport, c_date, c_away, c_home, c_dk_id = cand
+        cand_norm_a = normalize_team_for_matching(c_away, norm_sport)
+        cand_norm_h = normalize_team_for_matching(c_home, norm_sport)
+
+        away_match = (norm_a and cand_norm_a) and (norm_a in cand_norm_a or cand_norm_a in norm_a)
+        home_match = (norm_h and cand_norm_h) and (norm_h in cand_norm_h or cand_norm_h in norm_h)
+
+        if away_match and home_match:
+            if translations is not None:
+                translations[(norm_sport, m_away.lower())] = c_away
+                translations[(norm_sport, m_home.lower())] = c_home
+            save_team_translation(cur, norm_sport, m_away, c_away)
+            save_team_translation(cur, norm_sport, m_home, c_home)
+            return cand
+
+    return None
 
 
 def fetch_splits(api_key, sport=None, league=None, sportsbook=None):
@@ -651,9 +785,11 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
 
     conn = get_db_connection()
     cur = conn.cursor()
+    translations = load_team_translations_map(cur)
 
     updated_counts = {"draftkings": 0, "circa": 0, "betmgm": 0, "odds_juice": 0}
     matched_ids = set()
+    today_str = dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
 
     for item in splits:
         book = (item.get("sportsbook") or "").lower()
@@ -669,15 +805,35 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
 
         # Extract date from event_id or fetched_at
         m = re.search(r"(\d{4}-\d{2}-\d{2})", eid)
-        event_date = m.group(1) if m else (target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d"))
+        event_date = m.group(1) if m else (target_date or today_str)
 
         if target_date and event_date != target_date:
             continue
 
-        db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date, eid=eid)
+        db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date, eid=eid, translations=translations)
         if not db_row:
-            print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
-            continue
+            # Auto-insert missing games for today's date if not in DB
+            if event_date == (target_date or today_str):
+                ins_away = get_mlb_code(raw_away) if sport == "MLB" else clean_team_name(raw_away)
+                ins_home = get_mlb_code(raw_home) if sport == "MLB" else clean_team_name(raw_home)
+                synth_dk_id = f"{event_date.replace('-', '')}{sport}S{int(time.time() * 1000) % 100000:05d}"
+                try:
+                    cur.execute("""
+                        INSERT INTO sports.data (
+                            sport, date, away_team, home_team, dk_id, sharpapi_id, is_final, start_time_confirmed, created_at, modified_at
+                        ) VALUES (%s, %s::timestamp, %s, %s, %s, %s, FALSE, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                        ON CONFLICT (home_team, away_team, date) DO UPDATE SET sharpapi_id = EXCLUDED.sharpapi_id
+                        RETURNING id, sport, date::date, away_team, home_team, dk_id;
+                    """, (sport, f"{event_date} 19:00:00", ins_away, ins_home, synth_dk_id, eid))
+                    db_row = cur.fetchone()
+                    if db_row:
+                        print(f"  ✨ [AUTO-INSERT] #{db_row[0]} ({sport}) {ins_away} @ {ins_home} on {event_date} (eid: {eid})")
+                except Exception as ins_exc:
+                    print(f"  ⚠️ Auto-insert notice: {ins_exc}")
+
+            if not db_row:
+                print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
+                continue
 
         db_id, db_sport, db_date, db_away, db_home, db_dk_id = db_row
         matched_ids.add(db_id)
@@ -782,20 +938,33 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             live_moneyline = None
             live_book = None
 
-            pre_spread_juice_mgm = None
-            pre_total_juice_mgm = None
+            pre_spread_line_dk = None
+            pre_spread_juice_dk = None
+            pre_total_line_dk = None
+            pre_total_juice_dk = None
+            pre_ml_dk = None
+
             pre_spread_line_mgm = None
+            pre_spread_juice_mgm = None
             pre_total_line_mgm = None
+            pre_total_juice_mgm = None
             pre_ml_mgm = None
+
+            best_spread_prio = 999
+            best_spread_juice = None
+            best_total_prio = 999
+            best_total_juice = None
+            best_ml_prio = 999
+            best_ml_juice = None
 
             spread_markets = ("spread", "run_line", "point_spread", "puck_line")
             total_markets = ("total", "total_runs", "total_points", "total_goals", "over_under")
             ml_markets = ("moneyline", "ml")
 
             for o in event_odds:
-                o_book = o.get("sportsbook")
-                o_market = o.get("market_type")
-                o_sel = o.get("selection_type")
+                o_book = (o.get("sportsbook") or "").lower()
+                o_market = (o.get("market_type") or "").lower()
+                o_sel = (o.get("selection_type") or "").lower()
                 o_line = o.get("line")
                 o_juice = o.get("odds_american")
                 is_live = bool(o.get("is_live"))
@@ -819,6 +988,19 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                             if not live_book:
                                 live_book = o_book
                 else:
+                    if o_book == "draftkings":
+                        if o_market in spread_markets and o_sel == "home":
+                            if pre_spread_line_dk is None or is_main:
+                                pre_spread_line_dk = o_line
+                                pre_spread_juice_dk = o_juice
+                        elif o_market in total_markets and o_sel == "over":
+                            if pre_total_line_dk is None or is_main:
+                                pre_total_line_dk = o_line
+                                pre_total_juice_dk = o_juice
+                        elif o_market in ml_markets and o_sel == "home":
+                            if pre_ml_dk is None or is_main:
+                                pre_ml_dk = o_juice
+
                     if o_book == "betmgm":
                         if o_market in spread_markets and o_sel == "home":
                             if pre_spread_line_mgm is None or is_main:
@@ -832,6 +1014,20 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                             if pre_ml_mgm is None or is_main:
                                 pre_ml_mgm = o_juice
 
+                    prio = LIVE_BOOK_PRIORITY.get(o_book, 99)
+                    if o_market in spread_markets and o_sel == "home" and o_juice is not None:
+                        if prio < best_spread_prio:
+                            best_spread_prio = prio
+                            best_spread_juice = o_juice
+                    if o_market in total_markets and o_sel == "over" and o_juice is not None:
+                        if prio < best_total_prio:
+                            best_total_prio = prio
+                            best_total_juice = o_juice
+                    if o_market in ml_markets and o_sel == "home" and o_juice is not None:
+                        if prio < best_ml_prio:
+                            best_ml_prio = prio
+                            best_ml_juice = o_juice
+
             odds_update_query = """
                 UPDATE sports.data
                 SET live_spread = COALESCE(%s, live_spread),
@@ -841,26 +1037,29 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                     live_moneyline = COALESCE(%s, live_moneyline),
                     live_odds_book = COALESCE(%s, live_odds_book),
                     live_odds_updated_at = CASE WHEN %s IS NOT NULL THEN CURRENT_TIMESTAMP ELSE live_odds_updated_at END,
+                    juice_spread_dk = COALESCE(%s, juice_spread_dk),
+                    juice_total_dk = COALESCE(%s, juice_total_dk),
                     juice_spread_mgm = COALESCE(%s, juice_spread_mgm),
                     juice_total_mgm = COALESCE(%s, juice_total_mgm),
                     juice_moneyline_mgm = COALESCE(%s, juice_moneyline_mgm),
                     line_spread_mgm = COALESCE(%s, line_spread_mgm),
                     line_total_mgm = COALESCE(%s, line_total_mgm),
                     line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
-                    juice_spread = COALESCE(%s, juice_spread),
-                    juice_total = COALESCE(%s, juice_total),
-                    juice_moneyline = COALESCE(%s, juice_moneyline),
+                    juice_spread = COALESCE(%s, %s, %s, juice_spread),
+                    juice_total = COALESCE(%s, %s, %s, juice_total),
+                    juice_moneyline = COALESCE(%s, %s, %s, juice_moneyline),
                     sharpapi_id = COALESCE(sharpapi_id, %s)
                 WHERE id = %s;
             """
             odds_params = (
                 live_spread, live_spread_juice, live_total, live_total_juice, live_moneyline, live_book,
                 live_spread or live_moneyline,
+                pre_spread_juice_dk, pre_total_juice_dk,
                 pre_spread_juice_mgm, pre_total_juice_mgm, pre_ml_mgm,
                 pre_spread_line_mgm, pre_total_line_mgm, pre_ml_mgm,
-                pre_spread_juice_mgm,
-                pre_total_juice_mgm,
-                pre_ml_mgm,
+                pre_spread_juice_dk, pre_spread_juice_mgm, best_spread_juice,
+                pre_total_juice_dk, pre_total_juice_mgm, best_total_juice,
+                pre_ml_dk, pre_ml_mgm, best_ml_juice,
                 eid,
                 db_id
             )
@@ -869,8 +1068,11 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             updated_counts["odds_juice"] += 1
             if live_spread is not None or live_moneyline is not None:
                 print(f"    ⚡ [LIVE ODDS] #{db_id} {live_book}: Spread {live_spread} ({live_spread_juice}), ML {live_moneyline}, Total {live_total} ({live_total_juice})")
-            elif pre_spread_juice_mgm is not None:
-                print(f"    🏷️ [JUICE] #{db_id} BetMGM: Spread {pre_spread_line_mgm} ({pre_spread_juice_mgm}), Total {pre_total_line_mgm} ({pre_total_juice_mgm})")
+            elif pre_spread_juice_dk is not None or pre_spread_juice_mgm is not None:
+                bk_name = "DraftKings" if pre_spread_juice_dk is not None else "BetMGM"
+                sp_j = pre_spread_juice_dk if pre_spread_juice_dk is not None else pre_spread_juice_mgm
+                tot_j = pre_total_juice_dk if pre_total_juice_dk is not None else pre_total_juice_mgm
+                print(f"    🏷️ [JUICE] #{db_id} {bk_name}: Spread juice ({sp_j}), Total juice ({tot_j})")
 
     live_in_play_count = 0
     closing_juice_count = 0
