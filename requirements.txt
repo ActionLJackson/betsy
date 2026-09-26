@@ -21,3 +21,5 @@ anthropic
 curl_cffi
 django-axes
 lxml
+gunicorn>=23.0.0
+whitenoise>=6.8.0
