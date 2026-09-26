@@ -461,6 +461,12 @@ def start_background_vsin_scheduler():
                     print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
                     if str(repo_dir) not in sys.path:
                         sys.path.insert(0, str(repo_dir))
+                    try:
+                        import archive_unlinked_tennis as aut
+                        aut.archive_unlinked_tennis(verbose=True)
+                    except Exception as aut_err:
+                        print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
+
                     import update_live_scores as uls
                     uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
                     uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])

@@ -166,6 +166,20 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Morning Pikkit Backfill Search failed to execute: {e}\n")
 
+        # Archive tennis games lacking pk_id to sports.tennis
+        archive_tennis_script = os.path.join(repo_dir, "archive_unlinked_tennis.py")
+        if os.path.isfile(archive_tennis_script):
+            print("🎾 Archiving tennis games without pk_id to sports.tennis...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", archive_tennis_script],
+                    cwd=repo_dir,
+                    env=env,
+                    check=False,
+                )
+            except Exception as e:
+                print(f"⚠️ Warning: Failed to execute archive_unlinked_tennis.py: {e}\n")
+
         # Morning Live Score & Grading Finalization for Yesterday's Games
         scoring_script = os.path.join(repo_dir, "update_live_scores.py")
         if os.path.isfile(scoring_script):

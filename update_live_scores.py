@@ -982,9 +982,23 @@ def update_live_scores(
                     if h_tr != home or a_tr != away:
                         result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
 
-        # 2. TEN and MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
-        elif g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA', 'MLB', 'BASEBALL'):
-            if g_sport_up in ('MLB', 'BASEBALL') and mlb_cache:
+        # 2. TEN: Exclusively use Pikkit (by user rule: tennis finalization works via Pikkit)
+        elif g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA'):
+            if pk_id and str(pk_id).strip():
+                try:
+                    if pikkit_source is None:
+                        pikkit_source = PikkitScoreSource(conn)
+                    result = pikkit_source.scores(str(pk_id).strip(), g_sport_up, home, away)
+                    if result:
+                        print(f"   -> [Pikkit Tennis Match] Found score for {home} vs {away} via pk_id {pk_id}.")
+                except Exception as pk_exc:
+                    print(f"   -> [Pikkit Tennis Error]: {pk_exc}")
+            else:
+                print("   -> Tennis game has no pk_id; skipping SofaScore fallback.")
+
+        # 3. MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
+        elif g_sport_up in ('MLB', 'BASEBALL'):
+            if mlb_cache:
                 h_norm = normalize_abbr(home)
                 a_norm = normalize_abbr(away)
                 candidates = mlb_cache.get((h_norm, a_norm), [])
