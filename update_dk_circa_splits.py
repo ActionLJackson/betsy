@@ -214,16 +214,19 @@ def load_vsin_cookies(cookie_file="vsin_cookies.pkl"):
         return {}
 
 
+import random
+
 _LAST_VSIN_REQUEST_TIME = 0.0
-VSIN_REQUEST_DELAY = 3.0  # 3 second paced queue delay
+VSIN_MIN_DELAY = 8.0
+VSIN_MAX_DELAY = 12.0
 
 
-def pace_vsin_request():
+def pace_vsin_request(min_delay=VSIN_MIN_DELAY, max_delay=VSIN_MAX_DELAY):
     global _LAST_VSIN_REQUEST_TIME
-    now = time.time()
-    elapsed = now - _LAST_VSIN_REQUEST_TIME
-    if elapsed < VSIN_REQUEST_DELAY:
-        time.sleep(VSIN_REQUEST_DELAY - elapsed)
+    if _LAST_VSIN_REQUEST_TIME > 0.0:
+        sleep_dur = round(random.uniform(min_delay, max_delay), 2)
+        print(f"[vsin] ⏳ Pausing {sleep_dur}s (random {min_delay}-{max_delay}s) before next request...", flush=True)
+        time.sleep(sleep_dur)
     _LAST_VSIN_REQUEST_TIME = time.time()
 
 

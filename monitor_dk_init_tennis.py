@@ -13,6 +13,7 @@ import datetime as dt
 import gzip
 import os
 import pickle
+import random
 import re
 import sys
 import time
@@ -28,17 +29,18 @@ from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
-# Paced request queue configuration
+# Paced request queue configuration (random 8-12s pacing between requests)
 _LAST_VSIN_REQUEST_TIME = 0.0
-VSIN_REQUEST_DELAY = 3.0  # minimum 3 seconds between requests
+VSIN_MIN_DELAY = 8.0
+VSIN_MAX_DELAY = 12.0
 
 
-def pace_vsin_request():
+def pace_vsin_request(min_delay=VSIN_MIN_DELAY, max_delay=VSIN_MAX_DELAY):
     global _LAST_VSIN_REQUEST_TIME
-    now = time.time()
-    elapsed = now - _LAST_VSIN_REQUEST_TIME
-    if elapsed < VSIN_REQUEST_DELAY:
-        time.sleep(VSIN_REQUEST_DELAY - elapsed)
+    if _LAST_VSIN_REQUEST_TIME > 0.0:
+        sleep_dur = round(random.uniform(min_delay, max_delay), 2)
+        print(f"[vsin-tennis] ⏳ Pausing {sleep_dur}s (random {min_delay}-{max_delay}s) before next request...", flush=True)
+        time.sleep(sleep_dur)
     _LAST_VSIN_REQUEST_TIME = time.time()
 
 

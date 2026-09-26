@@ -331,7 +331,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     }
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=2.0, sleep_max=5.0, dry_run=False, quiet=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
@@ -579,14 +579,14 @@ def main():
         action="store_false",
         help="Do not refresh tabs before reading DOM."
     )
-    parser.add_argument("--sleep-min", type=float, default=2.0, help="Minimum random sleep between tab refreshes in seconds (default: 2.0).")
-    parser.add_argument("--sleep-max", type=float, default=5.0, help="Maximum random sleep between tab refreshes in seconds (default: 5.0).")
+    parser.add_argument("--sleep-min", type=float, default=8.0, help="Minimum random sleep between tab refreshes in seconds (default: 8.0).")
+    parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between tab refreshes in seconds (default: 12.0).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     args = parser.parse_args()
 
     if is_vsin_paused():
-        print("⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Exiting cleanly.")
+        print("⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
         sys.exit(0)
 
     sys.exit(poll_browser_splits(
