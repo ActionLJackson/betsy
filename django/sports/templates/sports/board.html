@@ -1028,11 +1028,6 @@ function triggerRefreshScores(btn) {
                                 </div>
                             {% endif %}
                             {% if not is_public_paid %}
-                                {% if row.dk_id %}
-                                    <div class="metric-detail">DK {{ row.dk_id }}</div>
-                                {% elif row.pk_id %}
-                                    <div class="metric-detail">PK {{ row.pk_id }}</div>
-                                {% endif %}
                                 {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
                                     <div class="vsin-collapsible" id="vsin-collapsible-{{ row.id }}">
                                         <div class="vsin-collapsible-body">
