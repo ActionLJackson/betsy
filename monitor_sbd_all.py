@@ -40,14 +40,22 @@ TEAM_CODE_MAPPING = {
 
 UPDATE_GAME_SQL = """
 WITH candidate AS (
-    SELECT id
+    SELECT id,
+           CASE WHEN (UPPER(away_team) = ANY(%(home_team_aliases)s) OR UPPER(away_team) = %(home_team)s)
+                 AND (UPPER(home_team) = ANY(%(away_team_aliases)s) OR UPPER(home_team) = %(away_team)s)
+                THEN TRUE ELSE FALSE END AS is_inverted
     FROM sports.data
     WHERE (
             (%(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s)
          OR (
               date::date = %(game_date)s::date
-          AND (UPPER(away_team) = ANY(%(away_team_aliases)s) OR UPPER(away_team) = %(away_team)s)
-          AND (UPPER(home_team) = ANY(%(home_team_aliases)s) OR UPPER(home_team) = %(home_team)s)
+          AND (
+                ((UPPER(away_team) = ANY(%(away_team_aliases)s) OR UPPER(away_team) = %(away_team)s)
+                 AND (UPPER(home_team) = ANY(%(home_team_aliases)s) OR UPPER(home_team) = %(home_team)s))
+             OR
+                ((UPPER(away_team) = ANY(%(home_team_aliases)s) OR UPPER(away_team) = %(home_team)s)
+                 AND (UPPER(home_team) = ANY(%(away_team_aliases)s) OR UPPER(home_team) = %(away_team)s))
+              )
           AND NOT (id = ANY(%(excluded_ids)s::int[]))
          )
     )
@@ -60,12 +68,12 @@ WITH candidate AS (
     )
 )
 UPDATE sports.data AS target
-SET tickets_sbd = %(tickets_spread)s,
-    cash_sbd = %(cash_spread)s,
+SET tickets_sbd = CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END,
+    cash_sbd = CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END,
     tickets_sbd_t = %(tickets_total)s,
     cash_sbd_t = %(cash_total)s,
-    tickets_sbd_ml = %(tickets_moneyline)s,
-    cash_sbd_ml = %(cash_moneyline)s,
+    tickets_sbd_ml = CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END,
+    cash_sbd_ml = CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END,
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     modified_at = CURRENT_TIMESTAMP
 FROM candidate
@@ -131,6 +139,41 @@ def clean_team_code(code):
 
 from cfb_team_map import generate_dynamic_cfb_aliases
 
+NHL_TEAM_MAP = {
+    "ANA": ["ANAHEIM", "ANAHEIM DUCKS", "DUCKS", "ANA"],
+    "BOS": ["BOSTON", "BOSTON BRUINS", "BRUINS", "BOS"],
+    "BUF": ["BUFFALO", "BUFFALO SABRES", "SABRES", "BUF"],
+    "CGY": ["CALGARY", "CALGARY FLAMES", "FLAMES", "CGY"],
+    "CAR": ["CAROLINA", "CAROLINA HURRICANES", "HURRICANES", "CANES", "CAR"],
+    "CHI": ["CHICAGO", "CHICAGO BLACKHAWKS", "BLACKHAWKS", "HAWKS", "CHI"],
+    "COL": ["COLORADO", "COLORADO AVALANCHE", "AVALANCHE", "AVS", "COL"],
+    "CBJ": ["COLUMBUS", "COLUMBUS BLUE JACKETS", "BLUE JACKETS", "JACKETS", "CBJ"],
+    "DAL": ["DALLAS", "DALLAS STARS", "STARS", "DAL"],
+    "DET": ["DETROIT", "DETROIT RED WINGS", "RED WINGS", "WINGS", "DET"],
+    "EDM": ["EDMONTON", "EDMONTON OILERS", "OILERS", "EDM"],
+    "FLA": ["FLORIDA", "FLORIDA PANTHERS", "PANTHERS", "CATS", "FLA"],
+    "LAK": ["LOS", "LOS ANGELES", "LOS ANGELES KINGS", "LA KINGS", "KINGS", "LA", "LAK"],
+    "MIN": ["MINNESOTA", "MINNESOTA WILD", "WILD", "MIN"],
+    "MTL": ["MONTREAL", "MONTREAL CANADIENS", "CANADIENS", "HABS", "MTL"],
+    "NSH": ["NASHVILLE", "NASHVILLE PREDATORS", "PREDATORS", "PREDS", "NSH"],
+    "NJD": ["NEW", "NEW JERSEY", "NEW JERSEY DEVILS", "DEVILS", "NJ", "NJD"],
+    "NYI": ["NEW", "NEW YORK ISLANDERS", "NY ISLANDERS", "ISLANDERS", "ISLES", "NYI"],
+    "NYR": ["NEW", "NEW YORK RANGERS", "NY RANGERS", "RANGERS", "NYR"],
+    "OTT": ["OTTAWA", "OTTAWA SENATORS", "SENATORS", "SENS", "OTT"],
+    "PHI": ["PHILADELPHIA", "PHILADELPHIA FLYERS", "FLYERS", "PHI"],
+    "PIT": ["PITTSBURGH", "PITTSBURGH PENGUINS", "PENGUINS", "PENS", "PIT"],
+    "SJS": ["SAN", "SAN JOSE", "SAN JOSE SHARKS", "SHARKS", "SJ", "SJS"],
+    "SEA": ["SEATTLE", "SEATTLE KRAKEN", "KRAKEN", "SEA"],
+    "STL": ["ST.", "ST. LOUIS", "ST LOUIS", "ST. LOUIS BLUES", "ST LOUIS BLUES", "BLUES", "STL"],
+    "TBL": ["TAMPA", "TAMPA BAY", "TAMPA BAY LIGHTNING", "LIGHTNING", "BOLTS", "TB", "TBL"],
+    "TOR": ["TORONTO", "TORONTO MAPLE LEAFS", "MAPLE LEAFS", "LEAFS", "TOR"],
+    "UTA": ["UTAH", "UTAH HOCKEY CLUB", "UTAH MAMMOTH", "MAMMOTH", "UTA"],
+    "VAN": ["VANCOUVER", "VANCOUVER CANUCKS", "CANUCKS", "VAN"],
+    "VGK": ["VEGAS", "VEGAS GOLDEN KNIGHTS", "LAS VEGAS", "GOLDEN KNIGHTS", "KNIGHTS", "VGK"],
+    "WSH": ["WASHINGTON", "WASHINGTON CAPITALS", "CAPITALS", "CAPS", "WSH"],
+    "WPG": ["WINNIPEG", "WINNIPEG JETS", "JETS", "WPG"],
+}
+
 
 def extract_competitor_aliases(comp, sport=""):
     aliases = set()
@@ -150,6 +193,44 @@ def extract_competitor_aliases(comp, sport=""):
         aliases.add(name.upper())
     if market and name:
         aliases.add(f"{market} {name}".upper())
+    if abbr and name:
+        aliases.add(f"{abbr} {name}".upper())
+
+    # Common city/region prefixes used by sportsbooks (LA, NY, SF, SD, KC, TB, STL)
+    m_upper = market.upper()
+    abbr_upper = abbr.upper()
+    name_upper = name.upper()
+
+    if "LOS ANGELES" in m_upper or abbr_upper in ("LAA", "LAD", "LAR", "LAC", "LAK"):
+        aliases.add(f"LA {name}".upper())
+    if "NEW YORK" in m_upper or abbr_upper in ("NYM", "NYY", "NYG", "NYJ", "NYR", "NYI"):
+        aliases.add(f"NY {name}".upper())
+    if "SAN FRANCISCO" in m_upper or abbr_upper in ("SF", "SFG", "SFO"):
+        aliases.add(f"SF {name}".upper())
+    if "SAN DIEGO" in m_upper or abbr_upper in ("SD", "SDP", "SDG"):
+        aliases.add(f"SD {name}".upper())
+    if "KANSAS CITY" in m_upper or abbr_upper in ("KC", "KAN", "KCR"):
+        aliases.add(f"KC {name}".upper())
+    if "TAMPA BAY" in m_upper or abbr_upper in ("TB", "TAM", "TBR", "TBL"):
+        aliases.add(f"TB {name}".upper())
+    if "ST. LOUIS" in m_upper or "ST LOUIS" in m_upper or abbr_upper in ("STL",):
+        aliases.add(f"STL {name}".upper())
+        aliases.add(f"ST LOUIS {name}".upper())
+        aliases.add(f"ST. LOUIS {name}".upper())
+
+    # MLB specific enhancements
+    if str(sport).lower() in ("mlb", "baseball"):
+        if abbr_upper in ("CWS", "CHW") or "WHITE SOX" in name_upper:
+            aliases.update(["CWS", "CHI WHITE SOX", "WHITE SOX"])
+        if abbr_upper in ("CHC", "CUB") or "CUBS" in name_upper:
+            aliases.update(["CHC", "CHI CUBS", "CUBS"])
+
+    # NHL specific enhancements
+    if str(sport).lower() in ("nhl", "hockey"):
+        for k, v in NHL_TEAM_MAP.items():
+            if abbr_upper == k or any(item in name_upper for item in v) or (m_upper and any(item in m_upper for item in v)):
+                for alias_item in v:
+                    aliases.add(alias_item.upper())
 
     # If College Football, generate full dynamic and translation aliases
     if str(sport).lower() in ("ncaafb", "cfb", "ncaaf", "college-football"):
@@ -207,6 +288,18 @@ def event_values(match, within_minutes=300, sport=""):
     away_spread = (splits.get("spread") or {}).get("away") or {}
     over_total = (splits.get("total") or {}).get("over") or {}
     away_moneyline = (splits.get("moneyline") or {}).get("away") or {}
+
+    t_spread = parse_percentage(away_spread.get("betsPercentage"))
+    c_spread = parse_percentage(away_spread.get("stakePercentage"))
+    t_total = parse_percentage(over_total.get("betsPercentage"))
+    c_total = parse_percentage(over_total.get("stakePercentage"))
+    t_ml = parse_percentage(away_moneyline.get("betsPercentage"))
+    c_ml = parse_percentage(away_moneyline.get("stakePercentage"))
+
+    # Skip games with completely empty betting splits (e.g. D2/D3 non-betting games)
+    if t_spread is None and c_spread is None and t_total is None and c_total is None and t_ml is None and c_ml is None:
+        return None
+
     return {
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
@@ -215,12 +308,12 @@ def event_values(match, within_minutes=300, sport=""):
         "home_team_aliases": extract_competitor_aliases(home, sport=sport),
         "game_date": game_date,
         "game_time": game_time,
-        "tickets_spread": parse_percentage(away_spread.get("betsPercentage")),
-        "cash_spread": parse_percentage(away_spread.get("stakePercentage")),
-        "tickets_total": parse_percentage(over_total.get("betsPercentage")),
-        "cash_total": parse_percentage(over_total.get("stakePercentage")),
-        "tickets_moneyline": parse_percentage(away_moneyline.get("betsPercentage")),
-        "cash_moneyline": parse_percentage(away_moneyline.get("stakePercentage")),
+        "tickets_spread": t_spread,
+        "cash_spread": c_spread,
+        "tickets_total": t_total,
+        "cash_total": c_total,
+        "tickets_moneyline": t_ml,
+        "cash_moneyline": c_ml,
         "raw_match": match,
     }
 

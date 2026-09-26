@@ -36,7 +36,7 @@ CFB_CUSTOM_MAP = {
     "USC": ["USC", "SOUTHERN CALIFORNIA", "TROJANS"],
     "WASH": ["WASHINGTON", "WASHINGTON U", "HUSKIES", "UW", "WASH"],
     "WIS": ["WISCONSIN", "BADGERS", "WISC", "WIS", "UW"],
-    "IOWA": ["IOWA", "HAWKEYES", "IOWA", "UI"],
+    "IOWA": ["IOWA", "HAWKEYES", "IOWA HAWKEYES", "IOWA HAWKIES", "HAWKIES", "UI"],
     "NEB": ["NEBRASKA", "CORNHUSKERS", "HUSKERS", "NEB"],
     "MINN": ["MINNESOTA", "GOLDEN GOPHERS", "MINN"],
     "ILL": ["ILLINOIS", "FIGHTING ILLINI", "ILL", "UIUC"],
@@ -131,7 +131,7 @@ CFB_CUSTOM_MAP = {
     "ODU": ["OLD DOMINION", "MONARCHS", "ODU"],
     "TROY": ["TROY", "TROJANS", "TROY"],
     "USA": ["SOUTH ALABAMA", "S ALABAMA", "JAGUARS", "USA"],
-    "ULL": ["LOUISIANA", "LOUISIANA-LAFAYETTE", "UL LAFAYETTE", "LA LAFAYETTE", "RAGIN CAJUNS", "ULL", "LA"],
+    "ULL": ["LOUISIANA", "LOUISIANA-LAFAYETTE", "UL LAFAYETTE", "LA LAFAYETTE", "RAGIN CAJUNS", "RAGIN' CAJUNS", "LOUISIANA RAGIN CAJUNS", "LOUISIANA RAGIN' CAJUNS", "ULL", "LA"],
     "ULM": ["LOUISIANA-MONROE", "UL MONROE", "LA MONROE", "WARHAWKS", "ULM"],
     "TXST": ["TEXAS STATE", "TEXAS ST", "BOBCATS", "TXST"],
     "ARST": ["ARKANSAS STATE", "ARKANSAS ST", "RED WOLVES", "ARST", "ASU"],
@@ -145,7 +145,7 @@ CFB_CUSTOM_MAP = {
     "SHSU": ["SAM HOUSTON", "SAM HOUSTON STATE", "SAM HOUSTON ST", "BEARKATS", "SHSU"],
     "JSU": ["JACKSONVILLE STATE", "JACKSONVILLE ST", "GAMECOCKS", "JSU"],
     "KSU_GA": ["KENNESAW STATE", "KENNESAW ST", "OWLS", "KSU"],
-    "FIU": ["FIU", "FLORIDA INTERNATIONAL", "FL INTERNATIONAL", "FLORIDA INTL", "FL INTL", "PANTHERS"],
+    "FIU": ["FIU", "FLORIDA INTERNATIONAL", "FL INTERNATIONAL", "FLORIDA INTL", "FL INTL", "PANTHERS", "GOLDEN PANTHERS", "FLORIDA INTL GOLDEN PANTHERS", "FLORIDA INTERNATIONAL GOLDEN PANTHERS", "FIU GOLDEN PANTHERS", "FIU PANTHERS"],
     "TOL": ["TOLEDO", "ROCKETS", "TOL"],
     "M-OH": ["MIAMI (OH)", "MIAMI OH", "MIAMI (OHIO)", "MIAMI OHIO", "REDHAWKS", "M-OH"],
     "OHIO": ["OHIO", "OHIO U", "BOBCATS", "OHIO"],
@@ -248,6 +248,11 @@ CFB_CUSTOM_MAP = {
     "STET": ["STETSON", "HATTERS", "STET"],
     "BCU": ["BETHUNE-COOKMAN", "BETHUNE COOKMAN", "WILDCATS", "BCU"],
     "DSU": ["DELAWARE STATE", "DELAWARE ST", "HORNETS", "DSU"],
+    "PENN": ["PENN", "PENNSYLVANIA", "PENN QUAKERS", "PENNSYLVANIA QUAKERS", "UPENN", "U OF PENN"],
+    "UST": ["ST. THOMAS", "ST THOMAS", "ST. THOMAS (MN)", "ST THOMAS (MN)", "ST. THOMAS-MN", "ST THOMAS-MN", "ST THOMAS MN", "SAINT THOMAS", "TOMMIES", "UST"],
+    "LIU": ["LONG ISLAND", "LIU", "LIU-POST", "LIU POST", "LONG ISLAND UNIVERSITY", "SHARKS", "LIU SHARKS"],
+    "GRAM": ["GRAMBLING", "GRAMBLING STATE", "GRAMBLING ST", "TIGERS", "GRAM"],
+    "PV": ["PRAIRIE VIEW", "PRAIRIE VIEW A&M", "PRAIRIE VIEW AM", "PANTHERS", "PV", "PVAMU"],
 }
 
 CFB_DIR_MAPS = [
@@ -267,13 +272,23 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
     market_clean = str(market or "").upper().strip()
     name_clean = str(name or "").upper().strip()
 
+    # Disambiguate SBD's LOU (used for Louisiana Ragin' Cajuns) vs Louisville
+    if abbr_clean == "LOU" and ("LOUISIANA" in market_clean or "CAJUN" in name_clean):
+        abbr_clean = "ULL"
+
     if abbr_clean:
         aliases.add(abbr_clean)
 
+    name_no_apos = re.sub(r"['\"]", "", name_clean)
     if name_clean:
         aliases.add(name_clean)
         clean_n = re.sub(r"[^\w\s]", " ", name_clean)
         aliases.add(" ".join(clean_n.split()))
+        if name_no_apos != name_clean:
+            aliases.add(name_no_apos)
+            aliases.add(" ".join(re.sub(r"[^\w\s]", " ", name_no_apos).split()))
+        if "HAWKEYE" in name_clean:
+            aliases.add("HAWKIES")
 
     market_variants = set()
     if market_clean:
@@ -281,6 +296,17 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
         clean_m = re.sub(r"[^\w\s]", " ", market_clean)
         clean_m = " ".join(clean_m.split())
         market_variants.add(clean_m)
+
+        # Handle parenthetical state/region (e.g. "St. Thomas (MN)" -> "ST THOMAS-MN", "ST. THOMAS-MN", "ST THOMAS")
+        m_paren = re.search(r"\(([^)]+)\)", market_clean)
+        if m_paren:
+            base_m = re.sub(r"\([^)]+\)", "", market_clean).strip()
+            st_code = m_paren.group(1).strip()
+            market_variants.add(base_m)
+            market_variants.add(f"{base_m}-{st_code}")
+            market_variants.add(f"{base_m} {st_code}")
+            market_variants.add(f"{base_m}-{st_code}".replace(".", ""))
+            market_variants.add(f"{base_m}".replace(".", ""))
 
         # State variants
         for m in list(market_variants):
@@ -317,6 +343,10 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
         aliases.add(m)
         if name_clean:
             aliases.add(f"{m} {name_clean}")
+            if name_no_apos != name_clean:
+                aliases.add(f"{m} {name_no_apos}")
+            if "HAWKEYE" in name_clean:
+                aliases.add(f"{m} HAWKIES")
 
     # Check custom CFB mappings
     for k, custom_list in CFB_CUSTOM_MAP.items():
@@ -331,5 +361,7 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
                 aliases.add(item_u)
                 if name_clean and not any(part in item_u for part in name_clean.split()):
                     aliases.add(f"{item_u} {name_clean}")
+                    if name_no_apos != name_clean:
+                        aliases.add(f"{item_u} {name_no_apos}")
 
     return sorted([a for a in aliases if a])
