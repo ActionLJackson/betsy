@@ -5028,6 +5028,40 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             call_command("run_scheduled_task", "check_alerts", "--dry-run", stdout=out)
             self.assertIn("Task completed successfully", out.getvalue())
 
+    def test_parse_browser_type_detection(self):
+        from sports.middleware import parse_browser_type
+
+        self.assertEqual(parse_browser_type("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36"), "Chrome")
+        self.assertEqual(parse_browser_type("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4) AppleWebKit/605.1.15 Version/17.4 Mobile/15E148 Safari/604.1"), "Safari")
+        self.assertEqual(parse_browser_type("curl/8.5.0"), "curl")
+        self.assertEqual(parse_browser_type("betsy-watchdog/1.0"), "betsy-watchdog")
+
+    def test_request_logging_middleware_output(self):
+        from sports.middleware import RequestLoggingMiddleware
+        from django.test import RequestFactory
+        from django.http import HttpResponse
+        from io import StringIO
+        import sys
+
+        factory = RequestFactory()
+        middleware = RequestLoggingMiddleware(lambda req: HttpResponse("OK", status=200))
+
+        # Anonymous request
+        req_anon = factory.get("/admin/login/", HTTP_USER_AGENT="Mozilla/5.0 Chrome/153.0 Safari/537.36")
+        captured = StringIO()
+        with patch("sys.stdout", captured):
+            middleware(req_anon)
+        self.assertIn('"GET /admin/login/" 200 Chrome', captured.getvalue())
+
+        # Authenticated request
+        user = User.objects.create_user(username="testrunner", password="secretpassword")
+        req_auth = factory.get("/betsy/board/")
+        req_auth.user = user
+        captured_auth = StringIO()
+        with patch("sys.stdout", captured_auth):
+            middleware(req_auth)
+        self.assertIn('"GET /betsy/board/" 200 testrunner', captured_auth.getvalue())
+
 
 
 

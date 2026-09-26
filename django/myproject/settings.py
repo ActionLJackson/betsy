@@ -83,6 +83,7 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'axes.middleware.AxesMiddleware',
     'sports.middleware.LastActivityMiddleware',
+    'sports.middleware.RequestLoggingMiddleware',
 ]
 
 # Django 6.0 Native Content Security Policy

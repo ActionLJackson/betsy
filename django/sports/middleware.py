@@ -75,3 +75,64 @@ class CrossSubdomainSessionMiddleware:
                 pass
 
         return response
+
+
+def parse_browser_type(user_agent: str) -> str:
+    if not user_agent:
+        return ""
+    ua = user_agent.lower()
+    if "edg/" in ua or "edge/" in ua:
+        return "Edge"
+    if "chrome/" in ua or "crios/" in ua:
+        return "Chrome"
+    if "firefox/" in ua:
+        return "Firefox"
+    if "safari/" in ua and "version/" in ua:
+        return "Safari"
+    if "safari/" in ua:
+        return "Safari"
+    if "curl" in ua:
+        return "curl"
+    if "betsy-watchdog" in ua:
+        return "betsy-watchdog"
+    if "python-requests" in ua:
+        return "requests"
+    first_token = user_agent.strip().split()[0].split('/')[0]
+    return first_token if first_token else "Unknown"
+
+
+class RequestLoggingMiddleware:
+    """
+    Concise request logger formatting HTTP access logs as:
+    "<METHOD> <URL>" <STATUS> <username|browser>
+    Mutes static assets and raw IP/referer/UA clutter.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+
+        # Mute static asset requests
+        path = request.get_full_path()
+        if path.startswith("/static/"):
+            return response
+
+        try:
+            status = response.status_code
+            method = request.method
+
+            if hasattr(request, "user") and request.user and request.user.is_authenticated:
+                user_info = request.user.username
+            else:
+                ua = request.META.get("HTTP_USER_AGENT", "")
+                browser = parse_browser_type(ua)
+                user_info = browser if browser else "anonymous"
+
+            print(f'"{method} {path}" {status} {user_info}', flush=True)
+        except Exception:
+            pass
+
+        return response
+
