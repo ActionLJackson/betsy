@@ -72,6 +72,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'allow_cidr.middleware.AllowCIDRMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'sports.middleware.CrossSubdomainSessionMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -82,6 +83,17 @@ MIDDLEWARE = [
     'axes.middleware.AxesMiddleware',
     'sports.middleware.LastActivityMiddleware',
 ]
+
+# Django 6.0 Native Content Security Policy
+SECURE_CSP = {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+    "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+    "img-src": ["'self'", "data:", "https://a.espncdn.com", "https://*.trycloudflare.com"],
+    "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
+    "connect-src": ["'self'", "https://*.gpt-bet.com", "https://*.trycloudflare.com"],
+    "frame-ancestors": ["'self'"],
+}
 
 ROOT_URLCONF = 'myproject.urls'
 

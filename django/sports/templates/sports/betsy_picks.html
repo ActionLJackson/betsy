@@ -523,6 +523,26 @@
         {% endif %}
     </div>
 
+    {% partialdef result_badge %}
+        {% if row.result_label %}
+            <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_display|default:row.result_label }}</span>
+            {% if row.units_label %}
+                <span class="vsin-units-chip {% if row.units > 0 %}units-pos{% elif row.units < 0 %}units-neg{% else %}units-even{% endif %}" title="Units: {{ row.units_label }} (Risk: {{ row.risk_label }})">
+                    {{ row.units_label }}
+                </span>
+            {% endif %}
+        {% else %}
+            <span class="vsin-badge" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid #475569;">PENDING</span>
+        {% endif %}
+    {% endpartialdef %}
+
+    {% partialdef consensus_chip %}
+        <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" style="padding: 4px 10px; font-size: 12.5px;" title="Betsy AI MoE Consensus Score">
+            <span class="vsin-chip-name" style="font-size: 10.5px; font-weight: 700; opacity: 0.85;">AI SCORE</span>
+            <span class="vsin-chip-score" style="font-weight: 800;">{{ row.average_score_label }}/10</span>
+        </span>
+    {% endpartialdef %}
+
     <table class="vsin-picks-table">
         <thead>
             <tr>
@@ -553,25 +573,13 @@
                     <div class="vsin-pick-text-wrap">
                         <span class="vsin-pick-text">{{ row.clean_pick_text|default:row.pick_text|default:"No pick text" }}</span>
                         {% if row.is_prop %}<span class="vsin-badge vsin-badge-prop">Prop</span>{% endif %}
-                        {% if row.result_label %}
-                            <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_display|default:row.result_label }}</span>
-                            {% if row.units_label %}
-                                <span class="vsin-units-chip {% if row.units > 0 %}units-pos{% elif row.units < 0 %}units-neg{% else %}units-even{% endif %}" title="Units: {{ row.units_label }} (Risk: {{ row.risk_label }})">
-                                    {{ row.units_label }}
-                                </span>
-                            {% endif %}
-                        {% else %}
-                            <span class="vsin-badge" style="background: rgba(100, 116, 139, 0.2); color: #94a3b8; border: 1px solid #475569;">PENDING</span>
-                        {% endif %}
+                        {% partial result_badge %}
                     </div>
                 </td>
                 <td class="vsin-cell-models">
                     <div class="vsin-model-chips">
                         {% if is_public_paid or not is_vip %}
-                            <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" style="padding: 4px 10px; font-size: 12.5px;" title="Betsy AI MoE Consensus Score">
-                                <span class="vsin-chip-name" style="font-size: 10.5px; font-weight: 700; opacity: 0.85;">AI SCORE</span>
-                                <span class="vsin-chip-score" style="font-weight: 800;">{{ row.average_score_label }}/10</span>
-                            </span>
+                            {% partial consensus_chip %}
                         {% else %}
                             {% for provider in row.providers %}
                                 <span class="vsin-model-chip {{ provider.score_class }}" title="{{ provider.label }}: {{ provider.score_label }}{% if provider.text %} - {{ provider.text|truncatechars:120 }}{% endif %}">

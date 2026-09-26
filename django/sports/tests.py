@@ -4937,6 +4937,69 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
         self.assertNotIn('("HORSE"', source)
 
 
+class DjangoSixFeatureUpgradeTests(TestCase):
+    def test_csp_middleware_and_settings_configured(self):
+        self.assertIn(
+            "django.middleware.csp.ContentSecurityPolicyMiddleware",
+            settings.MIDDLEWARE,
+        )
+        self.assertIsInstance(settings.SECURE_CSP, dict)
+        self.assertIn("default-src", settings.SECURE_CSP)
+        self.assertIn("script-src", settings.SECURE_CSP)
+        self.assertIn("connect-src", settings.SECURE_CSP)
+
+    def test_fetch_mode_peers_queryset(self):
+        from django.db.models import FETCH_PEERS
+
+        qs = User.objects.all().fetch_mode(FETCH_PEERS)
+        # Verify QuerySet evaluates cleanly with fetch mode
+        self.assertIsInstance(list(qs), list)
+
+    def test_betsy_picks_template_partials(self):
+        from django.template.loader import render_to_string
+
+        context = {
+            "rows": [
+                {
+                    "mid": 999,
+                    "sport": "NBA",
+                    "event_date": "2026-09-26",
+                    "clean_pick_text": "Celtics -3.5",
+                    "pick_text": "Celtics -3.5",
+                    "result_label": "WON",
+                    "result_class": "won",
+                    "result_display": "WON",
+                    "units": 1.5,
+                    "units_label": "+1.5u",
+                    "risk_label": "1.0u",
+                    "average_score": 8.5,
+                    "average_score_label": "8.5",
+                    "analysis_button_state": "active",
+                    "analysis_url": "#",
+                    "button_text": "Analysis",
+                }
+            ],
+            "is_public_paid": True,
+            "is_vip": False,
+        }
+        html = render_to_string("sports/betsy_picks.html", context)
+        self.assertIn("vsin-badge-won", html)
+        self.assertIn("AI SCORE", html)
+        self.assertIn("8.5/10", html)
+
+    def test_django_tasks_framework_enqueue(self):
+        from sports.tasks import post_slack_alert_task
+
+        with patch("sports.tasks.WebClient") as mock_client:
+            mock_instance = mock_client.return_value
+            mock_instance.chat_postMessage.return_value = {"ok": True, "ts": "12345.6789"}
+            with patch("sports.tasks.resolve_slack_token", return_value="xoxb-mock-token"):
+                result = post_slack_alert_task.enqueue(channel="betsy", message="Test Alert")
+                self.assertEqual(result.status.value, "SUCCESSFUL")
+                self.assertEqual(result.return_value, {"status": "success", "ts": "12345.6789"})
+
+
+
 
 
 

@@ -20,7 +20,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, FETCH_PEERS, Prefetch, Q
 from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1484,6 +1484,7 @@ def betsy_picks(request):
     snaps_qs = (
         GameAnalysisSnapshot.objects.filter(sports_data_id__gt=0)
         .prefetch_related("attempts")
+        .fetch_mode(FETCH_PEERS)
         .order_by("sports_data_id", "market", "-created_at")
     )
     if cutoff_dt:
@@ -3300,7 +3301,7 @@ def user_management(request):
     role_filter = (request.GET.get('role') or 'ALL').upper()
     status_filter = (request.GET.get('status') or 'ALL').lower()
 
-    users_qs = User.objects.all().select_related('profile').order_by('-date_joined')
+    users_qs = User.objects.all().select_related('profile').fetch_mode(FETCH_PEERS).order_by('-date_joined')
 
     if q:
         users_qs = users_qs.filter(Q(username__icontains=q) | Q(email__icontains=q))
