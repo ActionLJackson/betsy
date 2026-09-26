@@ -1450,6 +1450,30 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 prev_prop = db_row[3] if len(db_row) > 3 else is_prop
                 is_prop_row = prev_prop if prev_prop is not None else is_prop
 
+                # If pick exists in DB without a Slack post ID, and game hasn't started yet, post it now
+                if post_to_slack and slack_client and not prev_slack_id:
+                    g_dt = row.get("game_datetime") or parse_match_datetime(row.get("event_date"), row.get("event_time"))
+                    from zoneinfo import ZoneInfo
+                    now_edt = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+                    if not g_dt or g_dt >= now_edt - timedelta(minutes=15):
+                        try:
+                            warning_text = ""
+                            if g_dt and g_dt.time() != datetime.min.time():
+                                if g_dt <= now_edt + timedelta(minutes=30):
+                                    warning_text = " *Starting within 30 min! or less!*"
+                            clean_pick_text = strip_markdown_links(pick_text)
+                            if clean_pick_text.startswith("[") and not clean_pick_text.endswith("]"):
+                                clean_pick_text = clean_pick_text.lstrip("[")
+                            msg = f"{expert} -- {clean_pick_text}{warning_text}"
+                            msg = add_pick_bold_encoding(msg)
+                            slack_resp = slack_client.chat_postMessage(channel="C0AKB9QPHJ8", text=msg)
+                            if slack_resp and slack_resp.get("ts"):
+                                prev_slack_id = float(slack_resp["ts"])
+                                c.execute("UPDATE temp.picks SET slack_message_id = %s WHERE mid = %s", (prev_slack_id, mid))
+                                print(f"[vsin] Backfilled unposted pick to #ai-service-plays: mid={mid} ts={prev_slack_id}")
+                        except Exception as slack_err:
+                            print(f"[vsin] Error backfilling pick to Slack: {slack_err}")
+
                 # For props: track win/loss outcomes from VSiN website updates
                 if is_prop_row and outcome is not None and prev_result is None:
                     c.execute("UPDATE temp.picks SET result = %s WHERE mid = %s", (outcome, mid))

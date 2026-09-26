@@ -12,7 +12,7 @@ runs the morning data seeding startup scripts in parallel first:
 
 Then continues running the normal targeted update tasks in parallel:
 1. update_game_start_times.py
-2. update_dk_circa_splits.py --within-minutes 90
+2. update_dk_circa_browser.py --within-minutes 90
 3. pikkit_refresh_event.py --all-open --within-minutes 90
 4. monitor_sbd_all.py --within-minutes 1000
 5. update_sicscore_gametime.py
@@ -252,15 +252,16 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             },
         ]
 
-    if enable_vsin:
-        if is_vsin_paused():
-            print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
-        else:
-            primary_tasks.append({
-                "name": "Targeted DraftKings & Circa Splits Update (Legacy VSiN)",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
-                "log": "update_dk_circa_splits.log",
-            })
+    # TODO: Disable temporarily becaues it causes us to get banned
+    # if enable_vsin:
+    #     if is_vsin_paused():
+    #         print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
+    #     else:
+    #         primary_tasks.append({
+    #             "name": "Targeted DraftKings & Circa Splits Update (Legacy VSiN)",
+    #             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
+    #             "log": "update_dk_circa_splits.log",
+    #         })
 
     primary_tasks.extend([
         {
@@ -274,7 +275,6 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "update_sicscore_gametime.log",
         },
     ])
-
     if enable_sharpapi:
         primary_tasks.append({
             "name": "SharpAPI Live & Final Scores Monitor",
