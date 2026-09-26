@@ -34,16 +34,9 @@ from pikkit_lock import is_pikkit_busy
 
 def is_vsin_paused():
     val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
-    if val in ("0", "false", "no"):
-        return False
     if val in ("1", "true", "yes"):
         return True
-    try:
-        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
-        ban_until = datetime.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
-        return now_est < ban_until
-    except Exception:
-        return False
+    return False
 
 
 def is_morning_seeding_window():

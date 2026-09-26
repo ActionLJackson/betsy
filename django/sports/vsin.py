@@ -374,18 +374,9 @@ _SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
 
 def is_vsin_paused():
     val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
-    if val in ("0", "false", "no"):
-        return False
     if val in ("1", "true", "yes"):
         return True
-    try:
-        from zoneinfo import ZoneInfo
-        from datetime import datetime
-        now_est = datetime.now(ZoneInfo("America/New_York"))
-        ban_until = datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
-        return now_est < ban_until
-    except Exception:
-        return False
+    return False
 
 
 def start_background_vsin_scheduler():
@@ -1228,56 +1219,70 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         print(f"[vsin] Random delay before request: sleeping {sleep_secs}s ({sleep_secs / 60:.1f}m) to avoid fixed 0/15/30/45 timing...", flush=True)
         time.sleep(sleep_secs)
 
-    # 1. Direct requests fast path using saved cookies (no chromedriver/browser needed)
-    fetched_direct = False
-    cookie_pkl = repo_dir / "vsin_cookies.pkl"
-    cookie_json = repo_dir / "vsin_cookies.json"
-    cookies = {}
-    if cookie_pkl.exists():
-        try:
-            import pickle
-            with open(cookie_pkl, "rb") as f:
-                c_list = pickle.load(f)
-                cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
-        except Exception as e:
-            print(f"[vsin] Cookie PKL load warning: {e}")
-    if not cookies and cookie_json.exists():
-        try:
-            import json
-            with open(cookie_json, "r") as f:
-                c_list = json.load(f)
-                cookies = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
-        except Exception as e:
-            print(f"[vsin] Cookie JSON load warning: {e}")
+    # 1. Download VSiN picks via existing Chrome debugger session (port 9222)
+    # Opens an isolated tab, fetches https://data.vsin.com/propicks/active/?, saves html, updates cookies, and closes just that tab.
+    fetched_via_chrome = False
+    port = int(os.environ.get("CHROME_DEBUG_PORT", 9222))
+    try:
+        import gzip
+        from selenium import webdriver
+        from selenium.webdriver.chrome.options import Options
+        from selenium.webdriver.support.ui import WebDriverWait
+        from selenium.webdriver.support import expected_conditions as EC
+        from selenium.webdriver.common.by import By
 
-    if cookies:
+        chrome_options = Options()
+        chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+        driver = webdriver.Chrome(options=chrome_options)
+        original_window = driver.current_window_handle
         try:
-            import gzip
-            import requests
+            print(f"[vsin] Opening isolated tab in Chrome debugger window (port {port}) for propicks...", flush=True)
+            driver.switch_to.new_window("tab")
+            driver.get("https://data.vsin.com/propicks/active/?")
+            try:
+                WebDriverWait(driver, 10).until(
+                    EC.presence_of_element_located((By.CSS_SELECTOR, "table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']"))
+                )
+            except Exception:
+                time.sleep(3)
 
-            headers = get_vsin_chrome_headers()
-            resp = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookies, headers=headers, timeout=15)
-            if resp.status_code == 200 and len(resp.content) > 100:
-                raw_lower = resp.text.lower()
-                if "<table" in raw_lower or "vsinexpertid=" in raw_lower or "sp-table" in raw_lower:
-                    html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
-                    gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
-                    html_dest.write_bytes(resp.content)
-                    with gzip.open(gz_dest, "wb") as gz_f:
-                        gz_f.write(resp.content)
-                    # Also keep selenium copy updated
-                    html_src = repo_dir / f"{picks_filename}.html"
-                    gz_src = repo_dir / f"{picks_filename}.html.gz"
-                    html_src.write_bytes(resp.content)
-                    with gzip.open(gz_src, "wb") as gz_f:
-                        gz_f.write(resp.content)
-                    fetched_direct = True
-                    print(f"[vsin] Fetched active picks via direct requests ({len(resp.content):,} bytes).")
-        except Exception as req_exc:
-            print(f"[vsin] Direct requests fast path warning: {req_exc}")
+            page_src = driver.page_source
+            if page_src and ("<table" in page_src.lower() or "vsinexpertid=" in page_src.lower() or "sp-table" in page_src.lower()):
+                page_bytes = page_src.encode("utf-8")
+                html_dest = repo_dir / "todays_splits" / "vsin.picks.html"
+                gz_dest = repo_dir / "todays_splits" / "vsin.picks.html.gz"
+                html_dest.write_bytes(page_bytes)
+                with gzip.open(gz_dest, "wb") as gz_f:
+                    gz_f.write(page_bytes)
 
-    # Fallback to test_dk_gz_cookie scraper if direct requests did not succeed
-    if not fetched_direct:
+                html_src = repo_dir / f"{picks_filename}.html"
+                gz_src = repo_dir / f"{picks_filename}.html.gz"
+                html_src.write_bytes(page_bytes)
+                with gzip.open(gz_src, "wb") as gz_f:
+                    gz_f.write(page_bytes)
+
+                # Update cookies cache
+                try:
+                    import pickle
+                    with open(repo_dir / "vsin_cookies.pkl", "wb") as f:
+                        pickle.dump(driver.get_cookies(), f)
+                except Exception as c_exc:
+                    print(f"[vsin] Warning saving cookies: {c_exc}", flush=True)
+
+                fetched_via_chrome = True
+                print(f"[vsin] Fetched active picks via Chrome debugger tab ({len(page_bytes):,} bytes).", flush=True)
+        finally:
+            try:
+                driver.close()
+                if original_window in driver.window_handles:
+                    driver.switch_to.window(original_window)
+            except Exception as close_exc:
+                print(f"[vsin] Warning closing isolation tab: {close_exc}", flush=True)
+    except Exception as chrome_exc:
+        print(f"[vsin] Chrome debugger attachment warning: {chrome_exc}", flush=True)
+
+    # Fallback to test_dk_gz_cookie scraper if direct Chrome attachment did not succeed
+    if not fetched_via_chrome:
         fetch_cmd = [
             sys.executable,
             str(repo_dir / "test_dk_gz_cookie.py"),

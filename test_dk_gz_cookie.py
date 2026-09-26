@@ -112,6 +112,10 @@ def load_vsin_cookies() -> dict:
 
 def try_requests_fast_path(url: str, output_path: str) -> bool:
     """Attempts to fetch URL using requests and saved cookies."""
+    # Never use requests library for VSiN picks - always use Chrome debugger session on port 9222
+    if "propicks" in url or "picks" in url:
+        return False
+
     cookies = load_vsin_cookies()
     if not cookies:
         return False
@@ -122,7 +126,7 @@ def try_requests_fast_path(url: str, output_path: str) -> bool:
         resp = requests.get(url, cookies=cookies, headers=headers, timeout=15)
         if resp.status_code == 200 and len(resp.content) > 100:
             text_lower = resp.text.lower()
-            if "sp-table-wrap" in resp.text or "<table" in text_lower or "picks" in url.lower() or "sp-league" in text_lower or "view=all" in url.lower():
+            if "sp-table-wrap" in resp.text or "<table" in text_lower or "sp-league" in text_lower or "view=all" in url.lower():
                 save_output_content(resp.content, output_path)
                 print(f"[vsin-cookie] Fetched {url} via saved cookies (fast path, {len(resp.content):,} bytes).")
                 return True

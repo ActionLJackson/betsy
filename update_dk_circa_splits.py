@@ -229,16 +229,9 @@ def pace_vsin_request():
 
 def is_vsin_paused():
     val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
-    if val in ("0", "false", "no"):
-        return False
     if val in ("1", "true", "yes"):
         return True
-    try:
-        now_est = dt.datetime.now(ZoneInfo("America/New_York"))
-        ban_until = dt.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
-        return now_est < ban_until
-    except Exception:
-        return False
+    return False
 
 
 def fetch_vsin_page_requests(url, output_base=None, timeout=15, allow_fallback=True):
