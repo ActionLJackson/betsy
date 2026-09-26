@@ -32,6 +32,20 @@ from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
+
+def is_vsin_paused():
+    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
+    if val in ("0", "false", "no"):
+        return False
+    if val in ("1", "true", "yes"):
+        return True
+    try:
+        now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+        ban_until = dt.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
+        return now_est < ban_until
+    except Exception:
+        return False
+
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
     'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
@@ -577,6 +591,10 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     args = parser.parse_args()
+
+    if is_vsin_paused():
+        print("⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Exiting cleanly.")
+        sys.exit(0)
 
     sys.exit(poll_browser_splits(
         host=args.host,

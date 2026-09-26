@@ -235,7 +235,7 @@ def is_vsin_paused():
         return True
     try:
         now_est = dt.datetime.now(ZoneInfo("America/New_York"))
-        ban_until = dt.datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        ban_until = dt.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
         return now_est < ban_until
     except Exception:
         return False
@@ -758,7 +758,7 @@ def update_game_splits(cur, dk_id, source, split_data):
 
 def main():
     if is_vsin_paused():
-        print("⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Exiting cleanly.")
+        print("⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Exiting cleanly.")
         return
 
     parser = argparse.ArgumentParser(description="Flexible DraftKings & Circa betting splits refresh and game discoverer.")

@@ -373,7 +373,7 @@ _SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
 
 
 def is_vsin_paused():
-    val = os.getenv("VSIN_PAUSED")
+    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
     if val in ("0", "false", "no"):
         return False
     if val in ("1", "true", "yes"):
@@ -382,7 +382,7 @@ def is_vsin_paused():
         from zoneinfo import ZoneInfo
         from datetime import datetime
         now_est = datetime.now(ZoneInfo("America/New_York"))
-        ban_until = datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        ban_until = datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
         return now_est < ban_until
     except Exception:
         return False
@@ -390,13 +390,19 @@ def is_vsin_paused():
 
 def start_background_vsin_scheduler():
     import sys
-    # Only run scheduler when running the dev web server (runserver)
-    if "runserver" not in sys.argv:
+    # Only run scheduler when running the web server (runserver or gunicorn/production)
+    is_runserver = "runserver" in sys.argv
+    is_gunicorn = (
+        "gunicorn" in sys.argv[0]
+        or any("gunicorn" in arg for arg in sys.argv)
+        or os.environ.get("VSIN_CRON_ENABLED") in ("1", "true", "yes")
+    )
+    if not (is_runserver or is_gunicorn):
         return
 
     # If running via runserver without --noreload, ONLY run in the main child worker (RUN_MAIN=true),
     # otherwise the parent watcher process also launches a duplicate background scheduler.
-    if "--noreload" not in sys.argv and os.environ.get("RUN_MAIN") != "true":
+    if is_runserver and "--noreload" not in sys.argv and os.environ.get("RUN_MAIN") != "true":
         return
 
     # Check CLI args and environment variable for toggling run_all.py execution
@@ -438,7 +444,7 @@ def start_background_vsin_scheduler():
 
             try:
                 if is_vsin_paused():
-                    print("[vsin-cron] VSiN requests temporarily PAUSED until 11:00 PM EDT (throttled). Skipping picks refresh.", flush=True)
+                    print("[vsin-cron] VSiN requests temporarily PAUSED until 4:28 AM EDT (throttled). Skipping picks refresh.", flush=True)
                 else:
                     print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
                     refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
@@ -1197,6 +1203,10 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     between min_sleep and max_sleep (1-5m / 60-300s) before issuing the request,
     preventing predictable requests on exact 0/15/30/45 slot boundaries.
     """
+    if is_vsin_paused():
+        print("[vsin] Requests temporarily PAUSED until 4:28 AM EDT (throttled). Aborting pick refresh.", flush=True)
+        return {"status": "paused", "message": "VSiN requests temporarily paused until 4:28 AM EDT"}
+
     import subprocess
     import sys
     import time

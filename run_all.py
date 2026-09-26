@@ -40,7 +40,7 @@ def is_vsin_paused():
         return True
     try:
         now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
-        ban_until = datetime.datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        ban_until = datetime.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
         return now_est < ban_until
     except Exception:
         return False
@@ -114,20 +114,23 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
         startup_tasks = []
         if not skip_browser_splits:
-            browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
-            if os.path.exists(browser_splits_script):
-                bs_cmd = [sys.executable, "-u", browser_splits_script]
-                if no_browser_reload:
-                    bs_cmd.append("--no-reload")
-                else:
-                    bs_cmd.append("--reload")
-                if dry_run:
-                    bs_cmd.append("--dry-run")
-                startup_tasks.append({
-                    "name": "DraftKings & Circa Browser Splits Seeding",
-                    "cmd": bs_cmd,
-                    "log": "update_dk_circa_browser.log",
-                })
+            if is_vsin_paused():
+                print("⏸️ [VSiN Pause] DraftKings & Circa Browser Splits Seeding is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
+            else:
+                browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
+                if os.path.exists(browser_splits_script):
+                    bs_cmd = [sys.executable, "-u", browser_splits_script]
+                    if no_browser_reload:
+                        bs_cmd.append("--no-reload")
+                    else:
+                        bs_cmd.append("--reload")
+                    if dry_run:
+                        bs_cmd.append("--dry-run")
+                    startup_tasks.append({
+                        "name": "DraftKings & Circa Browser Splits Seeding",
+                        "cmd": bs_cmd,
+                        "log": "update_dk_circa_browser.log",
+                    })
         startup_tasks.append({
             "name": "DK Import Tennis Today",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_tennis.py"), "print"],
@@ -258,7 +261,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
 
     if enable_vsin:
         if is_vsin_paused():
-            print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 11:00 PM EDT tonight (throttled). Skipping.")
+            print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
         else:
             primary_tasks.append({
                 "name": "Targeted DraftKings & Circa Splits Update (Legacy VSiN)",

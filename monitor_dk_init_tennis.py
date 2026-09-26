@@ -50,7 +50,7 @@ def is_vsin_paused():
         return True
     try:
         now_est = dt.datetime.now(ZoneInfo("America/New_York"))
-        ban_until = dt.datetime(2026, 9, 18, 23, 0, 0, tzinfo=ZoneInfo("America/New_York"))
+        ban_until = dt.datetime(2026, 9, 27, 4, 28, 0, tzinfo=ZoneInfo("America/New_York"))
         return now_est < ban_until
     except Exception:
         return False
@@ -171,7 +171,7 @@ def extract_active_tennis_leagues(soup):
 
 def scrape_tennis_splits(cur, dry_run=False):
     if is_vsin_paused():
-        print("⏸️ [VSiN Pause] Tennis splits scraping is PAUSED until 11:00 PM EDT (throttled). Skipping.")
+        print("⏸️ [VSiN Pause] Tennis splits scraping is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
         return 0
 
     today_str = dt.datetime.now().strftime("%Y-%m-%d")
