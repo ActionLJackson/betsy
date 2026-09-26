@@ -62,40 +62,78 @@ def load_vsin_cookies(cookie_file="vsin_cookies.pkl"):
         return {}
 
 
-def fetch_vsin_page(url, output_base=None, timeout=15):
-    """Fetches a VSiN page via requests using saved cookies, respecting a 3s paced delay."""
+def get_chrome_debugger_driver(port=None):
+    if port is None:
+        port = int(os.environ.get("CHROME_DEBUG_PORT", 9222))
+    try:
+        from selenium import webdriver
+        from selenium.webdriver.chrome.options import Options
+        chrome_options = Options()
+        chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+        driver = webdriver.Chrome(options=chrome_options)
+        return driver
+    except Exception as exc:
+        print(f"[vsin-tennis] Warning connecting to Chrome on port {port}: {exc}")
+        return None
+
+
+def fetch_vsin_page(url, output_base=None, timeout=15, driver=None):
+    """
+    Fetches a VSiN page via an isolated tab in the existing Chrome debugger session,
+    saving HTML/gz and closing only that tab when finished.
+    """
     pace_vsin_request()
 
-    cookies = load_vsin_cookies()
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Referer": "https://data.vsin.com/",
-    }
+    driver_managed = driver
+    if driver_managed is None:
+        driver_managed = get_chrome_debugger_driver()
 
-    try:
-        resp = requests.get(url, cookies=cookies, headers=headers, timeout=timeout)
-        is_valid = resp.status_code == 200 and ("sp-table-wrap" in resp.text or "<table" in resp.text.lower() or "sp-league-picker" in resp.text)
-        if is_valid:
-            if output_base:
-                gz_path = output_base if output_base.endswith(".gz") else output_base + ".html.gz"
-                html_path = output_base if output_base.endswith(".html") else output_base + ".html"
-                os.makedirs(os.path.dirname(gz_path), exist_ok=True)
-                with gzip.open(gz_path, "wb") as f:
-                    f.write(resp.content)
-                if not output_base.endswith(".gz"):
-                    with open(html_path, "wb") as f:
-                        f.write(resp.content)
-            return resp.content
-        else:
-            print(f"[vsin-tennis] Request returned HTTP {resp.status_code} or no valid tables for {url}")
-    except Exception as exc:
-        print(f"[vsin-tennis] Request error for {url}: {exc}")
+    if driver_managed:
+        original_window = driver_managed.current_window_handle
+        try:
+            from selenium.webdriver.support.ui import WebDriverWait
+            from selenium.webdriver.support import expected_conditions as EC
+            from selenium.webdriver.common.by import By
 
-    # Fallback to test_dk_gz_cookie.py if direct request failed
+            print(f"[vsin-tennis] Opening isolated tab in Chrome for: {url}", flush=True)
+            driver_managed.switch_to.new_window("tab")
+            driver_managed.get(url)
+            try:
+                WebDriverWait(driver_managed, timeout).until(
+                    EC.presence_of_element_located((By.CSS_SELECTOR, ".sp-league-picker, .sp-league-section-label, table, .sp-table, .sp-table-wrap"))
+                )
+            except Exception:
+                time.sleep(2)
+
+            page_src = driver_managed.page_source
+            is_valid = page_src and ("sp-table-wrap" in page_src or "<table" in page_src.lower() or "sp-league-picker" in page_src)
+            if is_valid:
+                page_bytes = page_src.encode("utf-8")
+                if output_base:
+                    gz_path = output_base if output_base.endswith(".gz") else output_base + ".html.gz"
+                    html_path = output_base if output_base.endswith(".html") else output_base + ".html"
+                    os.makedirs(os.path.dirname(gz_path), exist_ok=True)
+                    with gzip.open(gz_path, "wb") as f:
+                        f.write(page_bytes)
+                    if not output_base.endswith(".gz"):
+                        with open(html_path, "wb") as f:
+                            f.write(page_bytes)
+                return page_bytes
+            else:
+                print(f"[vsin-tennis] Page missing required table/picker content for {url}", flush=True)
+        except Exception as exc:
+            print(f"[vsin-tennis] Chrome debugger tab fetch error for {url}: {exc}", flush=True)
+        finally:
+            try:
+                driver_managed.close()
+                if original_window in driver_managed.window_handles:
+                    driver_managed.switch_to.window(original_window)
+            except Exception as close_exc:
+                print(f"[vsin-tennis] Warning closing isolation tab: {close_exc}", flush=True)
+
+    # Fallback to test_dk_gz_cookie scraper if direct Chrome debugger tab failed
     if output_base:
-        print(f"[vsin-tennis] Falling back to browser scraper for {url}...")
+        print(f"[vsin-tennis] Falling back to test_dk_gz_cookie scraper for {url}...", flush=True)
         try:
             import subprocess
             subprocess.run(
@@ -109,7 +147,7 @@ def fetch_vsin_page(url, output_base=None, timeout=15):
                 with gzip.open(gz_path, "rb") as fp:
                     return fp.read()
         except Exception as fb_exc:
-            print(f"[vsin-tennis] Fallback scraper failed: {fb_exc}")
+            print(f"[vsin-tennis] Fallback scraper failed: {fb_exc}", flush=True)
 
     return None
 
@@ -164,15 +202,19 @@ def extract_active_tennis_leagues(soup):
 
 def scrape_tennis_splits(cur, dry_run=False):
     if is_vsin_paused():
-        print("⏸️ [VSiN Pause] Tennis splits scraping is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
+        print("⏸️ [VSiN Pause] Tennis splits scraping is PAUSED (VSIN_PAUSED=1). Skipping.")
         return 0
+
+    driver = get_chrome_debugger_driver()
+    if driver:
+        print(f"🎾 [Tennis Splits] Attached to Chrome debugger session on port {os.environ.get('CHROME_DEBUG_PORT', 9222)}")
 
     today_str = dt.datetime.now().strftime("%Y-%m-%d")
     picker_filename = f"selenium/dk-{today_str}.other"
     picker_url = "https://data.vsin.com/betting-splits/?source=DK&view=all"
 
     print(f"🎾 [Tennis Splits] Fetching league picker page: {picker_url}")
-    content = fetch_vsin_page(picker_url, picker_filename)
+    content = fetch_vsin_page(picker_url, picker_filename, driver=driver)
     if not content:
         print("[Tennis Splits] Failed to fetch league picker page. Exiting.")
         return 0
@@ -194,7 +236,7 @@ def scrape_tennis_splits(cur, dry_run=False):
         print(f"\n[{idx}/{len(tennis_leagues)}] Processing Tennis League {league_id} ({games} games scheduled)...")
         filename = f"selenium/dk-{today_str}.{sport_name}.{league_id}"
 
-        league_content = fetch_vsin_page(target_url, filename)
+        league_content = fetch_vsin_page(target_url, filename, driver=driver)
         if not league_content:
             print(f"  Warning: No content for {target_url}")
             continue
@@ -287,6 +329,12 @@ def scrape_tennis_splits(cur, dry_run=False):
                             print(f"  [DRY-RUN] Would upsert {away_team} vs {home_team} (dk_id: {gameid})")
                     except Exception as row_exc:
                         continue
+
+    try:
+        import subprocess
+        subprocess.run([sys.executable, str(REPO_DIR / "mdconvert.py")], cwd=REPO_DIR, timeout=60, check=False)
+    except Exception as exc:
+        print(f"[Tennis Splits] mdconvert warning: {exc}")
 
     print(f"\n🎾 [Tennis Splits] Complete. Total games processed/updated: {total_upserted}")
     return total_upserted
