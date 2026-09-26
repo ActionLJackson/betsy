@@ -135,6 +135,10 @@ def signup(request):
         form = UserCreationForm(request.POST)
         if form.is_valid():
             user = form.save()
+            profile, _ = UserProfile.objects.get_or_create(user=user, defaults={'role': 'FREE'})
+            if profile.role != 'FREE' and not (user.is_superuser or user.is_staff or user.username.lower() == 'joe'):
+                profile.role = 'FREE'
+                profile.save(update_fields=['role'])
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             if is_public_paid_request(request):
                 return redirect("betsy_picks")
@@ -432,20 +436,22 @@ def is_admin_user(user):
 
 
 def is_public_paid_request(request):
+    """
+    Returns True only if the request has free-paid status:
+    1. The authenticated user has role 'PUBLIC_PAID'.
+    2. An admin user is explicitly previewing the public-paid view.
+    Merely accessing via public.gpt-bet.com does NOT grant free-paid view to free or unauthenticated users.
+    """
     if not request:
         return False
-    try:
-        host = request.get_host().lower()
-        if host.startswith("public."):
-            return True
-    except Exception:
-        pass
-    preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
-    if preview in ('public', 'public_paid', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/public' in getattr(request, 'path', ''):
-        return True
     user = getattr(request, 'user', None)
+    raw_is_admin = False
     if user and user.is_authenticated:
         raw_is_admin = user.is_superuser or user.is_staff or user.username.lower() == 'joe'
+    preview = (request.GET.get('preview') or request.GET.get('view') or '').lower()
+    if raw_is_admin and (preview in ('public', 'public_paid', 'public-paid', 'free_paid', 'free-paid', 'freepaid') or '/public' in getattr(request, 'path', '')):
+        return True
+    if user and user.is_authenticated:
         profile = getattr(user, 'profile', None)
         if not profile:
             try:

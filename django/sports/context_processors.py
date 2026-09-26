@@ -19,11 +19,12 @@ def user_role(request):
 
     if not user or not user.is_authenticated:
         return {
-            'user_role': 'PUBLIC_PAID' if is_public_host else 'FREE',
+            'user_role': 'FREE',
             'is_admin': False,
             'is_vip': False,
-            'is_free': not is_public_host,
-            'is_public_paid': is_public_host,
+            'is_free': True,
+            'is_public_paid': False,
+            'is_public_host': is_public_host,
             'is_vip_preview': False,
             'is_free_preview': False,
             'is_public_paid_preview': False,
@@ -61,10 +62,10 @@ def user_role(request):
         elif preview == 'vip' or '/vip' in request.path:
             is_vip_preview = True
 
-    # Check if this request is under public-paid state
+    # Check if this request is under public-paid state:
+    # Requires PUBLIC_PAID user role or an admin explicitly previewing public-paid.
     is_public_paid = (
-        is_public_host
-        or is_public_paid_preview
+        is_public_paid_preview
         or (role_val == 'PUBLIC_PAID' and not raw_is_admin)
     )
 

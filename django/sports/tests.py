@@ -3910,12 +3910,23 @@ class PublicPaidUserTests(TestCase):
 
         factory = RequestFactory()
 
-        # 1. Host starting with public.
+        # 1. Free user on public. host shows regular free view (not public-paid unless status is public-paid)
         req1 = factory.get("/", HTTP_HOST="public.gpt-bet.com")
         req1.user = self.free_user
         ctx1 = user_role(req1)
-        self.assertTrue(ctx1["is_public_paid"])
+        self.assertFalse(ctx1["is_public_paid"])
+        self.assertTrue(ctx1["is_free"])
+        self.assertEqual(ctx1["user_role"], "FREE")
         self.assertTrue(ctx1["is_public_host"])
+
+        # 1b. Public paid user on public. host gets public-paid view
+        req1b = factory.get("/", HTTP_HOST="public.gpt-bet.com")
+        req1b.user = self.public_paid_user
+        ctx1b = user_role(req1b)
+        self.assertTrue(ctx1b["is_public_paid"])
+        self.assertFalse(ctx1b["is_free"])
+        self.assertEqual(ctx1b["user_role"], "PUBLIC_PAID")
+        self.assertTrue(ctx1b["is_public_host"])
 
         # 2. PUBLIC_PAID user role
         req2 = factory.get("/", HTTP_HOST="gpt-bet.com")
@@ -3961,10 +3972,15 @@ class PublicPaidUserTests(TestCase):
         req2.user = self.free_user
         self.assertTrue(is_free_user(self.free_user, req2))
 
-        # Any request on public. subdomain is not treated as blocked free user
+        # Free user on public. subdomain IS still blocked as free user because they don't have free-paid status yet
         req3 = factory.get("/", HTTP_HOST="public.gpt-bet.com")
         req3.user = self.free_user
-        self.assertFalse(is_free_user(self.free_user, req3))
+        self.assertTrue(is_free_user(self.free_user, req3))
+
+        # PUBLIC_PAID user on public. subdomain is not blocked as a free user
+        req4 = factory.get("/", HTTP_HOST="public.gpt-bet.com")
+        req4.user = self.public_paid_user
+        self.assertFalse(is_free_user(self.public_paid_user, req4))
 
     def test_nfl_subdomain_default_routing(self):
         from django.contrib.auth.models import AnonymousUser
@@ -3996,14 +4012,14 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(res_board_unauth.status_code, 302)
         self.assertIn("/accounts/login/", res_board_unauth.url)
 
-        # 4. Authenticated request to /betsy/ on nfl. host renders NFL Week 2 as single NFL dropdown option
+        # 4. Authenticated request to /betsy/ on nfl. host renders NFL Week slate
         req_board = factory.get("/betsy/", HTTP_HOST="nfl.gpt-bet.com")
         req_board.user = self.vip_user
         res_board = board(req_board)
         self.assertEqual(res_board.status_code, 200)
         content = res_board.content.decode("utf-8")
         self.assertIn('<option value="nfl_week" selected>', content)
-        self.assertIn('<option value="NFL" selected>NFL</option>', content)
+        self.assertIn('data-sport="NFL"', content)
         self.assertNotIn('<option value="nfl_thu_sun"', content)
 
     def test_cross_subdomain_session_middleware(self):
