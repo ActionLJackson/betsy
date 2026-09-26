@@ -4998,6 +4998,37 @@ class DjangoSixFeatureUpgradeTests(TestCase):
                 self.assertEqual(result.status.value, "SUCCESSFUL")
                 self.assertEqual(result.return_value, {"status": "success", "ts": "12345.6789"})
 
+    def test_check_starting_soon_alerts_task_enqueue(self):
+        from sports.tasks import check_starting_soon_alerts_task
+
+        mock_proc = MagicMock(returncode=0, stdout="Mock alerts check complete", stderr="")
+        with patch("sports.tasks.subprocess.run", return_value=mock_proc):
+            res = check_starting_soon_alerts_task.enqueue(dry_run=True, channel="ai-service-plays")
+            self.assertEqual(res.status.value, "SUCCESSFUL")
+            self.assertEqual(res.return_value["status"], "success")
+            self.assertEqual(res.return_value["exit_code"], 0)
+
+    def test_run_all_monitors_task_enqueue(self):
+        from sports.tasks import run_all_monitors_task
+
+        mock_proc = MagicMock(returncode=0, stdout="Mock run_all cycle complete", stderr="")
+        with patch("sports.tasks.subprocess.run", return_value=mock_proc):
+            res = run_all_monitors_task.enqueue(force_morning=False, dry_run=True)
+            self.assertEqual(res.status.value, "SUCCESSFUL")
+            self.assertEqual(res.return_value["status"], "success")
+            self.assertEqual(res.return_value["exit_code"], 0)
+
+    def test_run_scheduled_task_command(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        out = StringIO()
+        mock_proc = MagicMock(returncode=0, stdout="Mock alerts complete", stderr="")
+        with patch("sports.tasks.subprocess.run", return_value=mock_proc):
+            call_command("run_scheduled_task", "check_alerts", "--dry-run", stdout=out)
+            self.assertIn("Task completed successfully", out.getvalue())
+
+
 
 
 

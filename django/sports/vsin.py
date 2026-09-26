@@ -495,10 +495,12 @@ def start_background_vsin_scheduler():
 
             if should_run_all and run_all_script.exists():
                 try:
-                    print("[vsin-cron] Running scheduled run_all.py market monitors & starting-soon alert check...", flush=True)
-                    subprocess.run([sys.executable, str(run_all_script)], cwd=str(repo_dir), check=False)
+                    print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
+                    from .tasks import run_all_monitors_task
+                    task_res = run_all_monitors_task.enqueue()
+                    print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}", flush=True)
                 except Exception as exc:
-                    print(f"[vsin-cron] Scheduled run_all.py error: {exc}", flush=True)
+                    print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
 
             cycle_end = time.time()
             cycle_duration = cycle_end - cycle_start
