@@ -294,7 +294,12 @@ def check_and_restore_chrome(port=9222, auto_restore=True, dry_run=False):
     # Ensure DISPLAY and XAUTHORITY are populated for GUI/X11 environment (especially under cron)
     env = os.environ.copy()
     if "DISPLAY" not in env or not env["DISPLAY"]:
-        env["DISPLAY"] = ":0"
+        if os.path.exists("/tmp/.X11-unix/X1"):
+            env["DISPLAY"] = ":1"
+        elif os.path.exists("/tmp/.X11-unix/X0"):
+            env["DISPLAY"] = ":0"
+        else:
+            env["DISPLAY"] = ":1"
     if "XAUTHORITY" not in env or not env["XAUTHORITY"]:
         default_xauth = os.path.expanduser("~/.Xauthority")
         if os.path.exists(default_xauth):
@@ -322,8 +327,8 @@ def check_and_restore_chrome(port=9222, auto_restore=True, dry_run=False):
             "error": err,
         }
 
-    # Wait up to 5 seconds for Chrome to initialize and respond on the debugging port
-    for _ in range(10):
+    # Wait up to 10 seconds for Chrome to initialize and respond on the debugging port
+    for _ in range(20):
         time.sleep(0.5)
         responsive, browser = is_chrome_debugger_responsive(port=port)
         if responsive:
@@ -425,6 +430,7 @@ def get_postgres_metrics():
         "model_stats_24h": {},
         "late_alerts_24h": [],
         "recent_picks": {"picks_2h": 0, "picks_6h": 0, "picks_24h": 0},
+        "placeholder_start_times": [],
     }
 
     try:
@@ -556,6 +562,27 @@ def get_postgres_metrics():
                 "picks_6h": row["picks_6h"],
                 "picks_24h": row["picks_24h"],
             }
+
+        # 6. Check for unconfirmed 00:00:00 placeholder start times today or tomorrow
+        cur.execute("""
+            SELECT id, sport, home_team, away_team, date
+            FROM sports.data
+            WHERE date >= CURRENT_DATE
+              AND date < CURRENT_DATE + INTERVAL '2 days'
+              AND EXTRACT(HOUR FROM date) = 0 AND EXTRACT(MINUTE FROM date) = 0
+              AND is_final = FALSE
+              AND (start_time_confirmed = FALSE OR start_time_confirmed IS NULL)
+            ORDER BY date ASC, id ASC
+            LIMIT 15;
+        """)
+        for r in cur.fetchall():
+            data["placeholder_start_times"].append({
+                "id": r["id"],
+                "sport": r["sport"],
+                "home_team": r["home_team"],
+                "away_team": r["away_team"],
+                "date": str(r["date"]),
+            })
 
     except Exception as exc:
         data["status"] = "error"
@@ -846,7 +873,43 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
                 "message": f"⚠️ RECOVERED: Chrome remote debugging session on port {chrome_status.get('port', 9222)} crashed or shut down; automatically restored via 'source open_chrome_linux.sh'.",
             })
 
+    # 8. Unconfirmed 00:00:00 placeholder start times
+    placeholder_games = pg.get("placeholder_start_times", [])
+    if placeholder_games:
+        sample_names = [f"{g['away_team']} @ {g['home_team']}" for g in placeholder_games[:3]]
+        sample_str = ", ".join(sample_names)
+        if len(placeholder_games) > 3:
+            sample_str += f" (+{len(placeholder_games) - 3} more)"
+        warnings.append({
+            "key": f"db:placeholder_start_times:{int(time.time() // 1800)}",
+            "level": "warning",
+            "category": "schedule",
+            "message": f"⚠️ START TIME ERROR: Found {len(placeholder_games)} game(s) with unconfirmed 00:00:00 placeholder start times ({sample_str}). Auto-healing via update_game_start_times.py.",
+        })
+        auto_heal_placeholder_start_times()
+
     return warnings
+
+
+def auto_heal_placeholder_start_times():
+    """Launches update_game_start_times.py in background to auto-heal placeholder start times."""
+    try:
+        res = subprocess.run(["pgrep", "-f", "update_game_start_times.py"], capture_output=True, text=True)
+        if res.returncode == 0:
+            return  # Already running
+        script_path = os.path.join(REPO_DIR, "update_game_start_times.py")
+        if os.path.isfile(script_path):
+            log_path = os.path.join(REPO_DIR, "update_game_start_times.log")
+            with open(log_path, "a") as log_f:
+                subprocess.Popen(
+                    [sys.executable, script_path],
+                    cwd=REPO_DIR,
+                    stdout=log_f,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+    except Exception as exc:
+        print(f"[watchdog] Warning: Failed to trigger auto-heal for placeholder start times: {exc}", file=sys.stderr)
 
 
 def load_state():
@@ -1034,6 +1097,15 @@ def format_executive_summary(summary):
             )
     else:
         lines.append("- **Late Alerts:** ✅ 0 alerts completed after kickoff in past 24h.")
+
+    pts = pg.get("placeholder_start_times", [])
+    if pts:
+        sample_str = ", ".join([f"{g['away_team']} @ {g['home_team']}" for g in pts[:3]])
+        if len(pts) > 3:
+            sample_str += f" (+{len(pts) - 3} more)"
+        lines.append(f"- ⚠️ **Placeholder 00:00:00 Start Times:** 🔴 {len(pts)} game(s) pending auto-heal ({sample_str})")
+    else:
+        lines.append("- **Placeholder 00:00:00 Start Times:** ✅ None (all upcoming start times confirmed)")
     lines.append("")
 
     # 3. Cron & Services

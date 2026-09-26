@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-,gemini-3.1-pro,gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-3.1-pro,gemini-3.8-flash,gemini-3.7-flash,gemini-flash-lite-latest,gemini-3-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-pro}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -106,7 +106,6 @@ Prediction: <strong_agree | lean_agree | neutral | lean_disagree | strong_disagr
 Confidence: <very confident | confident | neutral | low confidence | very low confidence>
 Prediction Score: <score from 1 to 10>/10
 
-if [ -n "$CUSTOM_PROMPT" ]; then
 Rating Guidelines for Prediction Score (1 to 10):
 - Rate based on EXPECTED VALUE (+EV) and ROI of the wager relative to the odds (10 = strongest positive value / highest edge, 5 = neutral / fairly priced / no edge, 1 = strongest negative value / worst bet).
 - For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; evaluate based on value vs fair price.
@@ -114,6 +113,7 @@ Rating Guidelines for Prediction Score (1 to 10):
 - If you strongly agree this is a high-value bet (Prediction Score >= 7.5), append the keyword MAD_GOOD_BET on a new line at the very end.
 - If you strongly disagree enough to bet the opposite (Prediction Score <= 2.5), append the keyword VERY_BAD_BET on a new line at the very end."
 
+if [ -n "$CUSTOM_PROMPT" ]; then
   FULL_PROMPT="$CUSTOM_PROMPT"
 fi
 

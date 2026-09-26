@@ -454,6 +454,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
             continue
 
+        # Filter 4: Reject unconfirmed 00:00:00 placeholder start times
+        g_date = raw_game.get("date")
+        if g_date and hasattr(g_date, "time") and g_date.time().hour == 0 and g_date.time().minute == 0:
+            if not raw_game.get("start_time_confirmed"):
+                print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Unconfirmed 00:00:00 placeholder start time.")
+                continue
+
         away = r.get("away_team", "Away")
         home = r.get("home_team", "Home")
         rot = r.get("rot") or ""
