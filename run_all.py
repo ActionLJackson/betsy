@@ -129,6 +129,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                     "log": "update_dk_circa_browser.log",
                 })
         startup_tasks.append({
+            "name": "DK Import Tennis Today",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_tennis.py"), "print"],
+            "log": "monitor_dk_tennis.log",
+        })
+        startup_tasks.append({
             "name": "Pikkit Import Today",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
             "log": "pikkit_get_today.log",
