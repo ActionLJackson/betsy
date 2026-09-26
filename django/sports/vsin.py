@@ -501,7 +501,8 @@ def start_background_vsin_scheduler():
                     print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
                     from .tasks import run_all_monitors_task
                     task_res = run_all_monitors_task.enqueue()
-                    print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}", flush=True)
+                    res_val = getattr(task_res, "result", None)
+                    print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
                 except Exception as exc:
                     print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
 

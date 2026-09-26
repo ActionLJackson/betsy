@@ -347,6 +347,7 @@ def main():
         subprocess.run([sys.executable, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
         return
 
+    interval_minutes = args.interval or args.loop
     enable_sharpapi = args.enable_sharpapi or os.getenv("ENABLE_SHARPAPI", "1").lower() in ("1", "true", "yes")
 
     if interval_minutes is not None:

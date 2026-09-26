@@ -100,6 +100,9 @@ def run_all_monitors_task(force_morning: bool = False, dry_run: bool = False) ->
             text=True,
             timeout=900,
         )
+        if proc.returncode != 0:
+            logger.error("run_all_monitors_task failed with exit code %s:\nSTDOUT:\n%s\nSTDERR:\n%s",
+                         proc.returncode, proc.stdout[-1000:] if proc.stdout else "", proc.stderr[-1000:] if proc.stderr else "")
         return {
             "status": "success" if proc.returncode == 0 else "failed",
             "exit_code": proc.returncode,
