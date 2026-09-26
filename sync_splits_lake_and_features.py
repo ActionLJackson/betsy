@@ -76,6 +76,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
     where_clauses = [
         "d.sharpapi_id IS NOT NULL",
+        "UPPER(d.sport) IN ('MLB', 'CFB', 'NCAAF', 'NFL', 'WNBA', 'NBA', 'NHL', 'UFC')",
         "(d.tickets_dk IS NOT NULL OR d.cash_dk IS NOT NULL OR d.tickets_circa IS NOT NULL OR d.cash_circa IS NOT NULL OR d.tickets_mgm IS NOT NULL OR d.cash_mgm IS NOT NULL)",
         "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '120 minutes')"
     ]
@@ -122,13 +123,13 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
     synced_count = 0
 
     def query_eid_history(target_eid):
-        """Fetch history snapshots for a target event ID with rate limit protection."""
+        """Fetch history snapshots for a target event ID with rate limit protection and cursor pagination."""
         records = []
-        cur_start = None
+        cur_cursor = None
         for _ in range(15):
-            q_params = {"event_id": target_eid, "limit": 200}
-            if cur_start:
-                q_params["start_time"] = cur_start
+            q_params = {"event_id": target_eid, "limit": 100}
+            if cur_cursor:
+                q_params["cursor"] = cur_cursor
             try:
                 resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=q_params, timeout=12)
                 remaining = resp.headers.get("X-Ratelimit-Remaining")
@@ -138,14 +139,16 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
                 if resp.status_code != 200:
                     break
-                items = resp.json().get("data") or []
+                payload = resp.json()
+                items = payload.get("data") or []
                 if not items:
                     break
                 records.extend(items)
-                last_ts = items[-1].get("ts")
-                if len(items) < 200 or last_ts == cur_start:
+                meta = payload.get("meta") or {}
+                if meta.get("has_more") and meta.get("next_cursor"):
+                    cur_cursor = meta.get("next_cursor")
+                else:
                     break
-                cur_start = last_ts
             except Exception as e:
                 print(f"  ⚠️ Error querying history for {target_eid}: {e}")
                 break
@@ -235,17 +238,29 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
             print(f"  📊 Parquet lake partition written: {parquet_file} ({len(df)} snapshots)")
             synced_count += 1
 
-    cur.close()
+    try:
+        cur.close()
+    except Exception:
+        pass
 
     # 3. Compute microstructure features directly from Data Lake & upsert to sports.splits_features
     if synced_count > 0 or force:
         print("\n📈 Computing microstructure features from Parquet Lake (DuckDB)...")
         features = compute_features_from_lake(lake_path=str(lake_dir))
+        try:
+            test_cur = conn.cursor()
+            test_cur.execute("SELECT 1")
+            test_cur.close()
+        except Exception:
+            conn = get_db_connection()
         enriched = enrich_with_db_volume(conn, features)
         upsert_splits_features(conn, enriched)
         print(f"🎉 Pipeline successfully synced {synced_count} games into Parquet Lake and sports.splits_features!")
 
-    conn.close()
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def main():

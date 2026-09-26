@@ -227,30 +227,23 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             bg_state["pikkit"] = entry
         pikkit_bg = entry
 
+    sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
+    if dry_run:
+        sync_cmd.append("--dry-run")
+    primary_tasks = [
+        {
+            "name": "Game Start Times & Live Scores Monitor",
+            "cmd": sync_cmd,
+            "log": "update_live_scores.log",
+        },
+    ]
+
     if enable_sharpapi:
-        primary_tasks = [
-            {
-                "name": "SharpAPI Start Times & Status Update",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_start_times.py"), "--today"],
-                "log": "update_sharpapi_start_times.log",
-            },
-            {
-                "name": "SharpAPI Splits & Live Odds Monitor",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
-                "log": "update_sharpapi_splits.log",
-            },
-        ]
-    else:
-        sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
-        if dry_run:
-            sync_cmd.append("--dry-run")
-        primary_tasks = [
-            {
-                "name": "Game Start Times & Live Scores Monitor",
-                "cmd": sync_cmd,
-                "log": "update_live_scores.log",
-            },
-        ]
+        primary_tasks.append({
+            "name": "SharpAPI Splits & Live Odds Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
+            "log": "update_sharpapi_splits.log",
+        })
 
     # TODO: Disable temporarily becaues it causes us to get banned
     # if enable_vsin:
@@ -275,12 +268,6 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "update_sicscore_gametime.log",
         },
     ])
-    if enable_sharpapi:
-        primary_tasks.append({
-            "name": "SharpAPI Live & Final Scores Monitor",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_scores.py"), "--only-started"],
-            "log": "update_sharpapi_scores.log",
-        })
 
     if not skip_browser_splits:
         browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
@@ -360,7 +347,7 @@ def main():
         subprocess.run([sys.executable, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
         return
 
-    interval_minutes = args.interval or args.loop
+    enable_sharpapi = args.enable_sharpapi or os.getenv("ENABLE_SHARPAPI", "1").lower() in ("1", "true", "yes")
 
     if interval_minutes is not None:
         interval_seconds = max(30, interval_minutes * 60)
@@ -374,7 +361,7 @@ def main():
                 dry_run=args.dry_run,
                 bg_state=bg_state,
                 enable_vsin=args.enable_vsin,
-                enable_sharpapi=args.enable_sharpapi,
+                enable_sharpapi=enable_sharpapi,
                 skip_browser_splits=args.skip_browser_splits,
                 no_browser_reload=args.no_browser_reload,
             )
@@ -390,7 +377,7 @@ def main():
             dry_run=args.dry_run,
             wait_for_bg=args.wait_pikkit,
             enable_vsin=args.enable_vsin,
-            enable_sharpapi=args.enable_sharpapi,
+            enable_sharpapi=enable_sharpapi,
             skip_browser_splits=args.skip_browser_splits,
             no_browser_reload=args.no_browser_reload,
         )
