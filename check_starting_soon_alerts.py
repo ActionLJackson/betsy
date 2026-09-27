@@ -40,7 +40,7 @@ try:
     django.setup()
     from django.db import connection
     from django.utils import timezone
-    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
+    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
     from sports.models import ModelAnalysisAttempt
     from sports.analysis import (
         create_snapshot,
@@ -72,7 +72,7 @@ except Exception:
         sys.modules[m] = MagicMock()
     timezone = MagicMock()
     timezone.now = lambda: datetime.datetime.now(datetime.timezone.utc)
-    from sports.board import normalize_board_row, attach_vsin_picks, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
+    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
     ModelAnalysisAttempt = MagicMock()
     def create_snapshot(*args, **kwargs): return MagicMock()
     def create_attempt(*args, **kwargs): return MagicMock()
@@ -498,8 +498,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     board_rows = [normalize_board_row(r) for r in raw_db_rows]
     raw_by_id = {r["id"]: r for r in raw_db_rows}
 
-    # Join VSiN picks table and attach picks
+    # Join VSiN picks table and attach picks & health grades
     attach_vsin_picks(board_rows)
+    attach_health_grades(board_rows)
 
     print(f"Evaluating {len(board_rows)} raw games starting within 30 minutes...")
 
@@ -516,18 +517,19 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             continue
 
         is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+        has_health_edge = (r.get("health_diff") is not None and abs(float(r["health_diff"])) >= 5.0)
 
-        # Filter 2: Must have Pikkit data (exempt for Soccer)
+        # Filter 2: Must have Pikkit data (exempt for Soccer and Health Edge)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
-        if not has_pikkit and not is_soccer:
+        if not has_pikkit and not is_soccer and not has_health_edge:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum $30K Volume (exempt for Soccer)
+        # Filter 3: Minimum $30K Volume (exempt for Soccer and Health Edge)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
-        if not is_soccer and wager_volume < MIN_VOLUME_THRESHOLD:
+        if not is_soccer and not has_health_edge and wager_volume < MIN_VOLUME_THRESHOLD:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
             continue
 
@@ -592,7 +594,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 p_lid = play.get("leaf_id")
                 p_badge = play.get("badge_text") or f"Decision Tree (Leaf {p_lid})"
                 is_tennis_play = play.get("is_tennis_dt", False)
-                prefix_str = "🌳 🎾 DECISION TREE ALERT!:" if is_tennis_play else "🌳 DECISION TREE ALERT!:"
+                is_health_play = play.get("leaf_type") == "health"
+                if is_health_play:
+                    prefix_str = "🌳 🏥 HEALTH DECISION TREE ALERT!:"
+                elif is_tennis_play:
+                    prefix_str = "🌳 🎾 DECISION TREE ALERT!:"
+                else:
+                    prefix_str = "🌳 DECISION TREE ALERT!:"
                 
                 m_obj = markets.get(p_mkey) or {}
                 m_gap = m_obj.get("combined_gap")
