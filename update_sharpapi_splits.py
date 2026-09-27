@@ -452,86 +452,142 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
               AND (live_spread IS NOT NULL OR live_total IS NOT NULL OR live_moneyline IS NOT NULL);
         """, (effective_date,))
 
-    print(f"\n⚡ [Live In-Play Odds Pass] Scanning active games for {effective_date}...")
-    sports_to_poll = ["baseball", "football", "basketball", "tennis", "hockey"]
-    active_games_by_db_id = {}
+    print(f"\n⚡ [Live In-Play Odds Pass] Scanning active live odds for {effective_date}...")
+    active_odds_by_eid = {}
+    limit = 200
+    offset = 0
 
-    for sp in sports_to_poll:
+    while True:
         try:
-            url = f"{API_BASE_URL}/gamestate/{sp}"
-            r = requests.get(url, headers=headers, timeout=10)
+            params = {"is_live": "true", "limit": limit, "offset": offset}
+            r = requests.get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
             if r.status_code != 200:
-                continue
-            data = r.json().get("data", {}).get(sp, {})
-            for eid, gstate in data.items():
-                league = (gstate.get("league") or "").lower()
-                if league not in SUPPORTED_LIVE_LEAGUES:
-                    continue
-                is_live = bool(gstate.get("is_live"))
-                g_status = (gstate.get("status") or "").lower()
-                if not is_live and g_status not in ("inprogress", "halftime", "break"):
-                    continue
+                break
+            payload = r.json()
+            items = payload.get("data") or []
+            for item in items:
+                eid = item.get("canonical_event_id") or item.get("event_id") or ""
+                base_id = re.sub(r"_b\d+$", "", eid)
+                active_odds_by_eid.setdefault(base_id, []).append(item)
+                if eid != base_id:
+                    active_odds_by_eid.setdefault(eid, []).append(item)
 
-                sport = LEAGUE_TO_SPORT.get(league, league.upper())
-                raw_away = gstate.get("away_team") or ""
-                raw_home = gstate.get("home_team") or ""
-
-                db_row = match_game_in_db(cur, sport, raw_away, raw_home, effective_date, eid=eid)
-                if db_row:
-                    db_id = db_row[0]
-                    if db_id not in active_games_by_db_id:
-                        active_games_by_db_id[db_id] = {
-                            "db_id": db_id,
-                            "sport": db_row[1],
-                            "date": db_row[2],
-                            "away": db_row[3],
-                            "home": db_row[4],
-                            "eid": eid,
-                        }
+            pagination = payload.get("pagination") or {}
+            if pagination.get("has_more") and pagination.get("next_offset"):
+                offset = pagination.get("next_offset")
+            else:
+                break
         except Exception as e:
-            print(f"⚠️ Error querying gamestate for {sp}: {e}")
+            print(f"⚠️ Error fetching live in-play odds: {e}")
+            break
 
-    if not active_games_by_db_id:
-        print("  No active in-play games found in gamestate matching today's board.")
+    # Also check any in-progress games on today's board that have a sharpapi_id
+    cur.execute("""
+        SELECT id, sport, date, away_team, home_team, sharpapi_id, dk_id
+        FROM sports.data
+        WHERE date::date = %s::date
+          AND (status IN ('inprogress', 'halftime') OR (date <= CURRENT_TIMESTAMP AND (is_final IS NOT TRUE OR is_final IS NULL)))
+          AND sharpapi_id IS NOT NULL;
+    """, (effective_date,))
+    active_board_games = cur.fetchall()
+
+    def fetch_board_game_live_odds(bg):
+        s_id = bg[5]
+        try:
+            r = requests.get(f"{API_BASE_URL}/odds?event_id={s_id}&market=main", headers=headers, timeout=10)
+            if r.status_code == 200:
+                return s_id, r.json().get("data") or []
+        except Exception:
+            pass
+        return s_id, []
+
+    if active_board_games:
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            bg_results = list(pool.map(fetch_board_game_live_odds, active_board_games))
+            for s_id, o_list in bg_results:
+                if o_list:
+                    base_id = re.sub(r"_b\d+$", "", s_id)
+                    active_odds_by_eid.setdefault(base_id, []).extend(o_list)
+
+    if not active_odds_by_eid:
+        print("  No active in-play games with live odds found on today's board.")
         return 0
 
-    print(f"  Found {len(active_games_by_db_id)} active games on today's board. Fetching live lines...")
+    print(f"  Loaded live odds across {len(active_odds_by_eid)} distinct events. Matching against today's board...")
 
-    def fetch_event_live_odds(info):
-        eid = info["eid"]
-        try:
-            r = requests.get(f"{API_BASE_URL}/odds?event_id={eid}&market=main", headers=headers, timeout=10)
-            if r.status_code != 200:
-                return None
-            items = r.json().get("data") or []
-        except Exception:
-            return None
+    cur.execute("""
+        SELECT id, sport, date, away_team, home_team, dk_id, sharpapi_id
+        FROM sports.data
+        WHERE date::date = %s::date AND (is_final IS NOT TRUE OR is_final IS NULL);
+    """, (effective_date,))
+    today_board = cur.fetchall()
 
-        spread_c = [o for o in items if o.get("is_live") and o.get("market_type") in SPREAD_MARKETS and o.get("selection_type") == "home"]
-        total_c = [o for o in items if o.get("is_live") and o.get("market_type") in TOTAL_MARKETS and o.get("selection_type") == "over"]
-        ml_c = [o for o in items if o.get("is_live") and o.get("market_type") in ML_MARKETS and o.get("selection_type") == "home"]
+    odds_results = []
+    seen_db_ids = set()
+
+    for eid, odds_list in active_odds_by_eid.items():
+        sample = odds_list[0]
+        ext_dk = sample.get("external_event_id")
+        raw_away = sample.get("away_team") or ""
+        raw_home = sample.get("home_team") or ""
+        league = (sample.get("league") or "").lower()
+        sport = LEAGUE_TO_SPORT.get(league, (sample.get("sport") or "").upper())
+
+        matched_row = None
+
+        # 1. Match by DraftKings external_event_id against dk_id
+        if ext_dk:
+            for tb in today_board:
+                if tb[5] and str(ext_dk) in str(tb[5]):
+                    matched_row = tb
+                    break
+
+        # 2. Match by sharpapi_id
+        if not matched_row:
+            for tb in today_board:
+                if tb[6] and (eid in tb[6] or tb[6] in eid):
+                    matched_row = tb
+                    break
+
+        # 3. Match using match_game_in_db
+        if not matched_row and raw_away and raw_home:
+            m_res = match_game_in_db(cur, sport, raw_away, raw_home, effective_date, eid=eid)
+            if m_res:
+                for tb in today_board:
+                    if tb[0] == m_res[0]:
+                        matched_row = tb
+                        break
+
+        if not matched_row:
+            continue
+
+        db_id = matched_row[0]
+        if db_id in seen_db_ids:
+            continue
+        seen_db_ids.add(db_id)
+
+        spread_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in SPREAD_MARKETS and o.get("selection_type") == "home"]
+        total_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in TOTAL_MARKETS and o.get("selection_type") == "over"]
+        ml_c = [o for o in odds_list if o.get("is_live") and o.get("market_type") in ML_MARKETS and o.get("selection_type") == "home"]
 
         sp_line, sp_juice, sp_book = get_best_market_line(spread_c)
         tot_line, tot_juice, tot_book = get_best_market_line(total_c)
         ml_line, ml_juice, ml_book = get_best_market_line(ml_c)
         chosen_book = sp_book or tot_book or ml_book
 
-        return {
-            "db_id": info["db_id"],
-            "sport": info["sport"],
-            "away": info["away"],
-            "home": info["home"],
-            "eid": info.get("eid"),
+        odds_results.append({
+            "db_id": db_id,
+            "sport": matched_row[1],
+            "away": matched_row[3],
+            "home": matched_row[4],
+            "eid": eid,
             "book": chosen_book,
             "live_spread": sp_line,
             "live_spread_juice": sp_juice,
             "live_total": tot_line,
             "live_total_juice": tot_juice,
             "live_moneyline": ml_juice,
-        }
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        odds_results = list(pool.map(fetch_event_live_odds, list(active_games_by_db_id.values())))
+        })
 
     update_count = 0
     update_sql = """
