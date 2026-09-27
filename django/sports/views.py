@@ -1558,7 +1558,7 @@ def betsy_picks(request):
         spec = next((sp for sp in MARKET_SPECS if sp["key"] == mkt), None)
         line_val = first_present(raw, spec["line_fields"], mkt) if spec else None
         if line_val is None and snap.selection_text:
-            if mkt == "total":
+            if mkt in ("total", "team_total"):
                 m = re.search(r'(?:over|under)\s+([\d.]+)', snap.selection_text, re.I)
                 if m:
                     try:
@@ -1573,7 +1573,7 @@ def betsy_picks(request):
                     except (ValueError, TypeError):
                         pass
 
-        winning_side = grade_market_outcome(raw, mkt, line_val)
+        winning_side = grade_market_outcome(raw, mkt, line_val, pick=snap.pick)
 
         result_label = "PENDING"
         result_class = "pending"
@@ -1684,7 +1684,7 @@ def betsy_picks(request):
         units_label = ""
         risk_label = ""
         if result_label in ("WIN", "LOSS"):
-            if mkt in ("spread", "total") or odds is None:
+            if mkt in ("spread", "total", "team_total") or odds is None:
                 risk = 1.10
                 units = 1.00 if result_label == "WIN" else -1.10
             else:
@@ -2725,7 +2725,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
     spec = next((sp for sp in MARKET_SPECS if sp["key"] == snapshot.market), None)
     line_val = first_present(eval_game, spec["line_fields"], snapshot.market) if spec and eval_game else None
     if line_val is None and snapshot.selection_text:
-        if snapshot.market == "total":
+        if snapshot.market in ("total", "team_total"):
             m = re.search(r'(?:over|under)\s+([\d.]+)', snapshot.selection_text, re.I)
             if m:
                 try:
@@ -2841,7 +2841,7 @@ def analysis_status(request, snapshot_id):
     spec = next((sp for sp in MARKET_SPECS if sp["key"] == snapshot.market), None)
     line_val = first_present(eval_game, spec["line_fields"], snapshot.market) if spec and eval_game else None
     if line_val is None and snapshot.selection_text:
-        if snapshot.market == "total":
+        if snapshot.market in ("total", "team_total"):
             m = re.search(r'(?:over|under)\s+([\d.]+)', snapshot.selection_text, re.I)
             if m:
                 try:

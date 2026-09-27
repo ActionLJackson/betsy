@@ -998,9 +998,25 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
     # 3. If result_label_value is not set, but game_ctx is final, auto-grade it!
     spec = next((sp for sp in MARKET_SPECS if sp["key"] == market), None)
     line_val = first_present(game_ctx, spec["line_fields"], market) if spec and game_ctx else None
+    if line_val is None and game_ctx:
+        p_text = markdown_row.get("pick_text") or (pick_obj.pick_text if pick_obj else "") or ""
+        if market in ("total", "team_total", "tt"):
+            m = re.search(r'(?:over|under)\s+([\d.]+)', p_text, re.I)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+        elif market == "spread":
+            m = re.search(r'\(([+-]?\d+(?:\.\d+)?)\)', p_text)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
 
     if not result_label_value and game_ctx:
-        winning_side = grade_market_outcome(game_ctx, market, line_val)
+        winning_side = grade_market_outcome(game_ctx, market, line_val, pick=pick)
         if winning_side:
             if winning_side.lower() == "push":
                 result_label_value = "PUSH"

@@ -1648,7 +1648,7 @@ def build_market(raw, spec):
     }
 
 
-def grade_market_outcome(raw, market_key, line_val):
+def grade_market_outcome(raw, market_key, line_val, pick=None):
     is_final = bool(raw.get("is_final")) or str(raw.get("status") or "").lower() in ("final", "finished", "completed")
     if not is_final:
         return None
@@ -1785,6 +1785,45 @@ def grade_market_outcome(raw, market_key, line_val):
             return "home"
         else:
             return "away"
+
+    elif market_key in ("team_total", "tt"):
+        if away_score is None or home_score is None:
+            return None
+
+        # Resolve line_val from selection_text if missing
+        if line_val is None:
+            sel_text = raw.get("selection_text") or raw.get("clean_pick_text") or raw.get("pick_text") or ""
+            m = re.search(r'(?:over|under)\s+([\d.]+)', str(sel_text), re.I)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+        if line_val is None:
+            return None
+
+        try:
+            f_line = float(line_val)
+        except (ValueError, TypeError):
+            return None
+
+        pick_clean = str(pick or raw.get("pick") or "").lower().strip()
+        if "away" in pick_clean:
+            target_score = away_score
+            side_prefix = "away"
+        elif "home" in pick_clean:
+            target_score = home_score
+            side_prefix = "home"
+        else:
+            return None
+
+        diff = target_score - f_line
+        if abs(diff) < 0.001:
+            return "push"
+        elif diff > 0:
+            return f"{side_prefix}_over"
+        else:
+            return f"{side_prefix}_under"
 
     return None
 
@@ -1942,6 +1981,35 @@ def check_live_covering(raw, market_key, pick, line_val=None):
                 pass
         return "neutral"
 
+    if market_key in ("team_total", "tt"):
+        if away_score is None or home_score is None:
+            return "neutral"
+        try:
+            f_a = float(away_score)
+            f_h = float(home_score)
+            if "away" in pick_clean:
+                cur_sc = f_a
+            elif "home" in pick_clean:
+                cur_sc = f_h
+            else:
+                return "neutral"
+
+            if line_val is None:
+                sel_text = raw.get("selection_text") or raw.get("clean_pick_text") or raw.get("pick_text") or ""
+                m = re.search(r'(?:over|under)\s+([\d.]+)', str(sel_text), re.I)
+                if m:
+                    line_val = float(m.group(1))
+
+            if line_val is not None:
+                f_line = float(line_val)
+                if "under" in pick_clean:
+                    return "failing" if cur_sc > f_line else "covering"
+                elif "over" in pick_clean:
+                    return "covering" if cur_sc > f_line else "neutral"
+        except (ValueError, TypeError):
+            pass
+        return "neutral"
+
     return "neutral"
 
 
@@ -1970,9 +2038,18 @@ def compute_game_outcome(raw, market_key, pick, line_val=None):
 
     # Resolve line_val if not provided
     if line_val is None:
-        spec = next((sp for sp in MARKET_SPECS if sp["key"] == market_key), None)
-        if spec:
-            line_val = first_present(raw, spec["line_fields"], market_key)
+        if market_key in ("team_total", "tt"):
+            sel_text = raw.get("selection_text") or raw.get("clean_pick_text") or raw.get("pick_text") or ""
+            m = re.search(r'(?:over|under)\s+([\d.]+)', str(sel_text), re.I)
+            if m:
+                try:
+                    line_val = float(m.group(1))
+                except (ValueError, TypeError):
+                    pass
+        else:
+            spec = next((sp for sp in MARKET_SPECS if sp["key"] == market_key), None)
+            if spec:
+                line_val = first_present(raw, spec["line_fields"], market_key)
 
     # Score display
     score_display = ""
@@ -2018,7 +2095,7 @@ def compute_game_outcome(raw, market_key, pick, line_val=None):
         score_display = f"{away_team} @ {home_team}"
 
     # Grade winning side
-    winning_side = grade_market_outcome(raw, market_key, line_val)
+    winning_side = grade_market_outcome(raw, market_key, line_val, pick=pick)
     result_label = "PENDING"
     result_class = "pending"
 

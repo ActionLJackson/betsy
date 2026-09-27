@@ -4662,6 +4662,57 @@ class BetsyPicksViewTests(TestCase):
         # Snapshots without completed OpenAI scores must be excluded
         self.assertNotIn("Mets @ Braves", content)
 
+    def test_betsy_picks_grades_team_total_outcomes(self):
+        from django.db import connection
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+        from sports.board import grade_market_outcome
+
+        raw_game = {
+            "id": 999904,
+            "home_team": "UAB Blazers",
+            "away_team": "Navy Midshipmen",
+            "sport": "CFB",
+            "date": "2026-09-25 19:00:00",
+            "is_final": True,
+            "home_score": 24.0,
+            "away_score": 20.0,
+        }
+
+        # Direct grade_market_outcome tests
+        self.assertEqual(grade_market_outcome(raw_game, "team_total", 28.5, pick="away_under"), "away_under")
+        self.assertEqual(grade_market_outcome(raw_game, "team_total", 28.5, pick="home_over"), "home_under")
+        self.assertEqual(grade_market_outcome(raw_game, "team_total", 24.0, pick="home_over"), "push")
+
+        # Insert game into sports.data
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, home_score, away_score)
+                VALUES (999904, 'UAB Blazers', 'Navy Midshipmen', 'CFB', '2026-09-25 19:00:00', true, 24.0, 20.0)
+                ON CONFLICT (id) DO UPDATE SET is_final = true, home_score = 24.0, away_score = 20.0;
+            """)
+
+        snap_tt = GameAnalysisSnapshot.objects.create(
+            sports_data_id=999904,
+            market="team_total",
+            pick="away_under",
+            selection_text="Navy Midshipmen @ UAB Blazers - Navy Midshipmen Under 28.5 Team Total",
+            context_hash="hash_999904",
+            context_markdown="Context",
+        )
+
+        ModelAnalysisAttempt.objects.create(snapshot=snap_tt, provider="openai", status="complete", score=8.0)
+        ModelAnalysisAttempt.objects.create(snapshot=snap_tt, provider="gemini", status="complete", score=8.5)
+        ModelAnalysisAttempt.objects.create(snapshot=snap_tt, provider="gpt_oss", status="complete", score=8.0)
+
+        self.client.force_login(self.vip_user)
+        resp = self.client.get(reverse("betsy_picks") + "?days=30")
+        self.assertEqual(resp.status_code, 200)
+
+        content = resp.content.decode("utf-8")
+        self.assertIn("Navy Midshipmen Under 28.5 Team Total", content)
+        self.assertIn("WIN (20-24)", content)
+        self.assertNotIn("PENDING", content)
+
     def test_betsy_picks_public_paid_hides_model_names(self):
         from django.db import connection
         from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
