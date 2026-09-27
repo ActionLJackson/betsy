@@ -44,9 +44,15 @@
 1. **Single Source of Truth for New Games**:
    - `update_dk_circa_browser.py` is the **ONLY** script permitted to `INSERT` / `UPSERT` new games into `sports.data`.
    - New game entries on the board are always seeded from DraftKings and Circa Sports.
-2. **SharpAPI is UPDATE Only**:
+2. **SharpAPI is UPDATE Only (BetMGM Splits, Juice & Live Lines)**:
    - **NEVER** use `INSERT` with SharpAPI.
-   - SharpAPI scripts (`update_sharpapi_splits.py`) must strictly `UPDATE` existing `sports.data` rows matching on `dk_id` (or `date::date, away_team, home_team`).
+   - **Do NOT update DraftKings or Circa splits from SharpAPI** — the VSiN browser feed via `update_dk_circa_browser.py` is the canonical source for DK/Circa handle and ticket percentages.
+   - SharpAPI scripts (`update_sharpapi_splits.py`) strictly:
+     - Update **BetMGM splits** (`tickets_mgm`, `cash_mgm`, `tickets_mgm_ml`, `cash_mgm_ml`, `tickets_mgm_t`, `cash_mgm_t`, `line_spread_mgm`, `line_moneyline_mgm`, `line_total_mgm`).
+     - Enrich **juice for sides and totals** (`juice_spread_dk`, `juice_total_dk`, `juice_spread_mgm`, `juice_total_mgm`, and generic `juice_spread`, `juice_total`, `juice_moneyline`).
+     - Populate **real-time live in-play lines** (`live_spread`, `live_spread_juice`, `live_total`, `live_total_juice`, `live_moneyline`, `live_odds_book`) via `/api/v1/odds?is_live=true`.
+     - Record `sharpapi_id` to link matches.
+   - **Live scoring** is handled by `update_live_scores.py` (MLB StatsAPI, ESPN Scoreboard API, SBD, SofaScore), as the SharpAPI account Pro tier does not include the Game State add-on.
 3. **All Other Scrapers & Monitors are UPDATE Only**:
    - `pikkit_get_today.py` and `pikkit_refresh_event.py` must only `UPDATE` existing rows (no `--upsert` game seeding).
    - `update_live_scores.py`, `monitor_sbd_all.py`, and `update_sicscore_gametime.py` must strictly `UPDATE` existing games.
