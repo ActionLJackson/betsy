@@ -131,15 +131,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         })
         startup_tasks.append({
             "name": "Pikkit Import Today",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py"), "--upsert"],
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")],
             "log": "pikkit_get_today.log",
         })
-        if enable_sharpapi:
-            startup_tasks.insert(0, {
-                "name": "SharpAPI Morning Game Seeding & Upsert",
-                "cmd": [sys.executable, "-u", os.path.join(repo_dir, "insert_sharpapi_games.py")],
-                "log": "insert_sharpapi_games.log",
-            })
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
         print("✅ Morning startup seeding tasks completed successfully.\n")
 
