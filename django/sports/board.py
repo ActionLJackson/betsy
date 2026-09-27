@@ -1577,7 +1577,12 @@ def build_market(raw, spec):
     if juice_value is not None:
         try:
             j_int = int(round(float(juice_value)))
-            juice_label = f"({j_int:+d})"
+            # Sanity check: spread and total juice should be in reasonable sports betting bounds (-250 to +250)
+            if spec["key"] in ("spread", "total") and (j_int > 250 or j_int < -250):
+                juice_label = ""
+                juice_value = None
+            else:
+                juice_label = f"({j_int:+d})"
         except (ValueError, TypeError):
             juice_label = f"({juice_value})"
 

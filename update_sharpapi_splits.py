@@ -749,30 +749,42 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
                     odds = books[b].get("odds", [])
                     sp_odds = [o for o in odds if o.get("market_type") in ("spread", "run_line", "point_spread") and o.get("selection_type") == "home"]
                     if sp_odds:
-                        exact = [o for o in sp_odds if target_sp is not None and abs(float(o.get("line") or 0) - float(target_sp)) < 0.01]
-                        if exact:
-                            sp_j = exact[0].get("odds_american")
+                        main_sp = [o for o in sp_odds if o.get("is_main_line") and -250 <= (o.get("odds_american") or 0) <= 250]
+                        if main_sp:
+                            sp_j = main_sp[0].get("odds_american")
                             sp_b = b
                         else:
-                            closest = sorted(sp_odds, key=lambda o: abs(abs(float(o.get("line") or 1.5)) - 1.5))[0]
-                            sp_j = closest.get("odds_american")
-                            sp_b = b
+                            exact = [o for o in sp_odds if target_sp is not None and abs(float(o.get("line") or 0) - float(target_sp)) < 0.01 and -250 <= (o.get("odds_american") or 0) <= 250]
+                            if exact:
+                                sp_j = exact[0].get("odds_american")
+                                sp_b = b
+                            else:
+                                valid_sp = [o for o in sp_odds if -250 <= (o.get("odds_american") or 0) <= 250]
+                                if valid_sp:
+                                    closest = sorted(valid_sp, key=lambda o: abs((o.get("odds_american") or -110) - (-110)))[0]
+                                    sp_j = closest.get("odds_american")
+                                    sp_b = b
 
             for b in book_prio:
                 if b in books and tot_j is None:
                     odds = books[b].get("odds", [])
                     tot_odds = [o for o in odds if o.get("market_type") in ("total", "total_runs", "total_points") and o.get("selection_type") == "over"]
                     if tot_odds:
-                        exact = [o for o in tot_odds if target_tot is not None and abs(float(o.get("line") or 0) - float(target_tot)) < 0.01]
-                        if exact:
-                            tot_j = exact[0].get("odds_american")
+                        main_tot = [o for o in tot_odds if o.get("is_main_line") and -250 <= (o.get("odds_american") or 0) <= 250]
+                        if main_tot:
+                            tot_j = main_tot[0].get("odds_american")
                             tot_b = b
                         else:
-                            reasonable = [o for o in tot_odds if 5 <= float(o.get("line") or 0) <= 14]
-                            if reasonable:
-                                closest = sorted(reasonable, key=lambda o: abs(float(o.get("odds_american") or -110) - (-110)))[0]
-                                tot_j = closest.get("odds_american")
+                            exact = [o for o in tot_odds if target_tot is not None and abs(float(o.get("line") or 0) - float(target_tot)) < 0.01 and -250 <= (o.get("odds_american") or 0) <= 250]
+                            if exact:
+                                tot_j = exact[0].get("odds_american")
                                 tot_b = b
+                            else:
+                                valid_tot = [o for o in tot_odds if -250 <= (o.get("odds_american") or 0) <= 250]
+                                if valid_tot:
+                                    closest = sorted(valid_tot, key=lambda o: abs((o.get("odds_american") or -110) - (-110)))[0]
+                                    tot_j = closest.get("odds_american")
+                                    tot_b = b
 
             for b in book_prio:
                 if b in books and ml_j is None:
@@ -991,33 +1003,40 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                 o_line = o.get("line")
                 o_juice = o.get("odds_american")
                 is_live = bool(o.get("is_live"))
-                is_main = bool(o.get("is_main_line", True))
+                is_main = (o.get("is_main_line") is True)
+                is_reasonable_juice = (o_juice is not None and -250 <= o_juice <= 250)
 
                 if is_live:
                     if o_market in spread_markets and o_sel == "home":
-                        if live_spread is None or is_main:
+                        if is_main or (live_spread is None and is_reasonable_juice):
                             live_spread = o_line
                             live_spread_juice = o_juice
                             live_book = o_book
                     elif o_market in total_markets and o_sel == "over":
-                        if live_total is None or is_main:
+                        if is_main or (live_total is None and is_reasonable_juice):
                             live_total = o_line
                             live_total_juice = o_juice
                             if not live_book:
                                 live_book = o_book
                     elif o_market in ml_markets and o_sel == "home":
-                        if live_moneyline is None or is_main:
+                        if is_main or live_moneyline is None:
                             live_moneyline = o_juice
                             if not live_book:
                                 live_book = o_book
                 else:
                     if o_book == "draftkings":
                         if o_market in spread_markets and o_sel == "home":
-                            if pre_spread_line_dk is None or is_main:
+                            if is_main:
+                                pre_spread_line_dk = o_line
+                                pre_spread_juice_dk = o_juice
+                            elif is_reasonable_juice and (pre_spread_line_dk is None or abs(o_juice - (-110)) < abs((pre_spread_juice_dk or 9999) - (-110))):
                                 pre_spread_line_dk = o_line
                                 pre_spread_juice_dk = o_juice
                         elif o_market in total_markets and o_sel == "over":
-                            if pre_total_line_dk is None or is_main:
+                            if is_main:
+                                pre_total_line_dk = o_line
+                                pre_total_juice_dk = o_juice
+                            elif is_reasonable_juice and (pre_total_line_dk is None or abs(o_juice - (-110)) < abs((pre_total_juice_dk or 9999) - (-110))):
                                 pre_total_line_dk = o_line
                                 pre_total_juice_dk = o_juice
                         elif o_market in ml_markets and o_sel == "home":
@@ -1026,11 +1045,17 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
 
                     if o_book == "betmgm":
                         if o_market in spread_markets and o_sel == "home":
-                            if pre_spread_line_mgm is None or is_main:
+                            if is_main:
+                                pre_spread_line_mgm = o_line
+                                pre_spread_juice_mgm = o_juice
+                            elif is_reasonable_juice and (pre_spread_line_mgm is None or abs(o_juice - (-110)) < abs((pre_spread_juice_mgm or 9999) - (-110))):
                                 pre_spread_line_mgm = o_line
                                 pre_spread_juice_mgm = o_juice
                         elif o_market in total_markets and o_sel == "over":
-                            if pre_total_line_mgm is None or is_main:
+                            if is_main:
+                                pre_total_line_mgm = o_line
+                                pre_total_juice_mgm = o_juice
+                            elif is_reasonable_juice and (pre_total_line_mgm is None or abs(o_juice - (-110)) < abs((pre_total_juice_mgm or 9999) - (-110))):
                                 pre_total_line_mgm = o_line
                                 pre_total_juice_mgm = o_juice
                         elif o_market in ml_markets and o_sel == "home":
@@ -1038,12 +1063,12 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
                                 pre_ml_mgm = o_juice
 
                     prio = LIVE_BOOK_PRIORITY.get(o_book, 99)
-                    if o_market in spread_markets and o_sel == "home" and o_juice is not None:
-                        if prio < best_spread_prio:
+                    if o_market in spread_markets and o_sel == "home" and is_reasonable_juice:
+                        if prio < best_spread_prio or (is_main and best_spread_juice is None):
                             best_spread_prio = prio
                             best_spread_juice = o_juice
-                    if o_market in total_markets and o_sel == "over" and o_juice is not None:
-                        if prio < best_total_prio:
+                    if o_market in total_markets and o_sel == "over" and is_reasonable_juice:
+                        if prio < best_total_prio or (is_main and best_total_juice is None):
                             best_total_prio = prio
                             best_total_juice = o_juice
                     if o_market in ml_markets and o_sel == "home" and o_juice is not None:

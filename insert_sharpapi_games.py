@@ -335,20 +335,30 @@ def enrich_closing_odds(api_key, event_ids):
                     odds = books[b].get("odds", [])
                     sp_odds = [o for o in odds if o.get("market_type") in ("spread", "run_line", "point_spread") and o.get("selection_type") == "home"]
                     if sp_odds:
-                        main_sp = [o for o in sp_odds if o.get("is_main_line")] or sp_odds
-                        sp_line = float(main_sp[0].get("line") or 0.0)
-                        sp_juice = main_sp[0].get("odds_american")
-                        sp_book = b
+                        main_sp = [o for o in sp_odds if o.get("is_main_line") and -250 <= (o.get("odds_american") or 0) <= 250]
+                        if not main_sp:
+                            main_sp = [o for o in sp_odds if -250 <= (o.get("odds_american") or 0) <= 250]
+                            if main_sp:
+                                main_sp = sorted(main_sp, key=lambda o: abs((o.get("odds_american") or -110) - (-110)))
+                        if main_sp:
+                            sp_line = float(main_sp[0].get("line") or 0.0)
+                            sp_juice = main_sp[0].get("odds_american")
+                            sp_book = b
 
             for b in book_prio:
                 if b in books and tot_line is None:
                     odds = books[b].get("odds", [])
                     tot_odds = [o for o in odds if o.get("market_type") in ("total", "total_runs", "total_points") and o.get("selection_type") == "over"]
                     if tot_odds:
-                        main_tot = [o for o in tot_odds if o.get("is_main_line")] or tot_odds
-                        tot_line = float(main_tot[0].get("line") or 0.0)
-                        tot_juice = main_tot[0].get("odds_american")
-                        tot_book = b
+                        main_tot = [o for o in tot_odds if o.get("is_main_line") and -250 <= (o.get("odds_american") or 0) <= 250]
+                        if not main_tot:
+                            main_tot = [o for o in tot_odds if -250 <= (o.get("odds_american") or 0) <= 250]
+                            if main_tot:
+                                main_tot = sorted(main_tot, key=lambda o: abs((o.get("odds_american") or -110) - (-110)))
+                        if main_tot:
+                            tot_line = float(main_tot[0].get("line") or 0.0)
+                            tot_juice = main_tot[0].get("odds_american")
+                            tot_book = b
 
             for b in book_prio:
                 if b in books and ml_val is None:
