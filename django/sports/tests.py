@@ -1727,6 +1727,95 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertTrue("Evaluating" in res.stdout or "No upcoming" in res.stdout)
 
+    def test_is_three_models_summary_complete(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from check_starting_soon_alerts import is_three_models_summary_complete, get_seconds_to_start
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        # None snapshot returns False
+        self.assertFalse(is_three_models_summary_complete(None))
+
+        # Snapshot with no attempts returns False
+        snap = GameAnalysisSnapshot.objects.create(
+            sports_data_id=999901,
+            market="spread",
+            pick="home",
+        )
+        self.assertFalse(is_three_models_summary_complete(snap))
+
+        # Snapshot with running main models returns False
+        att_openai = ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="openai",
+            status=ModelAnalysisAttempt.STATUS_RUNNING,
+        )
+        self.assertFalse(is_three_models_summary_complete(snap))
+
+        # Snapshot with completed attempts but ongoing placeholder summary returns False
+        att_openai.status = ModelAnalysisAttempt.STATUS_COMPLETE
+        att_openai.score = 8.0
+        att_openai.analysis_text = "Solid pick"
+        att_openai.save()
+
+        att_gemini = ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="gemini",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=8.2,
+            analysis_text="Agree with home side",
+        )
+        att_gpt = ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="gpt_oss",
+            status=ModelAnalysisAttempt.STATUS_COMPLETE,
+            score=7.8,
+            analysis_text="Positive expected value",
+        )
+
+        snap.ai_summary = "• Analysis is currently ongoing. Click the link below to wait for it if you want."
+        snap.save()
+        self.assertFalse(is_three_models_summary_complete(snap))
+        self.assertFalse(is_three_models_summary_complete(snap, summary_text=snap.ai_summary))
+
+        # Snapshot with empty summary returns False
+        snap.ai_summary = ""
+        snap.save()
+        self.assertFalse(is_three_models_summary_complete(snap))
+
+        # Snapshot with completed 3 main models and valid bullet-point summary returns True
+        valid_summary = (
+            "• Home side has strong starting pitching edge in late-season form.\n"
+            "• Road bullpen is depleted following extra-inning game yesterday.\n"
+            "• Line value supported across multiple books."
+        )
+        snap.ai_summary = valid_summary
+        snap.save()
+        self.assertTrue(is_three_models_summary_complete(snap))
+        self.assertTrue(is_three_models_summary_complete(snap, summary_text=valid_summary))
+
+        # If a secondary model (Claude) is still running, 3 main models summary is still True!
+        ModelAnalysisAttempt.objects.create(
+            snapshot=snap,
+            provider="claude",
+            status=ModelAnalysisAttempt.STATUS_RUNNING,
+        )
+        self.assertTrue(is_three_models_summary_complete(snap))
+
+    def test_get_seconds_to_start(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from check_starting_soon_alerts import get_seconds_to_start
+        from django.utils import timezone
+        import datetime
+
+        now = timezone.now()
+        in_10m = now + datetime.timedelta(minutes=10)
+        secs = get_seconds_to_start(in_10m, now)
+        self.assertAlmostEqual(secs, 600.0, delta=2.0)
+
+        # Safe fallback for None or invalid values
+        self.assertEqual(get_seconds_to_start(None), 0.0)
+        self.assertEqual(get_seconds_to_start("not-a-date"), 0.0)
+
     def test_team_total_alert_block_kit_parsing_and_actions(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import parse_alert_line, build_alert_blocks
