@@ -30,6 +30,14 @@ import requests
 import psycopg2
 
 REPO_DIR = Path(__file__).resolve().parent
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+try:
+    from mlb_team_map import normalize_mlb_team
+except ImportError:
+    normalize_mlb_team = None
+
 TODAYS_SPLITS_DIR = REPO_DIR / "todays_splits"
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
@@ -134,6 +142,10 @@ def get_mlb_code(name):
     """Translate MLB team string to standard 3-letter abbreviation."""
     if not name:
         return ""
+    if normalize_mlb_team:
+        code = normalize_mlb_team(name)
+        if code and len(code) == 3 and code.isupper():
+            return code
     cleaned = clean_team_name(name)
     # Check if already 3-letter abbreviation
     if cleaned.upper() in MLB_TEAMS.values():
@@ -519,98 +531,10 @@ def upsert_game_record(cur, game, dry_run=False):
         return "updated", db_id
 
     else:
-        # Insert brand new game
-        insert_sql = """
-            INSERT INTO sports.data (
-                sport, date, away_team, home_team, dk_id, sharpapi_id, status, start_time_confirmed,
-                tickets_dk, cash_dk, tickets_dk_ml, cash_dk_ml, tickets_dk_t, cash_dk_t,
-                line_spread_dk, line_total_dk, line_moneyline_dk,
-                tickets_circa, cash_circa, tickets_circa_ml, cash_circa_ml, tickets_circa_t, cash_circa_t,
-                tickets_mgm, cash_mgm, tickets_mgm_ml, cash_mgm_ml, tickets_mgm_t, cash_mgm_t,
-                line_spread_mgm, line_total_mgm, line_moneyline_mgm,
-                close_spread_pk, close_total_pk, close_ml_pk,
-                juice_spread, juice_spread_dk, juice_spread_mgm,
-                juice_total, juice_total_dk, juice_total_mgm,
-                juice_moneyline, juice_moneyline_mgm,
-                created_at, modified_at
-            ) VALUES (
-                %s, %s, %s, %s, %s, %s, %s, TRUE,
-                %s, %s, %s, %s, %s, %s,
-                %s, %s, %s,
-                %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s,
-                %s, %s, %s,
-                %s, %s, %s,
-                %s, %s, %s,
-                %s, %s, %s,
-                %s, %s,
-                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-            )
-            ON CONFLICT (home_team, away_team, date) DO UPDATE SET
-                dk_id = COALESCE(EXCLUDED.dk_id, sports.data.dk_id),
-                sharpapi_id = COALESCE(EXCLUDED.sharpapi_id, sports.data.sharpapi_id),
-                status = COALESCE(EXCLUDED.status, sports.data.status),
-                tickets_dk = COALESCE(EXCLUDED.tickets_dk, sports.data.tickets_dk),
-                cash_dk = COALESCE(EXCLUDED.cash_dk, sports.data.cash_dk),
-                tickets_dk_ml = COALESCE(EXCLUDED.tickets_dk_ml, sports.data.tickets_dk_ml),
-                cash_dk_ml = COALESCE(EXCLUDED.cash_dk_ml, sports.data.cash_dk_ml),
-                tickets_dk_t = COALESCE(EXCLUDED.tickets_dk_t, sports.data.tickets_dk_t),
-                cash_dk_t = COALESCE(EXCLUDED.cash_dk_t, sports.data.cash_dk_t),
-                line_spread_dk = COALESCE(EXCLUDED.line_spread_dk, sports.data.line_spread_dk),
-                line_total_dk = COALESCE(EXCLUDED.line_total_dk, sports.data.line_total_dk),
-                line_moneyline_dk = COALESCE(EXCLUDED.line_moneyline_dk, sports.data.line_moneyline_dk),
-                tickets_circa = COALESCE(EXCLUDED.tickets_circa, sports.data.tickets_circa),
-                cash_circa = COALESCE(EXCLUDED.cash_circa, sports.data.cash_circa),
-                tickets_circa_ml = COALESCE(EXCLUDED.tickets_circa_ml, sports.data.tickets_circa_ml),
-                cash_circa_ml = COALESCE(EXCLUDED.cash_circa_ml, sports.data.cash_circa_ml),
-                tickets_circa_t = COALESCE(EXCLUDED.tickets_circa_t, sports.data.tickets_circa_t),
-                cash_circa_t = COALESCE(EXCLUDED.cash_circa_t, sports.data.cash_circa_t),
-                tickets_mgm = COALESCE(EXCLUDED.tickets_mgm, sports.data.tickets_mgm),
-                cash_mgm = COALESCE(EXCLUDED.cash_mgm, sports.data.cash_mgm),
-                tickets_mgm_ml = COALESCE(EXCLUDED.tickets_mgm_ml, sports.data.tickets_mgm_ml),
-                cash_mgm_ml = COALESCE(EXCLUDED.cash_mgm_ml, sports.data.cash_mgm_ml),
-                tickets_mgm_t = COALESCE(EXCLUDED.tickets_mgm_t, sports.data.tickets_mgm_t),
-                cash_mgm_t = COALESCE(EXCLUDED.cash_mgm_t, sports.data.cash_mgm_t),
-                line_spread_mgm = COALESCE(EXCLUDED.line_spread_mgm, sports.data.line_spread_mgm),
-                line_total_mgm = COALESCE(EXCLUDED.line_total_mgm, sports.data.line_total_mgm),
-                line_moneyline_mgm = COALESCE(EXCLUDED.line_moneyline_mgm, sports.data.line_moneyline_mgm),
-                close_spread_pk = COALESCE(sports.data.close_spread_pk, EXCLUDED.close_spread_pk),
-                close_total_pk = COALESCE(sports.data.close_total_pk, EXCLUDED.close_total_pk),
-                close_ml_pk = COALESCE(sports.data.close_ml_pk, EXCLUDED.close_ml_pk),
-                juice_spread = COALESCE(sports.data.juice_spread, EXCLUDED.juice_spread),
-                juice_spread_dk = COALESCE(sports.data.juice_spread_dk, EXCLUDED.juice_spread_dk),
-                juice_spread_mgm = COALESCE(sports.data.juice_spread_mgm, EXCLUDED.juice_spread_mgm),
-                juice_total = COALESCE(sports.data.juice_total, EXCLUDED.juice_total),
-                juice_total_dk = COALESCE(sports.data.juice_total_dk, EXCLUDED.juice_total_dk),
-                juice_total_mgm = COALESCE(sports.data.juice_total_mgm, EXCLUDED.juice_total_mgm),
-                juice_moneyline = COALESCE(sports.data.juice_moneyline, EXCLUDED.juice_moneyline),
-                juice_moneyline_mgm = COALESCE(sports.data.juice_moneyline_mgm, EXCLUDED.juice_moneyline_mgm),
-                modified_at = CURRENT_TIMESTAMP
-            RETURNING id;
-        """
-        dk_sp_j = game["juice_spread"] if game["juice_spread_book"] == "draftkings" else None
-        mgm_sp_j = game["juice_spread"] if game["juice_spread_book"] == "betmgm" else None
-        dk_tot_j = game["juice_total"] if game["juice_total_book"] == "draftkings" else None
-        mgm_tot_j = game["juice_total"] if game["juice_total_book"] == "betmgm" else None
-        mgm_ml_j = game["juice_moneyline"] if game["juice_ml_book"] == "betmgm" else None
-
-        params = (
-            sport, game_date, away_team, home_team, incoming_dk_id, incoming_sharpapi_id, game["status"],
-            game["tickets_dk"], game["cash_dk"], game["tickets_dk_ml"], game["cash_dk_ml"], game["tickets_dk_t"], game["cash_dk_t"],
-            game["line_spread_dk"], game["line_total_dk"], game["line_moneyline_dk"],
-            game["tickets_circa"], game["cash_circa"], game["tickets_circa_ml"], game["cash_circa_ml"], game["tickets_circa_t"], game["cash_circa_t"],
-            game["tickets_mgm"], game["cash_mgm"], game["tickets_mgm_ml"], game["cash_mgm_ml"], game["tickets_mgm_t"], game["cash_mgm_t"],
-            game["line_spread_mgm"], game["line_total_mgm"], game["line_moneyline_mgm"],
-            game["line_spread_dk"], game["line_total_dk"], game["line_moneyline_dk"],
-            game["juice_spread"], dk_sp_j, mgm_sp_j,
-            game["juice_total"], dk_tot_j, mgm_tot_j,
-            game["juice_moneyline"], mgm_ml_j
-        )
-        if not dry_run:
-            cur.execute(insert_sql, params)
-            new_id = cur.fetchone()[0]
-            return "inserted", new_id
-        return "inserted", -1
+        # SharpAPI is strictly UPDATE ONLY per the Golden Ingestion Rule.
+        # NEVER insert new games into sports.data; games must be seeded exclusively by update_dk_circa_browser.py
+        print(f"  [SharpAPI] Skipping {sport}: {away_team} @ {home_team} (No match in sports.data; SharpAPI is UPDATE-only per Golden Ingestion Rule)")
+        return "skipped_no_match", None
 
 
 def insert_sharpapi_games_for_date(target_date=None, target_sport=None, dry_run=False):

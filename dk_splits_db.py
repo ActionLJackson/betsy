@@ -1,7 +1,18 @@
-"""Shared PostgreSQL writes for DraftKings/VSiN betting-split monitors."""
-
 import datetime as dt
+import os
+from pathlib import Path
 import re
+import sys
+
+REPO_DIR = Path(__file__).resolve().parent
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+try:
+    from mlb_team_map import normalize_mlb_team, mlb_team_aliases
+except ImportError:
+    normalize_mlb_team = None
+    mlb_team_aliases = None
 
 
 DK_LINE_SCHEMA_STATEMENTS = (
@@ -212,15 +223,14 @@ def upsert_dk_game(cursor, **values):
     """Update by stable DK ID/date matchup, or insert a newly discovered game."""
     sport = (values.get('sport') or '').upper()
     if sport in ('MLB', 'BASEBALL'):
-        try:
-            from mlb_team_map import normalize_mlb_team, mlb_team_aliases
+        if normalize_mlb_team and mlb_team_aliases:
             a_norm = normalize_mlb_team(values.get('away_team'))
             h_norm = normalize_mlb_team(values.get('home_team'))
             values['away_team'] = a_norm
             values['home_team'] = h_norm
             values['away_aliases'] = mlb_team_aliases(a_norm)
             values['home_aliases'] = mlb_team_aliases(h_norm)
-        except Exception:
+        else:
             values.setdefault('away_aliases', [values.get('away_team')])
             values.setdefault('home_aliases', [values.get('home_team')])
     else:

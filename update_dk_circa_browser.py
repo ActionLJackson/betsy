@@ -80,7 +80,16 @@ def translate_team_name(name, mapping):
     return mapping.get(name, name)
 
 
+from mlb_team_map import normalize_mlb_team
+
+
 def translate_team_name_to_code(team_name):
+    if not team_name:
+        return ""
+    norm = normalize_mlb_team(team_name)
+    if norm and len(norm) == 3 and norm.isupper():
+        return norm
+
     teams = {
         "Atlanta Braves": "ATL", "Arizona Diamondbacks": "ARI", "Chicago Cubs": "CHC",
         "Cincinnati Reds": "CIN", "San Francisco Giants": "SFO", "Houston Astros": "HOU",
@@ -136,7 +145,7 @@ def standardize_team_name(team_name, sport_id):
     if sport_id in ["NFL", "NBA"]:
         return team_name.split()[-1]
     elif sport_id == "MLB":
-        return translate_team_name_to_code(team_name)
+        return normalize_mlb_team(team_name)
     elif sport_id == "NHL":
         return team_name.split()[0]
     elif sport_id in ["UFC", "MMA"]:
