@@ -164,7 +164,35 @@ Gametime injury rating snapshots per team.
 
 ---
 
-### 6. `temp.picks` (VSiN Active Expert Picks)
+### 6. `sports.health_grades` (Team Health Historical Season/Week Snapshots)
+Historical weekly injury grades and unit health breakdown per team.
+* **Primary Key**: `id` (int sequence)
+* **Unique Constraint**: `(season, week, team)`
+* **Foreign Key**: `sports_data_id` -> `sports.data(id) ON DELETE SET NULL`
+* **Columns**:
+  - `id` (int PK), `sports_data_id` (int FK)
+  - `season` (int), `week` (int), `team` (varchar(10))
+  - `team_overall`, `offense`, `defense` (numeric(5,2))
+  - Unit breakdown: `run_offense`, `pass_catchers`, `pass_offense`, `oline_run`, `oline_pass` (numeric(5,2))
+  - Defense breakdown: `pass_defense`, `run_defense`, `dline_run`, `dline_pass`, `linebackers_run`, `linebackers_pass`, `secondary_pass`, `cornerbacks` (numeric(5,2))
+  - `created_at`, `modified_at` (timestamptz default now())
+
+---
+
+### 7. `sports.predictions` (AI & Algorithmic Game Predictions)
+Stores model-level predictions, win probabilities, or projected spreads/totals for games.
+* **Primary Key**: `id` (int sequence)
+* **Unique Constraint**: `(game_id, model_id)`
+* **Foreign Key / Link**: `game_id` corresponds to `sports.data.id`
+* **Columns**:
+  - `id` (int PK), `game_id` (int)
+  - `prediction` (double precision: projected margin, score, or probability)
+  - `model_name` (text), `model_type` (int), `model_id` (int), `model_class` (text)
+  - `training_file` (text), `ai_summary` (text)
+
+---
+
+### 8. `temp.picks` (VSiN Active Expert Picks)
 Scraped from VSiN active picks page (`refresh_vsin_picks_with_slack`) and enriched with multi-model AI evaluation scores.
 * **Primary Key / Unique**: `mid` (int UNIQUE: VSiN pick market/bet ID)
 * **Columns**:
@@ -179,5 +207,16 @@ Scraped from VSiN active picks page (`refresh_vsin_picks_with_slack`) and enrich
     - `prediction_grok_text`, `prediction_kimi_text`, `prediction_gpt_oss_text`
     - `ai_summary` (text)
   - `created_at`, `modified_at` (timestamptz)
+
+---
+
+### 9. `temp.rd` (Research & Decision Scoring Scratch Table)
+Scratch table for rotation-level multi-signal aggregates (sharp action, systems, expert consensus).
+* **Primary Key**: `rot` (int PK, sequence `temp.rd_rot_seq`)
+* **Columns**:
+  - `rot` (int PK)
+  - `gap_a` (int), `sharp` (int), `bigmoney` (int), `prosystems` (int), `model` (int), `experts` (int)
+  - `type` (int), `big_bet` (double precision)
+
 
 
