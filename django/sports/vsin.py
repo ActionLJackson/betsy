@@ -999,7 +999,7 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
     spec = next((sp for sp in MARKET_SPECS if sp["key"] == market), None)
     line_val = first_present(game_ctx, spec["line_fields"], market) if spec and game_ctx else None
     if line_val is None and game_ctx:
-        p_text = markdown_row.get("pick_text") or (pick_obj.pick_text if pick_obj else "") or ""
+        p_text = markdown_row.get("pick_text") or (getattr(db_pick, "pick_text", "") if db_pick else "") or row.get("pick_text") or ""
         if market in ("total", "team_total", "tt"):
             m = re.search(r'(?:over|under)\s+([\d.]+)', p_text, re.I)
             if m:
