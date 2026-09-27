@@ -1492,9 +1492,16 @@ def betsy_picks(request):
 
     snapshots = list(snaps_qs)
 
-    # Pick latest snapshot per (sports_data_id, market)
+    # Pick latest snapshot per (sports_data_id, market) that has a completed OpenAI score
     latest_snaps = {}
     for s in snapshots:
+        # Snapshots without a completed OpenAI score are not eligible and were never alerted
+        openai_completed = any(
+            a.provider == "openai" and a.status == "complete" and a.score is not None
+            for a in s.attempts.all()
+        )
+        if not openai_completed:
+            continue
         key = (s.sports_data_id, s.market)
         if key not in latest_snaps:
             latest_snaps[key] = s
@@ -1523,6 +1530,11 @@ def betsy_picks(request):
             continue
 
         attempts = {a.provider: a for a in snap.attempts.all() if a.status == "complete" and a.score is not None}
+
+        # Picks that don't have an openai score because it errored out are not eligible for this view
+        openai_att = attempts.get("openai")
+        if not openai_att or openai_att.score is None:
+            continue
 
         # Strictly average the 3 main models: Gemini, OpenAI, GPT-OSS (Claude fallback if GPT-OSS is 5.0)
         scores_dict = {}

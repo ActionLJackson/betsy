@@ -4627,6 +4627,41 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("Aug 30", content)
         self.assertIn("7:05 PM ET", content)
 
+    def test_betsy_picks_excludes_snapshots_without_openai_score(self):
+        from django.db import connection
+        from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
+
+        # Insert game into sports.data
+        with connection.cursor() as cur:
+            cur.execute("""
+                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, cover_t, home_score, away_score)
+                VALUES (999903, 'Braves', 'Mets', 'MLB', '2026-08-30 19:10:00', true, 'over', 5.0, 3.0)
+                ON CONFLICT (id) DO UPDATE SET is_final = true, cover_t = 'over';
+            """)
+
+        # Create GameAnalysisSnapshot for total over
+        snap_errored_openai = GameAnalysisSnapshot.objects.create(
+            sports_data_id=999903,
+            market="total",
+            pick="over",
+            selection_text="Mets @ Braves - OVER (8.0)",
+            context_hash="hash_999903",
+            context_markdown="Context",
+        )
+
+        # Gemini and GPT-OSS completed with high scores, but OpenAI errored out
+        ModelAnalysisAttempt.objects.create(snapshot=snap_errored_openai, provider="gemini", status="complete", score=8.8)
+        ModelAnalysisAttempt.objects.create(snapshot=snap_errored_openai, provider="gpt_oss", status="complete", score=8.4)
+        ModelAnalysisAttempt.objects.create(snapshot=snap_errored_openai, provider="openai", status="failed", score=None)
+
+        self.client.force_login(self.vip_user)
+        resp = self.client.get(reverse("betsy_picks") + "?days=30")
+        self.assertEqual(resp.status_code, 200)
+
+        content = resp.content.decode("utf-8")
+        # Snapshots without completed OpenAI scores must be excluded
+        self.assertNotIn("Mets @ Braves", content)
+
     def test_betsy_picks_public_paid_hides_model_names(self):
         from django.db import connection
         from sports.models import GameAnalysisSnapshot, ModelAnalysisAttempt
