@@ -64,10 +64,31 @@ def archive_unlinked_tennis(conn=None, dry_run=False, verbose=True):
                       AND (pk_id IS NULL OR trim(pk_id) = '')
                     RETURNING *
                 )
-                INSERT INTO sports.tennis
+                INSERT INTO sports.tennis AS t
                 SELECT * FROM moved
-                ON CONFLICT (id) DO UPDATE SET
-                    modified_at = EXCLUDED.modified_at;
+                ON CONFLICT (home_team, away_team, date) DO UPDATE SET
+                    tickets_dk = COALESCE(EXCLUDED.tickets_dk, t.tickets_dk),
+                    tickets_dk_t = COALESCE(EXCLUDED.tickets_dk_t, t.tickets_dk_t),
+                    tickets_dk_ml = COALESCE(EXCLUDED.tickets_dk_ml, t.tickets_dk_ml),
+                    cash_dk = COALESCE(EXCLUDED.cash_dk, t.cash_dk),
+                    cash_dk_t = COALESCE(EXCLUDED.cash_dk_t, t.cash_dk_t),
+                    cash_dk_ml = COALESCE(EXCLUDED.cash_dk_ml, t.cash_dk_ml),
+                    tickets_circa = COALESCE(EXCLUDED.tickets_circa, t.tickets_circa),
+                    tickets_circa_t = COALESCE(EXCLUDED.tickets_circa_t, t.tickets_circa_t),
+                    tickets_circa_ml = COALESCE(EXCLUDED.tickets_circa_ml, t.tickets_circa_ml),
+                    cash_circa = COALESCE(EXCLUDED.cash_circa, t.cash_circa),
+                    cash_circa_t = COALESCE(EXCLUDED.cash_circa_t, t.cash_circa_t),
+                    cash_circa_ml = COALESCE(EXCLUDED.cash_circa_ml, t.cash_circa_ml),
+                    tickets_sbd = COALESCE(EXCLUDED.tickets_sbd, t.tickets_sbd),
+                    cash_sbd = COALESCE(EXCLUDED.cash_sbd, t.cash_sbd),
+                    dk_id = COALESCE(EXCLUDED.dk_id, t.dk_id),
+                    sbd_id = COALESCE(EXCLUDED.sbd_id, t.sbd_id),
+                    home_score = COALESCE(EXCLUDED.home_score, t.home_score),
+                    away_score = COALESCE(EXCLUDED.away_score, t.away_score),
+                    is_final = COALESCE(EXCLUDED.is_final, t.is_final),
+                    status = COALESCE(EXCLUDED.status, t.status),
+                    status_updated_at = COALESCE(EXCLUDED.status_updated_at, t.status_updated_at),
+                    modified_at = NOW();
             """)
             moved_count = cur.rowcount
             conn.commit()
