@@ -869,28 +869,8 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
 
         db_row = match_game_in_db(cur, sport, raw_away, raw_home, event_date, eid=eid, translations=translations)
         if not db_row:
-            # Auto-insert missing games for today's date if not in DB
-            if event_date == (target_date or today_str):
-                ins_away = get_mlb_code(raw_away) if sport == "MLB" else clean_team_name(raw_away)
-                ins_home = get_mlb_code(raw_home) if sport == "MLB" else clean_team_name(raw_home)
-                synth_dk_id = f"{event_date.replace('-', '')}{sport}S{int(time.time() * 1000) % 100000:05d}"
-                try:
-                    cur.execute("""
-                        INSERT INTO sports.data (
-                            sport, date, away_team, home_team, dk_id, sharpapi_id, is_final, start_time_confirmed, created_at, modified_at
-                        ) VALUES (%s, %s::timestamp, %s, %s, %s, %s, FALSE, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                        ON CONFLICT (home_team, away_team, date) DO UPDATE SET sharpapi_id = EXCLUDED.sharpapi_id
-                        RETURNING id, sport, date::date, away_team, home_team, dk_id;
-                    """, (sport, f"{event_date} 19:00:00", ins_away, ins_home, synth_dk_id, eid))
-                    db_row = cur.fetchone()
-                    if db_row:
-                        print(f"  ✨ [AUTO-INSERT] #{db_row[0]} ({sport}) {ins_away} @ {ins_home} on {event_date} (eid: {eid})")
-                except Exception as ins_exc:
-                    print(f"  ⚠️ Auto-insert notice: {ins_exc}")
-
-            if not db_row:
-                print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
-                continue
+            print(f"  [MISS] [{book.upper()}] {eid} | {raw_away} @ {raw_home} on {event_date}")
+            continue
 
         db_id, db_sport, db_date, db_away, db_home, db_dk_id = db_row
         matched_ids.add(db_id)
@@ -920,46 +900,32 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         ml_tix = to_percentage_int(ml_bets_away)
 
         if book == "draftkings":
+            # Per user instruction: Do NOT update DK splits from SharpAPI (VSiN browser feed is canonical).
+            # Only record sharpapi_id for odds/juice linkage.
             query = """
                 UPDATE sports.data
-                SET tickets_dk = COALESCE(%s, tickets_dk),
-                    cash_dk = COALESCE(%s, cash_dk),
-                    tickets_dk_ml = COALESCE(%s, tickets_dk_ml),
-                    cash_dk_ml = COALESCE(%s, cash_dk_ml),
-                    tickets_dk_t = COALESCE(%s, tickets_dk_t),
-                    cash_dk_t = COALESCE(%s, cash_dk_t),
-                    line_spread_dk = COALESCE(%s, line_spread_dk),
-                    line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
-                    line_total_dk = COALESCE(%s, line_total_dk),
-                    sharpapi_id = COALESCE(sharpapi_id, %s),
+                SET sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
-                WHERE id = %s;
+                WHERE id = %s AND (sharpapi_id IS NULL OR sharpapi_id = '');
             """
-            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
-                      home_spread_line, home_ml_line, total_line, eid, db_id)
             if not dry_run:
-                cur.execute(query, params)
+                cur.execute(query, (eid, db_id))
             updated_counts["draftkings"] += 1
-            print(f"  [UPDATE DK] #{db_id} ({db_sport}) {db_away} @ {db_home} | ML: {ml_tix}%/{ml_cash}% | Spread: {sp_tix}%/{sp_cash}% | Total: {tot_tix}%/{tot_cash}%")
+            print(f"  [LINK DK] #{db_id} ({db_sport}) {db_away} @ {db_home} (sharpapi_id: {eid})")
 
         elif book == "circa":
+            # Per user instruction: Do NOT update Circa splits from SharpAPI (VSiN browser feed is canonical).
+            # Only record sharpapi_id for odds/juice linkage.
             query = """
                 UPDATE sports.data
-                SET tickets_circa = COALESCE(%s, tickets_circa),
-                    cash_circa = COALESCE(%s, cash_circa),
-                    tickets_circa_ml = COALESCE(%s, tickets_circa_ml),
-                    cash_circa_ml = COALESCE(%s, cash_circa_ml),
-                    tickets_circa_t = COALESCE(%s, tickets_circa_t),
-                    cash_circa_t = COALESCE(%s, cash_circa_t),
-                    sharpapi_id = COALESCE(sharpapi_id, %s),
+                SET sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
-                WHERE id = %s;
+                WHERE id = %s AND (sharpapi_id IS NULL OR sharpapi_id = '');
             """
-            params = (sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash, eid, db_id)
             if not dry_run:
-                cur.execute(query, params)
+                cur.execute(query, (eid, db_id))
             updated_counts["circa"] += 1
-            print(f"  [UPDATE Circa] #{db_id} ({db_sport}) {db_away} @ {db_home} | ML: {ml_tix}%/{ml_cash}% | Spread: {sp_tix}%/{sp_cash}% | Total: {tot_tix}%/{tot_cash}%")
+            print(f"  [LINK Circa] #{db_id} ({db_sport}) {db_away} @ {db_home} (sharpapi_id: {eid})")
 
         elif book == "betmgm":
             query = """
