@@ -1939,6 +1939,62 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertIsNotNone(view_btn)
         self.assertEqual(view_btn["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
 
+    def test_health_decision_tree_alert_block_kit(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks
+
+        msg = (
+            "🌳 🏥 HEALTH DECISION TREE ALERT!: 8:20 PM NFL Take Broncos (+1.5 Points) against  "
+            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)> "
+            "matchup: Rams @ Broncos volume: $3,746,407 avg_cash: 41% avg_tickets: 59% ai_score: 6.4/10 "
+            "ai_summary: • Denver holds significant physical and situational advantages at Mile High.\n"
+            "• Sean Payton faces longtime rival Sean McVay with peak schematic motivation. "
+            "url: https://betsy.gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3 "
+            "vsin: Arthur DiCesare: Broncos (+2.5) (-110) | Zachary Cohen: Money Line - Broncos (+127) [ 1.5 units ]"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["sport"], "NFL")
+        self.assertEqual(parsed["gametime"], "8:20 PM")
+        self.assertEqual(parsed["instruction"], "Take Broncos (+1.5 Points) against")
+        self.assertEqual(parsed["matchup"], "Rams @ Broncos")
+        self.assertEqual(parsed["volume"], "$3,746,407")
+        self.assertEqual(parsed["avg_cash"], "41%")
+        self.assertEqual(parsed["avg_tickets"], "59%")
+        self.assertEqual(parsed["ai_score"], "6.4/10")
+        self.assertIn("Denver holds significant physical", parsed["ai_summary"])
+        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/1f3bd9cc-18de-441b-aeed-05ea2d97ffd3")
+
+        blocks = build_alert_blocks(msg, channel_name="betsy-knn")
+        self.assertEqual(len(blocks), 5)
+
+        # Header block
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "🌳 🏥 Health Decision Tree Alert")
+
+        # Card section
+        card_text = blocks[1]["text"]["text"]
+        self.assertIn("Take *Broncos (+1.5 Points)*", card_text)
+        self.assertNotIn("Take *Broncos (+1.5 Points)* against", card_text)
+        self.assertIn("*Matchup:* Rams @ Broncos", card_text)
+        self.assertIn("Time: 8:20 PM", card_text)
+        self.assertIn("*Threshold:* <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|🏈 🏥 Health Underdog (84% Win)>", card_text)
+
+        # Analysis section
+        analysis_text = blocks[2]["text"]["text"]
+        self.assertIn("*Average AI & Analysis:* 6.4/10", analysis_text)
+        self.assertIn("Denver holds significant physical", analysis_text)
+
+        # VSiN section
+        vsin_text = blocks[3]["text"]["text"]
+        self.assertIn("*⚡ VSiN Picks:*", vsin_text)
+        self.assertIn("Arthur DiCesare", vsin_text)
+
+        # Actions block: check clone to sport button for betsy-knn
+        act_block = blocks[4]
+        self.assertEqual(act_block["type"], "actions")
+        clone_btn = next((e for e in act_block["elements"] if "Post to #nfl" in e["text"]["text"]), None)
+        self.assertIsNotNone(clone_btn)
+
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import parse_alert_line, build_alert_blocks, format_vsin_picks_alert

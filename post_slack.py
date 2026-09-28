@@ -321,6 +321,10 @@ def parse_alert_line(line):
         "⚽ SOCCER ML ALERT:",
         "SOCCER ML ALERT!:",
         "SOCCER ML ALERT:",
+        "🌳 🏥 HEALTH DECISION TREE ALERT!:",
+        "🌳 🏥 HEALTH DECISION TREE ALERT:",
+        "HEALTH DECISION TREE ALERT!:",
+        "HEALTH DECISION TREE ALERT:",
         "🌳 🎾 DECISION TREE ALERT!:",
         "🌳 🎾 DECISION TREE ALERT:",
         "🌳 DECISION TREE ALERT!:",
@@ -338,6 +342,14 @@ def parse_alert_line(line):
         if cleaned.startswith(prefix):
             cleaned = cleaned[len(prefix):].strip()
             break
+
+    # Strip any dynamic emoji/word combination prefix ending in ALERT!:, ALERT:, WARNING:, REPORT:, or ANALYSIS:
+    cleaned = re.sub(
+        r"^(?:(?:🌳|🌲|🏥|🎾|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|SOCCER\s+ML\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS)!\s*:\s*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
 
     parsed = {
         "raw": line,
@@ -366,7 +378,7 @@ def parse_alert_line(line):
     }
 
     line_match = re.match(
-        r"^(?P<signals>(?::[a-z0-9_+-]+:\s*)*)"
+        r"^(?P<signals>(?:(?::[a-z0-9_+-]+:|[\U00010000-\U0010ffff\u2600-\u27bf])\s*)*)"
         r"(?:(?P<gametime>\d{1,2}:\d{2}\s+[AP]M|Soon|[0-9]{1,2}:[0-9]{2})\s+)?"
         r"(?:(?P<sport>(?!Take\b|VSiN\b)[A-Za-z0-9_+-]+)\s+)?"
         r"(?P<rest>.+)$",
@@ -773,6 +785,10 @@ def split_alert_message(message):
         ("⚽ SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
         ("SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
         ("SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
+        ("🌳 🏥 HEALTH DECISION TREE ALERT!:", "🌳 🏥 Health Decision Tree Alert!"),
+        ("🌳 🏥 HEALTH DECISION TREE ALERT:", "🌳 🏥 Health Decision Tree Alert!"),
+        ("HEALTH DECISION TREE ALERT!:", "🌳 🏥 Health Decision Tree Alert!"),
+        ("HEALTH DECISION TREE ALERT:", "🌳 🏥 Health Decision Tree Alert!"),
         ("🌳 🎾 DECISION TREE ALERT!:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 🎾 DECISION TREE ALERT:", "🌳 🎾 Tennis Decision Tree Alert!"),
         ("🌳 DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
@@ -797,7 +813,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER|🌳|🌲|🏥|HEALTH|DECISION\s+TREE)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -975,6 +991,12 @@ def build_alert_blocks(message, channel_name=None):
     is_live_in_play = bool(
         re.search(r"\b(?:live\s*in-?play)\b|⚡", message, re.IGNORECASE)
     )
+    is_health_decision_tree = bool(
+        re.search(r"\b(?:health\s*decision\s*tree)\b|🏥", message, re.IGNORECASE)
+    )
+    is_tennis_decision_tree = bool(
+        re.search(r"\b(?:tennis\s*decision\s*tree)\b|🎾", message, re.IGNORECASE)
+    )
     is_decision_tree = bool(
         re.search(r"\b(?:decision\s*tree|dt|leaf)\b|🌳|🌲", message, re.IGNORECASE)
     )
@@ -992,6 +1014,24 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "⚡ Live In-Play Analysis",
+                "emoji": True,
+            },
+        })
+    elif is_health_decision_tree:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🌳 🏥 Health Decision Tree Alert",
+                "emoji": True,
+            },
+        })
+    elif is_tennis_decision_tree:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🌳 🎾 Tennis Decision Tree Alert",
                 "emoji": True,
             },
         })
@@ -1190,7 +1230,7 @@ def main(argv=None):
         )
     else:
         is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
-            "🌳", "🌲", "DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
+            "🌳", "🌲", "🏥", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
             "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT",
             "⚽", "SOCCER ML ALERT"
         )))
