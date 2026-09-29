@@ -81,6 +81,7 @@ def translate_team_name(name, mapping):
 
 
 from mlb_team_map import normalize_mlb_team
+from nhl_team_map import normalize_nhl_team
 
 
 def translate_team_name_to_code(team_name):
@@ -147,7 +148,7 @@ def standardize_team_name(team_name, sport_id):
     elif sport_id == "MLB":
         return normalize_mlb_team(team_name)
     elif sport_id == "NHL":
-        return team_name.split()[0]
+        return normalize_nhl_team(team_name)
     elif sport_id in ["UFC", "MMA"]:
         # Circa uses all uppercase names like BRIAN ORTEGA -> title case for DB matching
         if team_name.isupper():

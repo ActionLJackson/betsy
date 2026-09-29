@@ -23,6 +23,11 @@ from dotenv import dotenv_values
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
 
+try:
+    from nhl_team_map import normalize_nhl_team
+except ImportError:
+    normalize_nhl_team = None
+
 # MLB Team translation map (Full names -> 3-letter codes)
 MLB_TEAMS = {
     "Atlanta Braves": "ATL", "Arizona Diamondbacks": "ARI", "Chicago Cubs": "CHC",
@@ -270,6 +275,9 @@ def match_game_in_db(cur, sport, away_team, home_team, event_date, eid=None, tra
     if norm_sport == "MLB":
         m_away = get_mlb_code(away_team)
         m_home = get_mlb_code(home_team)
+    elif norm_sport in ("NHL", "HOCKEY") and normalize_nhl_team:
+        m_away = normalize_nhl_team(away_team)
+        m_home = normalize_nhl_team(home_team)
     else:
         m_away = clean_team_name(away_team)
         m_home = clean_team_name(home_team)
@@ -718,6 +726,12 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
                 if sport == "MLB":
                     m_a = get_mlb_code(e_a)
                     m_h = get_mlb_code(e_h)
+                    if (m_a == away and m_h == home) or (away in e_a and home in e_h):
+                        matched_eid = eid
+                        break
+                elif sport == "NHL" and normalize_nhl_team:
+                    m_a = normalize_nhl_team(e_a)
+                    m_h = normalize_nhl_team(e_h)
                     if (m_a == away and m_h == home) or (away in e_a and home in e_h):
                         matched_eid = eid
                         break

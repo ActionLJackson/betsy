@@ -14,6 +14,12 @@ except ImportError:
     normalize_mlb_team = None
     mlb_team_aliases = None
 
+try:
+    from nhl_team_map import normalize_nhl_team, nhl_team_aliases
+except ImportError:
+    normalize_nhl_team = None
+    nhl_team_aliases = None
+
 
 DK_LINE_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_spread_dk double precision",
@@ -77,8 +83,8 @@ WITH candidate AS (
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
         dk_id = COALESCE(%(dk_id)s, target.dk_id),
         sport = COALESCE(NULLIF(target.sport, ''), %(sport)s),
-        away_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) = 'MLB' THEN %(away_team)s ELSE target.away_team END,
-        home_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) = 'MLB' THEN %(home_team)s ELSE target.home_team END
+        away_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(away_team)s ELSE target.away_team END,
+        home_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(home_team)s ELSE target.home_team END
     FROM candidate
     WHERE target.id = candidate.id
     RETURNING target.id
@@ -230,6 +236,17 @@ def upsert_dk_game(cursor, **values):
             values['home_team'] = h_norm
             values['away_aliases'] = mlb_team_aliases(a_norm)
             values['home_aliases'] = mlb_team_aliases(h_norm)
+        else:
+            values.setdefault('away_aliases', [values.get('away_team')])
+            values.setdefault('home_aliases', [values.get('home_team')])
+    elif sport in ('NHL', 'HOCKEY'):
+        if normalize_nhl_team and nhl_team_aliases:
+            a_norm = normalize_nhl_team(values.get('away_team'))
+            h_norm = normalize_nhl_team(values.get('home_team'))
+            values['away_team'] = a_norm
+            values['home_team'] = h_norm
+            values['away_aliases'] = nhl_team_aliases(a_norm)
+            values['home_aliases'] = nhl_team_aliases(h_norm)
         else:
             values.setdefault('away_aliases', [values.get('away_team')])
             values.setdefault('home_aliases', [values.get('home_team')])
