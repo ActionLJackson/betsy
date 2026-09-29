@@ -89,8 +89,8 @@ def qualifying_candidates(context, gap_threshold=50, min_sources=2):
     sport_upper = sport_name.upper()
     is_soccer = sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC")
     for market in row["markets"]:
-        is_soc_ml = is_soccer and market["key"] == "moneyline"
-        req_sources = 1 if is_soc_ml else min_sources
+        is_soc_qual = is_soccer and market["key"] in ("moneyline", "spread", "total")
+        req_sources = 1 if is_soc_qual else min_sources
         directional_gaps = [
             float(source["gap"])
             for source in market["sources"]
@@ -101,8 +101,8 @@ def qualifying_candidates(context, gap_threshold=50, min_sources=2):
         if len({gap > 0 for gap in directional_gaps}) != 1:
             continue
         combined_gap = float(market["combined_gap"])
-        thresh = 25.0 if is_soc_ml else gap_threshold
-        if is_soc_ml:
+        thresh = 25.0 if is_soc_qual else gap_threshold
+        if is_soc_qual:
             if abs(combined_gap) < thresh or not market["sharp_pick"]:
                 continue
         else:

@@ -1413,6 +1413,18 @@ def is_actionable_game(r, window_minutes=30, now=None):
         if soc_ml_gap is not None and abs(soc_ml_gap) >= 25:
             return True
 
+    # Soccer Spread trigger (abs(gap) >= 25)
+    if is_soccer and spread_m:
+        soc_sp_gap = spread_m.get("combined_gap")
+        if soc_sp_gap is not None and abs(soc_sp_gap) >= 25:
+            return True
+
+    # Soccer Total trigger (abs(gap) >= 25)
+    if is_soccer and total_m:
+        soc_tot_gap = total_m.get("combined_gap")
+        if soc_tot_gap is not None and abs(soc_tot_gap) >= 25:
+            return True
+
     # Trigger 1: Side avg > 25.0 (min 2 sources)
     if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
         return True

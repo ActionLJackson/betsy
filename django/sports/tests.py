@@ -1939,6 +1939,58 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertIsNotNone(view_btn)
         self.assertEqual(view_btn["url"], "https://betsy.gpt-bet.com/betsy/analysis/30aa3ab8-6252-429c-b57e-7101209d65cf")
 
+    def test_soccer_spread_alert_block_kit(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks
+
+        msg = (
+            "⚽ SOCCER SPREAD ALERT!: 2:45 PM SOC Take Spain (-2 Goals) against Croatia "
+            "threshold: Soccer Spread Gap: 31 (>=25, 1 source) "
+            "matchup: Croatia @ Spain avg_cash: 98% avg_tickets: 67% "
+            "ai_summary: • Spain holds dominant possession and tactical edge.\n"
+            "url: https://betsy.gpt-bet.com/betsy/analysis/soc-spread-test"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["sport"], "SOC")
+        self.assertEqual(parsed["gametime"], "2:45 PM")
+        self.assertEqual(parsed["matchup"], "Croatia @ Spain")
+        self.assertEqual(parsed["avg_cash"], "98%")
+        self.assertEqual(parsed["avg_tickets"], "67%")
+        self.assertEqual(parsed["url"], "https://betsy.gpt-bet.com/betsy/analysis/soc-spread-test")
+
+        blocks = build_alert_blocks(msg, channel_name="world-cup")
+        self.assertGreaterEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "⚽ Soccer Spread Alert")
+        card_text = blocks[1]["text"]["text"]
+        self.assertIn("Spain", card_text)
+        self.assertIn("-2 Goals", card_text)
+
+    def test_soccer_total_alert_block_kit(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks
+
+        msg = (
+            "⚽ SOCCER TOTAL ALERT!: 2:45 PM SOC Take OVER 3 Goals in Turkey vs Italy "
+            "threshold: Soccer Total Gap: 33 (>=25, 1 source) "
+            "matchup: Italy @ Turkey avg_cash: 100% avg_tickets: 67% "
+            "ai_summary: • Strong offensive indicators indicate high tempo.\n"
+            "url: https://betsy.gpt-bet.com/betsy/analysis/soc-total-test"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["sport"], "SOC")
+        self.assertEqual(parsed["gametime"], "2:45 PM")
+        self.assertEqual(parsed["matchup"], "Italy @ Turkey")
+        self.assertEqual(parsed["avg_cash"], "100%")
+        self.assertEqual(parsed["avg_tickets"], "67%")
+
+        blocks = build_alert_blocks(msg, channel_name="world-cup")
+        self.assertGreaterEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "⚽ Soccer Total Alert")
+        card_text = blocks[1]["text"]["text"]
+        self.assertIn("OVER 3 GOALS", card_text)
+
     def test_health_decision_tree_alert_block_kit(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import parse_alert_line, build_alert_blocks
@@ -3943,6 +3995,43 @@ class DKHomeLinesTestCase(TestCase):
         }
         soc_norm = normalize_board_row(soc_board_raw)
         self.assertTrue(is_actionable_game(soc_norm, window_minutes=30, now=now_dt))
+
+        # Test 9: is_actionable_game and qualifying_candidates for soccer with Spread gap >= 25
+        from sports.auto_alerts import qualifying_candidates
+        soc_spread_raw = {
+            "id": 9998,
+            "sport": "SOC",
+            "home_team": "Spain",
+            "away_team": "Croatia",
+            "date": now_dt + timedelta(minutes=15),
+            "line_spread_dk": -2.0,
+            "tickets_dk": 67,
+            "cash_dk": 98,  # gap = -31 (away) >= 25
+            "pk_id": None,
+            "wager_sum": None,
+        }
+        soc_sp_norm = normalize_board_row(soc_spread_raw)
+        self.assertTrue(is_actionable_game(soc_sp_norm, window_minutes=30, now=now_dt))
+        cands_sp = qualifying_candidates(soc_spread_raw)
+        self.assertTrue(any(c.market == "spread" and abs(c.combined_gap) >= 25 for c in cands_sp))
+
+        # Test 10: is_actionable_game and qualifying_candidates for soccer with Total gap >= 25
+        soc_tot_raw = {
+            "id": 9997,
+            "sport": "SOC",
+            "home_team": "Turkey",
+            "away_team": "Italy",
+            "date": now_dt + timedelta(minutes=15),
+            "line_total_dk": 3.0,
+            "tickets_dk_t": 67,
+            "cash_dk_t": 100,  # gap = +33 (over) >= 25
+            "pk_id": None,
+            "wager_sum": None,
+        }
+        soc_tot_norm = normalize_board_row(soc_tot_raw)
+        self.assertTrue(is_actionable_game(soc_tot_norm, window_minutes=30, now=now_dt))
+        cands_tot = qualifying_candidates(soc_tot_raw)
+        self.assertTrue(any(c.market == "total" and abs(c.combined_gap) >= 25 for c in cands_tot))
 
 
 class ParallelModelExecutionTests(TestCase):

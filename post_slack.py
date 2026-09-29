@@ -317,6 +317,14 @@ def update_pick_analysis_db(score_column, text_column, score, analysis_text, sla
 def parse_alert_line(line):
     cleaned = line.strip()
     for prefix in (
+        "⚽ SOCCER SPREAD ALERT!:",
+        "⚽ SOCCER SPREAD ALERT:",
+        "SOCCER SPREAD ALERT!:",
+        "SOCCER SPREAD ALERT:",
+        "⚽ SOCCER TOTAL ALERT!:",
+        "⚽ SOCCER TOTAL ALERT:",
+        "SOCCER TOTAL ALERT!:",
+        "SOCCER TOTAL ALERT:",
         "⚽ SOCCER ML ALERT!:",
         "⚽ SOCCER ML ALERT:",
         "SOCCER ML ALERT!:",
@@ -781,6 +789,14 @@ def split_alert_message(message):
         ("⚡ LIVE IN-PLAY ALERT:", "⚡ Live In-Play Alert"),
         ("LIVE IN-PLAY ANALYSIS!:", "⚡ Live In-Play Analysis!"),
         ("LIVE IN-PLAY ANALYSIS:", "⚡ Live In-Play Analysis"),
+        ("⚽ SOCCER SPREAD ALERT!:", "⚽ Soccer Spread Alert!"),
+        ("⚽ SOCCER SPREAD ALERT:", "⚽ Soccer Spread Alert"),
+        ("SOCCER SPREAD ALERT!:", "⚽ Soccer Spread Alert!"),
+        ("SOCCER SPREAD ALERT:", "⚽ Soccer Spread Alert"),
+        ("⚽ SOCCER TOTAL ALERT!:", "⚽ Soccer Total Alert!"),
+        ("⚽ SOCCER TOTAL ALERT:", "⚽ Soccer Total Alert"),
+        ("SOCCER TOTAL ALERT!:", "⚽ Soccer Total Alert!"),
+        ("SOCCER TOTAL ALERT:", "⚽ Soccer Total Alert"),
         ("⚽ SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
         ("⚽ SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
         ("SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
@@ -1004,7 +1020,7 @@ def build_alert_blocks(message, channel_name=None):
         re.search(r"\b(?:manual\s*analysis)\b|📢|📣", message, re.IGNORECASE)
     )
     is_soccer_alert = bool(
-        re.search(r"\b(?:soccer\s*ml\s*alert|soccer\s*alert)\b|⚽", message, re.IGNORECASE)
+        re.search(r"\b(?:soccer\s*ml\s*alert|soccer\s*spread\s*alert|soccer\s*total\s*alert|soccer\s*alert)\b|⚽", message, re.IGNORECASE)
     )
 
     blocks = []
@@ -1054,11 +1070,18 @@ def build_alert_blocks(message, channel_name=None):
             },
         })
     elif is_soccer_alert:
+        header_text = "⚽ Soccer Alert"
+        if re.search(r"soccer\s*spread\s*alert", message, re.IGNORECASE):
+            header_text = "⚽ Soccer Spread Alert"
+        elif re.search(r"soccer\s*total\s*alert", message, re.IGNORECASE):
+            header_text = "⚽ Soccer Total Alert"
+        elif re.search(r"soccer\s*ml\s*alert", message, re.IGNORECASE):
+            header_text = "⚽ Soccer ML Alert"
         blocks.append({
             "type": "header",
             "text": {
                 "type": "plain_text",
-                "text": "⚽ Soccer ML Alert",
+                "text": header_text,
                 "emoji": True,
             },
         })
@@ -1232,7 +1255,7 @@ def main(argv=None):
         is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
             "🌳", "🌲", "🏥", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
             "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT",
-            "⚽", "SOCCER ML ALERT"
+            "⚽", "SOCCER ML ALERT", "SOCCER SPREAD ALERT", "SOCCER TOTAL ALERT"
         )))
         blocks = build_alert_blocks(message, channel_name=channel_name) if is_alert_msg and message else None
 

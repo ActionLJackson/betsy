@@ -334,6 +334,10 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
         unit = "Games"
     elif sport_upper in ("UFC", "MMA", "BOX", "BOXING") or sport_upper.startswith("UFC") or sport_upper.startswith("BOX"):
         unit = "Rounds"
+    elif sport_upper in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_upper.startswith("SOC") or sport_upper in ("NHL", "HOCKEY") or sport_upper.startswith("NHL"):
+        unit = "Goals"
+    elif sport_upper in ("MLB", "BASEBALL") or sport_upper.startswith("MLB"):
+        unit = "Runs"
     else:
         unit = "Points"
 
@@ -641,6 +645,46 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "pick_key": target_side,
                     "instruction": instruction_str,
                     "detail": f"Soccer ML Gap: {abs(soc_ml_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
+                })
+
+        # Soccer Spread Gap >= 25 (min 1 source)
+        if is_soccer and spread_m:
+            soc_sp_gap = spread_m.get("combined_gap")
+            if soc_sp_gap is not None and abs(soc_sp_gap) >= 25:
+                target_side = "home" if soc_sp_gap > 0 else "away"
+                instruction_str = format_alert_pick_instruction(
+                    "spread", target_side, home, away,
+                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                )
+                soc_src = spread_m.get("source_count", 1)
+                triggers.append({
+                    "type": "soccer_spread_25",
+                    "prefix": "⚽ SOCCER SPREAD ALERT!:",
+                    "key": f"{game_id}_soc_sp_{target_side}_25",
+                    "market_key": "spread",
+                    "pick_key": target_side,
+                    "instruction": instruction_str,
+                    "detail": f"Soccer Spread Gap: {abs(soc_sp_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
+                })
+
+        # Soccer Total Gap >= 25 (min 1 source)
+        if is_soccer and total_m:
+            soc_tot_gap = total_m.get("combined_gap")
+            if soc_tot_gap is not None and abs(soc_tot_gap) >= 25:
+                target_dir = "over" if soc_tot_gap > 0 else "under"
+                instruction_str = format_alert_pick_instruction(
+                    "total", target_dir, home, away,
+                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                )
+                soc_src = total_m.get("source_count", 1)
+                triggers.append({
+                    "type": "soccer_total_25",
+                    "prefix": "⚽ SOCCER TOTAL ALERT!:",
+                    "key": f"{game_id}_soc_tot_{target_dir}_25",
+                    "market_key": "total",
+                    "pick_key": target_dir,
+                    "instruction": instruction_str,
+                    "detail": f"Soccer Total Gap: {abs(soc_tot_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
                 })
 
         # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
@@ -974,7 +1018,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 avg_cash_tot, avg_tix_tot = get_market_averages(r, ["total"])
             elif trig_type == "side":
                 avg_cash_str, avg_tickets_str = get_market_averages(r, ["spread", "moneyline"])
-            elif trig_type in ("total", "spread_74", "ml_74") or trig_type.startswith("vsin_"):
+            elif trig_type in ("total", "spread_74", "ml_74", "soccer_spread_25", "soccer_total_25", "soccer_ml_25") or trig_type.startswith("vsin_"):
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key])
             else:
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key] if m_key else ["spread", "moneyline", "total"])
