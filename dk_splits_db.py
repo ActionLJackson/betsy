@@ -43,7 +43,15 @@ UPSERT_DK_GAME_SQL = """
 WITH candidate AS (
     SELECT existing.id
     FROM sports.data AS existing
-    WHERE (%(dk_id)s IS NOT NULL AND existing.dk_id = %(dk_id)s)
+    WHERE (
+        %(dk_id)s IS NOT NULL
+        AND existing.dk_id = %(dk_id)s
+        AND (
+            existing.date::date = %(game_date)s::date
+            OR abs(existing.date::date - %(game_date)s::date) <= 1
+            OR (UPPER(COALESCE(%(sport)s, existing.sport, '')) IN ('UFC', 'MMA') AND abs(existing.date::date - %(game_date)s::date) <= 2)
+        )
+    )
        OR (
             existing.date::date = %(game_date)s::date
         AND (

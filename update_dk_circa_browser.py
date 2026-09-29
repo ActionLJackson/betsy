@@ -181,7 +181,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             SELECT id
             FROM sports.data
             WHERE (
-                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s)
+                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
                 OR (
                     (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
