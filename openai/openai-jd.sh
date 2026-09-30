@@ -6,6 +6,17 @@ if [ -z "$PICKS_FILE" ]; then
 fi
 MESSAGE_ID=$2
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+if [ -z "$PYTHON_BIN" ]; then
+    if [ -x "${REPO_DIR}/.venv/bin/python" ]; then
+        PYTHON_BIN="${REPO_DIR}/.venv/bin/python"
+    else
+        PYTHON_BIN="python3"
+    fi
+fi
+
 SPLITS_DIR=../todays_splits
 SPLITS_CONTEXT=""
 

@@ -41,6 +41,14 @@ load_env_file "${REPO_DIR}/.env"
 load_env_file "${REPO_DIR}/env.txt"
 load_env_file "${SCRIPT_DIR}/.env"
 
+if [ -z "$PYTHON_BIN" ]; then
+    if [ -x "${REPO_DIR}/.venv/bin/python" ]; then
+        PYTHON_BIN="${REPO_DIR}/.venv/bin/python"
+    else
+        PYTHON_BIN="python3"
+    fi
+fi
+
 PICKS_FILE=${1:-"jd_picks.md"}
 MESSAGE_ID=${2:-}
 
@@ -103,7 +111,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   MODEL_LABEL="agy (${AGY_MODEL})"
 elif [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini directly..."
-  python3 ./gemini-free.py "$FULL_PROMPT" > answer_approval.html
+  "${PYTHON_BIN}" ./gemini-free.py "$FULL_PROMPT" > answer_approval.html
   python_exit=$?
   MODEL_LABEL="Direct API"
 else

@@ -21,6 +21,7 @@ def get_or_open_jd_tab(driver):
     """
     Finds an existing tab for vsin.com/nhl, or a non-betting-splits tab,
     or creates a new tab so we never overwrite DraftKings or Circa tabs.
+    Returns the window handle for the NHL tab.
     """
     try:
         handles = driver.window_handles
@@ -55,9 +56,56 @@ def get_or_open_jd_tab(driver):
         return driver.current_window_handle
 
 
+def close_jd_tab(driver, jd_handle=None):
+    """
+    Closes the NHL tab opened or used by this monitor run, ensuring focus
+    switches back to a remaining tab (e.g. DK or Circa betting splits)
+    so tabs do not accumulate in Chrome.
+    """
+    if not driver:
+        return
+    try:
+        handles = driver.window_handles
+        # If there's only one tab in Chrome, do not close it to keep Chrome alive
+        if len(handles) <= 1:
+            print("Only one tab open in Chrome; skipping tab close to keep Chrome alive.")
+            return
+
+        # 1. Close the tracked JD tab handle if present
+        if jd_handle and jd_handle in driver.window_handles:
+            try:
+                driver.switch_to.window(jd_handle)
+                driver.close()
+                print("Closed NHL tab.")
+            except Exception as exc:
+                print(f"Error closing tracked JD tab ({jd_handle}): {exc}")
+
+        # 2. Check for any leftover vsin.com/nhl or non-splits vsin tabs
+        for handle in list(driver.window_handles):
+            if len(driver.window_handles) <= 1:
+                break
+            try:
+                driver.switch_to.window(handle)
+                url = driver.current_url or ""
+                if ("vsin.com/nhl" in url or ("vsin.com" in url and "betting-splits" not in url)) and not url.startswith("chrome://"):
+                    driver.close()
+                    print(f"Closed leftover NHL/VSiN tab: {url}")
+            except Exception:
+                continue
+
+        # 3. Switch back to a remaining valid tab (e.g. DK or Circa)
+        remaining = driver.window_handles
+        if remaining:
+            driver.switch_to.window(remaining[0])
+    except Exception as e:
+        print(f"Error during JD tab cleanup: {e}")
+
+
 def get_latest_blog_url(driver):
     """Finds the URL of the most recent NHL Predictions/Picks blog post."""
-    get_or_open_jd_tab(driver)
+    current_url = getattr(driver, "current_url", "") or ""
+    if "betting-splits" in current_url:
+        get_or_open_jd_tab(driver)
     driver.get(TARGET_URL)
     try:
         # Wait for the main content wrap to load
@@ -185,58 +233,64 @@ def main():
         print(f"⚠️ [monitor-jd] Could not connect to Chrome on 127.0.0.1:9222: {e}")
         return
 
-    current_url = get_latest_blog_url(driver)
-    if current_url and current_url != last_url:
-        print(f"New blog detected: {current_url}")
-        driver.get(current_url)
+    jd_handle = None
+    try:
+        jd_handle = get_or_open_jd_tab(driver)
+        current_url = get_latest_blog_url(driver)
+        if current_url and current_url != last_url:
+            print(f"New blog detected: {current_url}")
+            driver.get(current_url)
 
-        picks_data = extract_picks(driver, args.commentary)
+            picks_data = extract_picks(driver, args.commentary)
 
-        if picks_data:
-            # Write picks to gemini/ and todays_splits/ so mdconvert / agy can find them
-            jd_picks_path = REPO_DIR / "gemini" / "jd_picks.html"
-            jd_picks_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(jd_picks_path, "w", encoding="utf-8") as f:
-                f.write(picks_data)
-            mdconvert_script = REPO_DIR / "mdconvert.py"
-            subprocess.call([sys.executable, str(mdconvert_script), str(jd_picks_path)], cwd=str(REPO_DIR))
+            if picks_data:
+                # Write picks to gemini/ and todays_splits/ so mdconvert / agy can find them
+                jd_picks_path = REPO_DIR / "gemini" / "jd_picks.html"
+                jd_picks_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(jd_picks_path, "w", encoding="utf-8") as f:
+                    f.write(picks_data)
+                mdconvert_script = REPO_DIR / "mdconvert.py"
+                subprocess.call([sys.executable, str(mdconvert_script), str(jd_picks_path)], cwd=str(REPO_DIR))
 
-            todays_jd_path = REPO_DIR / "todays_splits" / "jd_picks.md"
-            todays_jd_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(todays_jd_path, "w", encoding="utf-8") as f:
-                f.write(picks_data)
+                todays_jd_path = REPO_DIR / "todays_splits" / "jd_picks.md"
+                todays_jd_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(todays_jd_path, "w", encoding="utf-8") as f:
+                    f.write(picks_data)
 
-            post_to_slack(picks_data, "hockey")
+                post_to_slack(picks_data, "hockey")
 
-            print("Running AI analysis for JD picks...")
-            message_id = None
-            candidate_files = [
-                REPO_DIR / "slack-msg-ts-hockey.txt",
-                REPO_DIR / "slack-msg-ts-nhl.txt",
-                REPO_DIR / "slack-msg-ts.txt",
-            ]
-            for id_file in candidate_files:
-                if id_file.is_file():
-                    with open(id_file, "r", encoding="utf-8") as f:
-                        parts = f.read().strip().split(':')
-                        if len(parts) == 2:
-                            message_id = parts[1]
-                    break
+                print("Running AI analysis for JD picks...")
+                message_id = None
+                candidate_files = [
+                    REPO_DIR / "slack-msg-ts-hockey.txt",
+                    REPO_DIR / "slack-msg-ts-nhl.txt",
+                    REPO_DIR / "slack-msg-ts.txt",
+                ]
+                for id_file in candidate_files:
+                    if id_file.is_file():
+                        with open(id_file, "r", encoding="utf-8") as f:
+                            parts = f.read().strip().split(':')
+                            if len(parts) == 2:
+                                message_id = parts[1]
+                        break
 
-            subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "openai"))
-            subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "gemini"))
+                env = os.environ.copy()
+                env["PYTHON_BIN"] = sys.executable
+                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "openai"), env=env)
+                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "gemini"), env=env)
 
-            last_url = current_url
-            with open(args.last_blog, "w", encoding="utf-8") as f:
-                f.write(last_url)
-            print(f"Updated last processed URL: {last_url}")
-            sys.exit(0)
+                last_url = current_url
+                with open(args.last_blog, "w", encoding="utf-8") as f:
+                    f.write(last_url)
+                print(f"Updated last processed URL: {last_url}")
+            else:
+                err_msg = "Found new blog but could not extract picks yet. Retrying later..."
+                print(err_msg)
+                post_to_slack(err_msg, "hockey")
         else:
-            err_msg = "Found new blog but could not extract picks yet. Retrying later..."
-            print(err_msg)
-            post_to_slack(err_msg, "hockey")
-    else:
-        print("Found the same post at the top. Running next cycle")
+            print("Found the same post at the top. Running next cycle")
+    finally:
+        close_jd_tab(driver, jd_handle)
 
     sys.exit(0)
 
