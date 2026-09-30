@@ -1262,12 +1262,15 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.user.profile.save()
         self.client.force_login(self.user)
 
-    def test_vsin_refresh_picks_endpoint(self):
+    @patch("sports.views.refresh_vsin_picks_with_slack")
+    def test_vsin_refresh_picks_endpoint(self, mock_refresh):
+        mock_refresh.return_value = {"status": "ok"}
         url = reverse("vsin_refresh_picks")
         response = self.client.post(url)
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data.get("status"), "ok")
+        self.assertTrue(mock_refresh.called)
 
     @patch("sports.vsin.subprocess.run")
     def test_vsin_run_model_endpoint(self, mock_subproc):
@@ -5407,6 +5410,45 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         with patch("sys.stdout", captured_auth):
             middleware(req_auth)
         self.assertIn('"GET /betsy/board/" 200 testrunner', captured_auth.getvalue())
+
+    def test_runtime_boundaries_jd_vsin_and_dk_circa(self):
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        tz = ZoneInfo("America/New_York")
+
+        # 1. monitor_jd.py: active only 11am to 8pm EST
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import monitor_jd
+        self.assertFalse(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 10, 59, tzinfo=tz)))
+        self.assertTrue(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 11, 0, tzinfo=tz)))
+        self.assertTrue(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 18, 0, tzinfo=tz)))
+        self.assertTrue(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 20, 0, tzinfo=tz)))
+        self.assertFalse(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 20, 1, tzinfo=tz)))
+        self.assertFalse(monitor_jd.is_jd_active_hours(datetime(2026, 10, 1, 3, 0, tzinfo=tz)))
+
+        # 2. VSiN picks polling: active 7am to 2am EST, break 2am to 7am EST
+        from sports.vsin import is_vsin_picks_active_hours, refresh_vsin_picks_with_slack
+        self.assertTrue(is_vsin_picks_active_hours(datetime(2026, 10, 1, 1, 59, tzinfo=tz)))
+        self.assertFalse(is_vsin_picks_active_hours(datetime(2026, 10, 1, 2, 0, tzinfo=tz)))
+        self.assertFalse(is_vsin_picks_active_hours(datetime(2026, 10, 1, 4, 30, tzinfo=tz)))
+        self.assertFalse(is_vsin_picks_active_hours(datetime(2026, 10, 1, 6, 59, tzinfo=tz)))
+        self.assertTrue(is_vsin_picks_active_hours(datetime(2026, 10, 1, 7, 0, tzinfo=tz)))
+        self.assertTrue(is_vsin_picks_active_hours(datetime(2026, 10, 1, 12, 0, tzinfo=tz)))
+
+        with patch("sports.vsin.is_vsin_picks_active_hours", return_value=False):
+            res_break = refresh_vsin_picks_with_slack(post_to_slack=False, force=False)
+            self.assertEqual(res_break.get("status"), "overnight_break")
+
+        # 3. update_dk_circa_browser.py: active 7am to 2am EST, break 2am to 7am EST
+        import update_dk_circa_browser
+        self.assertTrue(update_dk_circa_browser.is_dk_circa_active_hours(datetime(2026, 10, 1, 1, 59, tzinfo=tz)))
+        self.assertFalse(update_dk_circa_browser.is_dk_circa_active_hours(datetime(2026, 10, 1, 2, 0, tzinfo=tz)))
+        self.assertFalse(update_dk_circa_browser.is_dk_circa_active_hours(datetime(2026, 10, 1, 5, 0, tzinfo=tz)))
+        self.assertFalse(update_dk_circa_browser.is_dk_circa_active_hours(datetime(2026, 10, 1, 6, 59, tzinfo=tz)))
+        self.assertTrue(update_dk_circa_browser.is_dk_circa_active_hours(datetime(2026, 10, 1, 7, 0, tzinfo=tz)))
+
+        with patch("update_dk_circa_browser.is_dk_circa_active_hours", return_value=False):
+            self.assertEqual(update_dk_circa_browser.poll_browser_splits(force=False), 0)
 
 
 

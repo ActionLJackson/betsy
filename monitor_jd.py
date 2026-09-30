@@ -5,7 +5,8 @@ import sys
 import os
 from pathlib import Path
 import subprocess
-from datetime import timedelta, date
+from datetime import timedelta, date, datetime, time as dt_time
+from zoneinfo import ZoneInfo
 
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -15,6 +16,15 @@ from selenium.webdriver.support import expected_conditions as EC
 
 REPO_DIR = Path(__file__).resolve().parent
 TARGET_URL = "https://vsin.com/nhl"
+
+
+def is_jd_active_hours(now_dt=None):
+    """
+    Returns True if current time is within 11:00 AM to 8:00 PM EST/EDT (11:00 - 20:00).
+    Returns False otherwise.
+    """
+    now_est = now_dt or datetime.now(ZoneInfo("America/New_York"))
+    return dt_time(11, 0) <= now_est.time() <= dt_time(20, 0)
 
 
 def get_or_open_jd_tab(driver):
@@ -215,9 +225,15 @@ def main():
     parser.add_argument("--openai-model", type=str, default="gpt-6-astra", help="OpenAI model to use (default: gpt-6-astra)")
     parser.add_argument("--skip-pikkit", action="store_true", help="Skip refreshing Pikkit NHL data before analysis")
     parser.add_argument("--commentary", action="store_true", default=True, help="Include game commentary in the Slack post")
+    parser.add_argument("--force", action="store_true", help="Bypass the 11am-8pm EST runtime boundary.")
     parser.add_argument("--last_blog", type=str, default=str(REPO_DIR / "last_jd_link.html"),
                         help="Filename to store/read the last processed URL")
     args = parser.parse_args()
+
+    now_est = datetime.now(ZoneInfo("America/New_York"))
+    if not args.force and not is_jd_active_hours(now_est):
+        print(f"⏰ [monitor-jd] Current time {now_est.strftime('%I:%M %p %Z')} is outside active window (11:00 AM - 8:00 PM EST). Skipping cleanly.")
+        sys.exit(0)
 
     # --- PERSISTENCE LOGIC: READ LAST URL ---
     last_url = None

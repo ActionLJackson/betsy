@@ -39,6 +39,18 @@ def is_vsin_paused():
         return True
     return False
 
+
+def is_dk_circa_active_hours(now_dt=None):
+    """
+    Returns True if within active hours for DK/Circa browser splits: 7:00 AM to 2:00 AM EST.
+    Returns False during the overnight break: 2:00 AM to 7:00 AM EST.
+    """
+    now_est = now_dt or dt.datetime.now(ZoneInfo("America/New_York"))
+    # Overnight break between 2:00 AM and 7:00 AM EST
+    if dt.time(2, 0) <= now_est.time() < dt.time(7, 0):
+        return False
+    return True
+
 MLB_MAP = {
     'NYM': 'New York Mets', 'ATL': 'Atlanta Braves', 'PHI': 'Philadelphia Phillies',
     'WSH': 'Washington Nationals', 'WAS': 'Washington Nationals', 'MIA': 'Miami Marlins',
@@ -388,11 +400,16 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     }
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=False, force=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
     """
+    if not force and not is_dk_circa_active_hours():
+        now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+        print(f"⏰ [browser-splits] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. update_dk_circa_browser.py is taking a break. Exiting cleanly.")
+        return 0
+
     import time
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
@@ -640,10 +657,16 @@ def main():
     parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between tab refreshes in seconds (default: 12.0).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
+    parser.add_argument("--force", action="store_true", help="Bypass the 2:00 AM - 7:00 AM EST overnight break.")
     args = parser.parse_args()
 
     if is_vsin_paused():
         print("⏸️ [VSiN Pause] update_dk_circa_browser.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
+        sys.exit(0)
+
+    if not args.force and not is_dk_circa_active_hours():
+        now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+        print(f"⏰ [browser-splits] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. update_dk_circa_browser.py is taking a break. Exiting cleanly.")
         sys.exit(0)
 
     sys.exit(poll_browser_splits(
@@ -654,7 +677,8 @@ def main():
         sleep_min=args.sleep_min,
         sleep_max=args.sleep_max,
         dry_run=args.dry_run,
-        quiet=args.quiet
+        quiet=args.quiet,
+        force=args.force
     ))
 
 

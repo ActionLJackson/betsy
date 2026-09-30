@@ -2026,7 +2026,7 @@ def betsy_picks(request):
 @login_required
 @require_POST
 def vsin_refresh_picks(request):
-    res = refresh_vsin_picks_with_slack(post_to_slack=True)
+    res = refresh_vsin_picks_with_slack(post_to_slack=True, force=True)
     return JsonResponse({"status": "ok", "details": res})
 
 
@@ -3817,7 +3817,7 @@ def admin_tasks_stream(request):
         cmd = [
             python_bin,
             "-c",
-            "import sys; sys.path.insert(0, sys.argv[1]); from sports.vsin import refresh_vsin_picks_no_slack; res = refresh_vsin_picks_no_slack(); print('VSiN refresh result:', res)",
+            "import sys; sys.path.insert(0, sys.argv[1]); from sports.vsin import refresh_vsin_picks_no_slack; res = refresh_vsin_picks_no_slack(force=True); print('VSiN refresh result:', res)",
             str(django_dir),
         ]
         task_title = "Refresh VSiN Expert Picks"

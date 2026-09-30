@@ -120,6 +120,8 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                         bs_cmd.append("--reload")
                     if dry_run:
                         bs_cmd.append("--dry-run")
+                    if force_morning:
+                        bs_cmd.append("--force")
                     startup_tasks.append({
                         "name": "DraftKings & Circa Browser Splits Seeding",
                         "cmd": bs_cmd,

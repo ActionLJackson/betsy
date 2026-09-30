@@ -379,6 +379,20 @@ def is_vsin_paused():
     return False
 
 
+def is_vsin_picks_active_hours(now_dt=None):
+    """
+    Returns True if within active hours for polling VSiN picks: 7:00 AM to 2:00 AM EST.
+    Returns False during the overnight break: 2:00 AM to 7:00 AM EST.
+    """
+    from zoneinfo import ZoneInfo
+    from datetime import datetime, time
+    now_est = now_dt or datetime.now(ZoneInfo("America/New_York"))
+    # Overnight break between 2:00 AM and 7:00 AM EST
+    if time(2, 0) <= now_est.time() < time(7, 0):
+        return False
+    return True
+
+
 def start_background_vsin_scheduler():
     import sys
     # Only run scheduler when running the web server (runserver or gunicorn/production)
@@ -434,8 +448,11 @@ def start_background_vsin_scheduler():
             slot_boundary = (math.floor(cycle_start / 900.0) + 1) * 900.0
 
             try:
+                now_est = datetime.now(ZoneInfo("America/New_York"))
                 if is_vsin_paused():
                     print("[vsin-cron] VSiN requests temporarily PAUSED until 4:28 AM EDT (throttled). Skipping picks refresh.", flush=True)
+                elif not is_vsin_picks_active_hours(now_est):
+                    print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
                 else:
                     print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
                     refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
@@ -1201,7 +1218,7 @@ def get_vsin_chrome_headers():
     }
 
 
-def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sleep=60, max_sleep=300):
+def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sleep=60, max_sleep=300, force=False):
     """
     Refreshes VSiN picks by downloading latest active picks, converting to markdown,
     storing/updating picks in temp.picks database table, and optionally posting new picks
@@ -1214,6 +1231,13 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     if is_vsin_paused():
         print("[vsin] Requests temporarily PAUSED until 4:28 AM EDT (throttled). Aborting pick refresh.", flush=True)
         return {"status": "paused", "message": "VSiN requests temporarily paused until 4:28 AM EDT"}
+
+    if not force and not is_vsin_picks_active_hours():
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        now_est = datetime.now(ZoneInfo("America/New_York"))
+        print(f"[vsin] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping picks refresh.", flush=True)
+        return {"status": "overnight_break", "message": "VSiN picks polling paused between 2:00 AM and 7:00 AM EST"}
 
     import subprocess
     import sys
@@ -1528,9 +1552,9 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     return {"new_count": new_count, "updated_count": updated_count, "total_markdown": len(markdown_rows)}
 
 
-def refresh_vsin_picks_no_slack():
+def refresh_vsin_picks_no_slack(force=False):
     """Backward-compatible wrapper that refreshes VSiN picks without posting to Slack."""
-    return refresh_vsin_picks_with_slack(post_to_slack=False)
+    return refresh_vsin_picks_with_slack(post_to_slack=False, force=force)
 
 
 def deduplicate_temp_picks(cursor):
