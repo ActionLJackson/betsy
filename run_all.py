@@ -17,6 +17,7 @@ Then continues running the normal targeted update tasks in parallel:
 4. monitor_sbd_all.py --within-minutes 1000
 5. update_sicscore_gametime.py
 6. update_live_scores.py --only-started
+7. monitor_jd.py
 
 Finally runs check_starting_soon_alerts.py at the end.
 """
@@ -100,7 +101,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -277,6 +278,14 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 "log": "update_dk_circa_browser.log",
             })
 
+    jd_script = os.path.join(repo_dir, "monitor_jd.py")
+    if os.path.exists(jd_script) and not skip_jd:
+        primary_tasks.append({
+            "name": "VSiN NHL Picks Monitor (J.D.)",
+            "cmd": [sys.executable, "-u", jd_script],
+            "log": "monitor_jd.log",
+        })
+
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)
     print("All parallel primary monitor tasks completed.")
@@ -328,6 +337,7 @@ def main():
     parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
+    parser.add_argument("--skip-jd", action="store_true", help="Skip VSiN NHL J.D. picks monitor.")
     parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
 
@@ -359,6 +369,7 @@ def main():
                 enable_sharpapi=enable_sharpapi,
                 skip_browser_splits=args.skip_browser_splits,
                 no_browser_reload=args.no_browser_reload,
+                skip_jd=args.skip_jd,
             )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
@@ -375,6 +386,7 @@ def main():
             enable_sharpapi=enable_sharpapi,
             skip_browser_splits=args.skip_browser_splits,
             no_browser_reload=args.no_browser_reload,
+            skip_jd=args.skip_jd,
         )
 
 

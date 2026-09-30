@@ -415,7 +415,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             print(f"  [Tab {idx+1}] Warning switching to window: {exc}")
             continue
 
-        if not url.startswith("http") or "vsin.com" not in url:
+        if not url.startswith("http") or "betting-splits" not in url:
             continue
 
         if reload_tabs:

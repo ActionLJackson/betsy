@@ -5338,6 +5338,32 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             self.assertEqual(res.return_value["status"], "success")
             self.assertEqual(res.return_value["exit_code"], 0)
 
+    def test_run_all_includes_monitor_jd(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import run_all
+
+        captured_tasks = []
+        def mock_run_tasks(tasks, repo_dir, env):
+            captured_tasks.extend(tasks)
+
+        with patch("run_all.run_tasks_in_parallel", side_effect=mock_run_tasks), \
+             patch("run_all.is_pikkit_busy", return_value=(True, {"pid": 1234, "caller": "test"})), \
+             patch("subprocess.run") as mock_sub:
+            mock_sub.return_value = MagicMock(returncode=0)
+            run_all.run_cycle(
+                str(settings.BASE_DIR.parent),
+                os.environ.copy(),
+                dry_run=True,
+                skip_browser_splits=True,
+                skip_jd=False,
+            )
+
+        task_names = [t["name"] for t in captured_tasks]
+        self.assertTrue(any("VSiN NHL Picks Monitor (J.D.)" in name for name in task_names))
+        jd_task = next(t for t in captured_tasks if "VSiN NHL Picks Monitor (J.D.)" in t["name"])
+        self.assertTrue(any("monitor_jd.py" in str(arg) for arg in jd_task["cmd"]))
+        self.assertEqual(jd_task["log"], "monitor_jd.log")
+
     def test_run_scheduled_task_command(self):
         from io import StringIO
         from django.core.management import call_command
