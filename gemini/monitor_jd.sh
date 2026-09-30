@@ -5,7 +5,7 @@ GAME=$1
 GEMINI_URL="https://www.google.com/search?sourceid=chrome&udm=50&aep=42"
 
 # Google Drive markdown files to attach (must already be uploaded to your Drive)
-DRIVE_FILES="pregame_ml.md,pregame_sides.md,pregame_totals.md,dk.all.md,circa.all.md"
+DRIVE_FILES="dk.all.md,circa.all.md,pikkit_nhl.md"
 
 # Build the full prompt
 FULL_PROMPT="Navigate to https://vsin.com/nhl/ and check if the newest blog post for today's date (which during the Stanley Cup Playoffs is typically titled with game names, e.g. '[Teams] Game [N]: NHL Expert Picks on [Date]') has been published yet. If so, read the article and analyze if it has any strong betting insights for today's NHL games. \

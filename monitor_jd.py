@@ -213,6 +213,7 @@ def main():
     parser = argparse.ArgumentParser(description="VSiN NHL Picks Scraper")
     parser.add_argument("--channel", type=str, default=DEFAULT_CHANNEL, help="Slack channel to post picks to")
     parser.add_argument("--openai-model", type=str, default="gpt-6-astra", help="OpenAI model to use (default: gpt-6-astra)")
+    parser.add_argument("--skip-pikkit", action="store_true", help="Skip refreshing Pikkit NHL data before analysis")
     parser.add_argument("--commentary", action="store_true", default=True, help="Include game commentary in the Slack post")
     parser.add_argument("--last_blog", type=str, default=str(REPO_DIR / "last_jd_link.html"),
                         help="Filename to store/read the last processed URL")
@@ -263,6 +264,25 @@ def main():
                     f.write(picks_data)
 
                 post_to_slack(picks_data, args.channel)
+
+                # Refresh latest Pikkit NHL splits and import to DB right before running AI analysis
+                if not args.skip_pikkit:
+                    print("Refreshing Pikkit NHL data (pikkit_get_league.py --sport nhl --refresh-events --force --import_db)...")
+                    try:
+                        subprocess.run(
+                            [
+                                sys.executable,
+                                str(REPO_DIR / "pikkit_get_league.py"),
+                                "--sport", "nhl",
+                                "--refresh-events",
+                                "--force",
+                                "--import_db",
+                            ],
+                            cwd=str(REPO_DIR),
+                            check=False,
+                        )
+                    except Exception as exc:
+                        print(f"Warning: Failed to refresh Pikkit NHL splits before analysis: {exc}")
 
                 print("Running AI analysis for JD picks...")
                 message_id = None
