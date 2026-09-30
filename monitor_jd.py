@@ -212,6 +212,7 @@ def post_to_slack(message, channel=DEFAULT_CHANNEL):
 def main():
     parser = argparse.ArgumentParser(description="VSiN NHL Picks Scraper")
     parser.add_argument("--channel", type=str, default=DEFAULT_CHANNEL, help="Slack channel to post picks to")
+    parser.add_argument("--openai-model", type=str, default="gpt-6-astra", help="OpenAI model to use (default: gpt-6-astra)")
     parser.add_argument("--commentary", action="store_true", default=True, help="Include game commentary in the Slack post")
     parser.add_argument("--last_blog", type=str, default=str(REPO_DIR / "last_jd_link.html"),
                         help="Filename to store/read the last processed URL")
@@ -282,8 +283,19 @@ def main():
 
                 env = os.environ.copy()
                 env["PYTHON_BIN"] = sys.executable
-                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "openai"), env=env)
-                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "gemini"), env=env)
+                env["OPENAI_MODEL"] = args.openai_model
+
+                print(f"Running OpenAI analysis ({args.openai_model}) for JD picks...")
+                try:
+                    subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "openai"), env=env)
+                except Exception as e:
+                    print(f"Error running openai-jd.sh: {e}")
+
+                print("Running Gemini analysis for JD picks...")
+                try:
+                    subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "gemini"), env=env)
+                except Exception as e:
+                    print(f"Error running gemini3_jd.sh: {e}")
 
                 last_url = current_url
                 with open(args.last_blog, "w", encoding="utf-8") as f:

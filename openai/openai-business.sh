@@ -87,7 +87,7 @@ normalize_model_slug() {
   local cleaned
   cleaned=$(echo "$raw" | tr '[:upper:]' '[:lower:]' | tr -s ' ' '-' | tr -d '"' | tr -d "'")
   case "$cleaned" in
-    *astra*|*6.0*|*gpt-6*) echo "gpt-6-astra" ;;
+    *astra*|*6.0*|*gpt-6*|*6-1*|*6.1*) echo "gpt-6-astra" ;;
     *sol*|*5.6-sol*) echo "gpt-5.6-sol" ;;
     *luna*|*5.6-luna*) echo "gpt-5.6-luna" ;;
     *terra*|*5.6-terra*) echo "gpt-5.6-terra" ;;

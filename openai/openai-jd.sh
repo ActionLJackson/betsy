@@ -6,6 +6,7 @@ if [ -z "$PICKS_FILE" ]; then
 fi
 MESSAGE_ID=$2
 CHANNEL=${3:-"player-props"}
+export OPENAI_MODEL="${OPENAI_MODEL:-gpt-6-astra}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -51,8 +52,15 @@ Extract mainly the 1+ unit plays and research those the most to see if it appear
 "${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT"
 
 cp -f answer_approval.html jd_approval.md
+MODEL_USED="${OPENAI_MODEL:-gpt-6-astra}"
+if [ -f last_model_used.txt ]; then
+    READ_MODEL=$(cat last_model_used.txt 2>/dev/null | tr -d ' \n\r')
+    if [ -n "$READ_MODEL" ]; then
+        MODEL_USED="$READ_MODEL"
+    fi
+fi
+perl -i -pe "print \"*== OpenAI (${MODEL_USED}): JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
 export API_RESPONSE=$(cat jd_approval.md)
-perl -i -pe "print \"*== OpenAI API: JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
 cp -f jd_approval.md raw_response_jd.txt
 tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt
 rm -f raw_response_*.txt

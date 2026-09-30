@@ -150,7 +150,7 @@ def record_prompt(input_text):
 
 def normalize_model(model_name: str) -> str:
     cleaned = model_name.strip().lower().replace(" ", "-").replace('"', "").replace("'", "")
-    if "astra" in cleaned or "6.0" in cleaned or "gpt-6" in cleaned:
+    if "astra" in cleaned or "6.0" in cleaned or "gpt-6" in cleaned or "6-1" in cleaned or "6.1" in cleaned:
         return "gpt-6-astra"
     if "sol" in cleaned or "5.6-sol" in cleaned:
         return "gpt-5.6-sol"
@@ -406,7 +406,7 @@ def generate():
 
     print(full_response, end="", flush=True)
 
-    # Write output to answer_approval.html in script dir and cwd
+    # Write output to answer_approval.html and last_model_used.txt in script dir and cwd
     for target_dir in {BASE_DIR, Path.cwd()}:
         out_file_path = target_dir / "answer_approval.html"
         try:
@@ -414,6 +414,12 @@ def generate():
             print(f"[openai-business] Written to {out_file_path}", file=sys.stdout)
         except Exception as exc:
             print(f"[openai-business] WARNING: Failed to write {out_file_path}: {exc}", file=sys.stderr)
+
+        model_file_path = target_dir / "last_model_used.txt"
+        try:
+            model_file_path.write_text(model_used, encoding="utf-8")
+        except Exception as exc:
+            print(f"[openai-business] WARNING: Failed to write {model_file_path}: {exc}", file=sys.stderr)
 
     return 0
 
