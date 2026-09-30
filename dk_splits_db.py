@@ -96,6 +96,57 @@ WITH candidate AS (
     FROM candidate
     WHERE target.id = candidate.id
     RETURNING target.id
+), candidate_tennis AS (
+    SELECT t.id
+    FROM sports.tennis AS t
+    WHERE NOT EXISTS (SELECT 1 FROM updated)
+      AND UPPER(COALESCE(%(sport)s, '')) IN ('TEN', 'TENNIS')
+      AND (
+          (
+              %(dk_id)s IS NOT NULL AND %(dk_id)s != '' AND %(dk_id)s != 'n/a'
+              AND t.dk_id = %(dk_id)s
+              AND (t.date::date = %(game_date)s::date OR abs(t.date::date - %(game_date)s::date) <= 1)
+          )
+          OR (
+              (t.date::date = %(game_date)s::date OR abs(t.date::date - %(game_date)s::date) <= 1)
+              AND (
+                  (t.away_team = %(away_team)s AND t.home_team = %(home_team)s)
+                  OR (t.away_team = %(home_team)s AND t.home_team = %(away_team)s)
+                  OR (
+                      REPLACE(LOWER(t.away_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '')
+                      AND REPLACE(LOWER(t.home_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '')
+                  )
+                  OR (
+                      REPLACE(LOWER(t.away_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '')
+                      AND REPLACE(LOWER(t.home_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '')
+                  )
+              )
+          )
+      )
+    ORDER BY
+        CASE WHEN %(dk_id)s IS NOT NULL AND t.dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+        CASE WHEN (t.away_team = %(away_team)s AND t.home_team = %(home_team)s) THEN 0 ELSE 1 END,
+        t.id ASC
+    LIMIT 1
+), updated_tennis AS (
+    UPDATE sports.tennis AS target
+    SET tickets_dk = %(tickets_spread)s,
+        tickets_dk_t = %(tickets_total)s,
+        tickets_dk_ml = %(tickets_moneyline)s,
+        cash_dk = %(cash_spread)s,
+        cash_dk_t = %(cash_total)s,
+        cash_dk_ml = %(cash_moneyline)s,
+        line_spread_dk = %(line_spread)s,
+        line_total_dk = %(line_total)s,
+        line_moneyline_dk = %(line_moneyline)s,
+        close_spread_pk = COALESCE(target.close_spread_pk, %(line_spread)s),
+        close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
+        close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
+        dk_id = COALESCE(%(dk_id)s, target.dk_id),
+        modified_at = CURRENT_TIMESTAMP
+    FROM candidate_tennis
+    WHERE target.id = candidate_tennis.id
+    RETURNING target.id
 ), inserted AS (
     INSERT INTO sports.data (
         tickets_dk, tickets_dk_t, tickets_dk_ml,
@@ -111,6 +162,7 @@ WITH candidate AS (
         %(line_spread)s, %(line_total)s, %(line_moneyline)s,
         %(dk_id)s, %(sport)s, %(game_date)s, %(away_team)s, %(home_team)s
     WHERE NOT EXISTS (SELECT 1 FROM updated)
+      AND NOT EXISTS (SELECT 1 FROM updated_tennis)
     ON CONFLICT (home_team, away_team, date) DO UPDATE SET
         tickets_dk = EXCLUDED.tickets_dk,
         tickets_dk_t = EXCLUDED.tickets_dk_t,
@@ -129,6 +181,8 @@ WITH candidate AS (
     RETURNING id
 )
 SELECT id, 'updated' AS operation FROM updated
+UNION ALL
+SELECT id, 'archived_tennis_updated' AS operation FROM updated_tennis
 UNION ALL
 SELECT id, 'inserted' AS operation FROM inserted
 LIMIT 1

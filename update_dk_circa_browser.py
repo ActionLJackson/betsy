@@ -208,6 +208,41 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         RETURNING id;
     """
 
+    circa_tennis_query = """
+        UPDATE sports.tennis
+        SET tickets_circa = %(tickets_circa)s,
+            tickets_circa_t = %(tickets_circa_t)s,
+            tickets_circa_ml = %(tickets_circa_ml)s,
+            cash_circa = %(cash_circa)s,
+            cash_circa_t = %(cash_circa_t)s,
+            cash_circa_ml = %(cash_circa_ml)s,
+            modified_at = CURRENT_TIMESTAMP
+        WHERE id = (
+            SELECT id
+            FROM sports.tennis
+            WHERE (
+                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                OR (
+                    (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1)
+                    AND (
+                        (away_team = %(away_team)s AND home_team = %(home_team)s)
+                        OR (away_team ILIKE %(away_like)s AND home_team ILIKE %(home_like)s)
+                        OR (away_team = %(home_team)s AND home_team = %(away_team)s)
+                        OR (away_team ILIKE %(home_like)s AND home_team ILIKE %(away_like)s)
+                        OR (REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', '') AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', ''))
+                        OR (REPLACE(LOWER(away_team), ' ', '') = REPLACE(LOWER(%(home_team)s), ' ', '') AND REPLACE(LOWER(home_team), ' ', '') = REPLACE(LOWER(%(away_team)s), ' ', ''))
+                    )
+                )
+            )
+            ORDER BY
+                CASE WHEN %(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+                CASE WHEN (away_team = %(away_team)s AND home_team = %(home_team)s) THEN 0 ELSE 1 END,
+                id ASC
+            LIMIT 1
+        )
+        RETURNING id;
+    """
+
     for container in all_sports_containers:
         table = container.find('table', class_='sp-table')
         if not table:
@@ -236,6 +271,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             # Normalize MMA to UFC to match Betsy DB sport convention
             if (sport_id or '').upper() == 'MMA':
                 sport_id = 'UFC'
+            if (sport_id or '').upper() == 'TENNIS':
+                sport_id = 'TEN'
 
             if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
                 continue
@@ -293,10 +330,14 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                                 home_team=home_team,
                             )
                             if result:
-                                if result[1] == 'insert':
+                                if result[1] in ('insert', 'inserted'):
                                     inserted_dk += 1
                                     if not quiet:
                                         print(f"  [DK Insert] {sport_id}: {away_team} @ {home_team} (ID: {result[0]}, dk_id: {gameid})")
+                                elif result[1] == 'archived_tennis_updated':
+                                    updated_dk += 1
+                                    if not quiet:
+                                        print(f"  [DK Tennis Archive Update] {sport_id}: {away_team} @ {home_team} (ID: {result[0]}, dk_id: {gameid})")
                                 else:
                                     updated_dk += 1
                                     if not quiet:
@@ -326,6 +367,12 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                                 updated_circa += 1
                                 if not quiet:
                                     print(f"  [Circa Update] {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                            elif (sport_id or '').upper() in ('TEN', 'TENNIS'):
+                                cur.execute(circa_tennis_query, circa_params)
+                                if cur.rowcount > 0:
+                                    updated_circa += 1
+                                    if not quiet:
+                                        print(f"  [Circa Tennis Archive Update] {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
                         else:
                             if not quiet:
                                 print(f"  [DRY-RUN Circa] Would update {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
