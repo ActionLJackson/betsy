@@ -51,6 +51,7 @@ fi
 
 PICKS_FILE=${1:-"jd_picks.md"}
 MESSAGE_ID=${2:-}
+CHANNEL=${3:-"player-props"}
 
 SPLITS_DIR=../todays_splits
 SPLITS_CONTEXT=""
@@ -138,11 +139,11 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   SCORE=${SCORE:-5}
 
   export API_RESPONSE=$(cat jd_approval.md)
-  echo "Posting JD Gemini analysis to Slack #hockey (score: $SCORE)..."
+  echo "Posting JD Gemini analysis to Slack #${CHANNEL} (score: $SCORE)..."
   if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini "hockey"
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini "$CHANNEL"
   else
-      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "hockey"
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
   fi
   cp -f jd_approval.md ../
 else

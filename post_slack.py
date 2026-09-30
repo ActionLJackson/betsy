@@ -78,6 +78,9 @@ CHANNEL_ID_MAP = {
     "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
     "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "#betsy-live"),
+    "player-props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
+    "playerprops": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
+    "props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}

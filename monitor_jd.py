@@ -200,7 +200,10 @@ def extract_picks(driver, include_commentary):
     return "\n\n".join(content_output)
 
 
-def post_to_slack(message, channel="hockey"):
+DEFAULT_CHANNEL = "player-props"
+
+
+def post_to_slack(message, channel=DEFAULT_CHANNEL):
     script = REPO_DIR / "post_slack.py"
     subprocess.run([sys.executable, str(script), message, channel], cwd=str(REPO_DIR))
     return True
@@ -208,6 +211,7 @@ def post_to_slack(message, channel="hockey"):
 
 def main():
     parser = argparse.ArgumentParser(description="VSiN NHL Picks Scraper")
+    parser.add_argument("--channel", type=str, default=DEFAULT_CHANNEL, help="Slack channel to post picks to")
     parser.add_argument("--commentary", action="store_true", default=True, help="Include game commentary in the Slack post")
     parser.add_argument("--last_blog", type=str, default=str(REPO_DIR / "last_jd_link.html"),
                         help="Filename to store/read the last processed URL")
@@ -257,11 +261,13 @@ def main():
                 with open(todays_jd_path, "w", encoding="utf-8") as f:
                     f.write(picks_data)
 
-                post_to_slack(picks_data, "hockey")
+                post_to_slack(picks_data, args.channel)
 
                 print("Running AI analysis for JD picks...")
                 message_id = None
                 candidate_files = [
+                    REPO_DIR / f"slack-msg-ts-{args.channel}.txt",
+                    REPO_DIR / "slack-msg-ts-player-props.txt",
                     REPO_DIR / "slack-msg-ts-hockey.txt",
                     REPO_DIR / "slack-msg-ts-nhl.txt",
                     REPO_DIR / "slack-msg-ts.txt",
@@ -276,8 +282,8 @@ def main():
 
                 env = os.environ.copy()
                 env["PYTHON_BIN"] = sys.executable
-                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "openai"), env=env)
-                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or ""], cwd=str(REPO_DIR / "gemini"), env=env)
+                subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "openai"), env=env)
+                subprocess.run(["bash", "gemini3_jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "gemini"), env=env)
 
                 last_url = current_url
                 with open(args.last_blog, "w", encoding="utf-8") as f:
@@ -286,7 +292,7 @@ def main():
             else:
                 err_msg = "Found new blog but could not extract picks yet. Retrying later..."
                 print(err_msg)
-                post_to_slack(err_msg, "hockey")
+                post_to_slack(err_msg, args.channel)
         else:
             print("Found the same post at the top. Running next cycle")
     finally:

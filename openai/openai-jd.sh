@@ -5,6 +5,7 @@ if [ -z "$PICKS_FILE" ]; then
     PICKS_FILE="jd_picks.md"
 fi
 MESSAGE_ID=$2
+CHANNEL=${3:-"player-props"}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -63,7 +64,7 @@ export API_RESPONSE=$(cat jd_approval.md)
 export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
-    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "hockey"
+    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
 else
-    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "hockey"
+    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
 fi
