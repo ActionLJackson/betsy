@@ -55,3 +55,4 @@ data_lake/
 cache_sharpapi/
 models/*.pkl
 django/staticfiles/
+last_jd_link.html
