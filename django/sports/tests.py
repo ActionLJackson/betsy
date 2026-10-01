@@ -5450,6 +5450,57 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         with patch("update_dk_circa_browser.is_dk_circa_active_hours", return_value=False):
             self.assertEqual(update_dk_circa_browser.poll_browser_splits(force=False), 0)
 
+    def test_dr_chao_health_grades_alert_defaults(self):
+        """Verify Dr. Chao health grades alerts route directly to #betsy without interactive button."""
+        import inspect
+        from update_sicscore_gametime import send_chao_health_grades_alert, build_health_grades_slack_blocks
+
+        # 1. Verify function signatures and parameter defaults
+        sig_alert = inspect.signature(send_chao_health_grades_alert)
+        self.assertEqual(sig_alert.parameters["channel"].default, "betsy")
+        self.assertFalse(sig_alert.parameters["with_button"].default)
+
+        sig_blocks = inspect.signature(build_health_grades_slack_blocks)
+        self.assertEqual(sig_blocks.parameters["target_channel"].default, "betsy")
+        self.assertFalse(sig_blocks.parameters["with_button"].default)
+
+        # 2. Verify alert dispatch defaults to #betsy with no interactive buttons
+        sample_games = [{
+            'away_team': 'Kansas City Chiefs',
+            'home_team': 'Baltimore Ravens',
+            'away_score': 85.5,
+            'home_score': 80.2,
+            'sic_edge': 5.3,
+            'game_datetime': '2026-10-04 13:00',
+            'spread': '-3.5',
+            'over_under': '47.5',
+            'season': 2026,
+            'week': 5,
+            'sport': 'NFL'
+        }]
+
+        from post_slack import CHANNEL_ID_MAP
+        expected_channel = CHANNEL_ID_MAP.get('betsy', '#betsy')
+
+        with patch('post_slack.resolve_slack_token', return_value=('xoxb-fake-token', 'env')), \
+             patch('slack_sdk.WebClient') as mock_client_cls:
+            mock_client = MagicMock()
+            mock_client_cls.return_value = mock_client
+            mock_client.chat_postMessage.return_value = {'ok': True, 'ts': '12345.678'}
+
+            # Run default call
+            res = send_chao_health_grades_alert(sample_games)
+            self.assertTrue(res)
+            mock_client.chat_postMessage.assert_called_once()
+            kwargs = mock_client.chat_postMessage.call_args[1]
+
+            # Direct to betsy channel ID
+            self.assertEqual(kwargs['channel'], expected_channel)
+            # No interactive button blocks
+            self.assertNotIn('blocks', kwargs)
+            self.assertIn('Dr. Chao', kwargs['text'])
+
+
 
 
 
