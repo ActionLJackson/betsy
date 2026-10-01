@@ -1,3 +1,4 @@
+last_jd_link.html
 gemini-link.txt
 gemini/gemini-link.txt
 slack-msg-ts.txt
@@ -55,4 +56,3 @@ data_lake/
 cache_sharpapi/
 models/*.pkl
 django/staticfiles/
-last_jd_link.html
