@@ -142,6 +142,7 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   echo "Posting JD Gemini analysis to Slack #${CHANNEL} (score: $SCORE)..."
   if [ -n "$MESSAGE_ID" ]; then
       "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" --reply-to "$MESSAGE_ID" --score "$SCORE" --update-score-db-gemini --slack-provider gemini "$CHANNEL"
+      "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
   else
       "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
   fi

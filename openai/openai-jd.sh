@@ -73,6 +73,7 @@ export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYX
 echo "printing to slack $API_RESPONSE"
 if [ -n "$MESSAGE_ID" ]; then
     "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
+    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
 else
     "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
 fi

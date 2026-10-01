@@ -279,8 +279,9 @@ def main():
                 with open(todays_jd_path, "w", encoding="utf-8") as f:
                     f.write(picks_data)
 
+                post_to_slack(picks_data, "ai-service-plays")   
                 post_to_slack(picks_data, args.channel)
-
+                
                 # Refresh latest Pikkit NHL splits and import to DB right before running AI analysis
                 if not args.skip_pikkit:
                     print("Refreshing Pikkit NHL data (pikkit_get_league.py --sport nhl --refresh-events --force --import_db)...")
