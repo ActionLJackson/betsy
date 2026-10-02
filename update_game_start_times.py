@@ -1139,14 +1139,45 @@ MERGE_SPORTS_DATA_COLUMNS_SQL = """
         gap = COALESCE(m.gap, d.gap),
         gap_t = COALESCE(m.gap_t, d.gap_t),
         gap_a = COALESCE(m.gap_a, d.gap_a),
-        is_final = COALESCE(m.is_final, d.is_final),
-        is_overtime = COALESCE(m.is_overtime, d.is_overtime),
-        home_score = COALESCE(m.home_score, d.home_score),
-        away_score = COALESCE(m.away_score, d.away_score),
-        home_reg_score = COALESCE(m.home_reg_score, d.home_reg_score),
-        away_reg_score = COALESCE(m.away_reg_score, d.away_reg_score),
-        status = COALESCE(m.status, d.status),
-        status_updated_at = COALESCE(m.status_updated_at, d.status_updated_at),
+        is_final = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN FALSE
+            WHEN m.date::date != d.date::date THEN m.is_final
+            ELSE COALESCE(m.is_final, d.is_final)
+        END,
+        is_overtime = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN FALSE
+            WHEN m.date::date != d.date::date THEN m.is_overtime
+            ELSE COALESCE(m.is_overtime, d.is_overtime)
+        END,
+        home_score = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN NULL
+            WHEN m.date::date != d.date::date THEN m.home_score
+            ELSE COALESCE(m.home_score, d.home_score)
+        END,
+        away_score = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN NULL
+            WHEN m.date::date != d.date::date THEN m.away_score
+            ELSE COALESCE(m.away_score, d.away_score)
+        END,
+        home_reg_score = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN NULL
+            WHEN m.date::date != d.date::date THEN m.home_reg_score
+            ELSE COALESCE(m.home_reg_score, d.home_reg_score)
+        END,
+        away_reg_score = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN NULL
+            WHEN m.date::date != d.date::date THEN m.away_reg_score
+            ELSE COALESCE(m.away_reg_score, d.away_reg_score)
+        END,
+        status = CASE 
+            WHEN m.status IN ('notstarted', 'scheduled') THEN m.status
+            WHEN m.date::date != d.date::date THEN m.status
+            ELSE COALESCE(m.status, d.status)
+        END,
+        status_updated_at = CASE
+            WHEN m.date::date != d.date::date THEN m.status_updated_at
+            ELSE COALESCE(m.status_updated_at, d.status_updated_at)
+        END,
         start_time_confirmed = COALESCE(m.start_time_confirmed, d.start_time_confirmed)
     FROM sports.data d
     WHERE m.id = %s AND d.id = %s;
@@ -1156,6 +1187,27 @@ MERGE_SPORTS_DATA_COLUMNS_SQL = """
 def _merge_duplicate_batch(cur, master_id, dup_ids, dry_run=False, canonical_away=None, canonical_home=None):
     if not dup_ids:
         return 0, 0
+
+    # Safety guard: Never merge rows across different calendar dates separated by > 24 hours
+    cur.execute("SELECT id, date FROM sports.data WHERE id = ANY(%s);", ([master_id] + list(dup_ids),))
+    row_info = {r[0]: r[1] for r in cur.fetchall()}
+    m_date = row_info.get(master_id)
+    if m_date:
+        valid_dup_ids = []
+        for d_id in dup_ids:
+            d_date = row_info.get(d_id)
+            if not d_date:
+                valid_dup_ids.append(d_id)
+                continue
+            if abs((m_date - d_date).total_seconds()) > 86400:
+                print(f"⚠️ [Duplicate Merge Guard] Refusing to merge ID {d_id} ({d_date}) into Master ID {master_id} ({m_date}): dates differ by > 24 hours!", flush=True)
+                continue
+            valid_dup_ids.append(d_id)
+        dup_ids = valid_dup_ids
+
+    if not dup_ids:
+        return 0, 0
+
     cur.execute("SELECT COUNT(*) FROM temp.picks WHERE sports_data_id = ANY(%s);", (dup_ids,))
     p_count = cur.fetchone()[0]
     if dry_run:
@@ -1197,7 +1249,7 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
     deleted_count = 0
     processed_ids = set()
 
-    # 1. Duplicate groups sharing the exact same non-empty dk_id
+    # 1. Duplicate groups sharing the exact same non-empty dk_id ON THE SAME DATE
     cur.execute("""
         SELECT dk_id, array_agg(id ORDER BY 
             CASE WHEN date::time != '00:00:00' THEN 0 ELSE 1 END,
@@ -1206,7 +1258,7 @@ def resolve_sports_data_duplicates(conn, dry_run=False):
         )
         FROM sports.data
         WHERE dk_id IS NOT NULL AND dk_id != ''
-        GROUP BY dk_id
+        GROUP BY dk_id, date::date
         HAVING COUNT(*) > 1;
     """)
     dk_groups = cur.fetchall()

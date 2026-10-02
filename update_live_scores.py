@@ -782,7 +782,7 @@ def update_live_scores(
             "(away_team ~* '(49ers|76ers)' OR away_team !~ '^[+-]?[0-9]')",
         ])
         if not force:
-            sql_conditions.append("((date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE) OR (date <= NOW() + INTERVAL '30 minutes' AND date::time != '23:59:00' AND (is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)))")
+            sql_conditions.append("(is_final IS NOT TRUE OR home_score IS NULL OR away_score IS NULL)")
     else:
         # Exclude games that are already marked final with scores unless force is specified
         if not force:
@@ -869,14 +869,45 @@ def update_live_scores(
 
     update_sql = """
         UPDATE sports.data
-        SET date = CASE WHEN (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE OR %s IS TRUE) AND %s::time != '00:00:00' THEN %s ELSE date END,
+        SET date = CASE 
+                WHEN %s::time != '00:00:00' AND (
+                    date::time = '00:00:00' 
+                    OR start_time_confirmed IS NOT TRUE 
+                    OR %s IS TRUE 
+                    OR ABS(EXTRACT(EPOCH FROM (date - %s))) > 900
+                ) THEN %s 
+                ELSE date 
+            END,
             start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
-            is_final = CASE WHEN %s IS NOT NULL THEN %s ELSE is_final END,
-            home_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_score END,
-            away_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_score END,
-            home_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE home_reg_score END,
-            away_reg_score = CASE WHEN %s IS NOT NULL THEN %s ELSE away_reg_score END,
-            is_overtime = COALESCE(%s, is_overtime),
+            is_final = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN FALSE
+                WHEN %s IS NOT NULL THEN %s 
+                ELSE is_final 
+            END,
+            home_score = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL
+                WHEN %s IS NOT NULL THEN %s 
+                ELSE home_score 
+            END,
+            away_score = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL
+                WHEN %s IS NOT NULL THEN %s 
+                ELSE away_score 
+            END,
+            home_reg_score = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL
+                WHEN %s IS NOT NULL THEN %s 
+                ELSE home_reg_score 
+            END,
+            away_reg_score = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL
+                WHEN %s IS NOT NULL THEN %s 
+                ELSE away_reg_score 
+            END,
+            is_overtime = CASE 
+                WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN FALSE
+                ELSE COALESCE(%s, is_overtime)
+            END,
             status_updated_at = CASE
                 WHEN %s IS NOT NULL AND %s <> ''
                      AND (status IS DISTINCT FROM %s OR status_updated_at IS NULL)
@@ -1118,14 +1149,22 @@ def update_live_scores(
                     cur.execute(
                         update_sql,
                         (
-                            force,
-                            new_date_naive, new_date_naive,
                             new_date_naive,
+                            force,
+                            new_date_naive,
+                            new_date_naive,
+                            new_date_naive,
+                            status_type,
                             is_final, is_final,
+                            status_type,
                             h_score, h_score,
+                            status_type,
                             a_score, a_score,
+                            status_type,
                             h_reg, h_reg,
+                            status_type,
                             a_reg, a_reg,
+                            status_type,
                             result.get('is_overtime'),
                             status_type, status_type, status_type,
                             status_type, status_type, status_type,
@@ -1175,9 +1214,9 @@ def update_live_scores(
                                     line_spread_dk = COALESCE(t.line_spread_dk, s.line_spread_dk),
                                     line_total_dk = COALESCE(t.line_total_dk, s.line_total_dk),
                                     line_moneyline_dk = COALESCE(t.line_moneyline_dk, s.line_moneyline_dk),
-                                    is_final = COALESCE(%s, t.is_final, s.is_final),
-                                    home_score = COALESCE(%s, t.home_score, s.home_score),
-                                    away_score = COALESCE(%s, t.away_score, s.away_score)
+                                    is_final = CASE WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN FALSE ELSE COALESCE(%s, t.is_final, s.is_final) END,
+                                    home_score = CASE WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL ELSE COALESCE(%s, t.home_score, s.home_score) END,
+                                    away_score = CASE WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN NULL ELSE COALESCE(%s, t.away_score, s.away_score) END
                                     ,status_updated_at = CASE
                                         WHEN %s IS NOT NULL AND %s <> ''
                                              AND (t.status IS DISTINCT FROM %s OR t.status_updated_at IS NULL)
@@ -1192,7 +1231,9 @@ def update_live_scores(
                             DELETE FROM sports.data WHERE id = %s AND EXISTS (SELECT 1 FROM merged) RETURNING id;
                         """, (
                             home, away, new_date_naive, gid, gid,
-                            is_final, h_score, a_score,
+                            status_type, is_final,
+                            status_type, h_score,
+                            status_type, a_score,
                             status_type, status_type, status_type, status_type,
                             gid, gid,
                         ))
