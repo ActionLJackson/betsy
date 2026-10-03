@@ -12,13 +12,15 @@ and files modified within the threshold window are protected and never archived.
 
 import argparse
 import glob
+import gzip
 import io
+import json
 import os
 import shutil
 import sys
 import tarfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -202,6 +204,7 @@ def archive_pikkit_splits(
     """
     now = time.time()
     threshold_seconds = days * 86400.0
+    cutoff_date_str = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
 
     if not splits_dir.is_dir():
         print(f"Directory {splits_dir} not found.")
@@ -214,8 +217,21 @@ def archive_pikkit_splits(
         mtime = item.stat().st_mtime
         if (now - mtime) >= threshold_seconds:
             to_tar.append((item, item.name))
+        else:
+            # Check internal event date if file was modified recently (e.g. just gzipped)
+            try:
+                with gzip.open(item, "rt", encoding="utf-8") as fp:
+                    d = json.load(fp)
+                    info = d.get("info", {})
+                    st = (info.get("start_time") or "")[:10]
+                    tc = (info.get("time_created") or "")[:10]
+                    ref_date = st or tc
+                    if ref_date and ref_date < cutoff_date_str:
+                        to_tar.append((item, item.name))
+            except Exception:
+                pass
 
-    print(f"\n📁 Scanning {splits_dir} for Pikkit responses older than {days:.1f} days:")
+    print(f"\n📁 Scanning {splits_dir} for Pikkit responses older than {days:.1f} days (or event before {cutoff_date_str}):")
     print(f"   Candidates to archive: {len(to_tar)}")
 
     if dry_run:
