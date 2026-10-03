@@ -8,10 +8,22 @@ import shutil
 
 
 def compress_file(src_path, dst_path):
+    if os.path.exists(dst_path) and os.path.getsize(dst_path) > 0:
+        try:
+            with gzip.open(dst_path, "rb") as f_check:
+                f_check.read(10)
+            os.remove(src_path)
+            return
+        except Exception:
+            pass
     print(f"Compressing {os.path.basename(src_path)} -> {os.path.basename(dst_path)}...")
+    tmp_path = dst_path + ".tmp"
     with open(src_path, "rb") as f_in:
-        with gzip.open(dst_path, "wb") as f_out:
+        with gzip.open(tmp_path, "wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
+    with gzip.open(tmp_path, "rb") as f_check:
+        f_check.read(10)
+    os.replace(tmp_path, dst_path)
     os.remove(src_path)
 
 

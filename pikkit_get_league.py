@@ -19,6 +19,7 @@ from cryptography.hazmat.backends import default_backend
 from pikkit_alert_helper import send_pikkit_403_slack_alert
 from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout, enforce_pikkit_rate_limit
 from pikkit_lines_helper import extract_pikkit_spread, extract_pikkit_total
+from pikkit_cache import find_cached_response, save_cached_response
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -396,28 +397,10 @@ def write_md_headers_if_needed(md_filename):
 def find_cached_response_file(event_id: str):
     """
     Searches for response_{event_id}.json.gz or response_{event_id}.json
-    across pikkit_db/clean, ~/tmp/pikkit_db_clean, and pikkit_splits.
+    across pikkit_db/clean, ~/tmp/pikkit_db_clean, pikkit_splits, and archives.
     Returns (data, file_path) or (None, None).
     """
-    search_dirs = [
-        os.path.abspath("pikkit_splits"),
-        os.path.abspath("pikkit_db/clean"),
-        os.path.expanduser("~/tmp/pikkit_db_clean"),
-    ]
-    for sdir in search_dirs:
-        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
-            full_p = os.path.join(sdir, fname)
-            if os.path.exists(full_p) and os.path.getsize(full_p) > 0:
-                try:
-                    if full_p.endswith('.gz'):
-                        with gzip.open(full_p, 'rt', encoding='utf-8') as f:
-                            return json.load(f), full_p
-                    else:
-                        with open(full_p, 'r', encoding='utf-8') as f:
-                            return json.load(f), full_p
-                except Exception:
-                    pass
-    return None, None
+    return find_cached_response(event_id)
 
 
 def get_row_list_for_csv(csv_filename, row_dict):
@@ -637,8 +620,6 @@ def _run_league_main(args):
                 if not event_id:
                     continue
                     
-                # 4. Fetch the specific event data
-                cache_file = f"pikkit_splits/response_{event_id}.json"
                 fetched = False
                 cached_data = None
                 cached_p = None
@@ -655,14 +636,10 @@ def _run_league_main(args):
                     event_data = fetch_event_foryou(event_id, session_id, delay=args.delay)
                     fetched = True
                     if event_data:
-                        with open(cache_file, "w") as f:
-                            json.dump(event_data, f, indent=4)
                         try:
-                            clean_gz = f"pikkit_db/clean/response_{event_id}.json.gz"
-                            with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
-                                json.dump(event_data, f_clean)
-                        except Exception:
-                            pass
+                            save_cached_response(event_id, event_data, target_dir="pikkit_splits", mirror_clean=True)
+                        except Exception as e:
+                            print(f"Warning: Failed to save cached response for {event_id}: {e}")
                 if event_data:
                     # Extract info
                     info = event_data.get('info', {})

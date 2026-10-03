@@ -16,6 +16,7 @@ from thefuzz import fuzz
 from pikkit_get_league import fetch_event_foryou, load_dotenv
 from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout
 from pikkit_splits.import_to_pgsql import match_team, load_team_translations_map
+from pikkit_cache import find_cached_response, save_cached_response
 
 _GLOBAL_TRANSLATIONS = None
 
@@ -393,25 +394,9 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
         return False
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
-    candidates = [
-        os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json.gz"),
-        os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json"),
-        os.path.join(repo_dir, "pikkit_db", "clean", f"response_{event_id}.json.gz"),
-        os.path.join(repo_dir, "pikkit_db", "clean", f"response_{event_id}.json"),
-    ]
-
     event_data = None
     if use_cache or dry_run:
-        for cpath in candidates:
-            if os.path.isfile(cpath):
-                try:
-                    open_fn = gzip.open if cpath.endswith(".gz") else open
-                    with open_fn(cpath, "rt", encoding="utf-8") as f:
-                        event_data = json.load(f)
-                    if event_data:
-                        break
-                except Exception:
-                    pass
+        event_data, _ = find_cached_response(event_id)
 
     if not event_data:
         if use_cache:
@@ -424,11 +409,8 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
             return False
 
         if event_data and not dry_run:
-            cache_gz = os.path.join(repo_dir, "pikkit_splits", f"response_{event_id}.json.gz")
             try:
-                os.makedirs(os.path.join(repo_dir, "pikkit_splits"), exist_ok=True)
-                with gzip.open(cache_gz, "wt", encoding="utf-8") as f:
-                    json.dump(event_data, f, indent=2)
+                save_cached_response(event_id, event_data, target_dir="pikkit_splits", mirror_clean=True)
             except Exception as exc:
                 print(f"Warning: Failed to write gzipped cache for {event_id}: {exc}", file=sys.stderr)
 

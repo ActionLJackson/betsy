@@ -8,6 +8,7 @@ import requests
 import os
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
+from pikkit_cache import save_cached_response
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -190,9 +191,11 @@ if __name__ == "__main__":
                     
                 # 4. Fetch the specific event data
                 event_data = fetch_event_foryou(event_id, session_id)
-                with open(f"response_{event_id}.json", "w") as f:
-                    json.dump(event_data, f, indent=4)
                 if event_data:
+                    try:
+                        save_cached_response(event_id, event_data, target_dir=splits_dir, mirror_clean=True)
+                    except Exception as e:
+                        print(f"Warning: Failed to save cached response for {event_id}: {e}")
                     # Extract info
                     info = event_data.get('info', {})
                     event_info = info.get('event_info', {})

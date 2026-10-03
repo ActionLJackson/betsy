@@ -15,6 +15,7 @@ import atexit
 from datetime import datetime, timedelta
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
+from pikkit_cache import find_cached_response, save_cached_response
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -134,22 +135,12 @@ def load_json_or_gz(base_path: str):
 def find_cached_response_file(event_id: str, cache_dir: str = None):
     """
     Searches for response_{event_id}.json.gz or response_{event_id}.json
-    across pikkit_db/clean, ~/tmp/pikkit_db_clean, and cache_dir.
+    across pikkit_splits, pikkit_db/clean, ~/tmp/pikkit_db_clean, cache_dir, and archives.
     Returns existing file path or None.
     """
-    search_dirs = [
-        os.path.abspath("pikkit_db/clean"),
-        os.path.expanduser("~/tmp/pikkit_db_clean"),
-    ]
-    if cache_dir:
-        search_dirs.append(cache_dir)
-        
-    for sdir in search_dirs:
-        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
-            full_p = os.path.join(sdir, fname)
-            if os.path.exists(full_p) and os.path.getsize(full_p) > 0:
-                return full_p
-    return None
+    extra = [cache_dir] if cache_dir else None
+    data, full_p = find_cached_response(event_id, extra_dirs=extra)
+    return full_p
 
 
 def estimate_cfb_week(date_val, sport: str = "ncaafb") -> str:

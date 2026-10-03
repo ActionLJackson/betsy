@@ -22,6 +22,7 @@ from importers.import_pikkit_raw_json import parse_single_pikkit_dict, DB_DSN
 from pikkit_probe_event_range import find_matching_dk_game, UPDATE_TARGET_GAME_SQL, load_team_translations_map
 from pikkit_get_league import get_pikkit_headers
 from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout, enforce_pikkit_rate_limit
+from pikkit_cache import find_cached_response, save_cached_response
 
 # The hardcoded AES key used by Pikkit's frontend
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -361,21 +362,8 @@ def _run_today_main(args):
                         continue
 
                     event_data = None
-                    cached_file = os.path.join(repo_dir, f"pikkit_splits/response_{event_id}.json")
-                    cached_gz = os.path.join(repo_dir, f"pikkit_splits/response_{event_id}.json.gz")
                     if not args.no_cache:
-                        if os.path.exists(cached_file):
-                            try:
-                                with open(cached_file, 'r') as f:
-                                    event_data = json.load(f)
-                            except Exception:
-                                event_data = None
-                        elif os.path.exists(cached_gz):
-                            try:
-                                with gzip.open(cached_gz, 'rt', encoding='utf-8') as f:
-                                    event_data = json.load(f)
-                            except Exception:
-                                event_data = None
+                        event_data, _ = find_cached_response(event_id)
 
                     # If cached response has no community betting splits (e.g. pulled too early in the morning),
                     # allow fetching fresh data from online if not in strict offline dry-run mode.
@@ -390,10 +378,9 @@ def _run_today_main(args):
 
                     if event_data:
                         processed_count += 1
-                        # Save cache
+                        # Save cache as compressed .json.gz
                         try:
-                            with open(cached_file, "w") as f:
-                                json.dump(event_data, f, indent=2)
+                            save_cached_response(event_id, event_data, target_dir=os.path.join(repo_dir, "pikkit_splits"))
                         except Exception:
                             pass
 

@@ -14,6 +14,7 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from pikkit_alert_helper import send_pikkit_403_slack_alert
+from pikkit_cache import find_cached_response, save_cached_response
 
 REPO_DIR = Path(__file__).resolve().parent
 PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbKfz3"
@@ -282,28 +283,10 @@ def load_dotenv():
 
 def find_cached_response_file(event_id: str) -> tuple[dict | None, str | None]:
     """
-    Checks if response_{event_id}.json or response_{event_id}.json.gz exists in cache.
+    Checks if response_{event_id}.json.gz or response_{event_id}.json exists in cache or archives.
     Returns (data, file_path) or (None, None).
     """
-    search_dirs = [
-        REPO_DIR / "pikkit_splits",
-        REPO_DIR / "pikkit_db/clean",
-        Path("~/tmp/pikkit_db_clean").expanduser(),
-    ]
-    for sdir in search_dirs:
-        for fname in (f"response_{event_id}.json.gz", f"response_{event_id}.json"):
-            full_p = sdir / fname
-            if full_p.is_file() and full_p.stat().st_size > 0:
-                try:
-                    if str(full_p).endswith(".gz"):
-                        with gzip.open(full_p, "rt", encoding="utf-8") as f:
-                            return json.load(f), str(full_p)
-                    else:
-                        with open(full_p, "r", encoding="utf-8") as f:
-                            return json.load(f), str(full_p)
-                except Exception:
-                    pass
-    return None, None
+    return find_cached_response(event_id)
 
 
 def decrypt_pikkit_payload(response_text: str) -> dict:
@@ -658,14 +641,12 @@ def main():
 
         print(f"[{current_scanned}/{total_ids}] {cache_flag}✅ FOUND! {today_flag}{away_team} @ {home_team} | {league or sport} | {local_date_str} {time_display} | Vol: ${total_wagered:,.0f} ({num_picks} bets)")
 
-        # Save raw json cache if fetched over network
+        # Save compressed json.gz cache if fetched over network
         if not is_cached and args.save_cache:
-            cache_file = REPO_DIR / f"pikkit_splits/response_{event_id}.json"
-            with open(cache_file, "w", encoding="utf-8") as f:
-                json.dump(event_data, f, indent=2)
-            clean_gz = REPO_DIR / f"pikkit_db/clean/response_{event_id}.json.gz"
-            with gzip.open(clean_gz, "wt", encoding="utf-8") as f_clean:
-                json.dump(event_data, f_clean)
+            try:
+                save_cached_response(event_id, event_data, target_dir="pikkit_splits", mirror_clean=True)
+            except Exception as e:
+                print(f"   Warning: Failed to save cached response for {event_id}: {e}")
 
         # Live DB Enrichment
         if db_cur and event_data:

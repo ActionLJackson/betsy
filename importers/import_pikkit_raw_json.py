@@ -414,13 +414,20 @@ def collect_pikkit_json_files(sources):
             try:
                 t = tarfile.open(src, 'r:*')
                 for member in t.getmembers():
-                    if member.isfile() and member.name.endswith('.json'):
-                        key = os.path.basename(member.name).replace('.json', '')
+                    if member.isfile() and (member.name.endswith('.json') or member.name.endswith('.json.gz')):
+                        key = os.path.basename(member.name).replace('.json.gz', '').replace('.json', '')
                         mtime = member.mtime
                         if key not in file_map or mtime > file_map[key]['mtime']:
+                            def _make_tar_reader(t_ref=t, m_ref=member):
+                                f = t_ref.extractfile(m_ref)
+                                if m_ref.name.endswith('.gz'):
+                                    with gzip.GzipFile(fileobj=f) as gz_f:
+                                        return json.load(gz_f)
+                                return json.load(f)
+
                             file_map[key] = {
                                 'mtime': mtime,
-                                'reader': lambda t_ref=t, m_ref=member: json.load(t_ref.extractfile(m_ref)),
+                                'reader': _make_tar_reader,
                                 'source': src
                             }
             except Exception as e:
