@@ -46,9 +46,9 @@ def gemini_match_game(*args, **kwargs):
 
     # Rank candidate games by relevance to the matchup so top candidates appear in prompt
     def score_cand(g):
-        s_home = fuzz.token_set_ratio(home_raw.lower(), str(g[1]).lower())
-        s_away = fuzz.token_set_ratio(away_raw.lower(), str(g[2]).lower())
-        return s_home + s_away
+        s_norm = fuzz.token_set_ratio(home_raw.lower(), str(g[1]).lower()) + fuzz.token_set_ratio(away_raw.lower(), str(g[2]).lower())
+        s_inv = fuzz.token_set_ratio(home_raw.lower(), str(g[2]).lower()) + fuzz.token_set_ratio(away_raw.lower(), str(g[1]).lower())
+        return max(s_norm, s_inv)
 
     ranked_games = sorted(db_games, key=score_cand, reverse=True)
     cand_str = "\n".join([f"ID: {c[0]} | Away: '{c[2]}' | Home: '{c[1]}' | Date: {c[3]}" for c in ranked_games[:40]])
@@ -113,7 +113,7 @@ def gemini_match_game(*args, **kwargs):
             for g in db_games:
                 if g[0] == matched_id:
                     print(f"   [{llm_source} Match] Linked '{away_raw} @ {home_raw}' -> DB ID {g[0]} ({g[2]} @ {g[1]})")
-                    return g
+                    return (g[0], g[1], g[2], g[3])
 
     return None
 
@@ -138,8 +138,23 @@ def load_team_translations_map(conn):
         cur.close()
 
 
-def save_team_translation(conn, sport, raw_name, translated_name, source='agy'):
-    if not raw_name or not translated_name or raw_name.strip().lower() == translated_name.strip().lower():
+def is_safe_translation(raw, target, opponent=None):
+    if not raw or not target:
+        return False
+    r = raw.strip().lower()
+    t = target.strip().lower()
+    if r == t:
+        return False  # exact match, no translation needed
+    if opponent and fuzz.token_set_ratio(r, opponent.strip().lower()) >= 60:
+        return False  # raw name matches opponent! Never cross-translate!
+    sim = fuzz.token_set_ratio(r, t)
+    if sim < 60:
+        return False  # not similar enough
+    return True
+
+
+def save_team_translation(conn, sport, raw_name, translated_name, source='agy', opponent_name=None):
+    if not is_safe_translation(raw_name, translated_name, opponent_name):
         return
     raw_clean = raw_name.strip()
     if raw_clean in ('-', '+', '+1.5', '-1.5') or re.match(r'^[0-9.+-]+$', raw_clean):
@@ -695,6 +710,7 @@ def main():
                         pass
 
                 matched_game = None
+                is_inverted = False
 
                 # 1. Fast match: check if game was already linked via stored pk_id
                 if event_id:
@@ -715,7 +731,13 @@ def main():
                             )
                         row_pk = cur.fetchone()
                         if row_pk:
-                            matched_game = row_pk
+                            matched_game = (row_pk[0], row_pk[1], row_pk[2], row_pk[3])
+
+                    if matched_game:
+                        db_id, db_home, db_away, db_date = matched_game[:4]
+                        s_norm = fuzz.token_set_ratio(home_team_raw.lower(), str(db_home).lower()) + fuzz.token_set_ratio(away_team_raw.lower(), str(db_away).lower())
+                        s_inv = fuzz.token_set_ratio(home_team_raw.lower(), str(db_away).lower()) + fuzz.token_set_ratio(away_team_raw.lower(), str(db_home).lower())
+                        is_inverted = (s_inv > s_norm)
 
                 # 2. If not matched by pk_id, resolve names using sports.team_translations and candidate match
                 if matched_game is None:
@@ -735,24 +757,43 @@ def main():
                     
                     min_diff = None
                     for db_id, db_home, db_away, db_date, *rest in db_games:
+                        matched = False
+                        inv = False
                         if db_home == home_match and db_away == away_match:
+                            matched = True
+                            inv = False
+                        elif db_home == away_match and db_away == home_match:
+                            matched = True
+                            inv = True
+
+                        if matched:
+                            diff = 9999999
                             if csv_dt and db_date:
                                 db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
                                 diff = abs((db_dt_naive - csv_dt).total_seconds())
-                                if min_diff is None or diff < min_diff:
-                                    min_diff = diff
-                                    matched_game = (db_id, db_home, db_away, db_date)
+                            if min_diff is None or diff < min_diff:
+                                min_diff = diff
+                                matched_game = (db_id, db_home, db_away, db_date)
+                                is_inverted = inv
 
                     # 3. Direct game-level scoring fallback
                     if matched_game is None and db_games:
                         best_cand_game = None
                         best_cand_score = -1
+                        best_cand_inv = False
                         min_cand_diff = None
                         for db_id, db_home, db_away, db_date, *rest in db_games:
-                            s_home = max(fuzz.token_set_ratio(home_resolved.lower(), str(db_home).lower()), fuzz.token_sort_ratio(home_resolved.lower(), str(db_home).lower()))
-                            s_away = max(fuzz.token_set_ratio(away_resolved.lower(), str(db_away).lower()), fuzz.token_sort_ratio(away_resolved.lower(), str(db_away).lower()))
-                            if s_home >= 70 and s_away >= 70:
-                                tot = s_home + s_away
+                            s_home_n = max(fuzz.token_set_ratio(home_resolved.lower(), str(db_home).lower()), fuzz.token_sort_ratio(home_resolved.lower(), str(db_home).lower()))
+                            s_away_n = max(fuzz.token_set_ratio(away_resolved.lower(), str(db_away).lower()), fuzz.token_sort_ratio(away_resolved.lower(), str(db_away).lower()))
+                            tot_n = s_home_n + s_away_n
+
+                            s_home_i = max(fuzz.token_set_ratio(home_resolved.lower(), str(db_away).lower()), fuzz.token_sort_ratio(home_resolved.lower(), str(db_away).lower()))
+                            s_away_i = max(fuzz.token_set_ratio(away_resolved.lower(), str(db_home).lower()), fuzz.token_sort_ratio(away_resolved.lower(), str(db_home).lower()))
+                            tot_i = s_home_i + s_away_i
+
+                            if (s_home_n >= 70 and s_away_n >= 70) or (s_home_i >= 70 and s_away_i >= 70):
+                                inv = tot_i > tot_n
+                                tot = tot_i if inv else tot_n
                                 diff = 9999999
                                 if csv_dt and db_date:
                                     db_dt_naive = db_date.replace(tzinfo=None) if db_date.tzinfo else db_date
@@ -761,23 +802,75 @@ def main():
                                     best_cand_score = tot
                                     min_cand_diff = diff
                                     best_cand_game = (db_id, db_home, db_away, db_date)
+                                    best_cand_inv = inv
                         if best_cand_game:
                             matched_game = best_cand_game
+                            is_inverted = best_cand_inv
 
                     # 4. LLM fallback using agy CLI / Gemini
                     if matched_game is None and db_games:
                         matched_game = gemini_match_game(away_team_raw, home_team_raw, db_games, args.sport, date)
                         if matched_game:
-                            # Save translation to sports.team_translations for future instant lookup
-                            save_team_translation(conn, args.sport, home_team_raw, matched_game[1], source="agy")
-                            save_team_translation(conn, args.sport, away_team_raw, matched_game[2], source="agy")
-                            translations[(sport_upper, home_team_raw.lower().strip())] = matched_game[1]
-                            translations[(sport_upper, away_team_raw.lower().strip())] = matched_game[2]
+                            db_id, db_home, db_away, db_date = matched_game[:4]
+                            s_norm = (fuzz.token_set_ratio(home_team_raw.lower(), str(db_home).lower()) +
+                                      fuzz.token_set_ratio(away_team_raw.lower(), str(db_away).lower()))
+                            s_inv = (fuzz.token_set_ratio(home_team_raw.lower(), str(db_away).lower()) +
+                                     fuzz.token_set_ratio(away_team_raw.lower(), str(db_home).lower()))
+                            is_inverted = (s_inv > s_norm)
+
+                            target_home = db_away if is_inverted else db_home
+                            target_away = db_home if is_inverted else db_away
+                            opp_home = db_home if is_inverted else db_away
+                            opp_away = db_away if is_inverted else db_home
+
+                            if is_safe_translation(home_team_raw, target_home, opp_home):
+                                save_team_translation(conn, args.sport, home_team_raw, target_home, source="agy", opponent_name=opp_home)
+                                translations[(sport_upper, home_team_raw.lower().strip())] = target_home
+
+                            if is_safe_translation(away_team_raw, target_away, opp_away):
+                                save_team_translation(conn, args.sport, away_team_raw, target_away, source="agy", opponent_name=opp_away)
+                                translations[(sport_upper, away_team_raw.lower().strip())] = target_away
 
                 processed += 1
 
                 if matched_game:
-                    db_id, db_home, db_away, db_date = matched_game
+                    db_id, db_home, db_away, db_date = matched_game[:4]
+
+                    # Account for inverted home/away orientation
+                    row_tickets_pk = tickets_pk
+                    row_cash_pk = cash_pk
+                    row_tickets_pk_ml = tickets_pk_ml
+                    row_cash_pk_ml = cash_pk_ml
+                    row_close_spread_pk = close_spread_pk
+                    row_close_ml_pk = close_ml_pk
+                    row_lm_spread_change_pk = lm_spread_change_pk
+                    row_lm_ml_change_pk = lm_ml_change_pk
+                    row_home_team_points = home_team_points
+                    row_away_team_points = away_team_points
+                    row_home_reg_score = home_reg_score
+                    row_away_reg_score = away_reg_score
+                    row_cover = cover
+
+                    if is_inverted:
+                        if row_tickets_pk is not None:
+                            row_tickets_pk = 100 - row_tickets_pk
+                        if row_cash_pk is not None:
+                            row_cash_pk = 100 - row_cash_pk
+                        if row_tickets_pk_ml is not None:
+                            row_tickets_pk_ml = 100 - row_tickets_pk_ml
+                        if row_cash_pk_ml is not None:
+                            row_cash_pk_ml = 100 - row_cash_pk_ml
+                        if row_close_spread_pk is not None:
+                            row_close_spread_pk = -row_close_spread_pk
+                        if row_lm_spread_change_pk is not None:
+                            row_lm_spread_change_pk = -row_lm_spread_change_pk
+                        if row_lm_ml_change_pk is not None:
+                            row_lm_ml_change_pk = -row_lm_ml_change_pk
+                        row_close_ml_pk = None
+                        row_home_team_points, row_away_team_points = row_away_team_points, row_home_team_points
+                        row_home_reg_score, row_away_reg_score = row_away_reg_score, row_home_reg_score
+                        if row_cover is not None:
+                            row_cover = -row_cover
                     
                     query = """
                         UPDATE sports.data AS target SET
@@ -815,26 +908,27 @@ def main():
                     try:
                         cur.execute(query, (
                             pikkit_tennis_dt, pikkit_tennis_dt,
-                            tickets_pk, tickets_pk_t, tickets_pk_ml,
-                            cash_pk, cash_pk_t, cash_pk_ml, event_id,
+                            row_tickets_pk, tickets_pk_t, row_tickets_pk_ml,
+                            row_cash_pk, cash_pk_t, row_cash_pk_ml, event_id,
                             total_wagered_pk, num_bets_pk,
-                            lm_total_change_pk, lm_spread_change_pk, lm_ml_change_pk,
-                            close_spread_pk, close_total_pk, close_ml_pk,
-                            tickets_pk, tickets_pk_t, tickets_pk_ml,
-                            cash_pk, cash_pk_t, cash_pk_ml,
-                            close_spread_pk, close_total_pk, close_ml_pk,
+                            lm_total_change_pk, row_lm_spread_change_pk, row_lm_ml_change_pk,
+                            row_close_spread_pk, close_total_pk, row_close_ml_pk,
+                            row_tickets_pk, tickets_pk_t, row_tickets_pk_ml,
+                            row_cash_pk, cash_pk_t, row_cash_pk_ml,
+                            row_close_spread_pk, close_total_pk, row_close_ml_pk,
                             total_wagered_pk, num_bets_pk,
-                            over_total_handle, cover_t, cover,
-                            home_team_points, away_team_points,
-                            home_reg_score, away_reg_score,
+                            over_total_handle, cover_t, row_cover,
+                            row_home_team_points, row_away_team_points,
+                            row_home_reg_score, row_away_reg_score,
                             is_final_bool,
                             db_id,
                         ))
                         if cur.rowcount > 0:
                             display_dt = pikkit_tennis_dt if pikkit_tennis_dt is not None else db_date
-                            print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {display_dt}")
+                            inv_note = " (inverted matchup)" if is_inverted else ""
+                            print(f"Successfully updated splits in DB for {db_away} @ {db_home} on {display_dt}{inv_note}")
                             updated += 1
-                            if is_final_bool and home_team_points is not None and away_team_points is not None:
+                            if is_final_bool and row_home_team_points is not None and row_away_team_points is not None:
                                 try:
                                     cur.execute("SELECT grade_sports_data_game(%s)", (db_id,))
                                 except Exception as grade_err:
