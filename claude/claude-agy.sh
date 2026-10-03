@@ -88,13 +88,24 @@ if [ -n "$PIKKIT_FILE" ]; then
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${PIKKIT_FILE}")
 fi
 
-FULL_PROMPT="Search the internet for any possible inside info on this game or hidden advantages that may not be priced into the market. Also consider the hidden advantages of the opposite side of the bet to be unbiased. Also evaluate derivative market value: assess if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). \
-    If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.\
-    If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end. \
-    Anything other than strong agreement or disagreement do not emit these keywords anywhere or even discuss those words anywhere in the output becuase I'm grepping the output for it to see if you strongly agree or disagree, thanks! \
-    Also, if you strongly agree or disagree with a play, at the end of the analysis also rank it on a scale of 0-10, with 10 being the strongest agreement, and 1 being the strongest disagreement. \
-    You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
-    Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
+FULL_PROMPT="Search the internet for any possible inside info on this game or hidden advantages that may not be priced into the market. Also consider the hidden advantages of the opposite side of the bet to be unbiased. Also evaluate derivative market value: assess if an implied team total (Over/Under) or 1H/First 5 Innings wager provides better value than the full game line (or for Tennis, evaluate Set Spread +1.5/-1.5 vs match line). Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starter's birthday on the team, consider this a strong factor, but it must be their exact birthday, not week or month.
+
+Return the complete final answer in this run. Do not defer or say you need to do more work. If a piece of external information is unavailable, state the assumption and finish the analysis.
+
+Every response MUST end with your final structured verdict in this exact format, as the last three lines (before any keyword), even if your view is only a lean or neutral:
+
+Prediction: <strong_agree | lean_agree | neutral | lean_disagree | strong_disagree>
+Confidence: <very confident | confident | neutral | low confidence | very low confidence>
+Prediction Score: <score from 1 to 10>/10
+
+Rating Guidelines for Prediction Score (1 to 10):
+- Rate based on EXPECTED VALUE (+EV) and ROI of the wager relative to the odds (10 = strongest positive value / highest edge, 5 = neutral / fairly priced / no edge, 1 = strongest negative value / worst bet).
+- Use the whole scale. A lean toward the play should score above 5 (e.g. 6.0-7.0) and a lean against should score below 5 (e.g. 3.0-4.0). Reserve exactly 5 for a genuinely fair price with no edge either way.
+- For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; evaluate based on value vs fair price.
+- You can use decimals for precision (e.g. 7.5, 6.2, 3.8).
+- If you strongly agree this is a high-value bet (Prediction Score >= 7.5), append the keyword MAD_GOOD_BET on a new line at the very end.
+- If you strongly disagree enough to bet the opposite (Prediction Score <= 2.5), append the keyword VERY_BAD_BET on a new line at the very end.
+- Do not use or mention those two keywords anywhere else in the response."
 
 if [ -n "$CUSTOM_PROMPT" ]; then
   FULL_PROMPT="$CUSTOM_PROMPT"
@@ -138,11 +149,11 @@ for CANDIDATE in "${CANDIDATES[@]}"; do
 
   if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ] && ! grep -q "Error:" answer_approval.html; then
     MODEL_SUCCESS=1
-    MODEL_USED="$CAND_MODEL"
-    echo "$CAND_MODEL" > last_model_used.txt
+    MODEL_USED="$CANDIDATE"
+    echo "$CANDIDATE" > last_model_used.txt
     break
   else
-    echo "Warning: '${CAND_MODEL}' failed (exit code: $agy_exit) or timed out (>5m). Trying fallback..." >&2
+    echo "Warning: '${CANDIDATE}' failed (exit code: $agy_exit) or timed out (>5m). Trying fallback..." >&2
   fi
 done
 
@@ -167,12 +178,22 @@ if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approv
   rm -f full_prompt_$GAME_ID.md
 
   # Extract score from approval.md so we can add the correct reactions to the original pick
-  SCORE=$(python3 -c "import re; t=open('approval.md').read(); m=re.search(r'(?:confidence|rating|score)\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10', t, re.I) or re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', t); print(m.group(1) if m else '')" 2>/dev/null)
+  # Prefer the LAST structured score line (the verdict block is at the bottom),
+  # so in-text stats like "7/10 on third down" are not picked up.
+  SCORE=$(grep -iE '(prediction\s*score|prediction\s*value|confidence\s*score|rating)' approval.md | grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' | tail -1 | sed 's/\/.*//' | tr -d ' ')
   if [ -z "$SCORE" ]; then
-      SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+      SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | tail -1 | sed 's/\/.*//' | tr -d ' ')
   fi
   if [ -z "$SCORE" ]; then
-      if grep -q "MAD_GOOD_BET" approval.md; then
+      if grep -qi "Prediction:.*strong_agree" approval.md; then
+          SCORE=8.5
+      elif grep -qi "Prediction:.*lean_agree" approval.md; then
+          SCORE=6.5
+      elif grep -qi "Prediction:.*lean_disagree" approval.md; then
+          SCORE=3.5
+      elif grep -qi "Prediction:.*strong_disagree" approval.md; then
+          SCORE=1.5
+      elif grep -q "MAD_GOOD_BET" approval.md; then
           SCORE=8
       elif grep -q "VERY_BAD_BET" approval.md; then
           SCORE=2
