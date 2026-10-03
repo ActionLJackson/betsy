@@ -11,7 +11,7 @@ from pathlib import Path
 
 LOCK_FILE_PATH = os.path.join(tempfile.gettempdir(), "betsy_pikkit_api.lock")
 TIMESTAMP_FILE_PATH = os.path.join(tempfile.gettempdir(), "betsy_pikkit_last_call.ts")
-DEFAULT_MIN_INTERVAL = 5.0  # seconds between API requests system-wide
+DEFAULT_MIN_INTERVAL = 10.0  # seconds between API requests system-wide (enforced minimum >= 10s)
 
 _local_lock_mutex = threading.Lock()
 # Maps lock_file (normalized abs path) -> {"fd": file_obj, "depth": int, "thread_id": int, "metadata": dict}

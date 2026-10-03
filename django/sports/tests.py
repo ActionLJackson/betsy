@@ -5577,7 +5577,33 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertIsNotNone(backfill_cmd)
         self.assertIn("--upcoming-hours", backfill_cmd)
         self.assertIn("4", backfill_cmd)
+        self.assertIn("--delay", backfill_cmd)
+        self.assertIn("10.0", backfill_cmd)
         self.assertIn("--dry-run", backfill_cmd)
+
+    def test_pikkit_backfill_search_misses_marking(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from pikkit_backfill_search import mark_game_searched_miss, unmark_game_searched_miss, ensure_misses_table
+
+        mock_cur = MagicMock()
+        ensure_misses_table(mock_cur)
+        self.assertTrue(mock_cur.execute.called)
+        ddl = mock_cur.execute.call_args[0][0]
+        self.assertIn("sports.pikkit_search_misses", ddl)
+
+        mock_cur.reset_mock()
+        row = {"id": 12345, "sport": "CFB", "away_team": "Team A", "home_team": "Team B"}
+        mark_game_searched_miss(mock_cur, row)
+        self.assertTrue(mock_cur.execute.called)
+        insert_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn("sports.pikkit_search_misses", insert_sql)
+        self.assertIn("ON CONFLICT", insert_sql)
+
+        mock_cur.reset_mock()
+        unmark_game_searched_miss(mock_cur, 12345)
+        self.assertTrue(mock_cur.execute.called)
+        delete_sql = mock_cur.execute.call_args[0][0]
+        self.assertIn("DELETE FROM sports.pikkit_search_misses", delete_sql)
 
 
 

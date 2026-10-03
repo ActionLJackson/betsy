@@ -537,10 +537,12 @@ def main():
     parser.add_argument("--sport", "-s", type=str, default=None, help="Filter games by sport (e.g. MLB, CFB, TEN)")
     parser.add_argument("--today", action="store_true", help="Filter games to today only")
     parser.add_argument("--force", action="store_true", help="Include games even if already marked final (useful when fixing false-final games)")
-    parser.add_argument("--sleep", "--delay", type=float, default=9.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s)")
+    parser.add_argument("--sleep", "--delay", type=float, default=10.0, dest="sleep_delay", help="Pause in seconds between API requests (default: 10.0s, enforced minimum 10.0s)")
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+
+    args.sleep_delay = max(10.0, float(args.sleep_delay))
 
     if not args.sports_data_id and not args.all_open and not args.pk_id:
         parser.error("Must specify either --sports-data-id, --pk-id, or --all-open.")

@@ -51,19 +51,29 @@ def is_morning_seeding_window():
 
 
 def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
-    """Checks sports.data for unfinalized major sports games in the next N hours lacking pk_id."""
+    """Checks sports.data for unfinalized major sports games in the next N hours lacking pk_id and not previously missed."""
     try:
         from pikkit_refresh_event import DB_DSN
         import psycopg2
         with psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN)) as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT count(*) FROM sports.data
-                    WHERE (pk_id IS NULL OR pk_id = '')
-                      AND (is_final IS NOT TRUE)
-                      AND UPPER(sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA')
-                      AND date >= (NOW() - INTERVAL '15 minutes')
-                      AND date <= (NOW() + (%s || ' hours')::interval)
+                    CREATE TABLE IF NOT EXISTS sports.pikkit_search_misses (
+                        game_id INTEGER PRIMARY KEY,
+                        sport VARCHAR(32),
+                        away_team VARCHAR(128),
+                        home_team VARCHAR(128),
+                        attempted_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    );
+                    SELECT count(*) FROM sports.data d
+                    WHERE (d.pk_id IS NULL OR d.pk_id = '')
+                      AND (d.is_final IS NOT TRUE)
+                      AND UPPER(d.sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA')
+                      AND d.date >= (NOW() - INTERVAL '15 minutes')
+                      AND d.date <= (NOW() + (%s || ' hours')::interval)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM sports.pikkit_search_misses m WHERE m.game_id = d.id
+                      )
                 """, (float(upcoming_hours),))
                 res = cur.fetchone()
                 return res[0] if res else 0
@@ -233,7 +243,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 sys.executable, "-u", backfill_script,
                 "--upcoming-hours", "4",
                 "--sport", "CFB,NFL,MLB,NHL,NBA,WNBA",
-                "--delay", "5.0",
+                "--delay", "10.0",
                 "--limit", "6",
             ]
             if dry_run:

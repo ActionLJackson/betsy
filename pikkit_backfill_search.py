@@ -184,8 +184,9 @@ def generate_search_queries(away_team: str, home_team: str, sport: str = "", tra
 def search_pikkit(query: str, session_id: str, timeout: int = 15, retries: int = 3, delay: float = 10.0) -> list[dict]:
     """
     Executes GET https://prod-website.pikkit.app/search?q={query}.
-    Enforces inter-query rate limiting and returns decrypted items list.
+    Enforces inter-query rate limiting (minimum 10.0s) and returns decrypted items list.
     """
+    delay = max(10.0, float(delay))
     url = f"https://prod-website.pikkit.app/search?q={urllib.parse.quote(query)}"
     headers = get_pikkit_headers(session_id)
 
@@ -262,6 +263,43 @@ def is_candidate_event_match(ev: dict, row: dict, translations: dict = None) -> 
     return False
 
 
+def ensure_misses_table(cursor):
+    """Ensures sports.pikkit_search_misses exists and purges entries older than 24 hours."""
+    try:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sports.pikkit_search_misses (
+                game_id INTEGER PRIMARY KEY,
+                sport VARCHAR(32),
+                away_team VARCHAR(128),
+                home_team VARCHAR(128),
+                attempted_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            );
+            DELETE FROM sports.pikkit_search_misses WHERE attempted_at < CURRENT_TIMESTAMP - INTERVAL '24 hours';
+        """)
+    except Exception as exc:
+        print(f"Warning: Failed to ensure pikkit_search_misses table: {exc}", file=sys.stderr)
+
+
+def mark_game_searched_miss(cursor, row):
+    """Marks a game in sports.pikkit_search_misses so it is not searched over and over in the 2-4h window."""
+    try:
+        cursor.execute("""
+            INSERT INTO sports.pikkit_search_misses (game_id, sport, away_team, home_team, attempted_at)
+            VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (game_id) DO UPDATE SET attempted_at = CURRENT_TIMESTAMP
+        """, (row["id"], row.get("sport"), row.get("away_team"), row.get("home_team")))
+    except Exception as exc:
+        print(f"Warning: Failed to mark game {row['id']} as searched miss: {exc}", file=sys.stderr)
+
+
+def unmark_game_searched_miss(cursor, game_id):
+    """Removes a game from sports.pikkit_search_misses when successfully associated."""
+    try:
+        cursor.execute("DELETE FROM sports.pikkit_search_misses WHERE game_id = %s", (game_id,))
+    except Exception:
+        pass
+
+
 def backfill_missing_games(
     target_date: str = None,
     sport: str = "ALL",
@@ -273,6 +311,7 @@ def backfill_missing_games(
     upcoming_hours: float = None,
     force: bool = False,
 ):
+    delay = max(10.0, float(delay))
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
     if not session_id:
@@ -291,9 +330,11 @@ def backfill_missing_games(
 
     params = {}
     with conn.cursor() as cursor:
+        ensure_misses_table(cursor)
         translations = get_translations(cursor)
 
         final_cond = "" if include_final else "AND (is_final IS NOT TRUE)"
+        miss_cond = "" if force else "AND NOT EXISTS (SELECT 1 FROM sports.pikkit_search_misses m WHERE m.game_id = sports.data.id)"
 
         if sport and sport.upper() != "ALL":
             sport_list = [s.strip().upper() for s in sport.split(",") if s.strip()]
@@ -324,6 +365,7 @@ def backfill_missing_games(
               {date_cond}
               {final_cond}
               {sport_cond}
+              {miss_cond}
             ORDER BY date ASC, id ASC
             {limit_clause}
         """
@@ -408,6 +450,7 @@ def backfill_missing_games(
                         )
                         if refreshed:
                             print(f"  ✅ SUCCESS: Associated {game_desc} -> pk_id={eid}")
+                            unmark_game_searched_miss(cursor, row["id"])
                             matched = True
                             success_count += 1
                             break
@@ -417,9 +460,10 @@ def backfill_missing_games(
                 if matched:
                     break
 
-        if not matched:
-            print(f"  ❌ No Pikkit event found for {game_desc} after {len(queries)} queries.")
-            fail_count += 1
+            if not matched:
+                print(f"  ❌ No Pikkit event found for {game_desc} after {len(queries)} queries. Marking as missed to prevent repeated searches in 2-4h window.")
+                mark_game_searched_miss(cursor, row)
+                fail_count += 1
 
     save_search_attempts(attempts)
     print(f"\n[pikkit_backfill_search] Completed backfill ({desc_scope}): {success_count} linked, {fail_count} unlinked.")
