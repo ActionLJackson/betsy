@@ -27,7 +27,7 @@ load_env_file() {
     value="${value#\'}"
 
     case "$key" in
-      CLAUDE_MODEL|AGY_BIN)
+      CLAUDE_MODEL|CLAUDE_EFFORT|AGY_BIN)
         if [ -z "${!key:-}" ]; then
           export "$key=$value"
         fi
@@ -54,6 +54,9 @@ if [ -n "$SPORT_MD" ] && [ "$SPORT_MD" != "MAJOR.md" ] && [ -f "${LOCAL_SPLITS_D
   LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/${SPORT_MD}")
 elif [ -f "${SPORT_MD}" ]; then
   LOCAL_FILES+=("${SPORT_MD}")
+elif [ "$SPORT_MD" = "MAJOR.md" ]; then
+  [ -f "${LOCAL_SPLITS_DIR}/dk.all.md" ] && LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/dk.all.md")
+  [ -f "${LOCAL_SPLITS_DIR}/circa.all.md" ] && LOCAL_FILES+=("${LOCAL_SPLITS_DIR}/circa.all.md")
 else
   # Find or generate single-game snapshot context file for GAME_ID
   SNAPSHOT_FILE=$(ls -t ${LOCAL_SPLITS_DIR}/analysis_snapshot_*${GAME_ID}*.md ${LOCAL_SPLITS_DIR}/game_splits_*${GAME_ID}*.md 2>/dev/null | head -n 1)
@@ -93,6 +96,10 @@ FULL_PROMPT="Search the internet for any possible inside info on this game or hi
     You can use fractions to be more precise, for exampe, I would expect any bets that you strongly agree with would rank at a minimum of 7.5 on this scale, and a strong disagreement as a 2.5 or lower. \
     Lastly, if the player or team in question has a strong recent revenge narrative, or it's a starters birthday on the team, consider this a strong factor, but it has be their exact birthday, not week or month."
 
+if [ -n "$CUSTOM_PROMPT" ]; then
+  FULL_PROMPT="$CUSTOM_PROMPT"
+fi
+
 # Clean up any existing outputs first
 rm -f answer_approval.html approval.md ../approval.md last_model_used.txt
 
@@ -104,8 +111,8 @@ if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
   fi
 fi
 
-PRIMARY_MODEL="${CLAUDE_MODEL:-Claude Opus 4.6 (Thinking)}"
-FALLBACK_MODEL="${CLAUDE_FALLBACK_MODEL:-Claude Sonnet 4.6 (Thinking)}"
+PRIMARY_MODEL="${CLAUDE_MODEL:-claude-opus-5-5-medium}"
+FALLBACK_MODEL="${CLAUDE_FALLBACK_MODEL:-claude-sonnet-5-5-medium}"
 
 CANDIDATES=("$PRIMARY_MODEL")
 if [ "$PRIMARY_MODEL" != "$FALLBACK_MODEL" ]; then
@@ -131,17 +138,22 @@ for CANDIDATE in "${CANDIDATES[@]}"; do
 
   if [ $agy_exit -eq 0 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ] && ! grep -q "Error:" answer_approval.html; then
     MODEL_SUCCESS=1
-    MODEL_USED="$CANDIDATE"
+    MODEL_USED="$CAND_MODEL"
+    echo "$CAND_MODEL" > last_model_used.txt
     break
   else
-    echo "Warning: '${CANDIDATE}' failed (exit code: $agy_exit) or timed out (>5m). Trying fallback..." >&2
+    echo "Warning: '${CAND_MODEL}' failed (exit code: $agy_exit) or timed out (>5m). Trying fallback..." >&2
   fi
 done
 
 if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
-  perl -i -pe "print \"*== Claude (${MODEL_USED}): $GAME ===*\n\" if $. == 1" approval.md
+  DISPLAY_MODEL="Claude Opus 5.5"
+  if [[ "$MODEL_USED" == *"sonnet"* ]]; then
+    DISPLAY_MODEL="Claude Sonnet 5.5"
+  fi
+  perl -i -pe "print \"*== ${DISPLAY_MODEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)
   cp -f approval.md raw_response_${GAME_ID}.claude.txt
   mkdir -p ~/tmp/responses
@@ -155,7 +167,10 @@ if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approv
   rm -f full_prompt_$GAME_ID.md
 
   # Extract score from approval.md so we can add the correct reactions to the original pick
-  SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+  SCORE=$(python3 -c "import re; t=open('approval.md').read(); m=re.search(r'(?:confidence|rating|score)\s*:?\s*(\d+(?:\.\d+)?)\s*/\s*10', t, re.I) or re.search(r'\b(\d+(?:\.\d+)?)\s*/\s*10\b', t); print(m.group(1) if m else '')" 2>/dev/null)
+  if [ -z "$SCORE" ]; then
+      SCORE=$(grep -oE '[0-9]+(\.[0-9]+)?\s*/\s*10' approval.md | head -1 | sed 's/\/.*//' | tr -d ' ')
+  fi
   if [ -z "$SCORE" ]; then
       if grep -q "MAD_GOOD_BET" approval.md; then
           SCORE=8

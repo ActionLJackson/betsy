@@ -407,7 +407,7 @@ AI_MODEL_CHOICES = [
     ("moe", "MoE (Average All)"),
     ("openai", "OpenAI"),
     ("gemini", "Gemini"),
-    ("claude", "Claude (Opus 4.6)"),
+    ("claude", "Claude (Opus 5.5)"),
     ("oss", "OSS (GPT-OSS 120B)"),
 ]
 
@@ -1726,7 +1726,7 @@ def betsy_picks(request):
                     "text": txt,
                 })
 
-            for p_key, p_label in (("claude", "Claude Fable"), ("grok", "Grok 4.6")):
+            for p_key, p_label in (("claude", "Claude Opus 5.5"), ("grok", "Grok 4.6")):
                 att = attempts.get(p_key)
                 if att:
                     sc = att.score

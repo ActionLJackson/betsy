@@ -29,7 +29,7 @@ ANALYSIS_PROVIDERS = {
     },
     "claude": {
         "script_dir": "claude",
-        "script_name": "claude-fable.sh",
+        "script_name": "claude-agy.sh",
         "label": "Claude",
     },
 }
@@ -150,7 +150,7 @@ ANALYSIS_JOBS = {
     },
     "claude": {
         "script_dir": "claude",
-        "script_name": "claude-fable.sh",
+        "script_name": "claude-agy.sh",
         "label": "Claude",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "timeout": 1800,

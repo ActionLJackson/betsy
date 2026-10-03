@@ -648,10 +648,10 @@ if __name__ == "__main__":
                                     time.sleep(20)
 
                     if is_failed_pending_claude or is_new:
-                        cmd = ["bash", "claude-fable.sh"] + gemini_args
+                        cmd = ["bash", "claude-agy.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, CLAUDE_ANALYSIS_TIMEOUT, cwd="claude/")
                         if returncode is None:
-                            print("Process claude-fable killed due to timeout.")
+                            print("Process claude-agy killed due to timeout.")
                         else:
                             if stdout:
                                 print(stdout.decode(errors="replace"))

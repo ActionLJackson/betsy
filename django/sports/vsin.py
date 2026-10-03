@@ -286,7 +286,7 @@ def provider_rows(db_pick):
         ("openai", "OpenAI", "score_openai", "prediction_openai_text"),
         ("gemini", "Gemini", "score_gemini", "prediction_gemini_text"),
         ("gpt_oss", "GPT-OSS 120B", "score_gpt_oss", "prediction_gpt_oss_text"),
-        ("claude", "Claude Fable", "score_claude", "prediction_claude_text"),
+        ("claude", "Claude Opus 5.5", "score_claude", "prediction_claude_text"),
         ("grok", "Grok 4.6", "score_grok", "prediction_grok_text"),
     ):
         score = getattr(db_pick, score_attr, None) if db_pick else None
@@ -544,7 +544,7 @@ MODEL_LABELS = {
     "openai": "OpenAI",
     "gemini": "Gemini",
     "gpt_oss": "GPT-OSS 120B",
-    "claude": "Claude (Fable 5.1)",
+    "claude": "Claude (Opus 5.5)",
     "grok": "Grok",
     "kimi": "Kimi",
 }
@@ -587,7 +587,7 @@ def build_vsin_historical_analysis(rows, selected_model="all"):
         "openai": {"key": "openai", "label": "OpenAI", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "gemini": {"key": "gemini", "label": "Gemini", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "gpt_oss": {"key": "gpt_oss", "label": "GPT-OSS 120B", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
-        "claude": {"key": "claude", "label": "Claude Fable", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
+        "claude": {"key": "claude", "label": "Claude Opus 5.5", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
         "grok": {"key": "grok", "label": "Grok 4.6", "total": 0, "agree_w": 0, "agree_l": 0, "fade_w": 0, "fade_l": 0, "wins": 0, "losses": 0, "pushes": 0},
     }
 

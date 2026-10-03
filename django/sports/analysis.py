@@ -56,9 +56,9 @@ PROVIDERS = {
         "default_timeout": 1800,
     },
     "claude": {
-        "label": "Claude (Fable 5.1)",
+        "label": "Claude Opus 5.5",
         "directory": "claude",
-        "script": "claude-fable.sh",
+        "script": "claude-agy.sh",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
@@ -76,7 +76,7 @@ DEFAULT_ACTIVE_PROVIDERS = ("openai", "gemini", "gpt_oss", "claude", "grok")
 # Mapping of model providers to their underlying CLI runners
 PROVIDER_CLI_MAP = {
     "openai": "codex",
-    "claude": "claude",
+    "claude": "agy",
     "grok": "grok",
     "gemini": "agy",
     "gpt_oss": "agy",
@@ -1568,7 +1568,7 @@ def build_analysis_queue_model_correlation(days=30):
         'curr_4_all': 'Current 4 Models in Use (Gemini, Claude, GPT-OSS, OpenAI)',
         'openai': 'OpenAI',
         'gemini': 'Gemini',
-        'claude': 'Claude Opus 4.6',
+        'claude': 'Claude Opus 5.5',
         'gpt_oss': 'GPT-OSS 120B',
         'grok': 'Grok 4.6',
         'kimi': 'Kimi',
