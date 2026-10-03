@@ -73,7 +73,9 @@ def decimal_to_american(d):
 
 def safe_extract_closing_line(raw_cl):
     if isinstance(raw_cl, list) and raw_cl and isinstance(raw_cl[0], dict):
-        raw_cl = raw_cl[0]
+        # Prefer the full-game market; 1q/1h entries have much smaller numbers.
+        full_entries = [e for e in raw_cl if isinstance(e, dict) and e.get('key') == 'full']
+        raw_cl = full_entries[0] if full_entries else raw_cl[0]
 
     if isinstance(raw_cl, dict):
         odds = raw_cl.get('odds') if isinstance(raw_cl.get('odds'), dict) else raw_cl
@@ -291,8 +293,11 @@ def parse_single_pikkit_dict(d):
     tix_pk_tot = int(round(tot_o.get('bet_pct', 0) * 100)) if tot_o.get('bet_pct') is not None else None
     cash_pk_tot = int(round(tot_o.get('handle_pct', 0) * 100)) if tot_o.get('handle_pct') is not None else None
     
-    # Closing lines
+    # Closing lines. Before kickoff Pikkit's closing_line is empty, so fall back to
+    # the live full-game odds; otherwise the DB keeps a stale value forever.
     close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('closing_line'))
+    if close_sp is None and close_tot is None and close_ml is None:
+        close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('odds'))
     
     # Line movement
     lm_sp, lm_tot, lm_ml = safe_extract_line_movement(d.get('line_movement'))
