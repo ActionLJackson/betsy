@@ -481,6 +481,24 @@ def start_background_vsin_scheduler():
                     except Exception as aut_err:
                         print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
 
+                    try:
+                        import archive_splits as aspl
+                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Archiving stale splits and Pikkit responses...", flush=True)
+                        aspl.archive_todays_splits(
+                            splits_dir=repo_dir / "todays_splits",
+                            dest_dir=Path("~/tmp/responses").expanduser(),
+                            days=3.0,
+                            dry_run=False,
+                        )
+                        aspl.archive_pikkit_splits(
+                            splits_dir=repo_dir / "pikkit_splits",
+                            dest_dir=Path("~/tmp/responses").expanduser(),
+                            days=3.0,
+                            dry_run=False,
+                        )
+                    except Exception as arch_err:
+                        print(f"[vsin-cron] Splits archival error: {arch_err}", flush=True)
+
                     import update_live_scores as uls
                     uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
                     uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])

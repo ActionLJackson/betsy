@@ -9,6 +9,11 @@ runs the morning data seeding startup scripts in parallel first:
 1. insert_sharpapi_games.py
 2. pikkit_get_today.py --import_db
 3. monitor_dk_other.py print
+Also performs morning housekeeping:
+- pikkit_backfill_search.py
+- archive_unlinked_tennis.py
+- archive_splits.py (archives stale todays_splits & aged pikkit_splits into tar.gz)
+- update_live_scores.py --yesterday (morning finalization & grading)
 
 Then continues running the normal targeted update tasks in parallel:
 1. update_game_start_times.py
@@ -208,6 +213,20 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 )
             except Exception as e:
                 print(f"⚠️ Warning: Failed to execute archive_unlinked_tennis.py: {e}\n")
+
+        # Archive stale splits from todays_splits and aged Pikkit responses
+        archive_splits_script = os.path.join(repo_dir, "archive_splits.py")
+        if os.path.isfile(archive_splits_script):
+            print("📦 Running morning archival of stale todays_splits and Pikkit responses...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", archive_splits_script, "--archive-pikkit", "--days", "3", "--pikkit-days", "3"],
+                    cwd=repo_dir,
+                    env=env,
+                    check=False,
+                )
+            except Exception as e:
+                print(f"⚠️ Warning: Failed to execute archive_splits.py: {e}\n")
 
         # Morning Live Score & Grading Finalization for Yesterday's Games
         scoring_script = os.path.join(repo_dir, "update_live_scores.py")
