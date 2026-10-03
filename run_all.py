@@ -50,6 +50,27 @@ def is_morning_seeding_window():
         return False
 
 
+def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
+    """Checks sports.data for unfinalized major sports games in the next N hours lacking pk_id."""
+    try:
+        from pikkit_refresh_event import DB_DSN
+        import psycopg2
+        with psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN)) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT count(*) FROM sports.data
+                    WHERE (pk_id IS NULL OR pk_id = '')
+                      AND (is_final IS NOT TRUE)
+                      AND UPPER(sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA')
+                      AND date >= (NOW() - INTERVAL '15 minutes')
+                      AND date <= (NOW() + (%s || ' hours')::interval)
+                """, (float(upcoming_hours),))
+                res = cur.fetchone()
+                return res[0] if res else 0
+    except Exception:
+        return 0
+
+
 def run_tasks_in_parallel(tasks, repo_dir, env):
     processes = []
     print("Starting tasks in parallel asynchronously:")
@@ -101,7 +122,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -197,6 +218,40 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 print(f"✅ Morning score finalization finished (logged to {os.path.basename(scoring_log)}).\n")
             except Exception as e:
                 print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
+
+    # Targeted Pre-Kickoff Pikkit Backfill:
+    # If any upcoming major sports games in the next 4 hours lack pk_id (e.g. FCS college football,
+    # rescheduled games, or late-posted matchups), run a targeted search pass so they are linked
+    # and refreshed BEFORE check_starting_soon_alerts.py evaluates them.
+    backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+    if os.path.isfile(backfill_script) and not skip_backfill:
+        unlinked_count = check_unlinked_upcoming_games(upcoming_hours=4.0)
+        if unlinked_count > 0:
+            print(f"\n🔍 Found {unlinked_count} upcoming major game(s) in next 4h lacking pk_id. Running targeted Pikkit search backfill...")
+            backfill_log = os.path.join(repo_dir, "pikkit_backfill_search.log")
+            backfill_cmd = [
+                sys.executable, "-u", backfill_script,
+                "--upcoming-hours", "4",
+                "--sport", "CFB,NFL,MLB,NHL,NBA,WNBA",
+                "--delay", "5.0",
+                "--limit", "6",
+            ]
+            if dry_run:
+                backfill_cmd.append("--dry-run")
+            try:
+                with open(backfill_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        backfill_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=120,
+                    )
+                print(f"✅ Targeted Pre-Kickoff Pikkit Backfill finished (logged to {os.path.basename(backfill_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Targeted Pre-Kickoff Pikkit Backfill failed: {e}\n")
 
     # Pikkit Targeted Refresh runs asynchronously in the background so check_starting_soon_alerts.py
     # does NOT get delayed waiting for rate-limited Pikkit network calls.
@@ -340,6 +395,7 @@ def main():
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
     parser.add_argument("--skip-jd", action="store_true", help="Skip VSiN NHL J.D. picks monitor.")
+    parser.add_argument("--skip-backfill", action="store_true", help="Skip pre-kickoff Pikkit search backfill for upcoming games.")
     parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
 
@@ -372,6 +428,7 @@ def main():
                 skip_browser_splits=args.skip_browser_splits,
                 no_browser_reload=args.no_browser_reload,
                 skip_jd=args.skip_jd,
+                skip_backfill=args.skip_backfill,
             )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
@@ -389,6 +446,7 @@ def main():
             skip_browser_splits=args.skip_browser_splits,
             no_browser_reload=args.no_browser_reload,
             skip_jd=args.skip_jd,
+            skip_backfill=args.skip_backfill,
         )
 
 

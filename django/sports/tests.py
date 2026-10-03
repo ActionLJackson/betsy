@@ -5500,6 +5500,85 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             self.assertNotIn('blocks', kwargs)
             self.assertIn('Dr. Chao', kwargs['text'])
 
+    def test_pikkit_backfill_search_generate_queries(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from pikkit_backfill_search import generate_search_queries
+
+        queries = generate_search_queries("Tennessee Tech", "W Carolina", sport="CFB")
+        self.assertIn("Tennessee Tech", queries)
+        self.assertIn("Western Carolina", queries)
+
+        queries_harvard = generate_search_queries("Colgate", "Harvard", sport="CFB")
+        self.assertIn("Colgate", queries_harvard)
+        self.assertIn("Harvard", queries_harvard)
+
+    def test_pikkit_backfill_search_candidate_matching(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from pikkit_backfill_search import is_candidate_event_match
+
+        mock_event = {
+            "_id": "6a2fcd5ee5287fb776f69fa1",
+            "event_info": {
+                "away": {"full": "Colgate Raiders"},
+                "home": {"full": "Harvard Crimson"},
+            },
+        }
+        row = {
+            "away_team": "Colgate",
+            "home_team": "Harvard",
+            "sport": "CFB",
+        }
+        self.assertTrue(is_candidate_event_match(mock_event, row))
+
+        # Mismatch
+        mismatch_row = {
+            "away_team": "Alabama",
+            "home_team": "Georgia",
+            "sport": "CFB",
+        }
+        self.assertFalse(is_candidate_event_match(mock_event, mismatch_row))
+
+    def test_run_all_check_unlinked_upcoming_games(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import run_all
+
+        with patch("psycopg2.connect") as mock_conn:
+            mock_cur = MagicMock()
+            mock_cur.fetchone.return_value = [3]
+            mock_conn.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value = mock_cur
+
+            count = run_all.check_unlinked_upcoming_games(upcoming_hours=4.0)
+            self.assertEqual(count, 3)
+
+    def test_run_all_targeted_backfill_triggers(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import run_all
+
+        captured_commands = []
+        def mock_sub_run(cmd, *args, **kwargs):
+            captured_commands.append(cmd)
+            return MagicMock(returncode=0)
+
+        with patch("run_all.check_unlinked_upcoming_games", return_value=2), \
+             patch("run_all.run_tasks_in_parallel"), \
+             patch("run_all.is_pikkit_busy", return_value=(True, {"pid": 1234, "caller": "test"})), \
+             patch("subprocess.run", side_effect=mock_sub_run):
+
+            run_all.run_cycle(
+                str(settings.BASE_DIR.parent),
+                os.environ.copy(),
+                dry_run=True,
+                skip_browser_splits=True,
+                skip_jd=True,
+                skip_backfill=False,
+            )
+
+        backfill_cmd = next((cmd for cmd in captured_commands if any("pikkit_backfill_search.py" in str(c) for c in cmd)), None)
+        self.assertIsNotNone(backfill_cmd)
+        self.assertIn("--upcoming-hours", backfill_cmd)
+        self.assertIn("4", backfill_cmd)
+        self.assertIn("--dry-run", backfill_cmd)
+
 
 
 

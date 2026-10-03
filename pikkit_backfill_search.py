@@ -43,7 +43,29 @@ except ImportError:
     CFB_CUSTOM_MAP = {}
 
 MARKER_FILE_DEFAULT = "/tmp/betsy_pikkit_backfill_last_date.txt"
+ATTEMPTS_FILE = "/tmp/betsy_pikkit_search_attempts.json"
 EASTERN_TZ = ZoneInfo("America/New_York")
+
+
+def load_search_attempts() -> dict:
+    if os.path.isfile(ATTEMPTS_FILE):
+        try:
+            with open(ATTEMPTS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def save_search_attempts(attempts: dict):
+    # Prune attempts older than 24 hours to keep file clean
+    cutoff = time.time() - 86400
+    cleaned = {k: v for k, v in attempts.items() if isinstance(v, (int, float)) and v >= cutoff}
+    try:
+        with open(ATTEMPTS_FILE, "w", encoding="utf-8") as f:
+            json.dump(cleaned, f)
+    except Exception:
+        pass
 
 
 def clean_team_name(name: str) -> str:
@@ -248,6 +270,8 @@ def backfill_missing_games(
     include_final: bool = False,
     limit: int = None,
     verbose: bool = False,
+    upcoming_hours: float = None,
+    force: bool = False,
 ):
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID")
@@ -265,38 +289,83 @@ def backfill_missing_games(
         print(f"[pikkit_backfill_search] Database connection failed: {exc}", file=sys.stderr)
         return 1
 
+    params = {}
     with conn.cursor() as cursor:
         translations = get_translations(cursor)
 
         final_cond = "" if include_final else "AND (is_final IS NOT TRUE)"
-        sport_cond = "" if sport.upper() == "ALL" else "AND UPPER(sport) = %(sport)s"
+
+        if sport and sport.upper() != "ALL":
+            sport_list = [s.strip().upper() for s in sport.split(",") if s.strip()]
+            if len(sport_list) == 1:
+                sport_cond = "AND UPPER(sport) = %(sport)s"
+                params["sport"] = sport_list[0]
+            else:
+                sport_cond = "AND UPPER(sport) = ANY(%(sports)s)"
+                params["sports"] = sport_list
+        else:
+            sport_cond = ""
+
+        if upcoming_hours is not None:
+            date_cond = "AND date >= (NOW() - INTERVAL '15 minutes') AND date <= (NOW() + (%(upcoming_hours)s || ' hours')::interval)"
+            params["upcoming_hours"] = float(upcoming_hours)
+            desc_scope = f"starting in next {upcoming_hours}h"
+        else:
+            date_cond = "AND date::date = %(target_date)s"
+            params["target_date"] = target_date
+            desc_scope = f"on {target_date}"
+
         limit_clause = f"LIMIT {int(limit)}" if limit else ""
 
         sql = f"""
             SELECT id, pk_id, sport, away_team, home_team, date, is_final, status
             FROM sports.data
-            WHERE date::date = %(target_date)s
-              AND (pk_id IS NULL OR pk_id = '')
+            WHERE (pk_id IS NULL OR pk_id = '')
+              {date_cond}
               {final_cond}
               {sport_cond}
             ORDER BY date ASC, id ASC
             {limit_clause}
         """
 
-        cursor.execute(sql, {"target_date": target_date, "sport": sport.upper()})
+        cursor.execute(sql, params)
         rows = [dict(zip(("id", "pk_id", "sport", "away_team", "home_team", "date", "is_final", "status"), r)) for r in cursor.fetchall()]
 
-    print(f"\n[pikkit_backfill_search] Found {len(rows)} games lacking pk_id on {target_date} (sport={sport}). Delay: {delay:.1f}s.")
+    print(f"\n[pikkit_backfill_search] Found {len(rows)} games lacking pk_id ({desc_scope}, sport={sport}). Delay: {delay:.1f}s.")
     if not rows:
         print("[pikkit_backfill_search] No missing games to backfill.")
         return 0
+
+    attempts = load_search_attempts()
+    now_ts = time.time()
+    now_dt = datetime.now(EASTERN_TZ)
 
     success_count = 0
     fail_count = 0
 
     for idx, row in enumerate(rows, 1):
         game_desc = f"{row['away_team']} @ {row['home_team']} ({row['sport']}, id: {row['id']})"
+
+        # Check attempt cooldown if this is an upcoming search and not forced
+        if upcoming_hours is not None and not force:
+            last_attempt = attempts.get(str(row["id"]))
+            if last_attempt:
+                elapsed_min = (now_ts - last_attempt) / 60.0
+                game_dt = row.get("date")
+                if isinstance(game_dt, datetime):
+                    game_dt_cmp = game_dt if game_dt.tzinfo else game_dt.replace(tzinfo=EASTERN_TZ)
+                    min_to_start = (game_dt_cmp - now_dt).total_seconds() / 60.0
+                else:
+                    min_to_start = 999.0
+
+                cooldown_min = 14.0 if min_to_start <= 60.0 else 40.0
+                if elapsed_min < cooldown_min:
+                    if verbose:
+                        print(f"[{idx}/{len(rows)}] Skipping {game_desc}: searched {elapsed_min:.1f}m ago (cooldown {cooldown_min:.0f}m, start in {min_to_start:.1f}m).")
+                    continue
+
         print(f"\n[{idx}/{len(rows)}] Searching Pikkit for: {game_desc}...")
+        attempts[str(row["id"])] = time.time()
 
         queries = generate_search_queries(row["away_team"], row["home_team"], sport=row["sport"], translations=translations)
         if verbose:
@@ -352,19 +421,21 @@ def backfill_missing_games(
             print(f"  ❌ No Pikkit event found for {game_desc} after {len(queries)} queries.")
             fail_count += 1
 
-    print(f"\n[pikkit_backfill_search] Completed backfill for {target_date}: {success_count} linked, {fail_count} unlinked.")
+    save_search_attempts(attempts)
+    print(f"\n[pikkit_backfill_search] Completed backfill ({desc_scope}): {success_count} linked, {fail_count} unlinked.")
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description="Backfill missing Pikkit game associations using Pikkit search.")
     parser.add_argument("--date", type=str, default=None, help="Target date YYYY-MM-DD (defaults to today in Eastern time).")
-    parser.add_argument("--sport", type=str, default="ALL", help="Sport filter (CFB, MLB, ALL). Default: ALL.")
+    parser.add_argument("--sport", type=str, default="ALL", help="Sport filter or comma-separated list (e.g. CFB, MLB, CFB,NFL,MLB). Default: ALL.")
+    parser.add_argument("--upcoming-hours", type=float, default=None, help="Filter for unlinked games starting within the next N hours (e.g. 4.0). Bypasses daily marker.")
     parser.add_argument("--delay", type=float, default=10.0, help="Inter-query sleep delay in seconds (default: 10.0s).")
     parser.add_argument("--limit", type=int, default=None, help="Maximum number of games to attempt.")
     parser.add_argument("--include-final", action="store_true", help="Include final/completed games in search.")
     parser.add_argument("--dry-run", action="store_true", help="Perform searches and validation without modifying database.")
-    parser.add_argument("--force", action="store_true", help="Force run even if already completed for today.")
+    parser.add_argument("--force", action="store_true", help="Force run even if already completed for today or within cooldown.")
     parser.add_argument("--check-marker", action="store_true", help="Check daily marker file and skip if already run today.")
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose logging.")
 
@@ -372,8 +443,9 @@ def main():
 
     today_str = datetime.now(EASTERN_TZ).strftime("%Y-%m-%d")
     target_date = args.date or today_str
+    is_upcoming = args.upcoming_hours is not None
 
-    if args.check_marker and not args.force and target_date == today_str:
+    if args.check_marker and not args.force and not is_upcoming and target_date == today_str:
         if os.path.isfile(MARKER_FILE_DEFAULT):
             try:
                 with open(MARKER_FILE_DEFAULT, "r", encoding="utf-8") as f:
@@ -394,8 +466,10 @@ def main():
                 include_final=args.include_final,
                 limit=args.limit,
                 verbose=args.verbose,
+                upcoming_hours=args.upcoming_hours,
+                force=args.force,
             )
-            if res == 0 and not args.dry_run and target_date == today_str:
+            if res == 0 and not args.dry_run and not is_upcoming and target_date == today_str:
                 try:
                     with open(MARKER_FILE_DEFAULT, "w", encoding="utf-8") as f:
                         f.write(f"{today_str}\n")
