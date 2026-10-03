@@ -100,6 +100,7 @@ Prediction Score: <score from 1 to 10>/10
 
 Rating Guidelines for Prediction Score (1 to 10):
 - Rate based on EXPECTED VALUE (+EV) and ROI of the wager relative to the odds (10 = strongest positive value / highest edge, 5 = neutral / fairly priced / no edge, 1 = strongest negative value / worst bet).
+- Try to take into account factors that are underapprecaited by the linesmakers, such as intangible coaching, motivational, team chemistry, rest advantage, revenge narrative, and other situational factors. Also be on the lookout for recency bias in the lines.
 - Use the whole scale. A lean toward the play should score above 5 (e.g. 6.0-7.0) and a lean against should score below 5 (e.g. 3.0-4.0). Reserve exactly 5 for a genuinely fair price with no edge either way.
 - For moneyline underdogs (+plus money), do NOT penalize them simply for lower win probability; evaluate based on value vs fair price.
 - You can use decimals for precision (e.g. 7.5, 6.2, 3.8).
