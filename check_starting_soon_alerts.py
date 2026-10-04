@@ -672,7 +672,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 p_badge = play.get("badge_text") or f"Decision Tree (Leaf {p_lid})"
                 is_tennis_play = play.get("is_tennis_dt", False)
                 is_health_play = play.get("leaf_type") == "health"
-                if is_health_play:
+                if is_health_play and p_lid == "H10":
+                    prefix_str = "🌳 🏥 10+ HEALTH GAP ALERT!:"
+                elif is_health_play:
                     prefix_str = "🌳 🏥 HEALTH DECISION TREE ALERT!:"
                 elif is_tennis_play:
                     prefix_str = "🌳 🎾 DECISION TREE ALERT!:"

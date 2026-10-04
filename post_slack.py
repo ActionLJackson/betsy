@@ -333,6 +333,10 @@ def parse_alert_line(line):
         "⚽ SOCCER ML ALERT:",
         "SOCCER ML ALERT!:",
         "SOCCER ML ALERT:",
+        "🌳 🏥 10+ HEALTH GAP ALERT!:",
+        "🌳 🏥 10+ HEALTH GAP ALERT:",
+        "10+ HEALTH GAP ALERT!:",
+        "10+ HEALTH GAP ALERT:",
         "🌳 🏥 HEALTH DECISION TREE ALERT!:",
         "🌳 🏥 HEALTH DECISION TREE ALERT:",
         "HEALTH DECISION TREE ALERT!:",
@@ -805,6 +809,10 @@ def split_alert_message(message):
         ("⚽ SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
         ("SOCCER ML ALERT!:", "⚽ Soccer ML Alert!"),
         ("SOCCER ML ALERT:", "⚽ Soccer ML Alert"),
+        ("🌳 🏥 10+ HEALTH GAP ALERT!:", "🌳 🏥 10+ Health Gap Alert!"),
+        ("🌳 🏥 10+ HEALTH GAP ALERT:", "🌳 🏥 10+ Health Gap Alert!"),
+        ("10+ HEALTH GAP ALERT!:", "🌳 🏥 10+ Health Gap Alert!"),
+        ("10+ HEALTH GAP ALERT:", "🌳 🏥 10+ Health Gap Alert!"),
         ("🌳 🏥 HEALTH DECISION TREE ALERT!:", "🌳 🏥 Health Decision Tree Alert!"),
         ("🌳 🏥 HEALTH DECISION TREE ALERT:", "🌳 🏥 Health Decision Tree Alert!"),
         ("HEALTH DECISION TREE ALERT!:", "🌳 🏥 Health Decision Tree Alert!"),
@@ -1020,6 +1028,10 @@ def build_alert_blocks(message, channel_name=None):
     is_health_decision_tree = bool(
         re.search(r"\b(?:health\s*decision\s*tree)\b|🏥", message, re.IGNORECASE)
     )
+    # 10+ Health Gap (H10 leaf) gets its own header so it stands out from other health trees
+    is_health_gap_10 = bool(
+        re.search(r"10\+\s*health\s*gap", message, re.IGNORECASE)
+    )
     is_tennis_decision_tree = bool(
         re.search(r"\b(?:tennis\s*decision\s*tree)\b|🎾", message, re.IGNORECASE)
     )
@@ -1040,6 +1052,15 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "⚡ Live In-Play Analysis",
+                "emoji": True,
+            },
+        })
+    elif is_health_gap_10:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🌳 🏥 10+ Health Gap Alert",
                 "emoji": True,
             },
         })

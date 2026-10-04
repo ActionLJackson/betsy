@@ -2054,7 +2054,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         """Long H10 alerts (multi-badge threshold + AI summary + many VSiN picks) must not exceed
         Slack's 2000-char button value limit, which caused invalid_blocks -> raw text fallback."""
         sys.path.insert(0, str(settings.BASE_DIR.parent))
-        from post_slack import build_alert_blocks, SLACK_BUTTON_VALUE_MAX
+        from post_slack import build_alert_blocks, parse_alert_line, SLACK_BUTTON_VALUE_MAX
 
         badge = "<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{}>"
         threshold = " • ".join(badge.format(b) for b in (
@@ -2063,13 +2063,18 @@ class VsinViewsAndPropMatchingTests(TestCase):
         summary = "\n".join(f"• Bullet {i} " + ("detailed handicapping reasoning " * 8) for i in range(4))
         vsin = " | ".join(f"Expert {i}: Player {i} (Colts) OVER {i}.5 [ Receiving Yards ] (-110)" for i in range(20))
         msg = (
-            "🌳 🏥 HEALTH DECISION TREE ALERT!: 9:30 AM NFL Take Colts (-5.5 Points) against rotation number: 451 "
+            "🌳 🏥 10+ HEALTH GAP ALERT!: 9:30 AM NFL Take Colts (-5.5 Points) against rotation number: 451 "
             f"threshold: {threshold} matchup: Colts @ Commanders avg_cash: 73% avg_tickets: 51% ai_score: 5.9/10 "
             f"ai_summary: {summary} url: https://betsy.gpt-bet.com/betsy/analysis/9514950c-2b51-44d7-a0cc-f866af44b867 "
             f"vsin: {vsin}"
         )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["gametime"], "9:30 AM")
+        self.assertEqual(parsed["sport"], "NFL")
+        self.assertEqual(parsed["instruction"], "Take Colts (-5.5 Points) against")
+        self.assertEqual(parsed["matchup"], "Colts @ Commanders")
         blocks = build_alert_blocks(msg, channel_name="betsy-knn")
-        self.assertEqual(blocks[0]["text"]["text"], "🌳 🏥 Health Decision Tree Alert")
+        self.assertEqual(blocks[0]["text"]["text"], "🌳 🏥 10+ Health Gap Alert")
         self.assertIn("10+ Health Gap", blocks[1]["text"]["text"])
         for block in blocks:
             for el in block.get("elements", []) if block.get("type") == "actions" else []:
