@@ -2050,6 +2050,59 @@ class VsinViewsAndPropMatchingTests(TestCase):
         clone_btn = next((e for e in act_block["elements"] if "Post to #nfl" in e["text"]["text"]), None)
         self.assertIsNotNone(clone_btn)
 
+    def test_long_health_alert_clone_button_value_within_slack_limit(self):
+        """Long H10 alerts (multi-badge threshold + AI summary + many VSiN picks) must not exceed
+        Slack's 2000-char button value limit, which caused invalid_blocks -> raw text fallback."""
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import build_alert_blocks, SLACK_BUTTON_VALUE_MAX
+
+        badge = "<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{}>"
+        threshold = " • ".join(badge.format(b) for b in (
+            "🌳 🏥 10+ Health Gap (79% Win)", "🌳 🍃 Public Fade (89% Win)", "🏈 🏥 Health Steam Fav (64% Win)",
+        ))
+        summary = "\n".join(f"• Bullet {i} " + ("detailed handicapping reasoning " * 8) for i in range(4))
+        vsin = " | ".join(f"Expert {i}: Player {i} (Colts) OVER {i}.5 [ Receiving Yards ] (-110)" for i in range(20))
+        msg = (
+            "🌳 🏥 HEALTH DECISION TREE ALERT!: 9:30 AM NFL Take Colts (-5.5 Points) against rotation number: 451 "
+            f"threshold: {threshold} matchup: Colts @ Commanders avg_cash: 73% avg_tickets: 51% ai_score: 5.9/10 "
+            f"ai_summary: {summary} url: https://betsy.gpt-bet.com/betsy/analysis/9514950c-2b51-44d7-a0cc-f866af44b867 "
+            f"vsin: {vsin}"
+        )
+        blocks = build_alert_blocks(msg, channel_name="betsy-knn")
+        self.assertEqual(blocks[0]["text"]["text"], "🌳 🏥 Health Decision Tree Alert")
+        self.assertIn("10+ Health Gap", blocks[1]["text"]["text"])
+        for block in blocks:
+            for el in block.get("elements", []) if block.get("type") == "actions" else []:
+                self.assertLessEqual(len(el.get("value", "")), SLACK_BUTTON_VALUE_MAX)
+        act_block = blocks[-1]
+        clone_btn = next(e for e in act_block["elements"] if "Post to #nfl" in e["text"]["text"])
+        val = json.loads(clone_btn["value"])
+        self.assertEqual(val["target_channel"], "nfl")
+        self.assertTrue(val.get("from_message"))
+        self.assertNotIn("line", val)
+
+    def test_health_decision_tree_bypasses_ai_gate(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from check_starting_soon_alerts import health_bypass_decision, sport_channel_for
+
+        markets = {"spread": {"combined_gap": -84.5}, "moneyline": {"combined_gap": -44.6}}
+        h10 = {"type": "decision_tree", "is_health": True, "leaf_id": "H10", "market_key": "spread", "pick_key": "home"}
+        steam = {"type": "decision_tree", "is_health": True, "leaf_id": "SteamFav", "market_key": "spread", "pick_key": "away"}
+        steam_wrong = dict(steam, pick_key="home")
+        fade = {"type": "decision_tree", "is_health": False, "leaf_id": "public_fade", "market_key": "spread", "pick_key": "away"}
+
+        # H10 always qualifies, even against the gap
+        self.assertTrue(health_bypass_decision([h10], markets)[0])
+        # Other health leaves need the pick on the same side as the average gap
+        self.assertTrue(health_bypass_decision([fade, steam], markets)[0])
+        self.assertFalse(health_bypass_decision([steam_wrong], markets)[0])
+        self.assertFalse(health_bypass_decision([steam], {})[0])
+        # Non-health groups never bypass
+        self.assertEqual(health_bypass_decision([fade], markets), (False, ""))
+        self.assertEqual(sport_channel_for("NFL"), "nfl")
+        self.assertEqual(sport_channel_for("NBA"), "nba")
+        self.assertEqual(sport_channel_for("WNBA"), "wnba")
+
     def test_alert_card_formatting_and_vsin_grouping(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
         from post_slack import parse_alert_line, build_alert_blocks, format_vsin_picks_alert

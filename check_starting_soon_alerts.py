@@ -476,6 +476,79 @@ def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, m
     return f"Take {target_team} against"
 
 
+def sport_channel_for(sport_prefix, default="ai-service-plays"):
+    """Maps a board sport prefix to its Slack sport channel (e.g. NFL -> nfl)."""
+    sp = (sport_prefix or "").upper()
+    if sp in ("MLB", "BASEBALL") or sp.startswith("MLB"):
+        return "mlb"
+    if sp in ("TEN", "TENNIS", "ATP", "WTA") or sp.startswith("TEN"):
+        return "tennis"
+    if sp in ("CFB", "NCAAF", "NCAAFB") or sp.startswith("CFB") or sp.startswith("NCAAF"):
+        return "cfb"
+    if sp in ("NFL", "FOOTBALL") or sp.startswith("NFL"):
+        return "nfl"
+    if sp in ("NHL", "HOCKEY") or sp.startswith("NHL"):
+        return "hockey"
+    if sp in ("WNBA", "WNB") or sp.startswith("WNB"):
+        return "wnba"
+    if sp in ("NBA", "BASKETBALL") or sp.startswith("NBA"):
+        return "nba"
+    if sp in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sp.startswith("CBB") or sp.startswith("NCAAB"):
+        return "cbb"
+    if sp in ("UFC", "MMA", "BOX", "BOXING") or sp.startswith("UFC") or sp.startswith("BOX"):
+        return "ufc"
+    if sp in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sp.startswith("CBA"):
+        return "cbase"
+    if sp in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sp.startswith("SOC"):
+        return "world-cup"
+    if sp in ("OLY", "OLYMPICS") or sp.startswith("OLY"):
+        return "olympics"
+    return default
+
+
+def health_bypass_decision(group, markets):
+    """
+    Decides whether a grouped alert qualifies for the health decision tree AI-gate bypass.
+
+    - H10 (10+ health gap): always bypasses (posts to the sport channel regardless of AI score).
+    - Any other health leaf: bypasses only when the recommended side matches the side of the
+      market's average (combined) gap. Positive gap = home lean, negative = away lean.
+
+    Returns (qualifies: bool, reason: str). reason is "" when the group has no health play.
+    """
+    health_trigs = [t for t in group if t.get("type") == "decision_tree" and t.get("is_health")]
+    if not health_trigs:
+        return False, ""
+
+    if any(t.get("leaf_id") == "H10" for t in health_trigs):
+        return True, "H10 10+ health gap (always posts)"
+
+    trig = health_trigs[0]
+    m_key = trig.get("market_key")
+    pick = (trig.get("pick_key") or "").lower()
+    if pick not in ("home", "away"):
+        return False, f"health pick '{pick}' is not a side pick"
+
+    m_gap = ((markets or {}).get(m_key) or {}).get("combined_gap")
+    if m_gap is None and m_key in ("spread", "moneyline"):
+        sp_gap = ((markets or {}).get("spread") or {}).get("combined_gap")
+        ml_gap = ((markets or {}).get("moneyline") or {}).get("combined_gap")
+        if sp_gap is not None or ml_gap is not None:
+            m_gap = (sp_gap or 0) + (ml_gap or 0)
+    try:
+        m_gap = float(m_gap) if m_gap is not None else None
+    except (TypeError, ValueError):
+        m_gap = None
+    if m_gap is None or m_gap == 0:
+        return False, f"no average gap available on {m_key} to confirm side"
+
+    gap_side = "home" if m_gap > 0 else "away"
+    leaf = trig.get("leaf_id")
+    if gap_side == pick:
+        return True, f"{leaf} pick {pick} matches average gap side ({m_key} gap {m_gap:+g})"
+    return False, f"{leaf} pick {pick} is opposite the average gap side {gap_side} ({m_key} gap {m_gap:+g})"
+
+
 def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     sent_state = load_sent_state()
     now = timezone.now()
@@ -625,6 +698,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "pick_key": p_pick,
                     "instruction": instruction_str,
                     "detail": detail_str,
+                    "leaf_id": p_lid,
+                    "is_health": is_health_play,
                 })
 
         # Soccer Moneyline Gap >= 25 (min 1 source)
@@ -816,8 +891,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 continue
 
             primary_trig = group[0]
-            # If any trigger is a decision tree, prioritize it as primary
-            dt_trig = next((t for t in group if t.get("type") == "decision_tree"), None)
+            # If any trigger is a decision tree, prioritize it as primary (health trees first)
+            health_trigs = [t for t in group if t.get("type") == "decision_tree" and t.get("is_health")]
+            dt_trig = (
+                next((t for t in health_trigs if t.get("leaf_id") == "H10"), None)
+                or (health_trigs[0] if health_trigs else None)
+                or next((t for t in group if t.get("type") == "decision_tree"), None)
+            )
             if dt_trig:
                 primary_trig = dt_trig
 
@@ -1031,7 +1111,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             # Combine details across all matched triggers for this pick
             combined_details = []
-            for t in group:
+            for t in [primary_trig] + [t for t in group if t is not primary_trig]:
                 d = t.get("detail", "").strip()
                 if d and d not in combined_details:
                     combined_details.append(d)
@@ -1077,37 +1157,22 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
             # Channel routing:
             # If soccer -> always send to #world-cup (world-cup)
+            # Health decision trees skip the AI score gate:
+            #   - H10 (10+ health gap) -> always #<sport> (e.g. #nfl)
+            #   - Other health leaves -> #<sport> when the pick is on the same side as the average gap
             # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
             # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
+            health_ok, health_reason = health_bypass_decision(group, markets)
             if is_soccer:
                 alert_channel = "world-cup"
+            elif health_ok:
+                alert_channel = sport_channel_for(sport_prefix, default=channel)
+                print(f"🏥 Health decision tree bypasses AI gate for game {game_id} ({market_type} {pick_key}): {health_reason}")
             elif avg_score_num is not None and avg_score_num >= 7.11:
-                alert_channel = channel
-                if sport_prefix in ("MLB", "BASEBALL") or sport_prefix.startswith("MLB"):
-                    alert_channel = "mlb"
-                elif sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN"):
-                    alert_channel = "tennis"
-                elif sport_prefix in ("CFB", "NCAAF", "NCAAFB") or sport_prefix.startswith("CFB") or sport_prefix.startswith("NCAAF"):
-                    alert_channel = "cfb"
-                elif sport_prefix in ("NFL", "FOOTBALL") or sport_prefix.startswith("NFL"):
-                    alert_channel = "nfl"
-                elif sport_prefix in ("NHL", "HOCKEY") or sport_prefix.startswith("NHL"):
-                    alert_channel = "hockey"
-                elif sport_prefix in ("NBA", "BASKETBALL") or sport_prefix.startswith("NBA"):
-                    alert_channel = "nba"
-                elif sport_prefix in ("WNBA", "WNB") or sport_prefix.startswith("WNB"):
-                    alert_channel = "wnba"
-                elif sport_prefix in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_prefix.startswith("CBB") or sport_prefix.startswith("NCAAB"):
-                    alert_channel = "cbb"
-                elif sport_prefix in ("UFC", "MMA", "BOX", "BOXING") or sport_prefix.startswith("UFC") or sport_prefix.startswith("BOX"):
-                    alert_channel = "ufc"
-                elif sport_prefix in ("CBA", "CBASE", "COLLEGE_BASEBALL", "COLLEGE-BASEBALL") or sport_prefix.startswith("CBA"):
-                    alert_channel = "cbase"
-                elif sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC"):
-                    alert_channel = "world-cup"
-                elif sport_prefix in ("OLY", "OLYMPICS") or sport_prefix.startswith("OLY"):
-                    alert_channel = "olympics"
+                alert_channel = sport_channel_for(sport_prefix, default=channel)
             else:
+                if health_reason:
+                    print(f"🏥 Health bypass not applied for game {game_id} ({market_type} {pick_key}): {health_reason}")
                 alert_channel = "betsy-knn"
 
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")

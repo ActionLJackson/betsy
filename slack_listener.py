@@ -786,6 +786,11 @@ def process_event(client, req):
             target_chan = val_obj.get("target_channel")
             alert_line = val_obj.get("line") or ""
             alert_id = val_obj.get("alert_id")
+            if target_chan and not alert_line and val_obj.get("from_message"):
+                # Line was too long for the 2000-char button value; use the original
+                # message fallback text (Slack HTML-escapes &, <, > in stored text).
+                msg_text = (payload.get("message") or {}).get("text") or ""
+                alert_line = msg_text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").strip()
             if target_chan and alert_line:
                 print(f"Cloning alert to #{target_chan}...")
                 post_slack_py = os.path.join(REPO_DIR, "post_slack.py")

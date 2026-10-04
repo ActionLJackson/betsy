@@ -84,6 +84,7 @@ CHANNEL_ID_MAP = {
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
+SLACK_BUTTON_VALUE_MAX = 2000  # Slack Block Kit limit for button `value`
 slack_client = None
 TOKEN_SOURCE = "unset"
 
@@ -963,11 +964,17 @@ def build_alert_analysis_actions(pick, line, channel_name=None):
     is_in_betsy_knn = norm_chan in ("betsy-knn", "c02l4qt5ggz")
 
     if target_chan and is_in_betsy_knn:
+        # Slack caps button `value` at 2000 chars. Long alert lines (AI summary + VSiN picks)
+        # exceed this and cause invalid_blocks -> raw plain-text fallback. When too long,
+        # omit the line; slack_listener rebuilds it from the original message text.
+        btn_value = json.dumps({"target_channel": target_chan, "line": line, "mid": mid})
+        if len(btn_value) > SLACK_BUTTON_VALUE_MAX:
+            btn_value = json.dumps({"target_channel": target_chan, "from_message": True, "mid": mid})
         elements.append({
             "type": "button",
             "text": {"type": "plain_text", "text": f"📢 Post to #{target_chan}", "emoji": True},
             "action_id": f"clone_to_sport_{mid}",
-            "value": json.dumps({"target_channel": target_chan, "line": line, "mid": mid}),
+            "value": btn_value,
         })
     return {
         "type": "actions",
