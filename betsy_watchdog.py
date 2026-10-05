@@ -1043,9 +1043,10 @@ def post_to_slack_if_new(warnings, dry_run=False):
     if not to_post:
         return []
 
-    # Clean out old state (> 48 hours)
-    state["sent_warnings"] = {k: v for k, v in sent_map.items() if (now - v) < 172800}
-    save_state(state)
+    # Clean out old state (> 48 hours). Dry runs must not mark issues as sent.
+    if not dry_run:
+        state["sent_warnings"] = {k: v for k, v in sent_map.items() if (now - v) < 172800}
+        save_state(state)
 
     # Format Slack message
     lines = ["*Betsy Health & Performance Alert* 🐕⚡"]
