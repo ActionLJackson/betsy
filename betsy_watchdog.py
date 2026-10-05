@@ -565,7 +565,7 @@ def get_postgres_metrics():
 
         # 6. Check for unconfirmed 00:00:00 placeholder start times today or tomorrow
         cur.execute("""
-            SELECT id, sport, home_team, away_team, date
+            SELECT id, sport, home_team, away_team, date, pk_id
             FROM sports.data
             WHERE date >= CURRENT_DATE
               AND date < CURRENT_DATE + INTERVAL '2 days'
@@ -573,7 +573,7 @@ def get_postgres_metrics():
               AND is_final = FALSE
               AND (start_time_confirmed = FALSE OR start_time_confirmed IS NULL)
             ORDER BY date ASC, id ASC
-            LIMIT 15;
+            LIMIT 500;
         """)
         for r in cur.fetchall():
             data["placeholder_start_times"].append({
@@ -582,6 +582,7 @@ def get_postgres_metrics():
                 "home_team": r["home_team"],
                 "away_team": r["away_team"],
                 "date": str(r["date"]),
+                "has_pk_id": bool((r["pk_id"] or "").strip()),
             })
 
     except Exception as exc:
@@ -867,7 +868,7 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
             })
         elif chrome_status.get("restored"):
             warnings.append({
-                "key": f"chrome:restored:{int(time.time() // 1800)}",
+                "key": "chrome:restored",
                 "level": "warning",
                 "category": "chrome",
                 "message": f"⚠️ RECOVERED: Chrome remote debugging session on port {chrome_status.get('port', 9222)} crashed or shut down; automatically restored via 'source open_chrome_linux.sh'.",
@@ -881,7 +882,7 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
         if len(placeholder_games) > 3:
             sample_str += f" (+{len(placeholder_games) - 3} more)"
         warnings.append({
-            "key": f"db:placeholder_start_times:{int(time.time() // 1800)}",
+            "key": "db:placeholder_start_times",
             "level": "warning",
             "category": "schedule",
             "message": f"⚠️ START TIME ERROR: Found {len(placeholder_games)} game(s) with unconfirmed 00:00:00 placeholder start times ({sample_str}). Auto-healing via update_game_start_times.py.",
@@ -912,6 +913,75 @@ def auto_heal_placeholder_start_times():
         print(f"[watchdog] Warning: Failed to trigger auto-heal for placeholder start times: {exc}", file=sys.stderr)
 
 
+TENNIS_SPORTS = ("TEN", "TENNIS", "ATP", "WTA")
+# How long a tennis game may sit on a 00:00:00 placeholder (while update_game_start_times.py
+# keeps retrying every watchdog pass) before we conclude no known source has its start time.
+TENNIS_PLACEHOLDER_GRACE_SECONDS = 1800
+
+
+def resolve_unfindable_tennis_placeholders(pg, dry_run=False):
+    """
+    Tennis games stuck on unconfirmed 00:00:00 placeholders that update_game_start_times.py
+    could not resolve (still placeholder after the grace period, with no heal run in progress)
+    are archived by running archive_unlinked_tennis.py (moves unlinked tennis to sports.tennis).
+    Archived games are removed from pg['placeholder_start_times'] so they do not alert.
+
+    Returns the number of tennis games archived.
+    """
+    placeholders = pg.get("placeholder_start_times") or []
+    state = load_state()
+    first_seen = state.setdefault("placeholder_first_seen", {})
+    now = time.time()
+
+    current_ids = {str(g["id"]) for g in placeholders}
+    for gid in current_ids:
+        first_seen.setdefault(gid, now)
+    state["placeholder_first_seen"] = {k: v for k, v in first_seen.items() if k in current_ids}
+    first_seen = state["placeholder_first_seen"]
+
+    stale_unlinked = [
+        g for g in placeholders
+        if (g.get("sport") or "").upper() in TENNIS_SPORTS
+        and not g.get("has_pk_id")
+        and (now - first_seen.get(str(g["id"]), now)) >= TENNIS_PLACEHOLDER_GRACE_SECONDS
+    ]
+
+    archived = 0
+    if stale_unlinked:
+        heal_running = False
+        try:
+            heal_running = subprocess.run(
+                ["pgrep", "-f", "update_game_start_times.py"], capture_output=True, text=True
+            ).returncode == 0
+        except Exception:
+            pass
+
+        if heal_running:
+            print(f"[watchdog] {len(stale_unlinked)} tennis placeholder(s) unresolved; waiting for running update_game_start_times.py before archiving.")
+        elif dry_run:
+            print(f"[dry-run] Would run archive_unlinked_tennis.py for {len(stale_unlinked)} unresolvable tennis placeholder(s).")
+        else:
+            try:
+                if REPO_DIR not in sys.path:
+                    sys.path.insert(0, REPO_DIR)
+                import archive_unlinked_tennis as aut
+                archived = aut.archive_unlinked_tennis(verbose=False) or 0
+                print(
+                    f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Start time not found for "
+                    f"{len(stale_unlinked)} unlinked tennis placeholder(s) after {TENNIS_PLACEHOLDER_GRACE_SECONDS // 60}m; "
+                    f"ran archive_unlinked_tennis.py (archived {archived} unlinked tennis game(s) to sports.tennis)."
+                )
+                archived_ids = {g["id"] for g in stale_unlinked}
+                pg["placeholder_start_times"] = [g for g in placeholders if g["id"] not in archived_ids]
+                for gid in archived_ids:
+                    first_seen.pop(str(gid), None)
+            except Exception as exc:
+                print(f"[watchdog] Warning: archive_unlinked_tennis failed: {exc}", file=sys.stderr)
+
+    save_state(state)
+    return archived
+
+
 def load_state():
     if os.path.isfile(STATE_FILE):
         try:
@@ -930,26 +1000,45 @@ def save_state(state):
         print(f"Error saving state to {STATE_FILE}: {e}", file=sys.stderr)
 
 
+ALERT_COOLDOWN_SECONDS = 86400  # Each distinct issue posts to #betsy-knn at most once per 24h
+
+
+def _short(text, limit=160):
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _strip_leading_icon(text):
+    """Avoid doubled icons like '⚠️ ⚠️' when the message already starts with one."""
+    return re.sub(r"^(?:⚠️|🚨)\s*", "", text or "").strip()
+
+
 def post_to_slack_if_new(warnings, dry_run=False):
-    """Sends warnings to #betsy-knn with deduplication / cooldown logic."""
+    """
+    Sends warnings to #betsy-knn with a 24h per-issue cooldown.
+
+    - An issue (by stable key) is posted at most once every 24 hours.
+    - Nothing is posted unless at least one issue is new (not alerted in the last 24h).
+    - When a new alert does post, any other still-active issues that were already alerted
+      are summarized in a compact "Still unresolved" section instead of being re-posted.
+    """
     if not warnings:
         return []
 
     state = load_state()
     sent_map = state.setdefault("sent_warnings", {})
     now = time.time()
-    cooldown_seconds = 1800  # 30 minutes cooldown
 
     to_post = []
+    still_unresolved = []
     for w in warnings:
         key = w["key"]
         last_sent = sent_map.get(key, 0)
-        # Point-in-time events (e.g. late alerts) alert once with 24h cooldown;
-        # ongoing active system issues use standard 30 min cooldown.
-        cooldown = 86400 if key.startswith("pipeline:late_alert:") else cooldown_seconds
-        if (now - last_sent) > cooldown:
+        if (now - last_sent) > ALERT_COOLDOWN_SECONDS:
             to_post.append(w)
             sent_map[key] = now
+        else:
+            still_unresolved.append((w, last_sent))
 
     if not to_post:
         return []
@@ -962,7 +1051,16 @@ def post_to_slack_if_new(warnings, dry_run=False):
     lines = ["*Betsy Health & Performance Alert* 🐕⚡"]
     for w in to_post:
         icon = "🚨" if w["level"] == "critical" else "⚠️"
-        lines.append(f"{icon} {w['message']}")
+        lines.append(f"{icon} {_strip_leading_icon(w['message'])}")
+
+    if still_unresolved:
+        lines.append("")
+        lines.append(f"_Still unresolved ({len(still_unresolved)}, already alerted; muted up to 24h):_")
+        for w, last_sent in still_unresolved[:10]:
+            hrs = (now - last_sent) / 3600.0
+            lines.append(f"• {_short(_strip_leading_icon(w['message']))} _(first alerted {hrs:.1f}h ago)_")
+        if len(still_unresolved) > 10:
+            lines.append(f"• …and {len(still_unresolved) - 10} more")
 
     msg = "\n".join(lines)
 
@@ -1002,6 +1100,11 @@ def run_watchdog(cron_mode=True, dry_run=False):
     cron_logs = get_cron_and_log_metrics()
     endpoints = get_endpoint_metrics()
 
+    # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
+    tennis_archived = 0
+    if cron_mode and pg.get("status") == "ok":
+        tennis_archived = resolve_unfindable_tennis_placeholders(pg, dry_run=dry_run)
+
     warnings = evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
 
     dispatched = []
@@ -1018,6 +1121,7 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "chrome_status": chrome_status,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
+        "tennis_placeholders_archived": tennis_archived,
         "chrome_cleanup": [
             {"pid": p["pid"], "comm": p["comm"], "etimes": p["etimes"], "ppid": p["ppid"]}
             for p in cleaned_chrome
