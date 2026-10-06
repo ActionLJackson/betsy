@@ -129,14 +129,25 @@ def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
         return None
 
 
-def _fetch_event_pages_from(session_id: str, date_str: str, offset, pages: list) -> bool:
-    """Appends pages starting at offset. Returns True if pagination finished (no league_offset left)."""
+def _fetch_event_pages_from(session_id: str, date_str: str, offset, pages: list, max_skips: int = 3) -> bool:
+    """
+    Appends pages starting at offset. Returns True if pagination finished (no league_offset left).
+    Pikkit can return HTTP 500 for a single league page (e.g. 2026-10-03 offset 5) while later offsets
+    work, so a failed offset is skipped (offset + 1) up to max_skips consecutive times.
+    """
+    skips = 0
     while True:
         data = fetch_all_events(session_id, date_str, offset or 0)
         if not data or "leagues" not in data:
+            if offset and skips < max_skips:
+                skips += 1
+                print(f"⚠️  Event list page {offset} for {date_str} failed; skipping to offset {offset + 1}.", file=sys.stderr)
+                offset += 1
+                continue
             print(f"⚠️  Event list for {date_str} stopped early at league_offset {offset}; cache marked incomplete "
                   f"and will resume on the next run.", file=sys.stderr)
             return False
+        skips = 0
         pages.append(data)
         offset = data.get("league_offset")
         if not offset:
