@@ -106,6 +106,8 @@ Stores all scheduled, live, and final matches along with betting splits, odds, j
   - Volume: `total_wagered_pk` (float, USD handle), `num_bets_pk` (int, bet slip count)
   - Closing Lines: `close_spread_pk` (float), `close_ml_pk` (float), `close_total_pk` (float)
   - Line Movement: `lm_spread_change_pk` (float), `lm_ml_change_pk` (float), `lm_total_change_pk` (float)
+    - Stored as ORIENTED PERCENT, 1 decimal: spread/ML `+` = moved toward HOME, `-` = toward AWAY; total `+` = toward OVER, `-` = toward UNDER (e.g. `24.3`).
+    - Pikkit's raw `line_movement.<market>.change` is a fraction of the tracked (underdog / Over) outcome's price, so its sign is side-dependent. Every writer MUST go through `pikkit_lm.oriented_line_movement_pct` (or `oriented_line_movement_fractions` for CSVs, which importers multiply by 100). Migrated 2026-10-06 (`migrations/migrate_lm_oriented_pct.py`, audit table `temp.lm_migration`).
 * **SportsBettingDime Splits**:
   - `tickets_sbd` (numeric %), `cash_sbd` (numeric %)
   - `tickets_sbd_ml` (numeric %), `cash_sbd_ml` (numeric %)

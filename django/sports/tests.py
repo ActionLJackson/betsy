@@ -3331,7 +3331,8 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "lm_spread_change_pk": 2.5,  # Moved +2.5% Home with 70% Home tickets
         }
         res_normal = build_market(raw_normal, spread_spec)
-        self.assertEqual(res_normal["lm_label"], "+2.5% LM")
+        self.assertEqual(res_normal["lm_label"], "+2.5% LM → Home")
+        self.assertFalse(res_normal["is_lm_big"])
         self.assertFalse(res_normal["is_lm_highlight"])
 
         # 2. Line Movement against Public Tickets but WITH Sharp Gap -> displays glowing LM (is_lm_highlight = True, label = "+16.0% LM")
@@ -3340,7 +3341,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "lm_spread_change_pk": 16.0,  # Moved +16.0% Home (WITH Sharp Gap, but against 91% Away tickets)
         }
         res_glow_lm = build_market(raw_glow_lm, spread_spec)
-        self.assertEqual(res_glow_lm["lm_label"], "+16.0% LM")
+        self.assertEqual(res_glow_lm["lm_label"], "+16.0% LM → Home")
         self.assertTrue(res_glow_lm["is_lm_highlight"])
 
         # 3. Reverse Line Movement against Sharp Gap -> displays RLM (is_reverse_sharp_gap = True, label = "-3.0% RLM")
@@ -3349,7 +3350,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "lm_spread_change_pk": -3.0,  # Moved -3.0% Away (against Sharp Home lean)
         }
         res_rlm_gap = build_market(raw_rlm_gap, spread_spec)
-        self.assertEqual(res_rlm_gap["lm_label"], "-3.0% RLM")
+        self.assertEqual(res_rlm_gap["lm_label"], "-3.0% RLM → Away")
         self.assertIn("Sharp Home lean", res_rlm_gap["lm_tooltip"])
 
         # 4. Totals RLM against Sharp Gap (Gap = +25 Sharp Over, LM = -2.0% Under) -> label = "-2.0% RLM"
@@ -3358,8 +3359,23 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "lm_total_change_pk": -2.0,  # Moved -2.0% Under (against Sharp Over lean)
         }
         res_tot_gap = build_market(raw_tot_gap, total_spec)
-        self.assertEqual(res_tot_gap["lm_label"], "-2.0% RLM")
+        self.assertEqual(res_tot_gap["lm_label"], "-2.0% RLM → Under")
         self.assertIn("Sharp Over lean", res_tot_gap["lm_tooltip"])
+
+        # 5. Big spread move (>= 20%) names the team and flags a move against a 20+ Pikkit gap
+        raw_big = {
+            "home_team": "Hornets", "away_team": "Nets",
+            "tickets_pk": 70, "cash_pk": 40,  # Pikkit home tickets 70 / cash 40 -> gap -30 (Sharp Away)
+            "lm_spread_change_pk": 24.3,  # Moved +24.3% toward Home
+        }
+        res_big = build_market(raw_big, spread_spec)
+        self.assertTrue(res_big["is_lm_big"])
+        self.assertEqual(res_big["lm_label"], "+24.3% RLM → Hornets")
+        self.assertEqual(res_big["lm_big_note"], "vs Pikkit gap -30")
+        self.assertIn("Big spread move", res_big["lm_tooltip"])
+        # Totals never get the big-move flag
+        res_big_tot = build_market({"tickets_pk_t": 50, "cash_pk_t": 50, "lm_total_change_pk": 30.0}, total_spec)
+        self.assertFalse(res_big_tot["is_lm_big"])
 
     def test_decision_tree_glossary_rendering(self):
         self.client.force_login(self.user)
