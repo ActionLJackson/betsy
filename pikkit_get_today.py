@@ -204,6 +204,53 @@ RETURNING id, is_final;
 """
 
 
+def restore_tennis_from_archive(db_cur, parsed, db_dry_run: bool = False):
+    """
+    Looks for the Pikkit tennis event in the sports.tennis archive (+/- 1 day, both players must
+    match in the same orientation). On a match the game is moved back into sports.data so pk_id
+    and splits can be filled in. Returns (id, away_team, home_team) or (None, None, None).
+    """
+    try:
+        from archive_unlinked_tennis import find_archived_tennis_candidates, restore_archived_tennis_game
+        from pikkit_probe_event_range import team_match_score
+    except Exception as exc:
+        print(f"   ↳ [DB] Tennis archive restore unavailable: {exc}", file=sys.stderr)
+        return None, None, None
+
+    try:
+        from thefuzz import fuzz
+    except Exception:
+        fuzz = None
+
+    def similar(a, b):
+        # Token overlap alone can match a shared first name; also require overall name similarity
+        if fuzz is None:
+            return True
+        return fuzz.token_sort_ratio(str(a).lower(), str(b).lower()) >= 80
+
+    away = parsed.get("away_team") or ""
+    home = parsed.get("home_team") or ""
+    best, best_score = None, 0
+    for t_id, t_home, t_away, _t_date, _dk in find_archived_tennis_candidates(db_cur, parsed["game_date"], days=1):
+        s_away = team_match_score(t_away, away)
+        s_home = team_match_score(t_home, home)
+        if s_away > 0 and s_home > 0 and similar(t_away, away) and similar(t_home, home) and (s_away + s_home) > best_score:
+            best, best_score = (t_id, t_away, t_home), s_away + s_home
+
+    if not best:
+        return None, None, None
+    if db_dry_run:
+        print(f"   ↳ [DB DRY RUN] Would restore archived tennis game {best[0]} from sports.tennis: {best[1]} @ {best[2]}")
+        return None, None, None
+
+    restored = restore_archived_tennis_game(db_cur, best[0])
+    if not restored:
+        return None, None, None
+    r_id, r_home, r_away, _r_date = restored
+    print(f"   ↳ [DB] 🎾 Restored archived tennis game {r_id} from sports.tennis to sports.data: {r_away} @ {r_home}")
+    return r_id, r_away, r_home
+
+
 def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=None, upsert: bool = False, db_dry_run: bool = False) -> bool:
     """
     Enriches PostgreSQL sports.data row immediately upon grabbing response.
@@ -227,6 +274,10 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
                 pass
 
         matched_id, m_away, m_home = find_matching_dk_game(db_cur, parsed, translations=translations)
+
+        # Tennis: if not on the board, pull a matching game back out of the sports.tennis archive
+        if not matched_id and (parsed.get("sport") or "").upper() in ("TEN", "TENNIS") and parsed.get("game_date"):
+            matched_id, m_away, m_home = restore_tennis_from_archive(db_cur, parsed, db_dry_run=db_dry_run)
         is_final = parsed.get("is_final")
         h_score = parsed.get("home_score")
         a_score = parsed.get("away_score")

@@ -57,6 +57,7 @@
    - `pikkit_get_today.py` and `pikkit_refresh_event.py` must only `UPDATE` existing rows (no `--upsert` game seeding).
    - `update_live_scores.py`, `monitor_sbd_all.py`, and `update_sicscore_gametime.py` must strictly `UPDATE` existing games.
    - Tennis without `pk_id` is moved to `sports.tennis` via UPSERT on `(home_team, away_team, date)`.
+   - Exception (restore, not seeding): when `pikkit_get_today.py` or `pikkit_splits/import_to_pgsql.py` (via `pikkit_get_league.py`) finds a Pikkit tennis event matching an archived `sports.tennis` row, it moves that row back into `sports.data` (`archive_unlinked_tennis.restore_archived_tennis_game`) and then UPDATEs `pk_id`/splits. Pikkit still never creates brand-new games.
 
 ---
 

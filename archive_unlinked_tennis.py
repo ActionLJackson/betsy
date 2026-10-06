@@ -101,6 +101,68 @@ def archive_unlinked_tennis(conn=None, dry_run=False, verbose=True):
             conn.close()
 
 
+def find_archived_tennis_candidates(cur, game_date, days=1):
+    """
+    Returns unlinked archived tennis games within +/- `days` of game_date as
+    (id, home_team, away_team, date, dk_id) tuples, closest date first.
+    """
+    cur.execute("""
+        SELECT id, home_team, away_team, date, dk_id
+        FROM sports.tennis
+        WHERE date::date BETWEEN %s::date - %s AND %s::date + %s
+          AND (pk_id IS NULL OR trim(pk_id) = '')
+        ORDER BY ABS(date::date - %s::date) ASC, id ASC
+    """, (game_date, days, game_date, days, game_date))
+    return cur.fetchall()
+
+
+def _shared_columns(cur):
+    cur.execute("""
+        SELECT d.column_name
+        FROM information_schema.columns d
+        JOIN information_schema.columns t
+          ON t.table_schema = 'sports' AND t.table_name = 'tennis' AND t.column_name = d.column_name
+        WHERE d.table_schema = 'sports' AND d.table_name = 'data'
+        ORDER BY d.ordinal_position
+    """)
+    return [r[0] for r in cur.fetchall()]
+
+
+def restore_archived_tennis_game(cur, tennis_id):
+    """
+    Moves one archived game from sports.tennis back into sports.data (single atomic statement),
+    keeping its original id. Used when Pikkit finds a matching event so pk_id can be filled in.
+    If an equivalent (home_team, away_team, date) row already exists in sports.data, the archive
+    row is dropped and the existing sports.data row is returned instead.
+
+    Returns (id, home_team, away_team, date) of the sports.data row, or None on failure.
+    """
+    conn = cur.connection
+    use_savepoint = not conn.autocommit
+    try:
+        if use_savepoint:
+            cur.execute("SAVEPOINT restore_archived_tennis")
+        cols = ", ".join(f'"{c}"' for c in _shared_columns(cur))
+        cur.execute(f"""
+            WITH moved AS (
+                DELETE FROM sports.tennis WHERE id = %s RETURNING *
+            )
+            INSERT INTO sports.data ({cols})
+            SELECT {cols} FROM moved
+            ON CONFLICT (home_team, away_team, date) DO UPDATE SET modified_at = NOW()
+            RETURNING id, home_team, away_team, date
+        """, (tennis_id,))
+        row = cur.fetchone()
+        if use_savepoint:
+            cur.execute("RELEASE SAVEPOINT restore_archived_tennis")
+        return row
+    except Exception as exc:
+        if use_savepoint:
+            cur.execute("ROLLBACK TO SAVEPOINT restore_archived_tennis")
+        print(f"🎾 [archive_tennis] Failed to restore archived tennis game {tennis_id}: {exc}")
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Archive tennis games without pk_id to sports.tennis table.")
     parser.add_argument("--dry-run", action="store_true", help="Count candidates without moving them.")

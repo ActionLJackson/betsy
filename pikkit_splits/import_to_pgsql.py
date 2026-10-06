@@ -27,6 +27,59 @@ if os.environ.get('GEMINI_API_KEY'):
     except Exception as gem_err:
         print(f"[import_to_pgsql] Gemini client init warning: {gem_err}")
 
+import sys
+if parent_dir not in sys.path:
+    sys.path.insert(0, parent_dir)
+try:
+    from archive_unlinked_tennis import find_archived_tennis_candidates, restore_archived_tennis_game
+except Exception as _aut_err:
+    find_archived_tennis_candidates = None
+    restore_archived_tennis_game = None
+    print(f"[import_to_pgsql] Tennis archive restore unavailable: {_aut_err}")
+
+
+def restore_tennis_from_archive(cur, away_raw, home_raw, date_cal, csv_dt=None):
+    """
+    If a Pikkit tennis event has no sports.data match, look for the same match in the
+    sports.tennis archive (+/- 1 day, both names fuzzy >= 80, either orientation). On a match,
+    move it back into sports.data so pk_id and splits can be filled in.
+
+    Returns ((id, home_team, away_team, date), is_inverted) or (None, False).
+    """
+    if not find_archived_tennis_candidates or not restore_archived_tennis_game:
+        return None, False
+    try:
+        candidates = find_archived_tennis_candidates(cur, date_cal, days=1)
+    except Exception as exc:
+        print(f"Warning: could not query sports.tennis archive: {exc}")
+        return None, False
+
+    def sc(a, b):
+        a, b = str(a).lower(), str(b).lower()
+        return max(fuzz.token_set_ratio(a, b), fuzz.token_sort_ratio(a, b))
+
+    best, best_score, best_inv, best_diff = None, -1, False, None
+    for t_id, t_home, t_away, t_date, _dk in candidates:
+        s_home_n, s_away_n = sc(home_raw, t_home), sc(away_raw, t_away)
+        s_home_i, s_away_i = sc(home_raw, t_away), sc(away_raw, t_home)
+        ok_n = s_home_n >= 80 and s_away_n >= 80
+        ok_i = s_home_i >= 80 and s_away_i >= 80
+        if not (ok_n or ok_i):
+            continue
+        inv = ok_i and (not ok_n or (s_home_i + s_away_i) > (s_home_n + s_away_n))
+        tot = (s_home_i + s_away_i) if inv else (s_home_n + s_away_n)
+        diff = abs((t_date - csv_dt).total_seconds()) if (csv_dt and t_date) else 9999999
+        if tot > best_score or (tot == best_score and (best_diff is None or diff < best_diff)):
+            best, best_score, best_inv, best_diff = t_id, tot, inv, diff
+
+    if best is None:
+        return None, False
+    restored = restore_archived_tennis_game(cur, best)
+    if not restored:
+        return None, False
+    print(f"🎾 Restored archived tennis game {restored[0]} from sports.tennis to sports.data: {restored[2]} @ {restored[1]}")
+    return (restored[0], restored[1], restored[2], restored[3]), best_inv
+
 
 
 def gemini_match_game(*args, **kwargs):
@@ -807,7 +860,13 @@ def main():
                             matched_game = best_cand_game
                             is_inverted = best_cand_inv
 
-                    # 4. LLM fallback using agy CLI / Gemini
+                    # 4. Tennis: pull a matching game back out of the sports.tennis archive
+                    if matched_game is None and is_tennis:
+                        matched_game, is_inverted = restore_tennis_from_archive(
+                            cur, away_team_raw, home_team_raw, date_cal, csv_dt=csv_dt
+                        )
+
+                    # 5. LLM fallback using agy CLI / Gemini
                     if matched_game is None and db_games:
                         matched_game = gemini_match_game(away_team_raw, home_team_raw, db_games, args.sport, date)
                         if matched_game:
