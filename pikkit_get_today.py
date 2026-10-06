@@ -129,6 +129,52 @@ def fetch_all_events(session_id: str, date_str: str, offset: int = 0):
         return None
 
 
+def _fetch_event_pages_from(session_id: str, date_str: str, offset, pages: list) -> bool:
+    """Appends pages starting at offset. Returns True if pagination finished (no league_offset left)."""
+    while True:
+        data = fetch_all_events(session_id, date_str, offset or 0)
+        if not data or "leagues" not in data:
+            print(f"⚠️  Event list for {date_str} stopped early at league_offset {offset}; cache marked incomplete "
+                  f"and will resume on the next run.", file=sys.stderr)
+            return False
+        pages.append(data)
+        offset = data.get("league_offset")
+        if not offset:
+            return True
+
+
+def load_or_fetch_event_pages(session_id: str, date_str: str, events_file: str,
+                              use_cache: bool = True, allow_fetch: bool = True) -> list:
+    """
+    Loads the cached daily event list, or fetches it page by page. A cached list is incomplete when it
+    is empty or its last page still carries a league_offset (a page fetch failed mid-pagination); in
+    that case the remaining pages are fetched from that offset and the cache is re-saved. Pikkit tends
+    to put leagues like NBA on the last page, so a truncated list silently drops whole sports.
+    """
+    pages = []
+    if use_cache and os.path.exists(events_file):
+        print(f"Loading cached events from {events_file}...")
+        with gzip.open(events_file, 'rt', encoding='utf-8') as f:
+            pages = json.load(f) or []
+        resume_offset = pages[-1].get("league_offset") if pages else 0
+        if pages and not resume_offset:
+            return pages
+        if not allow_fetch:
+            print(f"⚠️  Cached event list for {date_str} is incomplete (league_offset {resume_offset}); "
+                  f"not fetching in offline mode.", file=sys.stderr)
+            return pages
+        print(f"Cached event list for {date_str} is incomplete; resuming from league_offset {resume_offset}...")
+    else:
+        resume_offset = 0
+
+    before = len(pages)
+    _fetch_event_pages_from(session_id, date_str, resume_offset, pages)
+    if len(pages) > before or not os.path.exists(events_file):
+        with gzip.open(events_file, 'wt', encoding='utf-8') as f:
+            json.dump(pages, f)
+    return pages
+
+
 def fetch_event_foryou(event_id: str, session_id: str, delay: float = 10.0):
     """
     Fetches the specific event data, including % bets and % tickets.
@@ -398,27 +444,12 @@ def _run_today_main(args):
     except Exception as e:
         print(f"Warning: Could not connect to DB: {e}", file=sys.stderr)
 
-    offset = 0
     events_file = os.path.join(repo_dir, f"pikkit_splits/pikkit_events_{date_str}.json.gz")
-
-    all_data = []
-    if os.path.exists(events_file) and not args.no_cache:
-        print(f"Loading cached events from {events_file}...")
-        with gzip.open(events_file, 'rt', encoding='utf-8') as f:
-            all_data = json.load(f)
-    else:
-        while True:
-            data = fetch_all_events(session_id, date_str, offset)
-            if not data or "leagues" not in data:
-                break
-            all_data.append(data)
-            offset = data.get("league_offset")
-            if not offset:
-                break
-
-        # Save cache
-        with gzip.open(events_file, 'wt', encoding='utf-8') as f:
-            json.dump(all_data, f)
+    all_data = load_or_fetch_event_pages(
+        session_id, date_str, events_file,
+        use_cache=not args.no_cache,
+        allow_fetch=not (args.dry_run and not args.fill_online),
+    )
 
     processed_count = 0
     enriched_count = 0
