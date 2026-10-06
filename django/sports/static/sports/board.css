@@ -704,6 +704,25 @@ select {
     100% { box-shadow: 0 0 6px rgba(234, 179, 8, 0.3); }
 }
 
+/* 20%+ spread line move */
+.pill.pill-lm-big,
+.pill-lm.pill-lm-big {
+    background: linear-gradient(135deg, rgba(6, 182, 212, 0.28), rgba(59, 130, 246, 0.22)) !important;
+    color: #a5f3fc !important;
+    border: 1px solid rgba(34, 211, 238, 0.85) !important;
+    font-weight: 800 !important;
+    animation: lmBigPulse 2.2s ease-in-out infinite;
+}
+
+.pill-lm.pill-lm-big.pill-lm-highlight {
+    border-color: rgba(250, 204, 21, 0.9) !important;
+}
+
+@keyframes lmBigPulse {
+    0%, 100% { box-shadow: 0 0 6px rgba(34, 211, 238, 0.35); }
+    50% { box-shadow: 0 0 14px rgba(34, 211, 238, 0.75); }
+}
+
 .vsin-column-header {
     font-size: 0.64rem;
     font-weight: 800;

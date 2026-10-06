@@ -1123,7 +1123,7 @@ function triggerRefreshScores(btn) {
                                         <span>{{ market.pressure_label }}</span>
                                         <span style="display: inline-flex; align-items: center; gap: 6px;">
                                             {% if market.lm_label %}
-                                                <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %}" title="{{ market.lm_tooltip }}">{{ market.lm_label }}</span>
+                                                <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %} {% if market.is_lm_big %}pill-lm-big{% endif %}" title="{{ market.lm_tooltip }}">{% if market.is_lm_big %}📈 {% endif %}{{ market.lm_label }}{% if market.lm_big_note %} · {{ market.lm_big_note }}{% endif %}</span>
                                             {% endif %}
                                             <span>{{ market.source_count }} sources</span>
                                         </span>
@@ -1369,7 +1369,7 @@ function triggerRefreshScores(btn) {
                                     <span>{{ market.pressure_label }}</span>
                                     <span style="display: inline-flex; align-items: center; gap: 6px;">
                                         {% if market.lm_label %}
-                                            <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %}" title="{{ market.lm_tooltip }}">{{ market.lm_label }}</span>
+                                            <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %} {% if market.is_lm_big %}pill-lm-big{% endif %}" title="{{ market.lm_tooltip }}">{% if market.is_lm_big %}📈 {% endif %}{{ market.lm_label }}{% if market.lm_big_note %} · {{ market.lm_big_note }}{% endif %}</span>
                                         {% endif %}
                                         <span>{{ market.source_count }} sources</span>
                                     </span>

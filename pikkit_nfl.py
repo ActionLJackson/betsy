@@ -248,10 +248,9 @@ if __name__ == "__main__":
                     over_total_handle_pct = over_total.get('handle_pct', 0)
 
                     # Line movement changes
-                    line_movement = event_data.get('line_movement') or {}
-                    lm_total_change = line_movement.get('total', {}).get('change', 0)
-                    lm_spread_change = line_movement.get('spread', {}).get('change', 0)
-                    lm_ml_change = line_movement.get('moneyline', {}).get('change', 0)
+                    # Oriented Pikkit line movement fractions (+ = toward home / over), see pikkit_lm
+                    from pikkit_lm import oriented_line_movement_fractions
+                    lm_spread_change, lm_total_change, lm_ml_change = oriented_line_movement_fractions(event_data)
                     
                     # Extract spread and total_line from closing_line
                     closing_lines = event_data.get('closing_line', [])

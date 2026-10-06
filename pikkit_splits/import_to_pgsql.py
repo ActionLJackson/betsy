@@ -532,6 +532,16 @@ def parse_perc(val, factor=1):
         return 0
 
 
+def parse_lm_pct(val):
+    """Pikkit line movement fraction from the CSV (0.125 / -0.11) -> signed percent, 1 decimal (12.5 / -11.0)."""
+    if val is None or val == "":
+        return None
+    try:
+        return round(float(val) * 100.0, 1)
+    except (TypeError, ValueError):
+        return None
+
+
 def select_csv_file(sport):
     sport_clean = sport.lower()
     if sport_clean in ("ten", "tennis"):
@@ -683,19 +693,19 @@ def main():
                     num_bets_pk = 0
 
                 try:
-                    lm_total_change_pk = parse_perc(row[col['lm_total_change']], factor)
+                    lm_total_change_pk = parse_lm_pct(row[col['lm_total_change']])
                 except (ValueError, IndexError, KeyError):
-                    lm_total_change_pk = 0.0
+                    lm_total_change_pk = None
 
                 try:
-                    lm_spread_change_pk = parse_perc(row[col['lm_spread_change']], factor)
+                    lm_spread_change_pk = parse_lm_pct(row[col['lm_spread_change']])
                 except (ValueError, IndexError, KeyError):
-                    lm_spread_change_pk = 0.0
+                    lm_spread_change_pk = None
 
                 try:
-                    lm_ml_change_pk = parse_perc(row[col['lm_ml_change']], factor)
+                    lm_ml_change_pk = parse_lm_pct(row[col['lm_ml_change']])
                 except (ValueError, IndexError, KeyError):
-                    lm_ml_change_pk = 0.0
+                    lm_ml_change_pk = None
                 
                 # Fetch all active candidate games from DB on this calendar date for this sport
                 sport_upper = args.sport.upper()
@@ -937,7 +947,7 @@ def main():
                             tickets_pk = %s, tickets_pk_t = %s, tickets_pk_ml = %s,
                             cash_pk = %s, cash_pk_t = %s, cash_pk_ml = %s, pk_id = %s,
                             total_wagered_pk = %s, num_bets_pk = %s,
-                            lm_total_change_pk = %s, lm_spread_change_pk = %s, lm_ml_change_pk = %s,
+                            lm_total_change_pk = COALESCE(%s, lm_total_change_pk), lm_spread_change_pk = COALESCE(%s, lm_spread_change_pk), lm_ml_change_pk = COALESCE(%s, lm_ml_change_pk),
                             close_spread_pk = COALESCE(%s, close_spread_pk),
                             close_total_pk = COALESCE(%s, close_total_pk),
                             close_ml_pk = COALESCE(%s, close_ml_pk),

@@ -390,9 +390,9 @@ def deduplicate_cfb(target_date="2026-09-19", dry_run=False):
                     'close_spread_pk': float(matched_pk['spread']) if matched_pk.get('spread') else None,
                     'close_total_pk': float(matched_pk['total_line']) if matched_pk.get('total_line') else None,
                     'close_ml_pk': float(matched_pk['moneyline_home_line']) if matched_pk.get('moneyline_home_line') else None,
-                    'lm_spread_change_pk': float(matched_pk['lm_spread_change']) if matched_pk.get('lm_spread_change') else None,
-                    'lm_total_change_pk': float(matched_pk['lm_total_change']) if matched_pk.get('lm_total_change') else None,
-                    'lm_ml_change_pk': float(matched_pk['lm_ml_change']) if matched_pk.get('lm_ml_change') else None,
+                    'lm_spread_change_pk': round(float(matched_pk['lm_spread_change']) * 100.0, 1) if matched_pk.get('lm_spread_change') else None,
+                    'lm_total_change_pk': round(float(matched_pk['lm_total_change']) * 100.0, 1) if matched_pk.get('lm_total_change') else None,
+                    'lm_ml_change_pk': round(float(matched_pk['lm_ml_change']) * 100.0, 1) if matched_pk.get('lm_ml_change') else None,
                 }
                 for k, v in pk_updates.items():
                     if v is not None and (master.get(k) is None or master.get(k) != v):

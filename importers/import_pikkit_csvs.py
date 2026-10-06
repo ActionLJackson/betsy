@@ -226,10 +226,12 @@ def import_pikkit_csv_files(csv_dir=None, target_sports=None, dry_run=False, lim
             tickets_pk_ml = to_pct(row.get('home_bet_pct'))
             cash_pk_ml = to_pct(row.get('home_handle_pct'))
             
-            # Line movement
-            lm_tot = to_float(row.get('lm_total_change'))
-            lm_sp = to_float(row.get('lm_spread_change'))
-            lm_ml = to_float(row.get('lm_ml_change'))
+            # Line movement (CSV holds Pikkit fractions; DB stores percent, 1 decimal)
+            def _lm_pct(v):
+                return round(v * 100.0, 1) if v is not None else None
+            lm_tot = _lm_pct(to_float(row.get('lm_total_change')))
+            lm_sp = _lm_pct(to_float(row.get('lm_spread_change')))
+            lm_ml = _lm_pct(to_float(row.get('lm_ml_change')))
             
             is_final = (home_pts is not None and away_pts is not None)
             

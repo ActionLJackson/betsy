@@ -181,7 +181,11 @@ def safe_extract_closing_line(raw_cl):
     return None, None, None
 
 
+from pikkit_lm import oriented_line_movement_pct, lm_fraction_to_pct  # noqa: E402,F401
+
+
 def safe_extract_line_movement(raw_lm):
+    """RAW Pikkit 'change' fractions (unoriented). DB writers must use pikkit_lm.oriented_line_movement_pct."""
     if isinstance(raw_lm, dict):
         sp = raw_lm.get('spread_change')
         if sp is None and isinstance(raw_lm.get('spread'), dict):
@@ -299,8 +303,8 @@ def parse_single_pikkit_dict(d):
     if close_sp is None and close_tot is None and close_ml is None:
         close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('odds'))
     
-    # Line movement
-    lm_sp, lm_tot, lm_ml = safe_extract_line_movement(d.get('line_movement'))
+    # Line movement: oriented percent (+ = toward home / over), see pikkit_lm
+    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(d)
     
     # Scores
     ctx = info.get('event_context') if isinstance(info.get('event_context'), dict) else {}

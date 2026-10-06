@@ -1467,6 +1467,24 @@ def is_actionable_game(r, window_minutes=30, now=None):
     return False
 
 
+# lm_*_change_pk columns are PERCENT (12.5 = +12.5% change in the tracked price). Spread moves at or
+# above this get the big-move highlight on the board / historical board.
+LM_BIG_MOVE_PCT = 20.0
+
+
+def _lm_side_name(raw, market_key, lm_pct):
+    """Side the line moved toward: lm > 0 is Home / Over, lm < 0 is Away / Under."""
+    if lm_pct is None or lm_pct == 0:
+        return ""
+    if market_key == "total":
+        return "Over" if lm_pct > 0 else "Under"
+    team = raw.get("home_team") if lm_pct > 0 else raw.get("away_team")
+    team = str(team or "").strip()
+    if not team:
+        return "Home" if lm_pct > 0 else "Away"
+    return team.split()[-1] if len(team) > 14 else team
+
+
 def build_market(raw, spec):
     sources = []
     gaps = []
@@ -1522,6 +1540,8 @@ def build_market(raw, spec):
     lm_pct = None
     lm_label = ""
     is_lm_highlight = False
+    is_lm_big = False
+    lm_big_note = ""
     lm_tooltip = ""
 
     if raw_lm is not None:
@@ -1574,7 +1594,22 @@ def build_market(raw, spec):
                         lm_tooltip = f"🔥 RLM: Line moved +{lm_pct:.1f}% Home against Sharp Away lean (Gap {combined_gap:+d})"
 
             tag = "RLM" if is_reverse_sharp_gap else "LM"
-            lm_label = f"{sign}{lm_pct:.1f}% {tag}" if abs(lm_pct) >= 0.05 else f"0.0% {tag}"
+            lm_side = _lm_side_name(raw, market_key, lm_pct)
+            side_txt = f" → {lm_side}" if lm_side and abs(lm_pct) >= 0.05 else ""
+            lm_label = (f"{sign}{lm_pct:.1f}% {tag}" if abs(lm_pct) >= 0.05 else f"0.0% {tag}") + side_txt
+
+            # 3. Big spread move (>= 20% change in the tracked spread price). NBA preseason sample:
+            #    following it went 11-6 ATS; when it ran AGAINST a 20+ Pikkit gap the line side went 5-1.
+            if market_key == "spread" and abs(lm_pct) >= LM_BIG_MOVE_PCT:
+                is_lm_big = True
+                pk_src = next((s for s in sources if s.get("key") == "pikkit"), None)
+                pk_gap = pk_src.get("gap") if pk_src else None
+                if pk_gap is not None and abs(pk_gap) >= 20 and (pk_gap > 0) != (lm_pct > 0):
+                    lm_big_note = f"vs Pikkit gap {pk_gap:+.0f}"
+                big_tip = f"📈 Big spread move: {sign}{lm_pct:.1f}% toward {lm_side or ('Home' if lm_pct > 0 else 'Away')}"
+                if lm_big_note:
+                    big_tip += f" against Pikkit cash gap {pk_gap:+.0f}"
+                lm_tooltip = f"{big_tip} | {lm_tooltip}" if lm_tooltip else big_tip
 
             if not lm_tooltip and lm_label:
                 lm_tooltip = f"Pikkit line movement: {lm_label}"
@@ -1658,6 +1693,8 @@ def build_market(raw, spec):
         "lm_pct": lm_pct,
         "lm_label": lm_label,
         "is_lm_highlight": is_lm_highlight,
+        "is_lm_big": is_lm_big,
+        "lm_big_note": lm_big_note,
         "lm_tooltip": lm_tooltip,
         "prediction": "",
         "consensus_label": "No picks",

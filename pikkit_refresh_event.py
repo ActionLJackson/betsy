@@ -106,6 +106,16 @@ def percentage(value):
     return int(round(number))
 
 
+def lm_percentage(value):
+    """Deprecated: raw fraction -> percent. Use pikkit_lm.oriented_line_movement_pct for DB values."""
+    if value in (None, ""):
+        return None
+    try:
+        return round(float(value) * 100.0, 1)
+    except (TypeError, ValueError):
+        return None
+
+
 def decimal_to_american(dec):
     if dec is None:
         return None
@@ -286,6 +296,8 @@ def extract_event_values(event_data, sport_code="", set_time=False):
     home_moneyline = (breakdowns.get("moneyline") or {}).get("home") or {}
     over_total = (breakdowns.get("total") or {}).get("over") or {}
     movement = event_data.get("line_movement") or {}
+    from pikkit_lm import oriented_line_movement_pct
+    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(event_data)
 
     start_time = info.get("start_time")
     start_date = None
@@ -313,9 +325,9 @@ def extract_event_values(event_data, sport_code="", set_time=False):
         "cash_total": percentage(over_total.get("handle_pct")),
         "total_wagered": community.get("total_wagered"),
         "num_bets": community.get("num_picks"),
-        "movement_spread": percentage((movement.get("spread") or {}).get("change")),
-        "movement_total": percentage((movement.get("total") or {}).get("change")),
-        "movement_moneyline": percentage((movement.get("moneyline") or {}).get("change")),
+        "movement_spread": lm_sp,
+        "movement_total": lm_tot,
+        "movement_moneyline": lm_ml,
     }
     values.update(closing_lines(event_data))
     values.update(extract_scores_and_status(event_data, sport_code))

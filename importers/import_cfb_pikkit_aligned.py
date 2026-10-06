@@ -176,9 +176,10 @@ def parse_cfb_pikkit_csv(csv_path):
                 'close_spread_pk': safe_float(r.get('spread')),
                 'close_total_pk': safe_float(r.get('total_line')),
                 'close_ml_pk': safe_float(r.get('moneyline_home_line')),
-                'lm_spread_change_pk': safe_float(r.get('lm_spread_change')),
-                'lm_total_change_pk': safe_float(r.get('lm_total_change')),
-                'lm_ml_change_pk': safe_float(r.get('lm_ml_change')),
+                # Pikkit LM fractions -> percent (1 decimal), the unit sports.data stores
+                'lm_spread_change_pk': (round(safe_float(r.get('lm_spread_change')) * 100.0, 1) if safe_float(r.get('lm_spread_change')) is not None else None),
+                'lm_total_change_pk': (round(safe_float(r.get('lm_total_change')) * 100.0, 1) if safe_float(r.get('lm_total_change')) is not None else None),
+                'lm_ml_change_pk': (round(safe_float(r.get('lm_ml_change')) * 100.0, 1) if safe_float(r.get('lm_ml_change')) is not None else None),
             })
     print(f"✅ Parsed {len(records)} records from CSV.")
     return records
