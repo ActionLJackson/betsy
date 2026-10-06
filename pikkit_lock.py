@@ -223,8 +223,11 @@ def is_pikkit_busy(lock_file=LOCK_FILE_PATH):
 def enforce_pikkit_rate_limit(min_interval=DEFAULT_MIN_INTERVAL, ts_file=TIMESTAMP_FILE_PATH):
     """
     Guarantees at least `min_interval` seconds elapse between any two Pikkit HTTP calls
-    system-wide across all processes.
+    system-wide across all processes. The shared system-wide timestamp always enforces a
+    floor of DEFAULT_MIN_INTERVAL (10s), even if a caller asks for less.
     """
+    if os.path.abspath(ts_file) == os.path.abspath(TIMESTAMP_FILE_PATH):
+        min_interval = max(float(min_interval or 0), DEFAULT_MIN_INTERVAL)
     now = time.time()
     last_call = 0.0
 

@@ -240,6 +240,7 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
                     if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event list for {date_str}: HTTP 403 Forbidden"):
                         new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
                         headers = get_pikkit_headers(new_session_id)
+                        enforce_pikkit_rate_limit()
                         retry_res = requests.get(url, headers=headers, params=params)
                         if retry_res.status_code == 200:
                             batch = decrypt_pikkit_payload(retry_res.text.strip('\"'))
@@ -353,6 +354,7 @@ def fetch_event_foryou(event_id: str, session_id: str, timeout: int = 30, retrie
                 if send_pikkit_403_slack_alert("pikkit_get_league.py", f"Failed fetching event {event_id}: HTTP 403 Forbidden"):
                     new_session_id = os.environ.get("PIKKIT_SESSION_ID", session_id)
                     headers = get_pikkit_headers(new_session_id)
+                    enforce_pikkit_rate_limit()
                     retry_res = requests.get(url, headers=headers, timeout=timeout)
                     if retry_res.status_code == 200:
                         result = decrypt_pikkit_payload(retry_res.text.strip('\"'))
