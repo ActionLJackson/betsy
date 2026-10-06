@@ -62,6 +62,24 @@ def to_pct(v):
     return round(v * 100.0, 1) if v != round(v) else float(v)
 
 
+def heuristic(r):
+    sp, tot, ml = (to_pct(f(r[c])) for c in COLS)
+    cs, cm = f(r["close_spread_pk"]), f(r["close_ml_pk"])
+    home_dog = (cs > 0) if cs not in (None, 0.0) else ((cm > 0) if cm not in (None, 0.0) else None)
+    ml_home_dog = (cm > 0) if cm not in (None, 0.0) else home_dog
+    if sp is not None:
+        sp = None if home_dog is None else (-sp if home_dog else sp)
+    if ml is not None:
+        ml = None if ml_home_dog is None else (-ml if ml_home_dog else ml)
+    if tot is not None:
+        tot = -tot
+    return sp, tot, ml
+
+
+VALIDATE = "--validate" in sys.argv
+agree = {"sp": [0, 0], "tot": [0, 0], "ml": [0, 0]}
+
+
 cur.execute(f"""
     SELECT d.id, d.sport, d.home_team, d.away_team, d.pk_id, d.close_spread_pk, d.close_ml_pk,
            {', '.join(f'd.{c}' for c in COLS)}
@@ -95,25 +113,20 @@ for r in rows:
         if any(v is not None for v in (sp, tot, ml)):
             new, method = (sp, tot, ml), "cache"
             stats["cache"] += 1
+            if VALIDATE:
+                for k, a, b in zip(("sp", "tot", "ml"), (sp, tot, ml), heuristic(r)):
+                    if a is not None and b is not None and abs(a) >= 1 and abs(b) >= 1:
+                        agree[k][0 if (a > 0) == (b > 0) else 1] += 1
     if new is None:
-        sp, tot, ml = (to_pct(f(r[c])) for c in COLS)
-        cs, cm = f(r["close_spread_pk"]), f(r["close_ml_pk"])
-        home_dog = (cs > 0) if cs not in (None, 0.0) else ((cm > 0) if cm not in (None, 0.0) else None)
-        ml_home_dog = (cm > 0) if cm not in (None, 0.0) else home_dog
-        if sp is not None:
-            sp = None if home_dog is None else (-sp if home_dog else sp)
-            stats["nulled_markets"] += sp is None
-        if ml is not None:
-            ml = None if ml_home_dog is None else (-ml if ml_home_dog else ml)
-            stats["nulled_markets"] += ml is None
-        if tot is not None:
-            tot = -tot
-        new, method = (sp, tot, ml), "heuristic"
+        new, method = heuristic(r), "heuristic"
+        stats["nulled_markets"] += sum(1 for c, v in zip(COLS, new) if v is None and r[c] is not None)
         stats["heuristic"] += 1
     new = tuple((v + 0.0) if v is not None else None for v in new)  # avoid -0.0
     updates.append((r["id"], *new, method))
 
 print(stats)
+if VALIDATE:
+    print("heuristic vs cache sign agreement (|lm|>=1):", {k: f"{a}/{a + d} ({a / (a + d):.1%})" if a + d else "-" for k, (a, d) in agree.items()})
 for u in updates[:12]:
     print("  sample", u)
 
