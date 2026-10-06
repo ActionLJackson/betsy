@@ -204,6 +204,35 @@ RETURNING id, is_final;
 """
 
 
+# NBA preseason exception to the DK-only seeding rule: DraftKings/VSiN never list preseason games,
+# so Pikkit is allowed to INSERT NBA games dated inside this window (start inclusive, end exclusive).
+# 2026 preseason: Oct 3 - Oct 19; regular season opens Oct 20, 2026. Override via env for future seasons.
+NBA_PRESEASON_START = os.environ.get("NBA_PRESEASON_START", "2026-10-01")
+NBA_REGULAR_SEASON_START = os.environ.get("NBA_REGULAR_SEASON_START", "2026-10-20")
+
+
+def is_nba_preseason(parsed: dict) -> bool:
+    if (parsed.get("sport") or "").upper() != "NBA" or not parsed.get("game_date"):
+        return False
+    try:
+        start = datetime.strptime(NBA_PRESEASON_START, "%Y-%m-%d")
+        end = datetime.strptime(NBA_REGULAR_SEASON_START, "%Y-%m-%d")
+    except ValueError:
+        return False
+    gd = parsed["game_date"]
+    gd = gd.replace(tzinfo=None) if hasattr(gd, "tzinfo") and gd.tzinfo else gd
+    return start <= gd < end
+
+
+def apply_board_team_nicknames(parsed: dict, event_data: dict) -> None:
+    """Board NBA rows use team nicknames (e.g. 'Celtics', '76ers'); use Pikkit's nickname field."""
+    ev = ((event_data or {}).get("info") or {}).get("event_info") or {}
+    for side in ("home", "away"):
+        nick = ((ev.get(side) or {}).get("nickname") or "").strip()
+        if nick:
+            parsed[f"{side}_team"] = nick
+
+
 def restore_tennis_from_archive(db_cur, parsed, db_dry_run: bool = False):
     """
     Looks for the Pikkit tennis event in the sports.tennis archive (+/- 1 day, both players must
@@ -315,13 +344,17 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
 
             print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
             return True
-        elif upsert:
+        elif upsert or is_nba_preseason(parsed):
+            nba_pre = is_nba_preseason(parsed)
+            if nba_pre:
+                apply_board_team_nicknames(parsed, event_data)
+            tag = "DB NBA PRESEASON INSERT" if (nba_pre and not upsert) else "DB UPSERT"
             if not parsed.get("game_date"):
                 print(f"   ↳ [DB] Cannot upsert game without valid date: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
                 return False
 
             if db_dry_run:
-                print(f"   ↳ [DB DRY RUN] Would upsert game: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}, date: {parsed.get('game_date')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+                print(f"   ↳ [DB DRY RUN] ({tag}) Would insert game: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}, date: {parsed.get('game_date')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
                 return True
 
             db_cur.execute(INSERT_PIKKIT_UPSERT_SQL, parsed)
@@ -332,7 +365,7 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
                     db_cur.execute("SELECT grade_sports_data_game(%s)", (upserted_id,))
                 except Exception:
                     pass
-            print(f"   ↳ [DB UPSERT] Upserted Game ID {upserted_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
+            print(f"   ↳ [{tag}] Upserted Game ID {upserted_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
             return True
         else:
             print(f"   ↳ [DB] No matching game found in sports.data for {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
