@@ -96,7 +96,7 @@ normalize_model_slug() {
 }
 
 # Use the exact lowercase slugs exposed by the local Codex model catalog.
-DEFAULT_MODEL_CANDIDATES="gpt-5.6-sol,gpt-6-astra,gpt-5.6-luna,gpt-5.6-terra"
+DEFAULT_MODEL_CANDIDATES="gpt-6-1-astra,gpt-6-astra,gpt-5.6-sol,gpt-5.6-luna"
 
 # Normalize reasoning effort to valid OpenAI Codex enum values
 case "${OPENAI_REASONING_EFFORT:-high}" in
