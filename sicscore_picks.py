@@ -418,6 +418,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             sport = p.get("sport", post.get("sport", "CFB")).upper()
             is_prop = bool(p.get("prop", False))
             mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
+            vs_game_id = f"{sport}_{post_pid}"
 
             cur.execute("""
                 INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, created_at)
@@ -426,7 +427,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
                     pick_text = EXCLUDED.pick_text,
                     sport = EXCLUDED.sport,
                     prop = EXCLUDED.prop
-            """, (mid, post_pid, pick_text, sport, is_prop, post_time_iso))
+            """, (mid, vs_game_id, pick_text, sport, is_prop, post_time_iso))
             inserted_count += 1
             print(f"  Recorded pick in temp.picks [mid={mid}]: {pick_text}")
 
