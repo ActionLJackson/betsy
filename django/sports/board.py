@@ -2227,7 +2227,16 @@ def filter_rows_by_min_sources(rows, min_sources):
         min_src = int(min_sources)
     except (ValueError, TypeError):
         min_src = 1
-    return [row for row in rows if len(row.get("source_badges") or []) >= min_src]
+    if min_src <= 1:
+        return rows
+    res = []
+    for row in rows:
+        sport = (row.get("sport") or row.get("sport_prefix") or "").upper()
+        if sport == "NBA" and is_nba_preseason_game(_extract_game_date(row, row.get("raw"))):
+            res.append(row)
+        elif len(row.get("source_badges") or []) >= min_src:
+            res.append(row)
+    return res
 
 
 def sort_board_rows(rows, sort_key):

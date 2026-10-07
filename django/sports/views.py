@@ -595,8 +595,15 @@ def _render_board(request, is_historical=False, is_beta=False):
             selected_sport = request.GET.get("sport") or "ALL"
     selected_sort = request.GET.get("sort") or "gap_desc"
 
+    try:
+        start_pre = datetime.strptime(os.environ.get("NBA_PRESEASON_START", "2026-10-01"), "%Y-%m-%d").date()
+        end_pre = datetime.strptime(os.environ.get("NBA_REGULAR_SEASON_START", "2026-10-20"), "%Y-%m-%d").date()
+        is_nba_pre_season = (start_pre <= today_dt < end_pre)
+    except Exception:
+        is_nba_pre_season = False
+
     default_min = DEFAULT_MIN_SOURCES
-    if selected_sport.upper() != "ALL" and selected_sport.upper() not in MAJOR_SPORTS:
+    if selected_sport.upper() != "ALL" and (selected_sport.upper() not in MAJOR_SPORTS or (selected_sport.upper() == "NBA" and is_nba_pre_season)):
         default_min = 1
 
     raw_min_sources = request.GET.get("min_sources")
