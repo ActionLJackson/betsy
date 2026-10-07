@@ -239,15 +239,20 @@ def save_last_seen_state(state: dict):
         print(f"[sicscore] Warning saving state file: {e}")
 
 
-def filter_posts_to_notify(posts: list[dict], state: dict) -> list[dict]:
+def filter_posts_to_notify(posts: list[dict], state: dict, force: bool = False) -> list[dict]:
     """
     Determines which posts should be notified:
+    - If force is True: selects the latest post immediately.
     - If no last_seen_mid recorded: default case -> returns ONLY the latest post [posts[0]].
     - If last_seen_mid is present: returns all posts newer than last_seen_mid (within last 15 min or unnotified).
     Returns posts in chronological order (oldest first).
     """
     if not posts:
         return []
+
+    if force:
+        print(f"[sicscore] Force flag enabled: selecting latest post ({posts[0]['title']}).")
+        return [posts[0]]
 
     last_seen_mid = state.get("last_seen_mid")
     last_notified_at = state.get("last_notified_at")
@@ -296,7 +301,7 @@ def format_slack_message(post: dict) -> str:
     return msg
 
 
-def post_post_to_slack(post: dict, channel: str = "betsy-knn", dry_run: bool = False) -> bool:
+def post_post_to_slack(post: dict, channel: str = "sicsports", dry_run: bool = False) -> bool:
     """Posts a formatted SICScore post to Slack via post_slack.py."""
     message = format_slack_message(post)
     print(f"\n[sicscore] Posting to Slack #{channel} (dry_run={dry_run}):")
@@ -513,7 +518,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
         return 0
 
 
-def run_sicscore_picks_monitor(channel: str = "betsy-knn", dry_run: bool = False, force: bool = False) -> dict:
+def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False, force: bool = False) -> dict:
     """
     Main orchestrator for SICScore picks monitoring.
     """
@@ -535,7 +540,7 @@ def run_sicscore_picks_monitor(channel: str = "betsy-knn", dry_run: bool = False
 
     # 3. Determine which posts to notify
     state = load_last_seen_state()
-    posts_to_notify = filter_posts_to_notify(posts, state)
+    posts_to_notify = filter_posts_to_notify(posts, state, force=force)
     print(f"[sicscore] {len(posts_to_notify)} post(s) selected for notification.")
 
     total_notified = 0
@@ -575,7 +580,7 @@ def run_sicscore_picks_monitor(channel: str = "betsy-knn", dry_run: bool = False
 
 def main():
     parser = argparse.ArgumentParser(description="Monitor SICScore CFB/NFL official plays and post to Slack.")
-    parser.add_argument("--channel", type=str, default="betsy-knn", help="Slack channel (default: betsy-knn; use sicsports for prod).")
+    parser.add_argument("--channel", type=str, default="sicsports", help="Slack channel (default: sicsports).")
     parser.add_argument("--dry-run", action="store_true", help="Parse without posting to Slack or updating DB.")
     parser.add_argument("--force", action="store_true", help="Force notification even if already seen.")
     parser.add_argument("--port", type=int, default=9222, help="Chrome debugger port (default: 9222).")
