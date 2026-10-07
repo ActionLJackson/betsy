@@ -672,12 +672,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 p_badge = play.get("badge_text") or f"Decision Tree (Leaf {p_lid})"
                 is_tennis_play = play.get("is_tennis_dt", False)
                 is_health_play = play.get("leaf_type") == "health"
+                is_nba_pre_play = play.get("is_nba_pre_dt", False)
                 if is_health_play and p_lid == "H10":
                     prefix_str = "🌳 🏥 10+ HEALTH GAP ALERT!:"
                 elif is_health_play:
                     prefix_str = "🌳 🏥 HEALTH DECISION TREE ALERT!:"
                 elif is_tennis_play:
                     prefix_str = "🌳 🎾 DECISION TREE ALERT!:"
+                elif is_nba_pre_play:
+                    prefix_str = "🌳 🏀 NBA PRESEASON ALERT!:"
                 else:
                     prefix_str = "🌳 DECISION TREE ALERT!:"
                 
@@ -689,6 +692,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
                 if is_tennis_play:
                     detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
+                elif is_nba_pre_play:
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
                 else:
                     detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#decision-trees|{p_badge}>"
 

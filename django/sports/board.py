@@ -1,4 +1,5 @@
 import math
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -2951,6 +2952,54 @@ def _resolve_game_moneyline_odds(row):
     return away_odds, home_odds
 
 
+NBA_PRESEASON_START = os.environ.get("NBA_PRESEASON_START", "2026-10-01")
+NBA_REGULAR_SEASON_START = os.environ.get("NBA_REGULAR_SEASON_START", "2026-10-20")
+
+
+def _extract_game_date(row, raw=None):
+    dt = row.get("raw_date") or row.get("date")
+    if dt is None and isinstance(raw, dict):
+        dt = raw.get("date")
+    if dt is None:
+        return None
+    if isinstance(dt, datetime):
+        return dt.date()
+    if isinstance(dt, date):
+        return dt
+    if isinstance(dt, str):
+        try:
+            return datetime.fromisoformat(dt[:10]).date()
+        except Exception:
+            pass
+    return None
+
+
+def is_nba_preseason_game(dt):
+    if not dt:
+        return False
+    if isinstance(dt, datetime):
+        dt = dt.date()
+    elif isinstance(dt, str):
+        try:
+            dt = datetime.fromisoformat(dt[:10]).date()
+        except Exception:
+            return False
+    elif not isinstance(dt, date):
+        return False
+
+    try:
+        start = datetime.strptime(os.environ.get("NBA_PRESEASON_START", NBA_PRESEASON_START), "%Y-%m-%d").date()
+        end = datetime.strptime(os.environ.get("NBA_REGULAR_SEASON_START", NBA_REGULAR_SEASON_START), "%Y-%m-%d").date()
+        if start <= dt < end:
+            return True
+    except Exception:
+        pass
+    # Support 2025 preseason historical window (Oct 1 - Oct 21, 2025)
+    if date(2025, 10, 1) <= dt <= date(2025, 10, 21):
+        return True
+    return False
+
+
 def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     """
     Evaluates games against Decision Tree optimal leaves:
@@ -2960,11 +3009,13 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     - Tennis Symmetrized Dual-Source Decision Tree:
         * Rule 1 (Dual Underdog Steam): 🌳 🎾 1 (70% Win, +117% ROI)
         * Rule 2 (DK Public Fade Dog): 🌳 🎾 2 (71% Win, +72% ROI)
-        * Rule 4 (Tennis Over Steam): 🌳 🎾 4 (62-68% Win, +18-30% ROI)
         * Rule 5 (Contrarian Fade Public Under): 🌳 🎾 5 (61% Win, +17% ROI)
         # Rule 3 (Unanimous Chalk): Disabled per user request
+        # Rule 4 (Tennis Over Steam): Disabled per user request (LM orientation fix)
+    - NBA Preseason Model:
+        * Gap 10+ with Line Movement of 2%+ the same way: 🌳 🏀 Preseason Gap+LM (23-10)
     """
-    # Minimum $30K Volume Filter (matches alert threshold and board actionable filter)
+    # Minimum $30K Volume Filter (matches alert threshold and board actionable filter; bypassed for health edge & NBA preseason)
     raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
     raw_vol = 0.0
     for key in ("raw_wager_sum", "wager_sum"):
@@ -2988,7 +3039,12 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
     volume = max(raw_vol, pk_vol)
     has_health_edge = (row.get("health_diff") is not None and abs(float(row["health_diff"])) >= 5.0)
-    if volume < 30000.0 and not has_health_edge:
+
+    sport_code = (row.get("sport") or row.get("sport_prefix") or (raw.get("sport") if isinstance(raw, dict) else "") or "").upper()
+    game_date = _extract_game_date(row, raw)
+    is_nba_pre = (sport_code == "NBA" and (is_nba_preseason_game(game_date) or bool(row.get("is_nba_preseason") or (raw.get("is_nba_preseason") if isinstance(raw, dict) else False))))
+
+    if volume < 30000.0 and not has_health_edge and not is_nba_pre:
         return {"qualifies": False, "plays": []}
 
     markets = row.get("markets", [])
@@ -3122,18 +3178,17 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 tot_badge_text = ""
                 tot_leaf_badge = ""
 
-                # Rule 4: High-Volume Tennis Over Steam + Line Momentum (62-68% Win, +18-30% ROI)
-                # Volume >= 30k, Pikkit Over Gap >= 10%, Line Movement >= 0.0 (holding or steaming up)
-                if pk_t_gap >= 10.0 and lm_pk >= 0.0:
-                    tot_leaf_id = "over_steam"
-                    tot_leaf_type = "steam"
-                    tot_leaf_title = "Tennis Over Steam"
-                    tot_leaf_badge = "🌳 🎾 Over Steam"
-                    tot_badge_text = "🌳 🎾 Tennis Over Steam (62-68% Win, +18-30% ROI)"
+                # Rule 4: High-Volume Tennis Over Steam - Disabled per user request (LM orientation fix)
+                # if pk_t_gap >= 10.0 and lm_pk >= 0.0:
+                #     tot_leaf_id = "over_steam"
+                #     tot_leaf_type = "steam"
+                #     tot_leaf_title = "Tennis Over Steam"
+                #     tot_leaf_badge = "🌳 🎾 Over Steam"
+                #     tot_badge_text = "🌳 🎾 Tennis Over Steam (62-68% Win, +18-30% ROI)"
 
                 # Rule 5: Contrarian Public Fade Over (61% Win, +17% ROI)
                 # Public heavily on Under (Over tickets <= 25%), but sharp cash on Over (gap >= 10%)
-                elif pk_t_tix <= 25.0 and pk_t_gap >= 10.0:
+                if pk_t_tix <= 25.0 and pk_t_gap >= 10.0:
                     tot_leaf_id = "fade_under"
                     tot_leaf_type = "fade"
                     tot_leaf_title = "Contrarian Fade Public Under"
@@ -3174,6 +3229,48 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         return {"qualifies": False, "plays": []}
 
     qualifying_plays = []
+
+    # 🏀 NBA PRESEASON DECISION TREE RULES ("Gap 10+ with line movement of 2%+ the same way" - 23-10 record)
+    if is_nba_pre:
+        nba_pre_specs = [
+            ("spread", "tickets_pk", "cash_pk", "lm_spread_change_pk", ("home", "away")),
+            ("moneyline", "tickets_pk_ml", "cash_pk_ml", "lm_ml_change_pk", ("home", "away")),
+            ("total", "tickets_pk_t", "cash_pk_t", "lm_total_change_pk", ("over", "under")),
+        ]
+        for m_key, tk, ck, lk, (pos_pick, neg_pick) in nba_pre_specs:
+            t_val = raw.get(tk) if (isinstance(raw, dict) and raw.get(tk) is not None) else row.get(tk)
+            c_val = raw.get(ck) if (isinstance(raw, dict) and raw.get(ck) is not None) else row.get(ck)
+            lm_val = raw.get(lk) if (isinstance(raw, dict) and raw.get(lk) is not None) else row.get(lk)
+            if t_val is None or c_val is None or lm_val is None:
+                continue
+            try:
+                t = float(t_val)
+                c = float(c_val)
+                lm = float(lm_val)
+            except (ValueError, TypeError):
+                continue
+
+            g = c - t
+            if abs(g) >= 10.0 and abs(lm) >= 2.0 and (lm > 0) == (g > 0):
+                rec_pick = pos_pick if g > 0 else neg_pick
+                m = next((x for x in markets if x.get("key") == m_key), None)
+                win_side = m.get("winning_side") if m else None
+                outcome = None
+                if win_side:
+                    outcome = "win" if (rec_pick == win_side) else ("push" if win_side == "push" else "loss")
+
+                qualifying_plays.append({
+                    "market_key": m_key,
+                    "chosen_type": "decision_tree",
+                    "leaf_id": "NbaPreseasonGapLM",
+                    "leaf_type": "steam",
+                    "leaf_title": "NBA Preseason Gap + LM",
+                    "leaf_badge": "🌳 🏀 Preseason Gap+LM",
+                    "recommended_pick": rec_pick,
+                    "badge_text": "🌳 🏀 Preseason Gap+LM (23-10)",
+                    "outcome": outcome,
+                    "is_nba_pre_dt": True,
+                })
 
     # 🌳 MULTI-SPORT DECISION TREE LEAVES (Sharp Steam, Public Fade)
     sp_m = next((m for m in markets if m.get("key") == "spread"), None)

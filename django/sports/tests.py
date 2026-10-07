@@ -1077,7 +1077,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(res_high["plays"][0]["leaf_badge"], "🌳 🎾 Underdog Steam")
         self.assertTrue(is_decision_tree_game(high_vol_game))
 
-        # Test Tennis Over Steam
+        # Test Tennis Over Steam rule 4 is disabled per user request
         tennis_total_game = {
             "id": 8802,
             "sport": "TEN",
@@ -1104,10 +1104,120 @@ class AutomatedAlertTests(SimpleTestCase):
             }
         }
         res_tot = evaluate_decision_tree_game(tennis_total_game)
-        self.assertTrue(res_tot["qualifies"])
-        self.assertEqual(res_tot["plays"][0]["leaf_id"], "over_steam")
-        self.assertEqual(res_tot["plays"][0]["leaf_badge"], "🌳 🎾 Over Steam")
-        self.assertEqual(res_tot["plays"][0]["recommended_pick"], "over")
+        self.assertFalse(res_tot["qualifies"])
+
+        # Test Rule 5: Contrarian Public Fade Under (Over tickets <= 25%, Over gap >= 10%)
+        fade_under_game = {
+            "id": 8804,
+            "sport": "TEN",
+            "away_team": "Novak Djokovic",
+            "home_team": "Ben Shelton",
+            "raw_total_wagered_pk": 50000.0,
+            "raw_wager_sum": 0.0,
+            "markets": [
+                {
+                    "key": "total",
+                    "line_label": "22.5",
+                    "winning_side": "over",
+                    "sources": [
+                        {"key": "pk", "tickets": 20.0, "cash": 45.0}, # tickets <= 25%, gap = +25%
+                    ],
+                }
+            ],
+            "raw": {
+                "total_wagered_pk": 50000.0,
+                "tickets_pk_t": 20.0,
+                "cash_pk_t": 45.0,
+                "num_bets_pk": 2500,
+            }
+        }
+        res_fade_under = evaluate_decision_tree_game(fade_under_game)
+        self.assertTrue(res_fade_under["qualifies"])
+        self.assertEqual(res_fade_under["plays"][0]["leaf_id"], "fade_under")
+
+        # Test NBA Preseason Decision Tree (Gap 10+ with LM 2%+ the same way)
+        nba_pre_game = {
+            "id": 8805,
+            "sport": "NBA",
+            "date": "2026-10-05",
+            "away_team": "Timberwolves",
+            "home_team": "Bucks",
+            "raw_total_wagered_pk": 1745.0,  # low volume, bypasses $30k gate during preseason
+            "raw_wager_sum": 0.0,
+            "markets": [
+                {
+                    "key": "spread",
+                    "line_label": "+6.5",
+                    "winning_side": "away",
+                    "sources": [{"key": "pk", "tickets": 40.0, "cash": 22.0}],
+                },
+                {
+                    "key": "total",
+                    "line_label": "230.5",
+                    "winning_side": "under",
+                    "sources": [{"key": "pk", "tickets": 60.0, "cash": 43.0}],
+                },
+                {
+                    "key": "moneyline",
+                    "line_label": "+184",
+                    "winning_side": "away",
+                    "sources": [{"key": "pk", "tickets": 39.0, "cash": 49.0}],
+                },
+            ],
+            "raw": {
+                "date": "2026-10-05",
+                "sport": "NBA",
+                "total_wagered_pk": 1745.0,
+                # Spread: gap = 22 - 40 = -18 (away), LM = -7.7% (away) -> picks away
+                "tickets_pk": 40.0,
+                "cash_pk": 22.0,
+                "lm_spread_change_pk": -7.7,
+                # Total: gap = 43 - 60 = -17 (under), LM = -5.1% (under) -> picks under
+                "tickets_pk_t": 60.0,
+                "cash_pk_t": 43.0,
+                "lm_total_change_pk": -5.1,
+                # Moneyline: gap = 49 - 39 = +10 (home), LM = +55.4% (home) -> picks home
+                "tickets_pk_ml": 39.0,
+                "cash_pk_ml": 49.0,
+                "lm_ml_change_pk": 55.4,
+            },
+        }
+        res_nba_pre = evaluate_decision_tree_game(nba_pre_game)
+        self.assertTrue(res_nba_pre["qualifies"])
+        self.assertEqual(len(res_nba_pre["plays"]), 3)
+        sp_play = next(p for p in res_nba_pre["plays"] if p["market_key"] == "spread")
+        self.assertEqual(sp_play["leaf_id"], "NbaPreseasonGapLM")
+        self.assertEqual(sp_play["recommended_pick"], "away")
+        self.assertEqual(sp_play["outcome"], "win")
+        self.assertEqual(sp_play["badge_text"], "🌳 🏀 Preseason Gap+LM (23-10)")
+
+        tot_play = next(p for p in res_nba_pre["plays"] if p["market_key"] == "total")
+        self.assertEqual(tot_play["recommended_pick"], "under")
+        self.assertEqual(tot_play["outcome"], "win")
+
+        ml_play = next(p for p in res_nba_pre["plays"] if p["market_key"] == "moneyline")
+        self.assertEqual(ml_play["recommended_pick"], "home")
+        self.assertEqual(ml_play["outcome"], "loss")
+
+        # Test opposing direction does not qualify
+        nba_opposing_game = {
+            "id": 8806,
+            "sport": "NBA",
+            "date": "2026-10-05",
+            "away_team": "Away",
+            "home_team": "Home",
+            "raw_total_wagered_pk": 2000.0,
+            "markets": [{"key": "spread", "sources": []}],
+            "raw": {
+                "date": "2026-10-05",
+                "sport": "NBA",
+                "tickets_pk": 40.0,
+                "cash_pk": 60.0,  # gap = +20 (home)
+                "lm_spread_change_pk": -5.0,  # LM = -5.0 (away) -> divergence
+            },
+        }
+        res_opp = evaluate_decision_tree_game(nba_opposing_game)
+        self.assertFalse(res_opp["qualifies"])
 
         # Test Chalk rule 3 is disabled
         chalk_game = {

@@ -3523,27 +3523,6 @@ def decision_tree_glossary(request):
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
         },
         {
-            "leaf_id": "over_steam",
-            "badge": "🌳 🎾 Over Steam",
-            "title": "Tennis Over Steam",
-            "type": "steam",
-            "sport": "Tennis (ATP, WTA, Grand Slams)",
-            "markets": "Total Games",
-            "win_rate": 67.7,
-            "record": "197W - 94L",
-            "plays_count": 291,
-            "net_units": 85.09,
-            "roi": 29.2,
-            "mean_odds": "-110.0",
-            "rules": [
-                "Pikkit Over Gap >= +10.0% (Cash % > Ticket % on Over)",
-                "Line Movement >= 0.0 (Line firm or moving up)",
-                "High Volume / Heavy Pikkit Participation",
-            ],
-            "description": "Triggered when heavy institutional sharp cash takes the Over and total lines remain firm or steam upwards in competitive matches.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
-        },
-        {
             "leaf_id": "fade_under",
             "badge": "🌳 🎾 Fade Public Under",
             "title": "Contrarian Fade Public Under",
@@ -3760,10 +3739,37 @@ def decision_tree_glossary(request):
         },
     ]
 
+    # 🏀 NBA Preseason Gap + Line Movement Model
+    nba_pre_leaves = [
+        {
+            "leaf_id": "NbaPreseasonGapLM",
+            "badge": "🌳 🏀 Preseason Gap+LM",
+            "title": "NBA Preseason Gap + Line Movement",
+            "type": "steam",
+            "sport": "NBA (Preseason)",
+            "markets": "Spread, Total, Moneyline",
+            "win_rate": 69.7,
+            "record": "23W - 10L",
+            "plays_count": 33,
+            "net_units": 11.55,
+            "roi": 35.0,
+            "mean_odds": "-110.0",
+            "rules": [
+                "NBA Preseason Window Active (Oct 1 - Oct 20)",
+                "Pikkit Sharp Gap >= +10.0% (|Cash % - Ticket %| >= 10%)",
+                "Line Movement >= 2.0% in the same direction (|LM| >= 2.0% and sign(LM) == sign(Gap))",
+                "Applies to Spread (8-5), Total (6-3), and Moneyline (9-2 straight-up wins)",
+            ],
+            "description": "Active during the NBA preseason window. Triggered across Spread, Total, or Moneyline when Pikkit sharp cash diverges by 10%+ from ticket volume and the line moves 2%+ in the same direction, isolating early-market sharp consensus.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
+        },
+    ]
+
     context = {
         "multi_sport_leaves": multi_sport_leaves,
         "tennis_leaves": tennis_leaves,
         "health_leaves": health_leaves,
+        "nba_pre_leaves": nba_pre_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
 
