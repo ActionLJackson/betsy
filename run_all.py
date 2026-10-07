@@ -15,14 +15,15 @@ Also performs morning housekeeping:
 - archive_splits.py (archives stale todays_splits & aged pikkit_splits into tar.gz)
 - update_live_scores.py --yesterday (morning finalization & grading)
 
-Then continues running the normal targeted update tasks in parallel:
+Then continues running targeted update tasks in parallel:
 1. update_game_start_times.py
 2. update_dk_circa_browser.py --within-minutes 90
-3. pikkit_refresh_event.py --all-open --within-minutes 90
-4. monitor_sbd_all.py --within-minutes 1000
-5. update_sicscore_gametime.py
-6. update_live_scores.py --only-started
-7. monitor_jd.py
+3. pikkit_refresh_event.py --all-open --within-minutes 90 (async background)
+4. get_rxforum.py (async background, respects 2:00 AM - 7:00 AM EST quiet hours)
+5. monitor_sbd_all.py --within-minutes 1000
+6. update_sicscore_gametime.py
+7. update_live_scores.py --only-started
+8. monitor_jd.py
 
 Finally runs check_starting_soon_alerts.py at the end.
 """
@@ -137,7 +138,7 @@ def start_background_task(task, repo_dir, env):
         return None
 
 
-def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False):
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False, skip_rxforum=False):
     in_morning_window = is_morning_seeding_window()
 
     if in_morning_window or force_morning:
@@ -308,6 +309,39 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             bg_state["pikkit"] = entry
         pikkit_bg = entry
 
+    # TheRx Forum Service Plays Monitor runs asynchronously in background, respecting quiet hours (2:00 AM - 7:00 AM EST)
+    rxforum_script = os.path.join(repo_dir, "get_rxforum.py")
+    if os.path.exists(rxforum_script) and not skip_rxforum:
+        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
+        is_quiet = datetime.time(2, 0) <= now_est.time() < datetime.time(7, 0)
+        if is_quiet:
+            print("\n🌙 [Quiet Hours] Skipping get_rxforum.py (quiet hours 2:00 AM - 7:00 AM EST).")
+        else:
+            rx_running = False
+            if bg_state and bg_state.get("rxforum"):
+                prev_entry = bg_state["rxforum"]
+                if prev_entry["proc"].poll() is None:
+                    rx_running = True
+                    print(f"\n⚡ RX Forum monitor is already active in background (PID: {prev_entry['proc'].pid}). Skipping spawn...")
+                else:
+                    try:
+                        prev_entry["file"].close()
+                    except Exception:
+                        pass
+            if not rx_running:
+                rxforum_cmd = [sys.executable, "-u", rxforum_script]
+                if dry_run:
+                    rxforum_cmd.append("--dry-run")
+                rxforum_task = {
+                    "name": "TheRx Forum Service Plays Monitor",
+                    "cmd": rxforum_cmd,
+                    "log": "get_rxforum.log",
+                }
+                print("\n⚡ Starting TheRx Forum monitor in background...")
+                entry = start_background_task(rxforum_task, repo_dir, env)
+                if bg_state is not None:
+                    bg_state["rxforum"] = entry
+
     sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
     if dry_run:
         sync_cmd.append("--dry-run")
@@ -424,6 +458,7 @@ def main():
     parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
     parser.add_argument("--skip-jd", action="store_true", help="Skip VSiN NHL J.D. picks monitor.")
+    parser.add_argument("--skip-rxforum", action="store_true", help="Skip TheRx forum service plays monitor.")
     parser.add_argument("--skip-backfill", action="store_true", help="Skip pre-kickoff Pikkit search backfill for upcoming games.")
     parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
@@ -458,6 +493,7 @@ def main():
                 no_browser_reload=args.no_browser_reload,
                 skip_jd=args.skip_jd,
                 skip_backfill=args.skip_backfill,
+                skip_rxforum=args.skip_rxforum,
             )
             elapsed = time.monotonic() - cycle_start
             sleep_duration = max(5, interval_seconds - elapsed)
@@ -476,6 +512,7 @@ def main():
             no_browser_reload=args.no_browser_reload,
             skip_jd=args.skip_jd,
             skip_backfill=args.skip_backfill,
+            skip_rxforum=args.skip_rxforum,
         )
 
 

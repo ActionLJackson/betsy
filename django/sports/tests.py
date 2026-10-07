@@ -5572,6 +5572,101 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertTrue(any("monitor_jd.py" in str(arg) for arg in jd_task["cmd"]))
         self.assertEqual(jd_task["log"], "monitor_jd.log")
 
+    def test_run_all_includes_rxforum(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import run_all
+        import datetime
+        from zoneinfo import ZoneInfo
+
+        bg_tasks = []
+        def mock_start_bg(task, repo_dir, env):
+            bg_tasks.append(task)
+            return {"task": task, "proc": MagicMock(poll=MagicMock(return_value=None), pid=9999), "file": MagicMock()}
+
+        # 1. Active hours (1:00 PM EST): should spawn get_rxforum.py
+        active_time = datetime.datetime(2026, 10, 7, 13, 0, tzinfo=ZoneInfo("America/New_York"))
+        with patch("run_all.start_background_task", side_effect=mock_start_bg), \
+             patch("run_all.run_tasks_in_parallel"), \
+             patch("run_all.is_pikkit_busy", return_value=(True, {"pid": 1234, "caller": "test"})), \
+             patch("datetime.datetime") as mock_dt, \
+             patch("subprocess.run") as mock_sub:
+            mock_dt.now.return_value = active_time
+            mock_sub.return_value = MagicMock(returncode=0)
+
+            run_all.run_cycle(
+                str(settings.BASE_DIR.parent),
+                os.environ.copy(),
+                dry_run=True,
+                skip_browser_splits=True,
+                skip_rxforum=False,
+            )
+
+        rx_tasks = [t for t in bg_tasks if "TheRx Forum Service Plays Monitor" in t["name"]]
+        self.assertEqual(len(rx_tasks), 1)
+        self.assertTrue(any("get_rxforum.py" in str(arg) for arg in rx_tasks[0]["cmd"]))
+        self.assertEqual(rx_tasks[0]["log"], "get_rxforum.log")
+
+        # 2. Quiet hours (3:00 AM EST): should NOT spawn get_rxforum.py
+        bg_tasks.clear()
+        quiet_time = datetime.datetime(2026, 10, 7, 3, 0, tzinfo=ZoneInfo("America/New_York"))
+        with patch("run_all.start_background_task", side_effect=mock_start_bg), \
+             patch("run_all.run_tasks_in_parallel"), \
+             patch("run_all.is_pikkit_busy", return_value=(True, {"pid": 1234, "caller": "test"})), \
+             patch("datetime.datetime") as mock_dt, \
+             patch("subprocess.run") as mock_sub:
+            mock_dt.now.return_value = quiet_time
+            mock_sub.return_value = MagicMock(returncode=0)
+
+            run_all.run_cycle(
+                str(settings.BASE_DIR.parent),
+                os.environ.copy(),
+                dry_run=True,
+                skip_browser_splits=True,
+                skip_rxforum=False,
+            )
+        rx_tasks_quiet = [t for t in bg_tasks if "TheRx Forum Service Plays Monitor" in t["name"]]
+        self.assertEqual(len(rx_tasks_quiet), 0)
+
+        # 3. Explicit skip flag: should NOT spawn get_rxforum.py
+        bg_tasks.clear()
+        with patch("run_all.start_background_task", side_effect=mock_start_bg), \
+             patch("run_all.run_tasks_in_parallel"), \
+             patch("run_all.is_pikkit_busy", return_value=(True, {"pid": 1234, "caller": "test"})), \
+             patch("datetime.datetime") as mock_dt, \
+             patch("subprocess.run") as mock_sub:
+            mock_dt.now.return_value = active_time
+            mock_sub.return_value = MagicMock(returncode=0)
+
+            run_all.run_cycle(
+                str(settings.BASE_DIR.parent),
+                os.environ.copy(),
+                dry_run=True,
+                skip_browser_splits=True,
+                skip_rxforum=True,
+            )
+        rx_tasks_skipped = [t for t in bg_tasks if "TheRx Forum Service Plays Monitor" in t["name"]]
+        self.assertEqual(len(rx_tasks_skipped), 0)
+
+    def test_rxforum_quiet_hours_helper(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import get_rxforum
+        import datetime
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo("America/New_York")
+        # 1:59 AM -> Active
+        self.assertTrue(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 1, 59, tzinfo=tz)))
+        # 2:00 AM -> Quiet
+        self.assertFalse(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 2, 0, tzinfo=tz)))
+        # 4:30 AM -> Quiet
+        self.assertFalse(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 4, 30, tzinfo=tz)))
+        # 6:59 AM -> Quiet
+        self.assertFalse(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 6, 59, tzinfo=tz)))
+        # 7:00 AM -> Active
+        self.assertTrue(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 7, 0, tzinfo=tz)))
+        # 1:00 PM -> Active
+        self.assertTrue(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 13, 0, tzinfo=tz)))
+
     def test_run_scheduled_task_command(self):
         from io import StringIO
         from django.core.management import call_command
