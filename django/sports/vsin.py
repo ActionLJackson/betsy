@@ -1545,6 +1545,17 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             match_picks(use_llm=True, days=1)
         except Exception as link_exc:
             print(f"[vsin] Game link backfill warning: {link_exc}")
+
+        # Monitor SICScore CFB/NFL official plays (DrChao)
+        try:
+            if str(repo_dir) not in sys.path:
+                sys.path.insert(0, str(repo_dir))
+            from sicscore_picks import run_sicscore_picks_monitor
+            sic_channel = os.getenv("SICSCORE_SLACK_CHANNEL", "sicsports")
+            print(f"[vsin] Running SICScore official plays monitor (channel: #{sic_channel})...", flush=True)
+            run_sicscore_picks_monitor(channel=sic_channel, dry_run=False)
+        except Exception as sic_exc:
+            print(f"[vsin] SICScore picks monitor warning: {sic_exc}", flush=True)
     except Exception as db_exc:
         print(f"[vsin] Database sync error: {db_exc}")
 

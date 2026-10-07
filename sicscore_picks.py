@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""
+sicscore_picks.py
+
+Monitors CFB and NFL official plays from Sports Injury Central:
+https://sicscore.com/dashboard/picks?tab=my-picks
+
+Features:
+1. Attaches to Chrome debugger (port 9222), opens an isolated tab, ensures login cookies,
+   fetches the page, archives html & html.gz in todays_splits, and cleanly closes the tab.
+2. Extracts CFB and NFL posts, tracking the last seen messageID in sicscore_last_seen.json.
+3. Posts new official plays to Slack (#betsy-knn for testing, #sicsports for production).
+4. Uses low-effort AGY LLM to extract individual betting picks with star ratings (1, 2, or 3),
+   records them in temp.picks with expert_name='DrChao', and links them to sports.data.
+"""
+
+import argparse
+import datetime as dt
+from datetime import timedelta
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+from zoneinfo import ZoneInfo
+
+from bs4 import BeautifulSoup
+import psycopg2
+from dotenv import load_dotenv
+
+REPO_DIR = Path(__file__).resolve().parent
+COOKIES_FILE = REPO_DIR / "sicscore_cookies.json"
+STATE_FILE = REPO_DIR / "sicscore_last_seen.json"
+DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+
+
+def pick_mid(seed_id: str, expert_name: str, pick_text: str) -> int:
+    """Generates a stable 7-digit integer mid for temp.picks from seed_id, expert, and pick_text."""
+    composite = f"{seed_id or ''}{expert_name or ''}{pick_text or ''}"
+    digest = hashlib.md5(composite.encode("utf-8")).hexdigest()
+    digits = "".join(char for char in digest if char.isdigit())
+    return int(digits[:7]) if digits else 9999999
+
+
+def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple[str, Path]:
+    """
+    Connects to Chrome debugger on `port`, opens an isolated tab, injects cookies if needed,
+    navigates to https://sicscore.com/dashboard/picks?tab=my-picks, saves HTML and .gz archives,
+    and closes only the isolated tab.
+    """
+    from selenium import webdriver
+    from selenium.webdriver.chrome.options import Options
+    from selenium.webdriver.support.ui import WebDriverWait
+    from selenium.webdriver.support import expected_conditions as EC
+    from selenium.webdriver.common.by import By
+
+    chrome_options = Options()
+    chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+    driver = webdriver.Chrome(options=chrome_options)
+    original_window = driver.current_window_handle
+    scraper_tab = None
+
+    try:
+        print(f"[sicscore] Opening isolated tab in Chrome (port {port})...")
+        driver.switch_to.new_window("tab")
+        scraper_tab = driver.current_window_handle
+
+        # Check if we need to set cookies
+        driver.get("https://sicscore.com/")
+        time.sleep(1)
+        if COOKIES_FILE.exists():
+            try:
+                with open(COOKIES_FILE, "r", encoding="utf-8") as f:
+                    cookie_list = json.load(f)
+                for c in cookie_list:
+                    cookie_dict = {"name": c["name"], "value": c["value"]}
+                    if "domain" in c and "sicscore.com" in c["domain"]:
+                        cookie_dict["domain"] = ".sicscore.com"
+                    if "path" in c:
+                        cookie_dict["path"] = c["path"]
+                    try:
+                        driver.add_cookie(cookie_dict)
+                    except Exception:
+                        pass
+            except Exception as e:
+                print(f"[sicscore] Warning injecting cookies: {e}")
+
+        picks_url = "https://sicscore.com/dashboard/picks?tab=my-picks"
+        print(f"[sicscore] Navigating to {picks_url}...")
+        driver.get(picks_url)
+
+        try:
+            WebDriverWait(driver, 10).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, ".mantine-Card-root, [data-testid='browser-time']"))
+            )
+        except Exception:
+            time.sleep(wait_secs)
+
+        time.sleep(2)
+        html = driver.page_source or ""
+
+        # Archive to todays_splits
+        todays_splits = REPO_DIR / "todays_splits"
+        todays_splits.mkdir(parents=True, exist_ok=True)
+        now_ny = dt.datetime.now(ZoneInfo("America/New_York"))
+        timestamp_str = now_ny.strftime("%Y-%m-%d_%H%M%S")
+
+        html_dest = todays_splits / "sicscore.picks.html"
+        gz_dest = todays_splits / "sicscore.picks.html.gz"
+        archive_gz = todays_splits / f"sicscore.picks.{timestamp_str}.html.gz"
+
+        page_bytes = html.encode("utf-8")
+        html_dest.write_bytes(page_bytes)
+        with gzip.open(gz_dest, "wb") as gz_f:
+            gz_f.write(page_bytes)
+        with gzip.open(archive_gz, "wb") as gz_f:
+            gz_f.write(page_bytes)
+
+        print(f"[sicscore] Archived {len(page_bytes):,} bytes to {gz_dest.name} and {archive_gz.name}.")
+        return html, gz_dest
+    finally:
+        if scraper_tab is not None and scraper_tab in driver.window_handles:
+            try:
+                print(f"[sicscore] Closing isolated tab {scraper_tab}...")
+                driver.switch_to.window(scraper_tab)
+                driver.close()
+            except Exception as close_exc:
+                print(f"[sicscore] Warning closing scraper tab: {close_exc}")
+
+        if original_window in driver.window_handles:
+            try:
+                driver.switch_to.window(original_window)
+            except Exception:
+                pass
+
+        try:
+            driver.quit()
+        except Exception:
+            pass
+
+
+def parse_sicscore_posts(html: str) -> list[dict]:
+    """
+    Parses Mantine cards and Next.js RSC chunks from page HTML to extract CFB and NFL posts.
+    Returns list of dicts ordered from newest to oldest.
+    """
+    # 1. Extract pick IDs from RSC stream
+    pattern = re.compile(r"self\.__next_f\.push\(\[\d+,\s*(.*?)\s*\]\)", re.DOTALL)
+    full_text = ""
+    for m in pattern.findall(html):
+        try:
+            full_text += json.loads(m)
+        except Exception:
+            full_text += m
+
+    # Find pickId UUIDs associated with Mantine cards
+    pids = re.findall(
+        r"\[[\"']\\?\$[\"'],[\"'][^\"']+[\"'],[\"']([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})[\"'],\{[\"']withBorder[\"']:\s*true",
+        full_text
+    )
+    if not pids:
+        pids = re.findall(
+            r"[\"']pickId[\"']\s*:\s*[\"']([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})[\"']",
+            full_text
+        )
+
+    # Also map pickId -> isoString from RSC stream
+    iso_map = {}
+    iso_items = re.findall(
+        r"[\"']isoString[\"']\s*:\s*[\"']([^\"']+)[\"'].*?[\"']pickId[\"']\s*:\s*[\"']([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})[\"']",
+        full_text
+    )
+    for iso_str, pid in iso_items:
+        iso_map[pid] = iso_str
+
+    # 2. Extract DOM cards in order
+    soup = BeautifulSoup(html, "html.parser")
+    cards = soup.find_all(class_="mantine-Card-root")
+
+    posts = []
+    for idx, card in enumerate(cards):
+        pid = pids[idx] if idx < len(pids) else None
+        badge = card.find("span", class_=re.compile("mantine-Badge-label"))
+        sport = badge.get_text(strip=True).upper() if badge else "UNKNOWN"
+
+        # Only CFB and NFL posts
+        if sport not in ("CFB", "NFL"):
+            continue
+
+        time_el = card.find(attrs={"data-testid": "browser-time"})
+        time_str = time_el.get_text(strip=True) if time_el else ""
+
+        title_el = card.find(attrs={"data-size": "xl"})
+        title = title_el.get_text(strip=True) if title_el else ""
+
+        body_el = card.find(attrs={"data-size": "md"})
+        body_lines = [p.get_text(strip=True) for p in body_el.find_all("p")] if body_el else []
+        if not body_lines and body_el:
+            body_lines = [line.strip() for line in body_el.get_text(separator="\n").split("\n") if line.strip()]
+
+        # Generate a fallback ID if PID was not found
+        if not pid:
+            raw_hash = hashlib.md5(f"{sport}_{title}_{time_str}".encode()).hexdigest()
+            pid = f"sic_{sport.lower()}_{raw_hash[:12]}"
+
+        iso_time = iso_map.get(pid, "")
+
+        posts.append({
+            "pick_id": pid,
+            "sport": sport,
+            "title": title,
+            "time_str": time_str,
+            "iso_time": iso_time,
+            "body_lines": body_lines,
+            "body_text": "\n".join(body_lines),
+        })
+
+    return posts
+
+
+def load_last_seen_state() -> dict:
+    if STATE_FILE.exists():
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def save_last_seen_state(state: dict):
+    try:
+        STATE_FILE.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    except Exception as e:
+        print(f"[sicscore] Warning saving state file: {e}")
+
+
+def filter_posts_to_notify(posts: list[dict], state: dict) -> list[dict]:
+    """
+    Determines which posts should be notified:
+    - If no last_seen_mid recorded: default case -> returns ONLY the latest post [posts[0]].
+    - If last_seen_mid is present: returns all posts newer than last_seen_mid (within last 15 min or unnotified).
+    Returns posts in chronological order (oldest first).
+    """
+    if not posts:
+        return []
+
+    last_seen_mid = state.get("last_seen_mid")
+    last_notified_at = state.get("last_notified_at")
+
+    if not last_seen_mid:
+        # Default / initial run: post only the latest message
+        print(f"[sicscore] Initial run / no previous state: selecting single latest post ({posts[0]['title']}).")
+        return [posts[0]]
+
+    # Check which posts are new (appearing before the last_seen_mid in the list)
+    new_posts = []
+    found_last_seen = False
+    for p in posts:
+        if p["pick_id"] == last_seen_mid:
+            found_last_seen = True
+            break
+        new_posts.append(p)
+
+    if not found_last_seen and last_notified_at:
+        # If last_seen_mid wasn't in the top 10, check by timestamp (last 15 minutes)
+        try:
+            cutoff = dt.datetime.fromisoformat(last_notified_at)
+            new_posts = []
+            for p in posts:
+                if p.get("iso_time"):
+                    p_time = dt.datetime.fromisoformat(p["iso_time"])
+                    if p_time > cutoff:
+                        new_posts.append(p)
+        except Exception:
+            pass
+
+    # If multiple messages missed within last 15 min, return them in chronological order (oldest to newest)
+    return list(reversed(new_posts))
+
+
+def format_slack_message(post: dict) -> str:
+    """Formats a SICScore post for posting to Slack."""
+    sport_emoji = "🏈"
+    sport = post.get("sport", "SIC Picks")
+    title = post.get("title", "")
+    time_str = post.get("time_str", "")
+    body_lines = post.get("body_lines", [])
+
+    body_text = "\n".join(body_lines)
+    msg = f"{sport_emoji} *[SIC Picks - {sport}]* *{title}*\n📅 _{time_str}_\n\n{body_text}"
+    return msg
+
+
+def post_post_to_slack(post: dict, channel: str = "betsy-knn", dry_run: bool = False) -> bool:
+    """Posts a formatted SICScore post to Slack via post_slack.py."""
+    message = format_slack_message(post)
+    print(f"\n[sicscore] Posting to Slack #{channel} (dry_run={dry_run}):")
+    print("--------------------------------------------------")
+    print(message[:250] + ("..." if len(message) > 250 else ""))
+    print("--------------------------------------------------")
+
+    if dry_run:
+        print("[sicscore] Dry-run: skipped actual Slack transmission.")
+        return True
+
+    post_slack_script = REPO_DIR / "post_slack.py"
+    cmd = [sys.executable, str(post_slack_script), message, channel]
+    try:
+        res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, check=False)
+        if res.returncode == 0:
+            print(f"✅ Successfully posted to #{channel}.")
+            return True
+        else:
+            print(f"⚠️ post_slack.py returned exit code {res.returncode}:\n{res.stderr or res.stdout}")
+            return False
+    except Exception as exc:
+        print(f"❌ Error invoking post_slack.py: {exc}")
+        return False
+
+
+def extract_picks_with_agy(post: dict) -> list[dict]:
+    """
+    Uses low-effort AGY LLM CLI to extract individual betting picks with star ratings (1, 2, or 3).
+    The pick_text should contain the pick, the line, odds, and the number of stars.
+    """
+    sport = post.get("sport", "CFB")
+    title = post.get("title", "")
+    time_str = post.get("time_str", "")
+    body_text = post.get("body_text", "")
+
+    prompt = (
+        f"Extract all betting picks from this Sports Injury Central ({sport}) post into a JSON array.\n"
+        f"Post Title: {title}\n"
+        f"Post Date: {time_str}\n"
+        f"Post Content:\n{body_text}\n\n"
+        f"Requirements:\n"
+        f"1. For each official pick, extract 'pick_text' containing the team/prop, line, odds, and number of stars.\n"
+        f"   Example: 'Florida International -6.5 -115 [1 Star]' or 'Washington ML -165 [2 Stars]' or 'Bijan Robinson O129.5 Rush+Rec -120 [1 Star]'.\n"
+        f"2. 'stars': integer 1, 2, or 3.\n"
+        f"3. 'sport': string ('{sport}').\n"
+        f"4. 'prop': boolean (true if player prop or team total prop, false if full-game spread, total, or moneyline).\n"
+        f"Return ONLY valid JSON array with keys: 'pick_text', 'stars', 'sport', 'prop'."
+    )
+
+    agy_path = shutil.which("agy") or "/usr/local/bin/agy"
+    if not os.path.exists(agy_path):
+        print(f"[sicscore] Warning: agy CLI not found at {agy_path}. Skipping LLM extraction.")
+        return []
+
+    try:
+        res = subprocess.run(
+            [agy_path, "--print", prompt, "--dangerously-skip-permissions", "--effort=low"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            raw_out = res.stdout.strip()
+            # Strip markdown code blocks if present
+            if "```" in raw_out:
+                m = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", raw_out, re.DOTALL)
+                if m:
+                    raw_out = m.group(1)
+            picks = json.loads(raw_out)
+            if isinstance(picks, list):
+                print(f"[sicscore] Extracted {len(picks)} individual pick(s) via AGY low effort.")
+                return picks
+    except Exception as exc:
+        print(f"[sicscore] AGY extraction exception: {exc}")
+
+    return []
+
+
+def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> int:
+    """
+    Records extracted picks in temp.picks table with expert_name='DrChao'
+    and triggers backfill_vsin_game_links.match_picks to link to sports.data.
+    """
+    if not picks:
+        return 0
+
+    if dry_run:
+        print(f"[sicscore] Dry-run: Would record {len(picks)} pick(s) in temp.picks with expert_name='DrChao':")
+        for p in picks:
+            print(f"  - {p.get('pick_text')} ({p.get('sport')}, stars: {p.get('stars')}, prop: {p.get('prop')})")
+        return len(picks)
+
+    try:
+        conn = psycopg2.connect(DB_DSN)
+        conn.autocommit = True
+        cur = conn.cursor()
+
+        # Ensure temp.picks schema columns exist
+        cur.execute("""
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS vsingameid text;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS expert_name text;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sport text;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sports_data_id integer;
+            ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT CURRENT_TIMESTAMP;
+        """)
+
+        post_pid = post.get("pick_id", "")
+        post_time_iso = post.get("iso_time") or dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+
+        inserted_count = 0
+        for p in picks:
+            pick_text = p.get("pick_text", "").strip()
+            if not pick_text:
+                continue
+            sport = p.get("sport", post.get("sport", "CFB")).upper()
+            is_prop = bool(p.get("prop", False))
+            mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
+
+            cur.execute("""
+                INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, created_at)
+                VALUES (%s, %s, 'DrChao', %s, %s, %s, %s)
+                ON CONFLICT (mid) DO UPDATE SET
+                    pick_text = EXCLUDED.pick_text,
+                    sport = EXCLUDED.sport,
+                    prop = EXCLUDED.prop
+            """, (mid, post_pid, pick_text, sport, is_prop, post_time_iso))
+            inserted_count += 1
+            print(f"  Recorded pick in temp.picks [mid={mid}]: {pick_text}")
+
+        cur.close()
+        conn.close()
+
+        # Automatically link any unlinked DrChao picks to games in sports.data
+        try:
+            from backfill_vsin_game_links import match_picks
+            print("[sicscore] Linking DrChao picks to sports.data...")
+            match_picks(use_llm=True, days=7)
+        except Exception as link_exc:
+            print(f"[sicscore] Warning during game link match: {link_exc}")
+
+        return inserted_count
+    except Exception as db_exc:
+        print(f"[sicscore] Database error recording picks: {db_exc}")
+        return 0
+
+
+def run_sicscore_picks_monitor(channel: str = "betsy-knn", dry_run: bool = False, force: bool = False) -> dict:
+    """
+    Main orchestrator for SICScore picks monitoring.
+    """
+    print(f"\n🏈 [sicscore] Starting SICScore picks monitor (target Slack channel: #{channel}, dry_run={dry_run})...")
+
+    # 1. Fetch page HTML in an isolated Chrome tab
+    try:
+        html, gz_path = fetch_sicscore_picks_html()
+    except Exception as exc:
+        print(f"[sicscore] Failed fetching page: {exc}")
+        return {"status": "error", "error": str(exc)}
+
+    # 2. Parse CFB and NFL posts
+    posts = parse_sicscore_posts(html)
+    print(f"[sicscore] Parsed {len(posts)} CFB/NFL post(s) from page.")
+    if not posts:
+        print("[sicscore] No CFB/NFL posts found.")
+        return {"status": "empty", "notified": 0, "extracted_picks": 0}
+
+    # 3. Determine which posts to notify
+    state = load_last_seen_state()
+    posts_to_notify = filter_posts_to_notify(posts, state)
+    print(f"[sicscore] {len(posts_to_notify)} post(s) selected for notification.")
+
+    total_notified = 0
+    total_picks_saved = 0
+
+    for post in posts_to_notify:
+        # Post to Slack
+        success = post_post_to_slack(post, channel=channel, dry_run=dry_run)
+        if success:
+            total_notified += 1
+
+        # Extract individual picks via low effort AGY
+        print(f"[sicscore] Extracting individual picks via AGY for: {post['title']}...")
+        picks = extract_picks_with_agy(post)
+
+        # Record in temp.picks with expert_name='DrChao'
+        saved = record_picks_in_db(picks, post, dry_run=dry_run)
+        total_picks_saved += saved
+
+        # Update state tracking with the latest messageID
+        if not dry_run and success:
+            now_iso = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+            state["last_seen_mid"] = post["pick_id"]
+            state["last_seen_title"] = post["title"]
+            state["last_seen_sport"] = post["sport"]
+            state["last_notified_at"] = now_iso
+            save_last_seen_state(state)
+
+    print(f"🏁 [sicscore] Completed: {total_notified} post(s) sent to #{channel}, {total_picks_saved} pick(s) saved to temp.picks.")
+    return {
+        "status": "success",
+        "notified": total_notified,
+        "extracted_picks": total_picks_saved,
+        "latest_mid": posts[0]["pick_id"] if posts else None,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Monitor SICScore CFB/NFL official plays and post to Slack.")
+    parser.add_argument("--channel", type=str, default="betsy-knn", help="Slack channel (default: betsy-knn; use sicsports for prod).")
+    parser.add_argument("--dry-run", action="store_true", help="Parse without posting to Slack or updating DB.")
+    parser.add_argument("--force", action="store_true", help="Force notification even if already seen.")
+    parser.add_argument("--port", type=int, default=9222, help="Chrome debugger port (default: 9222).")
+    args = parser.parse_args()
+
+    res = run_sicscore_picks_monitor(channel=args.channel, dry_run=args.dry_run, force=args.force)
+    sys.exit(0 if res.get("status") == "success" else 1)
+
+
+if __name__ == "__main__":
+    main()

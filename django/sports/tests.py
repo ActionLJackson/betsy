@@ -5667,6 +5667,64 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         # 1:00 PM -> Active
         self.assertTrue(get_rxforum.is_rxforum_active_hours(datetime.datetime(2026, 10, 7, 13, 0, tzinfo=tz)))
 
+    def test_sicscore_picks_parsing_and_filtering(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import sicscore_picks
+
+        mock_html = r'''
+        <html>
+        <body>
+        <script>
+        self.__next_f.push([1, "28:[\"$\",\"$L21\",null,{\"children\":[[\"$\",\"$L27\",\"50d9f073-cf6b-43e1-883f-45f79b1f6110\",{\"withBorder\":true}],[\"$\",\"$L27\",\"c1161ce0-b84c-466a-97a4-790257cab789\",{\"withBorder\":true}]]}]"]);
+        self.__next_f.push([1, "{\"isoString\":\"2026-10-07T19:24:12.76+00:00\"}],[\"$\",\"$L2d\",null,{\"pickId\":\"50d9f073-cf6b-43e1-883f-45f79b1f6110\"}],{\"isoString\":\"2026-10-07T14:26:44.481+00:00\"}],[\"$\",\"$L2d\",null,{\"pickId\":\"c1161ce0-b84c-466a-97a4-790257cab789\"}]"]);
+        </script>
+        <div class="mantine-Card-root">
+            <span class="mantine-Badge-label">NFL</span>
+            <p data-testid="browser-time">Oct 7, 2026, 7:24 PM</p>
+            <p data-size="xl">NFL Futures Title</p>
+            <div data-size="md"><p>Ravens U11.5 -115</p></div>
+        </div>
+        <div class="mantine-Card-root">
+            <span class="mantine-Badge-label">CFB</span>
+            <p data-testid="browser-time">Oct 7, 2026, 2:26 PM</p>
+            <p data-size="xl">CFB Week 6 Title</p>
+            <div data-size="md"><p>FIU -6.5 -115 1 Star</p></div>
+        </div>
+        <div class="mantine-Card-root">
+            <span class="mantine-Badge-label">MLB</span>
+            <p data-testid="browser-time">Oct 7, 2026, 1:00 PM</p>
+            <p data-size="xl">MLB Game</p>
+            <div data-size="md"><p>Yankees ML</p></div>
+        </div>
+        </body>
+        </html>
+        '''
+        posts = sicscore_picks.parse_sicscore_posts(mock_html)
+        # MLB is filtered out, only NFL and CFB kept
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(posts[0]["sport"], "NFL")
+        self.assertEqual(posts[0]["pick_id"], "50d9f073-cf6b-43e1-883f-45f79b1f6110")
+        self.assertEqual(posts[0]["title"], "NFL Futures Title")
+        self.assertEqual(posts[1]["sport"], "CFB")
+        self.assertEqual(posts[1]["pick_id"], "c1161ce0-b84c-466a-97a4-790257cab789")
+
+        # Test filter_posts_to_notify:
+        # Initial run: default case -> only latest post
+        to_notify_initial = sicscore_picks.filter_posts_to_notify(posts, {})
+        self.assertEqual(len(to_notify_initial), 1)
+        self.assertEqual(to_notify_initial[0]["pick_id"], "50d9f073-cf6b-43e1-883f-45f79b1f6110")
+
+        # Subsequent run: last_seen is the older post -> should notify newer post
+        to_notify_new = sicscore_picks.filter_posts_to_notify(posts, {"last_seen_mid": "c1161ce0-b84c-466a-97a4-790257cab789"})
+        self.assertEqual(len(to_notify_new), 1)
+        self.assertEqual(to_notify_new[0]["pick_id"], "50d9f073-cf6b-43e1-883f-45f79b1f6110")
+
+        # Test pick_mid deterministic 7-digit int
+        mid = sicscore_picks.pick_mid("c1161ce0-b84c-466a-97a4-790257cab789", "DrChao", "FIU -6.5 -115 [1 Star]")
+        self.assertIsInstance(mid, int)
+        self.assertGreater(mid, 0)
+        self.assertEqual(mid, sicscore_picks.pick_mid("c1161ce0-b84c-466a-97a4-790257cab789", "DrChao", "FIU -6.5 -115 [1 Star]"))
+
     def test_run_scheduled_task_command(self):
         from io import StringIO
         from django.core.management import call_command
