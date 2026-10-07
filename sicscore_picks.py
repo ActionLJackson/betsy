@@ -377,6 +377,68 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
     return []
 
 
+def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> int | None:
+    """
+    Attempts to link a DrChao pick to a sports.data game row.
+    Returns:
+      -1 for season futures / win totals / award props (not single games)
+      int game_id for matched games
+      None if unmatched
+    """
+    combined = f"{post_title} {pick_text}".upper()
+    futures_keywords = [
+        "FUTURES", "WIN TOTAL", "WINS TOTAL", "MAKE PLAYOFFS", "MISS PLAYOFFS",
+        "SUPER BOWL", "CHAMPION", "CONFERENCE WINNER", "DIVISION WINNER",
+        "ROOKIE OF THE YEAR", "MVP", "HEISMAN"
+    ]
+    if any(kw in combined for kw in futures_keywords):
+        return -1
+
+    def clean_team_name(t: str) -> str:
+        t = re.sub(r"\bState\b", "", t, flags=re.IGNORECASE)
+        t = re.sub(r"\bInternational\b", "Intl", t, flags=re.IGNORECASE)
+        t = re.sub(r"[^A-Za-z0-9\s]", " ", t)
+        return " ".join(t.split())
+
+    # 1. Check for two teams separated by - , vs, @, at
+    m2 = re.search(r"([A-Za-z0-9\s.]+?)\s*(?:-|vs\.?|@|at)\s*([A-Za-z0-9\s.]+?)\s*(?:[OU]\d|ML|[+-]\d|\[|$)", pick_text, re.IGNORECASE)
+    if m2:
+        t1 = clean_team_name(m2.group(1))
+        t2 = clean_team_name(m2.group(2))
+        if t1 and t2:
+            cur.execute("""
+                SELECT id FROM sports.data
+                WHERE sport = %s
+                  AND (date BETWEEN CURRENT_DATE - INTERVAL '2 days' AND CURRENT_DATE + INTERVAL '7 days')
+                  AND (
+                    (home_team ILIKE %s AND away_team ILIKE %s) OR
+                    (home_team ILIKE %s AND away_team ILIKE %s)
+                  )
+                ORDER BY date ASC LIMIT 1;
+            """, (sport, f"%{t1}%", f"%{t2}%", f"%{t2}%", f"%{t1}%"))
+            row = cur.fetchone()
+            if row:
+                return row[0]
+
+    # 2. Check for single team with spread/ML/Total
+    m1 = re.search(r"^([A-Za-z0-9\s.]+?)\s*(?:ML|[+-]\d|[OU]\d)", pick_text, re.IGNORECASE)
+    if m1:
+        t = clean_team_name(m1.group(1))
+        if t:
+            cur.execute("""
+                SELECT id FROM sports.data
+                WHERE sport = %s
+                  AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
+                  AND (home_team ILIKE %s OR away_team ILIKE %s)
+                ORDER BY date ASC LIMIT 1;
+            """, (sport, f"%{t}%", f"%{t}%"))
+            row = cur.fetchone()
+            if row:
+                return row[0]
+
+    return None
+
+
 def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> int:
     """
     Records extracted picks in temp.picks table with expert_name='DrChao'
@@ -408,6 +470,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
         """)
 
         post_pid = post.get("pick_id", "")
+        post_title = post.get("title", "")
         post_time_iso = post.get("iso_time") or dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
 
         inserted_count = 0
@@ -419,17 +482,19 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             is_prop = bool(p.get("prop", False))
             mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
             vs_game_id = f"{sport}_{post_pid}"
+            sports_data_id = resolve_game_link(cur, sport, pick_text, post_title)
 
             cur.execute("""
-                INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, created_at)
-                VALUES (%s, %s, 'DrChao', %s, %s, %s, %s)
+                INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, sports_data_id, created_at)
+                VALUES (%s, %s, 'DrChao', %s, %s, %s, %s, %s)
                 ON CONFLICT (mid) DO UPDATE SET
                     pick_text = EXCLUDED.pick_text,
                     sport = EXCLUDED.sport,
-                    prop = EXCLUDED.prop
-            """, (mid, vs_game_id, pick_text, sport, is_prop, post_time_iso))
+                    prop = EXCLUDED.prop,
+                    sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id)
+            """, (mid, vs_game_id, pick_text, sport, is_prop, sports_data_id, post_time_iso))
             inserted_count += 1
-            print(f"  Recorded pick in temp.picks [mid={mid}]: {pick_text}")
+            print(f"  Recorded pick in temp.picks [mid={mid}, sports_data_id={sports_data_id}]: {pick_text}")
 
         cur.close()
         conn.close()
