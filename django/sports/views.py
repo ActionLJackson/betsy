@@ -1441,7 +1441,7 @@ def betsy_picks(request):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
-    limit = clamp_int(request.GET.get("limit", 200), 25, 500)
+    limit = clamp_int(request.GET.get("limit", 500), 25, 1000)
     raw_days = (request.GET.get("days") or "30").upper().strip()
     vsin_days_choices = [
         ("7", "Last 7 Days"),
@@ -1465,6 +1465,18 @@ def betsy_picks(request):
 
     cutoff_dt = timezone.now() - timedelta(days=days_int) if days_int > 0 else None
 
+    # Market / Bet Type filter (default: spread)
+    market_choices = [
+        ("spread", "Spread (Default)"),
+        ("total", "Total (Over/Under)"),
+        ("moneyline", "Moneyline"),
+        ("team_total", "Team Total"),
+        ("ALL", "All Bet Types"),
+    ]
+    valid_markets = {c[0] for c in market_choices}
+    raw_market = (request.GET.get("market") or "spread").strip().lower()
+    selected_market = "ALL" if raw_market == "all" else (raw_market if raw_market in valid_markets else "spread")
+
     # Min sources filter (optional URL parameter, e.g. min_sources=2)
     raw_min_sources = request.GET.get("min_sources")
     min_sources_int = 1
@@ -1487,6 +1499,8 @@ def betsy_picks(request):
         .fetch_mode(FETCH_PEERS)
         .order_by("sports_data_id", "market", "-created_at")
     )
+    if selected_market != "ALL":
+        snaps_qs = snaps_qs.filter(market=selected_market)
     if cutoff_dt:
         snaps_qs = snaps_qs.filter(created_at__gte=cutoff_dt)
 
@@ -1884,9 +1898,19 @@ def betsy_picks(request):
         },
     ]
 
+    # Collect available sports dynamically
+    available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
+    sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+
+    # Filter by sport if selected
+    selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
+    filtered_pool = all_rows
+    if selected_sport != "ALL":
+        filtered_pool = [r for r in filtered_pool if (r.get("sport") or "").upper() == selected_sport]
+
     tier_cards = []
     for spec in tier_specs:
-        t_picks = [p for p in all_rows if spec["filter_fn"](p)]
+        t_picks = [p for p in filtered_pool if spec["filter_fn"](p)]
         t_stats = calc_tier_stats(t_picks)
         card_dict = {
             "key": spec["key"],
@@ -1921,7 +1945,7 @@ def betsy_picks(request):
         tier_cards.append(card_dict)
 
     # Total Picks summary card for qualifying picks (> 7.77)
-    qualifying_picks = [p for p in all_rows if p["average_score"] > 7.77]
+    qualifying_picks = [p for p in filtered_pool if p["average_score"] > 7.77]
     q_stats = calc_tier_stats(qualifying_picks)
     total_picks_summary = {
         "count": len(qualifying_picks),
@@ -1940,21 +1964,12 @@ def betsy_picks(request):
     selected_tier = request.GET.get("tier", "").strip().lower()
     spec_map = {s["key"]: s for s in tier_specs}
     if selected_tier in spec_map:
-        rows = [p for p in all_rows if spec_map[selected_tier]["filter_fn"](p)]
+        rows = [p for p in filtered_pool if spec_map[selected_tier]["filter_fn"](p)]
         active_filter_label = spec_map[selected_tier]["label"]
     else:
         selected_tier = "all_qualifying"
-        rows = [p for p in all_rows if p["average_score"] > 7.77]
+        rows = [p for p in filtered_pool if p["average_score"] > 7.77]
         active_filter_label = "Average Score > 7.77"
-
-    # Collect available sports dynamically
-    available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
-    sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
-
-    # Filter by sport if selected
-    selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
-    if selected_sport != "ALL":
-        rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
 
     # Sort rows
     selected_sort = request.GET.get("sort") or "date_desc"
@@ -2010,6 +2025,8 @@ def betsy_picks(request):
         "active_filter_label": active_filter_label,
         "selected_days": selected_days,
         "vsin_days_choices": vsin_days_choices,
+        "selected_market": selected_market,
+        "market_choices": market_choices,
         "selected_min_sources": selected_min_sources,
         "min_sources_choices": min_sources_choices,
         "selected_sport": selected_sport,
@@ -2017,7 +2034,7 @@ def betsy_picks(request):
         "selected_sort": selected_sort,
         "sort_choices": sort_choices,
         "limit": limit,
-        "limit_options": [50, 100, 200, 500],
+        "limit_options": [50, 100, 200, 500, 1000],
         "last_refreshed_info": last_refreshed_info,
     }
     return render(request, "sports/betsy_picks.html", context)

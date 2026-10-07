@@ -4925,7 +4925,7 @@ class BetsyPicksViewTests(TestCase):
         ModelAnalysisAttempt.objects.create(snapshot=snap, provider="claude", status="complete", score=5.0)
 
         self.client.force_login(self.vip_user)
-        resp = self.client.get(reverse("betsy_picks") + "?days=30")
+        resp = self.client.get(reverse("betsy_picks") + "?days=30&market=total")
         self.assertEqual(resp.status_code, 200)
 
         content = resp.content.decode("utf-8")
@@ -5016,7 +5016,7 @@ class BetsyPicksViewTests(TestCase):
         ModelAnalysisAttempt.objects.create(snapshot=snap_tt, provider="gpt_oss", status="complete", score=8.0)
 
         self.client.force_login(self.vip_user)
-        resp = self.client.get(reverse("betsy_picks") + "?days=30")
+        resp = self.client.get(reverse("betsy_picks") + "?days=30&market=team_total")
         self.assertEqual(resp.status_code, 200)
 
         content = resp.content.decode("utf-8")
@@ -5031,16 +5031,16 @@ class BetsyPicksViewTests(TestCase):
         # Insert game into sports.data
         with connection.cursor() as cur:
             cur.execute("""
-                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, cover_t, home_score, away_score)
-                VALUES (999902, 'Dodgers', 'Giants', 'MLB', '2026-08-30 20:05:00', true, 'over', 5.0, 4.0)
-                ON CONFLICT (id) DO UPDATE SET is_final = true, cover_t = 'over';
+                INSERT INTO "sports"."data" (id, home_team, away_team, sport, date, is_final, cover, home_score, away_score)
+                VALUES (999902, 'Dodgers', 'Giants', 'MLB', '2026-08-30 20:05:00', true, 'home', 5.0, 4.0)
+                ON CONFLICT (id) DO UPDATE SET is_final = true, cover = 'home';
             """)
 
         snap = GameAnalysisSnapshot.objects.create(
             sports_data_id=999902,
-            market="total",
-            pick="over",
-            selection_text="Giants @ Dodgers - OVER (8.0)",
+            market="spread",
+            pick="home",
+            selection_text="Giants @ Dodgers - Dodgers (-1.5)",
             context_hash="hash_999902",
             context_markdown="Context",
         )
@@ -5081,6 +5081,27 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("AI Model Scores", vip_content)
         self.assertIn("OPENAI", vip_content)
         self.assertIn("GEMINI", vip_content)
+
+    def test_betsy_picks_market_dropdown_and_limit_options(self):
+        self.client.force_login(self.vip_user)
+        # Default request should default to spread, limit 500
+        resp = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp.status_code, 200)
+        content = resp.content.decode("utf-8")
+        self.assertIn("Bet Type", content)
+        self.assertIn("Spread (Default)", content)
+        self.assertIn("Total (Over/Under)", content)
+        self.assertIn("Moneyline", content)
+        self.assertIn("Team Total", content)
+        self.assertIn("All Bet Types", content)
+        self.assertIn('name="market"', content)
+        self.assertIn('value="1000"', content)
+        self.assertIn('value="500" selected', content)
+
+        # Explicit limit up to 1000
+        resp_1000 = self.client.get(reverse("betsy_picks") + "?market=spread&limit=1000")
+        self.assertEqual(resp_1000.status_code, 200)
+        self.assertIn('value="1000" selected', resp_1000.content.decode("utf-8"))
 
 
 class ScoreDisplayAndLiveCoveringTests(TestCase):
