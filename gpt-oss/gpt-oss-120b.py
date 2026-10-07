@@ -147,6 +147,22 @@ def is_503_error(err_msg="", stderr="", stdout=""):
         or "capacity available for model" in combined
     )
 
+def is_quota_error(err_msg="", stderr="", stdout=""):
+    combined = f"{err_msg}\n{stderr}\n{stdout}".lower()
+    return (
+        "quota reached" in combined
+        or "rate limit" in combined
+        or "too many requests" in combined
+        or "resource has been exhausted" in combined
+        or "resourceexhausted" in combined
+        or "exceeded your current quota" in combined
+        or "upgrade your subscription" in combined
+        or "429" in combined
+    )
+
+def is_fallback_error(err_msg="", stderr="", stdout=""):
+    return is_503_error(err_msg, stderr, stdout) or is_quota_error(err_msg, stderr, stdout)
+
 def build_agy_cmd(agy_bin, input_text, model):
     cmd = [
         agy_bin,
@@ -191,14 +207,14 @@ def run_single_model_agy(input_text, model, max_retries=3):
                         err_msg = data.get("error", "")
                         last_err = err_msg
                         print(f"[gpt-oss-120b] agy returned error status: {err_msg}", file=sys.stderr)
-                        if is_503_error(err_msg, err_text, out_text):
+                        if is_fallback_error(err_msg, err_text, out_text):
                             return None, True, err_msg
                         if attempt < max_retries:
                             print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
                             time.sleep(sleep_sec)
                             continue
                         else:
-                            return None, is_503_error(last_err, err_text, out_text), last_err
+                            return None, is_fallback_error(last_err, err_text, out_text), last_err
 
                     resp_text = data.get("response") or data.get("text") or out_text
                     pred = extract_prediction_json(resp_text, model=model)
@@ -208,7 +224,7 @@ def run_single_model_agy(input_text, model, max_retries=3):
                     print(f"[gpt-oss-120b] agy JSON parse error: {exc}", file=sys.stderr)
                     last_err = str(exc)
 
-            if is_503_error(last_err, err_text, out_text):
+            if is_fallback_error(last_err, err_text, out_text):
                 return None, True, last_err or err_text
 
             if attempt < max_retries:
@@ -217,22 +233,28 @@ def run_single_model_agy(input_text, model, max_retries=3):
         except Exception as e:
             print(f"[gpt-oss-120b] agy CLI exception: {e}", file=sys.stderr)
             last_err = str(e)
-            if is_503_error(last_err):
+            if is_fallback_error(last_err):
                 return None, True, last_err
             if attempt < max_retries:
                 print(f"[gpt-oss-120b] Backing off for {sleep_sec}s before retry...", file=sys.stderr)
                 time.sleep(sleep_sec)
 
-    return None, is_503_error(last_err), last_err
+    return None, is_fallback_error(last_err), last_err
 
 def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL):
-    pred, is_503, err_msg = run_single_model_agy(input_text, model=model, max_retries=3)
+    pred, should_fallback, err_msg = run_single_model_agy(input_text, model=model, max_retries=3)
     if pred:
         return pred, model
 
-    if is_503 and backup_model and backup_model != model:
+    if (should_fallback or not pred) and backup_model and backup_model != model:
+        if is_quota_error(err_msg):
+            reason_msg = f"quota reached: {err_msg}"
+        elif is_503_error(err_msg):
+            reason_msg = f"503 / capacity: {err_msg}"
+        else:
+            reason_msg = f"{err_msg}"
         print(
-            f"[gpt-oss-120b] ⚠️ Model '{model}' returned 503 ({err_msg}). "
+            f"[gpt-oss-120b] ⚠️ Model '{model}' error ({reason_msg}). "
             f"Switching to backup model '{backup_model}'...",
             file=sys.stderr,
         )

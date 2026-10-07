@@ -141,7 +141,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     done
   fi
 
-  AGY_MODEL="${AGY_MODEL:-gemini-3.1-pro}"
+  AGY_MODEL="${AGY_MODEL:-gemini-3.8-flash}"
   if [ "$AGY_MODEL" = "gemini-3.7" ]; then
     AGY_MODEL="gemini-3.7-flash"
   fi
