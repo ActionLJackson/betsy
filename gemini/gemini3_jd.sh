@@ -141,11 +141,11 @@ if [ $python_exit -eq 0 ] && [ -f answer_approval.html ]; then
   export API_RESPONSE=$(cat jd_approval.md)
   echo "Posting JD Gemini analysis to Slack #${CHANNEL} (score: $SCORE)..."
   if [ -n "$MESSAGE_ID" ]; then
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini --reply-to "$MESSAGE_ID" --message "$API_RESPONSE" --channel "$CHANNEL"
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini --message "$API_RESPONSE" --channel "ai-service-plays"
+      "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
+      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
   else
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini --message "$API_RESPONSE" --channel "$CHANNEL"
-      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini --message "$API_RESPONSE" --channel "ai-service-plays"
+      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "$CHANNEL"
+      "${PYTHON_BIN:-python3}" ../post_slack.py --slack-provider gemini "$API_RESPONSE" "ai-service-plays"
   fi
   cp -f jd_approval.md ../
 else
