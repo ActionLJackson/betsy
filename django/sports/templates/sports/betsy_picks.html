@@ -18,7 +18,7 @@
             🎯 Betsy's Picks
         </h1>
         <p class="hero-copy" style="max-width: 780px; margin-top: 6px; color: #94a3b8;">
-            High-conviction picks scored by Betsy's AI Mixture of Experts consensus engine with an average composite score greater than <strong>7.77</strong> over the selected lookback window.
+            High-conviction picks scored by Betsy's AI Mixture of Experts consensus engine with an average composite score greater than or equal to <strong>7.50</strong> over the selected lookback window.
         </p>
     </div>
     <div style="display: flex; gap: 12px; align-items: center; padding-top: 8px;">
@@ -91,7 +91,7 @@
     <div style="margin-top: auto; padding-bottom: 2px;">
         <a href="?days={{ selected_days }}&market={{ selected_market }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% elif is_public_paid_preview %}&preview=public{% endif %}"
            class="secondary-button" style="padding: 7px 14px; font-size: 12.5px; text-decoration: none; color: #94a3b8; border: 1px solid #334155; border-radius: 6px;">
-            Reset to Betsy's Picks (>7.77)
+            Reset to Betsy's Picks (>=7.50)
         </a>
     </div>
     {% endif %}
@@ -99,11 +99,11 @@
 
 <!-- Metric Grid: Total Picks + 4 AI Score Interval Cards -->
 <section class="metric-grid" aria-label="Betsy Picks summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 24px;">
-    <!-- Box 1: Total Picks (> 7.77) -->
+    <!-- Box 1: Total Picks (>= 7.50) -->
     <a href="?days={{ selected_days }}&market={{ selected_market }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% elif is_public_paid_preview %}&preview=public{% endif %}"
        class="metric" style="text-decoration: none; border-color: {% if selected_tier == 'all_qualifying' or not selected_tier %}#3b82f6{% else %}#334155{% endif %}; background: {% if selected_tier == 'all_qualifying' or not selected_tier %}rgba(59, 130, 246, 0.15){% else %}#1e293b{% endif %}; border-radius: 8px; padding: 14px 16px; transition: transform 0.15s ease;">
         <div class="metric-label" style="display: flex; justify-content: space-between; align-items: center; color: #93c5fd; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;">
-            <span>🎯 Total Picks (>7.77)</span>
+            <span>🎯 Total Picks (>=7.50)</span>
             {% if selected_tier == 'all_qualifying' or not selected_tier %}<span style="font-size: 10px; color: #60a5fa;">ACTIVE</span>{% endif %}
         </div>
         <div class="metric-value" style="font-size: 26px; font-weight: 800; color: #ffffff; margin: 4px 0;">{{ total_picks_summary.count }}</div>

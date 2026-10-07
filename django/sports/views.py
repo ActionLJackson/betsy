@@ -1853,24 +1853,24 @@ def betsy_picks(request):
     tier_specs = [
         {
             "key": "t1",
-            "range": "7.75 – 10.0",
+            "range": "7.50 – 10.0",
             "label": "High Conviction Play",
             "sub": "Consensus AI agreement (>70% win rate)",
             "border_color": "rgba(34, 197, 94, 0.4)",
             "color": "#4ade80",
             "bg": "rgba(34, 197, 94, 0.12)",
-            "filter_fn": lambda p: 7.75 <= p["average_score"] <= 10.0,
+            "filter_fn": lambda p: 7.50 <= p["average_score"] <= 10.0,
             "show_roi": True,
         },
         {
             "key": "t2",
-            "range": "6.00 – 7.74",
+            "range": "6.00 – 7.49",
             "label": "Solid Value Lean",
             "sub": "Positive expected value (EV) lean",
             "border_color": "rgba(56, 189, 248, 0.4)",
             "color": "#38bdf8",
             "bg": "rgba(56, 189, 248, 0.12)",
-            "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.75,
+            "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.50,
             "show_roi": False,
         },
         {
@@ -1944,8 +1944,8 @@ def betsy_picks(request):
 
         tier_cards.append(card_dict)
 
-    # Total Picks summary card for qualifying picks (> 7.77)
-    qualifying_picks = [p for p in filtered_pool if p["average_score"] > 7.77]
+    # Total Picks summary card for qualifying picks (>= 7.50)
+    qualifying_picks = [p for p in filtered_pool if p["average_score"] >= 7.50]
     q_stats = calc_tier_stats(qualifying_picks)
     total_picks_summary = {
         "count": len(qualifying_picks),
@@ -1968,8 +1968,8 @@ def betsy_picks(request):
         active_filter_label = spec_map[selected_tier]["label"]
     else:
         selected_tier = "all_qualifying"
-        rows = [p for p in filtered_pool if p["average_score"] > 7.77]
-        active_filter_label = "Average Score > 7.77"
+        rows = [p for p in filtered_pool if p["average_score"] >= 7.50]
+        active_filter_label = "Average Score >= 7.50"
 
     # Sort rows
     selected_sort = request.GET.get("sort") or "date_desc"

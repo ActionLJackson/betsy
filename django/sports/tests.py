@@ -4862,9 +4862,9 @@ class BetsyPicksViewTests(TestCase):
         content = resp.content.decode("utf-8")
 
         # Must display the 4 score intervals from the Free-paid glossary
-        self.assertIn("7.75 – 10.0", content)
+        self.assertIn("7.50 – 10.0", content)
         self.assertIn("High Conviction", content)
-        self.assertIn("6.00 – 7.74", content)
+        self.assertIn("6.00 – 7.49", content)
         self.assertIn("Solid Value", content)
         self.assertIn("5.00 – 5.99", content)
         self.assertIn("Neutral", content)
@@ -4872,7 +4872,7 @@ class BetsyPicksViewTests(TestCase):
         self.assertIn("Fade", content)
 
         # Must keep Total Picks card
-        self.assertIn("Total Picks (>7.77)", content)
+        self.assertIn("Total Picks (>=7.50)", content)
 
         # Must remove Source and Analyzed boxes
         self.assertNotIn('<div class="metric-label">Source</div>', content)
