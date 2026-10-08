@@ -37,6 +37,91 @@ REPO_DIR = Path(__file__).resolve().parent
 COOKIES_FILE = REPO_DIR / "sicscore_cookies.json"
 STATE_FILE = REPO_DIR / "sicscore_last_seen.json"
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+SICSCORE_EMAIL = os.environ.get("SICSCORE_EMAIL", "wallstsports@gmail.com")
+SICSCORE_PASSWORD = os.environ.get("SICSCORE_PASSWORD", "str8-c4sh-h0m13$!")
+
+
+def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = SICSCORE_PASSWORD, timeout: int = 15) -> bool:
+    """Attempts automatic re-login on sicscore.com using configured credentials."""
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.common.keys import Keys
+
+    login_url = "https://sicscore.com/login?redirect=%2Fdashboard%2Fpicks%3Ftab%3Dmy-picks"
+    print(f"[sicscore-login] Attempting automatic re-login on {login_url} as {email}...")
+    driver.get(login_url)
+    time.sleep(2)
+
+    if "/dashboard" in driver.current_url:
+        print("[sicscore-login] Already authenticated or redirected to dashboard.")
+        return True
+
+    # Find email input
+    email_elem = None
+    for sel in ["input[type='email']", "input[name='email']", "input#email", "input[placeholder*='email' i]"]:
+        try:
+            elem = driver.find_element(By.CSS_SELECTOR, sel)
+            if elem.is_displayed():
+                email_elem = elem
+                break
+        except Exception:
+            pass
+
+    if not email_elem:
+        try:
+            for inp in driver.find_elements(By.CSS_SELECTOR, "input"):
+                if inp.is_displayed() and inp.get_attribute("type") in ("text", "email"):
+                    email_elem = inp
+                    break
+        except Exception:
+            pass
+
+    if email_elem:
+        print(f"[sicscore-login] Entering email: {email}")
+        email_elem.clear()
+        email_elem.send_keys(email)
+        time.sleep(0.5)
+
+    # Find password input
+    pwd_elem = None
+    for sel in ["input[type='password']", "input[name='password']", "input#password"]:
+        try:
+            elem = driver.find_element(By.CSS_SELECTOR, sel)
+            if elem.is_displayed():
+                pwd_elem = elem
+                break
+        except Exception:
+            pass
+
+    if pwd_elem:
+        print("[sicscore-login] Entering password...")
+        pwd_elem.clear()
+        pwd_elem.send_keys(password)
+        time.sleep(0.5)
+
+        submitted = False
+        try:
+            for btn in driver.find_elements(By.TAG_NAME, "button"):
+                txt = btn.text.strip().lower()
+                if "sign in" in txt or "log in" in txt:
+                    btn.click()
+                    submitted = True
+                    print("[sicscore-login] Clicked Sign in button.")
+                    break
+        except Exception:
+            pass
+
+        if not submitted:
+            pwd_elem.send_keys(Keys.ENTER)
+            print("[sicscore-login] Sent Enter on password field.")
+
+    for _ in range(timeout):
+        time.sleep(1)
+        if "/dashboard" in driver.current_url:
+            print(f"[sicscore-login] Successfully redirected to dashboard: {driver.current_url}")
+            return True
+
+    print(f"[sicscore-login] Current URL after login attempt: {driver.current_url}")
+    return "/dashboard" in driver.current_url
 
 
 def pick_mid(seed_id: str, expert_name: str, pick_text: str) -> int:
@@ -51,7 +136,7 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
     """
     Connects to Chrome debugger on `port`, opens an isolated tab, injects cookies if needed,
     navigates to https://sicscore.com/dashboard/picks?tab=my-picks, saves HTML and .gz archives,
-    and closes only the isolated tab.
+    and closes only the isolated tab. Automatically logs in if a login wall is detected.
     """
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
@@ -94,6 +179,15 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
         print(f"[sicscore] Navigating to {picks_url}...")
         driver.get(picks_url)
 
+        # Check for login redirect or auth wall
+        time.sleep(2)
+        if "/login" in driver.current_url or "Authentication Required" in (driver.page_source or ""):
+            print("[sicscore] ⚠️ Login wall detected! Triggering automatic re-login...")
+            if attempt_sicscore_login(driver):
+                print(f"[sicscore] Re-navigating to {picks_url} post-login...")
+                driver.get(picks_url)
+                time.sleep(2)
+
         try:
             WebDriverWait(driver, 10).until(
                 EC.presence_of_element_located((By.CSS_SELECTOR, ".mantine-Card-root, [data-testid='browser-time']"))
@@ -103,6 +197,16 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
 
         time.sleep(2)
         html = driver.page_source or ""
+
+        # Update saved cookies with fresh browser cookies if authenticated
+        if "/dashboard" in driver.current_url:
+            try:
+                fresh_cookies = driver.get_cookies()
+                if fresh_cookies:
+                    with open(COOKIES_FILE, "w", encoding="utf-8") as f:
+                        json.dump(fresh_cookies, f, indent=2)
+            except Exception as save_err:
+                print(f"[sicscore] Warning updating cookies file: {save_err}")
 
         # Archive to todays_splits
         todays_splits = REPO_DIR / "todays_splits"
@@ -405,41 +509,82 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> 
         t = re.sub(r"[^A-Za-z0-9\s]", " ", t)
         return " ".join(t.split())
 
+    NFL_CODE_TO_NAMES = {
+        'ARI': ['Cardinals', 'Arizona'],
+        'ATL': ['Falcons', 'Atlanta'],
+        'BAL': ['Ravens', 'Baltimore'],
+        'BUF': ['Bills', 'Buffalo'],
+        'CAR': ['Panthers', 'Carolina'],
+        'CHI': ['Bears', 'Chicago'],
+        'CIN': ['Bengals', 'Cincinnati'],
+        'CLE': ['Browns', 'Cleveland'],
+        'DAL': ['Cowboys', 'Dallas'],
+        'DEN': ['Broncos', 'Denver'],
+        'DET': ['Lions', 'Detroit'],
+        'GB':  ['Packers', 'Green Bay'],
+        'HOU': ['Texans', 'Houston'],
+        'IND': ['Colts', 'Indianapolis'],
+        'JAX': ['Jaguars', 'Jacksonville'],
+        'KC':  ['Chiefs', 'Kansas City'],
+        'LAC': ['Chargers', 'LA Chargers'],
+        'LAR': ['Rams', 'LA Rams'],
+        'LV':  ['Raiders', 'Las Vegas'],
+        'MIA': ['Dolphins', 'Miami'],
+        'MIN': ['Vikings', 'Minnesota'],
+        'NE':  ['Patriots', 'New England'],
+        'NO':  ['Saints', 'New Orleans'],
+        'NYG': ['Giants', 'NY Giants'],
+        'NYJ': ['Jets', 'NY Jets'],
+        'PHI': ['Eagles', 'Philadelphia'],
+        'PIT': ['Steelers', 'Pittsburgh'],
+        'SEA': ['Seahawks', 'Seattle'],
+        'SF':  ['49ers', 'San Francisco'],
+        'TB':  ['Buccaneers', 'Tampa Bay', 'Bucs'],
+        'TEN': ['Titans', 'Tennessee'],
+        'WAS': ['Commanders', 'Washington'],
+    }
+
     # 1. Check for two teams separated by - , vs, @, at
     m2 = re.search(r"([A-Za-z0-9\s.]+?)\s*(?:-|vs\.?|@|at)\s*([A-Za-z0-9\s.]+?)\s*(?:[OU]\d|ML|[+-]\d|\[|$)", pick_text, re.IGNORECASE)
     if m2:
         t1 = clean_team_name(m2.group(1))
         t2 = clean_team_name(m2.group(2))
         if t1 and t2:
-            cur.execute("""
-                SELECT id FROM sports.data
-                WHERE sport = %s
-                  AND (date BETWEEN CURRENT_DATE - INTERVAL '2 days' AND CURRENT_DATE + INTERVAL '7 days')
-                  AND (
-                    (home_team ILIKE %s AND away_team ILIKE %s) OR
-                    (home_team ILIKE %s AND away_team ILIKE %s)
-                  )
-                ORDER BY date ASC LIMIT 1;
-            """, (sport, f"%{t1}%", f"%{t2}%", f"%{t2}%", f"%{t1}%"))
-            row = cur.fetchone()
-            if row:
-                return row[0]
+            c1_list = NFL_CODE_TO_NAMES.get(t1.upper(), [t1]) if sport == "NFL" else [t1]
+            c2_list = NFL_CODE_TO_NAMES.get(t2.upper(), [t2]) if sport == "NFL" else [t2]
+            for c1 in c1_list:
+                for c2 in c2_list:
+                    cur.execute("""
+                        SELECT id FROM sports.data
+                        WHERE sport = %s
+                          AND (date BETWEEN CURRENT_DATE - INTERVAL '2 days' AND CURRENT_DATE + INTERVAL '7 days')
+                          AND (
+                            (home_team ILIKE %s AND away_team ILIKE %s) OR
+                            (home_team ILIKE %s AND away_team ILIKE %s)
+                          )
+                        ORDER BY date ASC LIMIT 1;
+                    """, (sport, f"%{c1}%", f"%{c2}%", f"%{c2}%", f"%{c1}%"))
+                    row = cur.fetchone()
+                    if row:
+                        return row[0]
 
     # 2. Check for single team with spread/ML/Total
     m1 = re.search(r"^([A-Za-z0-9\s.]+?)\s*(?:ML|[+-]\d|[OU]\d)", pick_text, re.IGNORECASE)
     if m1:
         t = clean_team_name(m1.group(1))
         if t:
-            cur.execute("""
-                SELECT id FROM sports.data
-                WHERE sport = %s
-                  AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
-                  AND (home_team ILIKE %s OR away_team ILIKE %s)
-                ORDER BY date ASC LIMIT 1;
-            """, (sport, f"%{t}%", f"%{t}%"))
-            row = cur.fetchone()
-            if row:
-                return row[0]
+            c_list = NFL_CODE_TO_NAMES.get(t.upper(), [t]) if sport == "NFL" else [t]
+            for c in c_list:
+                cur.execute("""
+                    SELECT id FROM sports.data
+                    WHERE sport = %s
+                      AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
+                      AND (home_team ILIKE %s OR away_team ILIKE %s)
+                    ORDER BY date ASC LIMIT 1;
+                """, (sport, f"%{c}%", f"%{c}%"))
+                row = cur.fetchone()
+                if row:
+                    return row[0]
 
     return None
 
