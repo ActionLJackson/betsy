@@ -690,6 +690,7 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
             away_reg_score=None,
             is_overtime=False,
             dt_est=dt_est,
+            start_time_confirmed=bool(dt_est),
         )
 
     if raw_status not in ('finished', 'inprogress', 'halftime', 'notstarted'):
@@ -734,7 +735,7 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
     dt_est = None
     if start:
         dt_est = datetime.datetime.fromisoformat(start.replace('Z', '+00:00')).astimezone(ZoneInfo('America/New_York'))
-    return dict(values, source='Pikkit', status_type=values['status'], dt_est=dt_est)
+    return dict(values, source='Pikkit', status_type=values['status'], dt_est=dt_est, start_time_confirmed=bool(dt_est))
 
 
 def has_active_started_games(target_date=None, sport="ALL", conn=None):
@@ -1121,7 +1122,7 @@ def update_live_scores(
                 ) THEN %s 
                 ELSE date 
             END,
-            start_time_confirmed = CASE WHEN %s::time != '00:00:00' THEN TRUE ELSE start_time_confirmed END,
+            start_time_confirmed = CASE WHEN %s IS TRUE THEN TRUE ELSE start_time_confirmed END,
             is_final = CASE 
                 WHEN %s IN ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended') THEN FALSE
                 WHEN %s IS NOT NULL THEN %s 
@@ -1423,7 +1424,7 @@ def update_live_scores(
                             force,
                             new_date_naive,
                             new_date_naive,
-                            new_date_naive,
+                            bool(new_date_naive and (new_date_naive.time() != datetime.time(0, 0) or result.get('start_time_confirmed') is True or dt_est is not None)),
                             status_type,
                             is_final, is_final,
                             status_type,
@@ -1441,8 +1442,6 @@ def update_live_scores(
                             gid,
                         ),
                     )
-                    if result.get('start_time_confirmed') is True:
-                        cur.execute("UPDATE sports.data SET start_time_confirmed = TRUE WHERE id = %s;", (gid,))
                     if is_final is True:
                         use_savepoint = not conn.autocommit
                         if use_savepoint:
