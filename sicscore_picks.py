@@ -42,12 +42,16 @@ SICSCORE_PASSWORD = os.environ.get("SICSCORE_PASSWORD", "str8-c4sh-h0m13$!")
 
 
 def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = SICSCORE_PASSWORD, timeout: int = 15) -> bool:
-    """Attempts automatic re-login on sicscore.com using configured credentials."""
+    """
+    Attempts automatic re-login on sicscore.com.
+    If the browser has already pre-filled the username and password (via Chrome password manager),
+    it simply clicks the 'Sign in' button without overwriting or clearing inputs.
+    """
     from selenium.webdriver.common.by import By
     from selenium.webdriver.common.keys import Keys
 
     login_url = "https://sicscore.com/login?redirect=%2Fdashboard%2Fpicks%3Ftab%3Dmy-picks"
-    print(f"[sicscore-login] Attempting automatic re-login on {login_url} as {email}...")
+    print(f"[sicscore-login] Attempting automatic re-login on {login_url}...")
     driver.get(login_url)
     time.sleep(2)
 
@@ -55,7 +59,20 @@ def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = 
         print("[sicscore-login] Already authenticated or redirected to dashboard.")
         return True
 
-    # Find email input
+    def click_sign_in_button() -> bool:
+        """Finds and clicks the primary 'Sign in' / 'Log in' button."""
+        for btn in driver.find_elements(By.TAG_NAME, "button"):
+            txt = btn.text.strip().lower()
+            if "sign in" in txt or "log in" in txt:
+                try:
+                    btn.click()
+                    print("[sicscore-login] Clicked Sign in button.")
+                    return True
+                except Exception as exc:
+                    print(f"[sicscore-login] Warning clicking sign in button: {exc}")
+        return False
+
+    # Find email & password inputs
     email_elem = None
     for sel in ["input[type='email']", "input[name='email']", "input#email", "input[placeholder*='email' i]"]:
         try:
@@ -66,22 +83,6 @@ def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = 
         except Exception:
             pass
 
-    if not email_elem:
-        try:
-            for inp in driver.find_elements(By.CSS_SELECTOR, "input"):
-                if inp.is_displayed() and inp.get_attribute("type") in ("text", "email"):
-                    email_elem = inp
-                    break
-        except Exception:
-            pass
-
-    if email_elem:
-        print(f"[sicscore-login] Entering email: {email}")
-        email_elem.clear()
-        email_elem.send_keys(email)
-        time.sleep(0.5)
-
-    # Find password input
     pwd_elem = None
     for sel in ["input[type='password']", "input[name='password']", "input#password"]:
         try:
@@ -92,27 +93,35 @@ def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = 
         except Exception:
             pass
 
-    if pwd_elem:
-        print("[sicscore-login] Entering password...")
-        pwd_elem.clear()
-        pwd_elem.send_keys(password)
-        time.sleep(0.5)
+    # Check if browser already pre-filled password (and email)
+    existing_pwd = (pwd_elem.get_attribute("value") or "") if pwd_elem else ""
+    existing_email = (email_elem.get_attribute("value") or "") if email_elem else ""
 
-        submitted = False
-        try:
-            for btn in driver.find_elements(By.TAG_NAME, "button"):
-                txt = btn.text.strip().lower()
-                if "sign in" in txt or "log in" in txt:
-                    btn.click()
-                    submitted = True
-                    print("[sicscore-login] Clicked Sign in button.")
-                    break
-        except Exception:
-            pass
-
-        if not submitted:
+    if existing_pwd:
+        print(f"[sicscore-login] Credentials pre-filled by browser (email='{existing_email}', pwd_len={len(existing_pwd)}). Clicking Sign in...")
+        if not click_sign_in_button() and pwd_elem:
             pwd_elem.send_keys(Keys.ENTER)
-            print("[sicscore-login] Sent Enter on password field.")
+    else:
+        # If email is not yet filled, enter email and check if browser autofills password
+        if email_elem and not existing_email:
+            print(f"[sicscore-login] Entering email: {email}")
+            email_elem.clear()
+            email_elem.send_keys(email)
+            time.sleep(1)
+
+        # Re-check if browser pre-filled password after entering email
+        existing_pwd = (pwd_elem.get_attribute("value") or "") if pwd_elem else ""
+        if existing_pwd:
+            print(f"[sicscore-login] Browser autofilled password upon email entry (pwd_len={len(existing_pwd)}). Clicking Sign in...")
+            if not click_sign_in_button() and pwd_elem:
+                pwd_elem.send_keys(Keys.ENTER)
+        elif pwd_elem and password:
+            print("[sicscore-login] No autofill detected. Entering configured password...")
+            pwd_elem.clear()
+            pwd_elem.send_keys(password)
+            time.sleep(0.5)
+            if not click_sign_in_button():
+                pwd_elem.send_keys(Keys.ENTER)
 
     for _ in range(timeout):
         time.sleep(1)
@@ -193,7 +202,15 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
                 EC.presence_of_element_located((By.CSS_SELECTOR, ".mantine-Card-root, [data-testid='browser-time']"))
             )
         except Exception:
-            time.sleep(wait_secs)
+            # If redirected to login during the wait, attempt re-login
+            if "/login" in driver.current_url or "Authentication Required" in (driver.page_source or ""):
+                print("[sicscore] ⚠️ Login redirect detected after wait! Attempting re-login...")
+                if attempt_sicscore_login(driver):
+                    print(f"[sicscore] Re-navigating to {picks_url} post-login...")
+                    driver.get(picks_url)
+                    time.sleep(3)
+            else:
+                time.sleep(wait_secs)
 
         time.sleep(2)
         html = driver.page_source or ""
