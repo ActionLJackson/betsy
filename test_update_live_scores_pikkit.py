@@ -166,6 +166,82 @@ class PikkitScoresTests(unittest.TestCase):
         result_empty = updater.has_unconfirmed_start_times(target_date=datetime.date(2026, 9, 23), conn=conn)
         self.assertFalse(result_empty)
 
+    def test_find_by_matchup_from_daily_events(self):
+        source = self.source()
+        fake_events = [{
+            '_id': 'pk-event-123',
+            'status': 'closed',
+            'start_time': '2026-09-05T20:00:00Z',
+            'event_info': {
+                'home': {'full': 'Home Team', 'short': 'HOM'},
+                'away': {'full': 'Away Team', 'short': 'AWY'},
+                'league': {'short': 'CFB'},
+            },
+            'event_context': {
+                'home': {'score': 24, 'scoring': [7, 7, 7, 3]},
+                'away': {'score': 17, 'scoring': [0, 10, 0, 7]},
+            }
+        }]
+        with patch.object(source, 'load_daily_events', return_value=fake_events):
+            res = source.find_by_matchup(datetime.date(2026, 9, 5), 'CFB', 'Home Team', 'Away Team')
+            self.assertIsNotNone(res)
+            self.assertEqual(res['pk_id'], 'pk-event-123')
+            self.assertEqual(res['home_score'], 24)
+            self.assertEqual(res['away_score'], 17)
+            self.assertTrue(res['is_final'])
+
+    def test_live_scoring_never_calls_agy(self):
+        conn = MagicMock()
+        conn.autocommit = False
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [
+            (1, 'SOC', 'Arsenal', 'Chelsea', datetime.datetime(2026, 9, 5, 15, 0), False, None, None, None, True),
+        ]
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(patch.object(updater, 'load_team_translations', return_value={}))
+            stack.enter_context(patch.object(updater, 'search_sofascore', return_value=None))
+            agy_mock = stack.enter_context(patch.object(updater, 'search_agy_fallback', return_value=None))
+            source_mock = stack.enter_context(patch.object(updater, 'PikkitScoreSource'))
+            source_mock.return_value.find_by_matchup.return_value = None
+
+            # Live scoring pass: sync_all=False
+            updater.update_live_scores(target_date=datetime.date(2026, 9, 5), conn=conn, sync_all=False, dry_run=True)
+            agy_mock.assert_not_called()
+
+    def test_agy_start_time_runs_one_time_only(self):
+        conn = MagicMock()
+        conn.autocommit = False
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [
+            (10, 'SOC', 'Team A', 'Team B', datetime.datetime(2026, 9, 5, 0, 0), False, None, None, None, False),
+        ]
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(patch.object(updater, 'load_team_translations', return_value={}))
+            stack.enter_context(patch.object(updater, 'search_sofascore', return_value=None))
+            source_mock = stack.enter_context(patch.object(updater, 'PikkitScoreSource'))
+            source_mock.return_value.find_by_matchup.return_value = None
+            agy_mock = stack.enter_context(patch.object(updater, 'search_agy_fallback', return_value={
+                'source': 'agy_cli',
+                'dt_est': datetime.datetime(2026, 9, 5, 14, 0),
+                'home': 'Team A',
+                'away': 'Team B',
+            }))
+
+            # First pass: not attempted yet
+            with patch.object(updater, 'has_agy_start_time_attempted', return_value=False), \
+                 patch.object(updater, 'record_agy_start_time_attempt') as record_mock:
+                updater.update_live_scores(target_date=datetime.date(2026, 9, 5), conn=conn, sync_all=True, dry_run=True)
+                self.assertEqual(agy_mock.call_count, 1)
+                record_mock.assert_any_call(conn, 10, 'SOC', 'Team B', 'Team A', matched=False)
+
+            # Second pass: already attempted
+            agy_mock.reset_mock()
+            with patch.object(updater, 'has_agy_start_time_attempted', return_value=True):
+                updater.update_live_scores(target_date=datetime.date(2026, 9, 5), conn=conn, sync_all=True, dry_run=True)
+                agy_mock.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

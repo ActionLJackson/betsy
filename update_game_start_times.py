@@ -765,24 +765,25 @@ def search_codex_web_fallback(home, away, sport, target_date, conn=None, transla
 
 
 def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
+    """
+    Fallback using agy CLI to search the web ONLY for the match association and exact start time.
+    Strictly forbidden from determining live scores. Runs ONE TIME per unassociated match.
+    """
     global _AGY_CONSECUTIVE_FAILURES, _AGY_DISABLED
 
     if _AGY_DISABLED:
         return None
 
     prompt = (
-        f"Search the web for the real {sport} match between '{home}' and '{away}' played on/around {target_date.strftime('%B %d, %Y')}. "
-        f"Provide the exact start time in US Eastern Time (EST/EDT), game final status and final score if finished, "
-        f"and the standard/canonical team names used on FlashScore, Sofascore, or ESPN.\n\n"
+        f"Search the web for the real {sport} match between '{home}' and '{away}' scheduled on/around {target_date.strftime('%B %d, %Y')}. "
+        f"Provide the exact start time in US Eastern Time (EST/EDT) "
+        f"and the standard/canonical team/player names used on FlashScore, Sofascore, or ESPN.\n\n"
         f"Reply ONLY in valid JSON with this exact format:\n"
         f"{{\n"
         f'  "matched": true,\n'
         f'  "date_est": "YYYY-MM-DD HH:MM",\n'
         f'  "home_standard": "Canonical Home Team Name",\n'
-        f'  "away_standard": "Canonical Away Team Name",\n'
-        f'  "is_final": true,\n'
-        f'  "home_score": 2,\n'
-        f'  "away_score": 1\n'
+        f'  "away_standard": "Canonical Away Team Name"\n'
         f"}}\n"
         f'If no such match exists on {target_date.strftime("%Y-%m-%d")}, reply ONLY: {{"matched": false}}'
     )
@@ -826,19 +827,6 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
 
                 home_std = (data.get("home_standard") or "").strip()
                 away_std = (data.get("away_standard") or "").strip()
-                is_fin = bool(data.get("is_final", False))
-                h_sc = data.get("home_score")
-                a_sc = data.get("away_score")
-                try:
-                    h_sc = int(h_sc) if h_sc is not None else None
-                except Exception:
-                    h_sc = None
-                try:
-                    a_sc = int(a_sc) if a_sc is not None else None
-                except Exception:
-                    a_sc = None
-
-                status_type = 'finished' if is_fin else 'scheduled'
 
                 if conn:
                     if home_std and home_std.lower() != home.strip().lower():
@@ -855,10 +843,11 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                     'home': home_std or home,
                     'away': away_std or away,
                     'dt_est': dt_est,
-                    'is_final': is_fin,
-                    'home_score': h_sc,
-                    'away_score': a_sc,
-                    'status_type': status_type,
+                    'start_time_confirmed': True,
+                    'is_final': False,
+                    'home_score': None,
+                    'away_score': None,
+                    'status_type': 'scheduled',
                     'raw_response': text
                 }
 
@@ -873,6 +862,10 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
                 'home': home,
                 'away': away,
                 'dt_est': dt_est,
+                'start_time_confirmed': True,
+                'is_final': False,
+                'home_score': None,
+                'away_score': None,
                 'status_type': 'scheduled',
                 'raw_response': text
             }

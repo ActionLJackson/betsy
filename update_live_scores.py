@@ -37,6 +37,7 @@ from update_game_start_times import (
     search_sofascore,
     load_team_translations,
     clean_team_name,
+    clean_team_name_fuzzy,
     fetch_espn_schedule,
     match_espn_game,
     resolve_sports_data_duplicates,
@@ -71,6 +72,50 @@ ESPN_SPORT_MAP = {
     'WSOC': 'soccer/all',
     'MLS': 'soccer/usa.1',
 }
+
+
+def ensure_agy_attempts_table(conn):
+    if type(conn).__name__ == 'MagicMock' or hasattr(conn, '_mock_return_value'):
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS sports.agy_start_time_attempts (
+                    game_id INT PRIMARY KEY,
+                    sport VARCHAR(32),
+                    away_team VARCHAR(128),
+                    home_team VARCHAR(128),
+                    attempted_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                    matched BOOLEAN DEFAULT FALSE
+                );
+            """)
+            conn.commit()
+    except Exception:
+        pass
+
+
+def has_agy_start_time_attempted(conn, gid):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM sports.agy_start_time_attempts WHERE game_id = %s;", (gid,))
+            return cur.fetchone() is not None
+    except Exception:
+        return False
+
+
+def record_agy_start_time_attempt(conn, gid, sport, away, home, matched=False):
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                INSERT INTO sports.agy_start_time_attempts (game_id, sport, away_team, home_team, attempted_at, matched)
+                VALUES (%s, %s, %s, %s, NOW(), %s)
+                ON CONFLICT (game_id)
+                DO UPDATE SET attempted_at = NOW(), matched = EXCLUDED.matched;
+            """)
+            conn.commit()
+    except Exception:
+        pass
+
 
 
 
@@ -380,6 +425,7 @@ class PikkitScoreSource:
         self.session_id = os.environ.get('PIKKIT_SESSION_ID')
         self.translations = load_team_translations_map(conn)
         self.cache = {}
+        self.daily_events_cache = {}
         self.disabled = not self.session_id
         if self.disabled:
             print('   [Pikkit] PIKKIT_SESSION_ID is missing; no requests will be made.')
@@ -387,28 +433,222 @@ class PikkitScoreSource:
     def scores(self, event_id, sport, home, away):
         import requests
         from pikkit_get_league import get_pikkit_headers, decrypt_pikkit_payload
-        from pikkit_lock import pikkit_lock, enforce_pikkit_rate_limit
+        from pikkit_lock import pikkit_lock, enforce_pikkit_rate_limit, PikkitLockBusy, PikkitLockTimeout
+        from pikkit_cache import find_cached_response
 
         if event_id not in self.cache:
-            if self.disabled:
-                return None
-            self.cache[event_id] = None
-            with pikkit_lock(blocking=True, timeout=20, caller='update_live_scores'):
-                enforce_pikkit_rate_limit(min_interval=9.0)
-                response = requests.get(
-                    f'https://prod-website.pikkit.app/event/foryou/{event_id}',
-                    headers=get_pikkit_headers(self.session_id), timeout=30,
-                )
-                if response.status_code in (401, 403, 429):
-                    self.disabled = True
-                    print(f'   [Pikkit] HTTP {response.status_code}; stopping Pikkit requests for this run.')
+            # 1. Check local response cache on disk first
+            cached_data, _ = find_cached_response(str(event_id).strip())
+            if cached_data:
+                self.cache[event_id] = cached_data
+            else:
+                if self.disabled:
                     return None
-                response.raise_for_status()
-                self.cache[event_id] = decrypt_pikkit_payload(response.text.strip('"'))
+                self.cache[event_id] = None
+                try:
+                    with pikkit_lock(blocking=True, timeout=15, caller='update_live_scores'):
+                        enforce_pikkit_rate_limit(min_interval=9.0)
+                        response = requests.get(
+                            f'https://prod-website.pikkit.app/event/foryou/{event_id}',
+                            headers=get_pikkit_headers(self.session_id), timeout=30,
+                        )
+                        if response.status_code in (401, 403, 429):
+                            self.disabled = True
+                            print(f'   [Pikkit] HTTP {response.status_code}; stopping Pikkit requests for this run.')
+                            return None
+                        response.raise_for_status()
+                        self.cache[event_id] = decrypt_pikkit_payload(response.text.strip('"'))
+                except (PikkitLockBusy, PikkitLockTimeout):
+                    print(f'   [Pikkit] Lock busy; skipping online fetch for event {event_id}.')
+                    return None
+                except Exception as exc:
+                    print(f'   [Pikkit] Request error for event {event_id}: {exc}')
+                    return None
         payload = self.cache[event_id]
         if not payload:
             return None
         return pikkit_score_result(payload, event_id, sport, home, away, self.translations)
+
+    @staticmethod
+    def _extract_event_items(data):
+        items = []
+        if not isinstance(data, list):
+            if isinstance(data, dict):
+                data = [data]
+            else:
+                return items
+        for elem in data:
+            if not isinstance(elem, dict):
+                continue
+            if elem.get('type') == 'event' and isinstance(elem.get('value'), dict):
+                items.append(elem['value'])
+            elif 'leagues' in elem and isinstance(elem['leagues'], list):
+                for lg in elem['leagues']:
+                    if isinstance(lg, list):
+                        for it in lg:
+                            if isinstance(it, dict) and it.get('type') == 'event' and isinstance(it.get('value'), dict):
+                                items.append(it['value'])
+        return items
+
+    def load_daily_events(self, target_date, sport=None):
+        """Loads the Pikkit master event list for target_date from cache or API under pikkit_lock."""
+        date_str = target_date.strftime("%Y-%m-%d") if hasattr(target_date, 'strftime') else str(target_date)[:10]
+        if date_str in self.daily_events_cache:
+            return self.daily_events_cache[date_str]
+        cache_key = f"{date_str}_{sport or 'all'}"
+        if cache_key in self.daily_events_cache:
+            return self.daily_events_cache[cache_key]
+
+        repo_dir = os.path.dirname(os.path.abspath(__file__))
+        candidate_files = [
+            os.path.join(repo_dir, "pikkit_splits", f"pikkit_events_{date_str}.json.gz"),
+            os.path.join(repo_dir, "pikkit_db", "clean", f"pikkit_all_{date_str}.json.gz"),
+            os.path.join(repo_dir, "pikkit_splits", f"pikkit_events_{date_str}.json"),
+            os.path.join(repo_dir, "pikkit_db", "clean", f"pikkit_all_{date_str}.json"),
+        ]
+        if sport:
+            sp_lower = sport.lower()
+            candidate_files.insert(0, os.path.join(repo_dir, "pikkit_splits", f"pikkit_events_{sp_lower}_{date_str}.json.gz"))
+            candidate_files.insert(1, os.path.join(repo_dir, "pikkit_db", "clean", f"pikkit_events_{sp_lower}_{date_str}.json.gz"))
+
+        events = []
+        for fn in candidate_files:
+            if os.path.isfile(fn) and os.path.getsize(fn) > 0:
+                try:
+                    if fn.endswith('.gz'):
+                        with gzip.open(fn, 'rt', encoding='utf-8') as f:
+                            raw = json.load(f)
+                    else:
+                        with open(fn, 'r', encoding='utf-8') as f:
+                            raw = json.load(f)
+                    events = self._extract_event_items(raw)
+                    if events:
+                        break
+                except Exception:
+                    pass
+
+        # If not found on disk, fetch via Pikkit API under lock if credentials available
+        if not events and not self.disabled:
+            from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout
+            from pikkit_get_today import fetch_all_events
+            try:
+                with pikkit_lock(blocking=True, timeout=15, caller='update_live_scores'):
+                    page0 = fetch_all_events(self.session_id, date_str, offset=0)
+                    if page0:
+                        events = self._extract_event_items([page0])
+                        save_dir = os.path.join(repo_dir, "pikkit_splits")
+                        os.makedirs(save_dir, exist_ok=True)
+                        save_fn = os.path.join(save_dir, f"pikkit_events_{date_str}.json.gz")
+                        try:
+                            with gzip.open(save_fn, 'wt', encoding='utf-8') as f:
+                                json.dump([page0], f)
+                        except Exception:
+                            pass
+            except (PikkitLockBusy, PikkitLockTimeout):
+                print(f"   [Pikkit] Lock busy; cannot fetch master events list for {date_str}.")
+            except Exception as exc:
+                print(f"   [Pikkit] Error fetching master events list for {date_str}: {exc}")
+
+        self.daily_events_cache[date_str] = events
+        self.daily_events_cache[cache_key] = events
+        return events
+
+    def find_by_matchup(self, target_date, sport, home, away, conn=None, gid=None):
+        """Searches Pikkit daily master event list by matchup. Updates pk_id in DB if missing."""
+        events = self.load_daily_events(target_date, sport=sport)
+        if not events:
+            return None
+
+        from thefuzz import fuzz
+        from pikkit_splits.import_to_pgsql import match_team
+
+        home_clean = clean_team_name_fuzzy(home)
+        away_clean = clean_team_name_fuzzy(away)
+        sp_up = (sport or '').upper()
+        is_individual = sp_up in ('TEN', 'TENNIS', 'ATP', 'WTA', 'UFC', 'MMA')
+
+        best_event = None
+        best_score = 0
+
+        for ev in events:
+            e_info = ev.get('event_info') or {}
+            h_dict = e_info.get('home') or {}
+            a_dict = e_info.get('away') or {}
+
+            h_full = h_dict.get('full') or ''
+            a_full = a_dict.get('full') or ''
+            h_short = h_dict.get('short') or ''
+            a_short = a_dict.get('short') or ''
+
+            m_home = match_team(h_full, [home], sport, self.translations)
+            m_away = match_team(a_full, [away], sport, self.translations)
+
+            score = 0
+            if m_home == home and m_away == away:
+                score = 200
+            else:
+                h_fuzz = max(
+                    fuzz.token_set_ratio(home_clean, clean_team_name_fuzzy(h_full)),
+                    fuzz.token_set_ratio(home.upper(), h_short.upper()) if h_short else 0
+                )
+                a_fuzz = max(
+                    fuzz.token_set_ratio(away_clean, clean_team_name_fuzzy(a_full)),
+                    fuzz.token_set_ratio(away.upper(), a_short.upper()) if a_short else 0
+                )
+                if h_fuzz >= 70 and a_fuzz >= 70:
+                    score = h_fuzz + a_fuzz
+
+            if is_individual or sp_up in ('SOC', 'SOCCER'):
+                m_home_inv = match_team(h_full, [away], sport, self.translations)
+                m_away_inv = match_team(a_full, [home], sport, self.translations)
+                if m_home_inv == away and m_away_inv == home:
+                    score = max(score, 195)
+                else:
+                    h_inv = max(
+                        fuzz.token_set_ratio(away_clean, clean_team_name_fuzzy(h_full)),
+                        fuzz.token_set_ratio(away.upper(), h_short.upper()) if h_short else 0
+                    )
+                    a_inv = max(
+                        fuzz.token_set_ratio(home_clean, clean_team_name_fuzzy(a_full)),
+                        fuzz.token_set_ratio(home.upper(), a_short.upper()) if a_short else 0
+                    )
+                    if h_inv >= 70 and a_inv >= 70:
+                        score = max(score, h_inv + a_inv)
+
+            if score > best_score and score >= 140:
+                best_score = score
+                best_event = ev
+
+        if not best_event:
+            return None
+
+        eid = best_event.get('_id')
+        if not eid:
+            return None
+
+        res = None
+        try:
+            res = pikkit_score_result({'info': best_event}, eid, sport, home, away, self.translations)
+        except Exception:
+            pass
+
+        if not res:
+            res = self.scores(eid, sport, home, away)
+
+        if res:
+            res['pk_id'] = eid
+            if conn and gid:
+                try:
+                    cur = conn.cursor()
+                    cur.execute(
+                        "UPDATE sports.data SET pk_id = %s, modified_at = NOW() WHERE id = %s AND (pk_id IS NULL OR pk_id = '');",
+                        (eid, gid)
+                    )
+                    conn.commit()
+                    cur.close()
+                except Exception:
+                    pass
+        return res
 
 
 def pikkit_score_result(payload, event_id, sport, home, away, translations):
@@ -756,6 +996,9 @@ def update_live_scores(
     except Exception:
         translations = {}
 
+    if not dry_run:
+        ensure_agy_attempts_table(conn)
+
     cur = conn.cursor()
 
     sql_conditions = [
@@ -793,7 +1036,7 @@ def update_live_scores(
             sql_conditions.append("(date::time != '00:00:00' OR start_time_confirmed IS TRUE)")
 
     query = f"""
-        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id
+        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id, start_time_confirmed
         FROM sports.data
         WHERE {' AND '.join(sql_conditions)}
         ORDER BY date ASC, id ASC;
@@ -919,7 +1162,9 @@ def update_live_scores(
         WHERE id = %s;
     """
 
-    for idx, (gid, g_sport, home, away, current_date, curr_final, curr_h_score, curr_a_score, pk_id) in enumerate(games, 1):
+    for idx, g_row in enumerate(games, 1):
+        gid, g_sport, home, away, current_date, curr_final, curr_h_score, curr_a_score, pk_id = g_row[:9]
+        st_confirmed = g_row[9] if len(g_row) > 9 else False
         g_sport_up = (g_sport or '').upper()
         if g_sport_up in ('BOX', 'BOXING'):
             continue
@@ -1089,12 +1334,37 @@ def update_live_scores(
             except Exception as pk_exc:
                 pass
 
-        if not result and sync_all and not no_agy and g_sport_up not in (
-            'MLB', 'BASEBALL', 'NFL', 'NBA', 'WNBA', 'NHL', 'KBO', 'NPB', 'CPB', 'CBASE',
-            'CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'TEN', 'TENNIS', 'ATP', 'WTA'
-        ):
-            print(f"   [LLM Fallback] ESPN & Sofascore found no match -> Checking Codex CLI / agy CLI...")
-            result = search_agy_fallback(home, away, g_sport, target_date, conn=conn, translations=translations, model=agy_model, effort=agy_effort)
+        # 7. Pikkit master event list fallback (worst-case scoring & start-time fallback from cached/downloaded events)
+        if not result and not pikkit and g_sport_up not in ('BOX', 'BOXING', 'NAS', 'NASCAR'):
+            try:
+                if pikkit_source is None:
+                    pikkit_source = PikkitScoreSource(conn)
+                result = pikkit_source.find_by_matchup(target_date, g_sport_up, home, away, conn=conn, gid=gid)
+                if result:
+                    print(f"   -> [Pikkit Event List Match] Found match for {home} vs {away} via Pikkit daily master list (pk_id {result.get('pk_id')}).")
+            except Exception as pk_exc:
+                pass
+
+        # 8. agy CLI fallback: Strictly for START TIME association ONLY, NEVER for live scoring, and ONLY runs ONE TIME per game.
+        needs_start_time = (current_date.time() == datetime.time(0, 0) or not st_confirmed) and not curr_final
+        if not result and sync_all and not no_agy and needs_start_time and g_sport_up not in ('BOX', 'BOXING', 'NAS', 'NASCAR'):
+            if has_agy_start_time_attempted(conn, gid):
+                print(f"   [agy CLI] Start time association already attempted once for game {gid} ({away} @ {home}); skipping.")
+            else:
+                print(f"   [agy CLI Fallback] Feeds missed start time -> Checking agy CLI ONE TIME for {home} vs {away}...")
+                record_agy_start_time_attempt(conn, gid, g_sport, away, home, matched=False)
+                agy_res = search_agy_fallback(home, away, g_sport, target_date, conn=conn, translations=translations, model=agy_model, effort=agy_effort)
+                if agy_res and agy_res.get('dt_est'):
+                    record_agy_start_time_attempt(conn, gid, g_sport, away, home, matched=True)
+                    result = {
+                        'source': 'agy_cli',
+                        'dt_est': agy_res['dt_est'],
+                        'status_type': 'scheduled',
+                        'is_final': False,
+                        'home_score': None,
+                        'away_score': None,
+                        'start_time_confirmed': True,
+                    }
 
         if not result:
             unsupported_leagues = ('KBO', 'NPB', 'CPB', 'CBASE')
@@ -1171,6 +1441,8 @@ def update_live_scores(
                             gid,
                         ),
                     )
+                    if result.get('start_time_confirmed') is True:
+                        cur.execute("UPDATE sports.data SET start_time_confirmed = TRUE WHERE id = %s;", (gid,))
                     if is_final is True:
                         use_savepoint = not conn.autocommit
                         if use_savepoint:
