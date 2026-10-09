@@ -490,13 +490,13 @@ def match_picks(use_llm=True, days=1):
     llm_matched_count = 0
     today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy & codex CLI on {len(remaining_unlinked)} unmatched past/current picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-3.8-flash, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
-        codex_path = shutil.which("codex", path=proc_env["PATH"]) or shutil.which("codex")
+        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-3.8-flash")
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -534,31 +534,11 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # 1) agy CLI method (low effort)
+            # agy CLI method (low effort on gemini-3.8-flash)
             if os.path.exists(agy_path):
                 try:
                     res = subprocess.run(
-                        [agy_path, "--print", prompt, "--dangerously-skip-permissions", "--effort=low"],
-                        stdin=subprocess.DEVNULL,
-                        capture_output=True,
-                        text=True,
-                        timeout=20,
-                        env=proc_env,
-                    )
-                    if res.returncode == 0 and res.stdout.strip():
-                        txt = res.stdout.strip()
-                        m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
-                        if m_id:
-                            mgid = int(m_id.group(1))
-                            llm_source = "agy"
-                except Exception as exc:
-                    print(f"   [agy Exception] {exc}")
-
-            # 2) codex CLI fallback (low effort gpt-5.6-luna)
-            if not mgid and os.path.exists(codex_path):
-                try:
-                    res = subprocess.run(
-                        [codex_path, "exec", "-m", "gpt-5.6-luna", "-c", "model_reasoning_effort=low", "--ephemeral", prompt],
+                        [agy_path, "--print", prompt, f"--model={llm_model}", "--effort=low", "--dangerously-skip-permissions"],
                         stdin=subprocess.DEVNULL,
                         capture_output=True,
                         text=True,
@@ -570,9 +550,9 @@ def match_picks(use_llm=True, days=1):
                         m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
                         if m_id:
                             mgid = int(m_id.group(1))
-                            llm_source = "codex (luna-5.6)"
+                            llm_source = f"agy ({llm_model})"
                 except Exception as exc:
-                    print(f"   [codex Exception] {exc}")
+                    print(f"   [agy Exception] {exc}")
 
             if mgid:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))
