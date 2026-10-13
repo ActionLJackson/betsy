@@ -85,9 +85,21 @@ def extract_gamecodes_from_selenium():
     """
     Parses all selenium/dk-*.all.html.gz files and maps:
     (date_str, norm_away, norm_home) -> gamecode
+    Uses a persistent disk cache keyed by file path and mtime to avoid re-parsing
+    120+ historical HTML split files on every run.
     """
+    cache_path = os.path.join(os.path.dirname(__file__), 'selenium', '.gamecodes_cache.json')
+    cache = {}
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, 'r', encoding='utf-8') as cf:
+                cache = json.load(cf)
+        except Exception:
+            cache = {}
+
     gamecode_map = {}
     files = sorted(glob.glob('selenium/dk-*.all.html.gz') + glob.glob('todays_splits/dk*.html*'))
+    cache_dirty = False
 
     for fpath in files:
         m_date = re.search(r'(\d{4}-\d{2}-\d{2})', fpath)
@@ -95,6 +107,19 @@ def extract_gamecodes_from_selenium():
         if not date_str:
             continue
 
+        try:
+            mtime = os.path.getmtime(fpath)
+        except OSError:
+            mtime = 0
+
+        cached_entry = cache.get(fpath)
+        if cached_entry and cached_entry.get('mtime') == mtime:
+            for away, home, gcode in cached_entry.get('mappings', []):
+                gamecode_map[(date_str, away, home)] = gcode
+            continue
+
+        cache_dirty = True
+        file_mappings = []
         try:
             if fpath.endswith('.gz'):
                 with gzip.open(fpath, 'rb') as f:
@@ -127,11 +152,25 @@ def extract_gamecodes_from_selenium():
                         gcode = btn_hist.get('data-gamecode')
 
                     if gcode:
-                        key = (date_str, norm_team(away), norm_team(home))
+                        n_away, n_home = norm_team(away), norm_team(home)
+                        key = (date_str, n_away, n_home)
                         gamecode_map[key] = gcode
+                        file_mappings.append((n_away, n_home, gcode))
                     i += 2
                     continue
             i += 1
+
+        cache[fpath] = {'mtime': mtime, 'mappings': file_mappings}
+
+    if cache_dirty:
+        try:
+            os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+            temp_cache = f"{cache_path}.tmp"
+            with open(temp_cache, 'w', encoding='utf-8') as cf:
+                json.dump(cache, cf)
+            os.replace(temp_cache, cache_path)
+        except Exception:
+            pass
 
     return gamecode_map
 
@@ -281,19 +320,34 @@ def match_picks(use_llm=True, days=1):
     print(f"Extracted {len(selenium_map)} gamecode mappings from selenium split files.")
 
     print("\nStep 2: Indexing games from sports.data...")
-    cur.execute("SELECT id, date::date, sport, away_team, home_team, dk_id FROM sports.data ORDER BY date DESC;")
-    sports_rows = cur.fetchall()
-
     gamecode_to_sports_id = {}
     sports_by_date_teams = {}
     sports_teams_only = {}
     sports_by_date_list = {}
+    existing_dkids = {}
+
+    if days and days <= 14:
+        cur.execute("""
+            SELECT id, date::date, sport, away_team, home_team, dk_id 
+            FROM sports.data 
+            WHERE date >= CURRENT_DATE - INTERVAL '14 days'
+            ORDER BY date DESC;
+        """)
+        sports_rows = cur.fetchall()
+        cur.execute("SELECT dk_id, id FROM sports.data WHERE dk_id IS NOT NULL AND dk_id != '';")
+        for dkid, gid in cur.fetchall():
+            gamecode_to_sports_id[dkid] = gid
+            existing_dkids[gid] = dkid
+    else:
+        cur.execute("SELECT id, date::date, sport, away_team, home_team, dk_id FROM sports.data ORDER BY date DESC;")
+        sports_rows = cur.fetchall()
 
     for r in sports_rows:
         gid, gdate, sport, away, home, dkid = r
         d_str = str(gdate)
         if dkid:
             gamecode_to_sports_id[dkid] = gid
+            existing_dkids[gid] = dkid
 
         na, nh = norm_team(away), norm_team(home)
         sports_by_date_teams[(d_str, na, nh)] = gid
@@ -306,6 +360,7 @@ def match_picks(use_llm=True, days=1):
         sports_by_date_list[d_str].append(r)
 
     # Map selenium gamecodes to sports.data IDs
+    updates = []
     for (d_str, na, nh), gcode in selenium_map.items():
         gid = None
         if (d_str, na, nh) in sports_by_date_teams:
@@ -317,8 +372,14 @@ def match_picks(use_llm=True, days=1):
                     break
         if gid:
             gamecode_to_sports_id[gcode] = gid
-            # Also update sports.data.dk_id if null
-            cur.execute("UPDATE sports.data SET dk_id = %s WHERE id = %s AND (dk_id IS NULL OR dk_id = '');", (gcode, gid))
+            if not existing_dkids.get(gid):
+                updates.append((gcode, gid))
+                existing_dkids[gid] = gcode
+
+    if updates:
+        from psycopg2.extras import execute_batch
+        execute_batch(cur, "UPDATE sports.data SET dk_id = %s WHERE id = %s AND (dk_id IS NULL OR dk_id = '');", updates)
+        print(f"Updated {len(updates)} game(s) with new dk_id in sports.data.")
 
     print(f"Mapped {len(gamecode_to_sports_id)} VSiN gamecodes to sports.data IDs.")
 

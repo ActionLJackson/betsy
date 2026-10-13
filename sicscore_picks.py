@@ -641,6 +641,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
         post_time_iso = post.get("iso_time") or dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
 
         inserted_count = 0
+        unlinked_count = 0
         for p in picks:
             pick_text = p.get("pick_text", "").strip()
             if not pick_text:
@@ -661,18 +662,21 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
                     sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id)
             """, (mid, vs_game_id, pick_text, sport, is_prop, sports_data_id, post_time_iso))
             inserted_count += 1
+            if sports_data_id is None or sports_data_id == 0:
+                unlinked_count += 1
             print(f"  Recorded pick in temp.picks [mid={mid}, sports_data_id={sports_data_id}]: {pick_text}")
 
         cur.close()
         conn.close()
 
-        # Automatically link any unlinked DrChao picks to games in sports.data
-        try:
-            from backfill_vsin_game_links import match_picks
-            print("[sicscore] Linking DrChao picks to sports.data...")
-            match_picks(use_llm=True, days=7)
-        except Exception as link_exc:
-            print(f"[sicscore] Warning during game link match: {link_exc}")
+        # Automatically link any unlinked DrChao picks if not resolved above
+        if unlinked_count > 0:
+            try:
+                from backfill_vsin_game_links import match_picks
+                print(f"[sicscore] Linking {unlinked_count} unlinked DrChao pick(s) to sports.data...")
+                match_picks(use_llm=True, days=2)
+            except Exception as link_exc:
+                print(f"[sicscore] Warning during game link match: {link_exc}")
 
         return inserted_count
     except Exception as db_exc:
