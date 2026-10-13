@@ -480,7 +480,7 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
 
     try:
         res = subprocess.run(
-            [agy_path, "--print", prompt, "--model", "gemini-3.8-flash", "--effort=low", "--dangerously-skip-permissions"],
+            [agy_path, "--print", prompt, "--model", "gemini-4-argon", "--effort=low", "--dangerously-skip-permissions"],
             capture_output=True,
             text=True,
             timeout=30,

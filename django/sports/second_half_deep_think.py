@@ -581,7 +581,7 @@ def summarize_with_agy(analysis_text, matchup):
                 agy,
                 "--print",
                 prompt,
-                "--model=gemini-3.8-flash",
+                "--model=gemini-4-argon",
                 "--mode=plan",
                 "--sandbox",
                 "--effort=low",

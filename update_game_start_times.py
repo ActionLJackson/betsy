@@ -760,11 +760,11 @@ def find_codex_binary():
 
 
 def search_codex_web_fallback(home, away, sport, target_date, conn=None, translations=None):
-    # Disabled: using agy CLI with gemini-3.8-flash (low effort) exclusively
+    # Disabled: using agy CLI with gemini-4-argon (low effort) exclusively
     return None
 
 
-def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-3.8-flash", effort="low"):
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-argon", effort="low"):
     """
     Fallback using agy CLI to search the web ONLY for the match association and exact start time.
     Strictly forbidden from determining live scores. Runs ONE TIME per unassociated match.
@@ -1219,7 +1219,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback")
-    parser.add_argument("--agy-model", type=str, default="gemini-3.8-flash", help="Model for agy CLI fallback (default: gemini-3.8-flash)")
+    parser.add_argument("--agy-model", type=str, default="gemini-4-argon", help="Model for agy CLI fallback (default: gemini-4-argon)")
     parser.add_argument("--agy-effort", type=str, default="low", help="Reasoning effort for agy CLI fallback (default: low)")
     args = parser.parse_args()
 

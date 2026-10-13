@@ -551,13 +551,13 @@ def match_picks(use_llm=True, days=1):
     llm_matched_count = 0
     today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-3.8-flash, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-argon, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
-        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-3.8-flash")
+        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-argon")
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -595,7 +595,7 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # agy CLI method (low effort on gemini-3.8-flash)
+            # agy CLI method (low effort on gemini-4-argon)
             if os.path.exists(agy_path):
                 try:
                     res = subprocess.run(

@@ -905,7 +905,7 @@ def update_live_scores(
     sync_all=False,
     no_agy=False,
     include_tomorrow=False,
-    agy_model="gemini-3.8-flash",
+    agy_model="gemini-4-argon",
     agy_effort="low",
     check_yesterday=True,
 ):
@@ -1564,7 +1564,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback.")
-    parser.add_argument("--agy-model", default="gemini-3.8-flash", help="Model for agy CLI fallback (default: gemini-3.8-flash).")
+    parser.add_argument("--agy-model", default="gemini-4-argon", help="Model for agy CLI fallback (default: gemini-4-argon).")
     parser.add_argument("--agy-effort", default="low", help="Effort for agy CLI fallback (default: low).")
     args = parser.parse_args()
 

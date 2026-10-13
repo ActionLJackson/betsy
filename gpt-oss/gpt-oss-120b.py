@@ -10,7 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 DEFAULT_MODEL = os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)")
-BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.1-pro")
+BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.8-flash")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -171,8 +171,8 @@ def build_agy_cmd(agy_bin, input_text, model):
         "--dangerously-skip-permissions",
     ]
     m_lower = model.lower()
-    # agy requires --effort (e.g. high/low) for models like gemini-3.1-pro unless a suffix like -high is present
-    if any(base in m_lower for base in ("gemini-3.", "gemini-3-")):
+    # agy requires --effort (e.g. high/low) for models like gemini-4-argon / gemini-3.8-flash unless a suffix like -high is present
+    if any(base in m_lower for base in ("gemini-3.", "gemini-3-", "gemini-4-")):
         if not any(suffix in m_lower for suffix in ("-high", "-medium", "-low")):
             effort = os.environ.get("GEMINI_EFFORT", "high")
             cmd.extend(["--model", model, "--effort", effort])

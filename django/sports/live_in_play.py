@@ -398,7 +398,7 @@ def _execute_cli_model(provider, prompt, game_data=None):
 
         # Provider specific flags / model overrides
         if provider == "gemini_38":
-            env["AGY_MODEL"] = "gemini-3.7-flash"
+            env["AGY_MODEL"] = "gemini-3.8-flash"
             env["AGY_EFFORT"] = "high"
         elif provider == "gpt_sol_56":
             env["OPENAI_MODEL"] = "gpt-5.6-sol"
