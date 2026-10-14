@@ -45,9 +45,6 @@
                     <a href="https://beta2.gpt-bet.com{{ request.path }}" data-beta-set-theme="medium" class="beta-switch-btn {% if beta_theme == 'medium' %}is-active{% endif %}" title="beta2.gpt-bet.com — Slate Twilight Medium">
                         🌗 Medium <span style="opacity: 0.6; font-size: 0.64rem;">(beta2)</span>
                     </a>
-                    <a href="https://beta3.gpt-bet.com{{ request.path }}" data-beta-set-theme="light" class="beta-switch-btn {% if beta_theme == 'light' %}is-active{% endif %}" title="beta3.gpt-bet.com — Daylight Editorial Light">
-                        ☀️ Light <span style="opacity: 0.6; font-size: 0.64rem;">(beta3)</span>
-                    </a>
                 </div>
                 <!-- Model Scoring Switcher (LLM vs Splits Sniper 4-Model Ensemble) -->
                 <div class="beta-switch-group" role="group" aria-label="Model Scoring Mode">
@@ -174,8 +171,7 @@
     (function() {
         const THEME_META = {
             dark: { badge: "🌑 Option 1: Obsidian Pro (Dark)", icon: "🌑" },
-            medium: { badge: "🌗 Option 2: Slate Twilight (Medium)", icon: "🌗" },
-            light: { badge: "☀️ Option 3: Daylight Editorial (Light)", icon: "☀️" }
+            medium: { badge: "🌗 Option 2: Slate Twilight (Medium)", icon: "🌗" }
         };
 
         function setBetaTheme(theme, persistCookie) {
@@ -225,7 +221,7 @@
         const mobileCycleBtn = document.getElementById("mobile-cycle-theme-btn");
         if (mobileCycleBtn) {
             mobileCycleBtn.addEventListener("click", function() {
-                const order = ["dark", "medium", "light"];
+                const order = ["dark", "medium"];
                 const current = document.body.getAttribute("data-beta-theme") || "dark";
                 const next = order[(order.indexOf(current) + 1) % order.length];
                 setBetaTheme(next, true);
@@ -270,10 +266,20 @@
                     (data.candidates || []).forEach(cand => {
                         const statusColor = cand.is_strong ? '#10b981' : (cand.is_lean ? '#38bdf8' : '#94a3b8');
                         const statusText = cand.is_strong ? '🔥 STRONG SNIPER SIGNAL (≥ ' + cand.thresh_pct + '%)' : (cand.is_lean ? '⚡ SNIPER LEAN (58%–' + cand.thresh_pct + '%)' : '⏸️ PASS (< 58%)');
+                        const sidePillBg = cand.bet_side === 'HOME' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(56, 189, 248, 0.2)';
+                        const sidePillColor = cand.bet_side === 'HOME' ? '#34d399' : '#38bdf8';
                         html += '<div style="background: var(--card-inner); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.85rem; margin-bottom: 0.75rem;">';
                         html += '<div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">';
-                        html += '<div><span style="font-size: 0.68rem; font-weight: 800; text-transform: uppercase; color: var(--muted);">' + cand.market_label + ' Target</span>';
-                        html += '<div style="font-size: 0.98rem; font-weight: 800; color: var(--text);">🎯 ' + cand.pick_display + '</div></div>';
+                        html += '<div><span style="font-size: 0.68rem; font-weight: 800; text-transform: uppercase; color: var(--muted);">' + cand.market_label + ' — Sharp Consensus Side</span>';
+                        html += '<div style="font-size: 0.98rem; font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem;">';
+                        if (cand.bet_side) {
+                            html += '<span style="font-size: 0.68rem; padding: 2px 6px; border-radius: 4px; background: ' + sidePillBg + '; color: ' + sidePillColor + '; border: 1px solid ' + sidePillColor + ';">' + cand.bet_side + '</span>';
+                        }
+                        html += '<span>🎯 ' + cand.pick_display + '</span></div>';
+                        if (cand.side_reason) {
+                            html += '<div style="font-size: 0.72rem; color: var(--muted); margin-top: 0.15rem;">' + cand.side_reason + '</div>';
+                        }
+                        html += '</div>';
                         html += '<div style="text-align: right;">';
                         html += '<div style="font-size: 1.05rem; font-weight: 900; color: ' + statusColor + ';">' + cand.prob_pct + '% <span style="font-size: 0.78rem; opacity: 0.85;">(' + cand.score_10 + '/10)</span></div>';
                         html += '<div style="font-size: 0.68rem; font-weight: 800; color: ' + statusColor + ';">' + statusText + '</div>';

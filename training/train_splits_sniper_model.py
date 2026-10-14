@@ -429,19 +429,18 @@ def train_and_evaluate_models(df, market_type="ml"):
 def predict_single_game(game_id, model_bundle=None):
     """
     Run instant Sniper Model inference on a single game ID.
-    Outputs calibrated probability, Confidence Score, Action (BET vs PASS), and unit sizing.
+    Outputs the exact side ([HOME] vs [AWAY]), team name, line/odds, calibrated probability
+    across all 4 models, Confidence Score, Action (BET vs PASS), and unit sizing.
     """
     cur = real_conn.cursor()
     cur.execute("""
         SELECT
-            d.id, d.sport, d.date, d.away_team, d.home_team,
-            d.wager_sum, d.total_wagered_pk, d.num_bets_pk,
-            d.lm_spread_change_pk, d.lm_total_change_pk, d.lm_ml_change_pk,
-            d.tickets_dk, d.cash_dk, d.tickets_circa, d.cash_circa,
-            d.line_moneyline_dk, d.close_ml_pk, d.close_ml,
+            d.*,
             f.velocity_sp_gap_2h, f.velocity_sp_gap_30m, f.accel_sp_gap,
+            f.velocity_ml_gap_2h, f.velocity_ml_gap_30m, f.accel_ml_gap,
             f.divergence_circa_dk_sp_cash, f.divergence_circa_dk_sp_tix,
-            f.rlm_force_sp, f.whale_flip_sp, f.is_steam_move_sp
+            f.rlm_force_sp, f.rlm_force_ml,
+            f.whale_flip_sp, f.whale_flip_ml, f.is_steam_move_sp
         FROM sports.data d
         LEFT JOIN sports.splits_features f ON d.id = f.game_id
         WHERE d.id = %s;
@@ -456,9 +455,10 @@ def predict_single_game(game_id, model_bundle=None):
     g = dict(zip(cols, row))
     cur.close()
 
-    sport = str(g["sport"]).upper()
-    away = g["away_team"]
-    home = g["home_team"]
+    norm = normalize_board_row(g)
+    sport = str(g.get("sport") or "").upper().strip()
+    away = norm.get("away_team") or g.get("away_team") or "Away"
+    home = norm.get("home_team") or g.get("home_team") or "Home"
     date_str = g["date"].strftime("%Y-%m-%d %I:%M %p") if g.get("date") else "Unknown"
 
     vol = max(float(g.get("wager_sum") or 0.0), float(g.get("total_wagered_pk") or 0.0))
@@ -466,29 +466,104 @@ def predict_single_game(game_id, model_bundle=None):
     num_bets = int(g.get("num_bets_pk") or 0)
     avg_bet_size = vol / num_bets if num_bets > 0 else 0.0
 
-    print("\n" + "=" * 70)
+    print("\n" + "=" * 74)
     print(f"🎯 BETSY SNIPER INFERENCE: Game #{game_id}")
-    print(f"Matchup : [{sport}] {away} @ {home} ({date_str})")
-    print(f"Volume  : ${vol:,.0f} (Log: {log_vol:.2f}, Avg Bet: ${avg_bet_size:.1f})")
-    print("=" * 70)
+    print(f"Matchup : [{sport}] {away} (AWAY) @ {home} (HOME) ({date_str})")
+    print(f"Volume  : ${vol:,.0f} (Log: {log_vol:.2f}, Avg Bet: ${avg_bet_size:.1f}, Bets: {num_bets})")
+    print("=" * 74)
 
-    # If model_bundle not provided, load from disk if available
-    if model_bundle is None:
-        model_path = Path("models/sniper_model.pkl")
-        if model_path.exists():
+    repo_root = Path(__file__).resolve().parent.parent
+    bundles_to_run = []
+    if model_bundle is not None:
+        m_type = model_bundle.get("market_type", "ml")
+        bundles_to_run.append((m_type, model_bundle))
+    else:
+        for m_type, fname in (("spread", "models/sniper_model_spread.pkl"), ("ml", "models/sniper_model.pkl")):
+            for base in (Path("."), repo_root, Path("/home/ubuntu/git/betsy")):
+                cand = base / fname
+                if cand.exists():
+                    try:
+                        with open(cand, "rb") as f:
+                            bundles_to_run.append((m_type, pickle.load(f)))
+                        break
+                    except Exception as e:
+                        print(f"⚠️ Could not load {cand}: {e}")
+
+    if not bundles_to_run:
+        print("⚠️ No trained Sniper model bundles found in models/.")
+        return
+
+    for m_type, bundle in bundles_to_run:
+        target_key = "moneyline" if m_type == "ml" else "spread"
+        market_label = "MONEYLINE" if m_type == "ml" else "SPREAD"
+        mkt = next((m for m in norm.get("markets", []) if m.get("key") == target_key), None)
+        if not mkt or not mkt.get("sharp_pick") or mkt.get("combined_gap") is None:
+            print(f"[{market_label} MARKET] No directional sharp split gap available yet.")
+            print("-" * 74)
+            continue
+
+        sharp = mkt["sharp_pick"]  # "home" or "away"
+        bet_side = "HOME" if sharp == "home" else "AWAY"
+        bet_team = home if sharp == "home" else away
+        src_cnt = int(mkt.get("source_count") or 0)
+        sources = mkt.get("sources") or []
+        raw_comb_gap = float(mkt.get("combined_gap") or 0.0)
+        gap = abs(raw_comb_gap)
+        avg_gap = gap / src_cnt if src_cnt > 0 else gap
+
+        # Resolve odds/line for the recommended side
+        dk_away = g.get("line_moneyline_dk")
+        pk_home = g.get("close_ml_pk") or g.get("close_ml")
+        away_odds, home_odds = None, None
+        if dk_away is not None:
             try:
-                with open(model_path, "rb") as f:
-                    model_bundle = pickle.load(f)
-            except Exception as e:
-                print(f"⚠️ Could not load {model_path}: {e}")
+                away_odds = float(dk_away)
+                home_odds = -(away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
+            except Exception:
+                pass
+        elif pk_home is not None and pk_home != 0:
+            try:
+                home_odds = float(pk_home)
+                away_odds = -(home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
+            except Exception:
+                pass
+        pick_odds = home_odds if sharp == "home" else away_odds
+        is_underdog = 1.0 if (m_type == "ml" and pick_odds is not None and pick_odds > 0) else 0.0
 
-    # If trained model provided or loaded, run inference
-    if model_bundle:
-        xgb_model = model_bundle["models"]["XGBoost Gradient Boosting"][0]
-        # Construct feature vector
+        line_display = ""
+        if m_type == "spread":
+            raw_line = mkt.get("line")
+            if raw_line is not None:
+                try:
+                    side_sp = float(raw_line) if sharp == "home" else -float(raw_line)
+                    line_display = "PK" if side_sp == 0 else (f"{int(side_sp):+d}" if side_sp.is_integer() else f"{side_sp:+.1f}")
+                except Exception:
+                    line_display = str(mkt.get("raw_line_label") or "")
+        else:
+            if pick_odds is not None:
+                line_display = f"ML ({int(round(pick_odds)):+d})"
+            else:
+                line_display = "ML"
+
+        valid_tickets = [s["tickets"] for s in sources if s.get("tickets") is not None]
+        avg_tix_home = sum(valid_tickets) / len(valid_tickets) if valid_tickets else 50.0
+        sharp_tickets = avg_tix_home if sharp == "home" else (100.0 - avg_tix_home)
+
+        lm_ml = float(g.get("lm_ml_change_pk") or 0.0)
+        lm_sp = float(g.get("lm_spread_change_pk") or 0.0)
+        sharp_ml_lm = -lm_ml if sharp == "home" else lm_ml
+        sharp_sp_lm = -lm_sp if sharp == "home" else lm_sp
+
         feat_dict = {c: 0.0 for c in FEATURE_COLUMNS}
+        feat_dict["gap"] = gap
+        feat_dict["avg_gap"] = avg_gap
+        feat_dict["source_count"] = float(src_cnt)
+        feat_dict["sharp_tickets"] = float(sharp_tickets)
+        feat_dict["sharp_ml_lm"] = sharp_ml_lm
+        feat_dict["sharp_sp_lm"] = sharp_sp_lm
         feat_dict["log_volume"] = log_vol
-        feat_dict["num_bets"] = num_bets
+        feat_dict["vol_ratio"] = vol / 35000.0
+        feat_dict["num_bets"] = float(num_bets)
         feat_dict["avg_bet_size"] = avg_bet_size
         feat_dict["div_circa_dk_cash"] = float(g.get("divergence_circa_dk_sp_cash") or 0.0)
         feat_dict["div_circa_dk_tix"] = float(g.get("divergence_circa_dk_sp_tix") or 0.0)
@@ -496,22 +571,46 @@ def predict_single_game(game_id, model_bundle=None):
         feat_dict["velocity_30m"] = float(g.get("velocity_sp_gap_30m") or 0.0)
         feat_dict["acceleration"] = float(g.get("accel_sp_gap") or 0.0)
         feat_dict["rlm_force"] = float(g.get("rlm_force_sp") or 0.0)
-        feat_dict["whale_flip"] = int(g.get("whale_flip_sp") or 0)
-        feat_dict["steam_move"] = int(g.get("is_steam_move_sp") or 0)
-        feat_dict[f"is_{sport.lower()}"] = 1.0
+        feat_dict["whale_flip"] = float(g.get("whale_flip_sp") or 0)
+        feat_dict["steam_move"] = float(g.get("is_steam_move_sp") or 0)
+        feat_dict["is_underdog"] = is_underdog
+        if f"is_{sport.lower()}" in feat_dict:
+            feat_dict[f"is_{sport.lower()}"] = 1.0
 
-        feat_df = pd.DataFrame([feat_dict])[FEATURE_COLUMNS]
-        prob = float(xgb_model.predict_proba(feat_df)[:, 1][0])
-        thresh = model_bundle.get("best_sniper_thresh", 0.65)
+        feat_cols = bundle.get("feature_columns", FEATURE_COLUMNS)
+        feat_df = pd.DataFrame([feat_dict])[feat_cols].fillna(0.0)
+        scaler = bundle.get("scaler")
+        X_scaled = scaler.transform(feat_df) if scaler is not None else feat_df.values
 
-        action = "🎯 BET_STRONG" if prob >= thresh else "✋ PASS (Low Confidence)"
-        unit_size = "2.0 Units" if prob >= 0.75 else ("1.0 Unit" if prob >= thresh else "0.0 Units")
+        models_dict = bundle.get("models", {})
+        xgb_m = models_dict.get("XGBoost Gradient Boosting", (None,))[0]
+        rf_m = models_dict.get("Random Forest", (None,))[0]
+        dt_m = models_dict.get("Decision Tree", (None,))[0]
+        knn_m = models_dict.get("K-Nearest Neighbors (KNN)", (None,))[0]
 
-        print(f"Calibrated Confidence : {prob*100:5.1f}%")
-        print(f"Sniper Threshold      : {thresh*100:5.1f}%")
-        print(f"Recommended Action    : {action}")
-        print(f"Position Sizing       : {unit_size}")
-        print("=" * 70)
+        prob = float(xgb_m.predict_proba(feat_df)[:, 1][0]) if xgb_m is not None else 0.5
+        rf_p = float(rf_m.predict_proba(feat_df)[:, 1][0]) if rf_m is not None else prob
+        dt_p = float(dt_m.predict_proba(feat_df)[:, 1][0]) if dt_m is not None else prob
+        knn_p = float(knn_m.predict_proba(X_scaled)[:, 1][0]) if knn_m is not None else prob
+        mix_p = 0.45 * prob + 0.25 * rf_p + 0.15 * dt_p + 0.15 * knn_p
+        thresh = float(bundle.get("best_sniper_thresh", 0.65))
+
+        pick_str = f"[{bet_side}] {bet_team} {line_display}".strip()
+        action = f"🎯 BET_STRONG → {pick_str}" if prob >= thresh else f"✋ PASS on {pick_str} (Low Confidence)"
+        unit_size = "2.0 Units" if prob >= max(thresh, 0.75) else ("1.0 Unit" if prob >= thresh else "0.0 Units")
+
+        print(f"[{market_label} MARKET] 👉 RECOMMENDED SIDE TO BET: {pick_str}")
+        print(f"  • Why this side?            : Sharp Cash% > Ticket% on {bet_side} ({bet_team}) — Combined Gap {raw_comb_gap:+.0f}% across {src_cnt} book(s)")
+        print(f"  • XGBoost Confidence        : {prob*100:5.1f}%  (Sniper Score: {prob*10.0:.1f}/10)")
+        print(f"  • Random Forest Confidence  : {rf_p*100:5.1f}%")
+        print(f"  • Decision Tree Confidence  : {dt_p*100:5.1f}%")
+        print(f"  • KNN Confidence            : {knn_p*100:5.1f}%")
+        print(f"  • 4-Model Mixture Consensus : {mix_p*100:5.1f}%")
+        print(f"  • Sniper Threshold          : {thresh*100:5.1f}%")
+        print(f"  • Recommended Action        : {action}")
+        print(f"  • Position Sizing           : {unit_size}")
+        print("-" * 74)
+
 
 
 def main():

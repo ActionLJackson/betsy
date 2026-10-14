@@ -1,10 +1,9 @@
 /* ==========================================================================
-   BETSY BETA REDESIGN & THEME SYSTEM (Dark / Medium / Light + Mobile UX)
+   BETSY BETA REDESIGN & THEME SYSTEM (Dark / Medium + Mobile UX)
    Subdomains:
      - beta.gpt-bet.com  (Beta Hub + Switcher)
      - beta1.gpt-bet.com (Option 1: Dark   — "Obsidian Pro")
      - beta2.gpt-bet.com (Option 2: Medium — "Slate Twilight")
-     - beta3.gpt-bet.com (Option 3: Light  — "Daylight Editorial")
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -68,37 +67,6 @@ body[data-beta-theme="medium"] {
     --sniper-border: rgba(45, 212, 191, 0.48);
     --shadow: 0 12px 28px rgba(9, 13, 22, 0.28);
     --topbar-bg: rgba(27, 35, 51, 0.92);
-}
-
-body[data-beta-theme="light"] {
-    --bg: #f1f5f9;
-    --bg-gradient: radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.08), transparent 32%),
-                   radial-gradient(circle at 85% 0%, rgba(59, 130, 246, 0.08), transparent 30%),
-                   linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
-    --panel: #ffffff;
-    --panel-strong: #f8fafc;
-    --panel-soft: #f1f5f9;
-    --card-bg: #ffffff;
-    --card-inner: #f8fafc;
-    --card-hover: #f1f5f9;
-    --border: #cbd5e1;
-    --border-strong: #94a3b8;
-    --text: #0f172a;
-    --text-secondary: #1e293b;
-    --muted: #475569;
-    --green: #059669;
-    --green-soft: rgba(5, 150, 105, 0.12);
-    --red: #dc2626;
-    --red-soft: rgba(220, 38, 38, 0.10);
-    --amber: #d97706;
-    --blue: #2563eb;
-    --purple: #7c3aed;
-    --sniper-accent: #0284c7;
-    --sniper-bg: rgba(2, 132, 199, 0.10);
-    --sniper-border: rgba(2, 132, 199, 0.38);
-    --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
-    --topbar-bg: rgba(255, 255, 255, 0.94);
-    color-scheme: light;
 }
 
 /* Apply theme background & base typography */
@@ -262,19 +230,6 @@ body[data-beta-theme] .topbar {
     color: var(--muted);
 }
 
-body[data-beta-theme="light"] .sniper-chip-strong {
-    background: linear-gradient(135deg, rgba(2, 132, 199, 0.14), rgba(5, 150, 105, 0.14));
-    border-color: #0284c7;
-    color: #0369a1;
-    box-shadow: 0 2px 6px rgba(2, 132, 199, 0.15);
-}
-
-body[data-beta-theme="light"] .sniper-chip-lean {
-    background: rgba(37, 99, 235, 0.10);
-    border-color: rgba(37, 99, 235, 0.35);
-    color: #1d4ed8;
-}
-
 /* Scoring Mode Visibility Toggles */
 body[data-beta-scoring="sniper"] [data-llm-score-element] {
     display: none !important;
@@ -398,143 +353,7 @@ body[data-beta-theme="medium"] .sort-pill-btn.is-active {
 }
 
 /* --------------------------------------------------------------------------
-   5. LIGHT THEME ("Daylight Editorial" - beta3) COMPREHENSIVE OVERRIDES
-   -------------------------------------------------------------------------- */
-body[data-beta-theme="light"] .brand-text strong,
-body[data-beta-theme="light"] h1,
-body[data-beta-theme="light"] h2,
-body[data-beta-theme="light"] h3,
-body[data-beta-theme="light"] .team-line strong {
-    color: #0f172a !important;
-}
-
-body[data-beta-theme="light"] .brand-mark {
-    background: linear-gradient(135deg, #059669, #0284c7) !important;
-    color: #ffffff !important;
-}
-
-body[data-beta-theme="light"] .board-filter-bar,
-body[data-beta-theme="light"] .board-shell,
-body[data-beta-theme="light"] .metric-card,
-body[data-beta-theme="light"] .provider-card,
-body[data-beta-theme="light"] .detail-header,
-body[data-beta-theme="light"] .detail-section,
-body[data-beta-theme="light"] .snapshot-strip,
-body[data-beta-theme="light"] .archived-snapshot {
-    background: #ffffff !important;
-    border-color: #cbd5e1 !important;
-    color: #0f172a !important;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
-}
-
-/* Override dark inline styles inside board & picks in Light Mode */
-body[data-beta-theme="light"] [style*="background: #1e293b"],
-body[data-beta-theme="light"] [style*="background:#1e293b"],
-body[data-beta-theme="light"] [style*="background: rgba(30, 41, 59"],
-body[data-beta-theme="light"] [style*="background: rgba(15, 23, 42"] {
-    background: #ffffff !important;
-    border-color: #cbd5e1 !important;
-    color: #0f172a !important;
-}
-
-body[data-beta-theme="light"] [style*="background: #0f172a"],
-body[data-beta-theme="light"] [style*="background:#0f172a"] {
-    background: #f8fafc !important;
-    border-color: #cbd5e1 !important;
-    color: #0f172a !important;
-}
-
-body[data-beta-theme="light"] [style*="color: #f8fafc"],
-body[data-beta-theme="light"] [style*="color:#f8fafc"],
-body[data-beta-theme="light"] [style*="color: #e2e8f0"],
-body[data-beta-theme="light"] [style*="color: #fff"] {
-    color: #0f172a !important;
-}
-
-body[data-beta-theme="light"] [style*="color: #cbd5e1"],
-body[data-beta-theme="light"] [style*="color: #94a3b8"] {
-    color: #475569 !important;
-}
-
-body[data-beta-theme="light"] .sport-card-btn,
-body[data-beta-theme="light"] .date-pill-btn,
-body[data-beta-theme="light"] .sort-pill-btn {
-    background: #f8fafc !important;
-    border: 1px solid #cbd5e1 !important;
-    color: #334155 !important;
-}
-
-body[data-beta-theme="light"] .sport-card-btn:hover,
-body[data-beta-theme="light"] .date-pill-btn:hover,
-body[data-beta-theme="light"] .sort-pill-btn:hover {
-    background: #f1f5f9 !important;
-    border-color: #94a3b8 !important;
-    color: #0f172a !important;
-}
-
-body[data-beta-theme="light"] .sport-card-btn.is-active,
-body[data-beta-theme="light"] .date-pill-btn.is-active,
-body[data-beta-theme="light"] .sort-pill-btn.is-active {
-    background: rgba(5, 150, 105, 0.12) !important;
-    border-color: #059669 !important;
-    color: #065f46 !important;
-    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.15) !important;
-}
-
-body[data-beta-theme="light"] .date-pill-btn.is-active span,
-body[data-beta-theme="light"] .sport-card-btn.is-active span {
-    color: #065f46 !important;
-}
-
-body[data-beta-theme="light"] .board-table th {
-    background: #f1f5f9 !important;
-    color: #334155 !important;
-    border-bottom: 1px solid #cbd5e1 !important;
-}
-
-body[data-beta-theme="light"] .board-table td {
-    border-bottom: 1px solid #e2e8f0 !important;
-}
-
-body[data-beta-theme="light"] .source-pill,
-body[data-beta-theme="light"] .pill,
-body[data-beta-theme="light"] .market-line-pill {
-    background: #f1f5f9 !important;
-    border-color: #cbd5e1 !important;
-    color: #1e293b !important;
-}
-
-body[data-beta-theme="light"] .gap-positive {
-    color: #059669 !important;
-}
-
-body[data-beta-theme="light"] .gap-negative {
-    color: #dc2626 !important;
-}
-
-body[data-beta-theme="light"] select,
-body[data-beta-theme="light"] input[type="search"],
-body[data-beta-theme="light"] input[type="text"] {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-}
-
-body[data-beta-theme="light"] .nav-link,
-body[data-beta-theme="light"] .link-button {
-    background: #f8fafc !important;
-    border-color: #cbd5e1 !important;
-    color: #1e293b !important;
-}
-
-body[data-beta-theme="light"] .nav-link.is-active {
-    background: rgba(5, 150, 105, 0.14) !important;
-    border-color: #059669 !important;
-    color: #065f46 !important;
-}
-
-/* --------------------------------------------------------------------------
-   6. MOBILE-FRIENDLY REDESIGN (<= 960px and <= 768px)
+   5. MOBILE-FRIENDLY REDESIGN (<= 960px and <= 768px)
    -------------------------------------------------------------------------- */
 .mobile-filter-drawer-toggle {
     display: none;

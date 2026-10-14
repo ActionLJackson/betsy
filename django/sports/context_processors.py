@@ -5,11 +5,10 @@ from sports.models import UserProfile
 def resolve_beta_theme_and_host(request):
     """
     Determines whether the request is on one of the beta redesign hosts
-    (beta.gpt-bet.com, beta1.gpt-bet.com, beta2.gpt-bet.com, beta3.gpt-bet.com)
+    (beta.gpt-bet.com, beta1.gpt-bet.com, beta2.gpt-bet.com)
     and resolves the active visual theme:
       - beta1.gpt-bet.com -> 'dark'   (Option 1: Obsidian Pro Dark)
       - beta2.gpt-bet.com -> 'medium' (Option 2: Slate Twilight Medium)
-      - beta3.gpt-bet.com -> 'light'  (Option 3: Daylight Editorial Light)
       - beta.gpt-bet.com  -> query/cookie override or 'dark'
     """
     host = ""
@@ -21,23 +20,19 @@ def resolve_beta_theme_and_host(request):
     q_theme = (request.GET.get("theme") or "").lower().strip()
     cookie_theme = (request.COOKIES.get("betsy_beta_theme") or "").lower().strip()
 
-    is_beta_host = host.startswith(("beta.", "beta1.", "beta2.", "beta3.")) or q_theme in (
-        "dark", "medium", "light", "beta1", "beta2", "beta3"
+    is_beta_host = host.startswith(("beta.", "beta1.", "beta2.")) or q_theme in (
+        "dark", "medium", "beta1", "beta2"
     ) or (request.GET.get("preview") or "").lower() == "beta"
 
     if q_theme in ("dark", "beta1"):
         beta_theme = "dark"
     elif q_theme in ("medium", "beta2", "slate"):
         beta_theme = "medium"
-    elif q_theme in ("light", "beta3", "daylight"):
-        beta_theme = "light"
     elif host.startswith("beta2."):
         beta_theme = "medium"
-    elif host.startswith("beta3."):
-        beta_theme = "light"
     elif host.startswith("beta1."):
         beta_theme = "dark"
-    elif cookie_theme in ("dark", "medium", "light"):
+    elif cookie_theme in ("dark", "medium"):
         beta_theme = cookie_theme
     else:
         beta_theme = "dark"
@@ -64,13 +59,6 @@ def resolve_beta_theme_and_host(request):
             "badge": "BETA 2 · MEDIUM",
             "name": "Slate Twilight (Medium)",
             "desc": "Balanced mid-tone slate & indigo desk palette for low eye strain",
-        },
-        "light": {
-            "id": "light",
-            "host": "beta3.gpt-bet.com",
-            "badge": "BETA 3 · LIGHT",
-            "name": "Daylight Editorial (Light)",
-            "desc": "Crisp daylight cards & deep ink typography for outdoor mobile clarity",
         },
     }[beta_theme]
 

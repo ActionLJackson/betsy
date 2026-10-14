@@ -197,11 +197,7 @@ def _fetch_raw_features_for_ids(game_ids):
             cur.execute(
                 """
                 SELECT
-                    d.id, d.sport, d.date, d.away_team, d.home_team,
-                    d.wager_sum, d.total_wagered_pk, d.num_bets_pk,
-                    d.lm_spread_change_pk, d.lm_total_change_pk, d.lm_ml_change_pk,
-                    d.tickets_dk, d.cash_dk, d.tickets_circa, d.cash_circa,
-                    d.line_moneyline_dk, d.close_ml_pk, d.close_ml,
+                    d.*,
                     f.velocity_sp_gap_2h, f.velocity_sp_gap_30m, f.accel_sp_gap,
                     f.velocity_ml_gap_2h, f.velocity_ml_gap_30m, f.accel_ml_gap,
                     f.divergence_circa_dk_sp_cash, f.divergence_circa_dk_sp_tix,
@@ -220,37 +216,101 @@ def _fetch_raw_features_for_ids(game_ids):
         return {}
 
 
-def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_dict, market_type, feat_row=None):
+def _format_sniper_result(
+    xgb_prob,
+    rf_prob,
+    dt_prob,
+    knn_prob,
+    thresh,
+    market_dict,
+    market_type,
+    feat_row=None,
+    away_team=None,
+    home_team=None,
+):
     ensemble_prob = 0.45 * xgb_prob + 0.25 * rf_prob + 0.15 * dt_prob + 0.15 * knn_prob
     primary_prob = xgb_prob
     score_10 = round(primary_prob * 10.0, 1)
     ensemble_score_10 = round(ensemble_prob * 10.0, 1)
 
+    sharp_side = ((market_dict or {}).get("sharp_pick") or "").lower().strip()
+    if sharp_side in ("away", "road"):
+        bet_side = "AWAY"
+        bet_team = away_team or (market_dict or {}).get("sharp_pick_label") or "Away"
+    elif sharp_side == "home":
+        bet_side = "HOME"
+        bet_team = home_team or (market_dict or {}).get("sharp_pick_label") or "Home"
+    else:
+        bet_side = sharp_side.upper() if sharp_side else ""
+        bet_team = (market_dict or {}).get("sharp_pick_label") or "-"
+
+    # Compute side-oriented line/odds string
+    bet_line = ""
+    raw_line = (market_dict or {}).get("line")
+    if market_type == "spread":
+        if raw_line is not None:
+            try:
+                f_line = float(raw_line)
+                side_sp = f_line if bet_side == "HOME" else -f_line
+                if side_sp == 0:
+                    bet_line = "PK"
+                elif side_sp.is_integer():
+                    bet_line = f"{int(side_sp):+d}"
+                else:
+                    bet_line = f"{side_sp:+.1f}"
+            except Exception:
+                bet_line = str((market_dict or {}).get("raw_line_label") or "")
+    elif market_type == "ml":
+        pick_odds = (feat_row or {}).get("_pick_odds")
+        if pick_odds is not None:
+            try:
+                bet_line = f"ML ({int(round(float(pick_odds))):+d})"
+            except Exception:
+                bet_line = "ML"
+        else:
+            bet_line = "ML"
+
+    if bet_side in ("HOME", "AWAY"):
+        pick_display = f"[{bet_side}] {bet_team}" + (f" {bet_line}" if bet_line else "")
+    else:
+        pick_display = f"{bet_team} {bet_line}".strip() or "-"
+    pick_label = pick_display
+
+    comb_gap = (market_dict or {}).get("combined_gap")
+    src_cnt = int((market_dict or {}).get("source_count") or 0)
+    if comb_gap is not None and bet_side:
+        side_reason = (
+            f"Sharp Cash% > Ticket% on {bet_side} ({bet_team}) — "
+            f"Combined Gap {float(comb_gap):+.0f}% across {src_cnt} book(s)"
+        )
+    else:
+        side_reason = ""
+
     if primary_prob >= max(thresh, 0.75):
         tier = "strong"
         action_label = "🎯 BET STRONG"
-        short_badge = f"🎯 Sniper {primary_prob * 100:.0f}% (2u)"
+        short_badge = f"🎯 {pick_display} · {primary_prob * 100:.0f}% (2u)"
         badge_class = "sniper-chip-strong"
         unit_size = 2.0
         unit_label = "2.0u"
     elif primary_prob >= thresh:
         tier = "bet"
         action_label = "🎯 SNIPER BET"
-        short_badge = f"🎯 Sniper {primary_prob * 100:.0f}% (1u)"
+        short_badge = f"🎯 {pick_display} · {primary_prob * 100:.0f}% (1u)"
         badge_class = "sniper-chip-strong"
         unit_size = 1.0
         unit_label = "1.0u"
     elif primary_prob >= (thresh - 0.08):
         tier = "lean"
         action_label = "👀 SNIPER LEAN"
-        short_badge = f"👀 Lean {primary_prob * 100:.0f}%"
+        short_badge = f"👀 {pick_display} · {primary_prob * 100:.0f}%"
         badge_class = "sniper-chip-lean"
         unit_size = 0.5
         unit_label = "0.5u"
     else:
         tier = "pass"
         action_label = "✋ PASS"
-        short_badge = f"PASS ({primary_prob * 100:.0f}%)"
+        short_badge = f"PASS ({pick_display} · {primary_prob * 100:.0f}%)"
         badge_class = "sniper-chip-pass"
         unit_size = 0.0
         unit_label = "0.0u"
@@ -258,10 +318,19 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
     is_qualifying = primary_prob >= thresh
     is_win = bool((market_dict or {}).get("is_win")) if is_qualifying else False
     is_loss = bool((market_dict or {}).get("is_loss")) if is_qualifying else False
-    pick_label = (market_dict or {}).get("sharp_pick_label") or (market_dict or {}).get("line_label") or "-"
     market_label = "Moneyline" if market_type == "ml" else "Spread"
     prob_pct_num = round(primary_prob * 100.0, 1)
     thresh_pct_num = int(round(thresh * 100.0))
+
+    # Extract per-source gaps (oriented toward the recommended bet_side)
+    sources_list = (market_dict or {}).get("sources") or []
+    dk_src = next((s for s in sources_list if s.get("key") == "dk"), None)
+    ci_src = next((s for s in sources_list if s.get("key") == "circa"), None)
+    pk_src = next((s for s in sources_list if s.get("key") == "pikkit"), None)
+    sign_mult = 1.0 if bet_side == "HOME" else -1.0
+    dk_gap_val = round(float(dk_src["gap"]) * sign_mult, 1) if (dk_src and dk_src.get("gap") is not None) else 0.0
+    ci_gap_val = round(float(ci_src["gap"]) * sign_mult, 1) if (ci_src and ci_src.get("gap") is not None) else 0.0
+    pk_gap_val = round(float(pk_src["gap"]) * sign_mult, 1) if (pk_src and pk_src.get("gap") is not None) else 0.0
 
     algo_list = [
         {"label": "XGBoost Gradient Boosting", "prob_pct": round(xgb_prob * 100.0, 1)},
@@ -270,7 +339,7 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
         {"label": "K-Nearest Neighbors (KNN)", "prob_pct": round(knn_prob * 100.0, 1)},
     ]
     tooltip = (
-        f"4-Model Splits Sniper ({action_label}): "
+        f"4-Model Splits Sniper ({action_label} on {pick_display}): "
         f"XGB {xgb_prob * 100:.1f}%, RF {rf_prob * 100:.1f}%, "
         f"DT {dt_prob * 100:.1f}%, KNN {knn_prob * 100:.1f}% "
         f"(Mix {ensemble_prob * 100:.1f}%)"
@@ -279,6 +348,10 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
     return {
         "market_type": market_type,
         "market_label": market_label,
+        "bet_side": bet_side,
+        "bet_team": bet_team,
+        "bet_line": bet_line,
+        "side_reason": side_reason,
         "prob": primary_prob,
         "prob_pct": prob_pct_num,
         "prob_pct_str": f"{prob_pct_num:.1f}%",
@@ -307,11 +380,11 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
         "unit_size": unit_size,
         "unit_label": unit_label,
         "pick_label": pick_label,
-        "pick_display": pick_label,
-        "dk_gap": round(float((feat_row or {}).get("gap", 0.0)), 1),
-        "circa_gap": round(float((feat_row or {}).get("div_circa_dk_cash", 0.0)), 1),
-        "pk_gap": round(float((feat_row or {}).get("avg_gap", 0.0)), 1),
-        "sources_agreeing": int(round(float((feat_row or {}).get("source_count", 0.0)))),
+        "pick_display": pick_display,
+        "dk_gap": dk_gap_val,
+        "circa_gap": ci_gap_val,
+        "pk_gap": pk_gap_val,
+        "sources_agreeing": src_cnt,
         "is_win": is_win,
         "is_loss": is_loss,
     }
@@ -398,6 +471,8 @@ def attach_sniper_predictions(rows):
                 mkt,
                 b_key,
                 feat_row=feat_row,
+                away_team=row.get("away_team"),
+                home_team=row.get("home_team"),
             )
             mkt["sniper"] = res
 
@@ -423,7 +498,7 @@ def attach_sniper_predictions(rows):
                 summary["sniper_strong_count"] += 1
             summary["sniper_games_list"].append({
                 "game_id": row.get("id"),
-                "label": f"{row.get('away_team')} @ {row.get('home_team')} ({best['pick_label']} · {best['prob_pct_str']})",
+                "label": f"{row.get('away_team')} @ {row.get('home_team')} → {best['pick_display']} ({best['prob_pct_str']})",
             })
             if best["is_win"]:
                 summary["sniper_wins"] += 1
@@ -450,9 +525,13 @@ def predict_game_sniper_detail(game_id, board_row=None):
     if not raw:
         return {"ok": False, "status": "error", "error": f"Game #{game_id} not found in sports.data."}
 
+    if board_row is None:
+        from sports.board import normalize_board_row
+        board_row = normalize_board_row(raw)
+
     sport = str(raw.get("sport") or "").upper()
-    away = raw.get("away_team") or "Away"
-    home = raw.get("home_team") or "Home"
+    away = board_row.get("away_team") or raw.get("away_team") or "Away"
+    home = board_row.get("home_team") or raw.get("home_team") or "Home"
     dt_obj = raw.get("date")
     date_str = dt_obj.strftime("%Y-%m-%d %I:%M %p") if dt_obj else "Unknown"
 
@@ -461,32 +540,15 @@ def predict_game_sniper_detail(game_id, board_row=None):
     num_bets = int(raw.get("num_bets_pk") or 0)
     avg_bet_size = vol / num_bets if num_bets > 0 else 0.0
 
-    # Build market contexts from board_row if provided, else synthesize from raw
     markets_info = []
     for m_type, bundle_key, label in (("spread", "spread", "Spread"), ("ml", "ml", "Moneyline")):
         bundle = get_sniper_bundle(bundle_key)
         if not bundle:
             continue
-        mkt_dict = None
-        if board_row:
-            target_key = "moneyline" if m_type == "ml" else "spread"
-            mkt_dict = next((m for m in board_row.get("markets", []) if m.get("key") == target_key), None)
-        if not mkt_dict:
-            c_dk = raw.get("cash_dk")
-            t_dk = raw.get("tickets_dk")
-            gap_dk = (float(c_dk) - float(t_dk)) if (c_dk is not None and t_dk is not None) else 0.0
-            c_ci = raw.get("cash_circa")
-            t_ci = raw.get("tickets_circa")
-            gap_ci = (float(c_ci) - float(t_ci)) if (c_ci is not None and t_ci is not None) else 0.0
-            comb_gap = gap_dk + gap_ci
-            sharp_side = "home" if comb_gap >= 0 else "road"
-            mkt_dict = {
-                "sharp_pick": sharp_side,
-                "sharp_pick_label": home if sharp_side == "home" else away,
-                "combined_gap": comb_gap,
-                "source_count": (1 if c_dk is not None else 0) + (1 if c_ci is not None else 0),
-                "sources": [{"tickets": float(t_dk)}] if t_dk is not None else [],
-            }
+        target_key = "moneyline" if m_type == "ml" else "spread"
+        mkt_dict = next((m for m in board_row.get("markets", []) if m.get("key") == target_key), None)
+        if not mkt_dict or not mkt_dict.get("sharp_pick"):
+            continue
 
         feat_row = _build_feature_row(raw, mkt_dict, market_type=bundle_key)
         feat_cols = bundle.get("feature_columns", FEATURE_COLUMNS)
@@ -506,7 +568,18 @@ def predict_game_sniper_detail(game_id, board_row=None):
         knn_p = float(knn_m.predict_proba(X_scaled)[:, 1][0]) if knn_m is not None else xgb_p
         thresh = float(bundle.get("best_sniper_thresh", 0.75 if bundle_key == "ml" else 0.65))
 
-        res = _format_sniper_result(xgb_p, rf_p, dt_p, knn_p, thresh, mkt_dict, bundle_key, feat_row=feat_row)
+        res = _format_sniper_result(
+            xgb_p,
+            rf_p,
+            dt_p,
+            knn_p,
+            thresh,
+            mkt_dict,
+            bundle_key,
+            feat_row=feat_row,
+            away_team=away,
+            home_team=home,
+        )
         res["market_label"] = label
         markets_info.append(res)
 
@@ -515,23 +588,24 @@ def predict_game_sniper_detail(game_id, board_row=None):
         primary = markets_info[1]
 
     cli_lines = [
-        "=" * 68,
+        "=" * 72,
         f"🎯 BETSY SNIPER INFERENCE: Game #{game_id}",
-        f"Matchup : [{sport}] {away} @ {home} ({date_str})",
+        f"Matchup : [{sport}] {away} (AWAY) @ {home} (HOME) ({date_str})",
         f"Volume  : ${vol:,.0f} (Log: {log_vol:.2f}, Avg Bet: ${avg_bet_size:.1f}, Bets: {num_bets})",
-        "=" * 68,
+        "=" * 72,
     ]
     for m in markets_info:
         cli_lines.extend([
-            f"[{m['market_label'].upper()} MARKET] Sharp Pick: {m['pick_label']}",
+            f"[{m['market_label'].upper()} MARKET] 👉 RECOMMENDED SIDE: {m['pick_display']}",
+            f"  • Why this side?            : {m['side_reason']}",
             f"  • XGBoost Gradient Boosting : {m['xgb_pct']} (Primary Sniper Score: {m['score_10_label']}/10)",
             f"  • Random Forest Ensemble    : {m['rf_pct']}",
             f"  • Decision Tree Rules       : {m['dt_pct']}",
             f"  • K-Nearest Neighbors (KNN) : {m['knn_pct']}",
             f"  • 4-Model Mixture Consensus : {m['ensemble_pct']} ({m['ensemble_score_10']:.1f}/10)",
             f"  • Sniper Threshold          : {m['thresh_pct_str']}",
-            f"  • Recommended Action        : {m['action_label']} ({m['unit_label']})",
-            "-" * 68,
+            f"  • Action & Sizing           : {m['action_label']} → {m['pick_display']} ({m['unit_label']})",
+            "-" * 72,
         ])
 
     return {
