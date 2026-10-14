@@ -220,7 +220,7 @@ def _fetch_raw_features_for_ids(game_ids):
         return {}
 
 
-def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_dict, market_type):
+def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_dict, market_type, feat_row=None):
     ensemble_prob = 0.45 * xgb_prob + 0.25 * rf_prob + 0.15 * dt_prob + 0.15 * knn_prob
     primary_prob = xgb_prob
     score_10 = round(primary_prob * 10.0, 1)
@@ -230,38 +230,62 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
         tier = "strong"
         action_label = "🎯 BET STRONG"
         short_badge = f"🎯 Sniper {primary_prob * 100:.0f}% (2u)"
+        badge_class = "sniper-chip-strong"
         unit_size = 2.0
         unit_label = "2.0u"
     elif primary_prob >= thresh:
         tier = "bet"
         action_label = "🎯 SNIPER BET"
         short_badge = f"🎯 Sniper {primary_prob * 100:.0f}% (1u)"
+        badge_class = "sniper-chip-strong"
         unit_size = 1.0
         unit_label = "1.0u"
     elif primary_prob >= (thresh - 0.08):
         tier = "lean"
         action_label = "👀 SNIPER LEAN"
         short_badge = f"👀 Lean {primary_prob * 100:.0f}%"
+        badge_class = "sniper-chip-lean"
         unit_size = 0.5
         unit_label = "0.5u"
     else:
         tier = "pass"
         action_label = "✋ PASS"
         short_badge = f"PASS ({primary_prob * 100:.0f}%)"
+        badge_class = "sniper-chip-pass"
         unit_size = 0.0
         unit_label = "0.0u"
 
     is_qualifying = primary_prob >= thresh
     is_win = bool((market_dict or {}).get("is_win")) if is_qualifying else False
     is_loss = bool((market_dict or {}).get("is_loss")) if is_qualifying else False
+    pick_label = (market_dict or {}).get("sharp_pick_label") or (market_dict or {}).get("line_label") or "-"
+    market_label = "Moneyline" if market_type == "ml" else "Spread"
+    prob_pct_num = round(primary_prob * 100.0, 1)
+    thresh_pct_num = int(round(thresh * 100.0))
+
+    algo_list = [
+        {"label": "XGBoost Gradient Boosting", "prob_pct": round(xgb_prob * 100.0, 1)},
+        {"label": "Random Forest Ensemble", "prob_pct": round(rf_prob * 100.0, 1)},
+        {"label": "Decision Tree Rules", "prob_pct": round(dt_prob * 100.0, 1)},
+        {"label": "K-Nearest Neighbors (KNN)", "prob_pct": round(knn_prob * 100.0, 1)},
+    ]
+    tooltip = (
+        f"4-Model Splits Sniper ({action_label}): "
+        f"XGB {xgb_prob * 100:.1f}%, RF {rf_prob * 100:.1f}%, "
+        f"DT {dt_prob * 100:.1f}%, KNN {knn_prob * 100:.1f}% "
+        f"(Mix {ensemble_prob * 100:.1f}%)"
+    )
 
     return {
         "market_type": market_type,
+        "market_label": market_label,
         "prob": primary_prob,
-        "prob_pct": f"{primary_prob * 100:.1f}%",
+        "prob_pct": prob_pct_num,
+        "prob_pct_str": f"{prob_pct_num:.1f}%",
         "prob_int": int(round(primary_prob * 100)),
         "thresh": thresh,
-        "thresh_pct": f"{thresh * 100:.0f}%",
+        "thresh_pct": thresh_pct_num,
+        "thresh_pct_str": f"{thresh_pct_num}%",
         "score_10": score_10,
         "score_10_label": f"{score_10:.1f}",
         "ensemble_prob": ensemble_prob,
@@ -271,13 +295,23 @@ def _format_sniper_result(xgb_prob, rf_prob, dt_prob, knn_prob, thresh, market_d
         "rf_pct": f"{rf_prob * 100:.1f}%",
         "dt_pct": f"{dt_prob * 100:.1f}%",
         "knn_pct": f"{knn_prob * 100:.1f}%",
+        "algo_list": algo_list,
         "tier": tier,
+        "is_strong": tier in ("strong", "bet"),
+        "is_lean": tier == "lean",
         "is_qualifying": is_qualifying,
         "action_label": action_label,
         "short_badge": short_badge,
+        "badge_class": badge_class,
+        "tooltip": tooltip,
         "unit_size": unit_size,
         "unit_label": unit_label,
-        "pick_label": (market_dict or {}).get("sharp_pick_label") or (market_dict or {}).get("line_label") or "-",
+        "pick_label": pick_label,
+        "pick_display": pick_label,
+        "dk_gap": round(float((feat_row or {}).get("gap", 0.0)), 1),
+        "circa_gap": round(float((feat_row or {}).get("div_circa_dk_cash", 0.0)), 1),
+        "pk_gap": round(float((feat_row or {}).get("avg_gap", 0.0)), 1),
+        "sources_agreeing": int(round(float((feat_row or {}).get("source_count", 0.0)))),
         "is_win": is_win,
         "is_loss": is_loss,
     }
@@ -354,7 +388,7 @@ def attach_sniper_predictions(rows):
         knn_probs = knn_m.predict_proba(X_scaled)[:, 1] if knn_m is not None else xgb_probs
         thresh = float(bundle.get("best_sniper_thresh", 0.70 if b_key == "ml" else 0.65))
 
-        for idx, (row, mkt, _feat_row) in enumerate(items):
+        for idx, (row, mkt, feat_row) in enumerate(items):
             res = _format_sniper_result(
                 float(xgb_probs[idx]),
                 float(rf_probs[idx]),
@@ -363,6 +397,7 @@ def attach_sniper_predictions(rows):
                 thresh,
                 mkt,
                 b_key,
+                feat_row=feat_row,
             )
             mkt["sniper"] = res
 
@@ -388,7 +423,7 @@ def attach_sniper_predictions(rows):
                 summary["sniper_strong_count"] += 1
             summary["sniper_games_list"].append({
                 "game_id": row.get("id"),
-                "label": f"{row.get('away_team')} @ {row.get('home_team')} ({best['pick_label']} · {best['prob_pct']})",
+                "label": f"{row.get('away_team')} @ {row.get('home_team')} ({best['pick_label']} · {best['prob_pct_str']})",
             })
             if best["is_win"]:
                 summary["sniper_wins"] += 1
@@ -413,7 +448,7 @@ def predict_game_sniper_detail(game_id, board_row=None):
     raw_map = _fetch_raw_features_for_ids([game_id])
     raw = raw_map.get(game_id)
     if not raw:
-        return {"status": "error", "error": f"Game #{game_id} not found in sports.data."}
+        return {"ok": False, "status": "error", "error": f"Game #{game_id} not found in sports.data."}
 
     sport = str(raw.get("sport") or "").upper()
     away = raw.get("away_team") or "Away"
@@ -471,7 +506,7 @@ def predict_game_sniper_detail(game_id, board_row=None):
         knn_p = float(knn_m.predict_proba(X_scaled)[:, 1][0]) if knn_m is not None else xgb_p
         thresh = float(bundle.get("best_sniper_thresh", 0.75 if bundle_key == "ml" else 0.65))
 
-        res = _format_sniper_result(xgb_p, rf_p, dt_p, knn_p, thresh, mkt_dict, bundle_key)
+        res = _format_sniper_result(xgb_p, rf_p, dt_p, knn_p, thresh, mkt_dict, bundle_key, feat_row=feat_row)
         res["market_label"] = label
         markets_info.append(res)
 
@@ -494,18 +529,22 @@ def predict_game_sniper_detail(game_id, board_row=None):
             f"  • Decision Tree Rules       : {m['dt_pct']}",
             f"  • K-Nearest Neighbors (KNN) : {m['knn_pct']}",
             f"  • 4-Model Mixture Consensus : {m['ensemble_pct']} ({m['ensemble_score_10']:.1f}/10)",
-            f"  • Sniper Threshold          : {m['thresh_pct']}",
+            f"  • Sniper Threshold          : {m['thresh_pct_str']}",
             f"  • Recommended Action        : {m['action_label']} ({m['unit_label']})",
             "-" * 68,
         ])
 
     return {
+        "ok": True,
         "status": "ok",
         "game_id": game_id,
         "sport": sport,
         "away_team": away,
         "home_team": home,
+        "matchup": f"{away} @ {home}",
+        "date": date_str,
         "date_str": date_str,
+        "cli_command": f"python3 training/train_splits_sniper_model.py --predict-game {game_id}",
         "volume": f"${vol:,.0f}",
         "num_bets": num_bets,
         "avg_bet_size": f"${avg_bet_size:,.1f}",
@@ -515,6 +554,8 @@ def predict_game_sniper_detail(game_id, board_row=None):
         "whale_flip": bool(raw.get("whale_flip_sp") or raw.get("whale_flip_ml")),
         "steam_move": bool(raw.get("is_steam_move_sp")),
         "markets": markets_info,
+        "candidates": markets_info,
         "primary": primary,
+        "best": primary,
         "cli_output": "\n".join(cli_lines),
     }
