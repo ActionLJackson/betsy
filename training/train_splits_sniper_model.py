@@ -84,7 +84,7 @@ if real_conn is not None:
 for m in ["django.utils", "django.utils.timezone", "django.conf", "sports.models"]:
     sys.modules[m] = MagicMock()
 
-from sports.board import fetch_board_rows, attach_consensus, normalize_board_row
+from sports.board import fetch_board_rows, attach_consensus, normalize_board_row, _resolve_game_moneyline_odds
 
 
 def load_dataset(start_date=dt.date(2026, 6, 1), end_date=dt.date(2026, 9, 30), market_type="ml"):
@@ -167,23 +167,8 @@ def load_dataset(start_date=dt.date(2026, 6, 1), end_date=dt.date(2026, 9, 30), 
         sources = mkt.get("sources", [])
         gap = float(mkt.get("combined_gap") or 0.0)
 
-        # Moneyline odds resolution
-        dk_away = raw.get("line_moneyline_dk")
-        pk_home = raw.get("close_ml_pk") or raw.get("close_ml")
-        away_odds, home_odds = None, None
-        if dk_away is not None:
-            try:
-                away_odds = float(dk_away)
-                home_odds = -(away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
-            except Exception:
-                pass
-        elif pk_home is not None and pk_home != 0:
-            try:
-                home_odds = float(pk_home)
-                away_odds = -(home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
-            except Exception:
-                pass
-
+        # Moneyline odds resolution (close_ml_pk, line_moneyline_dk, close_ml are all HOME team moneyline)
+        away_odds, home_odds = _resolve_game_moneyline_odds(raw)
         pick_odds = home_odds if sharp == "home" else away_odds
 
         # Unit P/L (1u risk) adjusted for exact market payout:
@@ -511,22 +496,8 @@ def predict_single_game(game_id, model_bundle=None):
         gap = abs(raw_comb_gap)
         avg_gap = gap / src_cnt if src_cnt > 0 else gap
 
-        # Resolve odds/line for the recommended side
-        dk_away = g.get("line_moneyline_dk")
-        pk_home = g.get("close_ml_pk") or g.get("close_ml")
-        away_odds, home_odds = None, None
-        if dk_away is not None:
-            try:
-                away_odds = float(dk_away)
-                home_odds = -(away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
-            except Exception:
-                pass
-        elif pk_home is not None and pk_home != 0:
-            try:
-                home_odds = float(pk_home)
-                away_odds = -(home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
-            except Exception:
-                pass
+        # Resolve odds/line for the recommended side (close_ml_pk, line_moneyline_dk, close_ml are all HOME team moneyline)
+        away_odds, home_odds = _resolve_game_moneyline_odds(g)
         pick_odds = home_odds if sharp == "home" else away_odds
         is_underdog = 1.0 if (m_type == "ml" and pick_odds is not None and pick_odds > 0) else 0.0
 

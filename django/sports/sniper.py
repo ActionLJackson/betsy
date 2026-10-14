@@ -101,21 +101,8 @@ def _build_feature_row(raw, market_dict, market_type="ml"):
     gap = abs(float((market_dict or {}).get("combined_gap") or 0.0))
     avg_gap = gap / src_cnt if src_cnt > 0 else gap
 
-    dk_away = raw.get("line_moneyline_dk")
-    pk_home = raw.get("close_ml_pk") or raw.get("close_ml")
-    away_odds, home_odds = None, None
-    if dk_away is not None:
-        try:
-            away_odds = float(dk_away)
-            home_odds = -(away_odds + 20) if away_odds > 0 else (abs(away_odds) - 20)
-        except Exception:
-            pass
-    elif pk_home is not None and pk_home != 0:
-        try:
-            home_odds = float(pk_home)
-            away_odds = -(home_odds + 20) if home_odds > 0 else (abs(home_odds) - 20)
-        except Exception:
-            pass
+    from sports.board import _resolve_game_moneyline_odds
+    away_odds, home_odds = _resolve_game_moneyline_odds(raw)
 
     pick_odds = home_odds if sharp == "home" else away_odds
     is_underdog = 1.0 if (market_type == "ml" and pick_odds is not None and pick_odds > 0) else 0.0
