@@ -56,8 +56,8 @@ if [ -f answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)
   USED_MODEL=$(cat last_model_used.txt 2>/dev/null || echo "GPT-OSS 120B")
-  if [[ "$USED_MODEL" == *"gemini"* ]]; then
-    perl -i -pe "print \"*== GPT-OSS 120B (Backup: Gemini 3.1 Pro): $GAME ===*\n\" if $. == 1" approval.md
+  if [[ "$USED_MODEL" != *"GPT-OSS"* && "$USED_MODEL" != *"gpt-oss"* ]]; then
+    perl -i -pe "print \"*== GPT-OSS 120B (Backup: ${USED_MODEL}): $GAME ===*\n\" if $. == 1" approval.md
   else
     perl -i -pe "print \"*== GPT-OSS 120B: $GAME ===*\n\" if $. == 1" approval.md
   fi

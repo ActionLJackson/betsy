@@ -10,7 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 DEFAULT_MODEL = os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)")
-BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.1-pro")
+BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.8-flash-medium")
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -163,7 +163,7 @@ def is_quota_error(err_msg="", stderr="", stdout=""):
 def is_fallback_error(err_msg="", stderr="", stdout=""):
     return is_503_error(err_msg, stderr, stdout) or is_quota_error(err_msg, stderr, stdout)
 
-def build_agy_cmd(agy_bin, input_text, model):
+def build_agy_cmd(agy_bin, input_text, model, include_effort=True):
     cmd = [
         agy_bin,
         "--print", input_text,
@@ -172,7 +172,7 @@ def build_agy_cmd(agy_bin, input_text, model):
     ]
     m_lower = model.lower()
     # agy requires --effort (e.g. high/low) for models like gemini-4-argon / gemini-3.8-flash unless a suffix like -high is present
-    if any(base in m_lower for base in ("gemini-3.", "gemini-3-", "gemini-4-")):
+    if include_effort and any(base in m_lower for base in ("gemini-3.8", "gemini-4")):
         if not any(suffix in m_lower for suffix in ("-high", "-medium", "-low")):
             effort = os.environ.get("GEMINI_EFFORT", "high")
             cmd.extend(["--model", model, "--effort", effort])
@@ -189,7 +189,8 @@ def run_single_model_agy(input_text, model, max_retries=3):
         print(f"[gpt-oss-120b] ERROR: agy executable not found at {agy_bin}", file=sys.stderr)
         return None, False, "agy executable not found"
 
-    cmd = build_agy_cmd(agy_bin, input_text, model)
+    include_effort = True
+    cmd = build_agy_cmd(agy_bin, input_text, model, include_effort=include_effort)
     last_err = ""
 
     for attempt in range(1, max_retries + 1):
@@ -199,6 +200,15 @@ def run_single_model_agy(input_text, model, max_retries=3):
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             err_text = proc.stderr or ""
             out_text = proc.stdout or ""
+
+            # Check if agy complained about --effort not supported
+            combined_raw = f"{err_text}\n{out_text}"
+            if "--effort is not supported" in combined_raw and include_effort:
+                include_effort = False
+                cmd = build_agy_cmd(agy_bin, input_text, model, include_effort=False)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                err_text = proc.stderr or ""
+                out_text = proc.stdout or ""
 
             if out_text:
                 try:
