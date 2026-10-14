@@ -141,10 +141,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
     done
   fi
 
-  AGY_MODEL="${AGY_MODEL:-gemini-4-argon}"
-  if [ "$AGY_MODEL" = "gemini-3.7" ] || [ "$AGY_MODEL" = "gemini-3.7-flash" ] || [ "$AGY_MODEL" = "gemini-3.1-pro" ]; then
-    AGY_MODEL="gemini-3.8-flash"
-  fi
+  AGY_MODEL="gemini-4-argon"
   AGY_EFFORT="${AGY_EFFORT:-high}"
   
   MAX_RETRIES=3
