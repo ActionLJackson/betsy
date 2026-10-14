@@ -4,8 +4,7 @@ import os
 from google import genai
 
 DEFAULT_MODEL_CANDIDATES = (
-    "gemini-4-argon",
-    "gemini-3.8-flash",
+    "gemini-4-argon"
 )
 
 def parse_csv_env(name):
