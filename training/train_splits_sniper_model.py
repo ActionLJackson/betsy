@@ -84,7 +84,7 @@ if real_conn is not None:
 for m in ["django.utils", "django.utils.timezone", "django.conf", "sports.models"]:
     sys.modules[m] = MagicMock()
 
-from sports.board import fetch_board_rows, attach_consensus
+from sports.board import fetch_board_rows, attach_consensus, normalize_board_row
 
 
 def load_dataset(start_date=dt.date(2026, 6, 1), end_date=dt.date(2026, 9, 30), market_type="ml"):
