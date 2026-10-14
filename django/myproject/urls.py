@@ -63,4 +63,5 @@ urlpatterns = [
     path('accounts/', include('django.contrib.auth.urls')),
     path('betsy/', include('sports.urls')),
     path('api/ops/status/', sports_views.ops_health_summary, name='root_ops_health_summary'),
+    path('api/sniper/predict/<int:game_id>/', sports_views.sniper_predict_api, name='root_sniper_predict_api'),
 ]
