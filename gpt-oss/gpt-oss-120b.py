@@ -10,7 +10,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
 DEFAULT_MODEL = os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)")
-BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.8-flash")
+BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.1-pro")
 
 PREDICTION_SCHEMA = {
     "type": "object",
