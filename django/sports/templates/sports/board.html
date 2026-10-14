@@ -313,6 +313,8 @@
             <input type="hidden" name="filter" value="combined">
         {% elif is_per_source_filter %}
             <input type="hidden" name="filter" value="per_source">
+        {% elif is_sniper_filter %}
+            <input type="hidden" name="filter" value="sniper">
         {% endif %}
 
         <!-- Hidden primary state inputs -->
@@ -328,41 +330,44 @@
         <div class="hero-top-bar">
             <div class="hero-brand-wrap">
                 <div class="hero-title-group">
-                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
+                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps &amp; Splits Sniper ML{% endif %}</p>
                     <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
                 </div>
                 {% if not is_beta %}
                 <p class="hero-copy">
                     {% if is_historical %}
-                        Completed games with final scores and graded consensus gap outcomes.
+                        Completed games with final scores, graded consensus gaps, and 4-Model Splits Sniper ML outcomes.
                     {% else %}
                         {% if is_public_paid %}
-                            Multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
+                            Multi-source bookmaker splits and 4-Model Splits Sniper ML ensemble rolled into actionable signals.
                         {% else %}
-                            Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+                            Full DK, Circa, Pikkit &amp; SBD splits paired with our 4-Model Splits Sniper ML Mixture (XGB + RF + DT + KNN).
                         {% endif %}
                     {% endif %}
                 </p>
                 {% endif %}
             </div>
 
-            <!-- Prominent Search Bar with shortcut hint and clear button -->
-            <div class="hero-search-prominent">
-                <div class="board-search-wrap">
+            <!-- Prominent Search Bar with shortcut hint, clear button, and Mobile Filter Drawer button -->
+            <div class="hero-search-prominent" style="display: flex; align-items: center; gap: 0.5rem;">
+                <div class="board-search-wrap" style="flex: 1;">
                     <span class="board-search-icon" aria-hidden="true">🔍</span>
                     <input type="search" id="board-search-input" name="q" class="board-search-input" placeholder="Search team, matchup, or player... [/]" value="{{ search_query|default:'' }}" autocomplete="off" spellcheck="false" aria-label="Search games on the board">
                     <button type="button" id="board-search-clear" class="board-search-clear" onclick="clearBoardSearch()" title="Clear search (Esc)" style="display: {% if search_query %}flex{% else %}none{% endif %};">&times;</button>
                     <span class="board-search-badge" id="board-search-count" style="display: none;"></span>
                 </div>
+                <button type="button" class="mobile-filter-drawer-toggle" id="mobile-filter-toggle-btn" onclick="toggleMobileFilterDrawer()" aria-expanded="false">
+                    ⚙️ Filters &amp; Sort
+                </button>
             </div>
         </div>
 
         <!-- FULL-WIDTH CONTROL DECK -->
-        <div class="board-control-deck">
+        <div class="board-control-deck" id="board-control-deck">
             <!-- ROW 1: Sport Selector Cards -->
             <div class="deck-row deck-sport-row">
                 <div class="sport-deck-container">
-                    <div class="sport-deck" role="tablist" aria-label="Select Sport">
+                    <div class="sport-deck sport-cards-strip" role="tablist" aria-label="Select Sport">
                         {% for card in sport_cards %}
                             <button type="button" class="sport-card-btn {% if card.is_active %}is-active{% endif %}" onclick="selectBoardSport('{{ card.code }}')" data-sport="{{ card.code }}" title="Filter {{ card.label }} games">
                                 <span class="sport-card-icon-wrap" style="color: {{ card.icon_color }};">
@@ -376,9 +381,9 @@
             </div>
 
             <!-- ROW 2: Slates, Icon-Based Sorting & Refinements Toolbar -->
-            <div class="deck-row deck-controls-row">
+            <div class="deck-row deck-controls-row" id="mobile-collapsible-controls">
                 <!-- Date Slates -->
-                <div class="date-pill-group" role="tablist" aria-label="Select Date Slate">
+                <div class="date-pill-group date-pills-strip" role="tablist" aria-label="Select Date Slate">
                     {% for pill in date_quick_pills %}
                         <button type="button" class="date-pill-btn {% if pill.is_active %}is-active{% endif %}" onclick="selectBoardDate('{{ pill.val }}')" title="{{ pill.label }} ({{ pill.sublabel }})">
                             {% if pill.icon == 'football' %}
@@ -417,6 +422,8 @@
                                     <span class="sort-icon">⚡</span>
                                 {% elif pill.icon == 'value' %}
                                     <span class="sort-icon">💎</span>
+                                {% elif pill.icon == 'sniper' %}
+                                    <span class="sort-icon">🎯</span>
                                 {% elif pill.icon == 'vsin' %}
                                     <span class="sort-icon">🎙️</span>
                                 {% elif pill.icon == 'health' %}
@@ -431,7 +438,8 @@
 
                     <div class="sort-dropdown-wrap">
                         <select class="sort-dropdown-select" onchange="selectBoardSort(this.value)" title="More Sorting Options">
-                            <option value="" disabled {% if selected_sort in "individual_gap,per_source,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
+                            <option value="" disabled {% if selected_sort in "individual_gap,per_source,sniper,vsin_count,health,time" %}selected{% endif %}>▾ More Sorts</option>
+                            <option value="sniper" {% if selected_sort == "sniper" %}selected{% endif %}>🎯 Highest Splits Sniper ML %</option>
                             <option value="ai_score" {% if selected_sort == "ai_score" %}selected{% endif %}>🤖 Highest AI score</option>
                             <option value="sides" {% if selected_sort == "sides" %}selected{% endif %}>↔️ Largest combined side gap</option>
                             <option value="spread" {% if selected_sort == "spread" %}selected{% endif %}>📊 Largest spread gap</option>
@@ -718,15 +726,32 @@ function triggerRefreshScores(btn) {
         window.location.reload();
     });
 }
+
+function toggleMobileFilterDrawer() {
+    const controls = document.getElementById('mobile-collapsible-controls');
+    const btn = document.getElementById('mobile-filter-toggle-btn');
+    if (!controls) return;
+    const isHidden = controls.style.display === 'none';
+    controls.style.display = isHidden ? '' : 'none';
+    if (btn) {
+        btn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+        btn.innerHTML = isHidden ? '✕ Hide Filters' : '⚙️ Filters &amp; Sort';
+    }
+}
 </script>
 
-<section class="metric-grid {% if is_beta or is_historical %}metric-grid-5{% else %}metric-grid-2{% endif %}" aria-label="Board summary">
+<section class="metric-grid summary-grid {% if is_beta or is_historical %}metric-grid-5{% else %}metric-grid-3{% endif %}" aria-label="Board summary">
     <div class="metric">
         <div class="metric-label">Games</div>
         <div class="metric-value">{{ summary.game_count }}</div>
         <div class="metric-detail">{{ summary.market_count }} priced markets</div>
     </div>
     {% if is_historical %}
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=sniper&sort=sniper&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}'" style="border-color: rgba(6, 182, 212, 0.55); background: rgba(8, 47, 73, 0.45); cursor: pointer;" title="Click to filter 4-Model Splits Sniper ML Ensemble plays (XGB + RF + DT + KNN)">
+        <div class="metric-label" style="color: #22d3ee;">🎯 Splits Sniper ML Record</div>
+        <div class="metric-value">{{ summary.sniper_wins|default:0 }}W - {{ summary.sniper_losses|default:0 }}L</div>
+        <div class="metric-detail">Win Rate: <strong>{{ summary.sniper_pct|default:"0.0%" }}</strong> • <strong style="color: #34d399;">{{ summary.sniper_units_label|default:"+0.00u" }}</strong></div>
+    </div>
     <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree&ruleset={{ selected_ruleset|default:'default' }}&days={{ selected_days }}&sport={{ selected_sport }}&min_sources={{ selected_min_sources }}&top_threshold={{ selected_top_threshold }}&per_source_thresh={{ selected_per_source_thresh }}{% if is_beta %}&ai_model={{ selected_ai_model }}&ai_thresh={{ selected_ai_thresh }}{% endif %}'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
         <div class="metric-label">🌳 Decision Tree Record</div>
         <div class="metric-value">{{ summary.decision_tree_wins }}W - {{ summary.decision_tree_losses }}L</div>
@@ -748,6 +773,20 @@ function triggerRefreshScores(btn) {
         <div class="metric-detail">Win Rate: <strong>{{ summary.combined_pct }}</strong> <small class="font-xs muted">(Side &ge; {{ selected_combined_side }}, TT &ge; {{ selected_combined_tt }})</small></div>
     </div>
     {% else %}
+    <div class="metric metric-interactive" onclick="window.location.href='?filter=sniper&sort=sniper&date={{ selected_date }}&sport={{ selected_sport }}'" style="border-color: rgba(6, 182, 212, 0.55); background: rgba(8, 47, 73, 0.45); cursor: pointer;" title="Click to filter 4-Model Splits Sniper ML Ensemble plays (XGBoost + Random Forest + Decision Tree + KNN)">
+        <div class="metric-label" style="color: #22d3ee;">🎯 Splits Sniper ML</div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;">
+            <div class="metric-value">{{ summary.sniper_count|default:0 }}</div>
+            {% if summary.sniper_games_list %}
+            <div class="metric-games-preview" onclick="event.stopPropagation()">
+                {% for item in summary.sniper_games_list|slice:":2" %}
+                    <div><a href="#game-{{ item.game_id }}" class="metric-anchor-link">{{ item.label }}</a></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="metric-detail"><strong>{{ summary.sniper_strong_count|default:0 }}</strong> Strong Signals (4-Model Ensemble)</div>
+    </div>
     {% if not is_public_paid %}
     <div class="metric metric-interactive" onclick="window.location.href='?filter=decision_tree'" style="border-color: rgba(234, 179, 8, 0.45); background: rgba(55, 40, 10, 0.42); cursor: pointer;" title="Click to filter Decision Tree optimal plays (Multi-Sport &amp; Tennis)">
         <div class="metric-label">🌳 Decision Tree Plays</div>
@@ -859,7 +898,14 @@ function triggerRefreshScores(btn) {
     {% endif %}
 </section>
 
-{% if is_decision_tree_filter %}
+{% if is_sniper_filter %}
+<div class="notice" style="background: rgba(6, 182, 212, 0.14); border: 1px solid rgba(6, 182, 212, 0.5); color: #67e8f9; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+    <div>
+        <strong>🎯 Splits Sniper 4-Model Ensemble Filter:</strong> Showing games where the 4-Model Mixture (XGBoost + Random Forest + Decision Tree + KNN) identifies a high-probability edge (&ge;58% Lean / &ge;65%–75% Strong). Click any 🎯 Sniper badge for full 4-algorithm breakdown.
+    </div>
+    <a href="{% if is_beta %}{% url 'board_historical_beta' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% elif is_historical %}{% url 'board_historical' %}?days={{ selected_days|default:'today_yesterday' }}&sport=ALL{% else %}{% url 'board' %}{% endif %}" class="primary-button" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">Show All Games</a>
+</div>
+{% elif is_decision_tree_filter %}
 <div class="notice" style="background: rgba(234, 179, 8, 0.15); border: 1px solid rgba(234, 179, 8, 0.5); color: #fde047; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px;">
     <div>
         <strong>🌳 Decision Tree Filter:</strong> Showing ML model optimal plays. See the <a href="{% url 'decision_tree_glossary' %}" style="color: #93c5fd; text-decoration: underline; font-weight: 700;">Decision Tree Glossary</a> for more details.
@@ -1027,6 +1073,13 @@ function triggerRefreshScores(btn) {
                                     <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
                                 </div>
                             {% endif %}
+                            {% if row.sniper_best %}
+                                <div data-sniper-score-element style="margin-top: 6px;">
+                                    <span class="sniper-chip {{ row.sniper_best.badge_class }}" data-sniper-game-id="{{ row.id }}" title="{{ row.sniper_best.tooltip }} — Click for 4-Model Breakdown">
+                                        🎯 Sniper {{ row.sniper_best.market_label }}: <strong>{{ row.sniper_best.pick_display }}</strong> • {{ row.sniper_best.prob_pct }}% ({{ row.sniper_best.score_10 }}/10)
+                                    </span>
+                                </div>
+                            {% endif %}
                             {% if not is_public_paid %}
                                 {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
                                     <div class="vsin-collapsible" id="vsin-collapsible-{{ row.id }}">
@@ -1157,7 +1210,14 @@ function triggerRefreshScores(btn) {
                                         <div class="consensus-summary" data-consensus-summary>
                                             <div>{{ market.consensus_label }}</div>
                                             {% if market.betsy_ai_score %}
-                                                <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                                <div class="ai-score-line betsy-ai-line" data-llm-score-element>betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                            {% endif %}
+                                            {% if market.sniper %}
+                                                <div class="ai-score-line sniper-ai-line" data-sniper-score-element style="margin-top: 3px;">
+                                                    <span class="sniper-chip {{ market.sniper.badge_class }}" data-sniper-game-id="{{ row.id }}" title="{{ market.sniper.tooltip }} — Click for 4-Model Breakdown">
+                                                        🎯 Sniper: <strong>{{ market.sniper.pick_display }}</strong> • {{ market.sniper.prob_pct }}% ({{ market.sniper.score_10 }}/10)
+                                                    </span>
+                                                </div>
                                             {% endif %}
                                         </div>
                                     </div>
@@ -1265,6 +1325,13 @@ function triggerRefreshScores(btn) {
                         {% endif %}
                     </div>
                     {% endif %}
+                    {% if row.sniper_best %}
+                        <div data-sniper-score-element style="margin-top: 6px;">
+                            <span class="sniper-chip {{ row.sniper_best.badge_class }}" data-sniper-game-id="{{ row.id }}" title="{{ row.sniper_best.tooltip }} — Tap for 4-Model Breakdown">
+                                🎯 Sniper {{ row.sniper_best.market_label }}: <strong>{{ row.sniper_best.pick_display }}</strong> • {{ row.sniper_best.prob_pct }}% ({{ row.sniper_best.score_10 }}/10)
+                            </span>
+                        </div>
+                    {% endif %}
                     {% if not is_public_paid %}
                     {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
                         <div class="vsin-collapsible" id="vsin-collapsible-mobile-{{ row.id }}">
@@ -1317,17 +1384,21 @@ function triggerRefreshScores(btn) {
                     {% endif %}
                 </div>
 
-                <!-- Market Segment Tabs Switcher -->
+                <!-- Market Segment Tabs Switcher with At-a-Glance Line + Gap Preview -->
                 <div class="mobile-market-tabs">
-                    <button type="button" class="mobile-tab-btn active" data-market-tab="spread-{{ row.id }}">
-                        ➕/➖ Spread
-                    </button>
-                    <button type="button" class="mobile-tab-btn" data-market-tab="moneyline-{{ row.id }}">
-                        💰 Moneyline
-                    </button>
-                    <button type="button" class="mobile-tab-btn" data-market-tab="total-{{ row.id }}">
-                        📊 Total
-                    </button>
+                    {% for m_tab in row.markets %}
+                        <button type="button" class="mobile-tab-btn {% if forloop.first %}active{% endif %}" data-market-tab="{{ m_tab.key }}-{{ row.id }}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 4px;">
+                            <span style="font-size: 0.72rem; font-weight: 800;">
+                                {% if m_tab.key == 'spread' %}➕/➖ Spread{% elif m_tab.key == 'moneyline' %}💰 ML{% else %}📊 Total{% endif %}
+                            </span>
+                            <span class="mobile-tab-subline">
+                                <span>{{ m_tab.line_label|default:"-" }}</span>
+                                {% if m_tab.combined_gap_label and m_tab.combined_gap_label != "-" %}
+                                    <strong class="{% if m_tab.combined_gap > 0 %}gap-positive{% elif m_tab.combined_gap < 0 %}gap-negative{% endif %}">{{ m_tab.combined_gap_label }}</strong>
+                                {% endif %}
+                            </span>
+                        </button>
+                    {% endfor %}
                 </div>
 
                 <!-- Market Content Panes -->
@@ -1403,7 +1474,14 @@ function triggerRefreshScores(btn) {
                                     <div class="consensus-summary" data-consensus-summary>
                                         <div>{{ market.consensus_label }}</div>
                                         {% if market.betsy_ai_score %}
-                                            <div class="ai-score-line betsy-ai-line">betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                            <div class="ai-score-line betsy-ai-line" data-llm-score-element>betsy-ai-score: <strong>{{ market.betsy_ai_score }}</strong></div>
+                                        {% endif %}
+                                        {% if market.sniper %}
+                                            <div class="ai-score-line sniper-ai-line" data-sniper-score-element style="margin-top: 3px;">
+                                                <span class="sniper-chip {{ market.sniper.badge_class }}" data-sniper-game-id="{{ row.id }}" title="{{ market.sniper.tooltip }} — Tap for 4-Model Breakdown">
+                                                    🎯 Sniper: <strong>{{ market.sniper.pick_display }}</strong> • {{ market.sniper.prob_pct }}% ({{ market.sniper.score_10 }}/10)
+                                                </span>
+                                            </div>
                                         {% endif %}
                                     </div>
                                 </div>

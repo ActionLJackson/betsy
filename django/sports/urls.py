@@ -114,4 +114,9 @@ urlpatterns = [
         views.ops_health_summary,
         name='ops_health_summary',
     ),
+    path(
+        'api/sniper/predict/<int:game_id>/',
+        views.sniper_predict_api,
+        name='sniper_predict_api',
+    ),
 ]

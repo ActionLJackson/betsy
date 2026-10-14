@@ -2,9 +2,84 @@
 from sports.models import UserProfile
 
 
+def resolve_beta_theme_and_host(request):
+    """
+    Determines whether the request is on one of the beta redesign hosts
+    (beta.gpt-bet.com, beta1.gpt-bet.com, beta2.gpt-bet.com, beta3.gpt-bet.com)
+    and resolves the active visual theme:
+      - beta1.gpt-bet.com -> 'dark'   (Option 1: Obsidian Pro Dark)
+      - beta2.gpt-bet.com -> 'medium' (Option 2: Slate Twilight Medium)
+      - beta3.gpt-bet.com -> 'light'  (Option 3: Daylight Editorial Light)
+      - beta.gpt-bet.com  -> query/cookie override or 'dark'
+    """
+    host = ""
+    try:
+        host = request.get_host().split(":")[0].lower()
+    except Exception:
+        pass
+
+    q_theme = (request.GET.get("theme") or "").lower().strip()
+    cookie_theme = (request.COOKIES.get("betsy_beta_theme") or "").lower().strip()
+
+    is_beta_host = host.startswith(("beta.", "beta1.", "beta2.", "beta3.")) or q_theme in (
+        "dark", "medium", "light", "beta1", "beta2", "beta3"
+    ) or (request.GET.get("preview") or "").lower() == "beta"
+
+    if q_theme in ("dark", "beta1"):
+        beta_theme = "dark"
+    elif q_theme in ("medium", "beta2", "slate"):
+        beta_theme = "medium"
+    elif q_theme in ("light", "beta3", "daylight"):
+        beta_theme = "light"
+    elif host.startswith("beta2."):
+        beta_theme = "medium"
+    elif host.startswith("beta3."):
+        beta_theme = "light"
+    elif host.startswith("beta1."):
+        beta_theme = "dark"
+    elif cookie_theme in ("dark", "medium", "light"):
+        beta_theme = cookie_theme
+    else:
+        beta_theme = "dark"
+
+    scoring_mode = (
+        request.GET.get("scoring")
+        or request.COOKIES.get("betsy_beta_scoring")
+        or "both"
+    ).lower().strip()
+    if scoring_mode not in ("both", "sniper", "llm"):
+        scoring_mode = "both"
+
+    theme_meta = {
+        "dark": {
+            "id": "dark",
+            "host": "beta1.gpt-bet.com",
+            "badge": "BETA 1 · DARK",
+            "name": "Obsidian Pro (Dark)",
+            "desc": "High-contrast carbon & emerald mobile-first sportsbook terminal",
+        },
+        "medium": {
+            "id": "medium",
+            "host": "beta2.gpt-bet.com",
+            "badge": "BETA 2 · MEDIUM",
+            "name": "Slate Twilight (Medium)",
+            "desc": "Balanced mid-tone slate & indigo desk palette for low eye strain",
+        },
+        "light": {
+            "id": "light",
+            "host": "beta3.gpt-bet.com",
+            "badge": "BETA 3 · LIGHT",
+            "name": "Daylight Editorial (Light)",
+            "desc": "Crisp daylight cards & deep ink typography for outdoor mobile clarity",
+        },
+    }[beta_theme]
+
+    return is_beta_host, beta_theme, scoring_mode, theme_meta
+
+
 def user_role(request):
     """
-    Exposes user role and permission flags to all Django templates.
+    Exposes user role, permission flags, and beta redesign theme context to all Django templates.
     Roles: FREE, VIP, ADMIN. Default: VIP for regular users.
     User 'joe', staff, and superusers are ADMIN.
     """
@@ -17,6 +92,8 @@ def user_role(request):
     except Exception:
         pass
 
+    is_beta_host, beta_theme, beta_scoring_mode, beta_theme_meta = resolve_beta_theme_and_host(request)
+
     if not user or not user.is_authenticated:
         return {
             'user_role': 'FREE',
@@ -25,6 +102,10 @@ def user_role(request):
             'is_free': True,
             'is_public_paid': False,
             'is_public_host': is_public_host,
+            'is_beta_host': is_beta_host,
+            'beta_theme': beta_theme,
+            'beta_scoring_mode': beta_scoring_mode,
+            'beta_theme_meta': beta_theme_meta,
             'is_vip_preview': False,
             'is_free_preview': False,
             'is_public_paid_preview': False,
@@ -62,19 +143,15 @@ def user_role(request):
         elif preview == 'vip' or '/vip' in request.path:
             is_vip_preview = True
 
-    # Check if this request is under public-paid state:
-    # Requires PUBLIC_PAID user role or an admin explicitly previewing public-paid.
     is_public_paid = (
         is_public_paid_preview
         or (role_val == 'PUBLIC_PAID' and not raw_is_admin)
     )
 
-    # If admin is previewing VIP, Free, or Public-Paid view, effective_is_admin for template rendering is False
     effective_is_admin = raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview
     is_vip = ((role_val in ('VIP', 'ADMIN')) or raw_is_admin) and not is_free_preview and not is_public_paid
     is_free = ((role_val == 'FREE' and not raw_is_admin) or is_free_preview) and not is_public_paid
 
-    # Build URLs that preserve existing GET parameters
     query_params_vip = request.GET.copy()
     query_params_vip['preview'] = 'vip'
     if 'view' in query_params_vip:
@@ -107,6 +184,10 @@ def user_role(request):
         'is_free': is_free,
         'is_public_paid': is_public_paid,
         'is_public_host': is_public_host,
+        'is_beta_host': is_beta_host,
+        'beta_theme': beta_theme,
+        'beta_scoring_mode': beta_scoring_mode,
+        'beta_theme_meta': beta_theme_meta,
         'is_vip_preview': is_vip_preview,
         'is_free_preview': is_free_preview,
         'is_public_paid_preview': is_public_paid_preview,

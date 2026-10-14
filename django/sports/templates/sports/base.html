@@ -24,16 +24,55 @@
     <meta name="theme-color" content="#0b0f19">
 
     <link rel="stylesheet" href="{% static 'sports/board.css' %}?v=20261006-lm-big-v1">
+    <link rel="stylesheet" href="{% static 'sports/beta-themes.css' %}?v=20261014b">
     {% block extra_head %}{% endblock %}
 </head>
-<body data-consensus-url="{% url 'consensus_update' %}">
+<body data-consensus-url="{% url 'consensus_update' %}" data-beta-theme="{{ beta_theme|default:'dark' }}" data-beta-scoring="{{ beta_scoring_mode|default:'both' }}">
+    <!-- Beta Redesign & Mixture Model Switcher Ribbon -->
+    <div class="beta-lab-ribbon" role="region" aria-label="Beta Redesign Controls">
+        <div class="beta-lab-ribbon-inner">
+            <div class="beta-lab-brand">
+                <span class="beta-lab-pill">🧪 BETA LAB</span>
+                <span id="beta-active-theme-badge">{{ beta_theme_meta.badge|default:"🌑 Option 1: Obsidian Pro (Dark)" }}</span>
+            </div>
+            <div class="beta-lab-controls">
+                <!-- Theme / Subdomain Switcher -->
+                <div class="beta-switch-group" role="group" aria-label="Theme Options">
+                    <span class="beta-switch-label">View</span>
+                    <a href="https://beta1.gpt-bet.com{{ request.path }}" data-beta-set-theme="dark" class="beta-switch-btn {% if beta_theme == 'dark' %}is-active{% endif %}" title="beta1.gpt-bet.com — Obsidian Pro Dark">
+                        🌑 Dark <span style="opacity: 0.6; font-size: 0.64rem;">(beta1)</span>
+                    </a>
+                    <a href="https://beta2.gpt-bet.com{{ request.path }}" data-beta-set-theme="medium" class="beta-switch-btn {% if beta_theme == 'medium' %}is-active{% endif %}" title="beta2.gpt-bet.com — Slate Twilight Medium">
+                        🌗 Medium <span style="opacity: 0.6; font-size: 0.64rem;">(beta2)</span>
+                    </a>
+                    <a href="https://beta3.gpt-bet.com{{ request.path }}" data-beta-set-theme="light" class="beta-switch-btn {% if beta_theme == 'light' %}is-active{% endif %}" title="beta3.gpt-bet.com — Daylight Editorial Light">
+                        ☀️ Light <span style="opacity: 0.6; font-size: 0.64rem;">(beta3)</span>
+                    </a>
+                </div>
+                <!-- Model Scoring Switcher (LLM vs Splits Sniper 4-Model Ensemble) -->
+                <div class="beta-switch-group" role="group" aria-label="Model Scoring Mode">
+                    <span class="beta-switch-label">Scoring</span>
+                    <button type="button" data-beta-set-scoring="both" class="beta-switch-btn {% if beta_scoring_mode == 'both' or not beta_scoring_mode %}is-sniper-active{% endif %}" title="Show both LLM Multi-Model Scores and Splits Sniper 4-Model ML Ensemble">
+                        ⚡ LLM + Sniper
+                    </button>
+                    <button type="button" data-beta-set-scoring="sniper" class="beta-switch-btn {% if beta_scoring_mode == 'sniper' %}is-sniper-active{% endif %}" title="Score games exclusively with Splits Sniper 4-Model Ensemble (XGB + RF + DT + KNN)">
+                        🎯 Sniper Only
+                    </button>
+                    <button type="button" data-beta-set-scoring="llm" class="beta-switch-btn {% if beta_scoring_mode == 'llm' %}is-active{% endif %}" title="Show standard LLM Multi-Model Scores only">
+                        🧠 LLM Only
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="app-shell">
         <header class="topbar">
             <a class="brand" href="{% url 'board' %}">
                 <span class="brand-mark">B</span>
                 <span>
-                    <span class="brand-title">Betsy Board</span>
-                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, SBD{% endif %}</span>
+                    <span class="brand-title">Betsy Board <span style="font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 4px; background: rgba(6, 182, 212, 0.18); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.4); vertical-align: middle;">BETA</span></span>
+                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Splits Sniper ML{% else %}DK, Circa, Pikkit, SBD + 🎯 Splits Sniper ML{% endif %}</span>
                 </span>
             </a>
             <nav class="topnav" aria-label="Primary">
@@ -55,8 +94,6 @@
                         <a class="nav-link {% if request.resolver_match.url_name == 'user_management' %}is-active{% endif %}" href="{% url 'user_management' %}">👥 User Admin</a>
                         <a class="nav-link {% if request.resolver_match.url_name == 'admin_tasks' %}is-active{% endif %}" href="{% url 'admin_tasks' %}" style="color: #38bdf8; border: 1px dashed rgba(56, 189, 248, 0.4); border-radius: 6px; padding: 4px 10px;">⚡ Admin Tasks</a>
                     {% endif %}
-
-
                 {% endif %}
             </nav>
             <div class="topbar-actions" style="display: flex; align-items: center; gap: 10px;">
@@ -89,6 +126,197 @@
             {% block content %}{% endblock %}
         </main>
     </div>
+
+    <!-- Mobile Bottom Navigation Dock (Visible on Mobile <= 768px) -->
+    <nav class="beta-mobile-bottom-nav" aria-label="Mobile Navigation">
+        <a href="{% url 'board' %}" class="beta-mobile-nav-item {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}">
+            <span class="beta-mobile-nav-icon">📊</span>
+            <span>Board</span>
+        </a>
+        <a href="{% url 'betsy_picks' %}" class="beta-mobile-nav-item {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}">
+            <span class="beta-mobile-nav-icon">🎯</span>
+            <span>Picks</span>
+        </a>
+        <a href="{% url 'board' %}?filter=sniper&sort=sniper" class="beta-mobile-nav-item {% if request.GET.filter == 'sniper' %}is-active{% endif %}">
+            <span class="beta-mobile-nav-icon">⚡</span>
+            <span>Sniper ML</span>
+        </a>
+        <a href="{% url 'board_historical' %}" class="beta-mobile-nav-item {% if request.resolver_match.url_name == 'board_historical' %}is-active{% endif %}">
+            <span class="beta-mobile-nav-icon">🕓</span>
+            <span>History</span>
+        </a>
+        <button type="button" id="mobile-cycle-theme-btn" class="beta-mobile-nav-item">
+            <span class="beta-mobile-nav-icon" id="mobile-theme-icon">🌗</span>
+            <span id="mobile-theme-label">Theme</span>
+        </button>
+    </nav>
+
+    <!-- Global Splits Sniper 4-Model Ensemble Modal -->
+    <div id="sniper-ml-modal" class="sniper-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sniper-modal-title">
+        <div class="sniper-modal-card">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; border-bottom: 1px solid var(--border); padding-bottom: 0.7rem; margin-bottom: 0.8rem;">
+                <div>
+                    <div style="font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sniper-accent);">
+                        🎯 4-Model Splits Sniper Mixture (XGB + RF + DT + KNN)
+                    </div>
+                    <h3 id="sniper-modal-title" style="margin: 0.2rem 0 0; font-size: 1.08rem; font-weight: 800;">Loading Game Telemetry...</h3>
+                    <div id="sniper-modal-subtitle" style="font-size: 0.76rem; color: var(--muted); margin-top: 0.15rem;"></div>
+                </div>
+                <button type="button" id="sniper-modal-close" style="background: var(--card-inner); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 0.3rem 0.65rem; font-size: 0.8rem; font-weight: 800; cursor: pointer;">✕</button>
+            </div>
+            <div id="sniper-modal-body">
+                <div style="padding: 1.5rem; text-align: center; color: var(--muted);">Evaluating 4-model ensemble...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const THEME_META = {
+            dark: { badge: "🌑 Option 1: Obsidian Pro (Dark)", icon: "🌑" },
+            medium: { badge: "🌗 Option 2: Slate Twilight (Medium)", icon: "🌗" },
+            light: { badge: "☀️ Option 3: Daylight Editorial (Light)", icon: "☀️" }
+        };
+
+        function setBetaTheme(theme, persistCookie) {
+            if (!THEME_META[theme]) return;
+            document.body.setAttribute("data-beta-theme", theme);
+            const badge = document.getElementById("beta-active-theme-badge");
+            if (badge) badge.textContent = THEME_META[theme].badge;
+            const mIcon = document.getElementById("mobile-theme-icon");
+            if (mIcon) mIcon.textContent = THEME_META[theme].icon;
+            document.querySelectorAll("[data-beta-set-theme]").forEach(btn => {
+                btn.classList.toggle("is-active", btn.getAttribute("data-beta-set-theme") === theme);
+            });
+            if (persistCookie) {
+                document.cookie = "betsy_beta_theme=" + theme + "; path=/; max-age=2592000; SameSite=Lax";
+            }
+        }
+
+        function setBetaScoring(mode) {
+            document.body.setAttribute("data-beta-scoring", mode);
+            document.querySelectorAll("[data-beta-set-scoring]").forEach(btn => {
+                const isMatch = btn.getAttribute("data-beta-set-scoring") === mode;
+                btn.classList.toggle("is-sniper-active", isMatch && mode !== "llm");
+                btn.classList.toggle("is-active", isMatch && mode === "llm");
+            });
+            document.cookie = "betsy_beta_scoring=" + mode + "; path=/; max-age=2592000; SameSite=Lax";
+        }
+
+        // Intercept theme switcher clicks if modifier key is not held (instant preview + cross-subdomain option)
+        document.querySelectorAll("[data-beta-set-theme]").forEach(btn => {
+            btn.addEventListener("click", function(e) {
+                const targetTheme = this.getAttribute("data-beta-set-theme");
+                const host = window.location.hostname || "";
+                // On beta.gpt-bet.com or localhost, switch theme immediately in-place unless Ctrl/Cmd clicked
+                if (!e.metaKey && !e.ctrlKey && (host.startsWith("beta.") || host === "localhost" || host === "127.0.0.1")) {
+                    e.preventDefault();
+                    setBetaTheme(targetTheme, true);
+                }
+            });
+        });
+
+        document.querySelectorAll("[data-beta-set-scoring]").forEach(btn => {
+            btn.addEventListener("click", function() {
+                setBetaScoring(this.getAttribute("data-beta-set-scoring"));
+            });
+        });
+
+        const mobileCycleBtn = document.getElementById("mobile-cycle-theme-btn");
+        if (mobileCycleBtn) {
+            mobileCycleBtn.addEventListener("click", function() {
+                const order = ["dark", "medium", "light"];
+                const current = document.body.getAttribute("data-beta-theme") || "dark";
+                const next = order[(order.indexOf(current) + 1) % order.length];
+                setBetaTheme(next, true);
+            });
+        }
+
+        // Splits Sniper 4-Model Ensemble Modal Handler
+        const modal = document.getElementById("sniper-ml-modal");
+        const modalTitle = document.getElementById("sniper-modal-title");
+        const modalSubtitle = document.getElementById("sniper-modal-subtitle");
+        const modalBody = document.getElementById("sniper-modal-body");
+        const modalClose = document.getElementById("sniper-modal-close");
+
+        function closeSniperModal() {
+            if (modal) modal.classList.remove("is-open");
+        }
+        if (modalClose) modalClose.addEventListener("click", closeSniperModal);
+        if (modal) {
+            modal.addEventListener("click", function(e) {
+                if (e.target === modal) closeSniperModal();
+            });
+        }
+
+        window.openSniperModal = function(gameId) {
+            if (!modal || !gameId) return;
+            modal.classList.add("is-open");
+            modalTitle.textContent = "Game #" + gameId + " — Splits Sniper ML";
+            modalSubtitle.textContent = "Running training/train_splits_sniper_model.py --predict-game " + gameId;
+            modalBody.innerHTML = '<div style="padding: 1.5rem; text-align: center; color: var(--muted);">Evaluating 4-model ensemble (XGBoost, Random Forest, Decision Tree, KNN)...</div>';
+
+            fetch("/api/sniper/predict/" + encodeURIComponent(gameId) + "/")
+                .then(r => r.json())
+                .then(data => {
+                    if (!data || !data.ok) {
+                        modalBody.innerHTML = '<div style="color: var(--red); padding: 1rem;">Unable to load Sniper prediction: ' + ((data && data.error) || 'Unknown error') + '</div>';
+                        return;
+                    }
+                    modalTitle.textContent = data.matchup + " (" + data.sport + ")";
+                    modalSubtitle.textContent = data.date + " • Game ID " + data.game_id + " • Command: " + data.cli_command;
+
+                    let html = '';
+                    (data.candidates || []).forEach(cand => {
+                        const statusColor = cand.is_strong ? '#10b981' : (cand.is_lean ? '#38bdf8' : '#94a3b8');
+                        const statusText = cand.is_strong ? '🔥 STRONG SNIPER SIGNAL (≥ ' + cand.thresh_pct + '%)' : (cand.is_lean ? '⚡ SNIPER LEAN (58%–' + cand.thresh_pct + '%)' : '⏸️ PASS (< 58%)');
+                        html += '<div style="background: var(--card-inner); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.85rem; margin-bottom: 0.75rem;">';
+                        html += '<div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">';
+                        html += '<div><span style="font-size: 0.68rem; font-weight: 800; text-transform: uppercase; color: var(--muted);">' + cand.market_label + ' Target</span>';
+                        html += '<div style="font-size: 0.98rem; font-weight: 800; color: var(--text);">🎯 ' + cand.pick_display + '</div></div>';
+                        html += '<div style="text-align: right;">';
+                        html += '<div style="font-size: 1.05rem; font-weight: 900; color: ' + statusColor + ';">' + cand.prob_pct + '% <span style="font-size: 0.78rem; opacity: 0.85;">(' + cand.score_10 + '/10)</span></div>';
+                        html += '<div style="font-size: 0.68rem; font-weight: 800; color: ' + statusColor + ';">' + statusText + '</div>';
+                        html += '</div></div>';
+
+                        html += '<div class="sniper-algo-grid">';
+                        (cand.algo_list || []).forEach(algo => {
+                            html += '<div class="sniper-algo-item">';
+                            html += '<div style="display: flex; justify-content: space-between; font-size: 0.72rem; font-weight: 700;"><span>' + algo.label + '</span><span>' + algo.prob_pct + '%</span></div>';
+                            html += '<div class="sniper-algo-bar-track"><div class="sniper-algo-bar-fill" style="width: ' + Math.min(100, Math.max(5, algo.prob_pct)) + '%;"></div></div>';
+                            html += '</div>';
+                        });
+                        html += '</div>';
+                        html += '<div style="font-size: 0.72rem; color: var(--muted); display: flex; gap: 0.85rem; flex-wrap: wrap;">';
+                        html += '<span>DK Gap: <strong>' + (cand.dk_gap > 0 ? '+' : '') + cand.dk_gap + '%</strong></span>';
+                        html += '<span>Circa Gap: <strong>' + (cand.circa_gap > 0 ? '+' : '') + cand.circa_gap + '%</strong></span>';
+                        html += '<span>Pikkit Gap: <strong>' + (cand.pk_gap > 0 ? '+' : '') + cand.pk_gap + '%</strong></span>';
+                        html += '<span>Books Agreeing: <strong>' + cand.sources_agreeing + '/5</strong></span>';
+                        html += '</div></div>';
+                    });
+
+                    if (data.cli_output) {
+                        html += '<div style="font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-top: 0.4rem;">CLI Output (train_splits_sniper_model.py)</div>';
+                        const escaped = data.cli_output.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                        html += '<pre class="sniper-cli-box">' + escaped + '</pre>';
+                    }
+                    modalBody.innerHTML = html;
+                })
+                .catch(err => {
+                    modalBody.innerHTML = '<div style="color: var(--red); padding: 1rem;">Request failed: ' + err + '</div>';
+                });
+        };
+
+        document.addEventListener("click", function(e) {
+            const trigger = e.target.closest("[data-sniper-game-id]");
+            if (trigger) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.openSniperModal(trigger.getAttribute("data-sniper-game-id"));
+            }
+        });
+    })();
+    </script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

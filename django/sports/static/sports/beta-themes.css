@@ -1,0 +1,734 @@
+/* ==========================================================================
+   BETSY BETA REDESIGN & THEME SYSTEM (Dark / Medium / Light + Mobile UX)
+   Subdomains:
+     - beta.gpt-bet.com  (Beta Hub + Switcher)
+     - beta1.gpt-bet.com (Option 1: Dark   — "Obsidian Pro")
+     - beta2.gpt-bet.com (Option 2: Medium — "Slate Twilight")
+     - beta3.gpt-bet.com (Option 3: Light  — "Daylight Editorial")
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. THEME TOKENS
+   -------------------------------------------------------------------------- */
+body[data-beta-theme="dark"] {
+    --bg: #070a10;
+    --bg-gradient: radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.10), transparent 32%),
+                   radial-gradient(circle at 85% 0%, rgba(56, 189, 248, 0.10), transparent 30%),
+                   linear-gradient(180deg, #070a10 0%, #0b101b 100%);
+    --panel: rgba(15, 22, 36, 0.94);
+    --panel-strong: #131c2e;
+    --panel-soft: rgba(20, 29, 47, 0.82);
+    --card-bg: #0f1626;
+    --card-inner: #151f34;
+    --card-hover: #19253e;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(56, 189, 248, 0.32);
+    --text: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --muted: #94a3b8;
+    --green: #10b981;
+    --green-soft: rgba(16, 185, 129, 0.15);
+    --red: #f43f5e;
+    --red-soft: rgba(244, 63, 94, 0.16);
+    --amber: #f59e0b;
+    --blue: #38bdf8;
+    --purple: #a855f7;
+    --sniper-accent: #06b6d4;
+    --sniper-bg: rgba(6, 182, 212, 0.14);
+    --sniper-border: rgba(6, 182, 212, 0.45);
+    --shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+    --topbar-bg: rgba(7, 10, 16, 0.88);
+}
+
+body[data-beta-theme="medium"] {
+    --bg: #1e2638;
+    --bg-gradient: radial-gradient(circle at 12% 0%, rgba(45, 212, 191, 0.12), transparent 35%),
+                   radial-gradient(circle at 88% 0%, rgba(251, 191, 36, 0.09), transparent 32%),
+                   linear-gradient(180deg, #1b2333 0%, #222c40 50%, #1d2536 100%);
+    --panel: rgba(38, 49, 71, 0.95);
+    --panel-strong: #2d3a54;
+    --panel-soft: rgba(47, 60, 86, 0.88);
+    --card-bg: #263147;
+    --card-inner: #303e5a;
+    --card-hover: #364665;
+    --border: rgba(203, 213, 225, 0.22);
+    --border-strong: rgba(45, 212, 191, 0.42);
+    --text: #f8fafc;
+    --text-secondary: #e2e8f0;
+    --muted: #cbd5e1;
+    --green: #2dd4bf;
+    --green-soft: rgba(45, 212, 191, 0.18);
+    --red: #fb7185;
+    --red-soft: rgba(251, 113, 133, 0.18);
+    --amber: #fbbf24;
+    --blue: #60a5fa;
+    --purple: #c084fc;
+    --sniper-accent: #2dd4bf;
+    --sniper-bg: rgba(45, 212, 191, 0.16);
+    --sniper-border: rgba(45, 212, 191, 0.48);
+    --shadow: 0 12px 28px rgba(9, 13, 22, 0.28);
+    --topbar-bg: rgba(27, 35, 51, 0.92);
+}
+
+body[data-beta-theme="light"] {
+    --bg: #f1f5f9;
+    --bg-gradient: radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.08), transparent 32%),
+                   radial-gradient(circle at 85% 0%, rgba(59, 130, 246, 0.08), transparent 30%),
+                   linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
+    --panel: #ffffff;
+    --panel-strong: #f8fafc;
+    --panel-soft: #f1f5f9;
+    --card-bg: #ffffff;
+    --card-inner: #f8fafc;
+    --card-hover: #f1f5f9;
+    --border: #cbd5e1;
+    --border-strong: #94a3b8;
+    --text: #0f172a;
+    --text-secondary: #1e293b;
+    --muted: #475569;
+    --green: #059669;
+    --green-soft: rgba(5, 150, 105, 0.12);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --amber: #d97706;
+    --blue: #2563eb;
+    --purple: #7c3aed;
+    --sniper-accent: #0284c7;
+    --sniper-bg: rgba(2, 132, 199, 0.10);
+    --sniper-border: rgba(2, 132, 199, 0.38);
+    --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    --topbar-bg: rgba(255, 255, 255, 0.94);
+    color-scheme: light;
+}
+
+/* Apply theme background & base typography */
+body[data-beta-theme] {
+    background: var(--bg-gradient) !important;
+    color: var(--text) !important;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+body[data-beta-theme] .topbar {
+    background: var(--topbar-bg) !important;
+    border-bottom: 1px solid var(--border) !important;
+}
+
+/* --------------------------------------------------------------------------
+   2. BETA SWITCHER RIBBON (Theme + Scoring Mode Bar)
+   -------------------------------------------------------------------------- */
+.beta-lab-ribbon {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0.42rem 1rem;
+    font-size: 0.76rem;
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    backdrop-filter: blur(14px);
+}
+
+.beta-lab-ribbon-inner {
+    max-width: 1560px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.beta-lab-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: var(--text);
+}
+
+.beta-lab-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    background: linear-gradient(135deg, rgba(6, 182, 212, 0.22), rgba(16, 185, 129, 0.22));
+    border: 1px solid var(--sniper-border);
+    color: var(--sniper-accent);
+}
+
+.beta-lab-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.beta-switch-group {
+    display: inline-flex;
+    align-items: center;
+    background: var(--card-inner);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.14rem;
+    gap: 0.15rem;
+}
+
+.beta-switch-label {
+    font-size: 0.66rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 0 0.4rem;
+}
+
+.beta-switch-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.24rem 0.55rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-decoration: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    background: transparent;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+
+.beta-switch-btn:hover {
+    color: var(--text);
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.beta-switch-btn.is-active {
+    background: var(--panel);
+    color: var(--text);
+    border-color: var(--border-strong);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.beta-switch-btn.is-sniper-active {
+    background: var(--sniper-bg);
+    color: var(--sniper-accent);
+    border-color: var(--sniper-border);
+}
+
+/* --------------------------------------------------------------------------
+   3. SPLITS SNIPER ML BADGES, CARDS & MODAL
+   -------------------------------------------------------------------------- */
+.sniper-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.18rem 0.52rem;
+    border-radius: 6px;
+    font-size: 0.73rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+    user-select: none;
+    line-height: 1.2;
+}
+
+.sniper-chip:hover {
+    transform: translateY(-1px);
+}
+
+.sniper-chip-strong {
+    background: linear-gradient(135deg, rgba(6, 182, 212, 0.22), rgba(16, 185, 129, 0.22));
+    border: 1px solid rgba(6, 182, 212, 0.65);
+    color: #22d3ee;
+    box-shadow: 0 0 12px rgba(6, 182, 212, 0.22);
+}
+
+.sniper-chip-lean {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    color: #38bdf8;
+}
+
+.sniper-chip-pass {
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: var(--muted);
+}
+
+body[data-beta-theme="light"] .sniper-chip-strong {
+    background: linear-gradient(135deg, rgba(2, 132, 199, 0.14), rgba(5, 150, 105, 0.14));
+    border-color: #0284c7;
+    color: #0369a1;
+    box-shadow: 0 2px 6px rgba(2, 132, 199, 0.15);
+}
+
+body[data-beta-theme="light"] .sniper-chip-lean {
+    background: rgba(37, 99, 235, 0.10);
+    border-color: rgba(37, 99, 235, 0.35);
+    color: #1d4ed8;
+}
+
+/* Scoring Mode Visibility Toggles */
+body[data-beta-scoring="sniper"] [data-llm-score-element] {
+    display: none !important;
+}
+
+body[data-beta-scoring="llm"] [data-sniper-score-element] {
+    display: none !important;
+}
+
+/* Sniper Modal Overlay */
+.sniper-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(7, 10, 18, 0.76);
+    backdrop-filter: blur(6px);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.sniper-modal-backdrop.is-open {
+    display: flex;
+}
+
+.sniper-modal-card {
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: var(--card-bg);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    padding: 1.15rem 1.25rem;
+}
+
+.sniper-algo-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+    margin: 0.65rem 0;
+}
+
+.sniper-algo-item {
+    background: var(--card-inner);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.5rem 0.65rem;
+}
+
+.sniper-algo-bar-track {
+    width: 100%;
+    height: 6px;
+    background: rgba(148, 163, 184, 0.2);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.35rem;
+}
+
+.sniper-algo-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #06b6d4, #10b981);
+}
+
+.sniper-cli-box {
+    background: #090d16;
+    color: #e2e8f0;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 8px;
+    padding: 0.75rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.74rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-x: auto;
+    margin-top: 0.65rem;
+}
+
+/* --------------------------------------------------------------------------
+   4. MEDIUM THEME ("Slate Twilight" - beta2) OVERRIDES
+   -------------------------------------------------------------------------- */
+body[data-beta-theme="medium"] .board-filter-bar,
+body[data-beta-theme="medium"] .board-shell,
+body[data-beta-theme="medium"] .metric-card,
+body[data-beta-theme="medium"] .provider-card,
+body[data-beta-theme="medium"] .detail-header,
+body[data-beta-theme="medium"] .detail-section {
+    background: var(--card-bg) !important;
+    border-color: var(--border) !important;
+    box-shadow: var(--shadow) !important;
+}
+
+body[data-beta-theme="medium"] .board-table tbody tr {
+    background: var(--card-bg) !important;
+}
+
+body[data-beta-theme="medium"] .market-cell > div,
+body[data-beta-theme="medium"] .game-cell > div {
+    background: var(--card-inner) !important;
+    border-color: var(--border) !important;
+}
+
+body[data-beta-theme="medium"] .sport-card-btn,
+body[data-beta-theme="medium"] .date-pill-btn,
+body[data-beta-theme="medium"] .sort-pill-btn {
+    background: var(--card-inner) !important;
+    border-color: var(--border) !important;
+    color: var(--text-secondary) !important;
+}
+
+body[data-beta-theme="medium"] .sport-card-btn.is-active,
+body[data-beta-theme="medium"] .date-pill-btn.is-active,
+body[data-beta-theme="medium"] .sort-pill-btn.is-active {
+    background: rgba(45, 212, 191, 0.18) !important;
+    border-color: #2dd4bf !important;
+    color: #ffffff !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. LIGHT THEME ("Daylight Editorial" - beta3) COMPREHENSIVE OVERRIDES
+   -------------------------------------------------------------------------- */
+body[data-beta-theme="light"] .brand-text strong,
+body[data-beta-theme="light"] h1,
+body[data-beta-theme="light"] h2,
+body[data-beta-theme="light"] h3,
+body[data-beta-theme="light"] .team-line strong {
+    color: #0f172a !important;
+}
+
+body[data-beta-theme="light"] .brand-mark {
+    background: linear-gradient(135deg, #059669, #0284c7) !important;
+    color: #ffffff !important;
+}
+
+body[data-beta-theme="light"] .board-filter-bar,
+body[data-beta-theme="light"] .board-shell,
+body[data-beta-theme="light"] .metric-card,
+body[data-beta-theme="light"] .provider-card,
+body[data-beta-theme="light"] .detail-header,
+body[data-beta-theme="light"] .detail-section,
+body[data-beta-theme="light"] .snapshot-strip,
+body[data-beta-theme="light"] .archived-snapshot {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
+}
+
+/* Override dark inline styles inside board & picks in Light Mode */
+body[data-beta-theme="light"] [style*="background: #1e293b"],
+body[data-beta-theme="light"] [style*="background:#1e293b"],
+body[data-beta-theme="light"] [style*="background: rgba(30, 41, 59"],
+body[data-beta-theme="light"] [style*="background: rgba(15, 23, 42"] {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+}
+
+body[data-beta-theme="light"] [style*="background: #0f172a"],
+body[data-beta-theme="light"] [style*="background:#0f172a"] {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+}
+
+body[data-beta-theme="light"] [style*="color: #f8fafc"],
+body[data-beta-theme="light"] [style*="color:#f8fafc"],
+body[data-beta-theme="light"] [style*="color: #e2e8f0"],
+body[data-beta-theme="light"] [style*="color: #fff"] {
+    color: #0f172a !important;
+}
+
+body[data-beta-theme="light"] [style*="color: #cbd5e1"],
+body[data-beta-theme="light"] [style*="color: #94a3b8"] {
+    color: #475569 !important;
+}
+
+body[data-beta-theme="light"] .sport-card-btn,
+body[data-beta-theme="light"] .date-pill-btn,
+body[data-beta-theme="light"] .sort-pill-btn {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #334155 !important;
+}
+
+body[data-beta-theme="light"] .sport-card-btn:hover,
+body[data-beta-theme="light"] .date-pill-btn:hover,
+body[data-beta-theme="light"] .sort-pill-btn:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+    color: #0f172a !important;
+}
+
+body[data-beta-theme="light"] .sport-card-btn.is-active,
+body[data-beta-theme="light"] .date-pill-btn.is-active,
+body[data-beta-theme="light"] .sort-pill-btn.is-active {
+    background: rgba(5, 150, 105, 0.12) !important;
+    border-color: #059669 !important;
+    color: #065f46 !important;
+    box-shadow: 0 2px 6px rgba(5, 150, 105, 0.15) !important;
+}
+
+body[data-beta-theme="light"] .date-pill-btn.is-active span,
+body[data-beta-theme="light"] .sport-card-btn.is-active span {
+    color: #065f46 !important;
+}
+
+body[data-beta-theme="light"] .board-table th {
+    background: #f1f5f9 !important;
+    color: #334155 !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+}
+
+body[data-beta-theme="light"] .board-table td {
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+
+body[data-beta-theme="light"] .source-pill,
+body[data-beta-theme="light"] .pill,
+body[data-beta-theme="light"] .market-line-pill {
+    background: #f1f5f9 !important;
+    border-color: #cbd5e1 !important;
+    color: #1e293b !important;
+}
+
+body[data-beta-theme="light"] .gap-positive {
+    color: #059669 !important;
+}
+
+body[data-beta-theme="light"] .gap-negative {
+    color: #dc2626 !important;
+}
+
+body[data-beta-theme="light"] select,
+body[data-beta-theme="light"] input[type="search"],
+body[data-beta-theme="light"] input[type="text"] {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+}
+
+body[data-beta-theme="light"] .nav-link,
+body[data-beta-theme="light"] .link-button {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #1e293b !important;
+}
+
+body[data-beta-theme="light"] .nav-link.is-active {
+    background: rgba(5, 150, 105, 0.14) !important;
+    border-color: #059669 !important;
+    color: #065f46 !important;
+}
+
+/* --------------------------------------------------------------------------
+   6. MOBILE-FRIENDLY REDESIGN (<= 960px and <= 768px)
+   -------------------------------------------------------------------------- */
+.mobile-filter-drawer-toggle {
+    display: none;
+}
+
+.beta-mobile-bottom-nav {
+    display: none;
+}
+
+@media (max-width: 960px) {
+    /* Eliminate desktop table min-width overflow on mobile/tablet */
+    body[data-beta-theme] .board-table {
+        min-width: 0 !important;
+        width: 100% !important;
+        display: block !important;
+    }
+
+    body[data-beta-theme] .board-table tbody {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 0.85rem !important;
+        width: 100% !important;
+    }
+
+    body[data-beta-theme] .board-table tbody tr {
+        display: flex !important;
+        flex-direction: column !important;
+        width: 100% !important;
+        border-radius: 14px !important;
+        border: 1px solid var(--border) !important;
+        background: var(--card-bg) !important;
+        box-shadow: var(--shadow) !important;
+        padding: 0.75rem !important;
+        margin-bottom: 0 !important;
+    }
+
+    body[data-beta-theme] .board-table td.game-cell,
+    body[data-beta-theme] .board-table td.market-cell {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+        border: none !important;
+    }
+
+    /* Enhanced Mobile Market Switcher Tabs with Line + Gap Preview */
+    body[data-beta-theme] .mobile-market-tabs {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 0.38rem !important;
+        margin: 0.55rem 0 0.45rem !important;
+        padding: 0.25rem !important;
+        background: var(--card-inner) !important;
+        border: 1px solid var(--border) !important;
+        border-radius: 10px !important;
+    }
+
+    body[data-beta-theme] .mobile-market-tab {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 0.1rem !important;
+        padding: 0.42rem 0.25rem !important;
+        border-radius: 7px !important;
+        border: 1px solid transparent !important;
+        line-height: 1.15 !important;
+    }
+
+    body[data-beta-theme] .mobile-market-tab.is-active {
+        background: var(--panel) !important;
+        border-color: var(--border-strong) !important;
+        color: var(--text) !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18) !important;
+    }
+
+    .mobile-tab-subline {
+        font-size: 0.65rem;
+        font-weight: 700;
+        opacity: 0.88;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.22rem;
+    }
+}
+
+@media (max-width: 768px) {
+    body[data-beta-theme] {
+        padding-bottom: 4.5rem !important; /* Room for fixed bottom mobile dock */
+    }
+
+    .beta-lab-ribbon {
+        padding: 0.35rem 0.6rem;
+    }
+
+    .beta-lab-ribbon-inner {
+        gap: 0.35rem;
+    }
+
+    .beta-switch-label {
+        display: none;
+    }
+
+    .beta-switch-btn {
+        padding: 0.22rem 0.44rem;
+        font-size: 0.68rem;
+    }
+
+    /* Compact Mobile Filter Deck */
+    .mobile-filter-drawer-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        padding: 0.42rem 0.75rem;
+        border-radius: 8px;
+        background: var(--card-inner);
+        border: 1px solid var(--border);
+        color: var(--text);
+        font-size: 0.76rem;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+
+    .board-filter-bar.is-mobile-collapsed .filter-collapsible-section {
+        display: none !important;
+    }
+
+    /* Horizontal touch scroll for sport cards and date pills on mobile */
+    .sport-cards-strip,
+    .date-pills-strip {
+        overflow-x: auto !important;
+        flex-wrap: nowrap !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 0.15rem;
+    }
+
+    .sport-cards-strip::-webkit-scrollbar,
+    .date-pills-strip::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* Compact 2x3 or horizontal scroll summary metrics on mobile */
+    .summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 0.45rem !important;
+    }
+
+    /* Fixed Bottom Thumb-Zone Navigation Dock */
+    .beta-mobile-bottom-nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 90;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        background: var(--topbar-bg);
+        backdrop-filter: blur(16px);
+        border-top: 1px solid var(--border);
+        padding: 0.32rem 0.25rem calc(0.32rem + env(safe-area-inset-bottom, 0px));
+        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .beta-mobile-nav-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.12rem;
+        padding: 0.25rem 0.15rem;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 0.65rem;
+        font-weight: 700;
+        border-radius: 8px;
+        background: transparent;
+        border: none;
+        cursor: pointer;
+    }
+
+    .beta-mobile-nav-item.is-active {
+        color: var(--green);
+        background: var(--green-soft);
+    }
+
+    .beta-mobile-nav-icon {
+        font-size: 1rem;
+        line-height: 1;
+    }
+
+    .sniper-algo-grid {
+        grid-template-columns: 1fr;
+    }
+}

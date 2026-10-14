@@ -799,6 +799,7 @@ def _render_board(request, is_historical=False, is_beta=False):
     is_decision_tree_filter = active_filter == "decision_tree"
     is_per_source_filter = active_filter == "per_source"
     is_vsin_filter = active_filter == "vsin"
+    is_sniper_filter = active_filter == "sniper"
 
     selected_ruleset = (request.GET.get("ruleset") or "default").strip().lower()
 
@@ -881,7 +882,9 @@ def _render_board(request, is_historical=False, is_beta=False):
 
     # Default sort selections for active filters if sort not explicitly in GET
     if "sort" not in request.GET:
-        if is_ai_filter:
+        if is_sniper_filter:
+            selected_sort = "sniper"
+        elif is_ai_filter:
             selected_sort = "ai_score"
         elif is_top_signal_filter:
             selected_sort = "individual_gap"
@@ -957,9 +960,19 @@ def _render_board(request, is_historical=False, is_beta=False):
                 top_signal_thresh=selected_thresh_key,
             )
 
+            # Attach Splits Sniper 4-Model ML Mixture predictions
+            try:
+                from .sniper import attach_sniper_predictions
+                sniper_summary = attach_sniper_predictions(rows)
+                summary_data.update(sniper_summary)
+            except Exception as sniper_exc:
+                print(f"[sniper] Board batch warning: {sniper_exc}")
+
             if is_actionable_filter:
                 now_dt = timezone.now()
                 rows = [r for r in rows if is_actionable_game(r, window_minutes=within_minutes, now=now_dt)]
+            elif is_sniper_filter:
+                rows = [r for r in rows if r.get("has_sniper_bet")]
             elif is_ai_filter:
                 rows = [r for r in rows if is_ai_graded_game(r, thresh=0.0, model_type=effective_model)]
                 rows = prepare_ai_filter_rows(rows, threshold=7.77)
@@ -997,11 +1010,20 @@ def _render_board(request, is_historical=False, is_beta=False):
 
                 rows = [r for r in rows if matches_search(r)]
 
-            if is_actionable_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_decision_tree_filter or is_per_source_filter or is_vsin_filter or search_query:
+            if is_actionable_filter or is_sniper_filter or is_ai_filter or is_top_signal_filter or is_combined_filter or is_decision_tree_filter or is_per_source_filter or is_vsin_filter or search_query:
                 summary_data["game_count"] = len(rows)
                 summary_data["market_count"] = sum(len(r.get("markets", [])) for r in rows)
 
-            if not is_ai_filter:
+            if selected_sort == "sniper":
+                rows.sort(
+                    key=lambda r: (
+                        1 if r.get("has_sniper_bet") else 0,
+                        float(r.get("sniper_max_prob") or 0.0),
+                        float(r.get("max_abs_gap") or 0.0),
+                    ),
+                    reverse=True,
+                )
+            elif not is_ai_filter:
                 rows = sort_board_rows(rows, selected_sort)
     except DatabaseError as exc:
         db_error = f"Database unavailable: {exc}"
@@ -1101,6 +1123,13 @@ def _render_board(request, is_historical=False, is_beta=False):
             "tooltip": "Highest average ticket/cash gap per source",
         },
         {
+            "key": "sniper",
+            "label": "Sniper ML",
+            "icon": "sniper",
+            "is_active": selected_sort == "sniper",
+            "tooltip": "4-Model Splits Sniper ML Ensemble Probability (XGB + RF + DT + KNN)",
+        },
+        {
             "key": "vsin_count",
             "label": "Strong VSiN",
             "icon": "vsin",
@@ -1163,6 +1192,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         "ai_thresh_choices": AI_THRESH_CHOICES,
         "is_actionable_filter": is_actionable_filter,
         "is_ai_filter": is_ai_filter,
+        "is_sniper_filter": is_sniper_filter,
         "is_top_signal_filter": is_top_signal_filter,
         "is_combined_filter": is_combined_filter,
         "is_decision_tree_filter": is_decision_tree_filter,
@@ -2658,6 +2688,13 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         )
         vsin_picks = []
 
+    sniper_detail = None
+    try:
+        from .sniper import predict_game_sniper_detail
+        sniper_detail = predict_game_sniper_detail(sports_data_id, board_row=game)
+    except Exception:
+        sniper_detail = None
+
     context = {
         "is_public_paid": is_public_paid,
         "snapshot": dummy_snapshot,
@@ -2667,6 +2704,7 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "average_score": preview_avg_score,
         "super_grok_fable_avg_score": preview_super_score,
         "vsin_picks": vsin_picks,
+        "sniper_detail": sniper_detail,
         "live_in_play_analyses": list(
             LiveInPlayAnalysis.objects.filter(sports_data_id=sports_data_id).order_by("-created_at")
         ),
@@ -2807,6 +2845,13 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         )
         vsin_picks = []
 
+    sniper_detail = None
+    try:
+        from .sniper import predict_game_sniper_detail
+        sniper_detail = predict_game_sniper_detail(snapshot.sports_data_id, board_row=game)
+    except Exception:
+        sniper_detail = None
+
     context = {
         "is_public_paid": is_public_paid,
         "snapshot": snapshot,
@@ -2822,6 +2867,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "super_grok_fable_summary_text": snapshot.super_grok_fable_summary_text or "",
         "full_summary_text": snapshot.full_summary_text or "",
         "vsin_picks": vsin_picks,
+        "sniper_detail": sniper_detail,
         "live_in_play_analyses": live_in_play_analyses,
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
@@ -3919,5 +3965,14 @@ def ops_health_summary(request):
         except Exception as e:
             return JsonResponse({"status": "error", "error": str(e)}, status=500)
     return JsonResponse({"status": "warning", "message": "health_summary.json not generated yet. Run betsy_watchdog.py to initialize."}, status=200)
+
+
+@login_required
+def sniper_predict_api(request, game_id):
+    """Returns detailed Splits Sniper 4-Model Ensemble telemetry for a single game."""
+    from .sniper import predict_game_sniper_detail
+    detail = predict_game_sniper_detail(game_id)
+    status_code = 200 if detail.get("ok") else 404
+    return JsonResponse(detail, status=status_code)
 
 

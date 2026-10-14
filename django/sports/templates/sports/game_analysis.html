@@ -401,7 +401,66 @@
         </div>
     </section>
 
-    <section class="detail-section" aria-labelledby="model-analysis-heading">
+    {% if sniper_detail and sniper_detail.ok and sniper_detail.candidates %}
+    <section class="detail-section" data-sniper-score-element aria-labelledby="sniper-ensemble-heading" style="border-color: var(--sniper-border);">
+        <div class="section-heading">
+            <div>
+                <p class="eyebrow" style="color: var(--sniper-accent);">🎯 4-Model Splits Sniper Mixture (XGBoost + Random Forest + Decision Tree + KNN)</p>
+                <h2 id="sniper-ensemble-heading">Splits Sniper ML Ensemble</h2>
+            </div>
+            <div class="section-meta">
+                <code>{{ sniper_detail.cli_command }}</code>
+            </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.85rem;">
+            {% for cand in sniper_detail.candidates %}
+                <div style="background: var(--card-inner); border: 1px solid var(--border); border-radius: 10px; padding: 0.85rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.55rem;">
+                        <div>
+                            <div style="font-size: 0.68rem; font-weight: 800; text-transform: uppercase; color: var(--muted);">{{ cand.market_label }} Target</div>
+                            <div style="font-size: 1rem; font-weight: 800;">🎯 {{ cand.pick_display }}</div>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 1.1rem; font-weight: 900; color: {% if cand.is_strong %}#10b981{% elif cand.is_lean %}#38bdf8{% else %}var(--muted){% endif %};">
+                                {{ cand.prob_pct }}% <span style="font-size: 0.78rem;">({{ cand.score_10 }}/10)</span>
+                            </div>
+                            <div style="font-size: 0.68rem; font-weight: 800; color: {% if cand.is_strong %}#10b981{% elif cand.is_lean %}#38bdf8{% else %}var(--muted){% endif %};">
+                                {% if cand.is_strong %}🔥 STRONG SNIPER (≥{{ cand.thresh_pct }}%){% elif cand.is_lean %}⚡ SNIPER LEAN{% else %}⏸️ PASS{% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="sniper-algo-grid">
+                        {% for algo in cand.algo_list %}
+                            <div class="sniper-algo-item">
+                                <div style="display: flex; justify-content: space-between; font-size: 0.72rem; font-weight: 700;">
+                                    <span>{{ algo.label }}</span>
+                                    <span>{{ algo.prob_pct }}%</span>
+                                </div>
+                                <div class="sniper-algo-bar-track">
+                                    <div class="sniper-algo-bar-fill" style="width: {{ algo.prob_pct }}%;"></div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    <div style="font-size: 0.72rem; color: var(--muted); display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.35rem;">
+                        <span>DK Gap: <strong>{% if cand.dk_gap > 0 %}+{% endif %}{{ cand.dk_gap }}%</strong></span>
+                        <span>Circa Gap: <strong>{% if cand.circa_gap > 0 %}+{% endif %}{{ cand.circa_gap }}%</strong></span>
+                        <span>Pikkit Gap: <strong>{% if cand.pk_gap > 0 %}+{% endif %}{{ cand.pk_gap }}%</strong></span>
+                        <span>Books Agreeing: <strong>{{ cand.sources_agreeing }}/5</strong></span>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        {% if sniper_detail.cli_output %}
+            <details style="margin-top: 0.75rem;">
+                <summary style="cursor: pointer; font-size: 0.76rem; font-weight: 700; color: var(--sniper-accent);">View Raw CLI Output (train_splits_sniper_model.py --predict-game {{ sports_data_id }})</summary>
+                <pre class="sniper-cli-box">{{ sniper_detail.cli_output }}</pre>
+            </details>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="detail-section" data-llm-score-element aria-labelledby="model-analysis-heading">
         <div class="section-heading">
             <div>
                 <p class="eyebrow">{% if is_public_paid %}AI Consensus{% else %}Shared Results{% endif %}</p>
