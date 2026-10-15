@@ -1118,6 +1118,7 @@ def update_live_scores(
                     date::time = '00:00:00' 
                     OR start_time_confirmed IS NOT TRUE 
                     OR %s IS TRUE 
+                    OR UPPER(sport) IN ('TEN', 'TENNIS', 'ATP', 'WTA')
                     OR ABS(EXTRACT(EPOCH FROM (date - %s))) > 900
                 ) THEN %s 
                 ELSE date 

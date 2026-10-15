@@ -40,7 +40,7 @@ try:
     django.setup()
     from django.db import connection
     from django.utils import timezone
-    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
+    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline, is_nba_preseason_game
     from sports.models import ModelAnalysisAttempt
     from sports.analysis import (
         create_snapshot,
@@ -73,7 +73,7 @@ except Exception:
         sys.modules[m] = MagicMock()
     timezone = MagicMock()
     timezone.now = lambda: datetime.datetime.now(datetime.timezone.utc)
-    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline
+    from sports.board import normalize_board_row, attach_vsin_picks, attach_health_grades, evaluate_decision_tree_game, impute_three_way_soccer_moneyline, is_nba_preseason_game
     ModelAnalysisAttempt = MagicMock()
     def create_snapshot(*args, **kwargs): return MagicMock()
     def create_attempt(*args, **kwargs): return MagicMock()
@@ -210,8 +210,8 @@ def is_recent_snapshot(snapshot, game_date=None, now=None, max_age_hours=1.0):
             # Created no earlier than max_age_hours before gametime
             if created_at < (g_date - timedelta(hours=max_age_hours)):
                 return False
-            # Also guard against snapshots created long after game kickoff (>15m)
-            if created_at > (g_date + timedelta(minutes=15)):
+            # Also guard against snapshots created long after game kickoff (>3h to allow court/rain delays)
+            if created_at > (g_date + timedelta(hours=3)):
                 return False
 
     return True
@@ -555,12 +555,23 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     sent_state = load_sent_state()
     now = timezone.now()
 
-    # Query upcoming non-final games starting in the next 45 minutes
+    # Query upcoming non-final games starting in the next 45 minutes, plus delayed
+    # games on today's slate whose scheduled time passed (up to 3h ago) while still notstarted/upcoming.
     sql = """
         SELECT d.* FROM sports.data d
-        WHERE d.date > NOW() - INTERVAL '2 minutes'
-          AND d.date <= NOW() + INTERVAL '45 minutes'
-          AND d.is_final = False
+        WHERE d.is_final = False
+          AND (
+            (d.date > NOW() - INTERVAL '2 minutes' AND d.date <= NOW() + INTERVAL '45 minutes')
+            OR (
+              d.date::date = CURRENT_DATE
+              AND d.date > NOW() - INTERVAL '3 hours'
+              AND d.date <= NOW() - INTERVAL '2 minutes'
+              AND LOWER(COALESCE(d.status, '')) IN ('notstarted', 'upcoming')
+              AND d.away_score IS NULL
+              AND d.home_score IS NULL
+              AND UPPER(LEFT(d.sport, 3)) != 'SOC'
+            )
+          )
         ORDER BY d.date ASC;
     """
 
@@ -597,6 +608,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
         is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
         has_health_edge = (r.get("health_diff") is not None and abs(float(r["health_diff"])) >= 5.0)
+        g_date = raw_game.get("date")
+        is_nba_pre = (sport_prefix == "NBA" and (is_nba_preseason_game(g_date) or bool(r.get("is_nba_preseason") or raw_game.get("is_nba_preseason"))))
 
         # Filter 2: Must have Pikkit data (exempt for Soccer and Health Edge)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
@@ -604,16 +617,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum $30K Volume (exempt for Soccer and Health Edge)
+        # Filter 3: Minimum $30K Volume (exempt for Soccer, Health Edge, and NBA Preseason Decision Tree)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
-        if not is_soccer and not has_health_edge and wager_volume < MIN_VOLUME_THRESHOLD:
+        if not is_soccer and not has_health_edge and not is_nba_pre and wager_volume < MIN_VOLUME_THRESHOLD:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
             continue
 
         # Filter 4: Reject unconfirmed 00:00:00 placeholder start times
-        g_date = raw_game.get("date")
         if g_date and hasattr(g_date, "time") and g_date.time().hour == 0 and g_date.time().minute == 0:
             if not raw_game.get("start_time_confirmed"):
                 print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Unconfirmed 00:00:00 placeholder start time.")
@@ -910,6 +922,40 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             if dt_trig:
                 primary_trig = dt_trig
 
+            # For delayed games past their scheduled start time, re-verify live DB status/scores
+            # in case background pikkit_refresh_event just marked the match inprogress.
+            game_start_dt = raw_game.get("date")
+            if get_seconds_to_start(game_start_dt, timezone.now()) <= 0:
+                try:
+                    with connection.cursor() as cur_chk:
+                        cur_chk.execute(
+                            "SELECT status, is_final, away_score, home_score, date FROM sports.data WHERE id = %s",
+                            (game_id,),
+                        )
+                        chk_row = cur_chk.fetchone()
+                    if chk_row:
+                        chk_status, chk_final, chk_away_sc, chk_home_sc, chk_date = chk_row
+                        raw_game["status"] = chk_status
+                        raw_game["is_final"] = chk_final
+                        raw_game["away_score"] = chk_away_sc
+                        raw_game["home_score"] = chk_home_sc
+                        if chk_date:
+                            raw_game["date"] = chk_date
+                            game_start_dt = chk_date
+                        if (
+                            chk_final
+                            or chk_away_sc is not None
+                            or chk_home_sc is not None
+                            or str(chk_status or "").strip().lower() not in ("notstarted", "upcoming")
+                        ):
+                            print(
+                                f"Skipping delayed game {game_id} ({away} @ {home}): "
+                                f"live DB status is now '{chk_status}' (scores: {chk_away_sc}-{chk_home_sc})."
+                            )
+                            continue
+                except Exception as chk_exc:
+                    print(f"Warning: Could not re-check live status for delayed game {game_id}: {chk_exc}")
+
             # Run all models on candidate (reusing shared snapshot) & fetch AI score + clickable snapshot URL
             avg_score_str = ""
             avg_score_num = None
@@ -923,7 +969,6 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 # Check if a recent full analysis was ALREADY completed for this game matching this pick type
                 existing_snapshot = None
                 existing_scores = []
-                game_start_dt = raw_game.get("date")
 
                 try:
                     from sports.models import GameAnalysisSnapshot
@@ -1002,7 +1047,16 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     MAX_WAIT_SECONDS = 90.0
                     now_check = timezone.now()
                     rem_sec = get_seconds_to_start(game_start_dt, now_check)
-                    allowed_wait = min(MAX_WAIT_SECONDS, max(0.0, rem_sec - KICKOFF_BUFFER_SECONDS))
+                    is_delayed_unstarted = (
+                        rem_sec <= KICKOFF_BUFFER_SECONDS
+                        and str(raw_game.get("status") or "").strip().lower() in ("notstarted", "upcoming")
+                        and raw_game.get("away_score") is None
+                        and raw_game.get("home_score") is None
+                    )
+                    if is_delayed_unstarted:
+                        allowed_wait = MAX_WAIT_SECONDS
+                    else:
+                        allowed_wait = min(MAX_WAIT_SECONDS, max(0.0, rem_sec - KICKOFF_BUFFER_SECONDS))
 
                     # Check if any of the 3 main models are currently pending or running
                     pending_main = ModelAnalysisAttempt.objects.filter(
@@ -1047,7 +1101,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         status__in=[ModelAnalysisAttempt.STATUS_PENDING, ModelAnalysisAttempt.STATUS_RUNNING]
                     ).count()
                     if (not summary_text or "analysis is ongoing" in summary_text.lower()) and not dry_run:
-                        if pending_main_now == 0 and scores:
+                        if (pending_main_now == 0 and scores) or len(scores) >= 2:
                             try:
                                 summary_text = generate_and_save_ai_summary(snapshot) or ""
                             except Exception as sum_exc:
@@ -1067,27 +1121,33 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             except Exception as exc:
                 print(f"Warning: Model analysis execution failed for game {game_id}: {exc}")
 
-            # 5-minute kickoff cutoff vs 3 main models summary completion guard:
-            # If 3 main models summary is not complete, wait until complete to post
-            # UNLESS it is under 5 minutes to gametime.
+            # 18-minute kickoff cutoff vs 3 main models summary completion guard:
+            # Because vsin-cron runs on 15-minute slots (+ 1-5m jitter), deferring when <= 18m
+            # to kickoff risks the next pass running after kickoff. Also proceed if >= 2 main models
+            # have completed with a valid summary after waiting MAX_WAIT_SECONDS.
             summary_is_complete = is_three_models_summary_complete(snapshot, summary_text)
+            two_models_ready = (
+                len(scores) >= 2
+                and bool(summary_text)
+                and "analysis is ongoing" not in summary_text.lower()
+            )
             now_check = timezone.now()
             rem_sec = get_seconds_to_start(game_start_dt, now_check)
-            MINUTES_TO_KICKOFF_THRESHOLD = 300.0  # 5 minutes
+            MINUTES_TO_KICKOFF_THRESHOLD = 1080.0  # 18 minutes (covers 15m cron interval + jitter)
 
-            if not summary_is_complete:
+            if not summary_is_complete and not two_models_ready:
                 if rem_sec > MINUTES_TO_KICKOFF_THRESHOLD:
                     prefix = "[DRY RUN] " if dry_run else ""
                     print(
                         f"⏳ {prefix}Deferring alert for {away} @ {home} ({primary_trig['instruction']}): "
-                        f"3 main models summary is not complete yet and game is {rem_sec/60:.1f}m away (> 5m). "
+                        f"3 main models summary is not complete yet and game is {rem_sec/60:.1f}m away (> 18m). "
                         f"Will post on next pass once complete."
                     )
                     continue  # Do not post to Slack, do not update sent_state!
                 else:
-                    # Under 5 minutes to kickoff: post alert now so user does not miss kickoff
+                    # Within 18 minutes to kickoff: post alert now so user does not miss kickoff on next 15m cron slot
                     print(
-                        f"⚠️ Under 5 minutes to kickoff ({rem_sec/60:.1f}m <= 5m) for {away} @ {home}. "
+                        f"⚠️ Within 18 minutes to kickoff ({rem_sec/60:.1f}m <= 18m) for {away} @ {home}. "
                         f"Posting alert now even though 3 main models summary is incomplete."
                     )
                     if not summary_text or "analysis is ongoing" in summary_text.lower():

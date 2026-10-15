@@ -598,7 +598,8 @@ def _run_refresh_main(args):
                 order_clause = """
                     ORDER BY
                         CASE
-                            WHEN date >= NOW() - INTERVAL '15 minutes' THEN 0
+                            WHEN date >= NOW() - INTERVAL '15 minutes'
+                                 OR LOWER(COALESCE(status, '')) IN ('notstarted', 'upcoming') THEN 0
                             WHEN date >= NOW() - INTERVAL '30 minutes' THEN 1
                             ELSE 2
                         END ASC,
