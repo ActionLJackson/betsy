@@ -146,7 +146,7 @@ ANALYSIS_JOBS = {
         "script_name": "gemini3-free.sh",
         "label": "Gemini",
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
-        "timeout": 900,
+        "timeout": 1800,
     },
     "claude": {
         "script_dir": "claude",

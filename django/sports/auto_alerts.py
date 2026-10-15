@@ -55,7 +55,7 @@ class AlertCandidate:
     sport: str = ""
 
 
-def fetch_upcoming_contexts(now=None, window_minutes=30):
+def fetch_upcoming_contexts(now=None, window_minutes=45):
     now = now or timezone.now()
     horizon = now + timedelta(minutes=window_minutes)
     columns = list(CONTEXT_COLUMNS) + ["pk_id", "modified_at"]
@@ -255,7 +255,7 @@ def refresh_and_revalidate_alerts(
     base_url,
     gap_threshold=50,
     min_sources=2,
-    window_minutes=30,
+    window_minutes=45,
 ):
     alerts = list(alerts)
     if not alerts:

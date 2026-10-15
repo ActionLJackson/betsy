@@ -29,7 +29,7 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
         parser.add_argument("--dry-run", action="store_true")
         parser.add_argument("--poll-seconds", type=int, default=60)
-        parser.add_argument("--window-minutes", type=int, default=30)
+        parser.add_argument("--window-minutes", type=int, default=45)
         parser.add_argument("--gap-threshold", type=float, default=50.0)
         parser.add_argument("--score-threshold", type=float, default=5.75)
         parser.add_argument("--min-sources", type=int, default=2)

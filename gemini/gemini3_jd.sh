@@ -102,12 +102,21 @@ fi
 if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   echo "Using Antigravity CLI (agy) for JD Gemini analysis..."
   AGY_MODEL="${AGY_MODEL:-gemini-4-argon}"
+  AGY_EFFORT="${AGY_EFFORT:-medium}"
+  AGY_BACKUP_MODEL="${AGY_BACKUP_MODEL:-gemini-3.8-flash-high}"
+  AGY_PRIMARY_TIMEOUT="${AGY_PRIMARY_TIMEOUT:-420}"
+  AGY_BACKUP_TIMEOUT="${AGY_BACKUP_TIMEOUT:-360}"
+  USED_MODEL="$AGY_MODEL"
 
-  AGY_EFFORT="${AGY_EFFORT:-high}"
-  
-  "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --dangerously-skip-permissions > answer_approval.html
+  timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
   python_exit=$?
-  MODEL_LABEL="agy (${AGY_MODEL})"
+  if [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; then
+    echo "Primary model '${AGY_MODEL}' timed out or failed (exit code: ${python_exit}). Falling back to '${AGY_BACKUP_MODEL}'..."
+    USED_MODEL="$AGY_BACKUP_MODEL"
+    timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_BACKUP_MODEL" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+    python_exit=$?
+  fi
+  MODEL_LABEL="agy (${USED_MODEL})"
 elif [ -n "$GEMINI_API_KEY" ]; then
   echo "Using GEMINI_API_KEY to call Gemini directly..."
   "${PYTHON_BIN}" ./gemini-free.py "$FULL_PROMPT" > answer_approval.html

@@ -555,11 +555,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     sent_state = load_sent_state()
     now = timezone.now()
 
-    # Query upcoming non-final games starting in the next 30 minutes
+    # Query upcoming non-final games starting in the next 45 minutes
     sql = """
         SELECT d.* FROM sports.data d
         WHERE d.date > NOW() - INTERVAL '2 minutes'
-          AND d.date <= NOW() + INTERVAL '30 minutes'
+          AND d.date <= NOW() + INTERVAL '45 minutes'
           AND d.is_final = False
         ORDER BY d.date ASC;
     """
@@ -571,7 +571,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         raw_db_rows = [dict(zip(cols, r)) for r in cur.fetchall()]
 
     if not raw_db_rows:
-        print("No upcoming non-final games starting within < 30 minutes.")
+        print("No upcoming non-final games starting within < 45 minutes.")
         return
 
     board_rows = [normalize_board_row(r) for r in raw_db_rows]
@@ -581,7 +581,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
     attach_vsin_picks(board_rows)
     attach_health_grades(board_rows)
 
-    print(f"Evaluating {len(board_rows)} raw games starting within 30 minutes...")
+    print(f"Evaluating {len(board_rows)} raw games starting within 45 minutes...")
 
     state_changed = False
 

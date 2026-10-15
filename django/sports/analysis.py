@@ -46,7 +46,7 @@ PROVIDERS = {
         "directory": "gemini",
         "script": "gemini3-free.sh",
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
-        "default_timeout": 900,
+        "default_timeout": 1800,
     },
     "gpt_oss": {
         "label": "GPT-OSS 120B",
@@ -731,6 +731,7 @@ def run_attempt(attempt_id):
             # Other CLIs (codex, claude, grok) run concurrently in parallel.
             cli_lock = agy_execution_lock() if is_agy_provider else nullcontext()
             with cli_lock:
+                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(started_at=timezone.now())
                 context_path.parent.mkdir(parents=True, exist_ok=True)
                 context_path.write_text(attempt.snapshot.context_markdown, encoding="utf-8")
                 # Clean up only this provider's local approval file (prevent clobbering concurrent models)

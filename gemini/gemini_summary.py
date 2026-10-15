@@ -233,31 +233,34 @@ Synthesize all 5 models into a comprehensive 3-5 bullet point executive summary:
 Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
 
     if os.path.exists(AGY_BIN):
-        try:
-            model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-argon")
-            cmd = [
-                AGY_BIN,
-                "--print",
-                full_prompt,
-                f"--model={model_candidate}",
-                "--effort=high",
-                "--disable-slash-commands",
-                "--print-timeout", "3m0s",
-                "--dangerously-skip-permissions",
-            ]
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                clean = clean_summary_output(result.stdout.strip())
-                if clean:
-                    return clean
-        except Exception as e:
-            print(f"[gemini_summary] Warning: agy CLI full 5-model summary failed: {e}", file=sys.stderr)
+        model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-argon")
+        backup_candidate = os.environ.get("GEMINI_FULL_SUMMARY_BACKUP_MODEL", "gemini-3.8-flash-high")
+        for idx, candidate in enumerate((model_candidate, backup_candidate)):
+            try:
+                cmd = [
+                    AGY_BIN,
+                    "--print",
+                    full_prompt,
+                    f"--model={candidate}",
+                    "--disable-slash-commands",
+                    "--print-timeout", "3m0s",
+                    "--dangerously-skip-permissions",
+                ]
+                if not any(s in candidate.lower() for s in ("-high", "-medium", "-low")):
+                    cmd.append("--effort=medium")
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=195,
+                    check=False,
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    clean = clean_summary_output(result.stdout.strip())
+                    if clean:
+                        return clean
+            except Exception as e:
+                print(f"[gemini_summary] Warning: agy CLI full summary ({candidate}) failed: {e}", file=sys.stderr)
 
     return ""
 

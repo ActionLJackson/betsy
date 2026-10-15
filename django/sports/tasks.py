@@ -36,7 +36,7 @@ def post_slack_alert_task(channel: str, message: str) -> dict:
 @task
 def check_starting_soon_alerts_task(dry_run: bool = False, channel: str = "ai-service-plays") -> dict:
     """
-    Background task to evaluate upcoming games starting in < 30 minutes and post alerts.
+    Background task to evaluate upcoming games starting in < 45 minutes and post alerts.
     Runs immediately after monitor numbers are updated, or on-demand.
     """
     script = REPO_DIR / "check_starting_soon_alerts.py"
@@ -58,7 +58,7 @@ def check_starting_soon_alerts_task(dry_run: bool = False, channel: str = "ai-se
             env=env,
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=900,
         )
         return {
             "status": "success" if proc.returncode == 0 else "failed",
@@ -98,7 +98,7 @@ def run_all_monitors_task(force_morning: bool = False, dry_run: bool = False) ->
             env=env,
             capture_output=True,
             text=True,
-            timeout=900,
+            timeout=1500,
         )
         if proc.returncode != 0:
             logger.error("run_all_monitors_task failed with exit code %s:\nSTDOUT:\n%s\nSTDERR:\n%s",
