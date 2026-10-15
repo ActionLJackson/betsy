@@ -348,7 +348,10 @@ def main():
 
         clear_provider_outputs()
         return_codes = {}
-        disabled_grok = (REPO_DIR / ".grok_disabled").is_file()
+        disabled_grok = (
+            (REPO_DIR / ".grok_disabled").is_file()
+            or os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
+        )
         
         active_providers = list(PROVIDERS)
         if disabled_grok:

@@ -20,6 +20,7 @@ from .analysis import (
     create_snapshot,
     get_or_create_shared_snapshot,
     fetch_game_context,
+    is_grok_disabled,
     latest_attempts,
     recover_stale_attempts,
     run_command,
@@ -423,6 +424,8 @@ def refresh_and_revalidate_alerts(
                 )
                 attempts = latest_attempts(snapshot)
                 for provider in PROVIDER_ORDER:
+                    if provider == "grok" and is_grok_disabled():
+                        continue
                     if provider not in attempts:
                         create_attempt(snapshot, provider)
                 ready.append(alert)
@@ -445,6 +448,7 @@ def provider_results(snapshot):
             "score": attempts[provider].score if provider in attempts else None,
         }
         for provider in PROVIDER_ORDER
+        if not (provider == "grok" and is_grok_disabled() and provider not in attempts)
     ]
 
 
@@ -472,6 +476,8 @@ def process_alert(alert, score_threshold=5.75, min_successful_models=2):
     recover_stale_attempts(snapshot)
     attempts = latest_attempts(snapshot)
     for provider in PROVIDER_ORDER:
+        if provider == "grok" and is_grok_disabled():
+            continue
         if provider not in attempts:
             create_attempt(snapshot, provider)
     attempts = latest_attempts(snapshot)

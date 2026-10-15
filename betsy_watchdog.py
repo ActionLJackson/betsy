@@ -490,7 +490,7 @@ def get_postgres_metrics():
                 "query": row["query_snippet"],
             })
 
-        # 3. Model Analysis Stats (past 24h)
+        # 3. Model Analysis Stats (past 24h, excluding disabled grok)
         cur.execute("""
             SELECT m.provider,
                    count(*) as total_attempts,
@@ -500,6 +500,7 @@ def get_postgres_metrics():
                    ROUND(MAX(EXTRACT(EPOCH FROM (m.completed_at - m.started_at)))::numeric, 1) as max_duration_sec
             FROM public.sports_modelanalysisattempt m
             WHERE m.created_at >= NOW() - INTERVAL '24 hours'
+              AND m.provider != 'grok'
             GROUP BY m.provider;
         """)
         for row in cur.fetchall():
@@ -530,6 +531,7 @@ def get_postgres_metrics():
             WHERE m.completed_at > d.date
               AND s.created_at < d.date
               AND m.completed_at >= NOW() - INTERVAL '24 hours'
+              AND m.provider != 'grok'
             ORDER BY m.completed_at DESC
             LIMIT 10;
         """)

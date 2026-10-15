@@ -104,7 +104,9 @@ def agy_execution_lock():
 
 
 def is_grok_disabled():
-    return (REPO_DIR / ".grok_disabled").is_file()
+    if (REPO_DIR / ".grok_disabled").is_file():
+        return True
+    return os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
 
 
 def set_grok_disabled(reason="429 / resources exhausted"):

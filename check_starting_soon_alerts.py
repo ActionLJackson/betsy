@@ -50,6 +50,7 @@ try:
         run_attempts,
         launch_attempts,
         generate_and_save_ai_summary,
+        is_grok_disabled,
         PROVIDER_ORDER,
         MAIN_PROVIDERS,
     )
@@ -79,6 +80,7 @@ except Exception:
     def latest_attempts(*args, **kwargs): return {}
     def run_attempts(*args, **kwargs): return None
     def launch_attempts(*args, **kwargs): return None
+    def is_grok_disabled(*args, **kwargs): return True
     PROVIDER_ORDER = []
     MAIN_PROVIDERS = ("openai", "gemini", "gpt_oss")
     def provider_results(*args, **kwargs): return []
@@ -980,6 +982,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     analysis_url = f"https://betsy.gpt-bet.com/betsy/analysis/{snapshot.pk}"
                     attempts = latest_attempts(snapshot)
                     for provider in PROVIDER_ORDER:
+                        if provider == "grok" and is_grok_disabled():
+                            continue
                         if provider not in attempts:
                             create_attempt(snapshot, provider)
                     attempts = latest_attempts(snapshot)
