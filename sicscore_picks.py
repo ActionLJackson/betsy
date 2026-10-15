@@ -93,26 +93,44 @@ def attempt_sicscore_login(driver, email: str = SICSCORE_EMAIL, password: str = 
         except Exception:
             pass
 
+    # Trigger a user gesture click on the email input first so Chrome commits any masked autofill preview
+    if email_elem:
+        try:
+            email_elem.click()
+            time.sleep(0.5)
+        except Exception:
+            pass
+
     # Check if browser already pre-filled password (and email)
     existing_pwd = (pwd_elem.get_attribute("value") or "") if pwd_elem else ""
-    existing_email = (email_elem.get_attribute("value") or "") if email_elem else ""
+    existing_email = (email_elem.get_attribute("value") or "").strip() if email_elem else ""
 
-    if existing_pwd:
+    if existing_pwd and existing_email == email:
         print(f"[sicscore-login] Credentials pre-filled by browser (email='{existing_email}', pwd_len={len(existing_pwd)}). Clicking Sign in...")
         if not click_sign_in_button() and pwd_elem:
             pwd_elem.send_keys(Keys.ENTER)
     else:
-        # If email is not yet filled, enter email and check if browser autofills password
-        if email_elem and not existing_email:
-            print(f"[sicscore-login] Entering email: {email}")
+        # Ensure email matches expected email (fix empty or doubled autofill values)
+        if email_elem and existing_email != email:
+            print(f"[sicscore-login] Setting email: {email} (was '{existing_email}')")
             email_elem.clear()
+            time.sleep(0.2)
+            if email_elem.get_attribute("value"):
+                driver.execute_script("arguments[0].value = '';", email_elem)
             email_elem.send_keys(email)
             time.sleep(1)
+            # Guard against Chrome autofill appending to typed email
+            current_email = (email_elem.get_attribute("value") or "").strip()
+            if current_email != email:
+                email_elem.clear()
+                driver.execute_script("arguments[0].value = '';", email_elem)
+                email_elem.send_keys(email)
+                time.sleep(0.5)
 
         # Re-check if browser pre-filled password after entering email
         existing_pwd = (pwd_elem.get_attribute("value") or "") if pwd_elem else ""
         if existing_pwd:
-            print(f"[sicscore-login] Browser autofilled password upon email entry (pwd_len={len(existing_pwd)}). Clicking Sign in...")
+            print(f"[sicscore-login] Browser autofilled password (pwd_len={len(existing_pwd)}). Clicking Sign in...")
             if not click_sign_in_button() and pwd_elem:
                 pwd_elem.send_keys(Keys.ENTER)
         elif pwd_elem and password:
@@ -216,7 +234,8 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
         html = driver.page_source or ""
 
         # Update saved cookies with fresh browser cookies if authenticated
-        if "/dashboard" in driver.current_url:
+        is_authenticated = "/dashboard" in driver.current_url and "Authentication Required" not in html
+        if is_authenticated:
             try:
                 fresh_cookies = driver.get_cookies()
                 if fresh_cookies:
@@ -225,7 +244,7 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
             except Exception as save_err:
                 print(f"[sicscore] Warning updating cookies file: {save_err}")
 
-        # Archive to todays_splits
+        # Archive to todays_splits only when authenticated
         todays_splits = REPO_DIR / "todays_splits"
         todays_splits.mkdir(parents=True, exist_ok=True)
         now_ny = dt.datetime.now(ZoneInfo("America/New_York"))
@@ -235,14 +254,16 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
         gz_dest = todays_splits / "sicscore.picks.html.gz"
         archive_gz = todays_splits / f"sicscore.picks.{timestamp_str}.html.gz"
 
-        page_bytes = html.encode("utf-8")
-        html_dest.write_bytes(page_bytes)
-        with gzip.open(gz_dest, "wb") as gz_f:
-            gz_f.write(page_bytes)
-        with gzip.open(archive_gz, "wb") as gz_f:
-            gz_f.write(page_bytes)
-
-        print(f"[sicscore] Archived {len(page_bytes):,} bytes to {gz_dest.name} and {archive_gz.name}.")
+        if is_authenticated:
+            page_bytes = html.encode("utf-8")
+            html_dest.write_bytes(page_bytes)
+            with gzip.open(gz_dest, "wb") as gz_f:
+                gz_f.write(page_bytes)
+            with gzip.open(archive_gz, "wb") as gz_f:
+                gz_f.write(page_bytes)
+            print(f"[sicscore] Archived {len(page_bytes):,} bytes to {gz_dest.name} and {archive_gz.name}.")
+        else:
+            print("[sicscore] ⚠️ Unauthenticated page state; preserving existing todays_splits archives.")
         return html, gz_dest
     finally:
         if scraper_tab is not None and scraper_tab in driver.window_handles:
