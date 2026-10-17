@@ -2258,6 +2258,24 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertIn("• *2 Experts:* *North Carolina (+8.5) (-110)*", vsin_text)
         self.assertIn("• *2 Experts:* *UNDER (47.5) (-125) [ 1.5 units ]*", vsin_text)
         self.assertIn("• *Paul Stone:* TCU (-8) (-108)", vsin_text)
+
+        nba_pre_msg = (
+            "🌳 🏀 NBA PRESEASON ALERT!: 10:30 PM NBA Take Lakers (-2.5 Points) against  "
+            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|🌳 🏀 Preseason Gap+LM (23-10)> "
+            "matchup: Nuggets @ Lakers volume: $77,411 avg_cash: 48% avg_tickets: 68% "
+            "ai_score: 7.0/10 super_ai_score: 6.0/10 "
+            "ai_summary: • Dress rehearsal for starters.\n• Bench depth advantage. "
+            "url: https://betsy.gpt-bet.com/betsy/analysis/242e6fc8-e630-427a-9ebd-b2b8abe482ab"
+        )
+        nba_parsed = parse_alert_line(nba_pre_msg)
+        self.assertEqual(nba_parsed["sport"], "NBA")
+        self.assertEqual(nba_parsed["gametime"], "10:30 PM")
+        self.assertEqual(nba_parsed["instruction"], "Take Lakers (-2.5 Points) against")
+        self.assertEqual(nba_parsed["matchup"], "Nuggets @ Lakers")
+        nba_blocks = build_alert_blocks(nba_pre_msg, channel_name="betsy-knn")
+        self.assertEqual(nba_blocks[0]["type"], "header")
+        self.assertEqual(nba_blocks[0]["text"]["text"], "🌳 🏀 NBA Preseason Alert")
+        self.assertIn("Take *Lakers (-2.5 Points)*", nba_blocks[1]["text"]["text"])
         self.assertIn("• *Zak Bigelow:* UNDER (49.5) (-112)", vsin_text)
 
     def test_cfb_team_matching_and_vsin_disagreement(self):
