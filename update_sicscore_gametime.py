@@ -10,9 +10,10 @@ Rules:
 1. NFL: Looks ahead up to 8 days.
    - Triggers scrape if an NFL game in sports.data has NO linked health_grades_gametime record.
    - OR if the game starts within 12 hours and hasn't been refreshed in the last 1 hour.
-2. NBA: Looks ahead up to 4 days.
-   - Triggers scrape if an NBA game in sports.data has NO linked health_grades_gametime record.
-   - OR if the game starts within 12 hours and hasn't been refreshed in the last 1 hour.
+2. NBA: Looks ONLY at today's games (date::date = CURRENT_DATE).
+   - Scrapes team health scores from https://sicscore.com/dashboard/teams (even without matchup page).
+   - Only updates records for teams playing today.
+   - Games playing tomorrow are updated after midnight going forward to gametime.
 3. If no games qualify, exits immediately in < 0.1s.
 """
 
@@ -92,7 +93,7 @@ NBA_TEAM_MAP = {
     "dallas mavericks": "DAL", "mavericks": "DAL", "mavs": "DAL", "dal": "DAL",
     "denver nuggets": "DEN", "nuggets": "DEN", "den": "DEN",
     "detroit pistons": "DET", "pistons": "DET", "det": "DET",
-    "golden state warriors": "GSW", "warriors": "GSW", "gsw": "GSW",
+    "golden state warriors": "GSW", "warriors": "GSW", "gsw": "GSW", "gs warriors": "GSW", "gs": "GSW",
     "houston rockets": "HOU", "rockets": "HOU", "hou": "HOU",
     "indiana pacers": "IND", "pacers": "IND", "ind": "IND",
     "la clippers": "LAC", "los angeles clippers": "LAC", "clippers": "LAC", "lac": "LAC",
@@ -100,16 +101,16 @@ NBA_TEAM_MAP = {
     "memphis grizzlies": "MEM", "grizzlies": "MEM", "mem": "MEM",
     "miami heat": "MIA", "heat": "MIA", "mia": "MIA",
     "milwaukee bucks": "MIL", "bucks": "MIL", "mil": "MIL",
-    "minnesota timberwolves": "MIN", "timberwolves": "MIN", "wolves": "MIN", "min": "MIN",
-    "new orleans pelicans": "NOP", "pelicans": "NOP", "nop": "NOP",
-    "new york knicks": "NYK", "knicks": "NYK", "nyk": "NYK",
+    "minnesota timberwolves": "MIN", "timberwolves": "MIN", "wolves": "MIN", "min": "MIN", "twolves": "MIN", "t'wolves": "MIN",
+    "new orleans pelicans": "NOP", "pelicans": "NOP", "nop": "NOP", "no pelicans": "NOP", "no": "NOP",
+    "new york knicks": "NYK", "knicks": "NYK", "nyk": "NYK", "ny knicks": "NYK", "ny": "NYK",
     "oklahoma city thunder": "OKC", "thunder": "OKC", "okc": "OKC",
     "orlando magic": "ORL", "magic": "ORL", "orl": "ORL",
     "philadelphia 76ers": "PHI", "76ers": "PHI", "sixers": "PHI", "phi": "PHI",
-    "phoenix suns": "PHX", "suns": "PHX", "phx": "PHX",
-    "portland trail blazers": "POR", "trail blazers": "POR", "blazers": "POR", "por": "POR",
+    "phoenix suns": "PHX", "suns": "PHX", "phx": "PHX", "pho suns": "PHX", "pho": "PHX",
+    "portland trail blazers": "POR", "trail blazers": "POR", "blazers": "POR", "trailblazers": "POR", "portland trailblazers": "POR", "por": "POR",
     "sacramento kings": "SAC", "kings": "SAC", "sac": "SAC",
-    "san antonio spurs": "SAS", "spurs": "SAS", "sas": "SAS",
+    "san antonio spurs": "SAS", "spurs": "SAS", "sas": "SAS", "sa spurs": "SAS", "sa": "SAS",
     "toronto raptors": "TOR", "raptors": "TOR", "tor": "TOR",
     "utah jazz": "UTA", "jazz": "UTA", "uta": "UTA",
     "washington wizards": "WAS", "wizards": "WAS", "was": "WAS"
@@ -148,7 +149,7 @@ def normalize_nba_team(name: str) -> str:
     if cleaned in NBA_TEAM_MAP:
         return NBA_TEAM_MAP[cleaned]
     for alias in sorted(NBA_TEAM_MAP.keys(), key=len, reverse=True):
-        if len(alias) >= 3 and re.search(r'\b' + re.escape(alias) + r'\b', cleaned):
+        if len(alias) >= 2 and re.search(r'\b' + re.escape(alias) + r'\b', cleaned):
             return NBA_TEAM_MAP[alias]
     return cleaned.upper()[:3]
 
@@ -286,7 +287,7 @@ def check_qualifying_games(cur, force_all=False):
             season, week, stype = get_nfl_season_and_week(gdate)
             nfl_targets.add((season, week, stype))
 
-    # 2. Check NBA
+    # 2. Check NBA (TODAY ONLY)
     cur.execute("""
         SELECT 
             d.id, d.date::date, d.date, d.away_team, d.home_team,
@@ -296,8 +297,7 @@ def check_qualifying_games(cur, force_all=False):
         LEFT JOIN sports.health_grades_gametime h 
           ON h.sports_data_id = d.id AND h.sport = 'NBA'
         WHERE UPPER(d.sport) = 'NBA'
-          AND d.date::date >= CURRENT_DATE - INTERVAL '1 day'
-          AND d.date::date <= CURRENT_DATE + INTERVAL '4 days'
+          AND d.date::date = CURRENT_DATE
         GROUP BY d.id, d.date, d.away_team, d.home_team
         ORDER BY d.date ASC;
     """)
@@ -306,7 +306,7 @@ def check_qualifying_games(cur, force_all=False):
     nba_targets = set()
     for gid, gdate, gdatetime, away, home, h_count, last_mod in nba_games:
         needs_update = False
-        if force_all or h_count == 0:
+        if force_all or h_count < 2:
             needs_update = True
         elif gdatetime:
             gdt_utc = _to_utc_dt(gdatetime)
@@ -505,6 +505,133 @@ def scrape_nba_date(session, date_str: str, season: int) -> list[dict]:
         return []
 
 
+def scrape_nba_teams_dashboard(session) -> dict[str, float]:
+    """
+    Scrapes all NBA team health scores from https://sicscore.com/dashboard/teams.
+    Sets cookie league=nba and extracts latest_score for all 30 teams from Next.js payload.
+    Returns: dict mapping normalized team abbreviation (e.g. 'BOS', 'NYK', 'SAS') to health score (float).
+    """
+    session.cookies.set("league", "nba", domain="sicscore.com")
+    url = "https://sicscore.com/dashboard/teams"
+    try:
+        r = session.get(url, timeout=15)
+        if r.status_code != 200:
+            print(f"Warning: Failed to fetch NBA teams dashboard (status {r.status_code})", file=sys.stderr)
+            return {}
+
+        pattern = r'\\"name\\":\\"([^\\"]+)\\",\\"abbreviation\\":\\"([^\\"]+)\\",(?:\\"logo\\":\\"[^\\"]*\\",)?\\"league\\":\\"nba\\",[^}]*?\\"latest_score\\":([0-9.]+)'
+        matches = re.findall(pattern, r.text)
+
+        if not matches:
+            pattern_fallback = r'\\"abbreviation\\":\\"([^\\"]+)\\"[^{}]*?\\"league\\":\\"nba\\"[^{}]*?\\"latest_score\\":([0-9.]+)'
+            fallback_matches = re.findall(pattern_fallback, r.text)
+            matches = [("", abbr, score) for abbr, score in fallback_matches]
+
+        team_scores = {}
+        for match in matches:
+            abbr = match[1] if len(match) == 3 else match[0]
+            score = match[2] if len(match) == 3 else match[1]
+            norm_abbr = normalize_nba_team(abbr)
+            try:
+                team_scores[norm_abbr] = float(score)
+            except (ValueError, TypeError):
+                continue
+
+        return team_scores
+    except Exception as e:
+        print(f"Error scraping NBA teams dashboard: {e}", file=sys.stderr)
+        return {}
+
+
+def get_todays_nba_games_with_health(cur, session, today_str: str) -> list[dict]:
+    """
+    Fetches NBA games playing TODAY from sports.data, scrapes https://sicscore.com/dashboard/teams
+    for team health scores, and constructs health grade game objects for today only.
+    Also incorporates any matchup card metadata if available from dashboard/game-views.
+    """
+    # 1. Scrape all 30 NBA team health scores from dashboard/teams
+    team_scores = scrape_nba_teams_dashboard(session)
+    if team_scores:
+        print(f"  ↳ Scraped {len(team_scores)} NBA team health scores from sicscore.com/dashboard/teams")
+
+    # 2. Try scraping matchup cards (dashboard/game-views) for extra line/spread data if present
+    year = int(today_str.split("-")[0])
+    season = year if int(today_str.split("-")[1]) >= 10 else year
+    matchup_cards = scrape_nba_date(session, today_str, season)
+    if matchup_cards:
+        print(f"  ↳ Found {len(matchup_cards)} matchup cards on dashboard/game-views.")
+
+    card_lookup = {}
+    for card in matchup_cards:
+        k = (card.get("away_team"), card.get("home_team"))
+        card_lookup[k] = card
+
+    # 3. Query ONLY games playing TODAY from sports.data
+    cur.execute("""
+        SELECT id, away_team, home_team, date
+        FROM sports.data
+        WHERE UPPER(sport) = 'NBA'
+          AND date::date = %s::date
+        ORDER BY date ASC;
+    """, (today_str,))
+    today_games = cur.fetchall()
+
+    mined_games = []
+    week_int = int(today_str.replace("-", ""))
+
+    for gid, away_raw, home_raw, gdate in today_games:
+        away_abbr = normalize_nba_team(away_raw)
+        home_abbr = normalize_nba_team(home_raw)
+
+        # Match card if available
+        card = card_lookup.get((away_abbr, home_abbr)) or card_lookup.get((home_abbr, away_abbr)) or {}
+
+        away_sc = team_scores.get(away_abbr) if team_scores.get(away_abbr) is not None else card.get("away_score")
+        home_sc = team_scores.get(home_abbr) if team_scores.get(home_abbr) is not None else card.get("home_score")
+
+        sic_edge_val = None
+        if away_sc is not None and home_sc is not None:
+            sic_edge_val = round(abs(away_sc - home_sc), 1)
+        elif card.get("sic_edge") is not None:
+            sic_edge_val = card.get("sic_edge")
+
+        g_dt_str = gdate.strftime("%Y-%m-%d %H:%M:%S") if gdate else today_str
+
+        mined_games.append({
+            "sport": "NBA",
+            "sports_data_id": gid,
+            "season": season,
+            "season_type": 1,
+            "week": week_int,
+            "date_str": today_str,
+            "game_datetime": g_dt_str,
+            "away_team": away_abbr,
+            "away_score": away_sc,
+            "away_offense": None,
+            "away_defense": None,
+            "away_off_run": None,
+            "away_def_run": None,
+            "away_off_pass": None,
+            "away_def_pass": None,
+            "away_spread": card.get("away_spread", ""),
+            "away_ml": card.get("away_ml", ""),
+            "home_team": home_abbr,
+            "home_score": home_sc,
+            "home_offense": None,
+            "home_defense": None,
+            "home_off_run": None,
+            "home_def_run": None,
+            "home_off_pass": None,
+            "home_def_pass": None,
+            "home_spread": card.get("home_spread", ""),
+            "home_ml": card.get("home_ml", ""),
+            "over_under": card.get("over_under", ""),
+            "sic_edge": sic_edge_val
+        })
+
+    return mined_games
+
+
 def upsert_games_db(cur, games: list[dict]):
     """Matches games to sports.data and upserts into sports.health_grades_gametime."""
     upsert_sql = """
@@ -545,7 +672,9 @@ def upsert_games_db(cur, games: list[dict]):
         sport = g["sport"]
         gid = None
 
-        if sport == "NFL":
+        if g.get("sports_data_id"):
+            gid = g["sports_data_id"]
+        elif sport == "NFL":
             # Match NFL game: both away and home must match (allowing either orientation)
             a_aliases = NFL_TEAM_CODE_TO_NAMES.get(g['away_team'], [])
             h_aliases = NFL_TEAM_CODE_TO_NAMES.get(g['home_team'], [])
@@ -579,7 +708,11 @@ def upsert_games_db(cur, games: list[dict]):
             row = cur.fetchone()
             gid = row[0] if row else None
 
-        if gid: matched += 1
+        if gid:
+            matched += 1
+        elif sport == "NBA":
+            # Strict rule: NEVER upsert NBA health scores without a matched game scheduled today!
+            continue
 
         # Upsert Away
         if g["away_score"] is not None:
@@ -628,6 +761,17 @@ def upsert_games_db(cur, games: list[dict]):
                 "game_datetime": g["game_datetime"]
             })
             inserted += 1
+
+    # Strict rule: Delete any NBA health records linked to future games (only today's games should have health scores)
+    cur.execute("""
+        DELETE FROM sports.health_grades_gametime
+        WHERE UPPER(sport) = 'NBA'
+          AND sports_data_id IN (
+              SELECT id FROM sports.data
+              WHERE UPPER(sport) = 'NBA'
+                AND date::date > CURRENT_DATE
+          );
+    """)
 
     return matched, inserted
 
@@ -1096,7 +1240,7 @@ def main():
     if nfl_needs:
         print(f"🏈 NFL Weeks to Scrape: {nfl_weeks} (Next 8 days / <12h kickoff)")
     if nba_needs:
-        print(f"🏀 NBA Dates to Scrape: {nba_dates} (Next 4 days / <12h tipoff)")
+        print(f"🏀 NBA Dates to Scrape: {nba_dates} (TODAY ONLY / <12h tipoff)")
     print("=" * 80)
 
     session = get_session()
@@ -1111,14 +1255,12 @@ def main():
             all_mined.extend(games)
             time.sleep(0.2)
 
-    # 2. Scrape NBA
+    # 2. Scrape NBA (TODAY ONLY)
     if nba_needs:
         for d_str in nba_dates:
-            year = int(d_str.split("-")[0])
-            season = year if int(d_str.split("-")[1]) >= 10 else year
-            print(f"Scraping NBA Date {d_str} (Season {season})...")
-            games = scrape_nba_date(session, d_str, season)
-            print(f"  ↳ Found {len(games)} games.")
+            print(f"Scraping NBA Health for Today: {d_str}...")
+            games = get_todays_nba_games_with_health(cur, session, d_str)
+            print(f"  ↳ Prepared {len(games)} NBA game health records for today.")
             all_mined.extend(games)
             time.sleep(0.2)
 
