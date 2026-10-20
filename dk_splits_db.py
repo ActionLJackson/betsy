@@ -38,6 +38,21 @@ SBD_SPLIT_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS modified_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP",
 )
 
+PP_SPLIT_SCHEMA_STATEMENTS = (
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_pp integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_pp integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_pp_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_pp_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS cash_pp_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_pp_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_pp integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_pp integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_pp_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_pp_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS cash_pp_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_pp_ml integer",
+)
+
 
 UPSERT_DK_GAME_SQL = """
 WITH candidate AS (
@@ -255,6 +270,17 @@ def ensure_sbd_split_columns(cursor):
     """)
     if not cursor.fetchone():
         for statement in SBD_SPLIT_SCHEMA_STATEMENTS:
+            cursor.execute(statement)
+
+
+def ensure_pp_split_columns(cursor):
+    cursor.execute("""
+        SELECT 1 FROM information_schema.columns 
+        WHERE table_schema = 'sports' AND table_name = 'data' AND column_name = 'tickets_pp'
+        LIMIT 1
+    """)
+    if not cursor.fetchone():
+        for statement in PP_SPLIT_SCHEMA_STATEMENTS:
             cursor.execute(statement)
 
 

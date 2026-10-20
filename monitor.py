@@ -92,6 +92,9 @@ call([sys.executable, "pikkit_get_today.py", "--import_db"])
 print("get SportsBettingDime MLB splits\n")
 call([sys.executable, "monitor_sbd_all.py"])
 
+print("get PlayerProps.ai splits\n")
+call([sys.executable, "update_playerprops_splits.py", "--days", "3"])
+
 print("init picks...\n")
 call([sys.executable, "monitor_dk_init_picks_ai.py", "print"])
 print("monitor_sides\n")

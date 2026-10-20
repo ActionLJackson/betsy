@@ -79,6 +79,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
+            ("pp", "PlayerProps", "tickets_pp", "cash_pp", False),
         ],
     },
     {
@@ -93,6 +94,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
+            ("pp", "PlayerProps", "tickets_pp_ml", "cash_pp_ml", False),
         ],
     },
     {
@@ -108,6 +110,7 @@ MARKET_SPECS = [
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
+            ("pp", "PlayerProps", "tickets_pp_t", "cash_pp_t", False),
         ],
     },
 ]
@@ -184,6 +187,12 @@ BOARD_SQL = """
         d.cash_sbd_ml,
         d.tickets_sbd_t,
         d.cash_sbd_t,
+        d.tickets_pp,
+        d.cash_pp,
+        d.tickets_pp_ml,
+        d.cash_pp_ml,
+        d.tickets_pp_t,
+        d.cash_pp_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -295,6 +304,12 @@ BOARD_RANGE_SQL = """
         d.cash_sbd_ml,
         d.tickets_sbd_t,
         d.cash_sbd_t,
+        d.tickets_pp,
+        d.cash_pp,
+        d.tickets_pp_ml,
+        d.cash_pp_ml,
+        d.tickets_pp_t,
+        d.cash_pp_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -406,6 +421,12 @@ BOARD_MULTI_DATE_SQL = """
         d.cash_sbd_ml,
         d.tickets_sbd_t,
         d.cash_sbd_t,
+        d.tickets_pp,
+        d.cash_pp,
+        d.tickets_pp_ml,
+        d.cash_pp_ml,
+        d.tickets_pp_t,
+        d.cash_pp_t,
         d.total_wagered_pk,
         d.num_bets_pk,
         d.lm_spread_change_pk,
@@ -1425,6 +1446,11 @@ def is_actionable_game(r, window_minutes=30, now=None):
         soc_tot_gap = total_m.get("combined_gap")
         if soc_tot_gap is not None and abs(soc_tot_gap) >= 25:
             return True
+
+    # Trigger 0: Decision Tree optimal play (min 2 sources)
+    dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=2)
+    if dt_eval.get("qualifies"):
+        return True
 
     # Trigger 1: Side avg > 25.0 (min 2 sources)
     if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
@@ -3025,7 +3051,10 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         * Gap 10+ with Line Movement of 2%+ the same way: 🌳 🏀 Preseason Gap+LM (23-10)
     """
     # Minimum $30K Volume Filter (matches alert threshold and board actionable filter; bypassed for health edge & NBA preseason)
-    raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
+    if isinstance(row.get("raw"), dict):
+        raw = {**row["raw"], **{k: v for k, v in row.items() if k not in ("raw", "markets") and v is not None}}
+    else:
+        raw = row
     raw_vol = 0.0
     for key in ("raw_wager_sum", "wager_sum"):
         v = row.get(key) if key in row else (raw.get(key) if isinstance(raw, dict) else None)
@@ -3058,27 +3087,30 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
     markets = row.get("markets", [])
     if not markets:
-        norm = normalize_board_row(row)
+        norm = normalize_board_row(raw)
         markets = norm.get("markets", [])
         row = norm
 
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
 
-    # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2 & Totals Rules 4, 5)
+    # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 6-10 & Totals Rules 4, 5)
     if is_tennis:
         tennis_plays = []
-        raw = row.get("raw") if isinstance(row.get("raw"), dict) else row
 
         # --- A. Tennis Moneyline Rules ---
         ml_m = next((m for m in markets if m.get("key") == "moneyline"), None)
         if ml_m:
             sources = ml_m.get("sources", [])
-            pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit")), None)
-            dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings")), None)
+            pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit") or s.get("label") in ("Pikkit", "Public Syndicate Data")), None)
+            dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings") or s.get("label") in ("DK", "DraftKings", "Public Book 1")), None)
+            pp_src = next((s for s in sources if s.get("key") in ("pp", "playerprops") or s.get("label") in ("PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2")), None)
+            ci_src = next((s for s in sources if s.get("key") in ("circa",) or s.get("label") in ("Circa", "Sharp Book 1")), None)
+            sb_src = next((s for s in sources if s.get("key") in ("sbd",) or s.get("label") in ("SBD", "Small Stakes Book 1")), None)
 
             pk_tix_val = (pk_src["tickets"] if pk_src and pk_src.get("tickets") is not None else ((100.0 - float(raw.get("tickets_pk_ml"))) if raw.get("tickets_pk_ml") is not None else None))
             pk_cash_val = (pk_src["cash"] if pk_src and pk_src.get("cash") is not None else ((100.0 - float(raw.get("cash_pk_ml"))) if raw.get("cash_pk_ml") is not None else None))
+            has_pk = (pk_tix_val is not None and pk_cash_val is not None)
             pk_tix_a = float(pk_tix_val) if pk_tix_val is not None else 50.0
             pk_cash_a = float(pk_cash_val) if pk_cash_val is not None else 50.0
             pk_gap_a = pk_cash_a - pk_tix_a
@@ -3088,12 +3120,39 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
             dk_tix_val = (dk_src["tickets"] if dk_src and dk_src.get("tickets") is not None else raw.get("tickets_dk_ml"))
             dk_cash_val = (dk_src["cash"] if dk_src and dk_src.get("cash") is not None else raw.get("cash_dk_ml"))
+            has_dk = (dk_tix_val is not None and dk_cash_val is not None)
             dk_tix_a = float(dk_tix_val) if dk_tix_val is not None else 50.0
             dk_cash_a = float(dk_cash_val) if dk_cash_val is not None else 50.0
             dk_gap_a = dk_cash_a - dk_tix_a
             dk_tix_h = 100.0 - dk_tix_a
             dk_cash_h = 100.0 - dk_cash_a
             dk_gap_h = dk_cash_h - dk_tix_h
+
+            pp_tix_val = (pp_src["tickets"] if pp_src and pp_src.get("tickets") is not None else raw.get("tickets_pp_ml"))
+            pp_cash_val = (pp_src["cash"] if pp_src and pp_src.get("cash") is not None else raw.get("cash_pp_ml"))
+            has_pp = (pp_tix_val is not None and pp_cash_val is not None)
+            pp_tix_a = float(pp_tix_val) if has_pp else None
+            pp_cash_a = float(pp_cash_val) if has_pp else None
+            pp_gap_a = (pp_cash_a - pp_tix_a) if has_pp else None
+            pp_tix_h = (100.0 - pp_tix_a) if has_pp else None
+            pp_cash_h = (100.0 - pp_cash_a) if has_pp else None
+            pp_gap_h = (pp_cash_h - pp_tix_h) if has_pp else None
+
+            ci_tix_val = (ci_src["tickets"] if ci_src and ci_src.get("tickets") is not None else raw.get("tickets_circa_ml"))
+            ci_cash_val = (ci_src["cash"] if ci_src and ci_src.get("cash") is not None else raw.get("cash_circa_ml"))
+            ci_gap_a = (float(ci_cash_val) - float(ci_tix_val)) if (ci_tix_val is not None and ci_cash_val is not None) else None
+            ci_gap_h = (-ci_gap_a) if ci_gap_a is not None else None
+
+            sb_tix_val = (sb_src["tickets"] if sb_src and sb_src.get("tickets") is not None else raw.get("tickets_sbd_ml"))
+            sb_cash_val = (sb_src["cash"] if sb_src and sb_src.get("cash") is not None else raw.get("cash_sbd_ml"))
+            sb_gap_a = (float(sb_cash_val) - float(sb_tix_val)) if (sb_tix_val is not None and sb_cash_val is not None) else None
+            sb_gap_h = (-sb_gap_a) if sb_gap_a is not None else None
+
+            lm_ml_raw = raw.get("lm_ml_change_pk") if (isinstance(raw, dict) and raw.get("lm_ml_change_pk") is not None) else row.get("lm_ml_change_pk")
+            try:
+                lm_ml = float(lm_ml_raw) if lm_ml_raw is not None else 0.0
+            except (ValueError, TypeError):
+                lm_ml = 0.0
 
             away_odds, home_odds = _resolve_game_moneyline_odds(row)
             if home_odds is None and away_odds is None:
@@ -3111,16 +3170,30 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             win_side = ml_m.get("winning_side")
 
             sides_to_check = [
-                ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h),
-                ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a),
+                ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h, pp_cash_h, pp_tix_h, pp_gap_h, ci_gap_h, sb_gap_h, lm_ml),
+                ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a, pp_cash_a, pp_tix_a, pp_gap_a, ci_gap_a, sb_gap_a, -lm_ml),
             ]
 
-            for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap in sides_to_check:
+            for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap, pp_cash, pp_tix, pp_gap, ci_gap, sb_gap, side_lm in sides_to_check:
                 leaf_id = None
                 leaf_type = ""
                 leaf_title = ""
                 badge_text = ""
                 leaf_badge = ""
+                is_pp_play = False
+
+                active_gaps = []
+                if has_pk:
+                    active_gaps.append(pk_gap)
+                if has_dk:
+                    active_gaps.append(dk_gap)
+                if has_pp and pp_gap is not None:
+                    active_gaps.append(pp_gap)
+                if ci_gap is not None:
+                    active_gaps.append(ci_gap)
+                if sb_gap is not None:
+                    active_gaps.append(sb_gap)
+                books_pos = sum(1 for g in active_gaps if g > 0)
 
                 # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
                 if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
@@ -3138,13 +3211,48 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     leaf_badge = "🌳 🎾 Public Fade Dog"
                     badge_text = "🌳 🎾 DK Public Fade Dog (71% Win, +72% ROI)"
 
-                # Rule 3: Unanimous Super-Favorite (Commented out per user request)
-                # elif pk_cash >= 90.0 and dk_cash >= 85.0:
-                #     leaf_id = "chalk"
-                #     leaf_type = "steam"
-                #     leaf_title = "Unanimous Chalk"
-                #     leaf_badge = "🌳 🎾 Unanimous Chalk"
-                #     badge_text = "🌳 🎾 Unanimous Super-Favorite (91% Win, +15% ROI)"
+                # Rule 6: Competitive ML (-200..+200) Pikkit Cash vs PlayerProps Tickets (75.5% Win, +59.1% ROI)
+                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and (pk_cash - pp_tix) >= 15.0 and books_pos >= 2:
+                    leaf_id = "PP_Ten_SharpVsRetail"
+                    leaf_type = "fade"
+                    leaf_title = "Tennis Pikkit Cash vs PlayerProps Public ML"
+                    leaf_badge = "🌳 🎾 PK vs PP Public ML"
+                    badge_text = "🌳 🎾 PK vs PP Public ML (76% Win, +59% ROI)"
+                    is_pp_play = True
+
+                # Rule 7: Competitive ML (-200..+200) PlayerProps + Pikkit Sharp (74.6% Win, +55.6% ROI)
+                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and pp_gap >= 15.0 and pk_gap >= 5.0:
+                    leaf_id = "PP_Ten_DualSharp"
+                    leaf_type = "steam"
+                    leaf_title = "Tennis PlayerProps + Pikkit Sharp ML"
+                    leaf_badge = "🌳 🎾 PP+PK Sharp ML"
+                    badge_text = "🌳 🎾 PP+PK Sharp ML (75% Win, +56% ROI)"
+                    is_pp_play = True
+
+                # Rule 8: Competitive ML (-200..+200) PlayerProps Public Fade (72.6% Win, +74.5% ROI)
+                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and pp_tix <= 35.0 and pk_gap >= 10.0:
+                    leaf_id = "PP_Ten_PublicFade"
+                    leaf_type = "fade"
+                    leaf_title = "Tennis PlayerProps Public Fade ML"
+                    leaf_badge = "🌳 🎾 PP Public Fade ML"
+                    badge_text = "🌳 🎾 PP Public Fade ML (73% Win, +75% ROI)"
+                    is_pp_play = True
+
+                # Rule 9: Short Favorite (-200..-101) DK Public Fade + Pikkit Sharp (75.8% Win, +26.9% ROI)
+                elif odds is not None and (-200 <= odds < 0) and has_dk and has_pk and dk_tix <= 45.0 and pk_gap >= 10.0:
+                    leaf_id = "Ten_ShortFav_DKFade"
+                    leaf_type = "fade"
+                    leaf_title = "Tennis Short Favorite DK Public Fade"
+                    leaf_badge = "🌳 🎾 Short Fav DK Fade"
+                    badge_text = "🌳 🎾 Short Fav DK Fade (76% Win, +27% ROI)"
+
+                # Rule 10: Competitive ML (-200..+200) Pikkit Sharp Gap + Line Steam (74.5% Win, +43.0% ROI)
+                elif odds is not None and (-200 <= odds <= 200) and has_pk and pk_gap >= 15.0 and side_lm >= 5.0:
+                    leaf_id = "Ten_SharpSteam_LM"
+                    leaf_type = "steam"
+                    leaf_title = "Tennis Sharp Gap + Line Steam ML"
+                    leaf_badge = "🌳 🎾 Sharp Gap + Steam ML"
+                    badge_text = "🌳 🎾 Sharp Gap + Steam ML (75% Win, +43% ROI)"
 
                 if leaf_id is not None:
                     outcome = None
@@ -3162,6 +3270,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         "badge_text": badge_text,
                         "outcome": outcome,
                         "is_tennis_dt": True,
+                        "is_pp_dt": is_pp_play,
                     })
 
         # --- B. Tennis Totals Rules ---
@@ -3348,6 +3457,249 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 "badge_text": badge_text,
                 "outcome": outcome,
             })
+
+    # 🎯 PLAYERPROPS MULTI-BOOK DECISION TREE RULES (Point Spreads & Over/Under Totals)
+    if volume >= 30000.0 and not is_nba_pre:
+        def _get_away_or_over_split(m_obj, raw_tk, raw_ck, src_keys, invert_raw=False):
+            t_v = raw.get(raw_tk) if (isinstance(raw, dict) and raw.get(raw_tk) is not None) else row.get(raw_tk)
+            c_v = raw.get(raw_ck) if (isinstance(raw, dict) and raw.get(raw_ck) is not None) else row.get(raw_ck)
+            if t_v is not None and c_v is not None:
+                try:
+                    tf = float(t_v)
+                    cf = float(c_v)
+                    if invert_raw:
+                        tf = 100.0 - tf
+                        cf = 100.0 - cf
+                    return (tf, cf)
+                except (ValueError, TypeError):
+                    pass
+            if m_obj:
+                for s in m_obj.get("sources", []):
+                    if s.get("key") in src_keys or s.get("label") in src_keys:
+                        st = s.get("tickets")
+                        sc = s.get("cash")
+                        if st is not None and sc is not None:
+                            try:
+                                return (float(st), float(sc))
+                            except (ValueError, TypeError):
+                                pass
+            return (None, None)
+
+        # --- A. Point Spread PlayerProps Leaves (S1 - S7) ---
+        if sp_m:
+            pp_a = _get_away_or_over_split(sp_m, "tickets_pp", "cash_pp", ("pp", "PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2"), invert_raw=False)
+            if pp_a[0] is not None and pp_a[1] is not None:
+                pk_a = _get_away_or_over_split(sp_m, "tickets_pk", "cash_pk", ("pk", "pikkit", "Pikkit", "Public Syndicate Data"), invert_raw=True)
+                dk_a = _get_away_or_over_split(sp_m, "tickets_dk", "cash_dk", ("dk", "draftkings", "DK", "DraftKings", "Public Book 1"), invert_raw=False)
+                ci_a = _get_away_or_over_split(sp_m, "tickets_circa", "cash_circa", ("circa", "Circa", "Sharp Book 1"), invert_raw=False)
+                sb_a = _get_away_or_over_split(sp_m, "tickets_sbd", "cash_sbd", ("sbd", "SBD", "Small Stakes Book 1"), invert_raw=False)
+
+                valid_sp_books = sum(1 for b in (pp_a, pk_a, dk_a, ci_a, sb_a) if b[0] is not None and b[1] is not None)
+                if valid_sp_books >= min_sources:
+                    sp_line_val = parse_market_line_number(sp_m)
+                    if sp_line_val == 0.0 and sp_m.get("line") is None and not sp_m.get("line_label"):
+                        for lf in ("close_spread_pk", "line_spread_dk", "close"):
+                            lv = raw.get(lf) if (isinstance(raw, dict) and raw.get(lf) is not None) else row.get(lf)
+                            if lv is not None:
+                                try:
+                                    sp_line_val = float(lv)
+                                    break
+                                except (ValueError, TypeError):
+                                    pass
+
+                    lm_sp_val = raw.get("lm_spread_change_pk") if (isinstance(raw, dict) and raw.get("lm_spread_change_pk") is not None) else row.get("lm_spread_change_pk")
+                    try:
+                        lm_sp = float(lm_sp_val) if lm_sp_val is not None else 0.0
+                    except (ValueError, TypeError):
+                        lm_sp = 0.0
+
+                    win_sp_side = sp_m.get("winning_side")
+                    sp_matched = False
+
+                    for side in ("away", "home"):
+                        if sp_matched:
+                            break
+
+                        def _side_vals(b_tuple, s_dir=side):
+                            if b_tuple[0] is None or b_tuple[1] is None:
+                                return (None, None, None)
+                            t_s = b_tuple[0] if s_dir == "away" else (100.0 - b_tuple[0])
+                            c_s = b_tuple[1] if s_dir == "away" else (100.0 - b_tuple[1])
+                            return (t_s, c_s, c_s - t_s)
+
+                        pp_tix, pp_cash, pp_gap = _side_vals(pp_a)
+                        pk_tix, pk_cash, pk_gap = _side_vals(pk_a)
+                        dk_tix, dk_cash, dk_gap = _side_vals(dk_a)
+                        ci_tix, ci_cash, ci_gap = _side_vals(ci_a)
+                        sb_tix, sb_cash, sb_gap = _side_vals(sb_a)
+
+                        other_gaps = [g for g in (pk_gap, dk_gap, ci_gap, sb_gap) if g is not None]
+                        other_sum_gap = sum(other_gaps)
+                        all_gaps = [g for g in (pp_gap, pk_gap, dk_gap, ci_gap, sb_gap) if g is not None]
+                        books_pos = sum(1 for g in all_gaps if g > 0)
+                        books_gap10 = sum(1 for g in all_gaps if g >= 10.0)
+
+                        side_line = (-sp_line_val) if side == "away" else sp_line_val
+                        side_lm = (-lm_sp) if side == "away" else lm_sp
+
+                        sp_leaf_id = None
+                        sp_leaf_type = ""
+                        sp_leaf_title = ""
+                        sp_leaf_badge = ""
+                        sp_badge_text = ""
+
+                        # S6: CBB Pikkit vs PlayerProps Underdog (70.6% Win, +34.8% ROI — Symmetrized: Away 70.0%, Home 71.4%)
+                        if sport_code == "CBB" and pk_cash is not None and (pk_cash - pp_cash) >= 15.0 and side_line > 0:
+                            sp_leaf_id = "PP_CBB_PKvsPPDog"
+                            sp_leaf_type = "fade"
+                            sp_leaf_title = "CBB Pikkit vs PlayerProps Underdog"
+                            sp_leaf_badge = "🌳 🎯 CBB PK>PP Dog"
+                            sp_badge_text = "🌳 🎯 CBB PK>PP Dog (71% Win, +35% ROI)"
+                        # S1: NBA Pikkit Cash vs PlayerProps Tickets (68.9% Win, +31.4% ROI — Symmetrized: Away 72.7%, Home 66.7%)
+                        elif sport_code == "NBA" and pk_cash is not None and (pk_cash - pp_tix) >= 15.0 and books_gap10 >= 2:
+                            sp_leaf_id = "PP_NBA_SharpVsRetail"
+                            sp_leaf_type = "fade"
+                            sp_leaf_title = "NBA Pikkit Cash vs PlayerProps Tickets"
+                            sp_leaf_badge = "🌳 🎯 NBA PK vs PP Public"
+                            sp_badge_text = "🌳 🎯 NBA PK vs PP Public (69% Win, +31% ROI)"
+                        # S2: NBA PlayerProps + Pikkit Sharp (66.0% Win, +25.9% ROI — Symmetrized: Away 60.0%, Home 67.6%)
+                        elif sport_code == "NBA" and pk_gap is not None and pp_gap >= 10.0 and pk_gap >= 5.0 and books_pos >= 3:
+                            sp_leaf_id = "PP_NBA_DualSharp"
+                            sp_leaf_type = "steam"
+                            sp_leaf_title = "NBA PlayerProps + Pikkit Sharp"
+                            sp_leaf_badge = "🌳 🎯 NBA PP+PK Sharp"
+                            sp_badge_text = "🌳 🎯 NBA PP+PK Sharp (66% Win, +26% ROI)"
+                        # S3: PlayerProps Public Fade + Steam (64.1% Win, +22.4% ROI — Symmetrized: Away 67.6%, Home 61.0%)
+                        elif sport_code in ("NBA", "CFB", "CBB", "WNBA", "NFL") and pp_tix <= 35.0 and side_lm >= 2.0 and other_sum_gap >= 15.0:
+                            sp_leaf_id = "PP_Spread_FadeSteam"
+                            sp_leaf_type = "fade"
+                            sp_leaf_title = "PlayerProps Public Fade + Steam"
+                            sp_leaf_badge = "🌳 🎯 PP Fade + Steam"
+                            sp_badge_text = "🌳 🎯 PP Fade + Steam (64% Win, +22% ROI)"
+                        # S4: PlayerProps Fade + DK Sharp (63.4% Win, +21.1% ROI — Symmetrized: Away 63.3%, Home 63.6%)
+                        elif sport_code in ("NBA", "CFB", "CBB", "WNBA", "NFL") and dk_gap is not None and pp_tix <= 35.0 and dk_gap >= 10.0 and side_lm >= -0.1:
+                            sp_leaf_id = "PP_Spread_DKConfirm"
+                            sp_leaf_type = "fade"
+                            sp_leaf_title = "PlayerProps Fade + DK Sharp"
+                            sp_leaf_badge = "🌳 🎯 PP Fade + DK Sharp"
+                            sp_badge_text = "🌳 🎯 PP Fade + DK Sharp (63% Win, +21% ROI)"
+
+                        if sp_leaf_id is not None:
+                            outcome = None
+                            if win_sp_side:
+                                outcome = "win" if (side == win_sp_side) else ("push" if win_sp_side == "push" else "loss")
+                            qualifying_plays.append({
+                                "market_key": "spread",
+                                "chosen_type": "decision_tree",
+                                "leaf_id": sp_leaf_id,
+                                "leaf_type": sp_leaf_type,
+                                "leaf_title": sp_leaf_title,
+                                "leaf_badge": sp_leaf_badge,
+                                "recommended_pick": side,
+                                "badge_text": sp_badge_text,
+                                "outcome": outcome,
+                                "is_pp_dt": True,
+                            })
+                            sp_matched = True
+
+        # --- B. Over / Under Total PlayerProps Leaves (T1 - T9) ---
+        tot_m = next((m for m in markets if m.get("key") == "total"), None)
+        if tot_m:
+            pp_o = _get_away_or_over_split(tot_m, "tickets_pp_t", "cash_pp_t", ("pp", "PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2"), invert_raw=False)
+            if pp_o[0] is not None and pp_o[1] is not None:
+                pk_o = _get_away_or_over_split(tot_m, "tickets_pk_t", "cash_pk_t", ("pk", "pikkit", "Pikkit", "Public Syndicate Data"), invert_raw=False)
+                dk_o = _get_away_or_over_split(tot_m, "tickets_dk_t", "cash_dk_t", ("dk", "draftkings", "DK", "DraftKings", "Public Book 1"), invert_raw=False)
+                ci_o = _get_away_or_over_split(tot_m, "tickets_circa_t", "cash_circa_t", ("circa", "Circa", "Sharp Book 1"), invert_raw=False)
+                sb_o = _get_away_or_over_split(tot_m, "tickets_sbd_t", "cash_sbd_t", ("sbd", "SBD", "Small Stakes Book 1"), invert_raw=False)
+
+                valid_tot_books = sum(1 for b in (pp_o, pk_o, dk_o, ci_o, sb_o) if b[0] is not None and b[1] is not None)
+                if valid_tot_books >= min_sources:
+                    lm_tot_val = raw.get("lm_total_change_pk") if (isinstance(raw, dict) and raw.get("lm_total_change_pk") is not None) else row.get("lm_total_change_pk")
+                    try:
+                        lm_tot = float(lm_tot_val) if lm_tot_val is not None else 0.0
+                    except (ValueError, TypeError):
+                        lm_tot = 0.0
+
+                    win_tot_side = tot_m.get("winning_side")
+                    tot_matched = False
+
+                    for side in ("over", "under"):
+                        if tot_matched:
+                            break
+
+                        def _tot_side_vals(b_tuple, s_dir=side):
+                            if b_tuple[0] is None or b_tuple[1] is None:
+                                return (None, None, None)
+                            t_s = b_tuple[0] if s_dir == "over" else (100.0 - b_tuple[0])
+                            c_s = b_tuple[1] if s_dir == "over" else (100.0 - b_tuple[1])
+                            return (t_s, c_s, c_s - t_s)
+
+                        pp_tix, pp_cash, pp_gap = _tot_side_vals(pp_o)
+                        pk_tix, pk_cash, pk_gap = _tot_side_vals(pk_o)
+                        dk_tix, dk_cash, dk_gap = _tot_side_vals(dk_o)
+                        ci_tix, ci_cash, ci_gap = _tot_side_vals(ci_o)
+                        sb_tix, sb_cash, sb_gap = _tot_side_vals(sb_o)
+
+                        other_gaps = [g for g in (pk_gap, dk_gap, ci_gap, sb_gap) if g is not None]
+                        other_sum_gap = sum(other_gaps)
+                        all_gaps = [g for g in (pp_gap, pk_gap, dk_gap, ci_gap, sb_gap) if g is not None]
+                        books_pos = sum(1 for g in all_gaps if g > 0)
+                        books_gap10 = sum(1 for g in all_gaps if g >= 10.0)
+
+                        side_lm = lm_tot if side == "over" else (-lm_tot)
+
+                        tot_leaf_id = None
+                        tot_leaf_type = ""
+                        tot_leaf_title = ""
+                        tot_leaf_badge = ""
+                        tot_badge_text = ""
+
+                        # T2: NBA PlayerProps + Pikkit Sharp Total (71.4% Win, +36.4% ROI — Symmetrized: Over 75.0%, Under 55.6%)
+                        if sport_code == "NBA" and pk_gap is not None and pp_cash >= 60.0 and pk_gap >= 5.0 and books_gap10 >= 2:
+                            tot_leaf_id = "PP_NBA_Tot_SharpCons"
+                            tot_leaf_type = "steam"
+                            tot_leaf_title = "NBA PlayerProps + Pikkit Sharp Total"
+                            tot_leaf_badge = "🌳 🎯 NBA PP+PK Total"
+                            tot_badge_text = "🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)"
+                        # T8: PlayerProps Cash + Steam Total (68.2% Win, +30.2% ROI — Symmetrized: Over 66.7%, Under 69.8%)
+                        elif sb_gap is not None and pp_cash >= 60.0 and sb_gap >= 10.0 and side_lm >= 2.0:
+                            tot_leaf_id = "PP_Tot_CashSteam"
+                            tot_leaf_type = "steam"
+                            tot_leaf_title = "PlayerProps Cash + Steam Total"
+                            tot_leaf_badge = "🌳 🎯 PP Cash + Steam Total"
+                            tot_badge_text = "🌳 🎯 PP Cash + Steam Total (68% Win, +30% ROI)"
+                        # T5: CFB PlayerProps + DK + SBD Total (67.6% Win, +29.1% ROI — Symmetrized: Over 63.8%, Under 90.0%)
+                        elif sport_code == "CFB" and dk_gap is not None and sb_gap is not None and pp_cash >= 65.0 and dk_gap >= 5.0 and sb_gap >= 10.0:
+                            tot_leaf_id = "PP_CFB_Tot_TripleSharp"
+                            tot_leaf_type = "steam"
+                            tot_leaf_title = "CFB PlayerProps + DK + SBD Total"
+                            tot_leaf_badge = "🌳 🎯 CFB PP+DK+SBD Total"
+                            tot_badge_text = "🌳 🎯 CFB PP+DK+SBD Total (68% Win, +29% ROI)"
+                        # T3: MLB PlayerProps Cash vs DK Total (61.0% Win, +16.4% ROI — Symmetrized: Over 57.5%, Under 66.0%)
+                        elif sport_code == "MLB" and dk_cash is not None and (pp_cash - dk_cash) >= 15.0 and books_pos >= 3 and volume >= 30000.0:
+                            tot_leaf_id = "PP_MLB_Tot_PPvsDK"
+                            tot_leaf_type = "fade"
+                            tot_leaf_title = "MLB PlayerProps Cash vs DK Total"
+                            tot_leaf_badge = "🌳 🎯 MLB PP>DK Total"
+                            tot_badge_text = "🌳 🎯 MLB PP>DK Total (61% Win, +16% ROI)"
+
+                        if tot_leaf_id is not None:
+                            outcome = None
+                            if win_tot_side:
+                                outcome = "win" if (side == win_tot_side) else ("push" if win_tot_side == "push" else "loss")
+                            qualifying_plays.append({
+                                "market_key": "total",
+                                "chosen_type": "decision_tree",
+                                "leaf_id": tot_leaf_id,
+                                "leaf_type": tot_leaf_type,
+                                "leaf_title": tot_leaf_title,
+                                "leaf_badge": tot_leaf_badge,
+                                "recommended_pick": side,
+                                "badge_text": tot_badge_text,
+                                "outcome": outcome,
+                                "is_pp_dt": True,
+                            })
+                            tot_matched = True
 
     # 🌳 🏥 HEALTH GRADE DECISION TREES (Tree & Hospital Red Cross 🏥)
     h_diff = row.get("health_diff")
@@ -4836,19 +5188,49 @@ PUBLIC_SOURCE_MAP = {
     "Circa": "Sharp Book 1",
     "pikkit": "Public Syndicate Data",
     "Pikkit": "Public Syndicate Data",
+    "PK": "Public Syndicate Data",
     "sbd": "Small Stakes Book 1",
     "SBD": "Small Stakes Book 1",
+    "pp": "Recreational Public Book 2",
+    "PP": "Recreational Public Book 2",
+    "playerprops": "Recreational Public Book 2",
+    "PlayerProps": "Recreational Public Book 2",
+    "Retail Sportsbook 2": "Recreational Public Book 2",
 }
+
+
+def sanitize_public_book_text(text):
+    """
+    Replaces internal bookmaker names (PlayerProps, PP, DK, DraftKings, Pikkit, PK, Circa, SBD)
+    with their public-facing obfuscated labels (e.g., Recreational Public Book 2).
+    """
+    if not text or not isinstance(text, str):
+        return text
+    res = text
+    for orig, repl in (
+        ("DraftKings", "Public Book 1"),
+        ("PlayerProps", "Recreational Public Book 2"),
+        ("Retail Sportsbook 2", "Recreational Public Book 2"),
+        ("Pikkit", "Public Syndicate Data"),
+        ("Circa", "Sharp Book 1"),
+        ("SBD", "Small Stakes Book 1"),
+    ):
+        res = res.replace(orig, repl)
+    res = re.sub(r'\bPP\b', 'Recreational Public Book 2', res)
+    res = re.sub(r'(?<!\()\bPK\b(?!\))', 'Public Syndicate Data', res)
+    res = re.sub(r'\bDK\b', 'Public Book 1', res)
+    return res
 
 
 def sanitize_board_row_for_public(row):
     """
-    Sanitizes a normalized board row for Public-Paid users:
+    Sanitizes a normalized board row for Free and Public-Paid users:
     - Replaces internal bookmaker source names with sanitized labels:
         DK -> Public Book 1
         Circa -> Sharp Book 1
         Pikkit -> Public Syndicate Data
         SBD -> Small Stakes Book 1
+        PlayerProps -> Recreational Public Book 2
     - Clears source_badges to remove the left-corner source pill block.
     - Hides exact numeric health grades behind boundary categories:
         >= 90.0: Healthy (Green)
@@ -4952,17 +5334,10 @@ def sanitize_board_row_for_public(row):
             if orig_key in PUBLIC_SOURCE_MAP:
                 src["key"] = PUBLIC_SOURCE_MAP[orig_key]
 
-        # Sanitize sharp reason text (replace DK/Circa/Pikkit/SBD references)
-        if market.get("sharp_reason"):
-            reason = market["sharp_reason"]
-            for orig, repl in (
-                ("DK", "Public Book 1"),
-                ("Circa", "Sharp Book 1"),
-                ("Pikkit", "Public Syndicate Data"),
-                ("SBD", "Small Stakes Book 1")
-            ):
-                reason = reason.replace(orig, repl)
-            market["sharp_reason"] = reason
+        # Sanitize sharp reason and decision tree badges/titles (replace DK/Circa/Pikkit/SBD/PlayerProps references)
+        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge"):
+            if market.get(text_key):
+                market[text_key] = sanitize_public_book_text(market[text_key])
 
         # Hide VSiN icons and consensus flags on buttons
         for opt in market.get("pick_options", []):

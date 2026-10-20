@@ -1,0 +1,823 @@
+#!/usr/bin/env python3
+"""
+morning_alert_summary.py
+
+Generates and posts a daily morning post-mortem summary to each sport's Slack channel
+(#nfl, #nba, #cfb, #hockey, #mlb, #wnba, #cbb, #tennis, #world-cup, #ufc)
+for sports that had at least one alert the previous day/night.
+
+Includes:
+1. Previous Day/Night Alert Recap:
+   - Total Wins, Losses, Pushes, Win %, and Net Units (+X.XXu / ROI%) if followed.
+   - Breakdown of both Sport Channel alerts (AI >= 7.11 / bypass) and All Triggered alerts,
+     plus each individual graded alert pick from yesterday.
+2. Multi-Threshold & Multi-Window Performance Table:
+   - Rows: All Triggered, Sport Ch (>=7.11), AI Score > 7.2, AI Score > 7.4, AI Score > 7.6, AI Score > 7.8
+   - Columns: Yest (1d), Last 7d, Last 14d, Last 30d, Last 60d, Last 90d
+3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-argon` with `--effort=high`):
+   - Evaluates orthogonal variables not part of the triggering decision tree:
+     * Posted Average Gap / Market Combined Gap & Gap-per-Source
+     * Single AI Model scores (OpenAI, Gemini, GPT-OSS 120B, Claude, Grok, Super AI)
+     * Betting Volume tiers ($30k-$100k vs $100k+)
+     * Line Movement (Steam >= +2% / +5%) vs Reverse Line Movement (RLM / Line Move < 0%)
+     * Market Type (Spread, Total, Moneyline, Team Total) & Trigger Type (Decision Tree vs Gap)
+   - Uses `agy` (`gemini-4-argon --effort=high`) to synthesize actionable subset takeaways.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+REPO_DIR = os.path.dirname(os.path.realpath(__file__))
+DJANGO_DIR = os.path.join(REPO_DIR, "django")
+if DJANGO_DIR not in sys.path:
+    sys.path.insert(0, DJANGO_DIR)
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+
+import django
+django.setup()
+
+from django.db import connection
+from django.utils import timezone
+from sports.analysis import compute_three_model_average
+from sports.board import (
+    MARKET_SPECS,
+    extract_game_result_score,
+    first_present,
+    grade_market_outcome,
+    normalize_board_row,
+)
+from sports.models import GameAnalysisSnapshot
+from check_starting_soon_alerts import sport_channel_for
+from post_slack import (
+    CHANNEL_ID_MAP,
+    LEGACY_SLACK_TOKEN_ENVS,
+    PICKALERTS_SLACK_TOKEN_ENVS,
+    first_env_value,
+    load_dotenv,
+)
+from slack_sdk import WebClient
+
+SENT_ALERTS_FILE = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
+SUMMARY_STATE_FILE = os.path.join(REPO_DIR, "sent_morning_alert_summaries.json")
+AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
+
+GROUP_KEY_PATTERN = re.compile(
+    r"^(\d+)_(spread|moneyline|total|team_total)_(home|away|over|under|home_over|home_under|away_over|away_under)$"
+)
+
+
+def normalize_sport_code(raw_sport):
+    sp = (raw_sport or "").upper().strip()
+    if sp.startswith("TEN") or sp in ("ATP", "WTA"):
+        return "TEN"
+    if sp.startswith("SOC") or sp in ("WORLD-CUP", "WORLDCUP", "SOCCER"):
+        return "SOC"
+    if sp.startswith("CFB") or sp in ("NCAAF", "NCAAFB"):
+        return "CFB"
+    if sp.startswith("CBB") or sp in ("NCAAB",):
+        return "CBB"
+    if sp.startswith("UFC") or sp in ("MMA",):
+        return "UFC"
+    return sp
+
+
+def load_summary_state():
+    if os.path.isfile(SUMMARY_STATE_FILE):
+        try:
+            with open(SUMMARY_STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def save_summary_state(state):
+    try:
+        with open(SUMMARY_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception as exc:
+        print(f"Warning: Could not save {SUMMARY_STATE_FILE}: {exc}")
+
+
+def fetch_historical_alert_records(lookback_days=95):
+    """
+    Loads all historical automated alerts over the last `lookback_days` by combining:
+    1. `sent_starting_soon_alerts.json` group keys & trigger keys
+    2. `GameAnalysisSnapshot` rows where `requested_by_id IS NULL` (automated alerts)
+    Grades each alert against final scores in `sports.data` (or `sports.tennis`)
+    and enriches with pre-game market gaps, individual model scores, volume, and RLM/line movement.
+    """
+    sent_json = {}
+    if os.path.isfile(SENT_ALERTS_FILE):
+        try:
+            with open(SENT_ALERTS_FILE, "r", encoding="utf-8") as f:
+                sent_json = json.load(f)
+        except Exception as exc:
+            print(f"Warning: Failed reading {SENT_ALERTS_FILE}: {exc}")
+
+    sent_groups = {}
+    triggers_by_game = defaultdict(list)
+    for k, ts in sent_json.items():
+        m = GROUP_KEY_PATTERN.match(k)
+        if m:
+            gid, mkt, pck = int(m.group(1)), m.group(2), m.group(3)
+            sent_groups[(gid, mkt, pck)] = ts
+        else:
+            parts = k.split("_")
+            if parts[0].isdigit():
+                triggers_by_game[int(parts[0])].append(k)
+
+    cutoff_dt = timezone.now() - timedelta(days=lookback_days)
+    snaps = list(
+        GameAnalysisSnapshot.objects.filter(sports_data_id__gt=0, created_at__gte=cutoff_dt)
+        .prefetch_related("attempts")
+        .order_by("sports_data_id", "market", "pick", "-created_at")
+    )
+
+    alert_snaps = {}
+    for s in snaps:
+        key = (s.sports_data_id, s.market, s.pick)
+        is_in_sent = key in sent_groups
+        is_auto = (s.requested_by_id is None)
+        if not (is_in_sent or is_auto):
+            continue
+        if key not in alert_snaps:
+            alert_snaps[key] = s
+        else:
+            prev = alert_snaps[key]
+            if prev.requested_by_id is not None and s.requested_by_id is None:
+                alert_snaps[key] = s
+
+    # Fallback for any sent_groups key that reused a same-game snapshot
+    for (gid, mkt, pck), ts in sent_groups.items():
+        if (gid, mkt, pck) not in alert_snaps:
+            for s in snaps:
+                if s.sports_data_id == gid:
+                    alert_snaps[(gid, mkt, pck)] = s
+                    break
+
+    gids = list({gid for (gid, _, _) in alert_snaps.keys()})
+    raw_games = {}
+    splits_features = {}
+    if gids:
+        with connection.cursor() as cur:
+            cur.execute("SELECT * FROM sports.data WHERE id = ANY(%s);", (gids,))
+            cols = [d[0] for d in cur.description]
+            raw_games = {r[cols.index("id")]: dict(zip(cols, r)) for r in cur.fetchall()}
+
+            missing_gids = [g for g in gids if g not in raw_games]
+            if missing_gids:
+                cur.execute("SELECT * FROM sports.tennis WHERE id = ANY(%s);", (missing_gids,))
+                t_cols = [d[0] for d in cur.description]
+                for r in cur.fetchall():
+                    raw_games[r[t_cols.index("id")]] = dict(zip(t_cols, r))
+
+            cur.execute("SELECT * FROM sports.splits_features WHERE game_id = ANY(%s);", (gids,))
+            f_cols = [d[0] for d in cur.description]
+            splits_features = {r[f_cols.index("game_id")]: dict(zip(f_cols, r)) for r in cur.fetchall()}
+
+    records = []
+    for (gid, mkt, pck), snap in alert_snaps.items():
+        raw = raw_games.get(gid)
+        if not raw:
+            continue
+        sport = normalize_sport_code(raw.get("sport"))
+        if not sport:
+            continue
+
+        attempts = {
+            a.provider: float(a.score)
+            for a in snap.attempts.all()
+            if a.status == "complete" and a.score is not None
+        }
+        scores_dict = {}
+        for p in ("openai", "gemini", "claude"):
+            if p in attempts:
+                scores_dict[p] = attempts[p]
+        if "gpt_oss" in attempts or "oss" in attempts:
+            scores_dict["gpt_oss"] = attempts.get("gpt_oss", attempts.get("oss"))
+
+        three_scores = compute_three_model_average(scores_dict)
+        avg_score = round(sum(three_scores) / len(three_scores), 2) if three_scores else None
+
+        snap_db = (snap.raw_data or {}).get("database") if isinstance(snap.raw_data, dict) else None
+        norm = normalize_board_row(snap_db if snap_db else raw)
+        markets_map = {m["key"]: m for m in norm.get("markets", [])}
+
+        spec = next((sp for sp in MARKET_SPECS if sp["key"] == mkt), None)
+        line_val = first_present(raw, spec["line_fields"], mkt) if spec else None
+        if line_val is None and snap.selection_text:
+            if mkt in ("total", "team_total"):
+                m = re.search(r"(?:over|under)\s+([\d.]+)", snap.selection_text, re.I)
+                if m:
+                    try:
+                        line_val = float(m.group(1))
+                    except Exception:
+                        pass
+            elif mkt == "spread":
+                m = re.search(r"\(([+-]?\d+(?:\.\d+)?)\)", snap.selection_text)
+                if m:
+                    try:
+                        line_val = float(m.group(1))
+                    except Exception:
+                        pass
+
+        win_side = grade_market_outcome(raw, mkt, line_val, pick=pck)
+        if not win_side:
+            outcome = "PENDING"
+        elif win_side.lower() == "push":
+            outcome = "PUSH"
+        elif win_side.lower() == pck.lower():
+            outcome = "WIN"
+        else:
+            outcome = "LOSS"
+
+        result_score = extract_game_result_score(raw, mkt)
+
+        # Extract odds & calculate units (standard -110 = risk 1.10u to win 1.00u; ML uses actual odds)
+        odds = None
+        if snap.selection_text:
+            m = re.search(r"\(([+-]\d+)\)", snap.selection_text)
+            if m:
+                try:
+                    odds = int(m.group(1))
+                except Exception:
+                    pass
+        if odds is None and mkt == "moneyline":
+            raw_ml = raw.get("close_ml_pk") or raw.get("line_moneyline_dk") or raw.get("close_ml")
+            if raw_ml is not None:
+                try:
+                    f_ml = float(raw_ml)
+                    if pck == "away" and f_ml < 0:
+                        odds = int(round(abs(f_ml) * 0.90))
+                    elif pck == "away" and f_ml > 0:
+                        odds = -int(round(f_ml * 1.10))
+                    else:
+                        odds = int(round(f_ml))
+                except Exception:
+                    pass
+
+        units = 0.0
+        risk = 0.0
+        if outcome in ("WIN", "LOSS"):
+            if mkt in ("spread", "total", "team_total") or odds is None:
+                risk = 1.10
+                units = 1.00 if outcome == "WIN" else -1.10
+            else:
+                if odds > 2000:
+                    odds = 200
+                elif odds < -2000:
+                    odds = -200
+                if odds < 0:
+                    risk = abs(odds) / 100.0
+                    units = 1.00 if outcome == "WIN" else -risk
+                else:
+                    risk = 1.00
+                    units = (odds / 100.0) if outcome == "WIN" else -1.00
+
+        # Market gaps & averages
+        m_obj = markets_map.get(mkt) or {}
+        m_gap = abs(float(m_obj.get("combined_gap") or 0.0))
+        m_src = int(m_obj.get("source_count") or 0)
+        sp_gap = abs(float((markets_map.get("spread") or {}).get("combined_gap") or 0.0))
+        ml_gap = abs(float((markets_map.get("moneyline") or {}).get("combined_gap") or 0.0))
+        tot_gap = abs(float((markets_map.get("total") or {}).get("combined_gap") or 0.0))
+        side_comb_gap = sp_gap + ml_gap
+        if mkt == "team_total":
+            effective_gap = side_comb_gap + tot_gap
+            effective_src = max(
+                int((markets_map.get("spread") or {}).get("source_count") or 0),
+                int((markets_map.get("moneyline") or {}).get("source_count") or 0),
+                int((markets_map.get("total") or {}).get("source_count") or 0),
+                1,
+            )
+            avg_gap_per_src = effective_gap / effective_src
+        else:
+            effective_gap = m_gap if m_gap > 0 else side_comb_gap
+            avg_gap_per_src = (m_gap / m_src) if m_src > 0 else (side_comb_gap / 2.0)
+
+        vol = float(
+            raw.get("total_wagered_pk")
+            or (snap_db or {}).get("total_wagered_pk")
+            or raw.get("wager_sum")
+            or 0.0
+        )
+
+        if mkt == "total":
+            raw_lm = float(raw.get("lm_total_change_pk") or 0.0)
+            oriented_lm = raw_lm if "over" in pck else -raw_lm
+        elif mkt == "moneyline":
+            raw_lm = float(raw.get("lm_ml_change_pk") or 0.0)
+            oriented_lm = raw_lm if "home" in pck else -raw_lm
+        else:
+            raw_lm = float(raw.get("lm_spread_change_pk") or 0.0)
+            oriented_lm = raw_lm if "home" in pck else -raw_lm
+
+        feat = splits_features.get(gid) or {}
+        rlm_sp = float(feat.get("rlm_force_sp") or 0.0)
+        rlm_tot = float(feat.get("rlm_force_tot") or 0.0)
+        oriented_rlm = (
+            (rlm_tot if "over" in pck else -rlm_tot)
+            if mkt == "total"
+            else (rlm_sp if "home" in pck else -rlm_sp)
+        )
+
+        trigs = triggers_by_game.get(gid, [])
+        is_dt = any("_dt_" in t for t in trigs)
+        is_health_dt = any("H10" in t or "Health" in t for t in trigs)
+
+        g_dt = raw.get("date")
+        if isinstance(g_dt, str):
+            try:
+                g_dt = datetime.fromisoformat(g_dt[:19])
+            except Exception:
+                g_dt = None
+        g_date = g_dt.date() if (g_dt and hasattr(g_dt, "date")) else snap.created_at.date()
+
+        in_sport_channel = (
+            (sport == "SOC")
+            or is_health_dt
+            or (avg_score is not None and avg_score >= 7.11)
+        )
+
+        records.append({
+            "gid": gid,
+            "sport": sport,
+            "date": g_date,
+            "away": raw.get("away_team") or "Away",
+            "home": raw.get("home_team") or "Home",
+            "market": mkt,
+            "pick": pck,
+            "selection_text": snap.selection_text or f"{mkt.upper()} {pck.upper()}",
+            "outcome": outcome,
+            "result_score": result_score or "",
+            "units": units,
+            "risk": risk,
+            "avg_score": avg_score,
+            "openai": attempts.get("openai"),
+            "gemini": attempts.get("gemini"),
+            "gpt_oss": attempts.get("gpt_oss", attempts.get("oss")),
+            "claude": attempts.get("claude"),
+            "grok": attempts.get("grok"),
+            "super_score": snap.super_grok_fable_avg_score,
+            "m_gap": effective_gap,
+            "side_comb_gap": side_comb_gap,
+            "avg_gap_per_src": avg_gap_per_src,
+            "vol": vol,
+            "oriented_lm": oriented_lm,
+            "oriented_rlm": oriented_rlm,
+            "is_dt": is_dt,
+            "trigs": trigs,
+            "in_sport_channel": in_sport_channel,
+            "in_sent_json": (gid, mkt, pck) in sent_groups,
+        })
+
+    return records
+
+
+def compute_stats(rows):
+    graded = [r for r in rows if r["outcome"] in ("WIN", "LOSS")]
+    pushes = sum(1 for r in rows if r["outcome"] == "PUSH")
+    wins = sum(1 for r in graded if r["outcome"] == "WIN")
+    losses = sum(1 for r in graded if r["outcome"] == "LOSS")
+    units = sum(r["units"] for r in graded)
+    risk = sum(r["risk"] for r in graded)
+    n = wins + losses
+    win_pct = (wins / n * 100.0) if n > 0 else 0.0
+    roi = (units / risk * 100.0) if risk > 0 else 0.0
+    return {
+        "wins": wins,
+        "losses": losses,
+        "pushes": pushes,
+        "n": n,
+        "win_pct": win_pct,
+        "units": units,
+        "risk": risk,
+        "roi": roi,
+    }
+
+
+def format_cell(stats):
+    if stats["n"] == 0:
+        return "   0-0  (  -  ,  0.00u)"
+    rec = f"{stats['wins']}-{stats['losses']}"
+    pct = f"{stats['win_pct']:.0f}%"
+    u = f"{stats['units']:+.2f}u"
+    return f"{rec:>6} ({pct:>4}, {u:>7})"
+
+
+def build_threshold_table(sport_rows, target_date):
+    """
+    Builds the ASCII table for AI Score thresholds across Yesterday, 7d, 14d, 30d, 60d, 90d.
+    """
+    end_date = target_date  # inclusive of target_date (yesterday)
+    windows = [
+        ("Yest", 1),
+        ("7d", 7),
+        ("14d", 14),
+        ("30d", 30),
+        ("60d", 60),
+        ("90d", 90),
+    ]
+    thresholds = [
+        ("All Triggered", lambda r: True),
+        ("Sport Ch (>=7.11)", lambda r: r["in_sport_channel"]),
+        ("AI Score > 7.2", lambda r: (r["avg_score"] or 0.0) > 7.2),
+        ("AI Score > 7.4", lambda r: (r["avg_score"] or 0.0) > 7.4),
+        ("AI Score > 7.6", lambda r: (r["avg_score"] or 0.0) > 7.6),
+        ("AI Score > 7.8", lambda r: (r["avg_score"] or 0.0) > 7.8),
+    ]
+
+    header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
+    header = f"{'Filter / Tier':<17} | {header_cols}"
+    sep = "-" * len(header)
+    lines = [header, sep]
+
+    table_data = {}
+    for t_label, t_fn in thresholds:
+        row_cells = []
+        table_data[t_label] = {}
+        for w_label, w_days in windows:
+            start_date = end_date - timedelta(days=w_days - 1)
+            sub = [
+                r for r in sport_rows
+                if start_date <= r["date"] <= end_date and t_fn(r)
+            ]
+            st = compute_stats(sub)
+            table_data[t_label][w_label] = st
+            row_cells.append(f"{format_cell(st):<23}")
+        lines.append(f"{t_label:<17} | " + " | ".join(row_cells))
+
+    return "\n".join(lines), table_data
+
+
+def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
+    """
+    Evaluates post-facto subsets on variables NOT part of the initial decision tree trigger
+    (posted average gap, single model scores, volume, line movement / RLM, market type).
+    """
+    start_date = target_date - timedelta(days=lookback_days - 1)
+    pool = [
+        r for r in sport_rows
+        if start_date <= r["date"] <= target_date and r["outcome"] in ("WIN", "LOSS")
+    ]
+    baseline = compute_stats(pool)
+    ch_baseline = compute_stats([r for r in pool if r["in_sport_channel"]])
+
+    candidate_slices = [
+        # Single AI Model Filters
+        ("Model: OpenAI >= 7.5", lambda r: (r["openai"] or 0) >= 7.5),
+        ("Model: OpenAI >= 8.0", lambda r: (r["openai"] or 0) >= 8.0),
+        ("Model: Gemini >= 7.5", lambda r: (r["gemini"] or 0) >= 7.5),
+        ("Model: Gemini >= 8.0", lambda r: (r["gemini"] or 0) >= 8.0),
+        ("Model: GPT-OSS >= 7.5", lambda r: (r["gpt_oss"] or 0) >= 7.5),
+        ("Model: GPT-OSS >= 8.0", lambda r: (r["gpt_oss"] or 0) >= 8.0),
+        ("Model: Claude >= 7.5", lambda r: (r["claude"] or 0) >= 7.5),
+        ("Model: Super AI >= 7.5", lambda r: (r["super_score"] or 0) >= 7.5),
+        # Sport Channel + Single Model
+        ("Sport Ch + OpenAI >= 7.5", lambda r: r["in_sport_channel"] and (r["openai"] or 0) >= 7.5),
+        ("Sport Ch + Gemini >= 7.5", lambda r: r["in_sport_channel"] and (r["gemini"] or 0) >= 7.5),
+        ("Sport Ch + Gemini >= 8.0", lambda r: r["in_sport_channel"] and (r["gemini"] or 0) >= 8.0),
+        ("Sport Ch + GPT-OSS >= 7.5", lambda r: r["in_sport_channel"] and (r["gpt_oss"] or 0) >= 7.5),
+        # Posted Gap / Average Gap per Source
+        ("Gap: Combined Market Gap >= 35", lambda r: r["m_gap"] >= 35.0),
+        ("Gap: Combined Market Gap >= 50", lambda r: r["m_gap"] >= 50.0),
+        ("Gap: Combined Market Gap < 35", lambda r: r["m_gap"] < 35.0),
+        ("Gap: Avg Gap/Source >= 20", lambda r: r["avg_gap_per_src"] >= 20.0),
+        ("Gap: Avg Gap/Source >= 25", lambda r: r["avg_gap_per_src"] >= 25.0),
+        ("Gap: Avg Gap/Source < 20", lambda r: r["avg_gap_per_src"] < 20.0),
+        ("Sport Ch + Market Gap >= 35", lambda r: r["in_sport_channel"] and r["m_gap"] >= 35.0),
+        ("Sport Ch + Avg Gap/Src >= 20", lambda r: r["in_sport_channel"] and r["avg_gap_per_src"] >= 20.0),
+        # Line Movement & RLM
+        ("Line Move >= +2% (With Steam)", lambda r: r["oriented_lm"] >= 2.0),
+        ("Line Move >= +5% (Heavy Steam)", lambda r: r["oriented_lm"] >= 5.0),
+        ("Line Move < 0% (RLM / Against Move)", lambda r: r["oriented_lm"] < 0.0),
+        ("Sport Ch + Line Move >= +2%", lambda r: r["in_sport_channel"] and r["oriented_lm"] >= 2.0),
+        ("Sport Ch + Line Move < 0% (RLM)", lambda r: r["in_sport_channel"] and r["oriented_lm"] < 0.0),
+        # Volume Tiers
+        ("Volume: $30k - $100k", lambda r: 30000 <= r["vol"] < 100000),
+        ("Volume: >= $100k", lambda r: r["vol"] >= 100000),
+        ("Volume: >= $250k", lambda r: r["vol"] >= 250000),
+        ("Sport Ch + Volume >= $100k", lambda r: r["in_sport_channel"] and r["vol"] >= 100000),
+        # Market Types
+        ("Market: Spread Only", lambda r: r["market"] == "spread"),
+        ("Market: Total (O/U) Only", lambda r: r["market"] == "total"),
+        ("Market: Moneyline Only", lambda r: r["market"] == "moneyline"),
+        ("Market: Team Total Only", lambda r: r["market"] == "team_total"),
+        ("Sport Ch + Spread Only", lambda r: r["in_sport_channel"] and r["market"] == "spread"),
+        ("Sport Ch + Total Only", lambda r: r["in_sport_channel"] and r["market"] == "total"),
+    ]
+
+    results = []
+    for label, fn in candidate_slices:
+        sub = [r for r in pool if fn(r)]
+        st = compute_stats(sub)
+        if st["n"] >= 3:
+            results.append({"label": label, **st})
+
+    results.sort(key=lambda x: (x["units"], x["win_pct"]), reverse=True)
+    return baseline, ch_baseline, results
+
+
+def generate_agy_argon_review(sport, yest_rows, table_str, baseline, ch_baseline, ortho_results):
+    """
+    Calls `agy` CLI with `--model=gemini-4-argon --effort=high` (`argon-4-high`)
+    to review the sport's alert performance and discover high-performing orthogonal subsets.
+    """
+    yest_lines = []
+    for r in yest_rows:
+        ch_tag = "Sport Channel" if r["in_sport_channel"] else "#betsy-knn (<7.11)"
+        yest_lines.append(
+            f"- {r['away']} @ {r['home']} ({r['market'].upper()} {r['pick'].upper()}): "
+            f"{r['outcome']} ({r['units']:+.2f}u) | Avg AI={r['avg_score']} "
+            f"(OpenAI={r['openai']}, Gemini={r['gemini']}, GPT-OSS={r['gpt_oss']}, Claude={r['claude']}) | "
+            f"Posted Gap={r['m_gap']:.1f} (Avg/Src={r['avg_gap_per_src']:.1f}) | "
+            f"Vol=${r['vol']:,.0f} | LineMove={r['oriented_lm']:+.1f}% | Routed={ch_tag}"
+        )
+
+    ortho_lines = []
+    for item in ortho_results:
+        ortho_lines.append(
+            f"- {item['label']}: {item['wins']}-{item['losses']} "
+            f"({item['win_pct']:.1f}% Win, {item['units']:+.2f}u, {item['roi']:+.1f}% ROI, N={item['n']})"
+        )
+
+    prompt = f"""You are Betsy Quantitative Post-Mortem Analyst.
+Review the historical alert performance for {sport} and yesterday's alert outcomes.
+
+=== YESTERDAY'S {sport} ALERTS ===
+{chr(10).join(yest_lines) if yest_lines else "None"}
+
+=== {sport} AI SCORE THRESHOLD TABLE (1d / 7d / 14d / 30d / 60d / 90d) ===
+{table_str}
+
+=== {sport} 90-DAY ORTHOGONAL SUBSET SLICES (Variables NOT in the base Decision Tree trigger) ===
+Baseline All Triggered (90d): {baseline['wins']}-{baseline['losses']} ({baseline['win_pct']:.1f}%, {baseline['units']:+.2f}u)
+Baseline Sport Channel >=7.11 (90d): {ch_baseline['wins']}-{ch_baseline['losses']} ({ch_baseline['win_pct']:.1f}%, {ch_baseline['units']:+.2f}u)
+{chr(10).join(ortho_lines)}
+
+Task:
+Write a very short, punchy *TL;DR — Actionable Adjustments* for the #{sport_channel_for(sport)} Slack channel.
+Do NOT repeat all the numbers from the table above. Instead, summarize in plain English what concrete actions we should take to achieve ~70%+ long-term betting accuracy:
+1. *Threshold & Filter Rule:* Tell us whether to raise/lower the AI score threshold (e.g., from 7.8 down to 7.11 or 7.6) and what orthogonal variable (e.g., Combined Gap >= 35, Avg Gap/Src >= 20, RLM / Line Move < 0%, Volume tier, or avoiding Moneylines/Team Totals) to pair it with to hit ~70%+ long-term (cite just the 1-2 best records).
+2. *System Prompt / Model Adjustment:* Tell us how to tweak the AI system prompt or model weighting for {sport} (e.g., trust Gemini/OpenAI over GPT-OSS, or change the prompt to penalize chasing steam / heavy public action).
+3. *Yesterday's Takeaway:* In 1 short sentence, note how yesterday's result(s) confirmed or violated this rule.
+
+Formatting rules:
+- Output ONLY 3 short bullet points starting with '• '.
+- Keep each bullet to 1-2 short sentences (under 35 words per bullet).
+- Use Slack mrkdwn bolding (*bold*, single asterisks) for key actions. Do NOT use double asterisks (**).
+"""
+
+    if AGY_BIN and os.path.exists(AGY_BIN):
+        try:
+            cmd = [
+                AGY_BIN,
+                "--print",
+                prompt,
+                "--model=gemini-4-argon",
+                "--effort=high",
+                "--print-timeout",
+                "3m0s",
+                "--dangerously-skip-permissions",
+            ]
+            print(f"[{sport}] Running agy argon-4-high TL;DR review...")
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=190, check=False)
+            if res.returncode == 0 and res.stdout.strip():
+                raw_out = res.stdout.strip()
+                cleaned_lines = []
+                for line in raw_out.splitlines():
+                    s = line.strip()
+                    if not s or s.startswith("```"):
+                        continue
+                    # Convert markdown **bold** to Slack *bold*
+                    s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", s)
+                    if s.startswith(("- ", "* ", "• ")):
+                        cleaned_lines.append("• " + s[2:].strip())
+                    elif re.match(r"^\d+\.\s+", s):
+                        cleaned_lines.append("• " + re.sub(r"^\d+\.\s+", "", s))
+                    else:
+                        cleaned_lines.append("• " + s)
+                if cleaned_lines:
+                    return "\n".join(cleaned_lines[:3])
+            else:
+                print(f"[{sport}] agy warning (code={res.returncode}): {(res.stderr or '')[:200]}")
+        except Exception as exc:
+            print(f"[{sport}] agy execution exception: {exc}")
+
+    # Deterministic fallback if agy is unavailable
+    fallback_bullets = []
+    if ortho_results:
+        top1 = ortho_results[0]
+        fallback_bullets.append(
+            f"• *Threshold & Filter Rule:* Pair Sport Channel alerts with *{top1['label']}* to reach *{top1['win_pct']:.0f}%* long-term (*{top1['wins']}-{top1['losses']}, {top1['units']:+.2f}u*)."
+        )
+        model_slices = [x for x in ortho_results if "Model:" in x["label"] or "OpenAI" in x["label"] or "Gemini" in x["label"] or "GPT-OSS" in x["label"]]
+        if model_slices:
+            tm = model_slices[0]
+            fallback_bullets.append(
+                f"• *Model / Prompt Tweak:* Weight *{tm['label']}* higher (*{tm['wins']}-{tm['losses']}, {tm['win_pct']:.0f}%*) and discount models chasing public steam."
+            )
+    return "\n".join(fallback_bullets) if fallback_bullets else "• Historical subset review completed."
+
+
+def build_sport_slack_payload(sport, target_date, sport_rows):
+    """
+    Constructs the Slack text and Block Kit blocks for a sport's morning summary.
+    """
+    yest_rows = [r for r in sport_rows if r["date"] == target_date]
+    yest_ch_rows = [r for r in yest_rows if r["in_sport_channel"]]
+
+    yest_all_stats = compute_stats(yest_rows)
+    yest_ch_stats = compute_stats(yest_ch_rows)
+
+    table_str, _ = build_threshold_table(sport_rows, target_date)
+    baseline_90, ch_baseline_90, ortho_results = compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90)
+    argon_review = generate_agy_argon_review(
+        sport, yest_rows, table_str, baseline_90, ch_baseline_90, ortho_results
+    )
+
+    date_str = target_date.strftime("%b %d, %Y")
+    channel_name = sport_channel_for(sport)
+
+    # Yesterday's individual pick lines
+    pick_lines = []
+    for r in yest_rows:
+        icon = "✅" if r["outcome"] == "WIN" else ("❌" if r["outcome"] == "LOSS" else ("➖" if r["outcome"] == "PUSH" else "⏳"))
+        sc_str = f" ({r['result_score']})" if r["result_score"] else ""
+        ai_str = f"{r['avg_score']:.2f}" if r["avg_score"] is not None else "N/A"
+        ch_badge = f"#{channel_name}" if r["in_sport_channel"] else "#betsy-knn"
+        pick_lines.append(
+            f"{icon} *{r['away']} @ {r['home']}* — `{r['market'].upper()} {r['pick'].upper()}` "
+            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | AI: *{ai_str}* "
+            f"(OAI:{r['openai'] or '-'} Gem:{r['gemini'] or '-'} OSS:{r['gpt_oss'] or '-'}) | "
+            f"Gap: `{r['m_gap']:.1f}` | Vol: `${r['vol']:,.0f}` | LM: `{r['oriented_lm']:+.1f}%` [{ch_badge}]"
+        )
+
+    header_title = f"🌅 {sport} Morning Alert Recap & Post-Mortem ({date_str})"
+    recap_summary = (
+        f"*Yesterday's #{channel_name} Channel Alerts:* *{yest_ch_stats['wins']}W-{yest_ch_stats['losses']}L* "
+        f"(*{yest_ch_stats['win_pct']:.1f}%*, *{yest_ch_stats['units']:+.2f}u*)  |  "
+        f"*All Triggered {sport} Alerts:* *{yest_all_stats['wins']}W-{yest_all_stats['losses']}L* "
+        f"(*{yest_all_stats['win_pct']:.1f}%*, *{yest_all_stats['units']:+.2f}u*)\n"
+        + "\n".join(pick_lines)
+    )
+
+    table_block_text = (
+        f"*📊 {sport} Alert Performance by AI Score Threshold (1d / 7d / 14d / 30d / 60d / 90d):*\n"
+        f"```{table_str}```"
+    )
+
+    review_block_text = (
+        f"*💡 TL;DR — Actionable Adjustments (`agy argon-4-high`):*\n"
+        f"{argon_review}"
+    )
+
+    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{table_block_text}\n\n{review_block_text}"
+
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": header_title[:150],
+                "emoji": True,
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": recap_summary[:3000],
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": table_block_text[:3000],
+            },
+        },
+        {"type": "divider"},
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": review_block_text[:3000],
+            },
+        },
+    ]
+
+    return channel_name, full_text, blocks
+
+
+def post_summary_to_slack(channel_name, text, blocks, dry_run=False):
+    load_dotenv(os.path.join(REPO_DIR, ".env"))
+    load_dotenv(os.path.join(REPO_DIR, ".env.local"))
+    load_dotenv(os.path.join(REPO_DIR, "django", ".env"))
+
+    clean_ch = channel_name.lstrip("#")
+    resolved_channel = CHANNEL_ID_MAP.get(clean_ch, f"#{clean_ch}")
+
+    if dry_run:
+        print(f"\n[DRY RUN] Would post to #{clean_ch} ({resolved_channel}):\n{text}\n")
+        return True
+
+    token, _ = first_env_value(PICKALERTS_SLACK_TOKEN_ENVS + LEGACY_SLACK_TOKEN_ENVS)
+    if not token:
+        print("Error: No Slack token found in environment.")
+        return False
+
+    client = WebClient(token=token)
+    try:
+        resp = client.chat_postMessage(
+            channel=resolved_channel,
+            text=text,
+            blocks=blocks,
+        )
+        print(f"✅ Posted morning alert summary to #{clean_ch} (ts={resp.get('ts')}).")
+        return True
+    except Exception as exc:
+        print(f"Warning: Block Kit post failed for #{clean_ch} ({exc}); retrying as plain text...")
+        try:
+            resp = client.chat_postMessage(
+                channel=resolved_channel,
+                text=text,
+            )
+            print(f"✅ Posted plain-text morning alert summary to #{clean_ch} (ts={resp.get('ts')}).")
+            return True
+        except Exception as exc2:
+            print(f"❌ Failed posting morning alert summary to #{clean_ch}: {exc2}")
+            return False
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Post morning alert performance & agy argon-4-high post-mortem per sport.")
+    parser.add_argument("--date", type=str, default=None, help="Target alert date YYYY-MM-DD (default: yesterday in US/Eastern).")
+    parser.add_argument("--sport", type=str, default=None, help="Comma-separated sport codes (e.g. NFL,WNBA,SOC).")
+    parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")
+    parser.add_argument("--dry-run", action="store_true", help="Print summaries without posting to Slack.")
+    parser.add_argument("--force", action="store_true", help="Bypass daily deduplication state file.")
+    args = parser.parse_args()
+
+    now_est = datetime.now(ZoneInfo("America/New_York"))
+    if args.date:
+        target_date = datetime.strptime(args.date, "%Y-%m-%d").date()
+    else:
+        target_date = (now_est - timedelta(days=1)).date()
+
+    records = fetch_historical_alert_records(lookback_days=95)
+    by_sport = defaultdict(list)
+    for r in records:
+        by_sport[r["sport"]].append(r)
+
+    if args.sport:
+        target_sports = [normalize_sport_code(s) for s in args.sport.split(",") if s.strip()]
+    elif args.all_sports:
+        target_sports = sorted(by_sport.keys())
+    else:
+        # Only sports that had at least 1 graded alert on target_date (yesterday)
+        target_sports = sorted([
+            sp for sp, rows in by_sport.items()
+            if any(r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH") for r in rows)
+        ])
+
+    if not target_sports:
+        print(f"No sports had graded alerts on {target_date.isoformat()}.")
+        return
+
+    print(f"Target Date: {target_date.isoformat()} | Sports to summarize: {', '.join(target_sports)}")
+    state = load_summary_state()
+    state_changed = False
+
+    for sp in target_sports:
+        dedup_key = f"{target_date.isoformat()}_{sp}"
+        if not args.force and not args.dry_run and dedup_key in state:
+            print(f"Skipping {sp} for {target_date.isoformat()} (already posted at {state[dedup_key]}).")
+            continue
+
+        sp_rows = by_sport.get(sp, [])
+        if not sp_rows:
+            continue
+
+        channel_name, text, blocks = build_sport_slack_payload(sp, target_date, sp_rows)
+        ok = post_summary_to_slack(channel_name, text, blocks, dry_run=args.dry_run)
+        if ok and not args.dry_run:
+            state[dedup_key] = now_est.isoformat()
+            state_changed = True
+
+    if state_changed and not args.dry_run:
+        save_summary_state(state)
+
+
+if __name__ == "__main__":
+    main()

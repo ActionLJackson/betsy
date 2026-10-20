@@ -16,7 +16,7 @@ import psycopg2
 from dk_splits_db import ensure_sbd_split_columns
 
 
-DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb"]
+DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb", "nba"]
 SBD_SPORT_ALIASES = {
     "cfb": "ncaafb",
     "ncaaf": "ncaafb",
@@ -24,6 +24,16 @@ SBD_SPORT_ALIASES = {
     "cbb": "ncaab",
     "ncaab": "ncaab",
     "college-basketball": "ncaab",
+    "basketball": "nba",
+    "nba": "nba",
+}
+SPORT_TO_DB_SPORTS = {
+    "nba": ["NBA"],
+    "nfl": ["NFL"],
+    "mlb": ["MLB"],
+    "nhl": ["NHL"],
+    "ncaafb": ["CFB"],
+    "cfb": ["CFB"],
 }
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 EASTERN = ZoneInfo("America/New_York")
@@ -49,6 +59,7 @@ WITH candidate AS (
             (%(sbd_id)s IS NOT NULL AND sbd_id = %(sbd_id)s)
          OR (
               date::date = %(game_date)s::date
+          AND (%(db_sports)s::text[] IS NULL OR UPPER(sport) = ANY(%(db_sports)s::text[]))
           AND (
                 ((UPPER(away_team) = ANY(%(away_team_aliases)s) OR UPPER(away_team) = %(away_team)s)
                  AND (UPPER(home_team) = ANY(%(home_team_aliases)s) OR UPPER(home_team) = %(home_team)s))
@@ -68,12 +79,12 @@ WITH candidate AS (
     )
 )
 UPDATE sports.data AS target
-SET tickets_sbd = CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END,
-    cash_sbd = CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END,
-    tickets_sbd_t = %(tickets_total)s,
-    cash_sbd_t = %(cash_total)s,
-    tickets_sbd_ml = CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END,
-    cash_sbd_ml = CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END,
+SET tickets_sbd = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END, target.tickets_sbd),
+    cash_sbd = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END, target.cash_sbd),
+    tickets_sbd_t = COALESCE(%(tickets_total)s, target.tickets_sbd_t),
+    cash_sbd_t = COALESCE(%(cash_total)s, target.cash_sbd_t),
+    tickets_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END, target.tickets_sbd_ml),
+    cash_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END, target.cash_sbd_ml),
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     modified_at = CURRENT_TIMESTAMP
 FROM candidate
@@ -174,36 +185,110 @@ NHL_TEAM_MAP = {
     "WPG": ["WINNIPEG", "WINNIPEG JETS", "JETS", "WPG"],
 }
 
+NBA_TEAM_MAP = {
+    "ATL": ["ATL", "ATLANTA", "HAWKS", "ATLANTA HAWKS", "ATL HAWKS"],
+    "BOS": ["BOS", "BOSTON", "CELTICS", "BOSTON CELTICS", "BOS CELTICS"],
+    "BKN": ["BKN", "BRK", "BROOKLYN", "NETS", "BROOKLYN NETS", "BKN NETS", "NJ NETS", "NEW JERSEY NETS"],
+    "CHA": ["CHA", "CHO", "CHARLOTTE", "HORNETS", "CHARLOTTE HORNETS", "CHA HORNETS", "BOBCATS"],
+    "CHI": ["CHI", "CHICAGO", "BULLS", "CHICAGO BULLS", "CHI BULLS"],
+    "CLE": ["CLE", "CLEVELAND", "CAVALIERS", "CAVS", "CLEVELAND CAVALIERS", "CLE CAVALIERS", "CLE CAVS"],
+    "DAL": ["DAL", "DALLAS", "MAVERICKS", "MAVS", "DALLAS MAVERICKS", "DAL MAVERICKS", "DAL MAVS"],
+    "DEN": ["DEN", "DENVER", "NUGGETS", "DENVER NUGGETS", "DEN NUGGETS"],
+    "DET": ["DET", "DETROIT", "PISTONS", "DETROIT PISTONS", "DET PISTONS"],
+    "GSW": ["GSW", "GS", "GOLDEN STATE", "WARRIORS", "GOLDEN STATE WARRIORS", "GS WARRIORS", "GSW WARRIORS"],
+    "HOU": ["HOU", "HOUSTON", "ROCKETS", "HOUSTON ROCKETS", "HOU ROCKETS"],
+    "IND": ["IND", "INDIANA", "PACERS", "INDIANA PACERS", "IND PACERS"],
+    "LAC": ["LAC", "LA CLIPPERS", "CLIPPERS", "LOS ANGELES CLIPPERS", "LA", "LOS ANGELES"],
+    "LAL": ["LAL", "LA LAKERS", "LAKERS", "LOS ANGELES LAKERS", "LA", "LOS ANGELES"],
+    "MEM": ["MEM", "MEMPHIS", "GRIZZLIES", "MEMPHIS GRIZZLIES", "MEM GRIZZLIES"],
+    "MIA": ["MIA", "MIAMI", "HEAT", "MIAMI HEAT", "MIA HEAT"],
+    "MIL": ["MIL", "MILWAUKEE", "BUCKS", "MILWAUKEE BUCKS", "MIL BUCKS"],
+    "MIN": ["MIN", "MINNESOTA", "TIMBERWOLVES", "T-WOLVES", "TWOLVES", "T'WOLVES", "WOLVES", "MINNESOTA TIMBERWOLVES", "MIN TIMBERWOLVES"],
+    "NOP": ["NOP", "NO", "NOR", "NEW ORLEANS", "PELICANS", "PELS", "NEW ORLEANS PELICANS", "NO PELICANS", "NOP PELICANS"],
+    "NYK": ["NYK", "NY", "NEW YORK", "KNICKS", "NEW YORK KNICKS", "NY KNICKS", "NYK KNICKS"],
+    "OKC": ["OKC", "OKLAHOMA CITY", "THUNDER", "OKLAHOMA CITY THUNDER", "OKC THUNDER"],
+    "ORL": ["ORL", "ORLANDO", "MAGIC", "ORLANDO MAGIC", "ORL MAGIC"],
+    "PHI": ["PHI", "PHILADELPHIA", "76ERS", "SIXERS", "76-ERS", "PHILADELPHIA 76ERS", "PHI 76ERS", "PHI SIXERS"],
+    "PHX": ["PHX", "PHO", "PHOENIX", "SUNS", "PHOENIX SUNS", "PHX SUNS", "PHO SUNS"],
+    "POR": ["POR", "PORTLAND", "TRAIL BLAZERS", "TRAILBLAZERS", "BLAZERS", "PORTLAND TRAIL BLAZERS", "PORTLAND TRAILBLAZERS", "POR TRAIL BLAZERS", "POR TRAILBLAZERS"],
+    "SAC": ["SAC", "SACRAMENTO", "KINGS", "SACRAMENTO KINGS", "SAC KINGS"],
+    "SAS": ["SAS", "SA", "SAN ANTONIO", "SPURS", "SAN ANTONIO SPURS", "SA SPURS", "SAS SPURS"],
+    "TOR": ["TOR", "TORONTO", "RAPTORS", "TORONTO RAPTORS", "TOR RAPTORS"],
+    "UTA": ["UTA", "UTAH", "JAZZ", "UTAH JAZZ", "UTA JAZZ"],
+    "WAS": ["WAS", "WSH", "WASHINGTON", "WIZARDS", "WASHINGTON WIZARDS", "WAS WIZARDS", "WSH WIZARDS"],
+}
 
-def extract_competitor_aliases(comp, sport=""):
+
+def load_team_translations_map(conn_or_cur):
+    """Load persistent translation dictionary from sports.team_translations."""
+    try:
+        cur = conn_or_cur.cursor() if hasattr(conn_or_cur, "cursor") else conn_or_cur
+        cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
+        t_map = {}
+        for sp, r_n, t_n in cur.fetchall():
+            if r_n and t_n:
+                t_map[(sp, r_n.lower().strip())] = t_n.strip()
+                t_map[(sp, t_n.lower().strip())] = r_n.strip()
+        return t_map
+    except Exception as e:
+        print(f"Warning loading team translations: {e}", file=sys.stderr)
+        return {}
+
+
+def extract_competitor_aliases(comp, sport="", translations=None):
     aliases = set()
     abbr = clean_team_code(comp.get("abbreviation") or comp.get("abbr") or "")
     market = clean_team_code(comp.get("market") or "")
     name = str(comp.get("name") or "").strip()
+    nicknames = str(comp.get("nicknames") or "").strip()
+    sport_lower = str(sport or "").lower().strip()
 
     if abbr:
         aliases.add(abbr)
-        for a in get_team_aliases(abbr):
-            aliases.add(a)
+        if sport_lower in ("nfl", "football", ""):
+            for a in get_team_aliases(abbr):
+                aliases.add(a)
     if market:
         aliases.add(market.upper())
-        for a in get_team_aliases(market):
-            aliases.add(a)
+        if sport_lower in ("nfl", "football", ""):
+            for a in get_team_aliases(market):
+                aliases.add(a)
     if name:
         aliases.add(name.upper())
+        if " " in name:
+            aliases.add(name.replace(" ", "").upper())
+        if "-" in name:
+            aliases.add(name.replace("-", "").upper())
+            aliases.add(name.replace("-", " ").upper())
+
+    if nicknames:
+        for nick in nicknames.split(","):
+            nick_clean = nick.strip().upper()
+            if nick_clean:
+                aliases.add(nick_clean)
+                if " " in nick_clean:
+                    aliases.add(nick_clean.replace(" ", ""))
+                if "-" in nick_clean:
+                    aliases.add(nick_clean.replace("-", ""))
+                    aliases.add(nick_clean.replace("-", " "))
+
     if market and name:
         aliases.add(f"{market} {name}".upper())
+        if " " in name:
+            aliases.add(f"{market} {name.replace(' ', '')}".upper())
     if abbr and name:
         aliases.add(f"{abbr} {name}".upper())
+        if " " in name:
+            aliases.add(f"{abbr} {name.replace(' ', '')}".upper())
 
     # Common city/region prefixes used by sportsbooks (LA, NY, SF, SD, KC, TB, STL)
     m_upper = market.upper()
     abbr_upper = abbr.upper()
     name_upper = name.upper()
 
-    if "LOS ANGELES" in m_upper or abbr_upper in ("LAA", "LAD", "LAR", "LAC", "LAK"):
+    if "LOS ANGELES" in m_upper or abbr_upper in ("LAA", "LAD", "LAR", "LAC", "LAK", "LAL"):
         aliases.add(f"LA {name}".upper())
-    if "NEW YORK" in m_upper or abbr_upper in ("NYM", "NYY", "NYG", "NYJ", "NYR", "NYI"):
+    if "NEW YORK" in m_upper or abbr_upper in ("NYM", "NYY", "NYG", "NYJ", "NYR", "NYI", "NYK"):
         aliases.add(f"NY {name}".upper())
     if "SAN FRANCISCO" in m_upper or abbr_upper in ("SF", "SFG", "SFO"):
         aliases.add(f"SF {name}".upper())
@@ -219,24 +304,45 @@ def extract_competitor_aliases(comp, sport=""):
         aliases.add(f"ST. LOUIS {name}".upper())
 
     # MLB specific enhancements
-    if str(sport).lower() in ("mlb", "baseball"):
+    if sport_lower in ("mlb", "baseball"):
         if abbr_upper in ("CWS", "CHW") or "WHITE SOX" in name_upper:
             aliases.update(["CWS", "CHI WHITE SOX", "WHITE SOX"])
         if abbr_upper in ("CHC", "CUB") or "CUBS" in name_upper:
             aliases.update(["CHC", "CHI CUBS", "CUBS"])
 
     # NHL specific enhancements
-    if str(sport).lower() in ("nhl", "hockey"):
+    if sport_lower in ("nhl", "hockey"):
         for k, v in NHL_TEAM_MAP.items():
             if abbr_upper == k or any(item in name_upper for item in v) or (m_upper and any(item in m_upper for item in v)):
                 for alias_item in v:
                     aliases.add(alias_item.upper())
 
+    # NBA specific enhancements
+    if sport_lower in ("nba", "basketball"):
+        for k, v in NBA_TEAM_MAP.items():
+            if (
+                abbr_upper == k
+                or name_upper in v
+                or (nicknames and any(nick.strip().upper() in v for nick in nicknames.split(",")))
+                or any(item in name_upper for item in v if len(item) > 3)
+            ):
+                for alias_item in v:
+                    aliases.add(alias_item.upper())
+
     # If College Football, generate full dynamic and translation aliases
-    if str(sport).lower() in ("ncaafb", "cfb", "ncaaf", "college-football"):
+    if sport_lower in ("ncaafb", "cfb", "ncaaf", "college-football"):
         cfb_aliases = generate_dynamic_cfb_aliases(market, name, abbr)
         for a in cfb_aliases:
             aliases.add(a.upper())
+
+    # Apply database team_translations if available
+    if translations:
+        db_sport_keys = SPORT_TO_DB_SPORTS.get(sport_lower, [sport_lower.upper()])
+        for db_key in db_sport_keys:
+            for a in list(aliases):
+                trans = translations.get((db_key, a.lower())) or translations.get((db_key, a.strip()))
+                if trans:
+                    aliases.add(trans.upper())
 
     return [a.upper() for a in aliases if a]
 
@@ -253,7 +359,7 @@ def parse_percentage(value):
     return percentage
 
 
-def event_values(match, within_minutes=300, sport=""):
+def event_values(match, within_minutes=300, sport="", translations=None):
     sbd_id = match.get("id")
     competitors = match.get("competitors") or {}
     home = competitors.get("home") or {}
@@ -296,16 +402,26 @@ def event_values(match, within_minutes=300, sport=""):
     t_ml = parse_percentage(away_moneyline.get("betsPercentage"))
     c_ml = parse_percentage(away_moneyline.get("stakePercentage"))
 
-    # Skip games with completely empty betting splits (e.g. D2/D3 non-betting games)
-    if t_spread is None and c_spread is None and t_total is None and c_total is None and t_ml is None and c_ml is None:
+    # Skip non-FBS games with completely empty betting splits (e.g. D2/D3/FCS non-betting games)
+    is_fbs = bool((match.get("filter_key") or {}).get("I-A"))
+    if (
+        t_spread is None
+        and c_spread is None
+        and t_total is None
+        and c_total is None
+        and t_ml is None
+        and c_ml is None
+        and not is_fbs
+    ):
         return None
 
     return {
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
         "home_team": home_code,
-        "away_team_aliases": extract_competitor_aliases(away, sport=sport),
-        "home_team_aliases": extract_competitor_aliases(home, sport=sport),
+        "away_team_aliases": extract_competitor_aliases(away, sport=sport, translations=translations),
+        "home_team_aliases": extract_competitor_aliases(home, sport=sport, translations=translations),
+        "db_sports": SPORT_TO_DB_SPORTS.get(str(sport).lower().strip()),
         "game_date": game_date,
         "game_time": game_time,
         "tickets_spread": t_spread,
@@ -359,6 +475,7 @@ def main():
     )
     parser.add_argument(
         "--sports",
+        "--sport",
         type=str,
         default=",".join(DEFAULT_SPORTS),
         help=f"Comma-separated list of SBD sports (default: {','.join(DEFAULT_SPORTS)})",
@@ -370,6 +487,14 @@ def main():
     sports_list = [SBD_SPORT_ALIASES.get(s, s) for s in raw_sports_list]
     parsed_games = []
 
+    translations = {}
+    try:
+        tmp_conn = psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN))
+        translations = load_team_translations_map(tmp_conn)
+        tmp_conn.close()
+    except Exception:
+        pass
+
     for sport in sports_list:
         url = f"https://www.sportsbettingdime.com/wp-json/adpt/v1/{sport}-odds?format=us"
         try:
@@ -378,7 +503,7 @@ def main():
             sport_parsed = 0
             for match in matches:
                 try:
-                    vals = event_values(match, within_minutes=args.within_minutes, sport=sport)
+                    vals = event_values(match, within_minutes=args.within_minutes, sport=sport, translations=translations)
                     if vals:
                         vals["within_minutes"] = args.within_minutes
                         parsed_games.append(vals)

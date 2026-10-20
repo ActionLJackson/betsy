@@ -249,6 +249,28 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
 
+        # Morning Alert Recap & agy argon-4-high Post-Mortem per Sport Channel
+        morning_summary_script = os.path.join(repo_dir, "morning_alert_summary.py")
+        if os.path.isfile(morning_summary_script):
+            summary_log = os.path.join(repo_dir, "morning_alert_summary.log")
+            print("📊 Running morning alert recap & agy argon-4-high post-mortem summary...")
+            summary_cmd = [sys.executable, "-u", morning_summary_script]
+            if dry_run:
+                summary_cmd.append("--dry-run")
+            try:
+                with open(summary_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        summary_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning alert summary finished (logged to {os.path.basename(summary_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning alert summary failed to execute: {e}\n")
+
     # Targeted Pre-Kickoff Pikkit Backfill:
     # If any upcoming major sports games in the next 4 hours lack pk_id (e.g. FCS college football,
     # rescheduled games, or late-posted matchups), run a targeted search pass so they are linked
@@ -376,6 +398,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "SportsBettingDime Targeted Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
             "log": "monitor_sbd_all.log",
+        },
+        {
+            "name": "PlayerProps.ai Splits Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_playerprops_splits.py"), "--days", "3"],
+            "log": "update_playerprops_splits.log",
         },
         {
             "name": "SICScore Gametime Health Grades Monitor",

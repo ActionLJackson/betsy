@@ -3,7 +3,7 @@ import re
 from datetime import date as date_type, datetime
 from thefuzz import fuzz
 
-from dk_splits_db import ensure_dk_line_columns, ensure_sbd_split_columns
+from dk_splits_db import ensure_dk_line_columns, ensure_sbd_split_columns, ensure_pp_split_columns
 
 TEAM_MAPPINGS = {
     "MLB": {
@@ -197,6 +197,7 @@ CONTEXT_COLUMNS = (
     "close_spread_pk", "close_total_pk", "close_ml_pk",
     "line_spread_dk", "line_total_dk", "line_moneyline_dk",
     "tickets_sbd", "cash_sbd", "tickets_sbd_ml", "cash_sbd_ml", "tickets_sbd_t", "cash_sbd_t",
+    "tickets_pp", "cash_pp", "tickets_pp_ml", "cash_pp_ml", "tickets_pp_t", "cash_pp_t",
     "status", "status_updated_at", "home_score", "away_score", "is_final",
 )
 
@@ -227,6 +228,7 @@ def row_date_matches(row, date_str):
 def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
     ensure_dk_line_columns(c)
     ensure_sbd_split_columns(c)
+    ensure_pp_split_columns(c)
     query_cols = ", ".join(CONTEXT_COLUMNS)
     
     # 1. Try exact query on dk_id

@@ -373,6 +373,14 @@
             Tracks recreational consensus trends across low-limit retail platforms. Useful for confirming general public bias and spotting reverse line movement (RLM).
         </p>
     </div>
+    <div class="glossary-card">
+        <span class="card-icon">🎯</span>
+        <span class="card-tag" style="background: rgba(236, 72, 153, 0.2); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.35);">Retail Benchmark</span>
+        <h3 class="card-title">Recreational Public Book 2</h3>
+        <p class="card-desc">
+            Secondary public retail bookmaker feed tracking recreational ticket volume and money percentages across spreads, moneylines, and game totals.
+        </p>
+    </div>
 </div>
 
 <!-- Section 3: Team Health Tiers -->
@@ -449,6 +457,29 @@
         </p>
     </div>
 </div>
+
+{% if pp_leaves %}
+<!-- Section 5: Multi-Book Decision Tree Rules (Recreational Public Book 2) -->
+<div id="playerprops-decision-tree" class="section-title-wrap">
+    <div class="section-eyebrow">Machine Learning Decision Trees</div>
+    <h2 class="section-heading">Recreational Public Book 2 Symmetrized Decision Tree Rules</h2>
+    <p class="section-desc">
+        2x-symmetrized XGBoost &amp; Decision Tree sniper rules across Point Spreads, Over/Under Totals, and Competitive Tennis Moneylines (-200 to +200) validated by flipping road and home perspectives so every rule holds up on both sides.
+    </p>
+</div>
+
+<div class="glossary-grid" style="margin-bottom: 3.5rem;">
+    {% for leaf in pp_leaves %}
+    <div class="glossary-card">
+        <span class="card-tag" style="background: rgba(236, 72, 153, 0.2); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.35);">{{ leaf.badge }} &bull; {{ leaf.win_rate }}% Win (+{{ leaf.roi }}% ROI)</span>
+        <h3 class="card-title">{{ leaf.title }}</h3>
+        <p class="card-desc" style="margin-bottom: 0.5rem;">
+            <strong>{{ leaf.sport }} ({{ leaf.markets }}) &mdash; {{ leaf.record }}:</strong> {{ leaf.description }}
+        </p>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
 
 <div class="cta-card">
     <h2 style="font-size: 1.8rem; font-weight: 800; color: #ffffff; margin-bottom: 0.75rem;">Ready to Spot Market Divergence?</h2>

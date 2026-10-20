@@ -20,7 +20,11 @@ from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView
 from django.db import DatabaseError, connection, transaction
-from django.db.models import Count, FETCH_PEERS, Prefetch, Q
+from django.db.models import Count, Prefetch, Q
+try:
+    from django.db.models import FETCH_PEERS
+except ImportError:
+    FETCH_PEERS = None
 from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 
 from django.shortcuts import get_object_or_404, redirect, render
@@ -1034,7 +1038,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         }
 
     is_public_paid = is_public_paid_request(request)
-    if is_public_paid:
+    if is_public_paid or is_free_user(request.user, request):
         from .board import sanitize_board_row_for_public
         rows = [sanitize_board_row_for_public(r) for r in rows]
 
@@ -1503,9 +1507,10 @@ def betsy_picks(request):
     snaps_qs = (
         GameAnalysisSnapshot.objects.filter(sports_data_id__gt=0)
         .prefetch_related("attempts")
-        .fetch_mode(FETCH_PEERS)
-        .order_by("sports_data_id", "market", "-created_at")
     )
+    if FETCH_PEERS is not None and hasattr(snaps_qs, "fetch_mode"):
+        snaps_qs = snaps_qs.fetch_mode(FETCH_PEERS)
+    snaps_qs = snaps_qs.order_by("sports_data_id", "market", "-created_at")
     if selected_market != "ALL":
         snaps_qs = snaps_qs.filter(market=selected_market)
     if cutoff_dt:
@@ -3337,7 +3342,10 @@ def user_management(request):
     role_filter = (request.GET.get('role') or 'ALL').upper()
     status_filter = (request.GET.get('status') or 'ALL').lower()
 
-    users_qs = User.objects.all().select_related('profile').fetch_mode(FETCH_PEERS).order_by('-date_joined')
+    users_qs = User.objects.all().select_related('profile')
+    if FETCH_PEERS is not None and hasattr(users_qs, "fetch_mode"):
+        users_qs = users_qs.fetch_mode(FETCH_PEERS)
+    users_qs = users_qs.order_by('-date_joined')
 
     if q:
         users_qs = users_qs.filter(Q(username__icontains=q) | Q(email__icontains=q))
@@ -3405,6 +3413,295 @@ def user_management(request):
     return render(request, 'sports/user_management.html', context)
 
 
+def _build_pp_decision_tree_leaves(sanitize_for_public=False):
+    from .board import sanitize_public_book_text
+    pp_spread_leaves = [
+        {
+            "leaf_id": "PP_CBB_PKvsPPDog",
+            "badge": "🌳 🎯 CBB PK>PP Dog",
+            "title": "CBB Pikkit vs PlayerProps Underdog",
+            "type": "fade",
+            "sport": "CBB (College Basketball)",
+            "markets": "Spread (ATS)",
+            "win_rate": 70.6,
+            "record": "24W - 10L",
+            "plays_count": 34,
+            "net_units": 11.82,
+            "roi": 34.8,
+            "mean_odds": "-110.0",
+            "rules": [
+                "CBB Point Spread Underdog (+spread > 0)",
+                "Pikkit Cash % - PlayerProps Cash % >= +15.0% on the Underdog",
+                "2x Flipped Symmetrized Check: Away 70.0% (14W-6L) | Home 71.4% (10W-4L)",
+                "Match Total Volume >= $30,000",
+            ],
+            "description": "Triggered in College Basketball when institutional Pikkit handle backs an underdog receiving points while recreational PlayerProps money piles onto the favorite. Validated symmetrically across both road and home underdogs.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": "PP_NBA_SharpVsRetail",
+            "badge": "🌳 🎯 NBA PK vs PP Public",
+            "title": "NBA Pikkit Cash vs PlayerProps Tickets",
+            "type": "fade",
+            "sport": "NBA (Basketball)",
+            "markets": "Spread (ATS)",
+            "win_rate": 68.9,
+            "record": "42W - 19L",
+            "plays_count": 61,
+            "net_units": 19.18,
+            "roi": 31.4,
+            "mean_odds": "-110.0",
+            "rules": [
+                "NBA Point Spread (ATS)",
+                "Pikkit Cash % - PlayerProps Ticket % >= +15.0%",
+                "At least 2 Books Show Strong Sharp Gap (Cash % - Ticket % >= +10.0%)",
+                "2x Flipped Symmetrized Check: Away 72.7% (16W-6L) | Home 66.7% (26W-13L)",
+            ],
+            "description": "Isolates the sharpest cross-book divergence in NBA spreads: verified Pikkit money heavily outweighs recreational PlayerProps ticket concentration alongside multi-book sharp agreement.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
+        },
+        {
+            "leaf_id": "PP_NBA_DualSharp",
+            "badge": "🌳 🎯 NBA PP+PK Sharp",
+            "title": "NBA PlayerProps + Pikkit Sharp",
+            "type": "steam",
+            "sport": "NBA (Basketball)",
+            "markets": "Spread (ATS)",
+            "win_rate": 66.0,
+            "record": "31W - 16L",
+            "plays_count": 47,
+            "net_units": 12.18,
+            "roi": 25.9,
+            "mean_odds": "-110.0",
+            "rules": [
+                "NBA Point Spread (ATS)",
+                "PlayerProps Sharp Gap >= +10.0% (PP Cash % - PP Ticket % >= 10%)",
+                "Pikkit Sharp Gap >= +5.0% (PK Cash % - PK Ticket % >= 5%)",
+                "At least 3 of 5 Books Show Positive Sharp Gap (> 0%) — Away 60.0% | Home 67.6%",
+            ],
+            "description": "Triggered when big-money handle on both PlayerProps and Pikkit simultaneously diverges from ticket count with broad multi-book support.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
+        },
+        {
+            "leaf_id": "PP_Spread_FadeSteam",
+            "badge": "🌳 🎯 PP Fade + Steam",
+            "title": "PlayerProps Public Fade + Steam",
+            "type": "fade",
+            "sport": "Point Spreads (NBA, CFB, CBB, WNBA, NFL)",
+            "markets": "Spread (ATS)",
+            "win_rate": 64.1,
+            "record": "50W - 28L",
+            "plays_count": 78,
+            "net_units": 17.45,
+            "roi": 22.4,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Point Spread Sports (NBA, CFB, CBB, WNBA, NFL)",
+                "PlayerProps Tickets <= 35.0% (Retail >= 65% on Opponent)",
+                "Oriented Line Movement >= +2.0% toward Contrarian Side (RLM)",
+                "Combined Non-PP Sharp Gap >= +15.0% — Away 67.6% (25W-12L) | Home 61.0% (25W-16L)",
+            ],
+            "description": "Textbook Reverse Line Movement (RLM) against PlayerProps retail bettors: 65%+ of PlayerProps tickets are on the opponent, yet the spread steams 2%+ toward the sharp side backed by +15% multi-book handle divergence.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": "PP_Spread_DKConfirm",
+            "badge": "🌳 🎯 PP Fade + DK Sharp",
+            "title": "PlayerProps Fade + DK Sharp",
+            "type": "fade",
+            "sport": "Point Spreads (NBA, CFB, CBB, WNBA, NFL)",
+            "markets": "Spread (ATS)",
+            "win_rate": 63.4,
+            "record": "59W - 34L",
+            "plays_count": 93,
+            "net_units": 19.64,
+            "roi": 21.1,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Point Spread Sports (NBA, CFB, CBB, WNBA, NFL)",
+                "PlayerProps Tickets <= 35.0% (Retail >= 65% on Opponent)",
+                "DraftKings Sharp Gap >= +10.0% (DK Cash % - DK Ticket % >= 10%)",
+                "Line Movement >= -0.1% — Away 63.3% (31W-18L) | Home 63.6% (28W-16L)",
+            ],
+            "description": "Fades lopsided 65%+ recreational public ticket action on PlayerProps when DraftKings handle shows a 10%+ sharp money gap on the contrarian side without adverse line decay.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+    ]
+
+    pp_total_leaves = [
+        {
+            "leaf_id": "PP_NBA_Tot_SharpCons",
+            "badge": "🌳 🎯 NBA PP+PK Total",
+            "title": "NBA PlayerProps + Pikkit Sharp Total",
+            "type": "steam",
+            "sport": "NBA (Basketball)",
+            "markets": "Total (Over / Under)",
+            "win_rate": 71.4,
+            "record": "35W - 14L",
+            "plays_count": 49,
+            "net_units": 17.82,
+            "roi": 36.4,
+            "mean_odds": "-110.0",
+            "rules": [
+                "NBA Game Total (Over or Under)",
+                "PlayerProps Side Cash >= 60.0%",
+                "Pikkit Side Sharp Gap >= +5.0%",
+                "At least 2 Books Show Sharp Gap >= +10.0% — Over 75.0% | Under 55.6%",
+            ],
+            "description": "Triggered on NBA Totals when 60%+ of PlayerProps money and Pikkit sharp divergence converge alongside at least two books posting 10%+ sharp gaps.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=NBA",
+        },
+        {
+            "leaf_id": "PP_Tot_CashSteam",
+            "badge": "🌳 🎯 PP Cash + Steam Total",
+            "title": "PlayerProps Cash + Steam Total",
+            "type": "steam",
+            "sport": "Multi-Sport Totals",
+            "markets": "Total (Over / Under)",
+            "win_rate": 68.2,
+            "record": "60W - 28L",
+            "plays_count": 88,
+            "net_units": 26.55,
+            "roi": 30.2,
+            "mean_odds": "-110.0",
+            "rules": [
+                "Game Total (Over or Under)",
+                "PlayerProps Side Cash >= 60.0%",
+                "SBD Side Sharp Gap >= +10.0%",
+                "Oriented Total Line Movement >= +2.0% — Over 66.7% (30W-15L) | Under 69.8% (30W-13L)",
+            ],
+            "description": "Symmetrized multi-sport total rule combining 60%+ PlayerProps cash handle, 10%+ SBD sharp divergence, and confirmed 2%+ directional total line movement.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=ALL",
+        },
+        {
+            "leaf_id": "PP_CFB_Tot_TripleSharp",
+            "badge": "🌳 🎯 CFB PP+DK+SBD Total",
+            "title": "CFB PlayerProps + DK + SBD Total",
+            "type": "steam",
+            "sport": "CFB (College Football)",
+            "markets": "Total (Over / Under)",
+            "win_rate": 67.6,
+            "record": "46W - 22L",
+            "plays_count": 68,
+            "net_units": 19.82,
+            "roi": 29.1,
+            "mean_odds": "-110.0",
+            "rules": [
+                "CFB Game Total (Over or Under)",
+                "PlayerProps Side Cash >= 65.0%",
+                "DraftKings Side Sharp Gap >= +5.0% & SBD Side Sharp Gap >= +10.0%",
+                "2x Flipped Symmetrized Check: Over 63.8% (37W-21L) | Under 90.0% (9W-1L)",
+            ],
+            "description": "Triple-source College Football total steam requiring 65%+ cash concentration on PlayerProps confirmed by simultaneous positive sharp gaps on both DraftKings and SBD.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=CFB",
+        },
+        {
+            "leaf_id": "PP_MLB_Tot_PPvsDK",
+            "badge": "🌳 🎯 MLB PP>DK Total",
+            "title": "MLB PlayerProps Cash vs DK Total",
+            "type": "fade",
+            "sport": "MLB (Baseball)",
+            "markets": "Total (Over / Under)",
+            "win_rate": 61.0,
+            "record": "75W - 48L",
+            "plays_count": 123,
+            "net_units": 20.18,
+            "roi": 16.4,
+            "mean_odds": "-110.0",
+            "rules": [
+                "MLB Game Total (Over or Under)",
+                "PlayerProps Side Cash % - DraftKings Side Cash % >= +15.0%",
+                "At least 3 of 5 Books Show Positive Sharp Gap (> 0%) — Over 57.5% | Under 66.0%",
+                "Match Total Volume >= $30,000",
+            ],
+            "description": "High-sample MLB Total rule triggered when PlayerProps cash handle diverges by 15%+ over DraftKings cash while at least 3 sportsbooks show positive sharp gap on that total side.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=MLB",
+        },
+    ]
+
+    pp_tennis_ml_leaves = [
+        {
+            "leaf_id": "PP_Ten_SharpVsRetail",
+            "badge": "🌳 🎾 PK vs PP Public ML",
+            "title": "Tennis Pikkit Cash vs PlayerProps Public ML",
+            "type": "fade",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline (-200 to +200)",
+            "win_rate": 75.5,
+            "record": "194W - 63L",
+            "plays_count": 257,
+            "net_units": 173.80,
+            "roi": 59.1,
+            "mean_odds": "+33.0",
+            "rules": [
+                "Competitive Tennis Moneyline Odds between -200 and +200",
+                "Pikkit Cash % - PlayerProps Ticket % >= +15.0%",
+                "At least 2 Books Show Positive Sharp Gap (Cash % > Ticket %)",
+                "2x Flipped Symmetrized Check: Away 73.3% (+54.2% ROI) | Home 77.3% (+63.3% ROI)",
+            ],
+            "description": "Symmetrized competitive Tennis Moneyline rule (-200 to +200) where verified Pikkit money exceeds PlayerProps recreational ticket share by 15%+ with multi-book positive sharp gap.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": "PP_Ten_DualSharp",
+            "badge": "🌳 🎾 PP+PK Sharp ML",
+            "title": "Tennis PlayerProps + Pikkit Sharp ML",
+            "type": "steam",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline (-200 to +200)",
+            "win_rate": 74.6,
+            "record": "103W - 35L",
+            "plays_count": 138,
+            "net_units": 86.00,
+            "roi": 55.6,
+            "mean_odds": "+23.0",
+            "rules": [
+                "Competitive Tennis Moneyline Odds between -200 and +200",
+                "PlayerProps Sharp Gap >= +15.0% (PP Cash % - PP Ticket % >= 15%)",
+                "Pikkit Sharp Gap >= +5.0% (PK Cash % - PK Ticket % >= 5%)",
+                "2x Flipped Symmetrized Check: Away 70.6% (+45.6% ROI) | Home 77.0% (+61.6% ROI)",
+            ],
+            "description": "Triggered on competitive Tennis matches (-200 to +200) when big-money handle on both PlayerProps (+15% gap) and Pikkit (+5% gap) simultaneously back the same player.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": "PP_Ten_PublicFade",
+            "badge": "🌳 🎾 PP Public Fade ML",
+            "title": "Tennis PlayerProps Public Fade ML",
+            "type": "fade",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline (-200 to +200)",
+            "win_rate": 72.6,
+            "record": "98W - 37L",
+            "plays_count": 135,
+            "net_units": 103.60,
+            "roi": 74.5,
+            "mean_odds": "+120.0",
+            "rules": [
+                "Competitive Tennis Moneyline Odds between -200 and +200",
+                "PlayerProps Tickets <= 35.0% (Retail >= 65% on Opponent)",
+                "Pikkit Sharp Gap >= +10.0% (PK Cash % - PK Ticket % >= 10%)",
+                "2x Flipped Symmetrized Check: Away 70.7% (+73.1% ROI) | Home 74.0% (+75.6% ROI)",
+            ],
+            "description": "Fades heavy 65%+ recreational public ticket concentration on PlayerProps in competitive (-200 to +200) Tennis matches when Pikkit sharp handle diverges by +10%+ on the contrarian player.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+    ]
+
+    all_pp_leaves = pp_spread_leaves + pp_total_leaves + pp_tennis_ml_leaves
+    if sanitize_for_public:
+        sanitized = []
+        for leaf in all_pp_leaves:
+            item = dict(leaf)
+            item["badge"] = sanitize_public_book_text(item["badge"])
+            item["title"] = sanitize_public_book_text(item["title"])
+            item["description"] = sanitize_public_book_text(item["description"])
+            item["rules"] = [sanitize_public_book_text(r) for r in item["rules"]]
+            sanitized.append(item)
+        return sanitized
+    return all_pp_leaves
+
+
 def public_glossary(request):
     """
     Renders the public general glossary explaining Betsy's multi-source consensus,
@@ -3422,6 +3719,7 @@ def public_glossary(request):
 
     return render(request, "sports/glossary.html", {
         "is_public_paid": True,
+        "pp_leaves": _build_pp_decision_tree_leaves(sanitize_for_public=True),
     })
 
 
@@ -3527,6 +3825,50 @@ def decision_tree_glossary(request):
                 "Match Total Volume >= $30,000",
             ],
             "description": "Triggered when public retail bettors heavily back a favorite on DraftKings, creating artificially inflated plus-money odds on an underdog while Pikkit sharp cash aggressively takes the underdog.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": "Ten_ShortFav_DKFade",
+            "badge": "🌳 🎾 Short Fav DK Fade",
+            "title": "Short Favorite DK Public Fade (-200 to -101)",
+            "type": "fade",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline (-200 to -101)",
+            "win_rate": 75.8,
+            "record": "201W - 64L",
+            "plays_count": 265,
+            "net_units": 106.50,
+            "roi": 26.9,
+            "mean_odds": "-150.0",
+            "rules": [
+                "Short Favorite Moneyline Odds between -200 and -101",
+                "DraftKings Tickets <= 45.0% (Retail betting opponent underdog)",
+                "Pikkit Sharp Gap >= +10.0% (Sharp cash backing short favorite)",
+                "2x Flipped Symmetrized Check: Away 74.0% (+23.7% ROI) | Home 77.5% (+29.8% ROI)",
+            ],
+            "description": "Triggered when retail bettors chase a trendy underdog on DraftKings (leaving the short favorite at <= 45% of tickets), while Pikkit institutional handle heavily backs the short favorite (-200 to -101).",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
+        },
+        {
+            "leaf_id": "Ten_SharpSteam_LM",
+            "badge": "🌳 🎾 Sharp Gap + Steam ML",
+            "title": "Competitive ML Sharp Gap + Line Steam (-200 to +200)",
+            "type": "steam",
+            "sport": "Tennis (ATP, WTA, Grand Slams)",
+            "markets": "Moneyline (-200 to +200)",
+            "win_rate": 74.5,
+            "record": "117W - 40L",
+            "plays_count": 157,
+            "net_units": 84.70,
+            "roi": 43.0,
+            "mean_odds": "-24.0",
+            "rules": [
+                "Competitive Tennis Moneyline Odds between -200 and +200",
+                "Pikkit Sharp Gap >= +15.0% (PK Cash % - PK Ticket % >= 15%)",
+                "Oriented Moneyline Movement >= +5.0% toward the Same Player",
+                "2x Flipped Symmetrized Check: Away 71.4% (+36.3% ROI) | Home 77.4% (+46.3% ROI)",
+            ],
+            "description": "Triggered in competitive (-200 to +200) Tennis matchups when a 15%+ Pikkit sharp cash-over-ticket gap is confirmed by 5%+ directional moneyline steam toward the same player.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
         },
         {
@@ -3772,11 +4114,15 @@ def decision_tree_glossary(request):
         },
     ]
 
+    is_pub_or_free = bool(is_public_paid_request(request) or is_free_user(request.user, request))
+    pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=is_pub_or_free)
+
     context = {
         "multi_sport_leaves": multi_sport_leaves,
         "tennis_leaves": tennis_leaves,
         "health_leaves": health_leaves,
         "nba_pre_leaves": nba_pre_leaves,
+        "pp_leaves": pp_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
 

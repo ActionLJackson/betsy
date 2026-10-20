@@ -1309,6 +1309,144 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(res_nba_dog["plays"][0]["leaf_badge"], "🏀 🏥 Health Dog Steam")
         self.assertIn("🏀", res_nba_dog["plays"][0]["leaf_badge"])
 
+        # Test PlayerProps 2x-Symmetrized Multi-Book Decision Tree (NBA Spread & Total + Tennis ML -200..+200)
+        nba_pp_game = {
+            "id": 9903,
+            "sport": "NBA",
+            "date": "2026-11-15",
+            "away_team": "Lakers",
+            "home_team": "Warriors",
+            "raw_total_wagered_pk": 65000.0,
+            "raw": {
+                "id": 9903,
+                "sport": "NBA",
+                "date": "2026-11-15",
+                "total_wagered_pk": 65000.0,
+                # Spread: Away (Lakers) has PP tix=30%, cash=35%; Pikkit Home tix=60%, Home cash=35% (so Away tix=40%, Away cash=65%, gap=+25%); DK Away tix=40%, cash=55% (gap=+15%)
+                # pk_cash_away (65) - pp_tix_away (30) = +35 >= 15, books_gap10 >= 2 -> PP_NBA_SharpVsRetail on "away"
+                "tickets_pp": 30.0,
+                "cash_pp": 35.0,
+                "tickets_pk": 60.0,
+                "cash_pk": 35.0,
+                "tickets_dk": 40.0,
+                "cash_dk": 55.0,
+                "close_spread_pk": -4.5,
+                # Total: Over has PP tix=50%, cash=65% (gap=+15%); Pikkit Over tix=50%, cash=65% (gap=+15%) -> PP_NBA_Tot_SharpCons on "over"
+                "tickets_pp_t": 50.0,
+                "cash_pp_t": 65.0,
+                "tickets_pk_t": 50.0,
+                "cash_pk_t": 65.0,
+                "close_total_pk": 228.5,
+            },
+        }
+        res_nba_pp = evaluate_decision_tree_game(nba_pp_game)
+        self.assertTrue(res_nba_pp["qualifies"])
+        pp_sp = next(p for p in res_nba_pp["plays"] if p["market_key"] == "spread")
+        self.assertEqual(pp_sp["leaf_id"], "PP_NBA_SharpVsRetail")
+        self.assertEqual(pp_sp["recommended_pick"], "away")
+        self.assertTrue(pp_sp.get("is_pp_dt"))
+        pp_tot = next(p for p in res_nba_pp["plays"] if p["market_key"] == "total")
+        self.assertEqual(pp_tot["leaf_id"], "PP_NBA_Tot_SharpCons")
+        self.assertEqual(pp_tot["recommended_pick"], "over")
+        self.assertTrue(pp_tot.get("is_pp_dt"))
+
+        # Test Competitive Tennis Moneyline (-200..+200) Symmetrized PlayerProps Rule
+        ten_pp_ml_game = {
+            "id": 9904,
+            "sport": "TEN",
+            "away_team": "Taylor Fritz",
+            "home_team": "Tommy Paul",
+            "raw_total_wagered_pk": 55000.0,
+            "raw": {
+                "id": 9904,
+                "sport": "TEN",
+                "total_wagered_pk": 55000.0,
+                "close_ml_pk": -135.0,  # Home -135, Away ~+122 (both inside -200..+200)
+                # Home has Pikkit ML tix=45%, cash=65% (gap=+20%), PlayerProps Away tix=70%, cash=65% (so Home PP tix=30%, cash=35%, gap=+5%)
+                # Home pk_cash (65) - pp_tix (30) = +35 >= 15, books_pos >= 2 -> PP_Ten_SharpVsRetail on "home"
+                "tickets_pk_ml": 45.0,
+                "cash_pk_ml": 65.0,
+                "tickets_pp_ml": 70.0,
+                "cash_pp_ml": 65.0,
+            },
+        }
+        res_ten_pp = evaluate_decision_tree_game(ten_pp_ml_game)
+        self.assertTrue(res_ten_pp["qualifies"])
+        self.assertEqual(res_ten_pp["plays"][0]["leaf_id"], "PP_Ten_SharpVsRetail")
+        self.assertEqual(res_ten_pp["plays"][0]["recommended_pick"], "home")
+        self.assertTrue(res_ten_pp["plays"][0].get("is_tennis_dt"))
+        self.assertTrue(res_ten_pp["plays"][0].get("is_pp_dt"))
+
+    def test_playerprops_market_splits_extraction_v2_markets_format(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from update_playerprops_splits import extract_away_home_teams, extract_market_splits
+
+        # 1. Test live v2 format with "markets"
+        ev_v2 = {
+            "sourceEventId": "NHL_34845405",
+            "date": "2026-10-21T01:50:00.000Z",
+            "league": "NHL",
+            "sport": "Hockey",
+            "teams": ["DET", "SEA"],
+            "markets": {
+                "MONEYLINE": {
+                    "away": {"teamName": "DET", "betPercent": 30, "handlePercent": 36},
+                    "home": {"teamName": "SEA", "betPercent": 70, "handlePercent": 64},
+                },
+                "SPREAD": {
+                    "away": {"teamName": "DET", "betPercent": 43, "handlePercent": 37},
+                    "home": {"teamName": "SEA", "betPercent": 57, "handlePercent": 63},
+                },
+                "TOTAL": {
+                    "over": {"betPercent": 35, "handlePercent": 86},
+                    "under": {"betPercent": 65, "handlePercent": 14},
+                },
+            },
+        }
+        away, home = extract_away_home_teams(ev_v2)
+        self.assertEqual(away, "DET")
+        self.assertEqual(home, "SEA")
+
+        splits = extract_market_splits(ev_v2)
+        self.assertIsNotNone(splits)
+        self.assertEqual(splits["tot_over_tix"], 35)
+        self.assertEqual(splits["tot_over_cash"], 86)
+        self.assertEqual(splits["ml_away_tix"], 30)
+        self.assertEqual(splits["ml_away_cash"], 36)
+        self.assertEqual(splits["sp_away_tix"], 43)
+        self.assertEqual(splits["sp_away_cash"], 37)
+
+        # 2. Test legacy format with "cardInfo"
+        ev_legacy = {
+            "sourceEventId": "MLB_34243953",
+            "cardInfo": {
+                "MONEYLINE": {
+                    "away": {"teamName": "SEA", "betPercent": 68, "handlePercent": 82},
+                    "home": {"teamName": "DET", "betPercent": 32, "handlePercent": 18},
+                },
+                "SPREAD": {
+                    "away": {"teamName": "SEA", "betPercent": 54, "handlePercent": 51},
+                    "home": {"teamName": "DET", "betPercent": 46, "handlePercent": 49},
+                },
+                "TOTAL": {
+                    "over": {"betPercent": 69, "handlePercent": 77},
+                    "under": {"betPercent": 31, "handlePercent": 23},
+                },
+            },
+        }
+        away_l, home_l = extract_away_home_teams(ev_legacy)
+        self.assertEqual(away_l, "SEA")
+        self.assertEqual(home_l, "DET")
+
+        splits_l = extract_market_splits(ev_legacy)
+        self.assertIsNotNone(splits_l)
+        self.assertEqual(splits_l["tot_over_tix"], 69)
+        self.assertEqual(splits_l["tot_over_cash"], 77)
+        self.assertEqual(splits_l["ml_away_tix"], 68)
+        self.assertEqual(splits_l["ml_away_cash"], 82)
+        self.assertEqual(splits_l["sp_away_tix"], 54)
+        self.assertEqual(splits_l["sp_away_cash"], 51)
+
 
 
 class VsinPickParserTests(SimpleTestCase):
@@ -2158,6 +2296,55 @@ class VsinViewsAndPropMatchingTests(TestCase):
         act_block = blocks[4]
         self.assertEqual(act_block["type"], "actions")
         clone_btn = next((e for e in act_block["elements"] if "Post to #nfl" in e["text"]["text"]), None)
+        self.assertIsNotNone(clone_btn)
+
+    def test_playerprops_decision_tree_alert_block_kit(self):
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from post_slack import parse_alert_line, build_alert_blocks
+
+        msg = (
+            "🌳 🎯 DECISION TREE ALERT!: 3:00 PM NBA Take OVER 220 Points in  "
+            "threshold: <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)> "
+            "matchup: Celtics @ Pistons volume: $3,198,259 avg_cash: 65% avg_tickets: 65% ai_score: 6.1/10 super_ai_score: 3.4/10 "
+            "ai_summary: • Model Consensus: 6.1/10 (OpenAI: 6.8, Gemini: 5.7, Grok: 6.0, Kimi: 6.0, GPT-OSS: 6.0)"
+        )
+        parsed = parse_alert_line(msg)
+        self.assertEqual(parsed["sport"], "NBA")
+        self.assertEqual(parsed["gametime"], "3:00 PM")
+        self.assertEqual(parsed["instruction"], "Take OVER 220 Points in")
+        self.assertEqual(parsed["matchup"], "Celtics @ Pistons")
+        self.assertEqual(parsed["volume"], "$3,198,259")
+        self.assertEqual(parsed["avg_cash"], "65%")
+        self.assertEqual(parsed["avg_tickets"], "65%")
+        self.assertEqual(parsed["ai_score"], "6.1/10")
+        self.assertEqual(parsed["super_ai_score"], "3.4/10")
+
+        blocks = build_alert_blocks(msg, channel_name="betsy-knn")
+        self.assertEqual(len(blocks), 4)
+
+        # Header block
+        self.assertEqual(blocks[0]["type"], "header")
+        self.assertEqual(blocks[0]["text"]["text"], "🌳 🎯 Decision Tree Alert")
+
+        # Card section
+        card_text = blocks[1]["text"]["text"]
+        self.assertIn("Take *OVER 220 POINTS*", card_text)
+        self.assertNotIn("Take *OVER 220 POINTS* in", card_text)
+        self.assertIn("*Matchup:* Celtics @ Pistons", card_text)
+        self.assertIn("Time: 3:00 PM", card_text)
+        self.assertIn("*Threshold:* <https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|🌳 🎯 NBA PP+PK Total (71% Win, +36% ROI)>", card_text)
+        self.assertIn("*Volume:* $3,198,259", card_text)
+        self.assertIn("*Avg Splits (on the OVER):* Cash: 65% | Tickets: 65%", card_text)
+
+        # Analysis section
+        analysis_text = blocks[2]["text"]["text"]
+        self.assertIn("*Average AI & Analysis:* 6.1/10 | *Super Grok/Fable:* 3.4/10", analysis_text)
+        self.assertIn("Model Consensus: 6.1/10", analysis_text)
+
+        # Actions block: check clone to sport button for betsy-knn
+        act_block = blocks[3]
+        self.assertEqual(act_block["type"], "actions")
+        clone_btn = next((e for e in act_block["elements"] if "Post to #nba" in e["text"]["text"]), None)
         self.assertIsNotNone(clone_btn)
 
     def test_long_health_alert_clone_button_value_within_slack_limit(self):
@@ -3521,6 +3708,11 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "78.6%")
         self.assertContains(response, "83.9%")
         self.assertContains(response, "77.9%")
+        self.assertContains(response, "playerprops-decision-tree")
+        self.assertContains(response, "PlayerProps 2x-Symmetrized Multi-Book Models")
+        self.assertContains(response, "🌳 🎯 NBA PK vs PP Public")
+        self.assertContains(response, "🌳 🎯 NBA PP+PK Total")
+        self.assertContains(response, "🌳 🎾 PK vs PP Public ML")
 
     @patch("gemini.gemini_summary.summarize_analyses", return_value="• High-level wrestling control edge noted.\n• Best expression is ML.")
     def test_ai_summary_generation_and_persistence(self, mock_summary):
@@ -4560,6 +4752,8 @@ class PublicPaidUserTests(TestCase):
             "cash_pk": 50,
             "tickets_sbd": 52,
             "cash_sbd": 48,
+            "tickets_pp": 65,
+            "cash_pp": 35,
             "away_health_score": 93.4,
             "home_health_score": 75.2,
             "health_gap": 18.2,
@@ -4575,6 +4769,9 @@ class PublicPaidUserTests(TestCase):
         row["home_health_score"] = 75.2
         row["health_gap_delta"] = "+18.2 pts (Yankees)"
         row["vsin_count"] = 3
+        row["markets"][0]["dt_leaf_title"] = "NBA Pikkit Cash vs PlayerProps Tickets"
+        row["markets"][0]["dt_leaf_badge"] = "🌳 🎯 NBA PK vs PP Public"
+        row["markets"][0]["combined_badge"] = "🌳 🎯 NBA PK vs PP Public (69% Win, +32% ROI)"
 
         sanitized = sanitize_board_row_for_public(row)
 
@@ -4597,7 +4794,12 @@ class PublicPaidUserTests(TestCase):
                 self.assertNotIn("Circa", s["label"])
                 self.assertNotIn("Pikkit", s["label"])
                 self.assertNotIn("SBD", s["label"])
-                self.assertIn(s["label"], ["Public Book 1", "Sharp Book 1", "Public Syndicate Data", "Small Stakes Book 1"])
+                self.assertNotIn("PlayerProps", s["label"])
+                self.assertIn(s["label"], ["Public Book 1", "Sharp Book 1", "Public Syndicate Data", "Small Stakes Book 1", "Recreational Public Book 2"])
+        self.assertNotIn("PlayerProps", sanitized["markets"][0]["dt_leaf_title"])
+        self.assertIn("Recreational Public Book 2", sanitized["markets"][0]["dt_leaf_title"])
+        self.assertIn("Recreational Public Book 2", sanitized["markets"][0]["dt_leaf_badge"])
+        self.assertIn("Recreational Public Book 2", sanitized["markets"][0]["combined_badge"])
 
     def test_protected_endpoints_redirect_for_public_paid(self):
         self.client.force_login(self.public_paid_user)
@@ -4705,6 +4907,8 @@ class PublicPaidUserTests(TestCase):
         self.assertIn("Sharp Book 1", content)
         self.assertIn("Public Syndicate Data", content)
         self.assertIn("Small Stakes Book 1", content)
+        self.assertIn("Recreational Public Book 2", content)
+        self.assertNotIn("PlayerProps", content)
         self.assertIn("Healthy", content)
         self.assertIn("Unhealthy", content)
         self.assertIn("Devastated", content)
