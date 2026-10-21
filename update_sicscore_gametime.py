@@ -900,7 +900,7 @@ def fetch_unalerted_health_grades_from_db(cur, sport: str = "NFL", only_unalerte
     return games, is_update
 
 
-def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy", with_button: bool = False) -> list[dict]:
+def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "sicsports", with_button: bool = False) -> list[dict]:
     """Builds Slack Block Kit blocks containing the message text and optional interactive button."""
     blocks = [
         {
@@ -930,7 +930,7 @@ def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy
                         "emoji": True
                     },
                     "style": "primary",
-                    "action_id": "send_to_betsy_chao_health",
+                    "action_id": "send_to_sicsports_chao_health",
                     "value": json.dumps(val_payload)
                 }
             ]
@@ -940,9 +940,9 @@ def build_health_grades_slack_blocks(msg_text: str, target_channel: str = "betsy
 
 def send_chao_health_grades_alert(
     games: list[dict],
-    channel: str = "betsy",
+    channel: str = "sicsports",
     with_button: bool = False,
-    target_channel_for_button: str = "betsy",
+    target_channel_for_button: str = "sicsports",
     is_update: bool = False,
     cur = None,
 ) -> bool:
@@ -1162,8 +1162,8 @@ def main():
     parser.add_argument("--model", default="claude_fable", help="Model to use for live in-play halftime handicaps (default: claude_fable).")
     parser.add_argument("--deep-think", action="store_true", help="Explicitly enable Google Deep Think browser automation check.")
     parser.add_argument("--send-alert", action="store_true", help="Send Dr. Chao health grades alert to Slack.")
-    parser.add_argument("--channel", default="betsy", help="Channel to send alert to (default: betsy).")
-    parser.add_argument("--with-button", action="store_true", help="Include 'Send to #betsy' interactive button.")
+    parser.add_argument("--channel", default="sicsports", help="Channel to send alert to (default: sicsports).")
+    parser.add_argument("--with-button", action="store_true", help="Include 'Send to #sicsports' interactive button.")
     parser.add_argument("--no-button", action="store_true", help="Do not include interactive button.")
     parser.add_argument("--preview", action="store_true", help="Send preview alert to #betsy-knn.")
     args = parser.parse_args()
@@ -1283,15 +1283,15 @@ def main():
         alert_games, is_update = fetch_unalerted_health_grades_from_db(cur, sport="NFL", only_unalerted=only_unalerted)
 
         if alert_games:
-            # Dr. Chao alerts go directly to #betsy without interactive button by default
-            target_channel = "betsy-knn" if args.preview else (args.channel or "betsy")
+            # Dr. Chao alerts go directly to #sicsports without interactive button by default
+            target_channel = "betsy-knn" if args.preview else (args.channel or "sicsports")
             include_button = args.with_button and not args.no_button
 
             send_chao_health_grades_alert(
                 alert_games,
                 channel=target_channel,
                 with_button=include_button,
-                target_channel_for_button="betsy",
+                target_channel_for_button="sicsports",
                 is_update=is_update,
                 cur=cur
             )

@@ -6031,20 +6031,20 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             self.assertEqual(update_dk_circa_browser.poll_browser_splits(force=False), 0)
 
     def test_dr_chao_health_grades_alert_defaults(self):
-        """Verify Dr. Chao health grades alerts route directly to #betsy without interactive button."""
+        """Verify Dr. Chao health grades alerts route directly to #sicsports without interactive button."""
         import inspect
         from update_sicscore_gametime import send_chao_health_grades_alert, build_health_grades_slack_blocks
 
         # 1. Verify function signatures and parameter defaults
         sig_alert = inspect.signature(send_chao_health_grades_alert)
-        self.assertEqual(sig_alert.parameters["channel"].default, "betsy")
+        self.assertEqual(sig_alert.parameters["channel"].default, "sicsports")
         self.assertFalse(sig_alert.parameters["with_button"].default)
 
         sig_blocks = inspect.signature(build_health_grades_slack_blocks)
-        self.assertEqual(sig_blocks.parameters["target_channel"].default, "betsy")
+        self.assertEqual(sig_blocks.parameters["target_channel"].default, "sicsports")
         self.assertFalse(sig_blocks.parameters["with_button"].default)
 
-        # 2. Verify alert dispatch defaults to #betsy with no interactive buttons
+        # 2. Verify alert dispatch defaults to #sicsports with no interactive buttons
         sample_games = [{
             'away_team': 'Kansas City Chiefs',
             'home_team': 'Baltimore Ravens',
@@ -6060,7 +6060,7 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         }]
 
         from post_slack import CHANNEL_ID_MAP
-        expected_channel = CHANNEL_ID_MAP.get('betsy', '#betsy')
+        expected_channel = CHANNEL_ID_MAP.get('sicsports', '#sicsports')
 
         with patch('post_slack.resolve_slack_token', return_value=('xoxb-fake-token', 'env')), \
              patch('slack_sdk.WebClient') as mock_client_cls:
@@ -6074,7 +6074,7 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             mock_client.chat_postMessage.assert_called_once()
             kwargs = mock_client.chat_postMessage.call_args[1]
 
-            # Direct to betsy channel ID
+            # Direct to sicsports channel ID
             self.assertEqual(kwargs['channel'], expected_channel)
             # No interactive button blocks
             self.assertNotIn('blocks', kwargs)

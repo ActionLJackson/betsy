@@ -83,6 +83,7 @@ CHANNEL_ID_MAP = {
     "props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
     "sicsports": "C0BTU54LMME",
     "sic": "C0BTU54LMME",
+    "sicscore": "C0BTU54LMME",
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}

@@ -827,12 +827,12 @@ def process_event(client, req):
                 add_slack_reaction(channel_id, message_ts, "warning")
         return
 
-    # Handle send_to_betsy or send_chao_health_grades buttons
-    if "send_to_betsy" in action_id or action_id == "send_chao_health_grades":
+    # Handle send_to_betsy, send_to_sicscore, send_to_sicsports, or send_chao_health_grades buttons
+    if "send_to_betsy" in action_id or "send_to_sicscore" in action_id or "send_to_sicsports" in action_id or action_id == "send_chao_health_grades":
         val_str = action.get("value") or "{}"
         try:
             val_obj = json.loads(val_str) if isinstance(val_str, str) else val_str
-            target_chan = val_obj.get("target_channel", "betsy")
+            target_chan = val_obj.get("target_channel", "sicsports")
             msg_text = val_obj.get("message") or val_obj.get("text") or ""
 
             if msg_text:
