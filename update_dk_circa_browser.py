@@ -179,6 +179,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     updated_dk = 0
     updated_circa = 0
     found_dates = []
+    games_by_date = {}
 
     circa_query = """
         UPDATE sports.data
@@ -280,16 +281,19 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             except Exception:
                 date_val = dt.datetime.now().date()
 
-            # Normalize MMA to UFC to match Betsy DB sport convention
+            # Normalize MMA to UFC and soccer league codes to SOC to match Betsy DB sport convention
             if (sport_id or '').upper() == 'MMA':
                 sport_id = 'UFC'
-            if (sport_id or '').upper() == 'TENNIS':
+            elif (sport_id or '').upper() == 'TENNIS':
                 sport_id = 'TEN'
+            elif (sport_id or '').upper() in ('EPL', 'UCL', 'UEL', 'MLS', 'LALIGA', 'LIGA', 'SERIEA', 'SERA', 'BUND', 'LIGUE1', 'SOCCER'):
+                sport_id = 'SOC'
 
             if (sport_id or '').upper() in ("BOX", "BOXING", "CBASE"):
                 continue
 
             g_date = date_val.date() if isinstance(date_val, dt.datetime) else date_val
+            date_iso = g_date.isoformat() if hasattr(g_date, "isoformat") else str(g_date)
             found_dates.append(g_date)
 
             all_rows = tbody.find_all('tr', class_='sp-row')
@@ -310,6 +314,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                     home_team_raw = extract_team_name(home_row)
                     if not away_team_raw or not home_team_raw:
                         continue
+
+                    games_by_date[date_iso] = games_by_date.get(date_iso, 0) + 1
 
                     away_team = standardize_team_name(away_team_raw, sport_id)
                     home_team = standardize_team_name(home_team_raw, sport_id)
@@ -397,6 +403,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         "updated_dk": updated_dk,
         "updated_circa": updated_circa,
         "dates": [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in found_dates],
+        "games_by_date": games_by_date,
     }
 
 
@@ -525,8 +532,14 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             source = "DK"
 
         raw_sport = qs.get("sport", [""])[0].upper()
+        raw_league = qs.get("league", [""])[0].strip()
         if raw_sport:
-            sport_tag = "ufc" if raw_sport in ("UFC", "MMA") else raw_sport.lower()
+            if raw_sport in ("UFC", "MMA"):
+                sport_tag = "ufc"
+            elif raw_league:
+                sport_tag = f"{raw_sport.lower()}.{raw_league}"
+            else:
+                sport_tag = raw_sport.lower()
         else:
             sport_tag = "all"
 

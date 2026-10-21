@@ -6,9 +6,9 @@ Runs major monitor scripts concurrently in parallel and redirects output to sepa
 
 If executed during the morning seeding window (between 7:00 AM and 7:15 AM EST/EDT) or with --force-morning,
 runs the morning data seeding startup scripts in parallel first:
-1. insert_sharpapi_games.py
-2. pikkit_get_today.py --import_db
-3. monitor_dk_other.py print
+1. bootstrap_dk_circa_tabs.py (refreshes main DK/Circa tabs, closes stale tabs without games today,
+   checks DK & Circa view=all Other Leagues/Soccer/Tennis, imports games, and keeps tabs open with >=5 / >5 games today)
+2. pikkit_get_today.py
 Also performs morning housekeeping:
 - pikkit_backfill_search.py
 - archive_unlinked_tennis.py
@@ -146,29 +146,22 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         startup_tasks = []
         if not skip_browser_splits:
             if is_vsin_paused():
-                print("⏸️ [VSiN Pause] DraftKings & Circa Browser Splits Seeding is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
+                print("⏸️ [VSiN Pause] DraftKings & Circa Browser Tab Bootstrap & Seeding is PAUSED (throttled). Skipping.")
             else:
-                browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
-                if os.path.exists(browser_splits_script):
-                    bs_cmd = [sys.executable, "-u", browser_splits_script]
-                    if no_browser_reload:
-                        bs_cmd.append("--no-reload")
-                    else:
-                        bs_cmd.append("--reload")
+                bootstrap_tabs_script = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.py")
+                if os.path.exists(bootstrap_tabs_script):
+                    bt_cmd = [sys.executable, "-u", bootstrap_tabs_script]
                     if dry_run:
-                        bs_cmd.append("--dry-run")
+                        bt_cmd.append("--dry-run")
                     if force_morning:
-                        bs_cmd.append("--force")
+                        bt_cmd.append("--force")
+                    else:
+                        bt_cmd.append("--check-marker")
                     startup_tasks.append({
-                        "name": "DraftKings & Circa Browser Splits Seeding",
-                        "cmd": bs_cmd,
-                        "log": "update_dk_circa_browser.log",
+                        "name": "DraftKings & Circa 7:00 AM Tab Bootstrap & Other/Soccer/Tennis Seeding",
+                        "cmd": bt_cmd,
+                        "log": "bootstrap_dk_circa_tabs.log",
                     })
-        startup_tasks.append({
-            "name": "DK Import Tennis Today",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_dk_tennis.py"), "print"],
-            "log": "monitor_dk_tennis.log",
-        })
         startup_tasks.append({
             "name": "Pikkit Import Today",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")],
