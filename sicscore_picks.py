@@ -550,8 +550,8 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
         f"Post Date: {time_str}\n"
         f"Post Content:\n{body_text}\n\n"
         f"Requirements:\n"
-        f"1. For each official pick, extract 'pick_text' containing the team/prop, line, odds, and number of stars.\n"
-        f"   Example: 'Florida International -6.5 -115 [1 Star]' or 'Washington ML -165 [2 Stars]' or 'Bijan Robinson O129.5 Rush+Rec -120 [1 Star]'.\n"
+        f"1. For each official pick, extract 'pick_text' containing the team/prop (including parenthesized team name for player props if present), line, odds, and number of stars.\n"
+        f"   Example: 'Florida International -6.5 -115 [1 Star]' or 'Washington ML -165 [2 Stars]' or 'Giannis Antetokounmpo (Miami Heat) O28.5 Points -125 [1 Star]'.\n"
         f"2. 'stars': integer 1, 2, or 3.\n"
         f"3. 'sport': string ('{sport}').\n"
         f"4. 'prop': boolean (true if player prop or team total prop, false if full-game spread, total, or moneyline).\n"
@@ -588,7 +588,7 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
     return extract_picks_fallback(post)
 
 
-def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> int | None:
+def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", post_body: str = "") -> int | None:
     """
     Attempts to link a DrChao pick to a sports.data game row.
     Returns:
@@ -695,6 +695,13 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> 
 
     # 0. Check for parenthesized team name in player prop picks, e.g. "Giannis Antetokounmpo (Miami Heat) O28.5 Points"
     m_paren = re.search(r"\(([A-Za-z0-9\s.]+)\)", pick_text)
+    if not m_paren and post_body:
+        # If LLM stripped "(Team Name)" from pick_text, look up player prefix in post_body
+        m_player = re.match(r"^([A-Za-z.\s'-]+?)\s+(?:[OU]\d|Over|Under)", pick_text, re.IGNORECASE)
+        if m_player:
+            player_name = m_player.group(1).strip()
+            if player_name:
+                m_paren = re.search(re.escape(player_name) + r"\s*\(([A-Za-z0-9\s.]+)\)", post_body, re.IGNORECASE)
     if m_paren:
         t_paren = clean_team_name(m_paren.group(1))
         if t_paren:
@@ -786,6 +793,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
 
         post_pid = post.get("pick_id", "")
         post_title = post.get("title", "")
+        post_body = post.get("body_text", "")
         post_time_iso = post.get("iso_time") or dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
 
         inserted_count = 0
@@ -798,7 +806,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             is_prop = bool(p.get("prop", False))
             mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
             vs_game_id = f"{sport}_{post_pid}"
-            sports_data_id = resolve_game_link(cur, sport, pick_text, post_title)
+            sports_data_id = resolve_game_link(cur, sport, pick_text, post_title, post_body)
 
             cur.execute("""
                 INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, sports_data_id, created_at)
