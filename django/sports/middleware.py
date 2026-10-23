@@ -101,6 +101,22 @@ def parse_browser_type(user_agent: str) -> str:
     return first_token if first_token else "Unknown"
 
 
+def get_axes_client_ip(request):
+    """
+    Resolve real client IP address behind Cloudflare Tunnel / reverse proxies.
+    Checks HTTP_CF_CONNECTING_IP first, then HTTP_X_FORWARDED_FOR, then REMOTE_ADDR.
+    """
+    if request is None or not hasattr(request, "META"):
+        return None
+    cf_ip = (request.META.get("HTTP_CF_CONNECTING_IP") or "").strip()
+    if cf_ip:
+        return cf_ip.split(",")[0].strip()
+    xff = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.META.get("REMOTE_ADDR")
+
+
 class RequestLoggingMiddleware:
     """
     Concise request logger formatting HTTP access logs as:

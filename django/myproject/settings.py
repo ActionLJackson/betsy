@@ -195,7 +195,14 @@ AUTHENTICATION_BACKENDS = [
 AXES_FAILURE_LIMIT = 5                      # Lock out after 5 failed login attempts
 AXES_COOLOFF_TIME = 0.5                     # Lockout duration: 30 minutes (0.5 hours)
 AXES_RESET_ON_SUCCESS = True                # Reset failure count on successful login
-AXES_LOCKOUT_PARAMETERS = ["username", "ip_address"]
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_META_PRECEDENCE_ORDER = [
+    'HTTP_CF_CONNECTING_IP',
+    'HTTP_X_FORWARDED_FOR',
+    'REMOTE_ADDR',
+]
+AXES_IPWARE_META_PRECEDENCE_ORDER = AXES_META_PRECEDENCE_ORDER
+AXES_CLIENT_IP_CALLABLE = 'sports.middleware.get_axes_client_ip'
 AXES_BEHIND_REVERSE_PROXY = True
 AXES_NUM_PROXIES = 1
 
