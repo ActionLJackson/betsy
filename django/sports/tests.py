@@ -5926,6 +5926,12 @@ class DjangoSixFeatureUpgradeTests(TestCase):
             <div data-size="md"><p>FIU -6.5 -115 1 Star</p></div>
         </div>
         <div class="mantine-Card-root">
+            <span class="mantine-Badge-label">NBA</span>
+            <p data-testid="browser-time">Oct 7, 2026, 1:30 PM</p>
+            <p data-size="xl">NBA 2026-2027 - 10/23</p>
+            <div data-size="md"><p>-Atlanta Hawks ML -145 MGM 1 Star</p><p>Props</p><p>-Giannis Antetokounmpo (Miami Heat) O28.5 Points -125 FD 1 Star</p></div>
+        </div>
+        <div class="mantine-Card-root">
             <span class="mantine-Badge-label">MLB</span>
             <p data-testid="browser-time">Oct 7, 2026, 1:00 PM</p>
             <p data-size="xl">MLB Game</p>
@@ -5935,13 +5941,22 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         </html>
         '''
         posts = sicscore_picks.parse_sicscore_posts(mock_html)
-        # MLB is filtered out, only NFL and CFB kept
-        self.assertEqual(len(posts), 2)
+        # MLB is filtered out, NFL, CFB, and NBA kept
+        self.assertEqual(len(posts), 3)
         self.assertEqual(posts[0]["sport"], "NFL")
         self.assertEqual(posts[0]["pick_id"], "50d9f073-cf6b-43e1-883f-45f79b1f6110")
         self.assertEqual(posts[0]["title"], "NFL Futures Title")
         self.assertEqual(posts[1]["sport"], "CFB")
         self.assertEqual(posts[1]["pick_id"], "c1161ce0-b84c-466a-97a4-790257cab789")
+        self.assertEqual(posts[2]["sport"], "NBA")
+        self.assertEqual(posts[2]["title"], "NBA 2026-2027 - 10/23")
+
+        fallback_picks = sicscore_picks.extract_picks_fallback(posts[2])
+        self.assertEqual(len(fallback_picks), 2)
+        self.assertEqual(fallback_picks[0]["pick_text"], "Atlanta Hawks ML -145 [1 Star]")
+        self.assertFalse(fallback_picks[0]["prop"])
+        self.assertEqual(fallback_picks[1]["pick_text"], "Giannis Antetokounmpo (Miami Heat) O28.5 Points -125 [1 Star]")
+        self.assertTrue(fallback_picks[1]["prop"])
 
         # Test filter_posts_to_notify:
         # Initial run: default case -> only latest post

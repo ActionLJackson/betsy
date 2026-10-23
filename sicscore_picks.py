@@ -2,16 +2,16 @@
 """
 sicscore_picks.py
 
-Monitors CFB and NFL official plays from Sports Injury Central:
+Monitors CFB, NFL, and NBA official plays from Sports Injury Central:
 https://sicscore.com/dashboard/picks?tab=my-picks
 
 Features:
 1. Attaches to Chrome debugger (port 9222), opens an isolated tab, ensures login cookies,
    fetches the page, archives html & html.gz in todays_splits, and cleanly closes the tab.
-2. Extracts CFB and NFL posts, tracking the last seen messageID in sicscore_last_seen.json.
+2. Extracts CFB, NFL, and NBA posts, tracking the last seen messageID in sicscore_last_seen.json.
 3. Posts new official plays to Slack (#betsy-knn for testing, #sicsports for production).
-4. Uses low-effort AGY LLM to extract individual betting picks with star ratings (1, 2, or 3),
-   records them in temp.picks with expert_name='DrChao', and links them to sports.data.
+4. Uses low-effort AGY LLM (with deterministic regex fallback) to extract individual betting picks
+   with star ratings (1, 2, or 3), records them in temp.picks with expert_name='DrChao', and links them to sports.data.
 """
 
 import argparse
@@ -330,8 +330,8 @@ def parse_sicscore_posts(html: str) -> list[dict]:
         badge = card.find("span", class_=re.compile("mantine-Badge-label"))
         sport = badge.get_text(strip=True).upper() if badge else "UNKNOWN"
 
-        # Only CFB and NFL posts
-        if sport not in ("CFB", "NFL"):
+        # Only CFB, NFL, and NBA posts
+        if sport not in ("CFB", "NFL", "NBA"):
             continue
 
         time_el = card.find(attrs={"data-testid": "browser-time"})
@@ -432,8 +432,8 @@ def filter_posts_to_notify(posts: list[dict], state: dict, force: bool = False) 
 
 def format_slack_message(post: dict) -> str:
     """Formats a SICScore post for posting to Slack."""
-    sport_emoji = "🏈"
     sport = post.get("sport", "SIC Picks")
+    sport_emoji = "🏀" if sport == "NBA" else "🏈"
     title = post.get("title", "")
     time_str = post.get("time_str", "")
     body_lines = post.get("body_lines", [])
@@ -470,10 +470,74 @@ def post_post_to_slack(post: dict, channel: str = "sicsports", dry_run: bool = F
         return False
 
 
+def extract_picks_fallback(post: dict) -> list[dict]:
+    """
+    Deterministic regex fallback parser for SICScore pick lines containing '1 Star', '2 Star', or '3 Star'.
+    Used if AGY CLI times out or is unavailable.
+    """
+    sport = post.get("sport", "CFB").upper()
+    body_lines = post.get("body_lines") or post.get("body_text", "").splitlines()
+    picks = []
+    in_props_section = False
+
+    prop_keywords = re.compile(
+        r"\b(Points|Rebounds|Assists|PRA|PR|PA|RA|3PT|Threes|Blocks|Steals|"
+        r"Rushing|Receiving|Passing|Yards|TD|Touchdown|Receptions|Completions|Attempts|Rush\+Rec)\b",
+        re.IGNORECASE,
+    )
+
+    for raw_line in body_lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        lower_hdr = line.lower().rstrip(":")
+        if lower_hdr in ("props", "player props", "prop"):
+            in_props_section = True
+            continue
+        if lower_hdr in ("sides/ml", "sides/totals", "sides", "totals", "moneyline", "friday", "saturday", "sunday", "monday", "thursday"):
+            in_props_section = False
+            continue
+
+        m_star = re.search(r"\b([123])\s*Stars?\b", line, re.IGNORECASE)
+        if not m_star:
+            continue
+
+        stars = int(m_star.group(1))
+        # Clean leading bullet/dash and rotation numbers (e.g. "-Atlanta Hawks" or "308901 North Carolina Central")
+        cleaned = re.sub(r"^[-•*]+\s*", "", line)
+        cleaned = re.sub(r"^\d{3,6}\s+", "", cleaned)
+        # Strip trailing ✅, LIVE, and Star text
+        cleaned = re.sub(r"\s*✅.*$", "", cleaned)
+        cleaned = re.sub(r"\s*-\s*LIVE\s*$", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*\b[123]\s*Stars?\b.*$", "", cleaned, flags=re.IGNORECASE).strip()
+        # Strip trailing bookmaker names after odds (e.g. "-145 MGM", "-118 DK and MGM", "-170 DK and CZR")
+        cleaned = re.sub(
+            r"([+-]\d{3})\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN|CAESARS|DRAFTKINGS|FANDUEL|BETMGM)(?:\s+(?:and|&|/|,)\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN))*\s*$",
+            r"\1",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        star_label = f"[{stars} Star{'s' if stars > 1 else ''}]"
+        pick_text = f"{cleaned} {star_label}"
+        is_prop = bool(in_props_section or prop_keywords.search(cleaned) or "(" in cleaned)
+
+        picks.append({
+            "pick_text": pick_text,
+            "stars": stars,
+            "sport": sport,
+            "prop": is_prop,
+        })
+
+    if picks:
+        print(f"[sicscore] Extracted {len(picks)} individual pick(s) via deterministic fallback.")
+    return picks
+
+
 def extract_picks_with_agy(post: dict) -> list[dict]:
     """
     Uses low-effort AGY LLM CLI to extract individual betting picks with star ratings (1, 2, or 3).
-    The pick_text should contain the pick, the line, odds, and the number of stars.
+    Falls back to deterministic regex extraction if AGY times out or fails.
     """
     sport = post.get("sport", "CFB")
     title = post.get("title", "")
@@ -496,15 +560,15 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
 
     agy_path = shutil.which("agy") or "/usr/local/bin/agy"
     if not os.path.exists(agy_path):
-        print(f"[sicscore] Warning: agy CLI not found at {agy_path}. Skipping LLM extraction.")
-        return []
+        print(f"[sicscore] Warning: agy CLI not found at {agy_path}. Using deterministic fallback.")
+        return extract_picks_fallback(post)
 
     try:
         res = subprocess.run(
             [agy_path, "--print", prompt, "--model", "gemini-4-argon", "--effort=low", "--dangerously-skip-permissions"],
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=60,
             check=False,
         )
         if res.returncode == 0 and res.stdout.strip():
@@ -515,13 +579,13 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
                 if m:
                     raw_out = m.group(1)
             picks = json.loads(raw_out)
-            if isinstance(picks, list):
+            if isinstance(picks, list) and picks:
                 print(f"[sicscore] Extracted {len(picks)} individual pick(s) via AGY low effort.")
                 return picks
     except Exception as exc:
         print(f"[sicscore] AGY extraction exception: {exc}")
 
-    return []
+    return extract_picks_fallback(post)
 
 
 def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> int | None:
@@ -542,6 +606,8 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> 
         return -1
 
     def clean_team_name(t: str) -> str:
+        t = re.sub(r"^[-•*]+\s*", "", t)
+        t = re.sub(r"^\d{3,6}\s+", "", t)
         t = re.sub(r"\bState\b", "", t, flags=re.IGNORECASE)
         t = re.sub(r"\bInternational\b", "Intl", t, flags=re.IGNORECASE)
         t = re.sub(r"[^A-Za-z0-9\s]", " ", t)
@@ -582,14 +648,76 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> 
         'WAS': ['Commanders', 'Washington'],
     }
 
+    NBA_ALIASES_TO_NICKNAMES = {
+        'ATL': ['Hawks'], 'ATLANTA HAWKS': ['Hawks'], 'HAWKS': ['Hawks'],
+        'BOS': ['Celtics'], 'BOSTON CELTICS': ['Celtics'], 'CELTICS': ['Celtics'],
+        'BKN': ['Nets'], 'BROOKLYN NETS': ['Nets'], 'NETS': ['Nets'],
+        'CHA': ['Hornets'], 'CHARLOTTE HORNETS': ['Hornets'], 'HORNETS': ['Hornets'],
+        'CHI': ['Bulls'], 'CHICAGO BULLS': ['Bulls'], 'BULLS': ['Bulls'],
+        'CLE': ['Cavaliers'], 'CLEVELAND CAVALIERS': ['Cavaliers'], 'CAVALIERS': ['Cavaliers'], 'CAVS': ['Cavaliers'],
+        'DAL': ['Mavericks'], 'DALLAS MAVERICKS': ['Mavericks'], 'MAVERICKS': ['Mavericks'], 'MAVS': ['Mavericks'],
+        'DEN': ['Nuggets'], 'DENVER NUGGETS': ['Nuggets'], 'NUGGETS': ['Nuggets'],
+        'DET': ['Pistons'], 'DETROIT PISTONS': ['Pistons'], 'PISTONS': ['Pistons'],
+        'GSW': ['Warriors'], 'GOLDEN STATE WARRIORS': ['Warriors'], 'GOLDEN WARRIORS': ['Warriors'], 'WARRIORS': ['Warriors'],
+        'HOU': ['Rockets'], 'HOUSTON ROCKETS': ['Rockets'], 'ROCKETS': ['Rockets'],
+        'IND': ['Pacers'], 'INDIANA PACERS': ['Pacers'], 'PACERS': ['Pacers'],
+        'LAC': ['Clippers'], 'LOS ANGELES CLIPPERS': ['Clippers'], 'LA CLIPPERS': ['Clippers'], 'CLIPPERS': ['Clippers'],
+        'LAL': ['Lakers'], 'LOS ANGELES LAKERS': ['Lakers'], 'LOS ANGLES LAKERS': ['Lakers'], 'LA LAKERS': ['Lakers'], 'LAKERS': ['Lakers'],
+        'MEM': ['Grizzlies'], 'MEMPHIS GRIZZLIES': ['Grizzlies'], 'GRIZZLIES': ['Grizzlies'],
+        'MIA': ['Heat'], 'MIAMI HEAT': ['Heat'], 'HEAT': ['Heat'],
+        'MIL': ['Bucks'], 'MILWAUKEE BUCKS': ['Bucks'], 'BUCKS': ['Bucks'],
+        'MIN': ['Timberwolves'], 'MINNESOTA TIMBERWOLVES': ['Timberwolves'], 'TIMBERWOLVES': ['Timberwolves'], 'WOLVES': ['Timberwolves'],
+        'NOP': ['Pelicans'], 'NO': ['Pelicans'], 'NEW ORLEANS PELICANS': ['Pelicans'], 'PELICANS': ['Pelicans'],
+        'NYK': ['Knicks'], 'NEW YORK KNICKS': ['Knicks'], 'KNICKS': ['Knicks'],
+        'OKC': ['Thunder'], 'OKLAHOMA CITY THUNDER': ['Thunder'], 'THUNDER': ['Thunder'],
+        'ORL': ['Magic'], 'ORLANDO MAGIC': ['Magic'], 'MAGIC': ['Magic'],
+        'PHI': ['76ers'], 'PHILADELPHIA 76ERS': ['76ers'], '76ERS': ['76ers'], 'SIXERS': ['76ers'],
+        'PHX': ['Suns'], 'PHOENIX SUNS': ['Suns'], 'SUNS': ['Suns'],
+        'POR': ['Trailblazers', 'Trail Blazers'], 'PORTLAND TRAILBLAZERS': ['Trailblazers', 'Trail Blazers'], 'PORTLAND TRAIL BLAZERS': ['Trailblazers', 'Trail Blazers'], 'TRAILBLAZERS': ['Trailblazers', 'Trail Blazers'], 'BLAZERS': ['Trailblazers', 'Trail Blazers'],
+        'SAC': ['Kings'], 'SACRAMENTO KINGS': ['Kings'], 'KINGS': ['Kings'],
+        'SAS': ['Spurs'], 'SAN ANTONIO SPURS': ['Spurs'], 'SPURS': ['Spurs'],
+        'TOR': ['Raptors'], 'TORONTO RAPTORS': ['Raptors'], 'RAPTORS': ['Raptors'],
+        'UTA': ['Jazz'], 'UTAH JAZZ': ['Jazz'], 'JAZZ': ['Jazz'],
+        'WAS': ['Wizards'], 'WASHINGTON WIZARDS': ['Wizards'], 'WIZARDS': ['Wizards'],
+    }
+
+    def expand_candidates(team_str: str) -> list[str]:
+        up = team_str.upper().strip()
+        if sport == "NFL":
+            return NFL_CODE_TO_NAMES.get(up, [team_str])
+        if sport == "NBA":
+            if up in NBA_ALIASES_TO_NICKNAMES:
+                return NBA_ALIASES_TO_NICKNAMES[up]
+            last_word = up.split()[-1] if up.split() else up
+            if last_word in NBA_ALIASES_TO_NICKNAMES:
+                return NBA_ALIASES_TO_NICKNAMES[last_word]
+        return [team_str]
+
+    # 0. Check for parenthesized team name in player prop picks, e.g. "Giannis Antetokounmpo (Miami Heat) O28.5 Points"
+    m_paren = re.search(r"\(([A-Za-z0-9\s.]+)\)", pick_text)
+    if m_paren:
+        t_paren = clean_team_name(m_paren.group(1))
+        if t_paren:
+            for c in expand_candidates(t_paren):
+                cur.execute("""
+                    SELECT id FROM sports.data
+                    WHERE sport = %s
+                      AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
+                      AND (home_team ILIKE %s OR away_team ILIKE %s)
+                    ORDER BY date ASC LIMIT 1;
+                """, (sport, f"%{c}%", f"%{c}%"))
+                row = cur.fetchone()
+                if row:
+                    return row[0]
+
     # 1. Check for two teams separated by - , vs, @, at
     m2 = re.search(r"([A-Za-z0-9\s.]+?)\s*(?:-|vs\.?|@|at)\s*([A-Za-z0-9\s.]+?)\s*(?:[OU]\d|ML|[+-]\d|\[|$)", pick_text, re.IGNORECASE)
     if m2:
         t1 = clean_team_name(m2.group(1))
         t2 = clean_team_name(m2.group(2))
         if t1 and t2:
-            c1_list = NFL_CODE_TO_NAMES.get(t1.upper(), [t1]) if sport == "NFL" else [t1]
-            c2_list = NFL_CODE_TO_NAMES.get(t2.upper(), [t2]) if sport == "NFL" else [t2]
+            c1_list = expand_candidates(t1)
+            c2_list = expand_candidates(t2)
             for c1 in c1_list:
                 for c2 in c2_list:
                     cur.execute("""
@@ -611,8 +739,7 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "") -> 
     if m1:
         t = clean_team_name(m1.group(1))
         if t:
-            c_list = NFL_CODE_TO_NAMES.get(t.upper(), [t]) if sport == "NFL" else [t]
-            for c in c_list:
+            for c in expand_candidates(t):
                 cur.execute("""
                     SELECT id FROM sports.data
                     WHERE sport = %s
@@ -718,11 +845,11 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
         print(f"[sicscore] Failed fetching page: {exc}")
         return {"status": "error", "error": str(exc)}
 
-    # 2. Parse CFB and NFL posts
+    # 2. Parse CFB, NFL, and NBA posts
     posts = parse_sicscore_posts(html)
-    print(f"[sicscore] Parsed {len(posts)} CFB/NFL post(s) from page.")
+    print(f"[sicscore] Parsed {len(posts)} CFB/NFL/NBA post(s) from page.")
     if not posts:
-        print("[sicscore] No CFB/NFL posts found.")
+        print("[sicscore] No CFB/NFL/NBA posts found.")
         return {"status": "empty", "notified": 0, "extracted_picks": 0}
 
     # 3. Determine which posts to notify
