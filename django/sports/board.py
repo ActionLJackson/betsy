@@ -14,6 +14,7 @@ SPORT_CHOICES = [
     "ALL",
     "MLB",
     "NBA",
+    "EUR",
     "NHL",
     "NFL",
     "CFB",
@@ -3085,8 +3086,9 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     sport_code = (row.get("sport") or row.get("sport_prefix") or (raw.get("sport") if isinstance(raw, dict) else "") or "").upper()
     game_date = _extract_game_date(row, raw)
     is_nba_pre = (sport_code == "NBA" and (is_nba_preseason_game(game_date) or bool(row.get("is_nba_preseason") or (raw.get("is_nba_preseason") if isinstance(raw, dict) else False))))
+    is_euro = sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
 
-    if volume < 30000.0 and not has_health_edge and not is_nba_pre:
+    if volume < 30000.0 and not has_health_edge and not is_nba_pre and not is_euro:
         return {"qualifies": False, "plays": []}
 
     markets = row.get("markets", [])
@@ -3098,6 +3100,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
     is_soccer = sport_code in ("SOC", "SOCCER") or sport_code.startswith("SOC")
+    is_euro = is_euro or sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
 
     # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 9, 10 & Totals Rules 4, 5)
     if is_tennis:
@@ -3301,6 +3304,106 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         return {"qualifies": False, "plays": []}
 
     qualifying_plays = []
+
+    # 🏀 EUROLEAGUE (EUR) DECISION TREE RULES (101-59 ATS, 63.1% Win, +20.5% ROI across 540 games)
+    if is_euro:
+        sp_m_eur = next((m for m in markets if m.get("key") == "spread"), None)
+        ml_m_eur = next((m for m in markets if m.get("key") == "moneyline"), None)
+
+        sp_line_eur = parse_market_line_number(sp_m_eur) if sp_m_eur else 0.0
+        if sp_line_eur == 0.0 and (not sp_m_eur or (sp_m_eur.get("line") is None and not sp_m_eur.get("line_label"))):
+            for lf in ("line_spread_dk", "close_spread_pk", "close"):
+                lv = raw.get(lf) if (isinstance(raw, dict) and raw.get(lf) is not None) else row.get(lf)
+                if lv is not None:
+                    try:
+                        sp_line_eur = float(lv)
+                        break
+                    except (ValueError, TypeError):
+                        pass
+
+        def _eur_split(tk_pp, ck_pp, tk_dk, ck_dk, m_obj):
+            for tk, ck in ((tk_pp, ck_pp), (tk_dk, ck_dk)):
+                tv = raw.get(tk) if (isinstance(raw, dict) and raw.get(tk) is not None) else row.get(tk)
+                cv = raw.get(ck) if (isinstance(raw, dict) and raw.get(ck) is not None) else row.get(ck)
+                if tv is not None and cv is not None:
+                    try:
+                        tf, cf = float(tv), float(cv)
+                        if tf > 0.0 or cf > 0.0:
+                            return tf, cf, (tf - cf)
+                    except (ValueError, TypeError):
+                        pass
+            if m_obj:
+                for s in m_obj.get("sources", []):
+                    st, sc = s.get("tickets"), s.get("cash")
+                    if st is not None and sc is not None:
+                        try:
+                            tf, cf = float(st), float(sc)
+                            if tf > 0.0 or cf > 0.0:
+                                return tf, cf, (tf - cf)
+                        except (ValueError, TypeError):
+                            pass
+            return None, None, None
+
+        t_sp_a, c_sp_a, sp_gap_h = _eur_split("tickets_pp", "cash_pp", "tickets_dk", "cash_dk", sp_m_eur)
+        t_ml_a, c_ml_a, ml_gap_h = _eur_split("tickets_pp_ml", "cash_pp_ml", "tickets_dk_ml", "cash_dk_ml", ml_m_eur)
+
+        eur_leaf_id = None
+        eur_leaf_type = ""
+        eur_leaf_title = ""
+        eur_leaf_badge = ""
+        eur_badge_text = ""
+        eur_rec_pick = None
+
+        # Leaf 1: Road Dog Sharp ML Cash (48-28 ATS, 63.2% Win, +20.6% ROI)
+        if sp_line_eur < 0.0 and ml_gap_h is not None and ml_gap_h <= -20.0:
+            eur_leaf_id = "EUR_RoadDog_MLCash"
+            eur_leaf_type = "steam"
+            eur_leaf_title = "EuroLeague Road Dog Sharp ML Cash"
+            eur_leaf_badge = "🌳 🏀 EUR Road Dog ML Cash"
+            eur_badge_text = "🌳 🏀 EUR Road Dog ML Cash (63% Win, +21% ROI)"
+            eur_rec_pick = "away"
+        # Leaf 2: Home Dog Sharp Spread Cash (39-21 ATS, 65.0% Win, +24.1% ROI)
+        elif sp_line_eur > 0.0 and sp_gap_h is not None and sp_gap_h >= 5.0:
+            eur_leaf_id = "EUR_HomeDog_SpCash"
+            eur_leaf_type = "steam"
+            eur_leaf_title = "EuroLeague Home Dog Sharp Spread Cash"
+            eur_leaf_badge = "🌳 🏀 EUR Home Dog Spread Cash"
+            eur_badge_text = "🌳 🏀 EUR Home Dog Spread Cash (65% Win, +24% ROI)"
+            eur_rec_pick = "home"
+        # Leaf 3: Home Dog Public Fade ML (21-15 ATS, 58.3% Win, +11.4% ROI)
+        elif sp_line_eur > 0.0 and t_ml_a is not None and t_ml_a >= 75.0 and ml_gap_h is not None and ml_gap_h >= 3.0:
+            eur_leaf_id = "EUR_HomeDog_PublicFadeML"
+            eur_leaf_type = "fade"
+            eur_leaf_title = "EuroLeague Home Dog Public Fade ML"
+            eur_leaf_badge = "🌳 🏀 EUR Home Dog Public Fade"
+            eur_badge_text = "🌳 🏀 EUR Home Dog Public Fade (58% Win, +11% ROI)"
+            eur_rec_pick = "home"
+        # Leaf 4: Home Favorite Dual Spread + ML Sharp Cash (60.0% Win, +14.5% ROI)
+        elif sp_line_eur < 0.0 and sp_gap_h is not None and sp_gap_h >= 20.0 and ml_gap_h is not None and ml_gap_h >= 12.0:
+            eur_leaf_id = "EUR_HomeFav_DualSharp"
+            eur_leaf_type = "steam"
+            eur_leaf_title = "EuroLeague Home Fav Dual Sharp Cash"
+            eur_leaf_badge = "🌳 🏀 EUR Home Fav Dual Sharp"
+            eur_badge_text = "🌳 🏀 EUR Home Fav Dual Sharp (60% Win, +15% ROI)"
+            eur_rec_pick = "home"
+
+        if eur_leaf_id is not None and eur_rec_pick is not None:
+            win_sp_eur = sp_m_eur.get("winning_side") if sp_m_eur else None
+            eur_outcome = None
+            if win_sp_eur:
+                eur_outcome = "win" if (eur_rec_pick == win_sp_eur) else ("push" if win_sp_eur == "push" else "loss")
+            qualifying_plays.append({
+                "market_key": "spread",
+                "chosen_type": "decision_tree",
+                "leaf_id": eur_leaf_id,
+                "leaf_type": eur_leaf_type,
+                "leaf_title": eur_leaf_title,
+                "leaf_badge": eur_leaf_badge,
+                "recommended_pick": eur_rec_pick,
+                "badge_text": eur_badge_text,
+                "outcome": eur_outcome,
+                "is_euro_dt": True,
+            })
 
     # 🏀 NBA PRESEASON DECISION TREE RULES ("Gap 10+ with line movement of 2%+ the same way" - 23-10 record)
     if is_nba_pre:

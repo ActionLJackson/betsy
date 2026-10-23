@@ -6198,6 +6198,78 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         delete_sql = mock_cur.execute.call_args[0][0]
         self.assertIn("DELETE FROM sports.pikkit_search_misses", delete_sql)
 
+    def test_euroleague_decision_tree_and_sport_button(self):
+        from sports.board import SPORT_CHOICES, evaluate_decision_tree_game, normalize_board_row
+        from check_starting_soon_alerts import sport_channel_for
+        from post_slack import CHANNEL_ID_MAP
+
+        self.assertIn("EUR", SPORT_CHOICES)
+        self.assertEqual(sport_channel_for("EUR"), "euro")
+        self.assertEqual(CHANNEL_ID_MAP.get("euro"), "C0CBNUS854N")
+
+        # 1. Road Dog Sharp ML Cash (Fenerbahce @ Olympiacos: sp=-1.5, ml_tix=21, ml_cash=83 -> ml_gap_h = -62)
+        raw_road_dog = {
+            "id": 2523223,
+            "sport": "EUR",
+            "away_team": "Fenerbahce",
+            "home_team": "Olympiacos",
+            "line_spread_dk": -1.5,
+            "tickets_dk": 0,
+            "cash_dk": 0,
+            "line_moneyline_dk": -130.0,
+            "tickets_dk_ml": 25,
+            "cash_dk_ml": 92,
+            "tickets_pp_ml": 21,
+            "cash_pp_ml": 83,
+            "is_final": False,
+        }
+        norm_road = normalize_board_row(raw_road_dog)
+        dt_road = evaluate_decision_tree_game(norm_road, min_sources=1)
+        self.assertTrue(dt_road["qualifies"])
+        self.assertEqual(dt_road["leaf_id"], "EUR_RoadDog_MLCash")
+        self.assertEqual(dt_road["recommended_pick"], "away")
+
+        # 2. Home Dog Sharp Spread Cash (sp=+3.5, sp_tix=65, sp_cash=35 -> sp_gap_h = +30)
+        raw_home_dog = {
+            "id": 2523999,
+            "sport": "EUR",
+            "away_team": "Real Madrid",
+            "home_team": "Virtus Bologna",
+            "line_spread_dk": 3.5,
+            "tickets_pp": 65,
+            "cash_pp": 35,
+            "line_moneyline_dk": 140.0,
+            "tickets_pp_ml": 60,
+            "cash_pp_ml": 55,
+            "is_final": False,
+        }
+        norm_home = normalize_board_row(raw_home_dog)
+        dt_home = evaluate_decision_tree_game(norm_home, min_sources=1)
+        self.assertTrue(dt_home["qualifies"])
+        self.assertEqual(dt_home["leaf_id"], "EUR_HomeDog_SpCash")
+        self.assertEqual(dt_home["recommended_pick"], "home")
+
+        # 3. Home Dog Public Fade ML (Valencia @ Paris: sp=+4.5, ml_tix=80, ml_cash=77 -> ml_gap_h = +3)
+        raw_paris = {
+            "id": 2523158,
+            "sport": "EUR",
+            "away_team": "Valencia Basket Club",
+            "home_team": "Paris",
+            "line_spread_dk": 4.5,
+            "tickets_pp": 100,
+            "cash_pp": 100,
+            "line_moneyline_dk": 160.0,
+            "tickets_pp_ml": 80,
+            "cash_pp_ml": 77,
+            "is_final": False,
+        }
+        norm_paris = normalize_board_row(raw_paris)
+        dt_paris = evaluate_decision_tree_game(norm_paris, min_sources=1)
+        self.assertTrue(dt_paris["qualifies"])
+        self.assertEqual(dt_paris["leaf_id"], "EUR_HomeDog_PublicFadeML")
+        self.assertEqual(dt_paris["recommended_pick"], "home")
+
+
 
 
 

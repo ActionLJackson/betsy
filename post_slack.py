@@ -84,6 +84,10 @@ CHANNEL_ID_MAP = {
     "sicsports": "C0BTU54LMME",
     "sic": "C0BTU54LMME",
     "sicscore": "C0BTU54LMME",
+    "euro": "C0CBNUS854N",
+    "eur": "C0CBNUS854N",
+    "euroleague": "C0CBNUS854N",
+    "euro-league": "C0CBNUS854N",
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}

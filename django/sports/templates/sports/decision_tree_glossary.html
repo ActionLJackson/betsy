@@ -299,6 +299,66 @@
     </div>
     {% endif %}
 
+    {% if euro_leaves %}
+    <!-- Section 4b: EuroLeague Basketball Decision Tree Model -->
+    <div id="euro-decision-tree" style="margin-bottom: 3.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    🏀 EuroLeague Basketball (EUR) Underdog Sharp Cash Models
+                </h2>
+                <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
+                    Audited across 540 finalized EuroLeague games (101-59 ATS, 63.1% Win, +20.5% ROI). Isolates road underdogs backed by heavy moneyline cash and home underdogs backed by sharp spread/ML divergence.
+                </p>
+            </div>
+            <a href="{% url 'board_historical' %}?filter=decision_tree&sport=EUR" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(59, 130, 246, 0.2); border: 1px solid #3b82f6; color: #93c5fd; font-weight: 700;">
+                🏀 View EUR Matches on Board
+            </a>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1.5rem;">
+            {% for leaf in euro_leaves %}
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 10px 30px rgba(0,0,0,0.3); transition: transform 0.2s ease, border-color 0.2s ease;">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem;">
+                        <div>
+                            <span class="pill" style="font-weight: 800; font-size: 0.88rem; padding: 4px 10px; border-radius: 6px; background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);">
+                                {{ leaf.badge }}
+                            </span>
+                            <h3 style="font-size: 1.18rem; font-weight: 800; color: #ffffff; margin: 0.5rem 0 0.2rem;">{{ leaf.title }}</h3>
+                            <span style="font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">{{ leaf.sport }} &bull; {{ leaf.markets }}</span>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 1.5rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 0.78rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
+                            <div style="font-size: 0.75rem; color: #38bdf8; font-weight: 700;">+{{ leaf.roi }}% ROI</div>
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 0.75rem 0.9rem; margin-bottom: 1rem;">
+                        <div style="font-size: 0.72rem; font-weight: 700; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.35rem;">Trigger Criteria:</div>
+                        <ul style="margin: 0; padding-left: 1.1rem; font-size: 0.8rem; color: #e2e8f0; line-height: 1.45;">
+                            {% for rule in leaf.rules %}
+                                <li style="margin-bottom: 0.2rem;"><code>{{ rule }}</code></li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <p style="font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 0 0 1.25rem;">
+                        {{ leaf.description }}
+                    </p>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 0.75rem; font-size: 0.75rem; color: var(--muted);">
+                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Net: <strong>{% if leaf.net_units > 0 %}+{% endif %}{{ leaf.net_units }}u</strong></span>
+                    <a href="{{ leaf.example_filter_url }}" style="color: #93c5fd; font-weight: 700; text-decoration: underline;">Filter in Board &rarr;</a>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
     {% if pp_leaves %}
     <!-- Section 5: PlayerProps Multi-Book Decision Tree Models (Spreads & Totals) -->
     <div id="playerprops-decision-tree" style="margin-bottom: 3.5rem;">

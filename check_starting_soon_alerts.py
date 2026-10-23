@@ -495,6 +495,8 @@ def sport_channel_for(sport_prefix, default="ai-service-plays"):
         return "wnba"
     if sp in ("NBA", "BASKETBALL") or sp.startswith("NBA"):
         return "nba"
+    if sp in ("EUR", "EURO", "EUROLEAGUE") or sp.startswith("EUR"):
+        return "euro"
     if sp in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sp.startswith("CBB") or sp.startswith("NCAAB"):
         return "cbb"
     if sp in ("UFC", "MMA", "BOX", "BOXING") or sp.startswith("UFC") or sp.startswith("BOX"):
@@ -607,21 +609,22 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             continue
 
         is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+        is_euro = sport_prefix in ("EUR", "EURO", "EUROLEAGUE") or sport_prefix.startswith("EUR")
         has_health_edge = (r.get("health_diff") is not None and abs(float(r["health_diff"])) >= 5.0)
         g_date = raw_game.get("date")
         is_nba_pre = (sport_prefix == "NBA" and (is_nba_preseason_game(g_date) or bool(r.get("is_nba_preseason") or raw_game.get("is_nba_preseason"))))
 
-        # Filter 2: Must have Pikkit data (exempt for Soccer and Health Edge)
+        # Filter 2: Must have Pikkit data (exempt for Soccer, EuroLeague, and Health Edge)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
-        if not has_pikkit and not is_soccer and not has_health_edge:
+        if not has_pikkit and not is_soccer and not is_euro and not has_health_edge:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum $30K Volume (exempt for Soccer, Health Edge, and NBA Preseason Decision Tree)
+        # Filter 3: Minimum $30K Volume (exempt for Soccer, EuroLeague, Health Edge, and NBA Preseason Decision Tree)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
-        if not is_soccer and not has_health_edge and not is_nba_pre and wager_volume < MIN_VOLUME_THRESHOLD:
+        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and wager_volume < MIN_VOLUME_THRESHOLD:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
             continue
 
@@ -676,8 +679,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         # Check threshold criteria (all require min_sources >= 2)
         triggers = []
 
-        # 0. 🌳 DECISION TREE ALERT! (Generalized Leaves 19 & 21, and Tennis Rules 1, 2, 3)
-        dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=2)
+        # 0. 🌳 DECISION TREE ALERT! (Generalized Leaves 19 & 21, Tennis Rules, and EuroLeague Rules)
+        dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=1 if is_euro else 2)
         if dt_eval.get("qualifies"):
             for play in dt_eval.get("plays", []):
                 p_mkey = play.get("market_key")
@@ -687,6 +690,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 is_tennis_play = play.get("is_tennis_dt", False)
                 is_health_play = play.get("leaf_type") == "health"
                 is_nba_pre_play = play.get("is_nba_pre_dt", False)
+                is_euro_play = play.get("is_euro_dt", False)
                 is_pp_play = play.get("is_pp_dt", False)
                 if is_health_play and p_lid == "H10":
                     prefix_str = "🌳 🏥 10+ HEALTH GAP ALERT!:"
@@ -696,6 +700,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     prefix_str = "🌳 🎾 DECISION TREE ALERT!:"
                 elif is_nba_pre_play:
                     prefix_str = "🌳 🏀 NBA PRESEASON ALERT!:"
+                elif is_euro_play:
+                    prefix_str = "🌳 🏀 DECISION TREE ALERT!:"
                 elif is_pp_play:
                     prefix_str = "🌳 🎯 DECISION TREE ALERT!:"
                 else:
@@ -711,6 +717,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#tennis-decision-tree|{p_badge}>"
                 elif is_nba_pre_play:
                     detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#nba-preseason-decision-tree|{p_badge}>"
+                elif is_euro_play:
+                    detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#euro-decision-tree|{p_badge}>"
                 elif is_pp_play:
                     detail_str = f"<https://betsy.gpt-bet.com/betsy/decision-tree/glossary#playerprops-decision-tree|{p_badge}>"
                 else:
@@ -1241,6 +1249,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             health_ok, health_reason = health_bypass_decision(group, markets)
             if is_soccer:
                 alert_channel = "world-cup"
+            elif is_euro:
+                alert_channel = "euro"
             elif health_ok:
                 alert_channel = sport_channel_for(sport_prefix, default=channel)
                 print(f"🏥 Health decision tree bypasses AI gate for game {game_id} ({market_type} {pick_key}): {health_reason}")

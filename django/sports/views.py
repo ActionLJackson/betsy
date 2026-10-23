@@ -1049,6 +1049,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         ("CFB", "CFB", "football", "#d97706"),
         ("CFL", "CFL", "football", "#ca8a04"),
         ("NBA", "NBA", "basketball", "#ea580c"),
+        ("EUR", "EUR", "basketball", "#3b82f6"),
         ("WNBA", "WNBA", "basketball", "#f97316"),
         ("MLB", "MLB", "baseball", "#e11d48"),
         ("NHL", "NHL", "hockey", "#38bdf8"),
@@ -1059,7 +1060,12 @@ def _render_board(request, is_historical=False, is_beta=False):
     norm_selected_sport = selected_sport.upper()
     sport_cards = []
     for code, label, icon, icon_color in SPORT_META:
-        is_active = (code == norm_selected_sport) or (code == "SOC" and norm_selected_sport == "SOCCER") or (code == "CFL" and norm_selected_sport in ("XFB", "CFL"))
+        is_active = (
+            (code == norm_selected_sport)
+            or (code == "SOC" and norm_selected_sport == "SOCCER")
+            or (code == "CFL" and norm_selected_sport in ("XFB", "CFL"))
+            or (code == "EUR" and norm_selected_sport in ("EUR", "EURO", "EUROLEAGUE"))
+        )
         sport_cards.append({
             "code": code,
             "label": label,
@@ -4048,11 +4054,79 @@ def decision_tree_glossary(request):
     is_pub_or_free = bool(is_public_paid_request(request) or is_free_user(request.user, request))
     pp_leaves = _build_pp_decision_tree_leaves(sanitize_for_public=is_pub_or_free)
 
+    euro_leaves = [
+        {
+            "leaf_id": "EUR_RoadDog_MLCash",
+            "badge": "🌳 🏀 EUR Road Dog ML Cash",
+            "title": "EuroLeague Road Dog Sharp ML Cash",
+            "type": "steam",
+            "sport": "EuroLeague Basketball (EUR)",
+            "markets": "Spread (ATS)",
+            "win_rate": 63.2,
+            "record": "48W - 28L",
+            "plays_count": 76,
+            "net_units": 15.64,
+            "roi": 20.6,
+            "mean_odds": "-110.0",
+            "rules": [
+                "EuroLeague Point Spread Road Underdog (Home Spread < 0)",
+                "Away Moneyline Cash Gap >= +20.0% (Away ML Cash % - Away ML Ticket % >= 20%)",
+                "Action: Back the Road Underdog (+Spread) ATS",
+            ],
+            "description": "Triggered in EuroLeague basketball when sharp moneyline handle heavily backs the visiting underdog (+20% or larger cash-over-ticket gap) while the home team lays points.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=EUR",
+        },
+        {
+            "leaf_id": "EUR_HomeDog_SpCash",
+            "badge": "🌳 🏀 EUR Home Dog Spread Cash",
+            "title": "EuroLeague Home Dog Sharp Spread Cash",
+            "type": "steam",
+            "sport": "EuroLeague Basketball (EUR)",
+            "markets": "Spread (ATS)",
+            "win_rate": 65.0,
+            "record": "39W - 21L",
+            "plays_count": 60,
+            "net_units": 14.45,
+            "roi": 24.1,
+            "mean_odds": "-110.0",
+            "rules": [
+                "EuroLeague Point Spread Home Underdog (Home Spread > 0)",
+                "Home Spread Cash Gap >= +5.0% (Home Spread Cash % - Home Spread Ticket % >= 5%)",
+                "Action: Back the Home Underdog (+Spread) ATS",
+            ],
+            "description": "Triggered when a EuroLeague home underdog receiving points also attracts sharp point-spread cash (+5% or larger cash-over-ticket gap), combining European home-court advantage with sharp side support.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=EUR",
+        },
+        {
+            "leaf_id": "EUR_HomeDog_PublicFadeML",
+            "badge": "🌳 🏀 EUR Home Dog Public Fade",
+            "title": "EuroLeague Home Dog Public Fade ML",
+            "type": "fade",
+            "sport": "EuroLeague Basketball (EUR)",
+            "markets": "Spread (ATS)",
+            "win_rate": 58.3,
+            "record": "21W - 15L",
+            "plays_count": 36,
+            "net_units": 4.09,
+            "roi": 11.4,
+            "mean_odds": "-110.0",
+            "rules": [
+                "EuroLeague Point Spread Home Underdog (Home Spread > 0)",
+                "Public Tickets >= 75.0% on the Road Favorite Moneyline",
+                "Home Moneyline Cash Gap >= +3.0% (Sharp ML cash leans Home Dog)",
+                "Action: Back the Home Underdog (+Spread) ATS",
+            ],
+            "description": "Triggered when retail public tickets overwhelmingly pile onto a visiting EuroLeague favorite's moneyline (>= 75% tickets), while sharp moneyline cash steps in on the home underdog.",
+            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=EUR",
+        },
+    ]
+
     context = {
         "multi_sport_leaves": multi_sport_leaves,
         "tennis_leaves": tennis_leaves,
         "health_leaves": health_leaves,
         "nba_pre_leaves": nba_pre_leaves,
+        "euro_leaves": euro_leaves,
         "pp_leaves": pp_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
