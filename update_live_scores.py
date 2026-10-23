@@ -414,6 +414,171 @@ def is_soccer_sport(sport_name):
     return sp in ('SOC', 'SOCCER', 'WSOC', 'FIFA', 'MLS') or sp.startswith('SOC')
 
 
+EURO_TEAM_CANONICAL = {
+    "LYON-VILLEURBANNE": "Lyon-Villeurbanne",
+    "LDLC ASVEL VILLEURBANNE": "Lyon-Villeurbanne",
+    "LDLC ASVEL": "Lyon-Villeurbanne",
+    "ASVEL": "Lyon-Villeurbanne",
+    "FC BARCELONA": "FC Barcelona",
+    "BARCELONA": "FC Barcelona",
+    "BASKONIA": "Baskonia",
+    "BASKONIA VITORIA-GASTEIZ": "Baskonia",
+    "KOSNER BASKONIA VITORIA-GASTEIZ": "Baskonia",
+    "ALBA BERLIN": "Alba Berlin",
+    "ALBA": "Alba Berlin",
+    "BESIKTAS": "Besiktas",
+    "BESIKTAS ISTANBUL": "Besiktas",
+    "BC DUBAI": "BC Dubai",
+    "DUBAI BASKETBALL": "BC Dubai",
+    "DUBAI": "BC Dubai",
+    "HAPOEL TEL AVIV": "Hapoel Tel Aviv",
+    "HAPOEL IBI TEL AVIV": "Hapoel Tel Aviv",
+    "HAPOEL TLV": "Hapoel Tel Aviv",
+    "ANADOLU EFES": "Anadolu Efes",
+    "ANADOLU EFES ISTANBUL": "Anadolu Efes",
+    "REAL MADRID": "Real Madrid",
+    "REAL": "Real Madrid",
+    "MONACO": "Monaco",
+    "AS MONACO": "Monaco",
+    "MILANO": "Milano",
+    "ARMANI OLIMPIA MILAN": "Milano",
+    "EA7 EMPORIO ARMANI MILAN": "Milano",
+    "MILAN": "Milano",
+    "OLIMPIA MILANO": "Milano",
+    "FC BAYERN MUNICH": "FC Bayern Munich",
+    "BAYERN MUNICH": "FC Bayern Munich",
+    "BAYERN": "FC Bayern Munich",
+    "OLYMPIACOS": "Olympiacos",
+    "OLYMPIAKOS": "Olympiacos",
+    "OLYMPIACOS PIRAEUS": "Olympiacos",
+    "VALENCIA BASKET CLUB": "Valencia Basket Club",
+    "VALENCIA BASKET": "Valencia Basket Club",
+    "VALENCIA": "Valencia Basket Club",
+    "PANATHINAIKOS": "Panathinaikos",
+    "PANATHINAIKOS AKTOR ATHENS": "Panathinaikos",
+    "KK PARTIZAN": "KK Partizan",
+    "KK PARTIZAN NIS BELGRADE": "KK Partizan",
+    "PARTIZAN MOZZART BET BELGRADE": "KK Partizan",
+    "PARTIZAN": "KK Partizan",
+    "PARIS": "Paris",
+    "PARIS BASKETBALL": "Paris",
+    "CRVENA ZVEZDA": "Crvena Zvezda",
+    "CRVENA ZVEZDA MERIDIANBET BELGRADE": "Crvena Zvezda",
+    "MACCABI TEL AVIV": "Maccabi Tel Aviv",
+    "MACCABI TEL-AVIV": "Maccabi Tel Aviv",
+    "MACCABI PLAYTIKA TEL AVIV": "Maccabi Tel Aviv",
+    "MACCABI RAPYD TEL AVIV": "Maccabi Tel Aviv",
+    "MACCABI": "Maccabi Tel Aviv",
+    "FENERBAHCE": "Fenerbahce",
+    "FENERBAHCE BEKO ISTANBUL": "Fenerbahce",
+    "FENERBAHCE TARFIN ISTANBUL": "Fenerbahce",
+    "VIRTUS BOLOGNA": "Virtus Bologna",
+    "VIRTUS SEGAFREDO BOLOGNA": "Virtus Bologna",
+    "VIRTUS": "Virtus Bologna",
+    "ZALGIRIS KAUNAS": "Zalgiris Kaunas",
+    "ZALGIRIS": "Zalgiris Kaunas",
+}
+
+
+def canon_euro_team(name):
+    if not name:
+        return ""
+    up = " ".join(str(name).strip().upper().split())
+    return EURO_TEAM_CANONICAL.get(up, str(name).strip())
+
+
+def fetch_euroleague_live_scores(target_date=None):
+    """
+    Fetches official EuroLeague schedule, live scores, and final results from
+    feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/{season}/games.
+    """
+    ref_year = target_date.year if target_date else datetime.datetime.now(ZoneInfo("America/New_York")).year
+    ref_month = target_date.month if target_date else datetime.datetime.now(ZoneInfo("America/New_York")).month
+    season_year = ref_year if ref_month >= 8 else (ref_year - 1)
+    season_code = f"E{season_year}"
+    url = f"https://feeds.incrowdsports.com/provider/euroleague-feeds/v2/competitions/E/seasons/{season_code}/games?limit=500"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"   ⚠️ [EuroLeague Feed] Error fetching {season_code}: {exc}")
+        return []
+
+    events = []
+    for g in payload.get("data", []):
+        raw_dt = g.get("date")
+        if not raw_dt:
+            continue
+        try:
+            dt_utc = datetime.datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+            dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
+        except Exception:
+            continue
+        h_obj = g.get("home") or {}
+        a_obj = g.get("away") or {}
+        h_name = canon_euro_team(h_obj.get("name") or h_obj.get("abbreviatedName"))
+        a_name = canon_euro_team(a_obj.get("name") or a_obj.get("abbreviatedName"))
+        status_raw = (g.get("status") or "").lower()
+        is_final = (status_raw == "result")
+        status_type = "finished" if is_final else ("inprogress" if status_raw == "live" else "notstarted")
+        h_score = h_obj.get("score") if status_raw in ("result", "live") else None
+        a_score = a_obj.get("score") if status_raw in ("result", "live") else None
+        h_reg = h_obj.get("standingsScore") if status_raw in ("result", "live") else None
+        a_reg = a_obj.get("standingsScore") if status_raw in ("result", "live") else None
+        hq = h_obj.get("quarters") or {}
+        is_ot = any(hq.get(k) is not None for k in ("ot1", "ot2", "ot3", "ot4", "ot5"))
+        events.append({
+            "source": "EuroLeague",
+            "dt_est": dt_est,
+            "date": dt_est.date(),
+            "home": h_name,
+            "away": a_name,
+            "status_type": status_type,
+            "is_final": is_final,
+            "home_score": h_score,
+            "away_score": a_score,
+            "home_reg_score": h_reg,
+            "away_reg_score": a_reg,
+            "is_overtime": is_ot,
+        })
+    return events
+
+
+def match_euroleague_game(home, away, current_date, el_events):
+    if not el_events:
+        return None
+    c_home = canon_euro_team(home)
+    c_away = canon_euro_team(away)
+    d_only = current_date.date() if isinstance(current_date, datetime.datetime) else current_date
+    cands = [
+        eg for eg in el_events
+        if abs((eg["date"] - d_only).days) <= 2
+        and (
+            (eg["away"] == c_away and eg["home"] == c_home)
+            or (eg["away"] == c_home and eg["home"] == c_away)
+        )
+    ]
+    if not cands:
+        return None
+    best = min(
+        cands,
+        key=lambda eg: abs((eg["dt_est"].replace(tzinfo=None) - (current_date.replace(tzinfo=None) if isinstance(current_date, datetime.datetime) else datetime.datetime.combine(d_only, datetime.time(0, 0)))).total_seconds()),
+    )
+    inv = (best["away"] == c_home and best["home"] == c_away)
+    return {
+        "source": "EuroLeague",
+        "dt_est": best["dt_est"],
+        "status_type": best["status_type"],
+        "is_final": best["is_final"],
+        "home_score": best["away_score"] if inv else best["home_score"],
+        "away_score": best["home_score"] if inv else best["away_score"],
+        "home_reg_score": best["away_reg_score"] if inv else best["home_reg_score"],
+        "away_reg_score": best["home_reg_score"] if inv else best["away_reg_score"],
+        "is_overtime": best["is_overtime"],
+    }
+
+
 class PikkitScoreSource:
     """Fetch each stored ID once, with the shared lock and request spacing."""
 
@@ -2268,6 +2433,10 @@ def update_live_scores(
     if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP:
         sbd_cache = fetch_sbd_events(sport_filter)
 
+    euroleague_cache = []
+    if not pikkit and (any(s in ('EUR', 'EURO', 'EUROLEAGUE') for s in active_sports) or sport_filter in ('EUR', 'EURO', 'EUROLEAGUE')):
+        euroleague_cache = fetch_euroleague_live_scores(target_date)
+
     sr_tennis_events = []
     # SPORT RADAR DISABLED FOR NOW: Use SofaScore and StatsAPI
     # if any(s in ('TEN', 'TENNIS', 'ATP', 'WTA') for s in active_sports) or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
@@ -2469,8 +2638,11 @@ def update_live_scores(
                         print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
                         result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
-        # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, SBD, etc.)
+        # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, EUR, SBD, etc.)
         else:
+            if not result and g_sport_up in ('EUR', 'EURO', 'EUROLEAGUE') and euroleague_cache:
+                result = match_euroleague_game(home, away, current_date, euroleague_cache)
+
             if not result and g_sport_up in ESPN_SPORT_MAP:
                 if g_sport_up not in espn_caches:
                     espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
