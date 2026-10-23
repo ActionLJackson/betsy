@@ -580,6 +580,10 @@ def match_and_prepare_updates(
             matched_row["date"] = ev_naive_et
             matched_row["start_time_confirmed"] = True
 
+        # Do not populate PlayerProps splits on Tennis or Soccer games
+        if board_sport in ("TEN", "SOC") or matched_row["sport_upper"].startswith(("TEN", "SOC")):
+            splits = None
+
         # Orient splits to match sports.data convention (Away team % for spread/ML, Over % for total)
         if splits is not None:
             if is_inverted:

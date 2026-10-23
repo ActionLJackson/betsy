@@ -1515,7 +1515,11 @@ def _lm_side_name(raw, market_key, lm_pct):
 def build_market(raw, spec):
     sources = []
     gaps = []
+    raw_sport = (raw.get("sport") or "").upper().strip()
+    is_ten_or_soc = raw_sport in ("TEN", "TENNIS", "SOC", "SOCCER") or raw_sport.startswith(("TEN", "SOC"))
     for key, label, tickets_field, cash_field, invert in spec["sources"]:
+        if key == "pp" and is_ten_or_soc:
+            continue
         tickets = normalize_percentage(raw.get(tickets_field), invert)
         cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
@@ -3093,8 +3097,9 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
     is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
+    is_soccer = sport_code in ("SOC", "SOCCER") or sport_code.startswith("SOC")
 
-    # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 6-10 & Totals Rules 4, 5)
+    # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 9, 10 & Totals Rules 4, 5)
     if is_tennis:
         tennis_plays = []
 
@@ -3104,7 +3109,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             sources = ml_m.get("sources", [])
             pk_src = next((s for s in sources if s.get("key") in ("pk", "pikkit") or s.get("label") in ("Pikkit", "Public Syndicate Data")), None)
             dk_src = next((s for s in sources if s.get("key") in ("dk", "draftkings") or s.get("label") in ("DK", "DraftKings", "Public Book 1")), None)
-            pp_src = next((s for s in sources if s.get("key") in ("pp", "playerprops") or s.get("label") in ("PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2")), None)
             ci_src = next((s for s in sources if s.get("key") in ("circa",) or s.get("label") in ("Circa", "Sharp Book 1")), None)
             sb_src = next((s for s in sources if s.get("key") in ("sbd",) or s.get("label") in ("SBD", "Small Stakes Book 1")), None)
 
@@ -3127,16 +3131,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             dk_tix_h = 100.0 - dk_tix_a
             dk_cash_h = 100.0 - dk_cash_a
             dk_gap_h = dk_cash_h - dk_tix_h
-
-            pp_tix_val = (pp_src["tickets"] if pp_src and pp_src.get("tickets") is not None else raw.get("tickets_pp_ml"))
-            pp_cash_val = (pp_src["cash"] if pp_src and pp_src.get("cash") is not None else raw.get("cash_pp_ml"))
-            has_pp = (pp_tix_val is not None and pp_cash_val is not None)
-            pp_tix_a = float(pp_tix_val) if has_pp else None
-            pp_cash_a = float(pp_cash_val) if has_pp else None
-            pp_gap_a = (pp_cash_a - pp_tix_a) if has_pp else None
-            pp_tix_h = (100.0 - pp_tix_a) if has_pp else None
-            pp_cash_h = (100.0 - pp_cash_a) if has_pp else None
-            pp_gap_h = (pp_cash_h - pp_tix_h) if has_pp else None
 
             ci_tix_val = (ci_src["tickets"] if ci_src and ci_src.get("tickets") is not None else raw.get("tickets_circa_ml"))
             ci_cash_val = (ci_src["cash"] if ci_src and ci_src.get("cash") is not None else raw.get("cash_circa_ml"))
@@ -3170,30 +3164,17 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             win_side = ml_m.get("winning_side")
 
             sides_to_check = [
-                ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h, pp_cash_h, pp_tix_h, pp_gap_h, ci_gap_h, sb_gap_h, lm_ml),
-                ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a, pp_cash_a, pp_tix_a, pp_gap_a, ci_gap_a, sb_gap_a, -lm_ml),
+                ("home", h_odds, pk_cash_h, pk_tix_h, pk_gap_h, dk_cash_h, dk_tix_h, dk_gap_h, ci_gap_h, sb_gap_h, lm_ml),
+                ("away", a_odds, pk_cash_a, pk_tix_a, pk_gap_a, dk_cash_a, dk_tix_a, dk_gap_a, ci_gap_a, sb_gap_a, -lm_ml),
             ]
 
-            for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap, pp_cash, pp_tix, pp_gap, ci_gap, sb_gap, side_lm in sides_to_check:
+            for side, odds, pk_cash, pk_tix, pk_gap, dk_cash, dk_tix, dk_gap, ci_gap, sb_gap, side_lm in sides_to_check:
                 leaf_id = None
                 leaf_type = ""
                 leaf_title = ""
                 badge_text = ""
                 leaf_badge = ""
                 is_pp_play = False
-
-                active_gaps = []
-                if has_pk:
-                    active_gaps.append(pk_gap)
-                if has_dk:
-                    active_gaps.append(dk_gap)
-                if has_pp and pp_gap is not None:
-                    active_gaps.append(pp_gap)
-                if ci_gap is not None:
-                    active_gaps.append(ci_gap)
-                if sb_gap is not None:
-                    active_gaps.append(sb_gap)
-                books_pos = sum(1 for g in active_gaps if g > 0)
 
                 # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
                 if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
@@ -3210,33 +3191,6 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     leaf_title = "DK Public Fade Dog"
                     leaf_badge = "🌳 🎾 Public Fade Dog"
                     badge_text = "🌳 🎾 DK Public Fade Dog (71% Win, +72% ROI)"
-
-                # Rule 6: Competitive ML (-200..+200) Pikkit Cash vs PlayerProps Tickets (75.5% Win, +59.1% ROI)
-                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and (pk_cash - pp_tix) >= 15.0 and books_pos >= 2:
-                    leaf_id = "PP_Ten_SharpVsRetail"
-                    leaf_type = "fade"
-                    leaf_title = "Tennis Pikkit Cash vs PlayerProps Public ML"
-                    leaf_badge = "🌳 🎾 PK vs PP Public ML"
-                    badge_text = "🌳 🎾 PK vs PP Public ML (76% Win, +59% ROI)"
-                    is_pp_play = True
-
-                # Rule 7: Competitive ML (-200..+200) PlayerProps + Pikkit Sharp (74.6% Win, +55.6% ROI)
-                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and pp_gap >= 15.0 and pk_gap >= 5.0:
-                    leaf_id = "PP_Ten_DualSharp"
-                    leaf_type = "steam"
-                    leaf_title = "Tennis PlayerProps + Pikkit Sharp ML"
-                    leaf_badge = "🌳 🎾 PP+PK Sharp ML"
-                    badge_text = "🌳 🎾 PP+PK Sharp ML (75% Win, +56% ROI)"
-                    is_pp_play = True
-
-                # Rule 8: Competitive ML (-200..+200) PlayerProps Public Fade (72.6% Win, +74.5% ROI)
-                elif odds is not None and (-200 <= odds <= 200) and has_pp and has_pk and pp_tix <= 35.0 and pk_gap >= 10.0:
-                    leaf_id = "PP_Ten_PublicFade"
-                    leaf_type = "fade"
-                    leaf_title = "Tennis PlayerProps Public Fade ML"
-                    leaf_badge = "🌳 🎾 PP Public Fade ML"
-                    badge_text = "🌳 🎾 PP Public Fade ML (73% Win, +75% ROI)"
-                    is_pp_play = True
 
                 # Rule 9: Short Favorite (-200..-101) DK Public Fade + Pikkit Sharp (75.8% Win, +26.9% ROI)
                 elif odds is not None and (-200 <= odds < 0) and has_dk and has_pk and dk_tix <= 45.0 and pk_gap >= 10.0:
@@ -3459,7 +3413,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
             })
 
     # 🎯 PLAYERPROPS MULTI-BOOK DECISION TREE RULES (Point Spreads & Over/Under Totals)
-    if volume >= 30000.0 and not is_nba_pre:
+    if volume >= 30000.0 and not is_nba_pre and not is_tennis and not is_soccer:
         def _get_away_or_over_split(m_obj, raw_tk, raw_ck, src_keys, invert_raw=False):
             t_v = raw.get(raw_tk) if (isinstance(raw, dict) and raw.get(raw_tk) is not None) else row.get(raw_tk)
             c_v = raw.get(raw_ck) if (isinstance(raw, dict) and raw.get(raw_ck) is not None) else row.get(raw_ck)

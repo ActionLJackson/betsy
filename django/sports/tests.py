@@ -1350,7 +1350,7 @@ class AutomatedAlertTests(SimpleTestCase):
         self.assertEqual(pp_tot["recommended_pick"], "over")
         self.assertTrue(pp_tot.get("is_pp_dt"))
 
-        # Test Competitive Tennis Moneyline (-200..+200) Symmetrized PlayerProps Rule
+        # Verify PlayerProps data does not show up on Tennis or Soccer games
         ten_pp_ml_game = {
             "id": 9904,
             "sport": "TEN",
@@ -1361,21 +1361,34 @@ class AutomatedAlertTests(SimpleTestCase):
                 "id": 9904,
                 "sport": "TEN",
                 "total_wagered_pk": 55000.0,
-                "close_ml_pk": -135.0,  # Home -135, Away ~+122 (both inside -200..+200)
-                # Home has Pikkit ML tix=45%, cash=65% (gap=+20%), PlayerProps Away tix=70%, cash=65% (so Home PP tix=30%, cash=35%, gap=+5%)
-                # Home pk_cash (65) - pp_tix (30) = +35 >= 15, books_pos >= 2 -> PP_Ten_SharpVsRetail on "home"
+                "close_ml_pk": -135.0,
                 "tickets_pk_ml": 45.0,
                 "cash_pk_ml": 65.0,
                 "tickets_pp_ml": 70.0,
                 "cash_pp_ml": 65.0,
             },
         }
+        norm_ten = normalize_board_row(ten_pp_ml_game["raw"])
+        for mkt in norm_ten["markets"]:
+            self.assertNotIn("pp", [s["key"] for s in mkt["sources"]])
         res_ten_pp = evaluate_decision_tree_game(ten_pp_ml_game)
-        self.assertTrue(res_ten_pp["qualifies"])
-        self.assertEqual(res_ten_pp["plays"][0]["leaf_id"], "PP_Ten_SharpVsRetail")
-        self.assertEqual(res_ten_pp["plays"][0]["recommended_pick"], "home")
-        self.assertTrue(res_ten_pp["plays"][0].get("is_tennis_dt"))
-        self.assertTrue(res_ten_pp["plays"][0].get("is_pp_dt"))
+        self.assertFalse(res_ten_pp["qualifies"])
+
+        soc_pp_game = {
+            "id": 9905,
+            "sport": "SOC",
+            "away_team": "Arsenal",
+            "home_team": "Chelsea",
+            "tickets_dk_ml": 40.0,
+            "cash_dk_ml": 55.0,
+            "tickets_pp_ml": 25.0,
+            "cash_pp_ml": 80.0,
+            "tickets_pp_t": 30.0,
+            "cash_pp_t": 75.0,
+        }
+        norm_soc = normalize_board_row(soc_pp_game)
+        for mkt in norm_soc["markets"]:
+            self.assertNotIn("pp", [s["key"] for s in mkt["sources"]])
 
     def test_playerprops_market_splits_extraction_v2_markets_format(self):
         sys.path.insert(0, str(settings.BASE_DIR.parent))
@@ -3712,7 +3725,7 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertContains(response, "PlayerProps 2x-Symmetrized Multi-Book Models")
         self.assertContains(response, "🌳 🎯 NBA PK vs PP Public")
         self.assertContains(response, "🌳 🎯 NBA PP+PK Total")
-        self.assertContains(response, "🌳 🎾 PK vs PP Public ML")
+        self.assertNotContains(response, "🌳 🎾 PK vs PP Public ML")
 
     @patch("gemini.gemini_summary.summarize_analyses", return_value="• High-level wrestling control edge noted.\n• Best expression is ML.")
     def test_ai_summary_generation_and_persistence(self, mock_summary):

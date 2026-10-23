@@ -3619,76 +3619,7 @@ def _build_pp_decision_tree_leaves(sanitize_for_public=False):
         },
     ]
 
-    pp_tennis_ml_leaves = [
-        {
-            "leaf_id": "PP_Ten_SharpVsRetail",
-            "badge": "🌳 🎾 PK vs PP Public ML",
-            "title": "Tennis Pikkit Cash vs PlayerProps Public ML",
-            "type": "fade",
-            "sport": "Tennis (ATP, WTA, Grand Slams)",
-            "markets": "Moneyline (-200 to +200)",
-            "win_rate": 75.5,
-            "record": "194W - 63L",
-            "plays_count": 257,
-            "net_units": 173.80,
-            "roi": 59.1,
-            "mean_odds": "+33.0",
-            "rules": [
-                "Competitive Tennis Moneyline Odds between -200 and +200",
-                "Pikkit Cash % - PlayerProps Ticket % >= +15.0%",
-                "At least 2 Books Show Positive Sharp Gap (Cash % > Ticket %)",
-                "2x Flipped Symmetrized Check: Away 73.3% (+54.2% ROI) | Home 77.3% (+63.3% ROI)",
-            ],
-            "description": "Symmetrized competitive Tennis Moneyline rule (-200 to +200) where verified Pikkit money exceeds PlayerProps recreational ticket share by 15%+ with multi-book positive sharp gap.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
-        },
-        {
-            "leaf_id": "PP_Ten_DualSharp",
-            "badge": "🌳 🎾 PP+PK Sharp ML",
-            "title": "Tennis PlayerProps + Pikkit Sharp ML",
-            "type": "steam",
-            "sport": "Tennis (ATP, WTA, Grand Slams)",
-            "markets": "Moneyline (-200 to +200)",
-            "win_rate": 74.6,
-            "record": "103W - 35L",
-            "plays_count": 138,
-            "net_units": 86.00,
-            "roi": 55.6,
-            "mean_odds": "+23.0",
-            "rules": [
-                "Competitive Tennis Moneyline Odds between -200 and +200",
-                "PlayerProps Sharp Gap >= +15.0% (PP Cash % - PP Ticket % >= 15%)",
-                "Pikkit Sharp Gap >= +5.0% (PK Cash % - PK Ticket % >= 5%)",
-                "2x Flipped Symmetrized Check: Away 70.6% (+45.6% ROI) | Home 77.0% (+61.6% ROI)",
-            ],
-            "description": "Triggered on competitive Tennis matches (-200 to +200) when big-money handle on both PlayerProps (+15% gap) and Pikkit (+5% gap) simultaneously back the same player.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
-        },
-        {
-            "leaf_id": "PP_Ten_PublicFade",
-            "badge": "🌳 🎾 PP Public Fade ML",
-            "title": "Tennis PlayerProps Public Fade ML",
-            "type": "fade",
-            "sport": "Tennis (ATP, WTA, Grand Slams)",
-            "markets": "Moneyline (-200 to +200)",
-            "win_rate": 72.6,
-            "record": "98W - 37L",
-            "plays_count": 135,
-            "net_units": 103.60,
-            "roi": 74.5,
-            "mean_odds": "+120.0",
-            "rules": [
-                "Competitive Tennis Moneyline Odds between -200 and +200",
-                "PlayerProps Tickets <= 35.0% (Retail >= 65% on Opponent)",
-                "Pikkit Sharp Gap >= +10.0% (PK Cash % - PK Ticket % >= 10%)",
-                "2x Flipped Symmetrized Check: Away 70.7% (+73.1% ROI) | Home 74.0% (+75.6% ROI)",
-            ],
-            "description": "Fades heavy 65%+ recreational public ticket concentration on PlayerProps in competitive (-200 to +200) Tennis matches when Pikkit sharp handle diverges by +10%+ on the contrarian player.",
-            "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
-        },
-    ]
-
-    all_pp_leaves = pp_spread_leaves + pp_total_leaves + pp_tennis_ml_leaves
+    all_pp_leaves = pp_spread_leaves + pp_total_leaves
     if sanitize_for_public:
         sanitized = []
         for leaf in all_pp_leaves:
