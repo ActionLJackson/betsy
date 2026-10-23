@@ -449,6 +449,11 @@ def generate_markdown(context):
     if not context:
         return "No splits data found."
 
+    sport = (context.get("sport") or "").upper().strip()
+    is_tennis = any(t in sport for t in ("TEN", "TENNIS")) or sport.startswith("TEN")
+    is_soccer = sport in ("SOC", "SOCCER") or sport.startswith("SOC")
+    is_ten_or_soc = is_tennis or is_soccer
+
     dk_spread = split_values(context["tickets_dk"], context["cash_dk"])
     dk_total = split_values(context["tickets_dk_t"], context["cash_dk_t"])
     dk_ml = split_values(context["tickets_dk_ml"], context["cash_dk_ml"])
@@ -482,13 +487,31 @@ def generate_markdown(context):
         f"| Circa | {format_split_cell(circa_spread)} | {format_split_cell(circa_total)} | {format_split_cell(circa_ml)} |",
         f"| Pikkit | {format_split_cell(pikkit_spread)} | {format_split_cell(pikkit_total)} | {format_split_cell(pikkit_ml)} |",
         f"| SportsBettingDime | {format_split_cell(sbd_spread)} | {format_split_cell(sbd_total)} | {format_split_cell(sbd_ml)} |",
-        f"| Combined gap | {combined_gap((dk_spread, circa_spread, pikkit_spread, sbd_spread))} | {combined_gap((dk_total, circa_total, pikkit_total, sbd_total))} | {combined_gap((dk_ml, circa_ml, pikkit_ml, sbd_ml))} |",
+    ]
+
+    if not is_ten_or_soc:
+        pp_spread = split_values(context.get("tickets_pp"), context.get("cash_pp"))
+        pp_total = split_values(context.get("tickets_pp_t"), context.get("cash_pp_t"))
+        pp_ml = split_values(context.get("tickets_pp_ml"), context.get("cash_pp_ml"))
+        md.append(
+            f"| PlayerProps | {format_split_cell(pp_spread)} | {format_split_cell(pp_total)} | {format_split_cell(pp_ml)} |"
+        )
+        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread, pp_spread)
+        total_sources = (dk_total, circa_total, pikkit_total, sbd_total, pp_total)
+        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml, pp_ml)
+    else:
+        spread_sources = (dk_spread, circa_spread, pikkit_spread, sbd_spread)
+        total_sources = (dk_total, circa_total, pikkit_total, sbd_total)
+        ml_sources = (dk_ml, circa_ml, pikkit_ml, sbd_ml)
+
+    md.extend([
+        f"| Combined gap | {combined_gap(spread_sources)} | {combined_gap(total_sources)} | {combined_gap(ml_sources)} |",
         "",
         f"DK lines: spread {format_line(context['line_spread_dk'])}, total {format_line(context['line_total_dk'])}, ML {format_line(context['line_moneyline_dk'])}.",
         f"Pikkit home/current lines: spread {format_line(context['close_spread_pk'])}, total {format_line(context['close_total_pk'])}, ML {format_line(context['close_ml_pk'])}.",
         f"Pikkit movement: spread {format_movement(context['lm_spread_change_pk'])}, total {format_movement(context['lm_total_change_pk'])}, ML {format_movement(context['lm_ml_change_pk'])}.",
         f"Pikkit volume: {format_value(context['total_wagered_pk'], '$')} across {format_value(context['num_bets_pk'])} bets.",
-    ]
+    ])
 
     implied_away_tt, implied_home_tt = calculate_implied_team_totals(context)
     if implied_away_tt is not None and implied_home_tt is not None:
