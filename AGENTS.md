@@ -25,6 +25,22 @@
   `{{resolve:secretsmanager:secret-id:SecretString:json-key}}` with
   `asm-exec` so the secret resolves at runtime without entering context.
 
+# Execution Environments, Python Virtualenvs & PostgreSQL
+
+## 1. Remote Host (`betsy` Lightsail Instance)
+- **Virtualenv Path**: The dedicated virtual environment on `betsy` is **ALWAYS** at `/home/ubuntu/git/betsy/.venv/bin/python`.
+- **CRITICAL**: **NEVER** run bare system `python3` or `/usr/bin/python3` on `betsy`! System Python lacks installed project dependencies (`psycopg2`, `requests`, `bs4`, `selenium`, etc.).
+- When running commands via SSH on `betsy`:
+  `ssh betsy "/home/ubuntu/git/betsy/.venv/bin/python /home/ubuntu/git/betsy/<script_name>.py ..."`
+- Remote PostgreSQL runs locally on `betsy` at port 5432, database `sports`, user `postgres`.
+
+## 2. Local Host (Mac Development Workspace)
+- **Repo Directory**: `/Users/joe/git/betsy`
+- **Python / DB Driver**: Uses Python 3 with `psycopg2` / `psycopg2-binary`.
+- **Database Connection**: `SPORTS_DB_DSN="dbname='sports' user='postgres' host='localhost' port='5432'"`
+
+---
+
 # Betsy Operations & System Health Guidance
 
 - When the user asks "How's betsy doing?", "Check betsy status", or asks about system health, performance, late alerts, or cron pipeline status:
@@ -38,7 +54,44 @@
     4. **Web Endpoint Health & Latency**.
     5. **Actionable Recommendations** for any active bottlenecks.
 
-# Database Schema & Game Ingestion Rules
+---
+
+# Orchestration Architecture & Cron Pipeline
+
+`run_all.py` orchestrates Betsy's background processing:
+
+## 1. Morning Seeding Routine (7:00 AM - 7:15 AM EST or `--force-morning`)
+- `bootstrap_dk_circa_tabs.py`: Refreshes main DK & Circa browser tabs, seeds games from view=all Other Leagues, Soccer, Tennis.
+- `pikkit_get_today.py`: Pulls today's Pikkit events and links them.
+- Morning housekeeping: `pikkit_backfill_search.py`, `archive_unlinked_tennis.py`, `archive_splits.py`.
+- Morning scoring finalization & grading: `update_live_scores.py --yesterday`.
+- Morning alerts recap: `morning_alert_summary.py`.
+
+## 2. 15-Minute Periodic Tasks (Run Concurrently in Parallel)
+- `update_game_start_times.py`: Syncs start times from primary book feeds.
+- `update_dk_circa_browser.py`: Canonical DK & Circa handle and ticket percentages.
+- `monitor_sbd_all.py`: SportsBettingDime consensus splits and SBD IDs.
+- `update_playerprops_splits.py --days 3`: PlayerProps.ai public splits and 12:00 AM start time resolver.
+- `update_sicscore_gametime.py`: Team health grades and SICScore injury metrics.
+- `update_live_scores.py --only-started`: Live scores, statuses, and live in-play betting alerts.
+- `monitor_jd.py`: JD consensus signal monitoring.
+- Background asynchronous jobs: `pikkit_refresh_event.py`, `get_rxforum.py`.
+
+## 3. End-of-Cycle
+- `check_starting_soon_alerts.py`: Evaluates model predictions and decision trees for upcoming games (<45 min to kickoff).
+
+---
+
+# Start Date Rules & 12:00 AM (`00:00:00`) Placeholder Resolution
+
+1. **12:00 AM is a Placeholder, Not a Real Kickoff**:
+   - When games are initially ingested from DraftKings or VSiN before official match times are announced, `date` is set to `YYYY-MM-DD 00:00:00` (12:00 AM midnight) and `start_time_confirmed = FALSE`.
+   - Professional and college matches virtually never start at midnight Eastern. Any match with `date::time = '00:00:00'` or `start_time_confirmed IS NOT TRUE` is considered to have a **missing/unconfirmed start time**.
+2. **Auto-Resolution by Data Ingestion Pipelines**:
+   - Any pipeline (`update_playerprops_splits.py`, `update_game_start_times.py`, `update_live_scores.py`, `pikkit_probe_event_range.py`) that matches a game and receives a verified non-midnight start time (`game_time::time != '00:00:00'`) **MUST**:
+     1. Update `date = verified_game_time`.
+     2. Set `start_time_confirmed = TRUE`.
+   - Never overwrite an already confirmed, non-midnight start time (`start_time_confirmed IS TRUE`) unless explicitly instructed or handling official schedule delays.
 
 ## Golden Ingestion Rule
 1. **Single Source of Truth for New Games**:
@@ -112,6 +165,10 @@ Stores all scheduled, live, and final matches along with betting splits, odds, j
   - `tickets_sbd` (numeric %), `cash_sbd` (numeric %)
   - `tickets_sbd_ml` (numeric %), `cash_sbd_ml` (numeric %)
   - `tickets_sbd_t` (numeric %), `cash_sbd_t` (numeric %)
+* **PlayerProps.ai Splits & Start Time Resolver**:
+  - Populated every 15 min via `update_playerprops_splits.py --days 3`.
+  - Splits: `tickets_pp` (int %), `cash_pp` (int %), `tickets_pp_ml` (int %), `cash_pp_ml` (int %), `tickets_pp_t` (int %), `cash_pp_t` (int %)
+  - Auto-resolves unconfirmed `12:00 AM` (`00:00:00`) start dates to verified match times (`date = verified_time`, `start_time_confirmed = TRUE`).
 * **Generic Juice & Live Odds**:
   - `juice_spread`, `juice_total`, `juice_moneyline` (int)
   - `live_spread` (float), `live_spread_juice` (int), `live_total` (float), `live_total_juice` (int), `live_moneyline` (float)

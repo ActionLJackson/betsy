@@ -477,17 +477,13 @@ def match_and_prepare_updates(
     """
     Matches PlayerProps events against preloaded sports.data and sports.tennis rows.
     Returns (data_updates, tennis_updates, unmatched_count).
-    Each update tuple is: (id, cash_pp, tickets_pp, cash_pp_t, tickets_pp_t, cash_pp_ml, tickets_pp_ml)
+    Each update tuple is: (id, cash_pp, tickets_pp, cash_pp_t, tickets_pp_t, cash_pp_ml, tickets_pp_ml, new_date)
     """
     data_updates_by_id: dict[int, tuple] = {}
     tennis_updates_by_id: dict[int, tuple] = {}
     unmatched = 0
 
     for ev in events:
-        splits = extract_market_splits(ev)
-        if not splits:
-            continue
-
         raw_date_str = ev.get("date")
         if not raw_date_str:
             continue
@@ -507,6 +503,8 @@ def match_and_prepare_updates(
         pp_away, pp_home = extract_away_home_teams(ev)
         if not pp_away or not pp_home:
             continue
+
+        splits = extract_market_splits(ev)
 
         away_exact, away_alnum = expand_team_aliases(pp_away, board_sport, ev.get("league") or "", translations)
         home_exact, home_alnum = expand_team_aliases(pp_home, board_sport, ev.get("league") or "", translations)
@@ -570,34 +568,76 @@ def match_and_prepare_updates(
             unmatched += 1
             continue
 
-        # Orient splits to match sports.data convention (Away team % for spread/ML, Over % for total)
-        if is_inverted:
-            tickets_pp = splits["sp_home_tix"]
-            cash_pp = splits["sp_home_cash"]
-            tickets_pp_ml = splits["ml_home_tix"]
-            cash_pp_ml = splits["ml_home_cash"]
-        else:
-            tickets_pp = splits["sp_away_tix"]
-            cash_pp = splits["sp_away_cash"]
-            tickets_pp_ml = splits["ml_away_tix"]
-            cash_pp_ml = splits["ml_away_cash"]
-
-        tickets_pp_t = splits["tot_over_tix"]
-        cash_pp_t = splits["tot_over_cash"]
-
-        upd_tuple = (
-            matched_row["id"],
-            cash_pp,
-            tickets_pp,
-            cash_pp_t,
-            tickets_pp_t,
-            cash_pp_ml,
-            tickets_pp_ml,
+        # Check if matched DB game is missing an accurate start time (set to 12:00 AM placeholder or unconfirmed)
+        needs_start_time = (
+            matched_row["date"].time() == dtime(0, 0)
+            or not matched_row.get("start_time_confirmed")
         )
-        if matched_row["table"] == "tennis":
-            tennis_updates_by_id[matched_row["id"]] = upd_tuple
+        new_date = None
+        if needs_start_time and ev_naive_et and ev_naive_et.time() != dtime(0, 0):
+            new_date = ev_naive_et
+            # Update local matched_row representation in case another event references it
+            matched_row["date"] = ev_naive_et
+            matched_row["start_time_confirmed"] = True
+
+        # Orient splits to match sports.data convention (Away team % for spread/ML, Over % for total)
+        if splits is not None:
+            if is_inverted:
+                tickets_pp = splits["sp_home_tix"]
+                cash_pp = splits["sp_home_cash"]
+                tickets_pp_ml = splits["ml_home_tix"]
+                cash_pp_ml = splits["ml_home_cash"]
+            else:
+                tickets_pp = splits["sp_away_tix"]
+                cash_pp = splits["sp_away_cash"]
+                tickets_pp_ml = splits["ml_away_tix"]
+                cash_pp_ml = splits["ml_away_cash"]
+
+            tickets_pp_t = splits["tot_over_tix"]
+            cash_pp_t = splits["tot_over_cash"]
         else:
-            data_updates_by_id[matched_row["id"]] = upd_tuple
+            tickets_pp = None
+            cash_pp = None
+            tickets_pp_ml = None
+            cash_pp_ml = None
+            tickets_pp_t = None
+            cash_pp_t = None
+
+        if splits is None and new_date is None:
+            continue
+
+        target_dict = tennis_updates_by_id if matched_row["table"] == "tennis" else data_updates_by_id
+        existing = target_dict.get(matched_row["id"])
+        if existing:
+            merged_cash_pp = cash_pp if cash_pp is not None else existing[1]
+            merged_tickets_pp = tickets_pp if tickets_pp is not None else existing[2]
+            merged_cash_pp_t = cash_pp_t if cash_pp_t is not None else existing[3]
+            merged_tickets_pp_t = tickets_pp_t if tickets_pp_t is not None else existing[4]
+            merged_cash_pp_ml = cash_pp_ml if cash_pp_ml is not None else existing[5]
+            merged_tickets_pp_ml = tickets_pp_ml if tickets_pp_ml is not None else existing[6]
+            merged_new_date = new_date if new_date is not None else existing[7]
+            upd_tuple = (
+                matched_row["id"],
+                merged_cash_pp,
+                merged_tickets_pp,
+                merged_cash_pp_t,
+                merged_tickets_pp_t,
+                merged_cash_pp_ml,
+                merged_tickets_pp_ml,
+                merged_new_date,
+            )
+        else:
+            upd_tuple = (
+                matched_row["id"],
+                cash_pp,
+                tickets_pp,
+                cash_pp_t,
+                tickets_pp_t,
+                cash_pp_ml,
+                tickets_pp_ml,
+                new_date,
+            )
+        target_dict[matched_row["id"]] = upd_tuple
 
     return list(data_updates_by_id.values()), list(tennis_updates_by_id.values()), unmatched
 
@@ -612,13 +652,17 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
     for tbl in ("data", "tennis"):
         cursor.execute(
             f"""
-            SELECT id, sport, date, away_team, home_team, dk_id
+            SELECT id, sport, date, away_team, home_team, dk_id, start_time_confirmed
             FROM sports.{tbl}
-            WHERE date >= %s AND date < %s
+            WHERE (date >= %s AND date < %s)
+               OR (date >= CURRENT_DATE - INTERVAL '1 day'
+                   AND date <= CURRENT_DATE + INTERVAL '7 days'
+                   AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)
+                   AND is_final IS NOT TRUE)
             """,
             (q_start, q_end + timedelta(days=1)),
         )
-        for gid, sport, dt_val, away_t, home_t, dk_id in cursor.fetchall():
+        for gid, sport, dt_val, away_t, home_t, dk_id, st_conf in cursor.fetchall():
             if not dt_val:
                 continue
             gdate = dt_val.date() if isinstance(dt_val, datetime) else dt_val
@@ -629,6 +673,7 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
                 "sport_upper": (sport or "").strip().upper(),
                 "date": dt_val if isinstance(dt_val, datetime) else datetime.combine(gdate, dtime(0, 0)),
                 "game_date": gdate,
+                "start_time_confirmed": bool(st_conf),
                 "away_team": away_t or "",
                 "home_team": home_t or "",
                 "away_alnum": norm_alnum(away_t or ""),
@@ -644,9 +689,9 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
     return by_date, by_dk_suffix
 
 
-def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> int:
+def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> tuple[int, int]:
     if not updates:
-        return 0
+        return 0, 0
     sql = f"""
         UPDATE sports.{table_name} AS target
         SET cash_pp = COALESCE(v.cash_pp, target.cash_pp),
@@ -655,6 +700,18 @@ def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> int:
             tickets_pp_t = COALESCE(v.tickets_pp_t, target.tickets_pp_t),
             cash_pp_ml = COALESCE(v.cash_pp_ml, target.cash_pp_ml),
             tickets_pp_ml = COALESCE(v.tickets_pp_ml, target.tickets_pp_ml),
+            date = CASE
+                WHEN v.new_date IS NOT NULL
+                     AND (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
+                THEN v.new_date
+                ELSE target.date
+            END,
+            start_time_confirmed = CASE
+                WHEN v.new_date IS NOT NULL
+                     AND (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
+                THEN TRUE
+                ELSE target.start_time_confirmed
+            END,
             modified_at = CURRENT_TIMESTAMP
         FROM (VALUES %s) AS v(
             id,
@@ -663,13 +720,64 @@ def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> int:
             cash_pp_t,
             tickets_pp_t,
             cash_pp_ml,
-            tickets_pp_ml
+            tickets_pp_ml,
+            new_date
         )
         WHERE target.id = v.id
     """
-    template = "(%s::int, %s::int, %s::int, %s::int, %s::int, %s::int, %s::int)"
-    psycopg2.extras.execute_values(cursor, sql, updates, template=template, page_size=500)
-    return len(updates)
+    template = "(%s::int, %s::int, %s::int, %s::int, %s::int, %s::int, %s::int, %s::timestamp)"
+    try:
+        psycopg2.extras.execute_values(cursor, sql, updates, template=template, page_size=500)
+    except Exception as exc:
+        cursor.connection.rollback()
+        print(f"Warning: batch update failed for sports.{table_name} ({exc}); falling back to row-by-row...", file=sys.stderr)
+        single_sql = f"""
+            UPDATE sports.{table_name}
+            SET cash_pp = COALESCE(%s, cash_pp),
+                tickets_pp = COALESCE(%s, tickets_pp),
+                cash_pp_t = COALESCE(%s, cash_pp_t),
+                tickets_pp_t = COALESCE(%s, tickets_pp_t),
+                cash_pp_ml = COALESCE(%s, cash_pp_ml),
+                tickets_pp_ml = COALESCE(%s, tickets_pp_ml),
+                date = CASE
+                    WHEN %s::timestamp IS NOT NULL
+                         AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)
+                    THEN %s::timestamp
+                    ELSE date
+                END,
+                start_time_confirmed = CASE
+                    WHEN %s::timestamp IS NOT NULL
+                         AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)
+                    THEN TRUE
+                    ELSE start_time_confirmed
+                END,
+                modified_at = CURRENT_TIMESTAMP
+            WHERE id = %s;
+        """
+        fallback_sql_no_date = f"""
+            UPDATE sports.{table_name}
+            SET cash_pp = COALESCE(%s, cash_pp),
+                tickets_pp = COALESCE(%s, tickets_pp),
+                cash_pp_t = COALESCE(%s, cash_pp_t),
+                tickets_pp_t = COALESCE(%s, tickets_pp_t),
+                cash_pp_ml = COALESCE(%s, cash_pp_ml),
+                tickets_pp_ml = COALESCE(%s, tickets_pp_ml),
+                modified_at = CURRENT_TIMESTAMP
+            WHERE id = %s;
+        """
+        for u in updates:
+            gid, c_pp, t_pp, c_pp_t, t_pp_t, c_pp_ml, t_pp_ml, n_dt = u
+            try:
+                cursor.execute(single_sql, (c_pp, t_pp, c_pp_t, t_pp_t, c_pp_ml, t_pp_ml, n_dt, n_dt, n_dt, gid))
+            except Exception:
+                cursor.connection.rollback()
+                try:
+                    cursor.execute(fallback_sql_no_date, (c_pp, t_pp, c_pp_t, t_pp_t, c_pp_ml, t_pp_ml, gid))
+                except Exception:
+                    cursor.connection.rollback()
+
+    times_count = sum(1 for u in updates if u[7] is not None)
+    return len(updates), times_count
 
 
 def pack_combined_archive(cache_dir: Path) -> Path:
@@ -766,19 +874,26 @@ def main() -> int:
             data_updates, tennis_updates, unmatched = match_and_prepare_updates(
                 all_events, db_by_date, db_by_dk, translations
             )
+            times_data_cand = sum(1 for u in data_updates if u[7] is not None)
+            times_tennis_cand = sum(1 for u in tennis_updates if u[7] is not None)
             print(
                 f"[playerprops] Matched {len(data_updates)} sports.data row(s) and "
-                f"{len(tennis_updates)} sports.tennis row(s) ({unmatched} non-board/unmatched events)."
+                f"{len(tennis_updates)} sports.tennis row(s) ({unmatched} non-board/unmatched events; "
+                f"{times_data_cand + times_tennis_cand} with 12:00 AM placeholder times to resolve)."
             )
 
             if args.dry_run:
                 for u in data_updates[:15]:
-                    print(f"  [dry-run sports.data] id={u[0]} spread={u[2]}/{u[1]} total={u[4]}/{u[3]} ml={u[6]}/{u[5]}")
+                    dt_info = f" new_date={u[7]}" if u[7] else ""
+                    print(f"  [dry-run sports.data] id={u[0]} spread={u[2]}/{u[1]} total={u[4]}/{u[3]} ml={u[6]}/{u[5]}{dt_info}")
                 return 0
 
-            updated_data = apply_batch_updates(cur, "data", data_updates)
-            updated_tennis = apply_batch_updates(cur, "tennis", tennis_updates)
-            print(f"[playerprops] Successfully updated {updated_data} row(s) in sports.data and {updated_tennis} row(s) in sports.tennis.")
+            updated_data, times_data = apply_batch_updates(cur, "data", data_updates)
+            updated_tennis, times_tennis = apply_batch_updates(cur, "tennis", tennis_updates)
+            print(
+                f"[playerprops] Successfully updated {updated_data} row(s) in sports.data and {updated_tennis} row(s) in sports.tennis "
+                f"({times_data + times_tennis} start times confirmed/resolved from 12:00 AM)."
+            )
     finally:
         conn.close()
 

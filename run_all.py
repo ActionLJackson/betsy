@@ -426,6 +426,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "monitor_jd.log",
         })
 
+    nba_live_scanner_script = os.path.join(repo_dir, "betsy_nba_live_scanner.py")
+    if os.path.exists(nba_live_scanner_script):
+        nba_scanner_cmd = [sys.executable, "-u", nba_live_scanner_script]
+        if dry_run:
+            nba_scanner_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "NBA Shot Quality Luck & Rotation Live Edge Scanner",
+            "cmd": nba_scanner_cmd,
+            "log": "betsy_nba_live_scanner.log",
+        })
+
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)
     print("All parallel primary monitor tasks completed.")

@@ -350,6 +350,12 @@ def parse_alert_line(line):
         "🌳 🎯 DECISION TREE ALERT:",
         "🎯 DECISION TREE ALERT!:",
         "🎯 DECISION TREE ALERT:",
+        "🌳 🏀 NBA ALERT!:",
+        "🌳 🏀 NBA ALERT:",
+        "🏀 NBA ALERT!:",
+        "🏀 NBA ALERT:",
+        "NBA ALERT!:",
+        "NBA ALERT:",
         "🌳 🏀 NBA PRESEASON ALERT!:",
         "🌳 🏀 NBA PRESEASON ALERT:",
         "🏀 NBA PRESEASON ALERT!:",
@@ -364,6 +370,16 @@ def parse_alert_line(line):
         "📢 MANUAL ANALYSIS:",
         "MANUAL ANALYSIS!:",
         "MANUAL ANALYSIS:",
+        "🎯 SHOT QUALITY & ROTATION LIVE EDGE!:",
+        "🎯 SHOT QUALITY & ROTATION LIVE EDGE:",
+        "⚡ SHOT QUALITY & ROTATION LIVE EDGE!:",
+        "⚡ SHOT QUALITY & ROTATION LIVE EDGE:",
+        "SHOT QUALITY & ROTATION LIVE EDGE!:",
+        "SHOT QUALITY & ROTATION LIVE EDGE:",
+        "⚡ LIVE BETTING OPPORTUNITY!:",
+        "⚡ LIVE BETTING OPPORTUNITY:",
+        "LIVE BETTING OPPORTUNITY!:",
+        "LIVE BETTING OPPORTUNITY:",
         "30 MIN WARNING:",
         "20 MIN WARNING:",
         "MORNING REPORT:",
@@ -374,7 +390,7 @@ def parse_alert_line(line):
 
     # Strip any dynamic emoji/word combination prefix ending in ALERT!:, ALERT:, WARNING:, REPORT:, or ANALYSIS:
     cleaned = re.sub(
-        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|NBA\s+PRESEASON\s+ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS)!\s*:\s*",
+        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|NBA\s+(?:PRESEASON\s+)?ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS|LIVE\s+BETTING\s+OPPORTUNITY(?:\s+ALERT)?|SHOT\s+QUALITY(?:\s+LUCK)?\s*(?:&|AND)?\s*(?:STARTER\s+)?ROTATION\s+LIVE(?:\s+BETTING)?\s+EDGE)!?\s*:\s*",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -388,6 +404,12 @@ def parse_alert_line(line):
         "instruction": "",
         "rotation": "",
         "matchup": "",
+        "live_score": "",
+        "pregame_line": "",
+        "live_odds": "",
+        "shooting_luck": "",
+        "starter_rotation": "",
+        "bovada_url": "",
         "cash": "",
         "spread_cash": "",
         "total_cash": "",
@@ -421,21 +443,21 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
     )
 
     side_match = re.match(
-        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     total_match = re.match(
-        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
@@ -477,6 +499,10 @@ def parse_alert_line(line):
     patterns = {
         "matchup": r"\bmatchup:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "live_score": r"\blive_score:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "pregame_line": r"\bpregame_line:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "live_odds": r"\blive_odds:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "shooting_luck": r"\bshooting_luck:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "starter_rotation": r"\bstarter_rotation:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "cash": r"(?<!spread )(?<!total )\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
@@ -496,6 +522,7 @@ def parse_alert_line(line):
         "super_ai_score": r"\b(?:super_ai_score|super_grok_fable_score|super_grok_fable_avg_score|super_score):\s*(?P<value>\S+)",
         "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
+        "bovada_url": r"\bbovada_url:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "dk_pct": r"\bdk%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "circa_pct": r"\bcirca_t%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -584,6 +611,14 @@ def format_alert_card_text(pick):
 
     if pick.get("live_score"):
         lines.append(f"*Live Score:* {slack_escape(pick['live_score'])}")
+    if pick.get("pregame_line"):
+        lines.append(f"*Pregame Line:* {slack_escape(pick['pregame_line'])}")
+    if pick.get("live_odds"):
+        lines.append(f"*Live Odds:* {slack_escape(pick['live_odds'])}")
+    if pick.get("shooting_luck"):
+        lines.append(f"*Shot Quality & Luck:* {slack_escape(pick['shooting_luck'])}")
+    if pick.get("starter_rotation"):
+        lines.append(f"*Starter Rotation:* {slack_escape(pick['starter_rotation'])}")
     if pick.get("threshold"):
         th_val = format_threshold_link(pick["threshold"])
         lines.append(f"*Threshold:* {slack_escape(th_val)}")
@@ -675,6 +710,8 @@ def build_pick_fields(pick):
             fields.append(field_mrkdwn(f"*{label}:* {slack_escape(value)}"))
 
     add_field("Live Score", pick.get("live_score"))
+    add_field("Pregame Line", pick.get("pregame_line"))
+    add_field("Live Odds", pick.get("live_odds"))
     add_field("Comments", pick.get("comments"))
     add_field("Threshold", pick.get("threshold"))
     add_field("Volume", pick.get("volume"))
@@ -804,6 +841,16 @@ def split_alert_message(message):
     body = message.strip()
 
     prefixes = [
+        ("🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("🎯 SHOT QUALITY & ROTATION LIVE EDGE:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("⚡ SHOT QUALITY & ROTATION LIVE EDGE!:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("⚡ SHOT QUALITY & ROTATION LIVE EDGE:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("SHOT QUALITY & ROTATION LIVE EDGE!:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("SHOT QUALITY & ROTATION LIVE EDGE:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
+        ("⚡ LIVE BETTING OPPORTUNITY!:", "⚡ Live Betting Opportunity!"),
+        ("⚡ LIVE BETTING OPPORTUNITY:", "⚡ Live Betting Opportunity"),
+        ("LIVE BETTING OPPORTUNITY!:", "⚡ Live Betting Opportunity!"),
+        ("LIVE BETTING OPPORTUNITY:", "⚡ Live Betting Opportunity"),
         ("⚡ LIVE IN-PLAY ANALYSIS!:", "⚡ Live In-Play Analysis!"),
         ("⚡ LIVE IN-PLAY ANALYSIS:", "⚡ Live In-Play Analysis"),
         ("⚡ LIVE IN-PLAY ALERT!:", "⚡ Live In-Play Alert!"),
@@ -835,13 +882,18 @@ def split_alert_message(message):
         ("🌳 🎯 DECISION TREE ALERT!:", "🌳 🎯 Decision Tree Alert!"),
         ("🌳 🎯 DECISION TREE ALERT:", "🌳 🎯 Decision Tree Alert!"),
         ("🎯 DECISION TREE ALERT!:", "🌳 🎯 Decision Tree Alert!"),
-        ("🎯 DECISION TREE ALERT:", "🌳 🎯 Decision Tree Alert!"),
-        ("🌳 🏀 NBA PRESEASON ALERT!:", "🌳 🏀 NBA Preseason Alert!"),
-        ("🌳 🏀 NBA PRESEASON ALERT:", "🌳 🏀 NBA Preseason Alert!"),
-        ("🏀 NBA PRESEASON ALERT!:", "🌳 🏀 NBA Preseason Alert!"),
-        ("🏀 NBA PRESEASON ALERT:", "🌳 🏀 NBA Preseason Alert!"),
-        ("NBA PRESEASON ALERT!:", "🌳 🏀 NBA Preseason Alert!"),
-        ("NBA PRESEASON ALERT:", "🌳 🏀 NBA Preseason Alert!"),
+        ("🌳 🏀 NBA ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("🌳 🏀 NBA ALERT:", "🌳 🏀 NBA Alert!"),
+        ("🏀 NBA ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("🏀 NBA ALERT:", "🌳 🏀 NBA Alert!"),
+        ("NBA ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("NBA ALERT:", "🌳 🏀 NBA Alert!"),
+        ("🌳 🏀 NBA PRESEASON ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("🌳 🏀 NBA PRESEASON ALERT:", "🌳 🏀 NBA Alert!"),
+        ("🏀 NBA PRESEASON ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("🏀 NBA PRESEASON ALERT:", "🌳 🏀 NBA Alert!"),
+        ("NBA PRESEASON ALERT!:", "🌳 🏀 NBA Alert!"),
+        ("NBA PRESEASON ALERT:", "🌳 🏀 NBA Alert!"),
         ("🌳 DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
         ("🌳 DECISION TREE ALERT:", "🌳 Decision Tree Alert!"),
         ("DECISION TREE ALERT!:", "🌳 Decision Tree Alert!"),
@@ -864,7 +916,7 @@ def split_alert_message(message):
     raw_lines = [line.strip() for line in body.splitlines() if line.strip()]
     lines = []
     for line in raw_lines:
-        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER|🌳|🌲|🏥|🎾|🎯|🏀|NBA\s+PRESEASON|HEALTH|DECISION\s+TREE)', line, re.I)):
+        if lines and (line.startswith("•") or line.startswith("-") or not re.match(r'^(?::[a-z0-9_+-]+:\s*)*(?:\d{1,2}:\d{2}\s+[AP]M|Soon|\d+\s+MIN\s+WARNING|Take|VSiN\s+Pick|📢\s*MANUAL\s*ANALYSIS|⚡\s*LIVE\s*IN-PLAY\s*ANALYSIS|Live\s+In-Play|⚽|SOCCER|🌳|🌲|🏥|🎾|🎯|🏀|NBA\s+ALERT|NBA\s+PRESEASON|HEALTH|DECISION\s+TREE)', line, re.I)):
             lines[-1] += "\n" + line
         else:
             lines.append(line)
@@ -956,23 +1008,39 @@ def stable_alert_mid(pick, line):
     return (digits or "0")[:7]
 
 
-def build_alert_analysis_actions(pick, line, channel_name=None):
+def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False):
     mid = stable_alert_mid(pick, line)
     elements = []
-    if pick.get("url"):
+    if is_live_betting_opportunity or pick.get("bovada_url"):
+        if pick.get("url"):
+            elements.append({
+                "type": "button",
+                "text": {"type": "plain_text", "text": "⚡ Run Game Analysis", "emoji": True},
+                "url": pick["url"],
+                "action_id": f"view_analysis_{mid}",
+                "style": "primary",
+            })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "📊 View Analysis", "emoji": True},
-            "url": pick["url"],
-            "action_id": f"view_analysis_{mid}",
-            "style": "primary",
+            "text": {"type": "plain_text", "text": "🎰 Open on Bovada", "emoji": True},
+            "url": pick.get("bovada_url") or "https://www.bovada.lv/sports",
+            "action_id": f"open_bovada_{mid}",
         })
-    elements.append({
-        "type": "button",
-        "text": {"type": "plain_text", "text": "🎯 Betsy's Picks", "emoji": True},
-        "url": "https://betsy.gpt-bet.com/betsy/betsy-picks/",
-        "action_id": f"view_betsy_picks_{mid}",
-    })
+    else:
+        if pick.get("url"):
+            elements.append({
+                "type": "button",
+                "text": {"type": "plain_text", "text": "📊 View Analysis", "emoji": True},
+                "url": pick["url"],
+                "action_id": f"view_analysis_{mid}",
+                "style": "primary",
+            })
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "🎯 Betsy's Picks", "emoji": True},
+            "url": "https://betsy.gpt-bet.com/betsy/betsy-picks/",
+            "action_id": f"view_betsy_picks_{mid}",
+        })
 
     # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification
     sport_str = (pick.get("sport") or "").upper()
@@ -1045,6 +1113,12 @@ def build_alert_blocks(message, channel_name=None):
     title, lines = split_alert_message(message)
     count = len(lines)
 
+    is_shot_quality_live_edge = bool(
+        re.search(r"\b(?:shot\s*quality(?:\s*luck)?\s*(?:&|and)?\s*(?:starter\s+)?rotation\s*live(?:\s*betting)?\s*edge)\b", message, re.IGNORECASE)
+    )
+    is_live_betting_opportunity = bool(
+        is_shot_quality_live_edge or re.search(r"\b(?:live\s*betting\s*opportunity)\b", message, re.IGNORECASE)
+    )
     is_live_in_play = bool(
         re.search(r"\b(?:live\s*in-?play)\b|⚡", message, re.IGNORECASE)
     )
@@ -1058,8 +1132,8 @@ def build_alert_blocks(message, channel_name=None):
     is_tennis_decision_tree = bool(
         re.search(r"\b(?:tennis\s*decision\s*tree)\b|🎾", message, re.IGNORECASE)
     )
-    is_nba_preseason_dt = bool(
-        re.search(r"\b(?:nba\s*preseason(?:\s*alert|\s*decision\s*tree)?)\b|🏀", message, re.IGNORECASE)
+    is_nba_alert = bool(
+        re.search(r"\b(?:nba(?:\s*preseason)?(?:\s*alert|\s*decision\s*tree)?)\b|🏀", message, re.IGNORECASE)
     )
     is_pp_decision_tree = bool(
         re.search(r"\b(?:playerprops|pp)\b|🎯", message, re.IGNORECASE)
@@ -1075,7 +1149,31 @@ def build_alert_blocks(message, channel_name=None):
     )
 
     blocks = []
-    if is_live_in_play:
+    if is_shot_quality_live_edge:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🎯 🏀 NBA Shot Quality Luck & Starter Rotation Edge",
+                "emoji": True,
+            },
+        })
+    elif is_live_betting_opportunity:
+        if re.search(r"\bNBA\b|🏀", message):
+            opp_header = "⚡ 🏀 NBA Live Betting Opportunity"
+        elif re.search(r"\b(?:TEN|TENNIS|ATP|WTA)\b|🎾", message, re.IGNORECASE):
+            opp_header = "⚡ 🎾 Tennis Live Betting Opportunity"
+        else:
+            opp_header = "⚡ Live Betting Opportunity Alert"
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": opp_header,
+                "emoji": True,
+            },
+        })
+    elif is_live_in_play:
         blocks.append({
             "type": "header",
             "text": {
@@ -1111,12 +1209,12 @@ def build_alert_blocks(message, channel_name=None):
                 "emoji": True,
             },
         })
-    elif is_nba_preseason_dt:
+    elif is_nba_alert:
         blocks.append({
             "type": "header",
             "text": {
                 "type": "plain_text",
-                "text": "🌳 🏀 NBA Preseason Alert",
+                "text": "🌳 🏀 NBA Alert",
                 "emoji": True,
             },
         })
@@ -1218,7 +1316,14 @@ def build_alert_blocks(message, channel_name=None):
                     "text": mrkdwn(f"*⚡ VSiN Picks:*\n{vsin_text}")
                 })
 
-            blocks.append(build_alert_analysis_actions(pick, line, channel_name=channel_name))
+            blocks.append(
+                build_alert_analysis_actions(
+                    pick,
+                    line,
+                    channel_name=channel_name,
+                    is_live_betting_opportunity=is_live_betting_opportunity,
+                )
+            )
         else:
             blocks.append({"type": "section", "text": mrkdwn(slack_escape(line))})
 
@@ -1331,7 +1436,8 @@ def main(argv=None):
         )
     else:
         is_alert_msg = args.alert or (message and any(message.startswith(p) for p in (
-            "🌳", "🌲", "🏥", "🎯", "🏀", "NBA PRESEASON ALERT", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
+            "🌳", "🌲", "🏥", "🎯", "🏀", "⚡", "LIVE BETTING OPPORTUNITY", "LIVE IN-PLAY",
+            "NBA ALERT", "NBA PRESEASON ALERT", "DECISION TREE ALERT", "HEALTH DECISION TREE ALERT", "📢 MANUAL ANALYSIS", "MANUAL ANALYSIS",
             "30 MIN WARNING", "20 MIN WARNING", ":moneybag:", "MORNING REPORT",
             "⚽", "SOCCER ML ALERT", "SOCCER SPREAD ALERT", "SOCCER TOTAL ALERT"
         )))

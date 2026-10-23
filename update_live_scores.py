@@ -437,33 +437,50 @@ class PikkitScoreSource:
         from pikkit_cache import find_cached_response
 
         if event_id not in self.cache:
-            # 1. Check local response cache on disk first
-            cached_data, _ = find_cached_response(str(event_id).strip())
+            # 1. Check local response cache on disk first (only use if final or fresh <180s in-progress)
+            cached_data, cached_path = find_cached_response(str(event_id).strip())
+            use_cached = False
             if cached_data:
+                cached_status = str(((cached_data.get('info') or {}).get('status')) or '').strip().lower()
+                if cached_status in ('closed', 'final', 'finished', 'completed', 'ended'):
+                    use_cached = True
+                elif cached_status in ('live', 'inprogress', 'in_progress', 'in progress', 'halftime') and cached_path and not str(cached_path).startswith('tar://'):
+                    try:
+                        if (time.time() - os.path.getmtime(cached_path)) <= 180:
+                            use_cached = True
+                    except Exception:
+                        pass
+            if use_cached:
                 self.cache[event_id] = cached_data
             else:
                 if self.disabled:
-                    return None
-                self.cache[event_id] = None
-                try:
-                    with pikkit_lock(blocking=True, timeout=15, caller='update_live_scores'):
-                        enforce_pikkit_rate_limit(min_interval=9.0)
-                        response = requests.get(
-                            f'https://prod-website.pikkit.app/event/foryou/{event_id}',
-                            headers=get_pikkit_headers(self.session_id), timeout=30,
-                        )
-                        if response.status_code in (401, 403, 429):
-                            self.disabled = True
-                            print(f'   [Pikkit] HTTP {response.status_code}; stopping Pikkit requests for this run.')
+                    self.cache[event_id] = cached_data
+                    if not cached_data:
+                        return None
+                else:
+                    self.cache[event_id] = None
+                    try:
+                        with pikkit_lock(blocking=True, timeout=15, caller='update_live_scores'):
+                            enforce_pikkit_rate_limit(min_interval=9.0)
+                            response = requests.get(
+                                f'https://prod-website.pikkit.app/event/foryou/{event_id}',
+                                headers=get_pikkit_headers(self.session_id), timeout=30,
+                            )
+                            if response.status_code in (401, 403, 429):
+                                self.disabled = True
+                                print(f'   [Pikkit] HTTP {response.status_code}; stopping Pikkit requests for this run.')
+                                return None
+                            response.raise_for_status()
+                            self.cache[event_id] = decrypt_pikkit_payload(response.text.strip('"'))
+                    except (PikkitLockBusy, PikkitLockTimeout):
+                        print(f'   [Pikkit] Lock busy; skipping online fetch for event {event_id}.')
+                        if cached_data:
+                            self.cache[event_id] = cached_data
+                        else:
                             return None
-                        response.raise_for_status()
-                        self.cache[event_id] = decrypt_pikkit_payload(response.text.strip('"'))
-                except (PikkitLockBusy, PikkitLockTimeout):
-                    print(f'   [Pikkit] Lock busy; skipping online fetch for event {event_id}.')
-                    return None
-                except Exception as exc:
-                    print(f'   [Pikkit] Request error for event {event_id}: {exc}')
-                    return None
+                    except Exception as exc:
+                        print(f'   [Pikkit] Request error for event {event_id}: {exc}')
+                        return None
         payload = self.cache[event_id]
         if not payload:
             return None
@@ -698,7 +715,7 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
     if raw_status != 'notstarted':
         if values['home_score'] is None or values['away_score'] is None:
             raise ValueError('Pikkit has no complete score pair')
-        if sport.upper() in ('TEN', 'TENNIS'):
+        if sport.upper() in ('TEN', 'TENNIS', 'ATP', 'WTA'):
             context = info.get('event_context') or {}
             for side in ('home', 'away'):
                 scoring = (context.get(side) or {}).get('scoring')
@@ -708,6 +725,7 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
                 if any(not isinstance(s, (int, float)) or s < 0 for s in scores):
                     raise ValueError('Pikkit tennis set-by-set games are invalid')
                 values[f'{side}_score'] = int(sum(scores))
+                values[f'{side}_set_scores'] = [int(s) for s in scores]
         else:
             # Pikkit may publish a final total while period scoring is still stale.
             # Only infer regulation/OT from a breakdown that reconciles to both totals.
@@ -728,9 +746,27 @@ def pikkit_score_result(payload, event_id, sport, home, away, translations):
             if not complete_periods:
                 values.update(home_reg_score=None, away_reg_score=None, is_overtime=None)
 
+    for line in (payload.get("closing_line") or payload.get("odds") or []):
+        if isinstance(line, dict) and line.get("key") == "full":
+            odds_obj = line.get("odds") or {}
+            ml_obj = odds_obj.get("moneyline") or {}
+            for side in ("home", "away"):
+                side_dict = ml_obj.get(side) or {}
+                ml_val = side_dict.get("value")
+                if ml_val is None and side_dict.get("odds") is not None:
+                    from pikkit_refresh_event import decimal_to_american
+                    ml_val = decimal_to_american(side_dict.get("odds"))
+                if ml_val is not None:
+                    try:
+                        values[f"{side}_ml_explicit"] = float(ml_val)
+                    except (ValueError, TypeError):
+                        pass
+            break
+
     if reversed_sides:
-        for suffix in ('score', 'reg_score'):
-            values[f'home_{suffix}'], values[f'away_{suffix}'] = values[f'away_{suffix}'], values[f'home_{suffix}']
+        for suffix in ('score', 'reg_score', 'set_scores', 'ml_explicit'):
+            if f'home_{suffix}' in values or f'away_{suffix}' in values:
+                values[f'home_{suffix}'], values[f'away_{suffix}'] = values.get(f'away_{suffix}'), values.get(f'home_{suffix}')
     start = info.get('start_time')
     dt_est = None
     if start:
@@ -892,6 +928,1147 @@ def grade_ungraded_finished_games(conn=None, target_dates=None):
     finally:
         if close_conn:
             conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Live Betting Opportunity Alerting (NBA & Tennis -> #betsy-live)
+# ---------------------------------------------------------------------------
+
+LIVE_OPPORTUNITY_STATE_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "sent_live_opportunity_alerts.json",
+)
+_SHARPAPI_LIVE_ODDS_CACHE = {}
+_BOVADA_EVENTS_CACHE = {}
+
+
+def load_live_opportunity_state(state_file=None):
+    path = state_file or LIVE_OPPORTUNITY_STATE_FILE
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_live_opportunity_state(state, state_file=None):
+    path = state_file or LIVE_OPPORTUNITY_STATE_FILE
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2)
+    except Exception as exc:
+        print(f"⚠️ Warning saving live opportunity state ({path}): {exc}")
+
+
+def _is_mock_conn(conn):
+    if conn is None:
+        return True
+    return type(conn).__name__ == "MagicMock" or hasattr(conn, "_mock_return_value")
+
+
+def ensure_live_opportunity_alerts_table(conn):
+    if _is_mock_conn(conn):
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS sports.live_opportunity_alerts (
+                    game_id INT PRIMARY KEY,
+                    sport VARCHAR(32),
+                    away_team VARCHAR(128),
+                    home_team VARCHAR(128),
+                    fav_team VARCHAR(128),
+                    details TEXT,
+                    alerted_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            if not getattr(conn, "autocommit", False):
+                conn.commit()
+    except Exception:
+        if not getattr(conn, "autocommit", False):
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+
+
+def has_live_opportunity_alert_sent(conn, gid, state=None):
+    if gid is None:
+        return False
+    state_dict = state if state is not None else load_live_opportunity_state()
+    if str(gid) in state_dict:
+        return True
+    if not _is_mock_conn(conn):
+        try:
+            ensure_live_opportunity_alerts_table(conn)
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM sports.live_opportunity_alerts WHERE game_id = %s;", (int(gid),))
+                if cur.fetchone() is not None:
+                    return True
+        except Exception:
+            pass
+    return False
+
+
+def record_live_opportunity_alert_sent(conn, gid, sport, away, home, fav_team, details="", state=None):
+    if gid is None:
+        return
+    state_dict = state if state is not None else load_live_opportunity_state()
+    state_dict[str(gid)] = {
+        "sport": sport,
+        "away_team": away,
+        "home_team": home,
+        "fav_team": fav_team,
+        "details": details,
+        "alerted_at": datetime.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+    }
+    save_live_opportunity_state(state_dict)
+    if not _is_mock_conn(conn):
+        try:
+            ensure_live_opportunity_alerts_table(conn)
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO sports.live_opportunity_alerts (game_id, sport, away_team, home_team, fav_team, details, alerted_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (game_id) DO NOTHING;
+                """, (int(gid), str(sport or ""), str(away or ""), str(home or ""), str(fav_team or ""), str(details or "")))
+                if not getattr(conn, "autocommit", False):
+                    conn.commit()
+        except Exception:
+            if not getattr(conn, "autocommit", False):
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
+
+def _normalize_american_ml(val):
+    if val is None or val == "" or val == 0:
+        return None
+    try:
+        fval = float(val)
+        if fval == 0:
+            return None
+        if 1.01 <= fval <= 20.0:
+            if fval < 2.0:
+                return float(-round(100.0 / (fval - 1.0)))
+            return float(round((fval - 1.0) * 100.0))
+        return fval
+    except (ValueError, TypeError):
+        return None
+
+
+def _resolve_side_moneyline_pair(home_ml_raw):
+    h_ml = _normalize_american_ml(home_ml_raw)
+    if h_ml is None:
+        return None, None
+    if abs(h_ml) <= 105:
+        a_ml = -h_ml
+    elif h_ml > 0:
+        a_ml = -float(round(h_ml * 1.10))
+    else:
+        val = abs(h_ml) * 0.90
+        a_ml = float(int(val)) if (val - int(val) == 0.5) else float(round(val))
+    return a_ml, h_ml
+
+
+def evaluate_live_betting_opportunity(
+    sport,
+    home_team,
+    away_team,
+    status_type,
+    is_final,
+    home_score,
+    away_score,
+    home_reg_score=None,
+    away_reg_score=None,
+    home_set_scores=None,
+    away_set_scores=None,
+    detailed_state=None,
+    pregame_lines=None,
+):
+    """
+    Evaluates whether an in-progress NBA or Tennis game qualifies as a Live Betting Opportunity:
+    - NBA:
+      * Game is live / in-progress (not final).
+      * Pregame favorite was at least -150 ML (<= -150) OR at least -4.5 spread (<= -4.5).
+      * Pregame favorite is currently losing (down) by 15 or more points.
+    - Tennis:
+      * Match is live / in-progress at the start of the 2nd set (sets 0-1 against the favorite,
+        with <= 3 games played in Set 2 when per-set scores are available).
+      * The player losing 1 set to 0 was a -150 favorite or better (<= -150 ML) pregame.
+    Returns a structured opportunity dict if qualified, else None.
+    """
+    if is_final:
+        return None
+
+    st_norm = (status_type or "").strip().lower()
+    if st_norm not in ("inprogress", "halftime", "live", "in_progress"):
+        return None
+
+    sport_up = (sport or "").strip().upper()
+    is_nba = (sport_up == "NBA")
+    is_tennis = sport_up in ("TEN", "TENNIS", "ATP", "WTA")
+    if not is_nba and not is_tennis:
+        return None
+
+    pre = pregame_lines or {}
+
+    # 1. Resolve pregame spreads (Home perspective in DB)
+    home_spreads = []
+    for k in ("close_spread_pk", "line_spread_dk", "line_spread_mgm", "close"):
+        v = pre.get(k)
+        if v is not None and v != "":
+            try:
+                fv = float(v)
+                if fv != 0:
+                    home_spreads.append(fv)
+            except (ValueError, TypeError):
+                pass
+
+    home_spread_primary = home_spreads[0] if home_spreads else None
+    away_spread_primary = (-home_spread_primary) if home_spread_primary is not None else None
+    home_best_fav_spread = min(home_spreads) if home_spreads else None
+    away_best_fav_spread = min(-s for s in home_spreads) if home_spreads else None
+
+    # 2. Resolve pregame moneylines (Home perspective in DB + optional explicit Pikkit MLs)
+    home_mls = []
+    away_mls = []
+
+    exp_h = _normalize_american_ml(pre.get("home_ml_explicit"))
+    exp_a = _normalize_american_ml(pre.get("away_ml_explicit"))
+    if exp_h is not None:
+        home_mls.append(exp_h)
+    if exp_a is not None:
+        away_mls.append(exp_a)
+
+    for k in ("close_ml_pk", "line_moneyline_dk", "line_moneyline_mgm", "close_ml"):
+        v = pre.get(k)
+        a_ml, h_ml = _resolve_side_moneyline_pair(v)
+        if h_ml is not None:
+            home_mls.append(h_ml)
+        if a_ml is not None:
+            away_mls.append(a_ml)
+
+    home_ml_primary = home_mls[0] if home_mls else None
+    away_ml_primary = away_mls[0] if away_mls else None
+    home_best_fav_ml = min(home_mls) if home_mls else None
+    away_best_fav_ml = min(away_mls) if away_mls else None
+
+    if is_nba:
+        if home_score is None or away_score is None:
+            return None
+        try:
+            h_pts = int(round(float(home_score)))
+            a_pts = int(round(float(away_score)))
+        except (ValueError, TypeError):
+            return None
+
+        # Check Home as trailing favorite, then Away as trailing favorite
+        candidates = [
+            ("home", home_team, away_team, h_pts, a_pts, a_pts - h_pts, home_spread_primary, home_best_fav_spread, home_ml_primary, home_best_fav_ml),
+            ("away", away_team, home_team, a_pts, h_pts, h_pts - a_pts, away_spread_primary, away_best_fav_spread, away_ml_primary, away_best_fav_ml),
+        ]
+        for side, fav_team, opp_team, fav_pts, opp_pts, deficit, sp_prim, sp_best, ml_prim, ml_best in candidates:
+            if deficit < 15:
+                continue
+            qualifies_sp = (sp_best is not None and sp_best <= -4.5 and (sp_prim is None or sp_prim < 0))
+            qualifies_ml = (ml_best is not None and ml_best <= -150.0 and (ml_prim is None or ml_prim < 0))
+            if qualifies_sp or qualifies_ml:
+                disp_sp = sp_best if (qualifies_sp and (sp_prim is None or sp_prim > -4.5)) else sp_prim
+                disp_ml = ml_best if (qualifies_ml and (ml_prim is None or ml_prim > -150.0)) else ml_prim
+                return {
+                    "sport": "NBA",
+                    "fav_side": side,
+                    "fav_team": fav_team,
+                    "opp_team": opp_team,
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "home_score": h_pts,
+                    "away_score": a_pts,
+                    "fav_score": fav_pts,
+                    "opp_score": opp_pts,
+                    "deficit": deficit,
+                    "fav_pregame_spread": disp_sp,
+                    "fav_pregame_ml": disp_ml,
+                    "qualifies_spread": qualifies_sp,
+                    "qualifies_ml": qualifies_ml,
+                    "detailed_state": detailed_state or ("Halftime" if st_norm == "halftime" else "In Progress"),
+                }
+        return None
+
+    if is_tennis:
+        if home_reg_score is None or away_reg_score is None:
+            return None
+        try:
+            h_sets = int(round(float(home_reg_score)))
+            a_sets = int(round(float(away_reg_score)))
+        except (ValueError, TypeError):
+            return None
+
+        if (h_sets, a_sets) == (0, 1):
+            fav_side = "home"
+            fav_team, opp_team = home_team, away_team
+            ml_prim, ml_best = home_ml_primary, home_best_fav_ml
+            sp_prim = home_spread_primary
+        elif (h_sets, a_sets) == (1, 0):
+            fav_side = "away"
+            fav_team, opp_team = away_team, home_team
+            ml_prim, ml_best = away_ml_primary, away_best_fav_ml
+            sp_prim = away_spread_primary
+        else:
+            return None
+
+        # Favorite must be -150 or better pregame
+        qualifies_ml = (ml_best is not None and ml_best <= -150.0 and (ml_prim is None or ml_prim < 0))
+        if not qualifies_ml:
+            return None
+
+        # Must be at the start of the second set (Set 1 completed, Set 2 has <= 3 games played)
+        set_breakdown_str = ""
+        if isinstance(home_set_scores, list) and isinstance(away_set_scores, list) and home_set_scores and away_set_scores:
+            if len(home_set_scores) > 2 or len(away_set_scores) > 2:
+                return None
+            set2_h = int(home_set_scores[1]) if len(home_set_scores) >= 2 else 0
+            set2_a = int(away_set_scores[1]) if len(away_set_scores) >= 2 else 0
+            if (set2_h + set2_a) > 3:
+                return None
+            set_pairs = []
+            max_sets = max(len(home_set_scores), len(away_set_scores))
+            for idx in range(max_sets):
+                sh = int(home_set_scores[idx]) if idx < len(home_set_scores) else 0
+                sa = int(away_set_scores[idx]) if idx < len(away_set_scores) else 0
+                if fav_side == "home":
+                    set_pairs.append(f"Set {idx + 1}: {sh}-{sa}")
+                else:
+                    set_pairs.append(f"Set {idx + 1}: {sa}-{sh}")
+            if max_sets == 1:
+                set_pairs.append("Set 2: 0-0")
+            set_breakdown_str = ", ".join(set_pairs)
+        else:
+            # Fallback if per-set breakdown not supplied: check total games <= 16
+            if home_score is not None and away_score is not None:
+                try:
+                    tot_games = float(home_score) + float(away_score)
+                    if tot_games > 16:
+                        return None
+                except (ValueError, TypeError):
+                    pass
+
+        disp_ml = ml_best if (ml_prim is None or ml_prim > -150.0) else ml_prim
+        return {
+            "sport": "TEN",
+            "fav_side": fav_side,
+            "fav_team": fav_team,
+            "opp_team": opp_team,
+            "home_team": home_team,
+            "away_team": away_team,
+            "home_sets": h_sets,
+            "away_sets": a_sets,
+            "fav_sets": 0,
+            "opp_sets": 1,
+            "home_set_scores": home_set_scores,
+            "away_set_scores": away_set_scores,
+            "set_breakdown": set_breakdown_str,
+            "fav_pregame_ml": disp_ml,
+            "fav_pregame_spread": sp_prim,
+            "qualifies_ml": True,
+        }
+
+    return None
+
+
+def resolve_bovada_matchup(sport, home, away, fav_side="home"):
+    """
+    Queries Bovada's public v2 events API to resolve the exact Bovada matchup page URL
+    (e.g. https://www.bovada.lv/sports/basketball/nba/... or https://www.bovada.lv/sports/tennis/...)
+    as well as any live Bovada odds offered on the event.
+    """
+    sport_up = (sport or "").strip().upper()
+    if sport_up == "NBA":
+        bovada_path = "basketball/nba"
+        fallback_url = "https://www.bovada.lv/sports/basketball/nba"
+    elif sport_up in ("TEN", "TENNIS", "ATP", "WTA"):
+        bovada_path = "tennis"
+        fallback_url = "https://www.bovada.lv/sports/tennis"
+    else:
+        bovada_path = None
+        fallback_url = "https://www.bovada.lv/sports"
+
+    result = {
+        "bovada_url": fallback_url,
+        "matched": False,
+        "live_odds": None,
+    }
+    if not bovada_path or not home or not away:
+        return result
+
+    try:
+        import requests
+        from thefuzz import fuzz
+
+        now_ts = time.time()
+        cached = _BOVADA_EVENTS_CACHE.get(bovada_path)
+        if cached and (now_ts - cached["ts"]) <= 30.0:
+            groups = cached["groups"]
+        else:
+            r = requests.get(
+                f"https://www.bovada.lv/services/sports/event/v2/events/A/description/{bovada_path}",
+                params={"marketFilterId": "def", "preMatchOnly": "false", "lang": "en"},
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=8,
+            )
+            groups = r.json() if r.status_code == 200 else []
+            _BOVADA_EVENTS_CACHE[bovada_path] = {"ts": now_ts, "groups": groups}
+
+        clean_h = clean_team_name_fuzzy(home)
+        clean_a = clean_team_name_fuzzy(away)
+        best_score = 0
+        matched_ev = None
+        is_inverted = False
+
+        for group in (groups or []):
+            for ev in (group.get("events") or []):
+                comps = ev.get("competitors") or []
+                ev_h, ev_a = "", ""
+                for c in comps:
+                    if c.get("home") is True:
+                        ev_h = c.get("name") or ""
+                    elif c.get("home") is False:
+                        ev_a = c.get("name") or ""
+                if (not ev_h or not ev_a) and ev.get("description"):
+                    desc = ev["description"]
+                    for sep in (" @ ", " vs ", " v "):
+                        if sep in desc:
+                            p1, p2 = desc.split(sep, 1)
+                            if sep == " @ ":
+                                ev_a, ev_h = p1.strip(), p2.strip()
+                            else:
+                                ev_h, ev_a = p1.strip(), p2.strip()
+                            break
+
+                if not ev_h or not ev_a:
+                    continue
+
+                ev_h_c = clean_team_name_fuzzy(ev_h)
+                ev_a_c = clean_team_name_fuzzy(ev_a)
+
+                h_dir = fuzz.token_set_ratio(clean_h, ev_h_c)
+                a_dir = fuzz.token_set_ratio(clean_a, ev_a_c)
+                if h_dir >= 68 and a_dir >= 68 and (h_dir + a_dir) > best_score:
+                    best_score = h_dir + a_dir
+                    matched_ev = ev
+                    is_inverted = False
+
+                h_inv = fuzz.token_set_ratio(clean_h, ev_a_c)
+                a_inv = fuzz.token_set_ratio(clean_a, ev_h_c)
+                if h_inv >= 68 and a_inv >= 68 and (h_inv + a_inv) > best_score:
+                    best_score = h_inv + a_inv
+                    matched_ev = ev
+                    is_inverted = True
+
+        if matched_ev:
+            link = (matched_ev.get("link") or "").strip()
+            if link:
+                if link.startswith("http"):
+                    result["bovada_url"] = link
+                elif link.startswith("/sports"):
+                    result["bovada_url"] = f"https://www.bovada.lv{link}"
+                else:
+                    result["bovada_url"] = f"https://www.bovada.lv/sports{link}"
+                result["matched"] = True
+
+            # Parse Bovada odds from displayGroups
+            fav_target_clean = clean_h if fav_side == "home" else clean_a
+            opp_target_clean = clean_a if fav_side == "home" else clean_h
+            fav_ml, opp_ml = None, None
+            fav_sp, fav_sp_j = None, None
+            tot_line, tot_j = None, None
+            fav_2nd_set_ml = None
+
+            def _parse_am(val):
+                if val in (None, ""):
+                    return None
+                if str(val).upper() == "EVEN":
+                    return 100
+                try:
+                    return int(round(float(val)))
+                except (ValueError, TypeError):
+                    return None
+
+            for dg in (matched_ev.get("displayGroups") or []):
+                for m in (dg.get("markets") or []):
+                    m_desc = (m.get("description") or "").strip().lower()
+                    p_desc = ((m.get("period") or {}).get("description") or "").strip().lower()
+                    outcomes = m.get("outcomes") or []
+
+                    is_full_period = any(k in p_desc for k in ("live match", "match", "live game", "game", "full time")) and "set" not in p_desc and "half" not in p_desc and "quarter" not in p_desc
+                    is_2nd_set = "2nd set" in p_desc or "second set" in p_desc
+
+                    if m_desc == "moneyline" and is_full_period and fav_ml is None:
+                        for o in outcomes:
+                            o_name = clean_team_name_fuzzy(o.get("description") or "")
+                            price_am = _parse_am((o.get("price") or {}).get("american"))
+                            if price_am is None:
+                                continue
+                            if fuzz.token_set_ratio(fav_target_clean, o_name) >= 68:
+                                fav_ml = price_am
+                            elif fuzz.token_set_ratio(opp_target_clean, o_name) >= 68:
+                                opp_ml = price_am
+
+                    elif m_desc in ("point spread", "game spread", "spread") and is_full_period and fav_sp is None:
+                        for o in outcomes:
+                            o_name = clean_team_name_fuzzy(o.get("description") or "")
+                            price_obj = o.get("price") or {}
+                            hcap = price_obj.get("handicap")
+                            price_am = _parse_am(price_obj.get("american"))
+                            if hcap is None:
+                                continue
+                            if fuzz.token_set_ratio(fav_target_clean, o_name) >= 68:
+                                try:
+                                    fav_sp = float(hcap)
+                                    fav_sp_j = price_am
+                                except (ValueError, TypeError):
+                                    pass
+
+                    elif m_desc == "total" and is_full_period and tot_line is None:
+                        for o in outcomes:
+                            if (o.get("description") or "").strip().lower().startswith("over"):
+                                price_obj = o.get("price") or {}
+                                hcap = price_obj.get("handicap")
+                                price_am = _parse_am(price_obj.get("american"))
+                                if hcap is not None:
+                                    try:
+                                        tot_line = float(hcap)
+                                        tot_j = price_am
+                                    except (ValueError, TypeError):
+                                        pass
+
+                    elif m_desc == "moneyline" and is_2nd_set and fav_2nd_set_ml is None:
+                        for o in outcomes:
+                            o_name = clean_team_name_fuzzy(re.sub(r"\s*-\s*LS\d+\b", "", o.get("description") or ""))
+                            price_am = _parse_am((o.get("price") or {}).get("american"))
+                            if price_am is not None and fuzz.token_set_ratio(fav_target_clean, o_name) >= 68:
+                                fav_2nd_set_ml = price_am
+
+            if any(v is not None for v in (fav_ml, fav_sp, tot_line, fav_2nd_set_ml)):
+                result["live_odds"] = {
+                    "source": "Bovada",
+                    "book": "bovada",
+                    "fav_live_ml": fav_ml,
+                    "opp_live_ml": opp_ml,
+                    "fav_live_spread": fav_sp,
+                    "fav_live_spread_juice": fav_sp_j,
+                    "fav_2h_spread": None,
+                    "fav_2h_spread_juice": None,
+                    "live_total": tot_line,
+                    "live_total_juice": tot_j,
+                    "fav_2nd_set_ml": fav_2nd_set_ml,
+                    "bovada_url": result["bovada_url"],
+                }
+    except Exception:
+        pass
+
+    return result
+
+
+def fetch_live_odds_for_opportunity(
+    sport,
+    home,
+    away,
+    target_date=None,
+    conn=None,
+    gid=None,
+    sharpapi_id=None,
+    dk_id=None,
+    fav_side="home",
+    db_live_row=None,
+    translations=None,
+    dry_run=False,
+):
+    """
+    Performs a quick check against SharpAPI (/api/v1/odds?is_live=true) to pull
+    live betting odds for the given NBA or Tennis game.
+    Also updates sports.data live_* columns (in Home orientation) when found,
+    and falls back to existing DB live_* columns if SharpAPI does not list the match.
+    """
+    sport_up = (sport or "").strip().upper()
+    sharp_sport = "basketball" if sport_up == "NBA" else ("tennis" if sport_up in ("TEN", "TENNIS", "ATP", "WTA") else None)
+
+    odds_list = []
+    matched_eid = None
+    is_inverted = False
+
+    try:
+        import requests
+        from thefuzz import fuzz
+        from update_sharpapi_splits import (
+            load_api_key,
+            API_BASE_URL,
+            get_best_market_line,
+            SPREAD_MARKETS,
+            TOTAL_MARKETS,
+            ML_MARKETS,
+        )
+
+        api_key = load_api_key()
+        if api_key and sharp_sport:
+            headers = {"X-API-Key": api_key}
+            events_map = {}
+
+            # 1. If sharpapi_id is known, try direct event_id lookup first
+            if sharpapi_id:
+                for cand_eid in (sharpapi_id, re.sub(r"_b\d+$", "", str(sharpapi_id))):
+                    if not cand_eid:
+                        continue
+                    try:
+                        r_ev = requests.get(
+                            f"{API_BASE_URL}/odds",
+                            headers=headers,
+                            params={"event_id": cand_eid, "is_live": "true"},
+                            timeout=8,
+                        )
+                        if r_ev.status_code == 200:
+                            ev_items = r_ev.json().get("data") or []
+                            if ev_items:
+                                events_map[cand_eid] = ev_items
+                                break
+                    except Exception:
+                        pass
+
+            # 2. Fetch live odds for the sport (cached for 30s within process)
+            if not events_map:
+                now_ts = time.time()
+                cached_entry = _SHARPAPI_LIVE_ODDS_CACHE.get(sharp_sport)
+                if cached_entry and (now_ts - cached_entry["ts"]) <= 30.0:
+                    sport_items = cached_entry["items"]
+                else:
+                    sport_items = []
+                    try:
+                        params = {"is_live": "true", "sport": sharp_sport, "limit": 200}
+                        r_sp = requests.get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=10)
+                        if r_sp.status_code == 200:
+                            sport_items = r_sp.json().get("data") or []
+                        _SHARPAPI_LIVE_ODDS_CACHE[sharp_sport] = {"ts": now_ts, "items": sport_items}
+                    except Exception:
+                        pass
+
+                for item in sport_items:
+                    eid = item.get("canonical_event_id") or item.get("event_id") or ""
+                    if not eid:
+                        continue
+                    base_id = re.sub(r"_b\d+$", "", eid)
+                    events_map.setdefault(base_id, []).append(item)
+
+            # Match our (home, away) against events_map
+            clean_h = clean_team_name_fuzzy(home)
+            clean_a = clean_team_name_fuzzy(away)
+            best_score = 0
+
+            for eid, items in events_map.items():
+                if not items:
+                    continue
+                sample = items[0]
+                ext_dk = sample.get("external_event_id")
+                raw_a = sample.get("away_team") or ""
+                raw_h = sample.get("home_team") or ""
+
+                if dk_id and ext_dk and str(ext_dk) in str(dk_id):
+                    odds_list = items
+                    matched_eid = eid
+                    is_inverted = False
+                    break
+
+                if sharpapi_id and (eid in str(sharpapi_id) or str(sharpapi_id) in eid):
+                    odds_list = items
+                    matched_eid = eid
+                    # Still check orientation for tennis
+                    ev_h_c = clean_team_name_fuzzy(raw_h)
+                    ev_a_c = clean_team_name_fuzzy(raw_a)
+                    dir_sc = fuzz.token_set_ratio(clean_h, ev_h_c) + fuzz.token_set_ratio(clean_a, ev_a_c)
+                    inv_sc = fuzz.token_set_ratio(clean_h, ev_a_c) + fuzz.token_set_ratio(clean_a, ev_h_c)
+                    is_inverted = (inv_sc > dir_sc)
+                    break
+
+                ev_h_c = clean_team_name_fuzzy(raw_h)
+                ev_a_c = clean_team_name_fuzzy(raw_a)
+                h_dir = fuzz.token_set_ratio(clean_h, ev_h_c)
+                a_dir = fuzz.token_set_ratio(clean_a, ev_a_c)
+                if h_dir >= 68 and a_dir >= 68 and (h_dir + a_dir) > best_score:
+                    best_score = h_dir + a_dir
+                    odds_list = items
+                    matched_eid = eid
+                    is_inverted = False
+
+                h_inv = fuzz.token_set_ratio(clean_h, ev_a_c)
+                a_inv = fuzz.token_set_ratio(clean_a, ev_h_c)
+                if h_inv >= 68 and a_inv >= 68 and (h_inv + a_inv) > best_score:
+                    best_score = h_inv + a_inv
+                    odds_list = items
+                    matched_eid = eid
+                    is_inverted = True
+
+        if odds_list:
+            sharp_home_sel = "away" if is_inverted else "home"
+            sharp_away_sel = "home" if is_inverted else "away"
+            sharp_fav_sel = sharp_home_sel if fav_side == "home" else sharp_away_sel
+            sharp_opp_sel = sharp_away_sel if fav_side == "home" else sharp_home_sel
+
+            # Extract Favorite & Home Live Moneyline
+            fav_ml_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in ML_MARKETS and o.get("selection_type") == sharp_fav_sel]
+            opp_ml_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in ML_MARKETS and o.get("selection_type") == sharp_opp_sel]
+            home_ml_c = fav_ml_c if fav_side == "home" else opp_ml_c
+
+            _, fav_live_ml, ml_book = get_best_market_line(fav_ml_c)
+            _, opp_live_ml, _ = get_best_market_line(opp_ml_c)
+            _, home_live_ml, _ = get_best_market_line(home_ml_c)
+
+            # Extract Favorite & Home Live Spread
+            spread_types = set(SPREAD_MARKETS) | {"game_spread"}
+            fav_sp_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in spread_types and o.get("selection_type") == sharp_fav_sel]
+            opp_sp_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in spread_types and o.get("selection_type") == sharp_opp_sel]
+            fav_sp_line, fav_sp_juice, sp_book = get_best_market_line(fav_sp_c)
+            opp_sp_line, opp_sp_juice, opp_sp_book = get_best_market_line(opp_sp_c)
+            if fav_sp_line is None and opp_sp_line is not None:
+                try:
+                    fav_sp_line = -float(opp_sp_line)
+                    fav_sp_juice = opp_sp_juice
+                    sp_book = opp_sp_book
+                except (ValueError, TypeError):
+                    pass
+
+            home_sp_line = fav_sp_line if fav_side == "home" else (-float(fav_sp_line) if fav_sp_line is not None else None)
+            home_sp_juice = fav_sp_juice if fav_side == "home" else opp_sp_juice
+
+            # Extract 2H Spread if full-game live spread is not offered (e.g. NBA halftime)
+            fav_2h_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in ("2nd_half_point_spread", "2nd_half_spread") and o.get("selection_type") == sharp_fav_sel]
+            fav_2h_line, fav_2h_juice, sp2h_book = get_best_market_line(fav_2h_c)
+
+            # Extract Live Total
+            tot_types = set(TOTAL_MARKETS) | {"total_games"}
+            tot_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() in tot_types and o.get("selection_type") == "over"]
+            tot_line, tot_juice, tot_book = get_best_market_line(tot_c)
+
+            # Extract Tennis 2nd Set Moneyline
+            set2_c = [o for o in odds_list if o.get("is_live", True) and (o.get("market_type") or "").lower() == "2nd_set_moneyline" and o.get("selection_type") == sharp_fav_sel]
+            _, fav_2nd_set_ml, set2_book = get_best_market_line(set2_c)
+
+            chosen_book = ml_book or sp_book or set2_book or sp2h_book or tot_book
+
+            # Save live odds to sports.data (Home perspective) if we have a real DB connection
+            if not dry_run and not _is_mock_conn(conn) and gid and (home_sp_line is not None or tot_line is not None or home_live_ml is not None):
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("""
+                            UPDATE sports.data
+                            SET live_spread = COALESCE(%s, live_spread),
+                                live_spread_juice = COALESCE(%s, live_spread_juice),
+                                live_total = COALESCE(%s, live_total),
+                                live_total_juice = COALESCE(%s, live_total_juice),
+                                live_moneyline = COALESCE(%s, live_moneyline),
+                                live_odds_book = COALESCE(%s, live_odds_book),
+                                live_odds_updated_at = CURRENT_TIMESTAMP,
+                                sharpapi_id = COALESCE(sharpapi_id, %s)
+                            WHERE id = %s AND (is_final IS NOT TRUE OR is_final IS NULL);
+                        """, (home_sp_line, home_sp_juice, tot_line, tot_juice, home_live_ml, chosen_book, matched_eid, int(gid)))
+                        if not getattr(conn, "autocommit", False):
+                            conn.commit()
+                except Exception:
+                    if not getattr(conn, "autocommit", False):
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+
+            if any(v is not None for v in (fav_live_ml, fav_sp_line, fav_2h_line, tot_line, fav_2nd_set_ml)):
+                bovada_info = resolve_bovada_matchup(sport, home, away, fav_side=fav_side)
+                bov_odds = bovada_info.get("live_odds") or {}
+                return {
+                    "source": "SharpAPI",
+                    "book": chosen_book,
+                    "fav_live_ml": fav_live_ml if fav_live_ml is not None else bov_odds.get("fav_live_ml"),
+                    "opp_live_ml": opp_live_ml if opp_live_ml is not None else bov_odds.get("opp_live_ml"),
+                    "fav_live_spread": fav_sp_line if fav_sp_line is not None else bov_odds.get("fav_live_spread"),
+                    "fav_live_spread_juice": fav_sp_juice if fav_sp_juice is not None else bov_odds.get("fav_live_spread_juice"),
+                    "fav_2h_spread": fav_2h_line,
+                    "fav_2h_spread_juice": fav_2h_juice,
+                    "live_total": tot_line if tot_line is not None else bov_odds.get("live_total"),
+                    "live_total_juice": tot_juice if tot_juice is not None else bov_odds.get("live_total_juice"),
+                    "fav_2nd_set_ml": fav_2nd_set_ml if fav_2nd_set_ml is not None else bov_odds.get("fav_2nd_set_ml"),
+                    "bovada_url": bovada_info.get("bovada_url"),
+                }
+    except Exception as exc:
+        print(f"   ⚠️ [Live Odds Check] SharpAPI lookup warning: {exc}")
+
+    bovada_info = resolve_bovada_matchup(sport, home, away, fav_side=fav_side)
+    if bovada_info.get("live_odds"):
+        return bovada_info["live_odds"]
+
+    # Fallback to stored live_* columns in sports.data if present
+    if isinstance(db_live_row, dict):
+        db_sp = db_live_row.get("live_spread")
+        db_sp_j = db_live_row.get("live_spread_juice")
+        db_tot = db_live_row.get("live_total")
+        db_tot_j = db_live_row.get("live_total_juice")
+        db_ml = db_live_row.get("live_moneyline")
+        db_book = db_live_row.get("live_odds_book")
+        if any(v is not None for v in (db_sp, db_tot, db_ml)):
+            fav_sp = float(db_sp) if (db_sp is not None and fav_side == "home") else (-float(db_sp) if db_sp is not None else None)
+            a_ml, h_ml = _resolve_side_moneyline_pair(db_ml)
+            fav_ml = h_ml if fav_side == "home" else a_ml
+            return {
+                "source": "DB Live Cache",
+                "book": db_book,
+                "fav_live_ml": fav_ml,
+                "opp_live_ml": a_ml if fav_side == "home" else h_ml,
+                "fav_live_spread": fav_sp,
+                "fav_live_spread_juice": db_sp_j,
+                "fav_2h_spread": None,
+                "fav_2h_spread_juice": None,
+                "live_total": db_tot,
+                "live_total_juice": db_tot_j,
+                "fav_2nd_set_ml": None,
+                "bovada_url": bovada_info.get("bovada_url"),
+            }
+
+    if bovada_info.get("bovada_url"):
+        return {
+            "source": "Bovada",
+            "book": None,
+            "fav_live_ml": None,
+            "opp_live_ml": None,
+            "fav_live_spread": None,
+            "fav_live_spread_juice": None,
+            "fav_2h_spread": None,
+            "fav_2h_spread_juice": None,
+            "live_total": None,
+            "live_total_juice": None,
+            "fav_2nd_set_ml": None,
+            "bovada_url": bovada_info.get("bovada_url"),
+        }
+
+    return None
+
+
+def _fmt_american(val):
+    if val is None:
+        return None
+    try:
+        ival = int(round(float(val)))
+        return f"{ival:+d}"
+    except (ValueError, TypeError):
+        return str(val)
+
+
+def _fmt_spread(line_val, juice_val=None):
+    if line_val is None:
+        return None
+    try:
+        s_str = f"{float(line_val):+g}"
+    except (ValueError, TypeError):
+        s_str = str(line_val)
+    j_str = _fmt_american(juice_val)
+    return f"{s_str} ({j_str})" if j_str else s_str
+
+
+def build_live_opportunity_slack_message(opp, live_odds=None, gid=None, rot=None, game_date=None, base_url="https://betsy.gpt-bet.com"):
+    """
+    Builds the Slack alert message string for #betsy-live compatible with post_slack.py --alert.
+    """
+    sport = opp["sport"]
+    fav_team = opp["fav_team"]
+    opp_team = opp["opp_team"]
+    fav_side = opp["fav_side"]
+    home_team = opp["home_team"]
+    away_team = opp["away_team"]
+
+    time_str = ""
+    if isinstance(game_date, datetime.datetime) and game_date.time() != datetime.time(0, 0):
+        time_str = game_date.strftime("%-I:%M %p")
+
+    pre_parts = []
+    if opp.get("fav_pregame_spread") is not None and sport == "NBA":
+        pre_parts.append(f"Spread {float(opp['fav_pregame_spread']):+g}")
+    if opp.get("fav_pregame_ml") is not None:
+        pre_parts.append(f"ML {_fmt_american(opp['fav_pregame_ml'])}")
+    pregame_line_str = f"{fav_team} " + " / ".join(pre_parts) if pre_parts else fav_team
+
+    # Format live odds
+    odds_parts = []
+    headline_odds_parts = []
+    book_label = ""
+    if isinstance(live_odds, dict):
+        raw_book = (live_odds.get("book") or "").strip()
+        book_map = {
+            "draftkings": "DraftKings",
+            "fanduel": "FanDuel",
+            "betmgm": "BetMGM",
+            "caesars": "Caesars",
+            "pinnacle": "Pinnacle",
+            "bovada": "Bovada",
+            "betonline": "BetOnline",
+        }
+        book_label = book_map.get(raw_book.lower(), raw_book.title()) if raw_book else ""
+
+        if live_odds.get("fav_live_ml") is not None:
+            ml_s = _fmt_american(live_odds["fav_live_ml"])
+            odds_parts.append(f"{fav_team} Live ML {ml_s}")
+            headline_odds_parts.append(f"Live ML {ml_s}")
+        if live_odds.get("fav_live_spread") is not None:
+            sp_s = _fmt_spread(live_odds["fav_live_spread"], live_odds.get("fav_live_spread_juice"))
+            odds_parts.append(f"Live Spread {sp_s}")
+            headline_odds_parts.append(f"Spread {float(live_odds['fav_live_spread']):+g}")
+        elif live_odds.get("fav_2h_spread") is not None:
+            sp2h_s = _fmt_spread(live_odds["fav_2h_spread"], live_odds.get("fav_2h_spread_juice"))
+            odds_parts.append(f"2H Spread {sp2h_s}")
+            headline_odds_parts.append(f"2H Spread {float(live_odds['fav_2h_spread']):+g}")
+        if live_odds.get("fav_2nd_set_ml") is not None:
+            s2_s = _fmt_american(live_odds["fav_2nd_set_ml"])
+            odds_parts.append(f"2nd Set ML {s2_s}")
+            if not headline_odds_parts:
+                headline_odds_parts.append(f"2nd Set ML {s2_s}")
+        if live_odds.get("live_total") is not None:
+            tot_j = _fmt_american(live_odds.get("live_total_juice"))
+            tot_s = f"{live_odds['live_total']} ({tot_j})" if tot_j else f"{live_odds['live_total']}"
+            odds_parts.append(f"Live Total {tot_s}")
+
+    if odds_parts:
+        live_odds_str = " | ".join(odds_parts) + (f" [{book_label}]" if book_label else "")
+    else:
+        live_odds_str = "Check sportsbook for live line (live odds feed unavailable for this match)"
+
+    play_tag = f" ({' / '.join(headline_odds_parts[:2])})" if headline_odds_parts else " (Live)"
+
+    if sport == "NBA":
+        emoji = "🏀"
+        market_slug = "spread"
+        deficit = opp["deficit"]
+        st_detail = opp.get("detailed_state") or "In Progress"
+        live_score_str = f"{away_team} {opp['away_score']} - {home_team} {opp['home_score']} ({st_detail} | {fav_team} down {deficit} pts)"
+        threshold_str = f"NBA Pregame Favorite (-150+ ML or -4.5+ Spread) Down 15+ Points"
+        comments_str = (
+            f"Good live betting opportunity! Pregame favorite {fav_team} ({pregame_line_str}) "
+            f"is currently trailing {opp_team} by {deficit} points ({opp['fav_score']}-{opp['opp_score']})."
+        )
+    else:
+        emoji = "🎾"
+        market_slug = "moneyline"
+        breakdown = f" ({opp['set_breakdown']})" if opp.get("set_breakdown") else ""
+        live_score_str = f"Sets: {opp_team} 1 - {fav_team} 0{breakdown} (Start of 2nd Set)"
+        threshold_str = f"Tennis Pregame -150+ Favorite Down 0-1 Sets at Start of 2nd Set"
+        comments_str = (
+            f"Good live betting opportunity! Pregame favorite {fav_team} ({pregame_line_str}) "
+            f"lost the 1st set and is trailing 0-1 sets entering the 2nd set."
+        )
+
+    head_tokens = ["⚡ LIVE BETTING OPPORTUNITY!:", emoji]
+    if time_str:
+        head_tokens.append(time_str)
+    head_tokens.append(sport)
+    head_tokens.append(f"Take {fav_team}{play_tag} against {opp_team}")
+
+    bovada_url = None
+    if isinstance(live_odds, dict):
+        bovada_url = live_odds.get("bovada_url")
+    if not bovada_url:
+        bovada_url = "https://www.bovada.lv/sports/basketball/nba" if sport == "NBA" else "https://www.bovada.lv/sports/tennis"
+
+    msg_parts = [" ".join(head_tokens)]
+    msg_parts.append(f"matchup: {away_team} @ {home_team}")
+    if rot:
+        msg_parts.append(f"rotation number: {rot}")
+    msg_parts.append(f"live_score: {live_score_str}")
+    msg_parts.append(f"pregame_line: {pregame_line_str}")
+    msg_parts.append(f"live_odds: {live_odds_str}")
+    msg_parts.append(f"threshold: {threshold_str}")
+    msg_parts.append(f"comments: {comments_str}")
+    if gid:
+        msg_parts.append(f"url: {base_url}/betsy/games/{gid}/{market_slug}/{fav_side}/?autorun=live")
+    if bovada_url:
+        msg_parts.append(f"bovada_url: {bovada_url}")
+
+    return "\n".join(msg_parts)
+
+
+def post_live_opportunity_to_slack(message, channel="betsy-live", dry_run=False):
+    import subprocess
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    script_path = os.path.join(repo_dir, "post_slack.py")
+    cmd = [sys.executable, script_path, message, channel, "--alert"]
+    if dry_run:
+        cmd.append("--dry-run")
+    res = subprocess.run(cmd, capture_output=True, text=True, cwd=repo_dir, timeout=20)
+    if res.returncode != 0:
+        raise RuntimeError(f"post_slack.py failed (code {res.returncode}): {res.stderr or res.stdout}")
+    return {"ok": True, "channel": channel, "output": res.stdout}
+
+
+def check_and_send_live_betting_opportunity_alert(
+    conn,
+    gid,
+    sport,
+    home,
+    away,
+    game_date,
+    result,
+    translations=None,
+    dry_run=False,
+    channel="betsy-live",
+):
+    """
+    Checks if a freshly updated NBA or Tennis live score qualifies for a
+    Live Betting Opportunity alert in #betsy-live, enriches with live odds from
+    SharpAPI, and dispatches the alert once per game.
+    """
+    if not result or not gid:
+        return False
+
+    sport_up = (sport or "").strip().upper()
+    if sport_up not in ("NBA", "TEN", "TENNIS", "ATP", "WTA"):
+        return False
+
+    is_final = bool(result.get("is_final"))
+    status_type = (result.get("status_type") or result.get("status") or "").strip().lower()
+    if is_final or status_type not in ("inprogress", "halftime", "live", "in_progress"):
+        return False
+
+    h_score = result.get("home_score")
+    a_score = result.get("away_score")
+    h_reg = result.get("home_reg_score")
+    a_reg = result.get("away_reg_score")
+
+    # Fast pre-filter before any DB query or deduplication check
+    if sport_up == "NBA":
+        if h_score is None or a_score is None:
+            return False
+        try:
+            if abs(float(h_score) - float(a_score)) < 15:
+                return False
+        except (ValueError, TypeError):
+            return False
+    else:
+        if h_reg is None or a_reg is None:
+            return False
+        try:
+            if sorted([int(round(float(h_reg))), int(round(float(a_reg)))]) != [0, 1]:
+                return False
+        except (ValueError, TypeError):
+            return False
+
+    state = load_live_opportunity_state()
+    if has_live_opportunity_alert_sent(conn, gid, state=state):
+        return False
+
+    # Query pregame lines and stored live odds from sports.data
+    pregame_lines = {
+        "home_ml_explicit": result.get("home_ml_explicit"),
+        "away_ml_explicit": result.get("away_ml_explicit"),
+    }
+    rot = None
+    sharpapi_id = None
+    dk_id = None
+    db_live_row = {}
+
+    if not _is_mock_conn(conn):
+        try:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT rot, close_spread_pk, line_spread_dk, line_spread_mgm, close,
+                           close_ml_pk, line_moneyline_dk, line_moneyline_mgm, close_ml,
+                           live_spread, live_spread_juice, live_total, live_total_juice,
+                           live_moneyline, live_odds_book, sharpapi_id, dk_id
+                    FROM sports.data
+                    WHERE id = %s;
+                """, (int(gid),))
+                row = cur.fetchone()
+                if row:
+                    rot = row[0]
+                    pregame_lines.update({
+                        "close_spread_pk": row[1],
+                        "line_spread_dk": row[2],
+                        "line_spread_mgm": row[3],
+                        "close": row[4],
+                        "close_ml_pk": row[5],
+                        "line_moneyline_dk": row[6],
+                        "line_moneyline_mgm": row[7],
+                        "close_ml": row[8],
+                    })
+                    db_live_row = {
+                        "live_spread": row[9],
+                        "live_spread_juice": row[10],
+                        "live_total": row[11],
+                        "live_total_juice": row[12],
+                        "live_moneyline": row[13],
+                        "live_odds_book": row[14],
+                    }
+                    sharpapi_id = row[15]
+                    dk_id = row[16]
+        except Exception as db_exc:
+            print(f"   ⚠️ [Live Opportunity] Could not query pregame lines for #{gid}: {db_exc}")
+
+    opp = evaluate_live_betting_opportunity(
+        sport=sport_up,
+        home_team=home,
+        away_team=away,
+        status_type=status_type,
+        is_final=is_final,
+        home_score=h_score,
+        away_score=a_score,
+        home_reg_score=h_reg,
+        away_reg_score=a_reg,
+        home_set_scores=result.get("home_set_scores"),
+        away_set_scores=result.get("away_set_scores"),
+        detailed_state=result.get("detailed_state"),
+        pregame_lines=pregame_lines,
+    )
+    if not opp:
+        return False
+
+    live_odds = fetch_live_odds_for_opportunity(
+        sport=sport_up,
+        home=home,
+        away=away,
+        target_date=game_date.date() if hasattr(game_date, "date") else game_date,
+        conn=conn,
+        gid=gid,
+        sharpapi_id=sharpapi_id,
+        dk_id=dk_id,
+        fav_side=opp["fav_side"],
+        db_live_row=db_live_row,
+        translations=translations,
+        dry_run=dry_run,
+    )
+
+    msg = build_live_opportunity_slack_message(
+        opp=opp,
+        live_odds=live_odds,
+        gid=gid,
+        rot=rot,
+        game_date=game_date,
+    )
+
+    print(f"   ⚡ [LIVE BETTING OPPORTUNITY] Qualifying {opp['sport']} comeback spot for {opp['fav_team']} (#{gid})! Sending to #{channel}...", flush=True)
+    try:
+        post_live_opportunity_to_slack(msg, channel=channel, dry_run=dry_run)
+        if not dry_run:
+            record_live_opportunity_alert_sent(
+                conn=conn,
+                gid=gid,
+                sport=opp["sport"],
+                away=away,
+                home=home,
+                fav_team=opp["fav_team"],
+                details=msg,
+                state=state,
+            )
+        return True
+    except Exception as slack_exc:
+        print(f"   ⚠️ [Live Opportunity] Slack alert failed for #{gid}: {slack_exc}", flush=True)
+        return False
 
 
 def update_live_scores(
@@ -1520,6 +2697,23 @@ def update_live_scores(
                 except Exception as db_err:
                     conn.rollback()
                     print(f"   -> DB error: {db_err}")
+
+            # Check for Live Betting Opportunity in NBA and Tennis -> #betsy-live
+            if g_sport_up in ('NBA', 'TEN', 'TENNIS', 'ATP', 'WTA') and is_final is not True:
+                try:
+                    check_and_send_live_betting_opportunity_alert(
+                        conn=conn,
+                        gid=gid,
+                        sport=g_sport_up,
+                        home=home,
+                        away=away,
+                        game_date=new_date_naive,
+                        result=result,
+                        translations=translations,
+                        dry_run=dry_run,
+                    )
+                except Exception as opp_err:
+                    print(f"   -> Live opportunity check warning for game {gid}: {opp_err}")
         else:
             print(f"   -> No match found.")
 
