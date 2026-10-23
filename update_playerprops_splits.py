@@ -539,6 +539,7 @@ def match_and_prepare_updates(
                     if r_sport != board_sport and not (
                         (board_sport == "CFB" and r_sport in ("CFB", "NCAAF"))
                         or (board_sport == "CBB" and r_sport in ("CBB", "NCAAB"))
+                        or (board_sport == "EUR" and r_sport in ("EUR", "EURO", "EUROLEAGUE"))
                         or (board_sport == "TEN" and r_sport.startswith("TEN"))
                         or (board_sport == "SOC" and r_sport.startswith("SOC"))
                         or (board_sport == "CBASE" and r_sport in ("CBASE", "COLLEGE BASEBALL", "CBA"))

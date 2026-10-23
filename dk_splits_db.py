@@ -105,7 +105,7 @@ WITH candidate AS (
         close_total_pk = COALESCE(target.close_total_pk, %(line_total)s),
         close_ml_pk = COALESCE(target.close_ml_pk, %(line_moneyline)s),
         dk_id = COALESCE(%(dk_id)s, target.dk_id),
-        sport = COALESCE(NULLIF(target.sport, ''), %(sport)s),
+        sport = CASE WHEN UPPER(COALESCE(target.sport, '')) IN ('', 'EURO', 'EUROLEAGUE') AND UPPER(COALESCE(%(sport)s, '')) = 'EUR' THEN 'EUR' ELSE COALESCE(NULLIF(target.sport, ''), %(sport)s) END,
         away_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(away_team)s ELSE target.away_team END,
         home_team = CASE WHEN UPPER(COALESCE(%(sport)s, target.sport, '')) IN ('MLB', 'NHL') THEN %(home_team)s ELSE target.home_team END
     FROM candidate

@@ -281,11 +281,13 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             except Exception:
                 date_val = dt.datetime.now().date()
 
-            # Normalize MMA to UFC and soccer league codes to SOC to match Betsy DB sport convention
+            # Normalize MMA to UFC, Euro Basketball to EUR, and soccer league codes to SOC to match Betsy DB sport convention
             if (sport_id or '').upper() == 'MMA':
                 sport_id = 'UFC'
             elif (sport_id or '').upper() == 'TENNIS':
                 sport_id = 'TEN'
+            elif (sport_id or '').upper() in ('EURO', 'EUROLEAGUE'):
+                sport_id = 'EUR'
             elif (sport_id or '').upper() in ('EPL', 'UCL', 'UEL', 'MLS', 'LALIGA', 'LIGA', 'SERIEA', 'SERA', 'BUND', 'LIGUE1', 'SOCCER'):
                 sport_id = 'SOC'
 
