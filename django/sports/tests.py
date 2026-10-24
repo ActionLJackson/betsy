@@ -1637,7 +1637,27 @@ class VsinViewsAndPropMatchingTests(TestCase):
         response = self.client.get(reverse("analysis_queue"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Yankees ML")
-        self.assertIn("correlation_data", response.context)
+        self.assertNotIn("correlation_data", response.context)
+
+    def test_analysis_queue_results_admin_only_view(self):
+        # Non-admin user should be redirected back to analysis_queue
+        self.user.is_staff = False
+        self.user.is_superuser = False
+        self.user.save()
+        if hasattr(self.user, "profile"):
+            self.user.profile.role = "PAID"
+            self.user.profile.save()
+        resp_non_admin = self.client.get(reverse("analysis_queue_results"))
+        self.assertEqual(resp_non_admin.status_code, 302)
+        self.assertIn(reverse("analysis_queue"), resp_non_admin.url)
+
+        # Admin user can access the separate results view with correlation_data
+        self.user.is_staff = True
+        self.user.save()
+        resp_admin = self.client.get(reverse("analysis_queue_results") + "?days=14")
+        self.assertEqual(resp_admin.status_code, 200)
+        self.assertIn("correlation_data", resp_admin.context)
+        self.assertEqual(resp_admin.context["selected_days"], "14")
 
     def test_build_analysis_queue_model_correlation(self):
         from .analysis import build_analysis_queue_model_correlation

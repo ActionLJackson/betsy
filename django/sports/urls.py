@@ -26,6 +26,7 @@ urlpatterns = [
     path('vsin/<int:mid>/run-model/', views.vsin_run_model, name='vsin_run_model'),
     path('vsin/<int:mid>/analysis/', views.vsin_prop_analysis_detail, name='vsin_prop_analysis_detail'),
     path('queue/', views.analysis_queue, name='analysis_queue'),
+    path('queue/results/', views.analysis_queue_results, name='analysis_queue_results'),
     path('sides/', views.my_view_list, name='my_view_list'),
     path('total/', views.my_view_list_total, name='my_view_list_total'),
     path('ten/', views.my_view_tennis, name='my_view_tennis'),

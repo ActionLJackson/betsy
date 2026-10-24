@@ -498,18 +498,30 @@ def start_background_vsin_scheduler():
                 import update_live_scores as uls
                 now_est = datetime.now(ZoneInfo("America/New_York"))
                 today_date = now_est.date()
+                uls_script = repo_dir / "update_live_scores.py"
 
                 # Check SQL for unconfirmed game start times (00:00:00 or start_time_confirmed != True)
-                if uls.has_unconfirmed_start_times(target_date=today_date):
+                if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
                     print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
-                    uls.update_live_scores(sport="ALL", target_date=today_date, sync_all=True, no_agy=True)
+                    subprocess.run(
+                        [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
+                        cwd=str(repo_dir),
+                        timeout=180,
+                        check=False,
+                    )
 
-                # Check SQL for active started games (date <= NOW() and is_final != True) before running live score updater
-                if uls.has_active_started_games():
-                    print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
-                    uls.update_live_scores(sport="ALL", only_started=True)
-                else:
-                    print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
+                # When should_run_all is enabled, run_all.py already runs update_live_scores.py --only-started in a subprocess.
+                if not should_run_all:
+                    if uls.has_active_started_games():
+                        print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
+                        subprocess.run(
+                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                            cwd=str(repo_dir),
+                            timeout=300,
+                            check=False,
+                        )
+                    else:
+                        print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
             except Exception as exc:
                 print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
 

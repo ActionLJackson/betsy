@@ -2197,15 +2197,18 @@ def analysis_queue(request):
     ]
 
     snapshots = (
-        GameAnalysisSnapshot.objects.annotate(num_attempts=Count('attempts'))
+        GameAnalysisSnapshot.objects.select_related('requested_by')
+        .annotate(num_attempts=Count('attempts'))
         .filter(num_attempts__gt=0)
         .prefetch_related(
             Prefetch(
                 'attempts',
-                queryset=ModelAnalysisAttempt.objects.order_by('provider', '-attempt_number')
+                queryset=ModelAnalysisAttempt.objects.only(
+                    'id', 'snapshot_id', 'provider', 'attempt_number', 'status', 'score'
+                ).order_by('provider', '-attempt_number')
             )
         )
-        .order_by('-created_at')
+        .order_by('-created_at')[:300]
     )
 
     today_iso = date.today().isoformat()
@@ -2304,6 +2307,25 @@ def analysis_queue(request):
     else:  # score_desc (default)
         queue_rows.sort(key=lambda r: (r['avg_score'] if r['avg_score'] is not None else -1.0, r['snapshot'].created_at or datetime.min), reverse=True)
 
+    context = {
+        'rows': queue_rows[:50],
+        'has_active': has_active,
+        'selected_scope': selected_scope,
+        'scope_choices': scope_choices,
+        'selected_sort': selected_sort,
+        'sort_choices': sort_choices,
+        'is_admin': is_admin_user(request.user),
+    }
+    return render(request, 'sports/analysis_queue.html', context)
+
+
+@login_required
+def analysis_queue_results(request):
+    if is_public_paid_request(request):
+        return redirect("board")
+    if not is_admin_user(request.user):
+        return redirect("analysis_queue")
+
     selected_days = request.GET.get("days") or "14"
     if selected_days.lower() in ("all", "all_time", "none"):
         corr_days = None
@@ -2325,17 +2347,12 @@ def analysis_queue(request):
     correlation_data = build_analysis_queue_model_correlation(days=corr_days)
 
     context = {
-        'rows': queue_rows[:50],
-        'has_active': has_active,
-        'selected_scope': selected_scope,
-        'scope_choices': scope_choices,
-        'selected_sort': selected_sort,
-        'sort_choices': sort_choices,
         'selected_days': selected_days,
         'days_choices': days_choices,
         'correlation_data': correlation_data,
+        'is_admin': True,
     }
-    return render(request, 'sports/analysis_queue.html', context)
+    return render(request, 'sports/analysis_queue_results.html', context)
 
 
 @login_required
