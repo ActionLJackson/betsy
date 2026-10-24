@@ -1,0 +1,156 @@
+{% extends 'sports/base.html' %}
+
+{% block title %}Admin Model Results & Correlation - Analysis Queue{% endblock %}
+
+{% block content %}
+<section class="hero" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <p class="eyebrow">Analysis Queue &bull; Admin Results</p>
+        <h1>AI Model Accuracy &amp; Score Win Correlation</h1>
+        <p class="hero-copy">
+            Historical record, score-tier win rates, fade strategies, and Pearson correlation (<strong>r</strong>) across finalized game snapshot analyses.
+        </p>
+    </div>
+    <div>
+        <a href="{% url 'analysis_queue' %}" class="primary-button" style="display: inline-flex; align-items: center; gap: 6px; text-decoration: none; min-height: 44px; padding: 0 16px; border-radius: 10px; font-weight: 700;">
+            &larr; Back to Analysis Queue
+        </a>
+    </div>
+</section>
+
+{% if correlation_data and correlation_data.model_rows %}
+<div class="correlation-panel" style="margin-bottom: 2rem; background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 1.5rem; box-shadow: 0 10px 30px rgba(0,0,0,0.3);">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.85rem;">
+        <div>
+            <h2 style="font-size: 1.25rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                📊 AI Model Accuracy &amp; Score Win Correlation
+                <span class="pill" style="font-size: 0.68rem; background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); text-transform: uppercase;">Admin Only</span>
+            </h2>
+            <p style="color: var(--muted); font-size: 0.82rem; margin: 0.25rem 0 0;">
+                Historical record and Pearson correlation (<strong>r</strong>) across <strong>{{ correlation_data.total_graded }}</strong> finalized game snapshot analyses in <strong>{{ correlation_data.days_label }}</strong>.
+            </p>
+        </div>
+        <div style="display: flex; gap: 8px; font-size: 0.78rem; flex-wrap: wrap; align-items: center;">
+            <div style="display: inline-flex; gap: 4px; background: rgba(255, 255, 255, 0.05); padding: 3px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.1);">
+                <a href="?days=14" class="pill" style="text-decoration: none; font-weight: 700; font-size: 0.75rem; {% if selected_days == '14' %}background: #3b82f6; color: #ffffff; border: 1px solid #60a5fa;{% else %}background: transparent; color: var(--soft); border: 1px solid transparent;{% endif %}">
+                    📅 Last 14 Days
+                </a>
+                <a href="?days=30" class="pill" style="text-decoration: none; font-weight: 700; font-size: 0.75rem; {% if selected_days == '30' %}background: #3b82f6; color: #ffffff; border: 1px solid #60a5fa;{% else %}background: transparent; color: var(--soft); border: 1px solid transparent;{% endif %}">
+                    📅 Last 30 Days
+                </a>
+                <a href="?days=all" class="pill" style="text-decoration: none; font-weight: 700; font-size: 0.75rem; {% if selected_days == 'all' %}background: #3b82f6; color: #ffffff; border: 1px solid #60a5fa;{% else %}background: transparent; color: var(--soft); border: 1px solid transparent;{% endif %}">
+                    📅 All Time
+                </a>
+            </div>
+            <span class="pill" style="background: rgba(59, 130, 246, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.35);">
+                Total Graded: <strong>{{ correlation_data.total_graded }}</strong>
+            </span>
+            <span class="pill" style="background: rgba(34, 197, 94, 0.15); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.3);">
+                +r = Positive Correlation
+            </span>
+            <span class="pill" style="background: rgba(244, 63, 94, 0.15); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.3);">
+                -r = Inverse / Fade Signal
+            </span>
+        </div>
+    </div>
+
+    <div class="table-scroll" style="overflow-x: auto;">
+        <table class="board-table" style="width: 100%; border-collapse: collapse; font-size: 0.82rem; min-width: 1280px;">
+            <thead>
+                <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.12); text-align: center;">
+                    <th style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: var(--panel); z-index: 2; min-width: 200px;">AI Model</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 65px;">Total Plays</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 80px;">Overall Record</th>
+                    <th style="padding: 10px 10px; white-space: nowrap; min-width: 60px;">Win %</th>
+                    {% for th in correlation_data.tier_headers %}
+                    <th style="padding: 8px 6px; background: {{ th.bg }}; font-size: 0.76rem; white-space: nowrap; min-width: 62px;" title="Score Tier: {{ th.label }}">{{ th.label }}</th>
+                    {% endfor %}
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.18); border-left: 1px solid rgba(255, 255, 255, 0.15); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 3.0): Win rate when betting the OPPOSITE side of sub-3 AI scores">🎯 Fade &le; 3.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.14); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 4.0): Win rate when betting the OPPOSITE side of sub-4 AI scores">🎯 Fade &le; 4.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.10); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 5.0): Win rate when betting the OPPOSITE side of sub-5 AI scores">🎯 Fade &le; 5.0</th>
+                    <th style="padding: 8px 6px; background: rgba(234, 179, 8, 0.06); white-space: nowrap; min-width: 70px;" title="FADE STRATEGY (Score <= 6.0): Win rate when betting the OPPOSITE side of sub-6 AI scores">🎯 Fade &le; 6.0</th>
+                    <th style="padding: 10px 12px; white-space: nowrap; min-width: 85px;" title="Pearson Correlation coefficient (r): Positive indicates higher scores win more often. Negative indicates high scores underperform (fade signal).">Win Corr (r)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in correlation_data.model_rows %}
+                <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.06); {% if m.provider == 'avg' %}background: rgba(34, 197, 94, 0.08); font-weight: 700;{% elif m.provider == 'curr_4_avg' %}background: rgba(59, 130, 246, 0.10); font-weight: 700;{% elif m.provider == 'curr_4_all' %}background: rgba(168, 85, 247, 0.08); font-weight: 700;{% endif %}">
+                    <td style="text-align: left; padding: 10px 14px; position: sticky; left: 0; background: {% if m.provider == 'avg' %}#12281e{% elif m.provider == 'curr_4_avg' %}#14243b{% elif m.provider == 'curr_4_all' %}#231633{% else %}var(--panel){% endif %}; z-index: 1; white-space: nowrap; min-width: 200px;">
+                        {% if m.provider == 'avg' %}
+                            <span class="pill" style="background: rgba(34, 197, 94, 0.25); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800;">🌐 {{ m.label }}</span>
+                        {% elif m.provider == 'curr_4_avg' %}
+                            <span class="pill" style="background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.5); font-weight: 800;">⚡ {{ m.label }}</span>
+                        {% elif m.provider == 'curr_4_all' %}
+                            <span class="pill" style="background: rgba(168, 85, 247, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); font-weight: 800;">🔥 {{ m.label }}</span>
+                        {% else %}
+                            <strong style="color: #ffffff;">{{ m.label }}</strong>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center; padding: 10px 10px; color: var(--muted); min-width: 65px;">{{ m.total }}</td>
+                    <td style="text-align: center; padding: 10px 10px; color: var(--soft); font-weight: 700; white-space: nowrap; min-width: 80px;">{{ m.record }}</td>
+                    <td style="text-align: center; padding: 10px 10px; font-weight: 800; color: {% if m.win_pct >= 55 %}#4ade80{% elif m.win_pct >= 48 %}#38bdf8{% else %}#f87171{% endif %}; min-width: 60px;">
+                        {{ m.win_pct }}%
+                    </td>
+                    {% for t in m.tier_list %}
+                    <td style="text-align: center; padding: 8px 6px; background: {{ t.bg }}; min-width: 62px;">
+                        {% if t.total > 0 %}
+                            <span style="font-weight: 700; color: {% if t.pct >= 60 %}#4ade80{% elif t.pct >= 50 %}#86efac{% elif t.pct >= 40 %}#38bdf8{% else %}#f87171{% endif %}; font-size: 0.80rem;">{{ t.pct }}%</span>
+                            <div style="font-size: 0.67rem; color: var(--muted); white-space: nowrap;">{{ t.record }} ({{ t.total }})</div>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                    {% endfor %}
+                    <td style="text-align: center; padding: 8px 6px; background: rgba(234, 179, 8, 0.08); border-left: 1px solid rgba(255, 255, 255, 0.12);">
+                        {% if m.fade_le3.total > 0 %}
+                            <span style="font-weight: 800; color: {% if m.fade_le3.pct >= 60 %}#fcd34d{% elif m.fade_le3.pct >= 50 %}#4ade80{% else %}#94a3b8{% endif %}; font-size: 0.80rem;">{{ m.fade_le3.pct }}%</span>
+                            <div style="font-size: 0.67rem; color: #fef08a; font-weight: 700; white-space: nowrap;">{{ m.fade_le3.record }} ({{ m.fade_le3.total }})</div>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center; padding: 8px 6px; background: rgba(234, 179, 8, 0.06);">
+                        {% if m.fade_le4.total > 0 %}
+                            <span style="font-weight: 800; color: {% if m.fade_le4.pct >= 60 %}#fcd34d{% elif m.fade_le4.pct >= 50 %}#4ade80{% else %}#94a3b8{% endif %}; font-size: 0.80rem;">{{ m.fade_le4.pct }}%</span>
+                            <div style="font-size: 0.67rem; color: #fef08a; font-weight: 700; white-space: nowrap;">{{ m.fade_le4.record }} ({{ m.fade_le4.total }})</div>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center; padding: 8px 6px; background: rgba(234, 179, 8, 0.04);">
+                        {% if m.fade_le5.total > 0 %}
+                            <span style="font-weight: 800; color: {% if m.fade_le5.pct >= 60 %}#fcd34d{% elif m.fade_le5.pct >= 50 %}#4ade80{% else %}#94a3b8{% endif %}; font-size: 0.80rem;">{{ m.fade_le5.pct }}%</span>
+                            <div style="font-size: 0.67rem; color: var(--soft); white-space: nowrap;">{{ m.fade_le5.record }} ({{ m.fade_le5.total }})</div>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center; padding: 8px 6px; background: rgba(234, 179, 8, 0.02);">
+                        {% if m.fade_le6.total > 0 %}
+                            <span style="font-weight: 800; color: {% if m.fade_le6.pct >= 60 %}#fcd34d{% elif m.fade_le6.pct >= 50 %}#4ade80{% else %}#94a3b8{% endif %}; font-size: 0.80rem;">{{ m.fade_le6.pct }}%</span>
+                            <div style="font-size: 0.67rem; color: var(--soft); white-space: nowrap;">{{ m.fade_le6.record }} ({{ m.fade_le6.total }})</div>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align: center; padding: 10px 12px; white-space: nowrap;">
+                        {% if m.correlation != None %}
+                            <span class="pill" style="font-weight: 800; font-size: 0.78rem; {% if m.correlation > 0.05 %}background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4);{% elif m.correlation < -0.05 %}background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4);{% else %}background: rgba(255, 255, 255, 0.08); color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.15);{% endif %}" title="{% if m.correlation > 0 %}Positive Win Correlation: Higher score correlates with higher win probability{% elif m.correlation < 0 %}Inverse Win Correlation: Lower score plays perform better (potential fade value){% else %}Neutral{% endif %}">
+                                {{ m.correlation_str }}
+                            </span>
+                        {% else %}
+                            <span style="color: var(--muted); font-size: 0.75rem;">-</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<section class="board-panel">
+    <p style="padding: 1.5rem; color: var(--muted); text-align: center;">No finalized graded analysis snapshots found for {{ correlation_data.days_label|default:"this period" }}.</p>
+</section>
+{% endif %}
+{% endblock %}
