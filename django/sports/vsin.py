@@ -370,6 +370,7 @@ def update_last_refreshed_info():
 
 _SCHEDULER_STARTED = False
 _SCHEDULER_LOCK = Lock() if "Lock" in globals() else None
+_SCHEDULER_LOCK_FD = None
 
 
 def is_vsin_paused():
@@ -395,12 +396,13 @@ def is_vsin_picks_active_hours(now_dt=None):
 
 def start_background_vsin_scheduler():
     import sys
-    # Only run scheduler when running the web server (runserver or gunicorn/production)
-    is_runserver = "runserver" in sys.argv
+    # Never start the background scheduler inside standalone CLI scripts (e.g., check_starting_soon_alerts.py,
+    # run_all.py, betsy_watchdog.py) that call django.setup() and may inherit VSIN_CRON_ENABLED=1.
+    argv0_base = os.path.basename(sys.argv[0] if sys.argv else "").lower()
+    is_runserver = argv0_base == "manage.py" and "runserver" in sys.argv
     is_gunicorn = (
-        "gunicorn" in sys.argv[0]
-        or any("gunicorn" in arg for arg in sys.argv)
-        or os.environ.get("VSIN_CRON_ENABLED") in ("1", "true", "yes")
+        "gunicorn" in argv0_base
+        or any("gunicorn" in os.path.basename(arg).lower() for arg in sys.argv)
     )
     if not (is_runserver or is_gunicorn):
         return
@@ -419,13 +421,26 @@ def start_background_vsin_scheduler():
     should_run_all = enable_run_all_flag or (not skip_run_all_flag)
 
     from threading import Lock, Thread
-    global _SCHEDULER_STARTED, _SCHEDULER_LOCK
+    global _SCHEDULER_STARTED, _SCHEDULER_LOCK, _SCHEDULER_LOCK_FD
     if _SCHEDULER_LOCK is None:
         _SCHEDULER_LOCK = Lock()
 
     with _SCHEDULER_LOCK:
         if _SCHEDULER_STARTED:
             return
+        try:
+            import fcntl
+            lock_fd = open("/tmp/betsy_vsin_cron.lock", "w")
+            os.set_inheritable(lock_fd.fileno(), False)
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd.write(str(os.getpid()))
+            lock_fd.flush()
+            _SCHEDULER_LOCK_FD = lock_fd
+        except BlockingIOError:
+            print(f"[vsin-cron] Another worker/process already holds /tmp/betsy_vsin_cron.lock; skipping duplicate scheduler in PID {os.getpid()}.", flush=True)
+            return
+        except Exception as lock_exc:
+            print(f"[vsin-cron] Warning acquiring /tmp/betsy_vsin_cron.lock: {lock_exc}", flush=True)
         _SCHEDULER_STARTED = True
 
     def _worker():

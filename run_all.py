@@ -497,6 +497,22 @@ def main():
     repo_dir = os.path.dirname(os.path.realpath(__file__))
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["VSIN_CRON_ENABLED"] = "0"
+    env["RUN_ALL_CRON"] = "0"
+
+    if not args.backfill_pikkit and not args.dry_run:
+        try:
+            import fcntl
+            run_all_lock_fd = open("/tmp/betsy_run_all.lock", "w")
+            os.set_inheritable(run_all_lock_fd.fileno(), False)
+            fcntl.flock(run_all_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run_all_lock_fd.write(str(os.getpid()))
+            run_all_lock_fd.flush()
+        except BlockingIOError:
+            print("⚡ Another run_all.py process is already active (/tmp/betsy_run_all.lock held); exiting.")
+            return
+        except Exception as lock_exc:
+            print(f"Warning: Could not acquire /tmp/betsy_run_all.lock: {lock_exc}")
 
     if args.backfill_pikkit:
         backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")

@@ -49,6 +49,8 @@ def check_starting_soon_alerts_task(dry_run: bool = False, channel: str = "ai-se
 
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["VSIN_CRON_ENABLED"] = "0"
+    env["RUN_ALL_CRON"] = "0"
 
     logger.info("Executing check_starting_soon_alerts_task (cmd=%s)", cmd)
     try:
@@ -89,6 +91,8 @@ def run_all_monitors_task(force_morning: bool = False, dry_run: bool = False) ->
 
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["VSIN_CRON_ENABLED"] = "0"
+    env["RUN_ALL_CRON"] = "0"
 
     logger.info("Executing run_all_monitors_task (cmd=%s)", cmd)
     try:

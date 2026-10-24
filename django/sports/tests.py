@@ -402,6 +402,65 @@ class BoardGapTests(SimpleTestCase):
         self.assertEqual(classify_pick_type("team_total"), "team_total")
         self.assertEqual(classify_pick_type("tt"), "team_total")
 
+    def test_group_triggers_by_pick_type_and_dedup_once_per_pick_type(self):
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from check_starting_soon_alerts import group_triggers_by_pick_type, is_pick_type_already_sent
+
+        triggers = [
+            {
+                "type": "spread_74",
+                "key": "2523329_sp_74",
+                "market_key": "spread",
+                "pick_key": "away",
+                "instruction": "Take Carolina (+1.5) against",
+                "detail": "Spread Gap: 80 (>=74, 3 sources)",
+            },
+            {
+                "type": "decision_tree",
+                "key": "2523329_dt_moneyline_away_public_fade",
+                "market_key": "moneyline",
+                "pick_key": "away",
+                "instruction": "Take Carolina (+120) ML against",
+                "detail": "Decision Tree (public_fade)",
+            },
+            {
+                "type": "side",
+                "key": "2523329_side_25",
+                "market_key": "spread",
+                "pick_key": "away",
+                "instruction": "Take Carolina (+1.5) against",
+                "detail": ">25.0 Gap/Source",
+            },
+            {
+                "type": "total",
+                "key": "2523329_total_17.5",
+                "market_key": "total",
+                "pick_key": "over",
+                "instruction": "Take Over 6.0",
+                "detail": ">17.5 Gap/Source",
+            },
+        ]
+
+        grouped = group_triggers_by_pick_type(triggers)
+        # Should emit at most 1 'side' group and 1 'total' group (not separate spread and moneyline groups)
+        self.assertEqual(len(grouped), 2)
+        side_entry = next(g for g in grouped if g[0] == "side")
+        pick_type, market_type, pick_key, primary_trig, aligned_group, all_bucket = side_entry
+        self.assertEqual(pick_type, "side")
+        # Decision tree trigger should be prioritized as primary_trig
+        self.assertEqual(primary_trig["type"], "decision_tree")
+        self.assertEqual(market_type, "moneyline")
+        self.assertEqual(pick_key, "away")
+        self.assertEqual(len(all_bucket), 3)
+
+        # Once any side alert is recorded in sent_state (even under legacy spread_away key),
+        # is_pick_type_already_sent must return True for 'side'
+        sent_state = {"2523329_spread_away": "2026-10-24T18:18:17"}
+        self.assertTrue(is_pick_type_already_sent(sent_state, 2523329, "side", "moneyline", "away"))
+        self.assertFalse(is_pick_type_already_sent(sent_state, 2523329, "total", "total", "over"))
+
     def test_does_snapshot_match_pick(self):
         import sys
         from pathlib import Path

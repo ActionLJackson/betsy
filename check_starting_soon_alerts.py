@@ -34,6 +34,8 @@ if DJANGO_DIR not in sys.path:
     sys.path.insert(0, DJANGO_DIR)
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "myproject.settings")
+os.environ["VSIN_CRON_ENABLED"] = "0"
+os.environ["RUN_ALL_CRON"] = "0"
 
 try:
     import django
@@ -122,6 +124,109 @@ def classify_pick_type(market):
     elif m in ("team_total", "tt"):
         return "team_total"
     return m
+
+
+def is_pick_type_already_sent(sent_state, game_id, pick_type, market_type=None, pick_key=None, group=None):
+    """
+    Checks whether an alert for this game and pick_type ('side', 'total', 'team_total')
+    has already been sent, enforcing strictly at most one alert per pick_type per game.
+    """
+    if not sent_state or game_id is None:
+        return False
+
+    pt = classify_pick_type(pick_type or market_type)
+    if f"{game_id}_picktype_{pt}" in sent_state:
+        return True
+
+    if market_type and pick_key and f"{game_id}_{market_type}_{pick_key}" in sent_state:
+        return True
+
+    if pt == "side":
+        side_legacy_keys = (
+            f"{game_id}_spread_home",
+            f"{game_id}_spread_away",
+            f"{game_id}_moneyline_home",
+            f"{game_id}_moneyline_away",
+            f"{game_id}_side_25",
+            f"{game_id}_sp_74",
+            f"{game_id}_ml_74",
+        )
+        if any(k in sent_state for k in side_legacy_keys):
+            return True
+        side_prefixes = (
+            f"{game_id}_spread_",
+            f"{game_id}_moneyline_",
+            f"{game_id}_dt_spread_",
+            f"{game_id}_dt_moneyline_",
+            f"{game_id}_soc_ml_",
+            f"{game_id}_soc_sp_",
+        )
+        if any(str(k).startswith(side_prefixes) for k in sent_state):
+            return True
+    elif pt == "total":
+        total_legacy_keys = (
+            f"{game_id}_total_over",
+            f"{game_id}_total_under",
+            f"{game_id}_total_17.5",
+        )
+        if any(k in sent_state for k in total_legacy_keys):
+            return True
+        total_prefixes = (
+            f"{game_id}_total_",
+            f"{game_id}_dt_total_",
+            f"{game_id}_soc_tot_",
+        )
+        if any(str(k).startswith(total_prefixes) for k in sent_state):
+            return True
+    elif pt == "team_total":
+        if f"{game_id}_tt_35" in sent_state:
+            return True
+        tt_prefixes = (
+            f"{game_id}_team_total_",
+            f"{game_id}_dt_team_total_",
+        )
+        if any(str(k).startswith(tt_prefixes) for k in sent_state):
+            return True
+
+    if group and all(t.get("key") in sent_state for t in group):
+        return True
+
+    return False
+
+
+def group_triggers_by_pick_type(triggers):
+    """
+    Groups candidate triggers by pick_type ('side', 'total', 'team_total') so that
+    each game emits at most ONE alert per pick_type (combining spread and moneyline
+    triggers under 'side').
+    Returns list of tuples: (pick_type, market_type, pick_key, primary_trig, aligned_group, all_bucket_triggers).
+    """
+    buckets = {}
+    for trig in triggers:
+        m_k = trig.get("market_key", "")
+        pt = classify_pick_type(m_k)
+        if pt not in buckets:
+            buckets[pt] = []
+        buckets[pt].append(trig)
+
+    results = []
+    for pt, bucket in buckets.items():
+        primary_trig = bucket[0]
+        health_trigs = [t for t in bucket if t.get("type") == "decision_tree" and t.get("is_health")]
+        dt_trig = (
+            next((t for t in health_trigs if t.get("leaf_id") == "H10"), None)
+            or (health_trigs[0] if health_trigs else None)
+            or next((t for t in bucket if t.get("type") == "decision_tree"), None)
+        )
+        if dt_trig:
+            primary_trig = dt_trig
+
+        market_type = primary_trig.get("market_key", "")
+        pick_key = primary_trig.get("pick_key", "")
+        aligned_group = [t for t in bucket if t.get("pick_key", "") == pick_key] or [primary_trig]
+        results.append((pt, market_type, pick_key, primary_trig, aligned_group, bucket))
+
+    return results
 
 
 def does_snapshot_match_pick(snapshot, target_market, target_pick):
@@ -554,6 +659,23 @@ def health_bypass_decision(group, markets):
 
 
 def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
+    lock_fd = None
+    if not dry_run:
+        try:
+            import fcntl
+            lock_fd = open("/tmp/betsy_check_starting_soon_alerts.lock", "w")
+            os.set_inheritable(lock_fd.fileno(), False)
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd.write(str(os.getpid()))
+            lock_fd.flush()
+        except BlockingIOError:
+            print("Another check_starting_soon_alerts.py process is already running; exiting.")
+            if lock_fd:
+                lock_fd.close()
+            return
+        except Exception as lock_exc:
+            print(f"Warning: Could not acquire singleton lock: {lock_exc}")
+
     sent_state = load_sent_state()
     now = timezone.now()
 
@@ -906,34 +1028,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         "detail": f"VSiN Consensus + High Gap: {gap_mag:g} (>50/75, {m_src} sources)",
                     })
 
-        # Group triggers by (market_key, pick_key) to avoid redundant alerts and duplicate model runs
-        grouped_triggers = {}
-        for trig in triggers:
-            m_k = trig.get("market_key", "")
-            p_k = trig.get("pick_key", "")
-            g_key = (m_k, p_k)
-            if g_key not in grouped_triggers:
-                grouped_triggers[g_key] = []
-            grouped_triggers[g_key].append(trig)
-
-        for (market_type, pick_key), group in grouped_triggers.items():
+        # Group triggers by pick_type ('side', 'total', 'team_total') so at most ONE alert
+        # per pick type per game is evaluated and sent.
+        for pick_type, market_type, pick_key, primary_trig, group, all_bucket_trigs in group_triggers_by_pick_type(triggers):
+            pick_type_dedup_key = f"{game_id}_picktype_{pick_type}"
             group_dedup_key = f"{game_id}_{market_type}_{pick_key}"
-            # Check if this exact pick has been alerted or all triggers in the group are already sent
-            if group_dedup_key in sent_state:
+            if not dry_run:
+                sent_state.update(load_sent_state())
+            if is_pick_type_already_sent(sent_state, game_id, pick_type, market_type=market_type, pick_key=pick_key, group=all_bucket_trigs):
                 continue
-            if all(t.get("key") in sent_state for t in group):
-                continue
-
-            primary_trig = group[0]
-            # If any trigger is a decision tree, prioritize it as primary (health trees first)
-            health_trigs = [t for t in group if t.get("type") == "decision_tree" and t.get("is_health")]
-            dt_trig = (
-                next((t for t in health_trigs if t.get("leaf_id") == "H10"), None)
-                or (health_trigs[0] if health_trigs else None)
-                or next((t for t in group if t.get("type") == "decision_tree"), None)
-            )
-            if dt_trig:
-                primary_trig = dt_trig
 
             # For delayed games past their scheduled start time, re-verify live DB status/scores
             # in case background pikkit_refresh_event just marked the match inprogress.
@@ -1261,6 +1364,12 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     print(f"🏥 Health bypass not applied for game {game_id} ({market_type} {pick_key}): {health_reason}")
                 alert_channel = "betsy-knn"
 
+            if not dry_run:
+                sent_state.update(load_sent_state())
+                if is_pick_type_already_sent(sent_state, game_id, pick_type, market_type=market_type, pick_key=pick_key, group=all_bucket_trigs):
+                    print(f"Skipping duplicate alert for game {game_id} ({pick_type}): already sent by another pass.")
+                    continue
+
             print(f"\n🚀 TRIGGERING 30-MIN SLACK ALERT ({alert_channel}): {msg}")
 
             post_slack_py = os.path.join(REPO_DIR, "post_slack.py")
@@ -1272,12 +1381,16 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 res = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_DIR)
                 print(f"post_slack output: {res.stdout.strip()}")
                 if res.returncode == 0:
-                    sent_state[group_dedup_key] = now.isoformat()
-                    for t in group:
+                    now_iso = timezone.now().isoformat()
+                    sent_state[pick_type_dedup_key] = now_iso
+                    sent_state[group_dedup_key] = now_iso
+                    for t in all_bucket_trigs:
                         t_key = t.get("key")
                         if t_key:
-                            sent_state[t_key] = now.isoformat()
+                            sent_state[t_key] = now_iso
                     state_changed = True
+                    if not dry_run:
+                        save_sent_state(sent_state)
                 else:
                     print(f"Error posting slack alert: {res.stderr}")
             except Exception as exc:
