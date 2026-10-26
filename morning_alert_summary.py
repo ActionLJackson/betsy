@@ -135,7 +135,6 @@ def evaluate_row_active_rules(r):
     m_gap = float(r.get("m_gap") or 0.0)
     avg_gap_src = float(r.get("avg_gap_per_src") or 0.0)
     lm = float(r.get("oriented_lm") or 0.0)
-    is_h10_dt = any("H10" in str(t) for t in (r.get("trigs") or []))
 
     # Global A2: Non-NFL Team Totals cut
     if mkt in ("team_total", "tt") and sp != "NFL":
@@ -151,20 +150,20 @@ def evaluate_row_active_rules(r):
 
     # Global A1: GPT-OSS Solo-Carry Guard (require Avg(OpenAI, Gemini) >= 7.0 when both present)
     og_avg = ((float(oai) + float(gem)) / 2.0) if (oai is not None and gem is not None) else None
-    if og_avg is not None and og_avg < 7.0 and not is_h10_dt:
+    if og_avg is not None and og_avg < 7.0:
         return False, f"OAI+Gem avg {og_avg:.2f} < 7.00 (Rule A1 GPT-OSS solo-carry)"
 
     if sp == "NHL":
         if mkt not in ("moneyline", "total"):
             return False, f"NHL {mkt} cut (Rule B2 ML/Total only)"
-        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
+        if avg_sc is not None and avg_sc >= 7.11:
             return True, "Kept (NHL ML/Total)"
         return False, f"NHL AI {avg_sc} < 7.11"
 
     if sp == "NFL":
         if mkt == "moneyline":
             return False, "NFL Moneyline cut (Rule B3 Spread/Total/TT)"
-        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and (og_avg is None or og_avg >= 7.0)):
+        if (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and og_avg is not None and og_avg >= 7.0):
             return True, "Kept (NFL Spread/Total/TT)"
         return False, f"NFL AI {avg_sc} < 7.11 & AvgGap/Src {avg_gap_src:.1f} < 20"
 
@@ -173,18 +172,18 @@ def evaluate_row_active_rules(r):
             return False, f"CFB {mkt} cut (Rule B4)"
         if lm < 0.0:
             return False, f"CFB RLM {lm:+.1f}% < 0% cut (Rule B4)"
-        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
+        if avg_sc is not None and avg_sc >= 7.11:
             return True, "Kept (CFB Spread/Total + LM >= 0%)"
         return False, f"CFB AI {avg_sc} < 7.11"
 
     if sp == "NBA":
-        if not is_h10_dt and (avg_sc is None or avg_sc < 7.11):
+        if avg_sc is None or avg_sc < 7.11:
             return False, f"NBA AI {avg_sc} < 7.11"
-        if is_h10_dt or (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
+        if (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
             return True, "Kept (NBA Gem>=7.5 or AvgGap/Src>=20)"
         return False, f"NBA low-gap ({avg_gap_src:.1f}) & Gem {gem} < 7.5 (Rule B4)"
 
-    if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
+    if avg_sc is not None and avg_sc >= 7.11:
         return True, f"Kept ({sp} AI >= 7.11)"
     return False, f"{sp} AI {avg_sc} < 7.11"
 
