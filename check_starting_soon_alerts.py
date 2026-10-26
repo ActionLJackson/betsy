@@ -428,6 +428,230 @@ def get_market_averages(board_row, market_keys):
     return avg_cash, avg_tickets
 
 
+def compute_oriented_lm_pct(raw_game, market_key, pick_key):
+    """
+    Computes the pick-oriented Pikkit line movement percentage from `sports.data`
+    columns (`lm_spread_change_pk`, `lm_ml_change_pk`, `lm_total_change_pk`).
+
+    In `sports.data`, `lm_spread_change_pk` and `lm_ml_change_pk` are oriented so
+    `+` = moved toward HOME and `-` = moved toward AWAY; `lm_total_change_pk` is
+    oriented so `+` = moved toward OVER and `-` = moved toward UNDER.
+
+    Returns (oriented_lm: float, has_lm: bool) where:
+      - `oriented_lm > 0` means line moved WITH the pick (steam / aligned movement)
+      - `oriented_lm < 0` means line moved AGAINST the pick (Reverse Line Movement / RLM)
+    """
+    if not isinstance(raw_game, dict):
+        return 0.0, False
+
+    m_key = (market_key or "").lower().strip()
+    p_key = (pick_key or "").lower().strip()
+
+    raw_val = None
+    is_total_axis = False
+    if m_key == "total":
+        raw_val = raw_game.get("lm_total_change_pk")
+        is_total_axis = True
+    elif m_key == "moneyline":
+        raw_val = raw_game.get("lm_ml_change_pk")
+        if raw_val is None:
+            raw_val = raw_game.get("lm_spread_change_pk")
+    elif m_key in ("team_total", "tt"):
+        if raw_game.get("lm_total_change_pk") is not None:
+            raw_val = raw_game.get("lm_total_change_pk")
+            is_total_axis = True
+        else:
+            raw_val = raw_game.get("lm_spread_change_pk")
+    else:
+        raw_val = raw_game.get("lm_spread_change_pk")
+        if raw_val is None:
+            raw_val = raw_game.get("lm_ml_change_pk")
+
+    if raw_val is None or str(raw_val).strip() in ("", "None", "nan"):
+        return 0.0, False
+
+    try:
+        f_val = float(raw_val)
+    except (ValueError, TypeError):
+        return 0.0, False
+
+    if is_total_axis:
+        oriented = f_val if "over" in p_key else -f_val
+    else:
+        oriented = f_val if "home" in p_key else -f_val
+
+    return round(oriented, 1), True
+
+
+def format_alert_lm_rlm_label(raw_game, market_key, pick_key):
+    """
+    Formats the pick-oriented LM% / RLM% string for Slack alert cards (`pk_move:`),
+    so users can immediately see whether a play has Steam (`LM`) or Reverse Line
+    Movement (`RLM`) without clicking through.
+    """
+    oriented_lm, has_lm = compute_oriented_lm_pct(raw_game, market_key, pick_key)
+    if has_lm:
+        if oriented_lm < -0.05:
+            return f"{oriented_lm:+.1f}% RLM (Against Move)"
+        if oriented_lm >= 2.0:
+            return f"{oriented_lm:+.1f}% LM (Steam)"
+        if oriented_lm > 0.05:
+            return f"{oriented_lm:+.1f}% LM (With Move)"
+        return "0.0% LM (Flat)"
+
+    if isinstance(raw_game, dict):
+        return str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
+    return ""
+
+
+def extract_provider_score_map(results):
+    """
+    Extracts a `{provider: float_score}` dictionary from either `provider_results(snapshot)`
+    list of dicts or a raw dict of scores.
+    """
+    score_map = {}
+    if isinstance(results, dict):
+        for k, v in results.items():
+            if v is not None:
+                try:
+                    score_map[str(k).lower()] = float(v)
+                except (ValueError, TypeError):
+                    pass
+    elif isinstance(results, (list, tuple)):
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            prov = str(item.get("provider") or "").lower().strip()
+            sc = item.get("score")
+            status = str(item.get("status") or "complete").lower()
+            if prov and sc is not None and status in ("complete", "completed", "ok", ""):
+                try:
+                    score_map[prov] = float(sc)
+                except (ValueError, TypeError):
+                    pass
+    if "oss" in score_map and "gpt_oss" not in score_map:
+        score_map["gpt_oss"] = score_map["oss"]
+    return score_map
+
+
+def evaluate_sport_channel_qualification(
+    sport_prefix,
+    market_type,
+    pick_key,
+    avg_score_num,
+    results=None,
+    markets=None,
+    raw_game=None,
+):
+    """
+    Evaluates global and sport-specific accuracy gates to decide whether an alert
+    qualifies for the primary `#<sport>` channel (`True`) or should be gated to
+    `#betsy-knn` (`False`).
+
+    Global rules (A1 & A2):
+      - A1: Block GPT-OSS solo-carry when both OpenAI and Gemini scored and
+            `Avg(OpenAI, Gemini) < 7.0`.
+      - A2: Block synthetic `team_total` outside `NFL`.
+    Per-sport rules (B1 - B4):
+      - B1 (`SOC`): Spread/ML gap must be `< 35` and `oriented_lm < +2.0%`.
+      - B2 (`NHL`): Only `moneyline` and `total` (no puckline `spread` or `team_total`), `avg_score >= 7.11`.
+      - B3 (`NFL`): `spread`, `total`, or `team_total` (no standalone `moneyline`),
+                    `avg_score >= 7.11` OR (`Avg(OpenAI, Gemini) >= 7.0` and `AvgGap/Src >= 20`).
+      - B4 (`CFB`): `spread` or `total` only, `oriented_lm >= 0.0%` (no negative RLM), `avg_score >= 7.11`.
+      - B4 (`NBA`): `avg_score >= 7.11` and (`Gemini >= 7.5` or `AvgGap/Src >= 20`).
+    """
+    sp = (sport_prefix or "").upper().strip()
+    mkt = (market_type or "").lower().strip()
+    pck = (pick_key or "").lower().strip()
+    score_map = extract_provider_score_map(results)
+    openai_sc = score_map.get("openai")
+    gemini_sc = score_map.get("gemini")
+
+    # Global A2: Non-NFL Team Totals -> #betsy-knn
+    if mkt in ("team_total", "tt") and not sp.startswith("NFL"):
+        return False, f"non-NFL team_total gated to #betsy-knn ({sp})"
+
+    # Compute market gap and Avg Gap / Source
+    markets = markets or {}
+    m_obj = markets.get(mkt) or {}
+    m_gap = abs(float(m_obj.get("combined_gap") or 0.0))
+    m_src = int(m_obj.get("source_count") or 0)
+    sp_gap = abs(float((markets.get("spread") or {}).get("combined_gap") or 0.0))
+    ml_gap = abs(float((markets.get("moneyline") or {}).get("combined_gap") or 0.0))
+    sp_src = int((markets.get("spread") or {}).get("source_count") or 0)
+    ml_src = int((markets.get("moneyline") or {}).get("source_count") or 0)
+    side_comb_gap = sp_gap + ml_gap
+    side_src = max(sp_src, ml_src, 1)
+
+    if m_src > 0 and m_gap > 0:
+        avg_gap_per_src = m_gap / m_src
+    elif mkt in ("spread", "moneyline") and side_comb_gap > 0:
+        avg_gap_per_src = side_comb_gap / side_src
+    else:
+        avg_gap_per_src = 0.0
+
+    oriented_lm, _ = compute_oriented_lm_pct(raw_game, mkt, pck)
+
+    # B1: Soccer (#world-cup) rules
+    is_soccer = sp in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sp.startswith("SOC")
+    if is_soccer:
+        if mkt in ("spread", "moneyline") and m_gap >= 35.0:
+            return False, f"Soccer {mkt} gap {m_gap:.1f} >= 35 (steam trap)"
+        if oriented_lm >= 2.0:
+            return False, f"Soccer steam LM {oriented_lm:+.1f}% >= +2.0%"
+        if openai_sc is not None and gemini_sc is not None and ((openai_sc + gemini_sc) / 2.0) < 7.0:
+            return False, f"Soccer OpenAI+Gemini avg {(openai_sc + gemini_sc)/2.0:.2f} < 7.00"
+        return True, "Soccer sweet-spot (<35 side gap, LM < +2%)"
+
+    # Global A1: Require Avg(OpenAI, Gemini) >= 7.0 when both scored (prevents GPT-OSS 8.5 solo-carry)
+    og_avg = None
+    if openai_sc is not None and gemini_sc is not None:
+        og_avg = (openai_sc + gemini_sc) / 2.0
+        if og_avg < 7.0:
+            return False, f"OpenAI+Gemini avg {og_avg:.2f} < 7.00 (GPT-OSS solo-carry blocked)"
+
+    # B2: NHL (#hockey) -> Moneyline & Total only, avg_score >= 7.11
+    if sp in ("NHL", "HOCKEY") or sp.startswith("NHL"):
+        if mkt not in ("moneyline", "total"):
+            return False, f"NHL {mkt} (puckline/TT) gated to #betsy-knn"
+        if avg_score_num is not None and avg_score_num >= 7.11:
+            return True, f"NHL {mkt} AI {avg_score_num:.2f} >= 7.11"
+        return False, f"NHL AI score {avg_score_num} < 7.11"
+
+    # B3: NFL (#nfl) -> Spread, Total, Team Total (no standalone ML); AI >= 7.11 or (OG >= 7.0 & AvgGap/Src >= 20)
+    if sp in ("NFL", "FOOTBALL") or sp.startswith("NFL"):
+        if mkt == "moneyline":
+            return False, "NFL moneyline gated to #betsy-knn (prefer spread)"
+        if avg_score_num is not None and avg_score_num >= 7.11:
+            return True, f"NFL {mkt} AI {avg_score_num:.2f} >= 7.11"
+        if avg_gap_per_src >= 20.0 and og_avg is not None and og_avg >= 7.0:
+            return True, f"NFL {mkt} OpenAI+Gemini {og_avg:.2f} >= 7.0 + AvgGap/Src {avg_gap_per_src:.1f} >= 20"
+        return False, f"NFL AI score {avg_score_num} < 7.11 (AvgGap/Src {avg_gap_per_src:.1f})"
+
+    # B4: CFB (#cfb) -> Spread & Total only, oriented_lm >= 0.0% (no RLM < 0%), AI >= 7.11
+    if sp in ("CFB", "NCAAF", "NCAAFB") or sp.startswith("CFB") or sp.startswith("NCAAF"):
+        if mkt not in ("spread", "total"):
+            return False, f"CFB {mkt} gated to #betsy-knn"
+        if oriented_lm < 0.0:
+            return False, f"CFB negative RLM ({oriented_lm:+.1f}% < 0%) gated to #betsy-knn"
+        if avg_score_num is not None and avg_score_num >= 7.11:
+            return True, f"CFB {mkt} AI {avg_score_num:.2f} >= 7.11 & LM {oriented_lm:+.1f}% >= 0%"
+        return False, f"CFB AI score {avg_score_num} < 7.11"
+
+    # B4: NBA (#nba) -> AI >= 7.11 and (Gemini >= 7.5 or AvgGap/Src >= 20)
+    if sp in ("NBA", "BASKETBALL") or sp.startswith("NBA"):
+        if avg_score_num is None or avg_score_num < 7.11:
+            return False, f"NBA AI score {avg_score_num} < 7.11"
+        if (gemini_sc is not None and gemini_sc >= 7.5) or avg_gap_per_src >= 20.0 or gemini_sc is None:
+            return True, f"NBA AI {avg_score_num:.2f} >= 7.11 (Gem={gemini_sc}, AvgGap/Src={avg_gap_per_src:.1f})"
+        return False, f"NBA low-gap ({avg_gap_per_src:.1f} < 20) with Gemini {gemini_sc:.1f} < 7.5 gated to #betsy-knn"
+
+    # Default for all other sports (MLB, TEN, WNBA, CBB, UFC, etc.)
+    if avg_score_num is not None and avg_score_num >= 7.11:
+        return True, f"{sp} AI {avg_score_num:.2f} >= 7.11"
+    return False, f"{sp} AI score {avg_score_num} < 7.11"
+
+
 def format_alert_pick_instruction(market_key, pick_side, home_team, away_team, markets=None, raw_game=None, sport_prefix=""):
     """
     Builds the pick instruction including spread, moneyline, or total line with proper road-team sign flipping and sport units.
@@ -814,6 +1038,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 is_nba_pre_play = play.get("is_nba_pre_dt", False)
                 is_euro_play = play.get("is_euro_dt", False)
                 is_pp_play = play.get("is_pp_dt", False)
+
+                # Sport-specific side market optimization:
+                # - NHL: Prefer Moneyline over ±1.5 puckline spread
+                # - NFL / CFB: Prefer Spread over Moneyline
+                if sport_prefix in ("NHL", "HOCKEY") and p_mkey == "spread" and ml_m:
+                    p_mkey = "moneyline"
+                elif sport_prefix in ("NFL", "CFB", "NCAAF") and p_mkey == "moneyline" and spread_m:
+                    p_mkey = "spread"
+
                 if is_health_play and p_lid == "H10":
                     prefix_str = "🌳 🏥 10+ HEALTH GAP ALERT!:"
                 elif is_health_play:
@@ -858,70 +1091,81 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "is_health": is_health_play,
                 })
 
-        # Soccer Moneyline Gap >= 25 (min 1 source)
+        # Soccer Moneyline Sweet-Spot: 25 <= Gap < 35 and LM < +2.0% (min 1 source)
         if is_soccer and ml_m:
             soc_ml_gap = ml_m.get("combined_gap")
-            if soc_ml_gap is not None and abs(soc_ml_gap) >= 25:
+            if soc_ml_gap is not None and 25 <= abs(soc_ml_gap) < 35:
                 target_side = "home" if soc_ml_gap > 0 else "away"
-                instruction_str = format_alert_pick_instruction(
-                    "moneyline", target_side, home, away,
-                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
-                )
-                soc_src = ml_m.get("source_count", 1)
-                triggers.append({
-                    "type": "soccer_ml_25",
-                    "prefix": "⚽ SOCCER ML ALERT!:",
-                    "key": f"{game_id}_soc_ml_{target_side}_25",
-                    "market_key": "moneyline",
-                    "pick_key": target_side,
-                    "instruction": instruction_str,
-                    "detail": f"Soccer ML Gap: {abs(soc_ml_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
-                })
+                soc_lm, _ = compute_oriented_lm_pct(raw_game, "moneyline", target_side)
+                if soc_lm < 2.0:
+                    instruction_str = format_alert_pick_instruction(
+                        "moneyline", target_side, home, away,
+                        markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                    )
+                    soc_src = ml_m.get("source_count", 1)
+                    triggers.append({
+                        "type": "soccer_ml_25",
+                        "prefix": "⚽ SOCCER ML ALERT!:",
+                        "key": f"{game_id}_soc_ml_{target_side}_25",
+                        "market_key": "moneyline",
+                        "pick_key": target_side,
+                        "instruction": instruction_str,
+                        "detail": f"Soccer ML Gap: {abs(soc_ml_gap):g} (25-35 sweet-spot, {soc_src} source{'s' if soc_src > 1 else ''})",
+                    })
 
-        # Soccer Spread Gap >= 25 (min 1 source)
+        # Soccer Spread Sweet-Spot: 25 <= Gap < 35 and LM < +2.0% (min 1 source)
         if is_soccer and spread_m:
             soc_sp_gap = spread_m.get("combined_gap")
-            if soc_sp_gap is not None and abs(soc_sp_gap) >= 25:
+            if soc_sp_gap is not None and 25 <= abs(soc_sp_gap) < 35:
                 target_side = "home" if soc_sp_gap > 0 else "away"
-                instruction_str = format_alert_pick_instruction(
-                    "spread", target_side, home, away,
-                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
-                )
-                soc_src = spread_m.get("source_count", 1)
-                triggers.append({
-                    "type": "soccer_spread_25",
-                    "prefix": "⚽ SOCCER SPREAD ALERT!:",
-                    "key": f"{game_id}_soc_sp_{target_side}_25",
-                    "market_key": "spread",
-                    "pick_key": target_side,
-                    "instruction": instruction_str,
-                    "detail": f"Soccer Spread Gap: {abs(soc_sp_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
-                })
+                soc_lm, _ = compute_oriented_lm_pct(raw_game, "spread", target_side)
+                if soc_lm < 2.0:
+                    instruction_str = format_alert_pick_instruction(
+                        "spread", target_side, home, away,
+                        markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                    )
+                    soc_src = spread_m.get("source_count", 1)
+                    triggers.append({
+                        "type": "soccer_spread_25",
+                        "prefix": "⚽ SOCCER SPREAD ALERT!:",
+                        "key": f"{game_id}_soc_sp_{target_side}_25",
+                        "market_key": "spread",
+                        "pick_key": target_side,
+                        "instruction": instruction_str,
+                        "detail": f"Soccer Spread Gap: {abs(soc_sp_gap):g} (25-35 sweet-spot, {soc_src} source{'s' if soc_src > 1 else ''})",
+                    })
 
-        # Soccer Total Gap >= 25 (min 1 source)
+        # Soccer Total Gap >= 25 and LM < +2.0% (min 1 source)
         if is_soccer and total_m:
             soc_tot_gap = total_m.get("combined_gap")
             if soc_tot_gap is not None and abs(soc_tot_gap) >= 25:
                 target_dir = "over" if soc_tot_gap > 0 else "under"
-                instruction_str = format_alert_pick_instruction(
-                    "total", target_dir, home, away,
-                    markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
-                )
-                soc_src = total_m.get("source_count", 1)
-                triggers.append({
-                    "type": "soccer_total_25",
-                    "prefix": "⚽ SOCCER TOTAL ALERT!:",
-                    "key": f"{game_id}_soc_tot_{target_dir}_25",
-                    "market_key": "total",
-                    "pick_key": target_dir,
-                    "instruction": instruction_str,
-                    "detail": f"Soccer Total Gap: {abs(soc_tot_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
-                })
+                soc_lm, _ = compute_oriented_lm_pct(raw_game, "total", target_dir)
+                if soc_lm < 2.0:
+                    instruction_str = format_alert_pick_instruction(
+                        "total", target_dir, home, away,
+                        markets=markets, raw_game=raw_game, sport_prefix=sport_prefix
+                    )
+                    soc_src = total_m.get("source_count", 1)
+                    triggers.append({
+                        "type": "soccer_total_25",
+                        "prefix": "⚽ SOCCER TOTAL ALERT!:",
+                        "key": f"{game_id}_soc_tot_{target_dir}_25",
+                        "market_key": "total",
+                        "pick_key": target_dir,
+                        "instruction": instruction_str,
+                        "detail": f"Soccer Total Gap: {abs(soc_tot_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
+                    })
 
-        # 1. Combined Side Gap per Source > 25.0 (min 2 sources)
-        if combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
+        # 1. Combined Side Gap per Source > 25.0 (min 2 sources; non-Soccer)
+        if not is_soccer and combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
             target_side = "home" if combined_side_gap > 0 else "away"
-            m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
+            if sport_prefix in ("NHL", "HOCKEY"):
+                m_key = "moneyline" if ml_m else "spread"
+            elif sport_prefix in ("NFL", "CFB", "NCAAF"):
+                m_key = "spread" if spread_m else "moneyline"
+            else:
+                m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
             instruction_str = format_alert_pick_instruction(m_key, target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "side",
@@ -945,8 +1189,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "detail": f">17.5 Gap/Source (Combined Total Gap: {abs(tot_gap or 0):.1f}, {total_sources} sources)",
             })
 
-        # 3. Combined TT Gap per Source > 35.0 (min 2 sources)
-        if combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
+        # 3. Combined TT Gap per Source > 35.0 (min 2 sources; restricted to NFL only per Rule A2)
+        if sport_prefix == "NFL" and combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
             if combined_side_gap is not None and tot_gap is not None:
                 if combined_side_gap < 0 and tot_gap > 0:
                     tt_pick_side = "away_over"
@@ -970,8 +1214,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "detail": f">35.0 TT Gap/Source (Combined TT Gap: {combined_tt_gap:.1f}, {tt_sources} sources)",
             })
 
-        # 4. Individual Spread Gap >= 74 (min 2 sources)
-        if sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
+        # 4. Individual Spread Gap >= 74 (min 2 sources; skip on Soccer and NHL puckline)
+        if not is_soccer and sport_prefix not in ("NHL", "HOCKEY") and sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
             target_side = "home" if sp_gap > 0 else "away"
             instruction_str = format_alert_pick_instruction("spread", target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
@@ -983,14 +1227,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "detail": f"Spread Gap: {abs(sp_gap):g} (>=74, {sp_src} sources)",
             })
 
-        # 5. Individual Moneyline Gap >= 74 (min 2 sources)
-        if ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
+        # 5. Individual Moneyline Gap >= 74 (min 2 sources; skip on Soccer, route NFL/CFB to spread if available)
+        if not is_soccer and ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
             target_side = "home" if ml_gap > 0 else "away"
-            instruction_str = format_alert_pick_instruction("moneyline", target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
+            ml_trig_mkey = "spread" if (sport_prefix in ("NFL", "CFB", "NCAAF") and spread_m) else "moneyline"
+            instruction_str = format_alert_pick_instruction(ml_trig_mkey, target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "ml_74",
                 "key": f"{game_id}_ml_74",
-                "market_key": "moneyline",
+                "market_key": ml_trig_mkey,
                 "pick_key": target_side,
                 "instruction": instruction_str,
                 "detail": f"ML Gap: {abs(ml_gap):g} (>=74, {ml_src} sources)",
@@ -1079,6 +1324,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             summary_text = ""
             analysis_url = ""
             snapshot = None
+            results = []
+            scores = []
             selection_text = primary_trig.get("instruction")
 
             try:
@@ -1290,7 +1537,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             else:
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key] if m_key else ["spread", "moneyline", "total"])
 
-            pk_move_val = str(raw_game.get("line_movement_pk") or raw_game.get("pk_move") or "").strip()
+            pk_move_val = format_alert_lm_rlm_label(raw_game, market_type, pick_key)
 
             alert_prefix = primary_trig.get("prefix") or "30 MIN WARNING:"
             rot_str = f"rotation number: {rot}" if rot else ""
@@ -1343,25 +1590,35 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             msg = " ".join(part for part in msg_parts if part).strip()
 
             # Channel routing:
-            # If soccer -> always send to #world-cup (world-cup)
-            # Health decision trees skip the AI score gate:
-            #   - H10 (10+ health gap) -> always #<sport> (e.g. #nfl)
-            #   - Other health leaves -> #<sport> when the pick is on the same side as the average gap
-            # If average AI score (OpenAI, Gemini, GPT-OSS) is 7.11 or higher -> send to #<sport> channel
-            # If average AI score is less than 7.11 (or not available) -> send to #betsy-knn
+            # 1. Health decision trees skip the AI score gate when qualified:
+            #    - H10 (10+ health gap) -> always #<sport> (e.g. #nfl)
+            #    - Other health leaves -> #<sport> when the pick is on the same side as the average gap
+            # 2. EuroLeague -> #euro
+            # 3. All other sports (including Soccer #world-cup, #nfl, #nba, #cfb, #hockey, #mlb, #tennis)
+            #    are evaluated by evaluate_sport_channel_qualification() using global rules A1/A2
+            #    and sport-specific rules B1-B4; non-qualifying plays route to #betsy-knn.
             health_ok, health_reason = health_bypass_decision(group, markets)
-            if is_soccer:
-                alert_channel = "world-cup"
-            elif is_euro:
+            qualifies_sport_ch, sport_ch_reason = evaluate_sport_channel_qualification(
+                sport_prefix=sport_prefix,
+                market_type=market_type,
+                pick_key=pick_key,
+                avg_score_num=avg_score_num,
+                results=results,
+                markets=markets,
+                raw_game=raw_game,
+            )
+            if is_euro:
                 alert_channel = "euro"
             elif health_ok:
                 alert_channel = sport_channel_for(sport_prefix, default=channel)
                 print(f"🏥 Health decision tree bypasses AI gate for game {game_id} ({market_type} {pick_key}): {health_reason}")
-            elif avg_score_num is not None and avg_score_num >= 7.11:
+            elif qualifies_sport_ch:
                 alert_channel = sport_channel_for(sport_prefix, default=channel)
+                print(f"✅ Sport channel qualified ({alert_channel}) for game {game_id} ({market_type} {pick_key}): {sport_ch_reason}")
             else:
                 if health_reason:
                     print(f"🏥 Health bypass not applied for game {game_id} ({market_type} {pick_key}): {health_reason}")
+                print(f"🛡️ Gated to #betsy-knn for game {game_id} ({market_type} {pick_key}): {sport_ch_reason}")
                 alert_channel = "betsy-knn"
 
             if not dry_run:

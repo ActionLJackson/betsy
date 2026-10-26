@@ -434,7 +434,7 @@ def parse_alert_line(line):
 
     line_match = re.match(
         r"^(?P<signals>(?:(?::[a-z0-9_+-]+:|[\U00010000-\U0010ffff\u2600-\u27bf])\s*)*)"
-        r"(?:(?P<gametime>\d{1,2}:\d{2}\s+[AP]M|Soon|[0-9]{1,2}:[0-9]{2})\s+)?"
+        r"(?:(?P<gametime>\d{1,2}:\d{2}\s+[AP]M(?:\s+(?:EDT|EST|ET|UTC))?|Soon|[0-9]{1,2}:[0-9]{2})\s+)?"
         r"(?:(?P<sport>(?!Take\b|VSiN\b)[A-Za-z0-9_+-]+)\s+)?"
         r"(?P<rest>.+)$",
         cleaned,

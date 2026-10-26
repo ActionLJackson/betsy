@@ -6363,6 +6363,283 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertEqual(dt_paris["leaf_id"], "EUR_HomeDog_PublicFadeML")
         self.assertEqual(dt_paris["recommended_pick"], "home")
 
+    def test_alert_accuracy_rules_and_lm_rlm_display(self):
+        import sys
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        from check_starting_soon_alerts import (
+            compute_oriented_lm_pct,
+            format_alert_lm_rlm_label,
+            evaluate_sport_channel_qualification,
+        )
+        from post_slack import parse_alert_line, format_alert_card_text
+
+        # 1. Oriented LM% / RLM% calculation & Slack card rendering
+        raw_game = {
+            "lm_spread_change_pk": -4.5,  # moved toward AWAY
+            "lm_ml_change_pk": 3.2,       # moved toward HOME
+            "lm_total_change_pk": -2.8,   # moved toward UNDER
+        }
+        # Spread AWAY -> aligned with -4.5 -> +4.5% LM (Steam)
+        lm_away, has_lm = compute_oriented_lm_pct(raw_game, "spread", "away")
+        self.assertTrue(has_lm)
+        self.assertEqual(lm_away, 4.5)
+        self.assertEqual(format_alert_lm_rlm_label(raw_game, "spread", "away"), "+4.5% LM (Steam)")
+
+        # Spread HOME -> against -4.5 -> -4.5% RLM (Against Move)
+        lm_home, _ = compute_oriented_lm_pct(raw_game, "spread", "home")
+        self.assertEqual(lm_home, -4.5)
+        self.assertEqual(format_alert_lm_rlm_label(raw_game, "spread", "home"), "-4.5% RLM (Against Move)")
+
+        # Total OVER -> against -2.8 -> -2.8% RLM (Against Move)
+        self.assertEqual(format_alert_lm_rlm_label(raw_game, "total", "over"), "-2.8% RLM (Against Move)")
+        # Total UNDER -> aligned with -2.8 -> +2.8% LM (Steam)
+        self.assertEqual(format_alert_lm_rlm_label(raw_game, "total", "under"), "+2.8% LM (Steam)")
+
+        # Verify post_slack parses pk_move and renders *PK Line Movement:* directly on alert card
+        sample_msg = (
+            "30 MIN WARNING: 7:00 PM EDT CFB Take Texas (-3.5 Points) against rotation number: 102 "
+            "threshold: >25.0 Gap/Source matchup: Oklahoma @ Texas volume: $85,000 "
+            "pk_move: -4.5% RLM (Against Move) avg_cash: 68% avg_tickets: 42% ai_score: 7.5/10"
+        )
+        parsed = parse_alert_line(sample_msg)
+        self.assertEqual(parsed.get("pk_move"), "-4.5% RLM (Against Move)")
+        card_text = format_alert_card_text(parsed)
+        self.assertIn("*PK Line Movement:* -4.5% RLM (Against Move)", card_text)
+
+        # 2. Global Rule A1: Block GPT-OSS solo-carry when Avg(OpenAI, Gemini) < 7.0
+        solo_carry_results = [
+            {"provider": "openai", "score": 6.8, "status": "complete"},
+            {"provider": "gemini", "score": 6.8, "status": "complete"},
+            {"provider": "gpt_oss", "score": 8.5, "status": "complete"},
+        ]
+        ok_solo, reason_solo = evaluate_sport_channel_qualification(
+            "MLB", "moneyline", "home", 7.37, results=solo_carry_results
+        )
+        self.assertFalse(ok_solo)
+        self.assertIn("solo-carry", reason_solo)
+
+        # Solid consensus where OpenAI+Gemini >= 7.0 passes
+        consensus_results = [
+            {"provider": "openai", "score": 7.4, "status": "complete"},
+            {"provider": "gemini", "score": 7.6, "status": "complete"},
+            {"provider": "gpt_oss", "score": 7.8, "status": "complete"},
+        ]
+        ok_cons, _ = evaluate_sport_channel_qualification(
+            "MLB", "moneyline", "home", 7.6, results=consensus_results
+        )
+        self.assertTrue(ok_cons)
+
+        # 3. Global Rule A2: Restrict Team Totals to NFL only
+        ok_tt_nhl, _ = evaluate_sport_channel_qualification(
+            "NHL", "team_total", "home_over", 7.6, results=consensus_results
+        )
+        self.assertFalse(ok_tt_nhl)
+        ok_tt_nfl, _ = evaluate_sport_channel_qualification(
+            "NFL", "team_total", "home_over", 7.6, results=consensus_results
+        )
+        self.assertTrue(ok_tt_nfl)
+
+        # 4. B1 Soccer: 25 <= gap < 35 and LM < +2.0% passes; gap >= 35 or LM >= +2.0% fails
+        ok_soc_good, _ = evaluate_sport_channel_qualification(
+            "SOC",
+            "moneyline",
+            "home",
+            7.4,
+            results=consensus_results,
+            markets={"moneyline": {"combined_gap": 29.0, "source_count": 1}},
+            raw_game={"lm_ml_change_pk": 0.5},
+        )
+        self.assertTrue(ok_soc_good)
+
+        ok_soc_big_gap, _ = evaluate_sport_channel_qualification(
+            "SOC",
+            "moneyline",
+            "home",
+            7.4,
+            results=consensus_results,
+            markets={"moneyline": {"combined_gap": 42.0, "source_count": 1}},
+            raw_game={"lm_ml_change_pk": 0.5},
+        )
+        self.assertFalse(ok_soc_big_gap)
+
+        ok_soc_steam, _ = evaluate_sport_channel_qualification(
+            "SOC",
+            "total",
+            "over",
+            7.4,
+            results=consensus_results,
+            markets={"total": {"combined_gap": 28.0, "source_count": 1}},
+            raw_game={"lm_total_change_pk": 3.5},
+        )
+        self.assertFalse(ok_soc_steam)
+
+        # 5. B2 NHL: Moneyline & Total allowed; puckline spread gated
+        ok_nhl_ml, _ = evaluate_sport_channel_qualification(
+            "NHL", "moneyline", "away", 7.4, results=consensus_results
+        )
+        self.assertTrue(ok_nhl_ml)
+        ok_nhl_sp, _ = evaluate_sport_channel_qualification(
+            "NHL", "spread", "away", 7.4, results=consensus_results
+        )
+        self.assertFalse(ok_nhl_sp)
+
+        # 6. B3 NFL: Spread allowed (including OAI+Gem >= 7.0 + AvgGap/Src >= 20); ML gated
+        ok_nfl_ml, _ = evaluate_sport_channel_qualification(
+            "NFL", "moneyline", "home", 7.5, results=consensus_results
+        )
+        self.assertFalse(ok_nfl_ml)
+        nfl_og_results = [
+            {"provider": "openai", "score": 7.2, "status": "complete"},
+            {"provider": "gemini", "score": 7.0, "status": "complete"},
+            {"provider": "gpt_oss", "score": 6.8, "status": "complete"},
+        ]
+        ok_nfl_gap20, _ = evaluate_sport_channel_qualification(
+            "NFL",
+            "spread",
+            "home",
+            7.0,
+            results=nfl_og_results,
+            markets={"spread": {"combined_gap": 48.0, "source_count": 2}},
+        )
+        self.assertTrue(ok_nfl_gap20)
+
+        # 7. B4 CFB: Negative RLM (< 0%) gated; LM >= 0% allowed
+        ok_cfb_rlm, _ = evaluate_sport_channel_qualification(
+            "CFB",
+            "spread",
+            "home",
+            7.5,
+            results=consensus_results,
+            raw_game={"lm_spread_change_pk": -2.5},
+        )
+        self.assertFalse(ok_cfb_rlm)
+        ok_cfb_ok, _ = evaluate_sport_channel_qualification(
+            "CFB",
+            "spread",
+            "home",
+            7.5,
+            results=consensus_results,
+            raw_game={"lm_spread_change_pk": 1.5},
+        )
+        self.assertTrue(ok_cfb_ok)
+
+        # 8. B4 NBA: Low-gap (<20/src) with Gemini < 7.5 gated; Gemini >= 7.5 or AvgGap/Src >= 20 allowed
+        nba_low_gem = [
+            {"provider": "openai", "score": 7.4, "status": "complete"},
+            {"provider": "gemini", "score": 6.8, "status": "complete"},
+            {"provider": "gpt_oss", "score": 7.8, "status": "complete"},
+        ]
+        ok_nba_low, _ = evaluate_sport_channel_qualification(
+            "NBA",
+            "spread",
+            "away",
+            7.33,
+            results=nba_low_gem,
+            markets={"spread": {"combined_gap": 24.0, "source_count": 2}},
+        )
+        self.assertFalse(ok_nba_low)
+        ok_nba_high_gap, _ = evaluate_sport_channel_qualification(
+            "NBA",
+            "spread",
+            "away",
+            7.33,
+            results=nba_low_gem,
+            markets={"spread": {"combined_gap": 46.0, "source_count": 2}},
+        )
+        self.assertTrue(ok_nba_high_gap)
+
+    def test_morning_alert_summary_rule_verification_and_overfitting_guard(self):
+        import sys
+        from datetime import date, timedelta
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import morning_alert_summary as mas
+
+        target_dt = date(2026, 10, 25)
+        rows = []
+        # Create 20 Kept wins/losses and 10 Filtered-out losses across 30 days
+        for i in range(20):
+            rows.append({
+                "gid": 1000 + i,
+                "sport": "CFB",
+                "date": target_dt if i == 0 else (target_dt - timedelta(days=(i % 10) + 1)),
+                "away": "AwayTeam",
+                "home": "HomeTeam",
+                "market": "spread",
+                "pick": "home",
+                "selection_text": "Home -3.5",
+                "outcome": "WIN" if i < 14 else "LOSS",
+                "result_score": "28-17",
+                "units": 1.0 if i < 14 else -1.1,
+                "risk": 1.1,
+                "avg_score": 7.5,
+                "openai": 7.4,
+                "gemini": 7.5,
+                "gpt_oss": 7.6,
+                "claude": 7.3,
+                "grok": None,
+                "super_score": 7.4,
+                "m_gap": 44.0,
+                "side_comb_gap": 44.0,
+                "avg_gap_per_src": 22.0,
+                "vol": 120000.0,
+                "oriented_lm": 2.5,
+                "oriented_rlm": 0.0,
+                "is_dt": True,
+                "is_health_dt": False,
+                "trigs": [],
+                "in_sport_channel": True,
+            })
+        for j in range(10):
+            rows.append({
+                "gid": 2000 + j,
+                "sport": "CFB",
+                "date": target_dt if j == 0 else (target_dt - timedelta(days=(j % 10) + 1)),
+                "away": "TrapAway",
+                "home": "TrapHome",
+                "market": "spread",
+                "pick": "home",
+                "selection_text": "TrapHome -6.5",
+                "outcome": "LOSS" if j < 8 else "WIN",
+                "result_score": "14-24",
+                "units": -1.1 if j < 8 else 1.0,
+                "risk": 1.1,
+                "avg_score": 7.37,
+                "openai": 6.8,
+                "gemini": 6.8,
+                "gpt_oss": 8.5,
+                "claude": 6.5,
+                "grok": None,
+                "super_score": 6.6,
+                "m_gap": 24.0,
+                "side_comb_gap": 24.0,
+                "avg_gap_per_src": 12.0,
+                "vol": 45000.0,
+                "oriented_lm": -3.5,  # Negative RLM
+                "oriented_rlm": -1.0,
+                "is_dt": False,
+                "is_health_dt": False,
+                "trigs": [],
+                "in_sport_channel": False,
+            })
+
+        verif_text, verif_stats = mas.build_active_rule_verification_summary("CFB", rows, target_dt)
+        self.assertIn("Active CFB Rule", verif_text)
+        self.assertIn("Holding Edge", verif_text)
+        self.assertEqual(verif_stats["kept_90d"]["wins"], 14)
+        self.assertEqual(verif_stats["cut_90d"]["losses"], 8)
+
+        # Verify orthogonal subsets enforce N >= 10 when total pool >= 25
+        _, _, ortho = mas.compute_orthogonal_subsets(rows, target_dt, lookback_days=90)
+        self.assertTrue(all(item["n"] >= 10 for item in ortho))
+
+        # Verify Slack payload includes LM/RLM badges and Active Rule Verification block
+        with patch.object(mas, "AGY_BIN", "/nonexistent/agy"):
+            ch_name, full_text, blocks = mas.build_sport_slack_payload("CFB", target_dt, rows)
+        self.assertEqual(ch_name, "cfb")
+        self.assertIn("Active Rule & Filter Verification", full_text)
+        self.assertIn("LM: `+2.5% (Steam)`", full_text)
+        self.assertIn("RLM: `-3.5%`", full_text)
+
 
 
 

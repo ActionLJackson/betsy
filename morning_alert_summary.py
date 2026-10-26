@@ -90,6 +90,104 @@ def normalize_sport_code(raw_sport):
     return sp
 
 
+def format_lm_rlm_badge(oriented_lm):
+    """
+    Formats the pick-oriented line movement value as an explicit LM% (Steam/Flat)
+    or RLM% (Against Move) badge for morning recap pick lines.
+    """
+    val = float(oriented_lm or 0.0)
+    if val < -0.05:
+        return f"RLM: `{val:+.1f}%`"
+    if val >= 2.0:
+        return f"LM: `{val:+.1f}% (Steam)`"
+    return f"LM: `{val:+.1f}%`"
+
+
+def describe_active_sport_rule(sport):
+    """
+    Returns a concise human-readable description of the active global (A1/A2)
+    and sport-specific (B1-B4) accuracy rules for `sport`.
+    """
+    sp = normalize_sport_code(sport)
+    if sp == "SOC":
+        return "Side Gap 25-35 (<35 cap) + LM < +2.0% (No Steam) + OAI/Gem Avg >= 7.0"
+    if sp == "NHL":
+        return "Moneyline & Total Only (No Puckline/TT) + AI >= 7.11 + OAI/Gem Avg >= 7.0"
+    if sp == "NFL":
+        return "Spread/Total/TT Only (No ML) + OAI/Gem Avg >= 7.0 + (AI >= 7.11 or AvgGap/Src >= 20)"
+    if sp == "CFB":
+        return "Spread & Total Only + LM >= 0.0% (No Negative RLM) + AI >= 7.11 + OAI/Gem Avg >= 7.0"
+    if sp == "NBA":
+        return "No TT + AI >= 7.11 + OAI/Gem Avg >= 7.0 + (Gemini >= 7.5 or AvgGap/Src >= 20)"
+    return "No Non-NFL TT + AI >= 7.11 + OAI/Gem Avg >= 7.0 (No GPT-OSS Solo-Carry)"
+
+
+def evaluate_row_active_rules(r):
+    """
+    Evaluates whether a historical alert record `r` passes the active global (A1/A2)
+    and sport-specific (B1-B4) filters, returning `(passes: bool, reason: str)`.
+    """
+    sp = normalize_sport_code(r.get("sport"))
+    mkt = (r.get("market") or "").lower().strip()
+    avg_sc = r.get("avg_score")
+    oai = r.get("openai")
+    gem = r.get("gemini")
+    m_gap = float(r.get("m_gap") or 0.0)
+    avg_gap_src = float(r.get("avg_gap_per_src") or 0.0)
+    lm = float(r.get("oriented_lm") or 0.0)
+    is_health_dt = bool(r.get("is_health_dt"))
+
+    # Global A2: Non-NFL Team Totals cut
+    if mkt in ("team_total", "tt") and sp != "NFL":
+        return False, "Non-NFL Team Total cut (Rule A2)"
+
+    # Global A1: GPT-OSS Solo-Carry Guard (require Avg(OpenAI, Gemini) >= 7.0 when both present)
+    og_avg = ((float(oai) + float(gem)) / 2.0) if (oai is not None and gem is not None) else None
+    if og_avg is not None and og_avg < 7.0 and not is_health_dt:
+        return False, f"OAI+Gem avg {og_avg:.2f} < 7.00 (Rule A1 GPT-OSS solo-carry)"
+
+    if sp == "SOC":
+        if mkt in ("spread", "moneyline") and m_gap >= 35.0:
+            return False, f"SOC {mkt} gap {m_gap:.1f} >= 35 (Rule B1)"
+        if lm >= 2.0:
+            return False, f"SOC steam LM {lm:+.1f}% >= +2% (Rule B1)"
+        return True, "Kept (SOC sweet-spot)"
+
+    if sp == "NHL":
+        if mkt not in ("moneyline", "total"):
+            return False, f"NHL {mkt} cut (Rule B2 ML/Total only)"
+        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+            return True, "Kept (NHL ML/Total)"
+        return False, f"NHL AI {avg_sc} < 7.11"
+
+    if sp == "NFL":
+        if mkt == "moneyline":
+            return False, "NFL Moneyline cut (Rule B3 Spread/Total/TT)"
+        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and (og_avg is None or og_avg >= 7.0)):
+            return True, "Kept (NFL Spread/Total/TT)"
+        return False, f"NFL AI {avg_sc} < 7.11 & AvgGap/Src {avg_gap_src:.1f} < 20"
+
+    if sp == "CFB":
+        if mkt not in ("spread", "total"):
+            return False, f"CFB {mkt} cut (Rule B4)"
+        if lm < 0.0:
+            return False, f"CFB RLM {lm:+.1f}% < 0% cut (Rule B4)"
+        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+            return True, "Kept (CFB Spread/Total + LM >= 0%)"
+        return False, f"CFB AI {avg_sc} < 7.11"
+
+    if sp == "NBA":
+        if not is_health_dt and (avg_sc is None or avg_sc < 7.11):
+            return False, f"NBA AI {avg_sc} < 7.11"
+        if is_health_dt or (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
+            return True, "Kept (NBA Gem>=7.5 or AvgGap/Src>=20)"
+        return False, f"NBA low-gap ({avg_gap_src:.1f}) & Gem {gem} < 7.5 (Rule B4)"
+
+    if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+        return True, f"Kept ({sp} AI >= 7.11)"
+    return False, f"{sp} AI {avg_sc} < 7.11"
+
+
 def load_summary_state():
     if os.path.isfile(SUMMARY_STATE_FILE):
         try:
@@ -343,13 +441,7 @@ def fetch_historical_alert_records(lookback_days=95):
                 g_dt = None
         g_date = g_dt.date() if (g_dt and hasattr(g_dt, "date")) else snap.created_at.date()
 
-        in_sport_channel = (
-            (sport == "SOC")
-            or is_health_dt
-            or (avg_score is not None and avg_score >= 7.11)
-        )
-
-        records.append({
+        rec_item = {
             "gid": gid,
             "sport": sport,
             "date": g_date,
@@ -376,10 +468,15 @@ def fetch_historical_alert_records(lookback_days=95):
             "oriented_lm": oriented_lm,
             "oriented_rlm": oriented_rlm,
             "is_dt": is_dt,
+            "is_health_dt": is_health_dt,
             "trigs": trigs,
-            "in_sport_channel": in_sport_channel,
             "in_sent_json": (gid, mkt, pck) in sent_groups,
-        })
+        }
+        passes_active, active_reason = evaluate_row_active_rules(rec_item)
+        rec_item["passes_active_rules"] = passes_active
+        rec_item["active_rule_reason"] = active_reason
+        rec_item["in_sport_channel"] = passes_active
+        records.append(rec_item)
 
     return records
 
@@ -415,9 +512,16 @@ def format_cell(stats):
     return f"{rec:>6} ({pct:>4}, {u:>7})"
 
 
+def _row_passes_active(r):
+    if "passes_active_rules" in r:
+        return bool(r["passes_active_rules"])
+    return evaluate_row_active_rules(r)[0]
+
+
 def build_threshold_table(sport_rows, target_date):
     """
-    Builds the ASCII table for AI Score thresholds across Yesterday, 7d, 14d, 30d, 60d, 90d.
+    Builds the ASCII table for AI Score thresholds and Active Rule verification
+    across Yesterday, 7d, 14d, 30d, 60d, 90d.
     """
     end_date = target_date  # inclusive of target_date (yesterday)
     windows = [
@@ -430,6 +534,8 @@ def build_threshold_table(sport_rows, target_date):
     ]
     thresholds = [
         ("All Triggered", lambda r: True),
+        ("Active Rules", lambda r: _row_passes_active(r)),
+        ("Filtered Out", lambda r: not _row_passes_active(r)),
         ("Sport Ch (>=7.11)", lambda r: r["in_sport_channel"]),
         ("AI Score > 7.2", lambda r: (r["avg_score"] or 0.0) > 7.2),
         ("AI Score > 7.4", lambda r: (r["avg_score"] or 0.0) > 7.4),
@@ -460,10 +566,59 @@ def build_threshold_table(sport_rows, target_date):
     return "\n".join(lines), table_data
 
 
+def build_active_rule_verification_summary(sport, sport_rows, target_date):
+    """
+    Computes a concise verification summary comparing Plays Kept by Active Rules
+    vs. Plays Filtered Out (Cut/Gated to #betsy-knn) over Yest (1d), Last 14d, and Last 90d,
+    plus breakdown of individual rule cuts (GPT-OSS solo-carry, Non-NFL TT, Sport Rule).
+    """
+    rule_desc = describe_active_sport_rule(sport)
+
+    def _window_stats(days, fn):
+        s_date = target_date - timedelta(days=days - 1)
+        return compute_stats([r for r in sport_rows if s_date <= r["date"] <= target_date and fn(r)])
+
+    kept_1d = _window_stats(1, _row_passes_active)
+    cut_1d = _window_stats(1, lambda r: not _row_passes_active(r))
+    kept_14d = _window_stats(14, _row_passes_active)
+    cut_14d = _window_stats(14, lambda r: not _row_passes_active(r))
+    kept_90d = _window_stats(90, _row_passes_active)
+    cut_90d = _window_stats(90, lambda r: not _row_passes_active(r))
+
+    edge_u_90 = kept_90d["units"] - cut_90d["units"]
+    status_icon = "✅ Holding Edge" if (kept_90d["units"] >= 0 and kept_90d["win_pct"] >= cut_90d["win_pct"]) else "⚠️ Monitor closely"
+
+    lines = [
+        f"• *Active {sport} Rule:* `{rule_desc}` ({status_icon})",
+        (
+            f"• *Kept (Sport Ch):* Yest `{kept_1d['wins']}-{kept_1d['losses']} ({kept_1d['units']:+.2f}u)` | "
+            f"14d `{kept_14d['wins']}-{kept_14d['losses']} ({kept_14d['win_pct']:.0f}%, {kept_14d['units']:+.2f}u)` | "
+            f"90d `{kept_90d['wins']}-{kept_90d['losses']} ({kept_90d['win_pct']:.1f}%, {kept_90d['units']:+.2f}u)`"
+        ),
+        (
+            f"• *Filtered Out (Avoided):* Yest `{cut_1d['wins']}-{cut_1d['losses']} ({cut_1d['units']:+.2f}u)` | "
+            f"14d `{cut_14d['wins']}-{cut_14d['losses']} ({cut_14d['win_pct']:.0f}%, {cut_14d['units']:+.2f}u)` | "
+            f"90d `{cut_90d['wins']}-{cut_90d['losses']} ({cut_90d['win_pct']:.1f}%, {cut_90d['units']:+.2f}u)` "
+            f"-> *Saved {-cut_90d['units']:+.2f}u over 90d*"
+        ),
+    ]
+    return "\n".join(lines), {
+        "kept_1d": kept_1d,
+        "cut_1d": cut_1d,
+        "kept_14d": kept_14d,
+        "cut_14d": cut_14d,
+        "kept_90d": kept_90d,
+        "cut_90d": cut_90d,
+        "edge_u_90": edge_u_90,
+    }
+
+
 def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
     """
     Evaluates post-facto subsets on variables NOT part of the initial decision tree trigger
     (posted average gap, single model scores, volume, line movement / RLM, market type).
+    Enforces a minimum sample size of N >= 10 (fallback N >= 5 when total sport pool < 25)
+    to prevent small-sample overfitting.
     """
     start_date = target_date - timedelta(days=lookback_days - 1)
     pool = [
@@ -472,8 +627,13 @@ def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
     ]
     baseline = compute_stats(pool)
     ch_baseline = compute_stats([r for r in pool if r["in_sport_channel"]])
+    min_sample_n = 10 if len(pool) >= 25 else max(3, min(5, len(pool)))
 
     candidate_slices = [
+        # Active Rule & Sport Channel Slices
+        ("Active Rules Kept", lambda r: _row_passes_active(r)),
+        ("Filtered Out (Cut by Active Rules)", lambda r: not _row_passes_active(r)),
+        ("Sport Ch + OpenAI & Gemini Avg >= 7.0", lambda r: r["in_sport_channel"] and r["openai"] is not None and r["gemini"] is not None and ((r["openai"] + r["gemini"]) / 2.0) >= 7.0),
         # Single AI Model Filters
         ("Model: OpenAI >= 7.5", lambda r: (r["openai"] or 0) >= 7.5),
         ("Model: OpenAI >= 8.0", lambda r: (r["openai"] or 0) >= 8.0),
@@ -501,6 +661,7 @@ def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
         ("Line Move >= +2% (With Steam)", lambda r: r["oriented_lm"] >= 2.0),
         ("Line Move >= +5% (Heavy Steam)", lambda r: r["oriented_lm"] >= 5.0),
         ("Line Move < 0% (RLM / Against Move)", lambda r: r["oriented_lm"] < 0.0),
+        ("Line Move >= 0% (No Negative RLM)", lambda r: r["oriented_lm"] >= 0.0),
         ("Sport Ch + Line Move >= +2%", lambda r: r["in_sport_channel"] and r["oriented_lm"] >= 2.0),
         ("Sport Ch + Line Move < 0% (RLM)", lambda r: r["in_sport_channel"] and r["oriented_lm"] < 0.0),
         # Volume Tiers
@@ -521,27 +682,38 @@ def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
     for label, fn in candidate_slices:
         sub = [r for r in pool if fn(r)]
         st = compute_stats(sub)
-        if st["n"] >= 3:
+        if st["n"] >= min_sample_n:
             results.append({"label": label, **st})
 
     results.sort(key=lambda x: (x["units"], x["win_pct"]), reverse=True)
     return baseline, ch_baseline, results
 
 
-def generate_agy_argon_review(sport, yest_rows, table_str, baseline, ch_baseline, ortho_results):
+def generate_agy_argon_review(
+    sport,
+    yest_rows,
+    table_str,
+    baseline,
+    ch_baseline,
+    ortho_results,
+    rule_verification_text="",
+):
     """
     Calls `agy` CLI with `--model=gemini-4-argon --effort=high` (`argon-4-high`)
-    to review the sport's alert performance and discover high-performing orthogonal subsets.
+    to review the sport's alert performance, verify active rules, and discover
+    high-performing orthogonal subsets (with N >= 10 guard against overfitting).
     """
     yest_lines = []
     for r in yest_rows:
-        ch_tag = "Sport Channel" if r["in_sport_channel"] else "#betsy-knn (<7.11)"
+        passes = _row_passes_active(r)
+        ch_tag = "Sport Channel (Kept)" if passes else f"#betsy-knn ({r.get('active_rule_reason', 'Gated')})"
+        lm_tag = f"RLM={r['oriented_lm']:+.1f}%" if r["oriented_lm"] < 0 else f"LM={r['oriented_lm']:+.1f}%"
         yest_lines.append(
             f"- {r['away']} @ {r['home']} ({r['market'].upper()} {r['pick'].upper()}): "
             f"{r['outcome']} ({r['units']:+.2f}u) | Avg AI={r['avg_score']} "
             f"(OpenAI={r['openai']}, Gemini={r['gemini']}, GPT-OSS={r['gpt_oss']}, Claude={r['claude']}) | "
             f"Posted Gap={r['m_gap']:.1f} (Avg/Src={r['avg_gap_per_src']:.1f}) | "
-            f"Vol=${r['vol']:,.0f} | LineMove={r['oriented_lm']:+.1f}% | Routed={ch_tag}"
+            f"Vol=${r['vol']:,.0f} | {lm_tag} | Routed={ch_tag}"
         )
 
     ortho_lines = []
@@ -557,20 +729,23 @@ Review the historical alert performance for {sport} and yesterday's alert outcom
 === YESTERDAY'S {sport} ALERTS ===
 {chr(10).join(yest_lines) if yest_lines else "None"}
 
+=== ACTIVE RULE & FILTER VERIFICATION ({sport}) ===
+{rule_verification_text}
+
 === {sport} AI SCORE THRESHOLD TABLE (1d / 7d / 14d / 30d / 60d / 90d) ===
 {table_str}
 
-=== {sport} 90-DAY ORTHOGONAL SUBSET SLICES (Variables NOT in the base Decision Tree trigger) ===
+=== {sport} 90-DAY ORTHOGONAL SUBSET SLICES (Minimum Sample N>=10 to avoid overfitting) ===
 Baseline All Triggered (90d): {baseline['wins']}-{baseline['losses']} ({baseline['win_pct']:.1f}%, {baseline['units']:+.2f}u)
-Baseline Sport Channel >=7.11 (90d): {ch_baseline['wins']}-{ch_baseline['losses']} ({ch_baseline['win_pct']:.1f}%, {ch_baseline['units']:+.2f}u)
+Active Rules Kept (90d): {ch_baseline['wins']}-{ch_baseline['losses']} ({ch_baseline['win_pct']:.1f}%, {ch_baseline['units']:+.2f}u)
 {chr(10).join(ortho_lines)}
 
 Task:
-Write a very short, punchy *TL;DR — Actionable Adjustments* for the #{sport_channel_for(sport)} Slack channel.
-Do NOT repeat all the numbers from the table above. Instead, summarize in plain English what concrete actions we should take to achieve ~70%+ long-term betting accuracy:
-1. *Threshold & Filter Rule:* Tell us whether to raise/lower the AI score threshold (e.g., from 7.8 down to 7.11 or 7.6) and what orthogonal variable (e.g., Combined Gap >= 35, Avg Gap/Src >= 20, RLM / Line Move < 0%, Volume tier, or avoiding Moneylines/Team Totals) to pair it with to hit ~70%+ long-term (cite just the 1-2 best records).
-2. *System Prompt / Model Adjustment:* Tell us how to tweak the AI system prompt or model weighting for {sport} (e.g., trust Gemini/OpenAI over GPT-OSS, or change the prompt to penalize chasing steam / heavy public action).
-3. *Yesterday's Takeaway:* In 1 short sentence, note how yesterday's result(s) confirmed or violated this rule.
+Write a very short, punchy *TL;DR — Actionable Adjustments & Rule Check* for the #{sport_channel_for(sport)} Slack channel.
+Do NOT overfit on tiny sample sizes (only cite slices with N>=10). Summarize in plain English:
+1. *Active Rule Verification:* State clearly whether the active {sport} filter (`Active Rules` vs `Filtered Out` over Yesterday, 14d, and 90d) is continuing to be the right move and saving units.
+2. *Best Orthogonal Edge (N>=10):* Highlight the strongest validated subset (e.g., Avg Gap/Src >= 20, LM vs RLM behavior, or OpenAI/Gemini agreement) that drives ~60-70%+ accuracy.
+3. *Yesterday's Takeaway:* In 1 short sentence, note how yesterday's pick(s) (including their LM% / RLM% and model scores) confirmed or tested our active rules.
 
 Formatting rules:
 - Output ONLY 3 short bullet points starting with '• '.
@@ -635,45 +810,59 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
     Constructs the Slack text and Block Kit blocks for a sport's morning summary.
     """
     yest_rows = [r for r in sport_rows if r["date"] == target_date]
-    yest_ch_rows = [r for r in yest_rows if r["in_sport_channel"]]
+    yest_ch_rows = [r for r in yest_rows if _row_passes_active(r)]
 
     yest_all_stats = compute_stats(yest_rows)
     yest_ch_stats = compute_stats(yest_ch_rows)
 
     table_str, _ = build_threshold_table(sport_rows, target_date)
+    rule_verif_text, _ = build_active_rule_verification_summary(sport, sport_rows, target_date)
     baseline_90, ch_baseline_90, ortho_results = compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90)
     argon_review = generate_agy_argon_review(
-        sport, yest_rows, table_str, baseline_90, ch_baseline_90, ortho_results
+        sport,
+        yest_rows,
+        table_str,
+        baseline_90,
+        ch_baseline_90,
+        ortho_results,
+        rule_verification_text=rule_verif_text,
     )
 
     date_str = target_date.strftime("%b %d, %Y")
     channel_name = sport_channel_for(sport)
 
-    # Yesterday's individual pick lines
+    # Yesterday's individual pick lines with explicit LM% / RLM% and rule status
     pick_lines = []
     for r in yest_rows:
         icon = "✅" if r["outcome"] == "WIN" else ("❌" if r["outcome"] == "LOSS" else ("➖" if r["outcome"] == "PUSH" else "⏳"))
         sc_str = f" ({r['result_score']})" if r["result_score"] else ""
         ai_str = f"{r['avg_score']:.2f}" if r["avg_score"] is not None else "N/A"
-        ch_badge = f"#{channel_name}" if r["in_sport_channel"] else "#betsy-knn"
+        passes = _row_passes_active(r)
+        ch_badge = f"#{channel_name}" if passes else f"#betsy-knn ({r.get('active_rule_reason', 'Gated')})"
+        lm_badge = format_lm_rlm_badge(r["oriented_lm"])
         pick_lines.append(
             f"{icon} *{r['away']} @ {r['home']}* — `{r['market'].upper()} {r['pick'].upper()}` "
             f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | AI: *{ai_str}* "
             f"(OAI:{r['openai'] or '-'} Gem:{r['gemini'] or '-'} OSS:{r['gpt_oss'] or '-'}) | "
-            f"Gap: `{r['m_gap']:.1f}` | Vol: `${r['vol']:,.0f}` | LM: `{r['oriented_lm']:+.1f}%` [{ch_badge}]"
+            f"Gap: `{r['m_gap']:.1f}` (`{r['avg_gap_per_src']:.1f}/src`) | Vol: `${r['vol']:,.0f}` | {lm_badge} [{ch_badge}]"
         )
 
     header_title = f"🌅 {sport} Morning Alert Recap & Post-Mortem ({date_str})"
     recap_summary = (
-        f"*Yesterday's #{channel_name} Channel Alerts:* *{yest_ch_stats['wins']}W-{yest_ch_stats['losses']}L* "
+        f"*Yesterday's #{channel_name} Channel Alerts (Active Rules):* *{yest_ch_stats['wins']}W-{yest_ch_stats['losses']}L* "
         f"(*{yest_ch_stats['win_pct']:.1f}%*, *{yest_ch_stats['units']:+.2f}u*)  |  "
         f"*All Triggered {sport} Alerts:* *{yest_all_stats['wins']}W-{yest_all_stats['losses']}L* "
         f"(*{yest_all_stats['win_pct']:.1f}%*, *{yest_all_stats['units']:+.2f}u*)\n"
         + "\n".join(pick_lines)
     )
 
+    rule_verif_block_text = (
+        f"*🛡️ Active Rule & Filter Verification (Yest / 14d / 90d):*\n"
+        f"{rule_verif_text}"
+    )
+
     table_block_text = (
-        f"*📊 {sport} Alert Performance by AI Score Threshold (1d / 7d / 14d / 30d / 60d / 90d):*\n"
+        f"*📊 {sport} Alert Performance by AI Score Threshold & Active Rules (1d / 7d / 14d / 30d / 60d / 90d):*\n"
         f"```{table_str}```"
     )
 
@@ -682,7 +871,7 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
         f"{argon_review}"
     )
 
-    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{table_block_text}\n\n{review_block_text}"
+    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{rule_verif_block_text}\n\n{table_block_text}\n\n{review_block_text}"
 
     blocks = [
         {
@@ -698,6 +887,13 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
             "text": {
                 "type": "mrkdwn",
                 "text": recap_summary[:3000],
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": rule_verif_block_text[:3000],
             },
         },
         {
