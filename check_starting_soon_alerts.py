@@ -592,15 +592,13 @@ def evaluate_sport_channel_qualification(
 
     oriented_lm, _ = compute_oriented_lm_pct(raw_game, mkt, pck)
 
-    # B1: Soccer (#world-cup) rules
+    # B1: Soccer (#world-cup) rules: 25 <= Side Gap < 35 and LM < +2.0% (bypasses AI gate)
     is_soccer = sp in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sp.startswith("SOC")
     if is_soccer:
         if mkt in ("spread", "moneyline") and m_gap >= 35.0:
             return False, f"Soccer {mkt} gap {m_gap:.1f} >= 35 (steam trap)"
         if oriented_lm >= 2.0:
             return False, f"Soccer steam LM {oriented_lm:+.1f}% >= +2.0%"
-        if openai_sc is not None and gemini_sc is not None and ((openai_sc + gemini_sc) / 2.0) < 7.0:
-            return False, f"Soccer OpenAI+Gemini avg {(openai_sc + gemini_sc)/2.0:.2f} < 7.00"
         return True, "Soccer sweet-spot (<35 side gap, LM < +2%)"
 
     # Global A1: Require Avg(OpenAI, Gemini) >= 7.0 when both scored (prevents GPT-OSS 8.5 solo-carry)

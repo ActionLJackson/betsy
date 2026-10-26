@@ -110,7 +110,7 @@ def describe_active_sport_rule(sport):
     """
     sp = normalize_sport_code(sport)
     if sp == "SOC":
-        return "Side Gap 25-35 (<35 cap) + LM < +2.0% (No Steam) + OAI/Gem Avg >= 7.0"
+        return "Side Gap 25-35 (<35 cap) + LM < +2.0% (No Steam)"
     if sp == "NHL":
         return "Moneyline & Total Only (No Puckline/TT) + AI >= 7.11 + OAI/Gem Avg >= 7.0"
     if sp == "NFL":
@@ -135,17 +135,13 @@ def evaluate_row_active_rules(r):
     m_gap = float(r.get("m_gap") or 0.0)
     avg_gap_src = float(r.get("avg_gap_per_src") or 0.0)
     lm = float(r.get("oriented_lm") or 0.0)
-    is_health_dt = bool(r.get("is_health_dt"))
+    is_h10_dt = any("H10" in str(t) for t in (r.get("trigs") or []))
 
     # Global A2: Non-NFL Team Totals cut
     if mkt in ("team_total", "tt") and sp != "NFL":
         return False, "Non-NFL Team Total cut (Rule A2)"
 
-    # Global A1: GPT-OSS Solo-Carry Guard (require Avg(OpenAI, Gemini) >= 7.0 when both present)
-    og_avg = ((float(oai) + float(gem)) / 2.0) if (oai is not None and gem is not None) else None
-    if og_avg is not None and og_avg < 7.0 and not is_health_dt:
-        return False, f"OAI+Gem avg {og_avg:.2f} < 7.00 (Rule A1 GPT-OSS solo-carry)"
-
+    # B1: Soccer (#world-cup) -> Side Gap < 35 and LM < +2.0% (bypasses AI gate)
     if sp == "SOC":
         if mkt in ("spread", "moneyline") and m_gap >= 35.0:
             return False, f"SOC {mkt} gap {m_gap:.1f} >= 35 (Rule B1)"
@@ -153,17 +149,22 @@ def evaluate_row_active_rules(r):
             return False, f"SOC steam LM {lm:+.1f}% >= +2% (Rule B1)"
         return True, "Kept (SOC sweet-spot)"
 
+    # Global A1: GPT-OSS Solo-Carry Guard (require Avg(OpenAI, Gemini) >= 7.0 when both present)
+    og_avg = ((float(oai) + float(gem)) / 2.0) if (oai is not None and gem is not None) else None
+    if og_avg is not None and og_avg < 7.0 and not is_h10_dt:
+        return False, f"OAI+Gem avg {og_avg:.2f} < 7.00 (Rule A1 GPT-OSS solo-carry)"
+
     if sp == "NHL":
         if mkt not in ("moneyline", "total"):
             return False, f"NHL {mkt} cut (Rule B2 ML/Total only)"
-        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
             return True, "Kept (NHL ML/Total)"
         return False, f"NHL AI {avg_sc} < 7.11"
 
     if sp == "NFL":
         if mkt == "moneyline":
             return False, "NFL Moneyline cut (Rule B3 Spread/Total/TT)"
-        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and (og_avg is None or og_avg >= 7.0)):
+        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11) or (avg_gap_src >= 20.0 and (og_avg is None or og_avg >= 7.0)):
             return True, "Kept (NFL Spread/Total/TT)"
         return False, f"NFL AI {avg_sc} < 7.11 & AvgGap/Src {avg_gap_src:.1f} < 20"
 
@@ -172,18 +173,18 @@ def evaluate_row_active_rules(r):
             return False, f"CFB {mkt} cut (Rule B4)"
         if lm < 0.0:
             return False, f"CFB RLM {lm:+.1f}% < 0% cut (Rule B4)"
-        if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+        if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
             return True, "Kept (CFB Spread/Total + LM >= 0%)"
         return False, f"CFB AI {avg_sc} < 7.11"
 
     if sp == "NBA":
-        if not is_health_dt and (avg_sc is None or avg_sc < 7.11):
+        if not is_h10_dt and (avg_sc is None or avg_sc < 7.11):
             return False, f"NBA AI {avg_sc} < 7.11"
-        if is_health_dt or (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
+        if is_h10_dt or (gem is not None and float(gem) >= 7.5) or avg_gap_src >= 20.0 or gem is None:
             return True, "Kept (NBA Gem>=7.5 or AvgGap/Src>=20)"
         return False, f"NBA low-gap ({avg_gap_src:.1f}) & Gem {gem} < 7.5 (Rule B4)"
 
-    if is_health_dt or (avg_sc is not None and avg_sc >= 7.11):
+    if is_h10_dt or (avg_sc is not None and avg_sc >= 7.11):
         return True, f"Kept ({sp} AI >= 7.11)"
     return False, f"{sp} AI {avg_sc} < 7.11"
 
@@ -475,7 +476,11 @@ def fetch_historical_alert_records(lookback_days=95):
         passes_active, active_reason = evaluate_row_active_rules(rec_item)
         rec_item["passes_active_rules"] = passes_active
         rec_item["active_rule_reason"] = active_reason
-        rec_item["in_sport_channel"] = passes_active
+        rec_item["in_sport_channel"] = (
+            (sport == "SOC")
+            or any("H10" in str(t) for t in trigs)
+            or (avg_score is not None and avg_score >= 7.11)
+        )
         records.append(rec_item)
 
     return records
@@ -586,12 +591,17 @@ def build_active_rule_verification_summary(sport, sport_rows, target_date):
     cut_90d = _window_stats(90, lambda r: not _row_passes_active(r))
 
     edge_u_90 = kept_90d["units"] - cut_90d["units"]
+    win_diff_90 = kept_90d["win_pct"] - cut_90d["win_pct"]
     status_icon = "✅ Holding Edge" if (kept_90d["units"] >= 0 and kept_90d["win_pct"] >= cut_90d["win_pct"]) else "⚠️ Monitor closely"
+    if cut_90d["units"] < 0:
+        tail_note = f"-> *Saved {-cut_90d['units']:+.2f}u over 90d ({win_diff_90:+.1f}% Win% lift)*"
+    else:
+        tail_note = f"-> *+{win_diff_90:.1f}% Win% lift ({kept_90d['win_pct']:.1f}% Kept vs {cut_90d['win_pct']:.1f}% Cut)*"
 
     lines = [
         f"• *Active {sport} Rule:* `{rule_desc}` ({status_icon})",
         (
-            f"• *Kept (Sport Ch):* Yest `{kept_1d['wins']}-{kept_1d['losses']} ({kept_1d['units']:+.2f}u)` | "
+            f"• *Kept (Active Rules):* Yest `{kept_1d['wins']}-{kept_1d['losses']} ({kept_1d['units']:+.2f}u)` | "
             f"14d `{kept_14d['wins']}-{kept_14d['losses']} ({kept_14d['win_pct']:.0f}%, {kept_14d['units']:+.2f}u)` | "
             f"90d `{kept_90d['wins']}-{kept_90d['losses']} ({kept_90d['win_pct']:.1f}%, {kept_90d['units']:+.2f}u)`"
         ),
@@ -599,7 +609,7 @@ def build_active_rule_verification_summary(sport, sport_rows, target_date):
             f"• *Filtered Out (Avoided):* Yest `{cut_1d['wins']}-{cut_1d['losses']} ({cut_1d['units']:+.2f}u)` | "
             f"14d `{cut_14d['wins']}-{cut_14d['losses']} ({cut_14d['win_pct']:.0f}%, {cut_14d['units']:+.2f}u)` | "
             f"90d `{cut_90d['wins']}-{cut_90d['losses']} ({cut_90d['win_pct']:.1f}%, {cut_90d['units']:+.2f}u)` "
-            f"-> *Saved {-cut_90d['units']:+.2f}u over 90d*"
+            f"{tail_note}"
         ),
     ]
     return "\n".join(lines), {
