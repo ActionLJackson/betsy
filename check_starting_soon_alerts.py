@@ -1607,12 +1607,12 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             )
             if is_euro:
                 alert_channel = "euro"
-            elif health_ok:
-                alert_channel = sport_channel_for(sport_prefix, default=channel)
-                print(f"🏥 Health decision tree bypasses AI gate for game {game_id} ({market_type} {pick_key}): {health_reason}")
             elif qualifies_sport_ch:
                 alert_channel = sport_channel_for(sport_prefix, default=channel)
                 print(f"✅ Sport channel qualified ({alert_channel}) for game {game_id} ({market_type} {pick_key}): {sport_ch_reason}")
+            elif health_ok and "solo-carry" not in sport_ch_reason:
+                alert_channel = sport_channel_for(sport_prefix, default=channel)
+                print(f"🏥 Health decision tree bypasses AI gate for game {game_id} ({market_type} {pick_key}): {health_reason}")
             else:
                 if health_reason:
                     print(f"🏥 Health bypass not applied for game {game_id} ({market_type} {pick_key}): {health_reason}")
