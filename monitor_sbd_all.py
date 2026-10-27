@@ -468,6 +468,11 @@ def main():
     parser = argparse.ArgumentParser(description="Import SportsBettingDime splits across sports.")
     parser.add_argument("--dry-run", action="store_true", help="fetch and parse without updating PostgreSQL")
     parser.add_argument(
+        "--all-open",
+        action="store_true",
+        help="Update all open/non-final games regardless of time window (sets within-minutes to 100000).",
+    )
+    parser.add_argument(
         "--within-minutes",
         type=int,
         default=1440,
@@ -482,6 +487,9 @@ def main():
     )
     parser.add_argument("--timeout", type=int, default=30, help="HTTP timeout in seconds")
     args = parser.parse_args()
+
+    if args.all_open:
+        args.within_minutes = max(args.within_minutes, 100000)
 
     raw_sports_list = [s.strip().lower() for s in args.sports.split(",") if s.strip()]
     sports_list = [SBD_SPORT_ALIASES.get(s, s) for s in raw_sports_list]
