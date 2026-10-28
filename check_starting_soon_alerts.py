@@ -10,7 +10,7 @@ Checks upcoming games starting within < 30 minutes for high-gap criteria:
 Filters:
 - Ignores Boxing/Combat/CBASE sports (sport_prefix in BOX, BOXING, CBASE).
 - Requires Pikkit data present (pk_id IS NOT NULL or tickets_pk / total_wagered_pk present).
-- Requires Minimum $30,000 Volume (wager_sum or total_wagered_pk >= 30,000).
+- Requires Minimum $30,000 Volume ($15,000 for Tennis; no volume threshold for Soccer).
 
 Runs all AI models (OpenAI, Gemini, GPT-OSS) via create_snapshot/run_attempts on qualifying games.
 Populates Betsy Analysis Queue & snapshot DB records.
@@ -91,6 +91,7 @@ except Exception:
 STATE_FILE = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
 EXCLUDED_SPORTS = set()
 MIN_VOLUME_THRESHOLD = 30000.0
+TENNIS_MIN_VOLUME_THRESHOLD = 15000.0
 
 
 def load_sent_state():
@@ -953,6 +954,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             continue
 
         is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+        is_tennis = sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN")
         is_euro = sport_prefix in ("EUR", "EURO", "EUROLEAGUE") or sport_prefix.startswith("EUR")
         has_health_edge = (r.get("health_diff") is not None and abs(float(r["health_diff"])) >= 5.0)
         g_date = raw_game.get("date")
@@ -964,12 +966,13 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum $30K Volume (exempt for Soccer, EuroLeague, Health Edge, and NBA Preseason Decision Tree)
+        # Filter 3: Minimum Volume ($30K default, $15K for Tennis; no threshold for Soccer, EuroLeague, Health Edge, and NBA Preseason Decision Tree)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
-        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and wager_volume < MIN_VOLUME_THRESHOLD:
-            print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${MIN_VOLUME_THRESHOLD:,.0f}.")
+        min_vol_threshold = TENNIS_MIN_VOLUME_THRESHOLD if is_tennis else MIN_VOLUME_THRESHOLD
+        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and wager_volume < min_vol_threshold:
+            print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${min_vol_threshold:,.0f}.")
             continue
 
         # Filter 4: Reject unconfirmed 00:00:00 placeholder start times

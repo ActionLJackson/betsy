@@ -1116,11 +1116,19 @@ class AutomatedAlertTests(SimpleTestCase):
             }
         }
 
-        # Should NOT qualify because volume < $30,000
+        # Should NOT qualify because volume < $15,000 for Tennis
         res_low = evaluate_decision_tree_game(low_vol_game)
         self.assertFalse(res_low["qualifies"])
         self.assertEqual(res_low["plays"], [])
         self.assertFalse(is_decision_tree_game(low_vol_game))
+
+        # Same tennis game with $18,000 volume (>= $15,000 Tennis threshold)
+        mid_vol_game = dict(low_vol_game)
+        mid_vol_game["raw_total_wagered_pk"] = 18000.0
+        mid_vol_game["raw"] = dict(low_vol_game["raw"])
+        mid_vol_game["raw"]["total_wagered_pk"] = 18000.0
+        res_mid = evaluate_decision_tree_game(mid_vol_game)
+        self.assertTrue(res_mid["qualifies"])
 
         # Same tennis game with HIGH volume ($45,000)
         high_vol_game = dict(low_vol_game)
@@ -2681,6 +2689,41 @@ class VsinViewsAndPropMatchingTests(TestCase):
             "cash_dk": 70,
         })
         self.assertFalse(is_actionable_game(row_far, window_minutes=30, now=now))
+
+        # Tennis qualifies at >= $15,000 volume (e.g. $18,604 Ruud @ Borges) and fails < $15,000
+        row_ten_18k = normalize_board_row({
+            "id": 105,
+            "date": now + timedelta(minutes=10),
+            "sport": "TEN",
+            "away_team": "Casper Ruud",
+            "home_team": "Nuno Borges",
+            "pk_id": "pk_ten",
+            "total_wagered_pk": 18604,
+            "wager_sum": 3705,
+            "is_final": False,
+            "tickets_dk_ml": 96,
+            "cash_dk_ml": 20,
+            "tickets_pk_ml": 17,
+            "cash_pk_ml": 13,
+        })
+        self.assertTrue(is_actionable_game(row_ten_18k, window_minutes=30, now=now))
+
+        row_ten_10k = normalize_board_row({
+            "id": 106,
+            "date": now + timedelta(minutes=10),
+            "sport": "TEN",
+            "away_team": "Casper Ruud",
+            "home_team": "Nuno Borges",
+            "pk_id": "pk_ten",
+            "total_wagered_pk": 10000,
+            "wager_sum": 3705,
+            "is_final": False,
+            "tickets_dk_ml": 96,
+            "cash_dk_ml": 20,
+            "tickets_pk_ml": 17,
+            "cash_pk_ml": 13,
+        })
+        self.assertFalse(is_actionable_game(row_ten_10k, window_minutes=30, now=now))
 
     def test_board_view_actionable_filter(self):
         url = reverse("board")

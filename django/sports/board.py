@@ -1357,7 +1357,7 @@ def is_actionable_game(r, window_minutes=30, now=None):
     1. Not final and starts between (now - 2 min) and (now + window_minutes).
     2. Excludes Boxing/Combat/CBASE sports.
     3. Requires Pikkit data present (pk_id, tickets_pk, or total_wagered_pk).
-    4. Minimum $30,000 volume (wager_sum or total_wagered_pk >= 30,000).
+    4. Minimum $30,000 volume ($15,000 for Tennis; no volume threshold for Soccer).
     5. Meets at least one alert trigger:
        - Side avg gap per source > 25.0%
        - Total avg gap per source > 17.5%
@@ -1374,6 +1374,7 @@ def is_actionable_game(r, window_minutes=30, now=None):
         return False
 
     is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
+    is_tennis = sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN")
 
     # Timing check if date is a datetime
     raw_dt = r.get("raw_date")
@@ -1400,10 +1401,11 @@ def is_actionable_game(r, window_minutes=30, now=None):
         if not has_pikkit:
             return False
 
-        # Volume check: >= $30,000
+        # Volume check: >= $15,000 for Tennis, >= $30,000 for other sports (no threshold for Soccer)
         raw_vol = float(r.get("raw_wager_sum") or 0.0)
         pk_vol = float(r.get("raw_total_wagered_pk") or 0.0)
-        if max(raw_vol, pk_vol) < 30000.0:
+        min_vol_threshold = 15000.0 if is_tennis else 30000.0
+        if max(raw_vol, pk_vol) < min_vol_threshold:
             return False
 
     markets = {m["key"]: m for m in r.get("markets", [])}
@@ -3086,9 +3088,12 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     sport_code = (row.get("sport") or row.get("sport_prefix") or (raw.get("sport") if isinstance(raw, dict) else "") or "").upper()
     game_date = _extract_game_date(row, raw)
     is_nba_pre = (sport_code == "NBA" and (is_nba_preseason_game(game_date) or bool(row.get("is_nba_preseason") or (raw.get("is_nba_preseason") if isinstance(raw, dict) else False))))
+    is_tennis = sport_code in ("TEN", "TENNIS", "ATP", "WTA") or sport_code.startswith("TEN")
+    is_soccer = sport_code in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_code.startswith("SOC")
     is_euro = sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
 
-    if volume < 30000.0 and not has_health_edge and not is_nba_pre and not is_euro:
+    min_vol_threshold = 0.0 if (is_soccer or is_euro or has_health_edge or is_nba_pre) else (15000.0 if is_tennis else 30000.0)
+    if volume < min_vol_threshold:
         return {"qualifies": False, "plays": []}
 
     markets = row.get("markets", [])
@@ -3098,8 +3103,8 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
         row = norm
 
     sport_code = (row.get("sport") or row.get("sport_prefix") or "").upper()
-    is_tennis = sport_code in ("TEN", "TENNIS") or sport_code.startswith("TEN")
-    is_soccer = sport_code in ("SOC", "SOCCER") or sport_code.startswith("SOC")
+    is_tennis = is_tennis or sport_code in ("TEN", "TENNIS", "ATP", "WTA") or sport_code.startswith("TEN")
+    is_soccer = is_soccer or sport_code in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_code.startswith("SOC")
     is_euro = is_euro or sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
 
     # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 9, 10 & Totals Rules 4, 5)
