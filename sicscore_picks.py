@@ -461,6 +461,16 @@ def post_post_to_slack(post: dict, channel: str = "sicsports", dry_run: bool = F
         res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, check=False)
         if res.returncode == 0:
             print(f"✅ Successfully posted to #{channel}.")
+            m_ts = re.search(r"at ts (\d+\.\d+)", res.stdout or "")
+            if not m_ts:
+                ts_file = REPO_DIR / f"slack-msg-ts-{channel}.txt"
+                if ts_file.is_file():
+                    m_ts = re.search(r":(\d+\.\d+)", ts_file.read_text(encoding="utf-8", errors="replace"))
+            if m_ts:
+                try:
+                    post["slack_ts"] = float(m_ts.group(1))
+                except ValueError:
+                    pass
             return True
         else:
             print(f"⚠️ post_slack.py returned exit code {res.returncode}:\n{res.stderr or res.stdout}")
@@ -588,7 +598,14 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
     return extract_picks_fallback(post)
 
 
-def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", post_body: str = "") -> int | None:
+def resolve_game_link(
+    cur,
+    sport: str,
+    pick_text: str,
+    post_title: str = "",
+    post_body: str = "",
+    target_date: str | None = None,
+) -> int | None:
     """
     Attempts to link a DrChao pick to a sports.data game row.
     Returns:
@@ -604,6 +621,21 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", pos
     ]
     if any(kw in combined for kw in futures_keywords):
         return -1
+
+    now_est = dt.datetime.now(ZoneInfo("America/New_York"))
+    ref_date_str = None
+    m_title_date = re.search(r"\b(\d{1,2})/(\d{1,2})\b", post_title or "")
+    if m_title_date:
+        try:
+            ref_date_str = dt.date(
+                now_est.year, int(m_title_date.group(1)), int(m_title_date.group(2))
+            ).isoformat()
+        except ValueError:
+            pass
+    if not ref_date_str and target_date:
+        ref_date_str = str(target_date)[:10]
+    if not ref_date_str:
+        ref_date_str = now_est.date().isoformat()
 
     def clean_team_name(t: str) -> str:
         t = re.sub(r"^[-•*]+\s*", "", t)
@@ -709,10 +741,10 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", pos
                 cur.execute("""
                     SELECT id FROM sports.data
                     WHERE sport = %s
-                      AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
+                      AND (date BETWEEN %s::date - INTERVAL '1 days' AND %s::date + INTERVAL '7 days')
                       AND (home_team ILIKE %s OR away_team ILIKE %s)
-                    ORDER BY date ASC LIMIT 1;
-                """, (sport, f"%{c}%", f"%{c}%"))
+                    ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
+                """, (sport, ref_date_str, ref_date_str, f"%{c}%", f"%{c}%", ref_date_str, ref_date_str))
                 row = cur.fetchone()
                 if row:
                     return row[0]
@@ -730,13 +762,13 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", pos
                     cur.execute("""
                         SELECT id FROM sports.data
                         WHERE sport = %s
-                          AND (date BETWEEN CURRENT_DATE - INTERVAL '2 days' AND CURRENT_DATE + INTERVAL '7 days')
+                          AND (date BETWEEN %s::date - INTERVAL '2 days' AND %s::date + INTERVAL '7 days')
                           AND (
                             (home_team ILIKE %s AND away_team ILIKE %s) OR
                             (home_team ILIKE %s AND away_team ILIKE %s)
                           )
-                        ORDER BY date ASC LIMIT 1;
-                    """, (sport, f"%{c1}%", f"%{c2}%", f"%{c2}%", f"%{c1}%"))
+                        ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
+                    """, (sport, ref_date_str, ref_date_str, f"%{c1}%", f"%{c2}%", f"%{c2}%", f"%{c1}%", ref_date_str, ref_date_str))
                     row = cur.fetchone()
                     if row:
                         return row[0]
@@ -750,10 +782,10 @@ def resolve_game_link(cur, sport: str, pick_text: str, post_title: str = "", pos
                 cur.execute("""
                     SELECT id FROM sports.data
                     WHERE sport = %s
-                      AND (date BETWEEN CURRENT_DATE - INTERVAL '1 days' AND CURRENT_DATE + INTERVAL '7 days')
+                      AND (date BETWEEN %s::date - INTERVAL '1 days' AND %s::date + INTERVAL '7 days')
                       AND (home_team ILIKE %s OR away_team ILIKE %s)
-                    ORDER BY date ASC LIMIT 1;
-                """, (sport, f"%{c}%", f"%{c}%"))
+                    ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
+                """, (sport, ref_date_str, ref_date_str, f"%{c}%", f"%{c}%", ref_date_str, ref_date_str))
                 row = cur.fetchone()
                 if row:
                     return row[0]
@@ -795,6 +827,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
         post_title = post.get("title", "")
         post_body = post.get("body_text", "")
         post_time_iso = post.get("iso_time") or dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+        slack_ts = post.get("slack_ts")
 
         inserted_count = 0
         unlinked_count = 0
@@ -806,21 +839,24 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             is_prop = bool(p.get("prop", False))
             mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
             vs_game_id = f"{sport}_{post_pid}"
-            sports_data_id = resolve_game_link(cur, sport, pick_text, post_title, post_body)
+            sports_data_id = resolve_game_link(
+                cur, sport, pick_text, post_title, post_body, target_date=str(post_time_iso)[:10]
+            )
 
             cur.execute("""
-                INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, sports_data_id, created_at)
-                VALUES (%s, %s, 'DrChao', %s, %s, %s, %s, %s)
+                INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, sport, prop, sports_data_id, slack_message_id, created_at)
+                VALUES (%s, %s, 'DrChao', %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (mid) DO UPDATE SET
                     pick_text = EXCLUDED.pick_text,
                     sport = EXCLUDED.sport,
                     prop = EXCLUDED.prop,
-                    sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id)
-            """, (mid, vs_game_id, pick_text, sport, is_prop, sports_data_id, post_time_iso))
+                    sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
+                    slack_message_id = COALESCE(EXCLUDED.slack_message_id, temp.picks.slack_message_id)
+            """, (mid, vs_game_id, pick_text, sport, is_prop, sports_data_id, slack_ts, post_time_iso))
             inserted_count += 1
             if sports_data_id is None or sports_data_id == 0:
                 unlinked_count += 1
-            print(f"  Recorded pick in temp.picks [mid={mid}, sports_data_id={sports_data_id}]: {pick_text}")
+            print(f"  Recorded pick in temp.picks [mid={mid}, sports_data_id={sports_data_id}, slack_ts={slack_ts}]: {pick_text}")
 
         cur.close()
         conn.close()

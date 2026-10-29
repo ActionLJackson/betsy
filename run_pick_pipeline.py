@@ -25,10 +25,18 @@ DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 PROVIDERS = (
     ("openai", "openai-business.sh", "OPENAI_ANALYSIS_TIMEOUT", 900),
     ("gemini", "gemini3-free.sh", "GEMINI_ANALYSIS_TIMEOUT", 1800),
+    ("gpt_oss", "gpt-oss-120b.sh", "GPT_OSS_ANALYSIS_TIMEOUT", 1800),
     ("claude", "claude-agy.sh", "CLAUDE_ANALYSIS_TIMEOUT", 1800),
-    ("grok", "grok-4.5.sh", "GROK_ANALYSIS_TIMEOUT", 1800),
-    ("kimi", "kimi-3.sh", "KIMI_ANALYSIS_TIMEOUT", 1800),
 )
+
+PROVIDER_LABELS = {
+    "openai": "OpenAI",
+    "gemini": "Gemini",
+    "gpt_oss": "GPT-OSS 120B",
+    "claude": "Claude Opus 5.5",
+    "grok": "Grok 4.6",
+    "kimi": "Kimi",
+}
 
 AGY_LOCK_PATH = REPO_DIR / ".agy_cli.lock"
 AGY_THREAD_LOCK = threading.Lock()
@@ -167,30 +175,62 @@ def score_from_file(path):
     if not path.is_file():
         return None, None
     content = path.read_text(encoding="utf-8", errors="replace").strip()
+    if not content:
+        return None, None
     score = None
-    
-    # 1. Match confidence_score / score / rating label explicitly
-    m = re.search(r'(?:confidence_score|confidence|score|rating):\s*([0-9]+(?:\.[0-9]+)?)', content, re.IGNORECASE)
-    if m:
-        try:
-            val = float(m.group(1))
-            if 0 <= val <= 10:
-                score = val
-        except ValueError:
-            pass
 
-    # 2. Match X/10 ratio format bounded between 0 and 10
-    if score is None:
-        m2 = re.search(r'\b([0-9]+(?:\.[0-9]+)?)\s*/\s*10\b', content)
-        if m2:
+    # 1. Match structured prediction score / rating lines (taking the last match from the end)
+    explicit_matches = list(
+        re.finditer(
+            r"(?:prediction\s*(?:score|value)|confidence\s*score|confidence|score|rating)\s*:\s*(\d+(?:\.\d+)?)\s*(?:/\s*10)?",
+            content,
+            re.IGNORECASE,
+        )
+    )
+    if explicit_matches:
+        for m in reversed(explicit_matches):
             try:
-                val = float(m2.group(1))
-                if 0 <= val <= 10:
-                    score = val
+                val = float(m.group(1))
+                if 0.0 <= val <= 10.0:
+                    score = round(val, 1)
+                    break
             except ValueError:
-                pass
+                continue
 
-    # 3. Keyword fallbacks
+    # 2. General X/10 pattern (search backwards from end)
+    if score is None:
+        general_matches = list(re.finditer(r"\b(\d+(?:\.\d+)?)\s*/\s*10\b", content))
+        if general_matches:
+            for m in reversed(general_matches):
+                try:
+                    val = float(m.group(1))
+                    if 0.0 <= val <= 10.0:
+                        score = round(val, 1)
+                        break
+                except ValueError:
+                    continue
+
+    # 3. Match "Prediction: stance"
+    if score is None:
+        pred_matches = list(
+            re.finditer(
+                r"Prediction:\s*(strong_agree|lean_agree|neutral|lean_disagree|strong_disagree)",
+                content,
+                re.IGNORECASE,
+            )
+        )
+        if pred_matches:
+            p = pred_matches[-1].group(1).lower()
+            mapping = {
+                "strong_agree": 8.5,
+                "lean_agree": 6.5,
+                "neutral": 5.0,
+                "lean_disagree": 3.5,
+                "strong_disagree": 1.5,
+            }
+            score = mapping.get(p)
+
+    # 4. Keyword fallbacks
     if score is None:
         if "MAD_GOOD_BET" in content:
             score = 8.0
@@ -200,6 +240,47 @@ def score_from_file(path):
             score = 5.0
 
     return score, content
+
+
+def compute_three_model_average(scores_dict):
+    valid_scores = []
+    for p in ("openai", "gemini"):
+        sc = scores_dict.get(p)
+        if sc is not None:
+            try:
+                f_sc = float(sc)
+                if f_sc >= 0.0:
+                    valid_scores.append(f_sc)
+            except (ValueError, TypeError):
+                pass
+
+    oss_sc = scores_dict.get("gpt_oss")
+    if oss_sc is not None:
+        try:
+            f_oss = float(oss_sc)
+            if f_oss >= 0.0:
+                if abs(f_oss - 5.0) < 1e-4:
+                    claude_sc = scores_dict.get("claude")
+                    if claude_sc is not None:
+                        try:
+                            f_claude = float(claude_sc)
+                            if f_claude >= 0.0:
+                                valid_scores.append(f_claude)
+                        except (ValueError, TypeError):
+                            pass
+                else:
+                    valid_scores.append(f_oss)
+        except (ValueError, TypeError):
+            pass
+    elif scores_dict.get("claude") is not None:
+        try:
+            f_claude = float(scores_dict["claude"])
+            if f_claude >= 0.0:
+                valid_scores.append(f_claude)
+        except (ValueError, TypeError):
+            pass
+
+    return valid_scores
 
 
 def clear_provider_outputs():
@@ -217,13 +298,17 @@ def clear_provider_outputs():
             pass
 
 
-def run_provider(provider, script, timeout_env, default_timeout, pick, mid, message_id, context_file):
+def run_provider(provider, script, timeout_env, default_timeout, pick, mid, message_id, context_file, skip_slack=False):
     provider_dir = REPO_DIR / provider
     command = ["bash", script, pick, str(mid), message_id, context_file]
+    env = os.environ.copy()
+    if skip_slack:
+        env["SKIP_SLACK"] = "1"
     try:
         result = subprocess.run(
             command,
             cwd=provider_dir,
+            env=env,
             timeout=env_timeout(timeout_env, default_timeout),
             check=False,
         )
@@ -238,13 +323,21 @@ def ensure_pick_columns(cursor):
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS expert_name text",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS pick_text text",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prop boolean",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS sports_data_id integer",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_openai real",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_gemini real",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_claude real",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS score_gpt_oss real",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS gpt_oss_score real",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS average_score real",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS ai_summary text",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS slack_message_id double precision",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_openai_text text",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gemini_text text",
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_claude_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS prediction_gpt_oss_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS gpt_oss_text text",
+        "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS modified_at timestamptz DEFAULT CURRENT_TIMESTAMP",
     ):
         cursor.execute(statement)
 
@@ -270,17 +363,23 @@ def main():
     parser.add_argument("--pick", required=True)
     parser.add_argument("--expert", default="Unknown Expert")
     parser.add_argument("--game-id", required=True)
+    parser.add_argument("--mid", type=int, default=None, help="Explicit temp.picks mid if already known")
+    parser.add_argument("--sports-data-id", type=int, default=None, help="Explicit sports.data id if already linked")
     parser.add_argument("--date", default=datetime.now().strftime("%Y-%m-%d"))
     parser.add_argument("--sport")
     parser.add_argument("--force-refresh", action="store_true")
     parser.add_argument("--slack-message-id", default="")
+    parser.add_argument("--skip-slack", action="store_true", help="Set SKIP_SLACK=1 on provider scripts")
+    parser.add_argument("--overwrite-scores", action="store_true", help="Overwrite existing scores/summaries on mid")
+    parser.add_argument("--providers", default="openai,gemini,gpt_oss", help="Comma-separated providers to run")
     parser.add_argument("--max-age", type=int, default=3600, help="Max data age in seconds before refreshing splits (default: 3600 = 1h)")
     parser.add_argument("--skip-models", action="store_true", help="Skip running model analysis and only refresh splits/context")
     args = parser.parse_args()
 
     sport = infer_sport(args.game_id, args.pick, args.sport)
-    mid = pick_mid(args.game_id, args.expert, args.pick)
+    mid = args.mid if args.mid is not None else pick_mid(args.game_id, args.expert, args.pick)
     is_prop = classify_bet_type(args.pick)
+    skip_slack = args.skip_slack or os.environ.get("SKIP_SLACK") in ("1", "true", "yes")
 
     try:
         conn = psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN))
@@ -298,26 +397,35 @@ def main():
         except ValueError:
             print(f"Invalid --slack-message-id: {args.slack_message_id}", file=sys.stderr)
             return 2
-        cursor.execute(
-            """
-            UPDATE temp.picks
-            SET vsingameid=%s,
-                expert_name=%s,
-                pick_text=%s,
-                prop=%s,
-                slack_message_id=COALESCE(%s, slack_message_id)
-            WHERE mid=%s
-            """,
-            (args.game_id, args.expert, args.pick, is_prop, slack_message_id, mid),
-        )
-        if cursor.rowcount == 0:
+
+        cursor.execute("SELECT pick_text, prop, sports_data_id FROM temp.picks WHERE mid = %s", (mid,))
+        existing_pick = cursor.fetchone()
+        if not existing_pick:
             cursor.execute(
-                "INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, prop, slack_message_id) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (mid, args.game_id, args.expert, args.pick, is_prop, slack_message_id),
+                "INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, prop, sports_data_id, slack_message_id) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (mid, args.game_id, args.expert, args.pick, is_prop, args.sports_data_id, slack_message_id),
+            )
+            linked_sd_id = args.sports_data_id
+        else:
+            linked_sd_id = args.sports_data_id or existing_pick[2]
+            cursor.execute(
+                """
+                UPDATE temp.picks
+                SET vsingameid=COALESCE(NULLIF(vsingameid, ''), %s),
+                    expert_name=COALESCE(NULLIF(expert_name, ''), %s),
+                    sports_data_id=COALESCE(%s, sports_data_id),
+                    slack_message_id=COALESCE(%s, slack_message_id)
+                WHERE mid=%s
+                """,
+                (args.game_id, args.expert, linked_sd_id, slack_message_id, mid),
             )
 
-        game = find_game_in_db(cursor, args.game_id, args.date, sport, args.pick)
+        game = find_game_in_db(cursor, args.game_id, args.date, sport, args.pick, sports_data_id=linked_sd_id)
+        if game and game.get("id") and not linked_sd_id:
+            linked_sd_id = game["id"]
+            cursor.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (linked_sd_id, mid))
+
         should_refresh = args.force_refresh or not game
         if game and not args.force_refresh:
             cursor.execute("SELECT modified_at FROM sports.data WHERE id = %s", (game["id"],))
@@ -329,7 +437,7 @@ def main():
                 should_refresh = age_seconds >= args.max_age
                 print(f"Matched sports.data row {game['id']}; age {age_seconds / 60:.1f} minutes.")
 
-        if should_refresh:
+        if should_refresh and args.max_age < 864000:
             refresh_betting_splits(sport, args.date)
 
         context_file = generate_game_splits_context(
@@ -340,6 +448,7 @@ def main():
             args.pick,
             context_id=mid,
             write_missing_context=True,
+            sports_data_id=linked_sd_id,
         ) or "NO_DB_CONTEXT.md"
 
         if args.skip_models:
@@ -348,22 +457,15 @@ def main():
 
         clear_provider_outputs()
         return_codes = {}
-        disabled_grok = (
-            (REPO_DIR / ".grok_disabled").is_file()
-            or os.environ.get("ENABLE_GROK", "").strip().lower() not in ("1", "true", "yes")
-        )
-        
-        active_providers = list(PROVIDERS)
-        if disabled_grok:
-            print("[run_pick_pipeline] Grok is disabled (.grok_disabled present). Substituting with GPT-OSS.")
-            active_providers = [
-                (p, s, t, d) if p != "grok" else ("gpt_oss", "gpt-oss-120b.sh", "GPT_OSS_ANALYSIS_TIMEOUT", 1800)
-                for (p, s, t, d) in active_providers
-            ]
+        requested_provs = {p.strip().lower() for p in (args.providers or "").split(",") if p.strip()}
+        active_providers = [
+            (p, s, t, d) for (p, s, t, d) in PROVIDERS
+            if not requested_provs or p in requested_provs
+        ]
 
         def run_single_pipeline_provider(provider, script, timeout_env, default_timeout):
             provider_dir_name = "gpt-oss" if provider == "gpt_oss" else provider
-            is_agy = provider in ("gemini", "gpt_oss")
+            is_agy = provider in ("gemini", "gpt_oss", "claude")
             cli_lock = agy_execution_lock() if is_agy else nullcontext()
             with cli_lock:
                 print(f"[run_pick_pipeline] Starting {provider} analysis ({script})...")
@@ -376,29 +478,14 @@ def main():
                     mid,
                     args.slack_message_id,
                     context_file,
+                    skip_slack=skip_slack,
                 )
                 return_codes[provider] = code
                 print(f"[run_pick_pipeline] {provider} analysis completed with exit code {code}.")
-
-                # If grok failed due to 429/credits exhausted or code 42, trigger GPT-OSS fallback immediately
-                if provider == "grok" and (code == 42 or (REPO_DIR / ".grok_disabled").is_file()):
-                    print("[run_pick_pipeline] Grok 429 / disabled. Running GPT-OSS as replacement...")
-                    with agy_execution_lock():
-                        oss_code = run_provider(
-                            "gpt-oss",
-                            "gpt-oss-120b.sh",
-                            "GPT_OSS_ANALYSIS_TIMEOUT",
-                            1800,
-                            args.pick,
-                            mid,
-                            args.slack_message_id,
-                            context_file,
-                        )
-                        return_codes["gpt_oss"] = oss_code
                 return provider, code
 
-        # Run providers concurrently across different CLIs (codex, claude, grok, agy)
-        with ThreadPoolExecutor(max_workers=len(active_providers)) as executor:
+        # Run providers concurrently across different CLIs (codex in parallel with agy serialized)
+        with ThreadPoolExecutor(max_workers=max(1, len(active_providers))) as executor:
             futures = [
                 executor.submit(run_single_pipeline_provider, p, s, t, d)
                 for (p, s, t, d) in active_providers
@@ -413,33 +500,100 @@ def main():
             if scores[p][0] is not None:
                 print(f"{p} score: {scores[p][0]}")
 
-        cursor.execute(
-            """
-            UPDATE temp.picks
-            SET score_openai=COALESCE(%s, score_openai),
-                prediction_openai_text=COALESCE(%s, prediction_openai_text),
-                score_gemini=COALESCE(%s, score_gemini),
-                prediction_gemini_text=COALESCE(%s, prediction_gemini_text),
-                score_claude=COALESCE(%s, score_claude),
-                prediction_claude_text=COALESCE(%s, prediction_claude_text),
-                score_grok=COALESCE(%s, score_grok),
-                prediction_grok_text=COALESCE(%s, prediction_grok_text),
-                score_gpt_oss=COALESCE(%s, score_gpt_oss),
-                gpt_oss_score=COALESCE(%s, gpt_oss_score),
-                prediction_gpt_oss_text=COALESCE(%s, prediction_gpt_oss_text),
-                gpt_oss_text=COALESCE(%s, gpt_oss_text)
-            WHERE mid=%s
-            """,
-            (
-                scores.get("openai", (None, None))[0], scores.get("openai", (None, None))[1],
-                scores.get("gemini", (None, None))[0], scores.get("gemini", (None, None))[1],
-                scores.get("claude", (None, None))[0], scores.get("claude", (None, None))[1],
-                scores.get("grok", (None, None))[0], scores.get("grok", (None, None))[1],
-                scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
-                scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
-                mid,
-            ),
-        )
+        scores_dict = {p: scores[p][0] for p in scores if scores[p][0] is not None}
+        valid_avg_scores = compute_three_model_average(scores_dict)
+        avg_score = round(sum(valid_avg_scores) / len(valid_avg_scores), 2) if valid_avg_scores else None
+
+        # Generate AI summary nuggets using gemini_summary.summarize_analyses
+        ai_summary = None
+        model_data_list = []
+        for p in ("openai", "gemini", "gpt_oss", "claude"):
+            sc, txt = scores.get(p, (None, None))
+            if txt:
+                model_data_list.append({
+                    "provider": PROVIDER_LABELS.get(p, p),
+                    "score": sc,
+                    "text": txt,
+                })
+        if model_data_list:
+            try:
+                try:
+                    from gemini.gemini_summary import summarize_analyses
+                except ImportError:
+                    sys.path.insert(0, str(REPO_DIR / "gemini"))
+                    from gemini_summary import summarize_analyses
+                ai_summary = summarize_analyses(args.pick, model_data_list, average_score=avg_score)
+                if ai_summary:
+                    print(f"[run_pick_pipeline] Generated AI summary nuggets ({len(ai_summary)} chars).")
+            except Exception as sum_exc:
+                print(f"[run_pick_pipeline] Warning: summarize_analyses failed: {sum_exc}")
+
+        if args.overwrite_scores:
+            cursor.execute(
+                """
+                UPDATE temp.picks
+                SET score_openai=%s,
+                    prediction_openai_text=%s,
+                    score_gemini=%s,
+                    prediction_gemini_text=%s,
+                    score_claude=%s,
+                    prediction_claude_text=%s,
+                    score_grok=%s,
+                    prediction_grok_text=%s,
+                    score_gpt_oss=%s,
+                    gpt_oss_score=%s,
+                    prediction_gpt_oss_text=%s,
+                    gpt_oss_text=%s,
+                    average_score=%s,
+                    ai_summary=COALESCE(%s, ai_summary),
+                    modified_at=NOW()
+                WHERE mid=%s
+                """,
+                (
+                    scores.get("openai", (None, None))[0], scores.get("openai", (None, None))[1],
+                    scores.get("gemini", (None, None))[0], scores.get("gemini", (None, None))[1],
+                    scores.get("claude", (None, None))[0], scores.get("claude", (None, None))[1],
+                    scores.get("grok", (None, None))[0], scores.get("grok", (None, None))[1],
+                    scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
+                    scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
+                    avg_score,
+                    ai_summary,
+                    mid,
+                ),
+            )
+        else:
+            cursor.execute(
+                """
+                UPDATE temp.picks
+                SET score_openai=COALESCE(%s, score_openai),
+                    prediction_openai_text=COALESCE(%s, prediction_openai_text),
+                    score_gemini=COALESCE(%s, score_gemini),
+                    prediction_gemini_text=COALESCE(%s, prediction_gemini_text),
+                    score_claude=COALESCE(%s, score_claude),
+                    prediction_claude_text=COALESCE(%s, prediction_claude_text),
+                    score_grok=COALESCE(%s, score_grok),
+                    prediction_grok_text=COALESCE(%s, prediction_grok_text),
+                    score_gpt_oss=COALESCE(%s, score_gpt_oss),
+                    gpt_oss_score=COALESCE(%s, gpt_oss_score),
+                    prediction_gpt_oss_text=COALESCE(%s, prediction_gpt_oss_text),
+                    gpt_oss_text=COALESCE(%s, gpt_oss_text),
+                    average_score=COALESCE(%s, average_score),
+                    ai_summary=COALESCE(%s, ai_summary),
+                    modified_at=NOW()
+                WHERE mid=%s
+                """,
+                (
+                    scores.get("openai", (None, None))[0], scores.get("openai", (None, None))[1],
+                    scores.get("gemini", (None, None))[0], scores.get("gemini", (None, None))[1],
+                    scores.get("claude", (None, None))[0], scores.get("claude", (None, None))[1],
+                    scores.get("grok", (None, None))[0], scores.get("grok", (None, None))[1],
+                    scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
+                    scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
+                    avg_score,
+                    ai_summary,
+                    mid,
+                ),
+            )
         return 0 if any(code == 0 for code in return_codes.values()) else 1
     finally:
         conn.close()

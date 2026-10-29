@@ -5250,9 +5250,14 @@ class BetsyPicksViewTests(TestCase):
                     cover_t text,
                     cover_ml text,
                     home_score real,
-                    away_score real
+                    away_score real,
+                    lm_spread_change_pk double precision,
+                    lm_total_change_pk double precision,
+                    lm_ml_change_pk double precision
                 );
             ''')
+            for col_name in ("lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk"):
+                cur.execute(f'ALTER TABLE "sports"."data" ADD COLUMN IF NOT EXISTS {col_name} double precision;')
 
     def setUp(self):
         from .models import UserProfile
@@ -5328,18 +5333,20 @@ class BetsyPicksViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         content = resp.content.decode("utf-8")
 
-        # Must display the 4 score intervals from the Free-paid glossary
-        self.assertIn("7.50 – 10.0", content)
+        # Must display the 4 score intervals with 7.77 high-end threshold
+        self.assertIn("7.77 – 10.0", content)
         self.assertIn("High Conviction", content)
-        self.assertIn("6.00 – 7.49", content)
+        self.assertIn("6.00 – 7.76", content)
         self.assertIn("Solid Value", content)
         self.assertIn("5.00 – 5.99", content)
         self.assertIn("Neutral", content)
         self.assertIn("1.00 – 4.99", content)
         self.assertIn("Fade", content)
 
-        # Must keep Total Picks card
-        self.assertIn("Total Picks (>=7.50)", content)
+        # Must keep Total Picks card at >=7.77 and include RLM breakdown
+        self.assertIn("Total Picks (>=7.77)", content)
+        self.assertIn("w/o RLM:", content)
+        self.assertIn("w/ RLM:", content)
 
         # Must remove Source and Analyzed boxes
         self.assertNotIn('<div class="metric-label">Source</div>', content)

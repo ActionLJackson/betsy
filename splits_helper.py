@@ -225,12 +225,48 @@ def row_date_matches(row, date_str):
         return False
     return row_date == requested_date
 
-def find_game_in_db(c, gameid, date_str, sport_code, pick_text):
+def find_game_in_db(c, gameid, date_str, sport_code, pick_text, sports_data_id=None):
     ensure_dk_line_columns(c)
     ensure_sbd_split_columns(c)
     ensure_pp_split_columns(c)
     query_cols = ", ".join(CONTEXT_COLUMNS)
-    
+
+    # 0. Direct lookup by sports_data_id if provided or linked in temp.picks
+    target_sd_id = sports_data_id
+    if not target_sd_id and str(gameid or "").isdigit():
+        try:
+            cand_id = int(gameid)
+            c.execute(f"SELECT {query_cols} FROM sports.data WHERE id = %s", (cand_id,))
+            row = c.fetchone()
+            if row:
+                return row_to_context(row)
+        except Exception:
+            pass
+
+    if not target_sd_id and (gameid or pick_text):
+        try:
+            c.execute(
+                """
+                SELECT sports_data_id FROM temp.picks
+                WHERE sports_data_id IS NOT NULL AND sports_data_id > 0
+                  AND (vsingameid = %s OR pick_text = %s)
+                ORDER BY (pick_text = %s) DESC, created_at DESC
+                LIMIT 1
+                """,
+                (str(gameid or ""), str(pick_text or ""), str(pick_text or "")),
+            )
+            tp_row = c.fetchone()
+            if tp_row and tp_row[0]:
+                target_sd_id = tp_row[0]
+        except Exception:
+            pass
+
+    if target_sd_id and int(target_sd_id) > 0:
+        c.execute(f"SELECT {query_cols} FROM sports.data WHERE id = %s", (int(target_sd_id),))
+        row = c.fetchone()
+        if row:
+            return row_to_context(row)
+
     # 1. Try exact query on dk_id
     c.execute(f"SELECT {query_cols} FROM sports.data WHERE dk_id = %s", (gameid,))
     rows = c.fetchall()
@@ -558,13 +594,14 @@ def generate_game_splits_context(
     pick_text,
     context_id=None,
     write_missing_context=False,
+    sports_data_id=None,
 ):
     """
     Looks up a game in the database, formats its splits, writes to todays_splits/game_splits_{gameid}.md,
     and returns the filename (e.g. 'game_splits_{gameid}.md') or None if not found/error.
     """
     try:
-        context = find_game_in_db(c, gameid, date_str, sport_code, pick_text)
+        context = find_game_in_db(c, gameid, date_str, sport_code, pick_text, sports_data_id=sports_data_id)
         if not context:
             print(f"[splits_helper] No database splits match found for {gameid} ({pick_text})")
             if not write_missing_context:

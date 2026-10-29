@@ -929,10 +929,6 @@ def generate_and_save_ai_summary(snapshot):
             with transaction.atomic():
                 with connection.cursor() as cur:
                     cur.execute(
-                        "UPDATE temp.picks SET ai_summary = %s WHERE sports_data_id = %s;",
-                        (summary, snapshot.sports_data_id),
-                    )
-                    cur.execute(
                         "UPDATE sports.predictions SET ai_summary = %s WHERE game_id = %s;",
                         (summary, snapshot.sports_data_id),
                     )
@@ -984,32 +980,48 @@ def sync_snapshot_to_temp_picks(snapshot):
     valid_scores = compute_three_model_average(scores)
     avg_score = round(sum(valid_scores) / len(valid_scores), 2) if valid_scores else None
 
-    # Find matching picks in temp.picks
+    # Find matching non-prop picks in temp.picks
     with transaction.atomic():
         with connection.cursor() as cur:
-            cur.execute("SELECT mid, pick_text, prop FROM temp.picks WHERE sports_data_id = %s;", (snapshot.sports_data_id,))
+            cur.execute(
+                "SELECT mid, pick_text, prop FROM temp.picks WHERE sports_data_id = %s AND COALESCE(prop, false) = false;",
+                (snapshot.sports_data_id,),
+            )
             pick_rows = cur.fetchall()
             if not pick_rows:
                 return
 
             target_mids = []
-            if len(pick_rows) == 1:
-                target_mids.append(pick_rows[0][0])
-            else:
-                snap_mkt = (snapshot.market or "").lower()
-                snap_pick = (snapshot.pick or "").lower()
-                for p_mid, p_text, is_prop in pick_rows:
-                    pt_lower = (p_text or "").lower()
-                    if snap_mkt == "total":
-                        if snap_pick == "over" and "over" in pt_lower:
-                            target_mids.append(p_mid)
-                        elif snap_pick == "under" and "under" in pt_lower:
-                            target_mids.append(p_mid)
-                    else:
-                        target_mids.append(p_mid)
+            snap_mkt = (snapshot.market or "").lower()
+            snap_pick = (snapshot.pick or "").lower()
+            game_ctx = fetch_game_context(snapshot.sports_data_id)
+            try:
+                from .vsin import resolve_pick_analysis_target
+            except Exception:
+                resolve_pick_analysis_target = None
 
-                if not target_mids:
-                    target_mids = [r[0] for r in pick_rows]
+            for p_mid, p_text, is_prop in pick_rows:
+                if is_prop:
+                    continue
+                if resolve_pick_analysis_target and game_ctx:
+                    p_mkt, p_dir, p_is_prop = resolve_pick_analysis_target(p_text, bool(is_prop), game_ctx)
+                    if p_is_prop:
+                        continue
+                    if p_mkt and p_dir:
+                        if snap_mkt in ("spread", "moneyline") and p_mkt in ("spread", "moneyline"):
+                            if p_dir.lower() == snap_pick:
+                                target_mids.append(p_mid)
+                        elif p_mkt.lower() == snap_mkt and p_dir.lower() == snap_pick:
+                            target_mids.append(p_mid)
+                        continue
+                pt_lower = (p_text or "").lower()
+                if snap_mkt == "total":
+                    if snap_pick == "over" and "over" in pt_lower:
+                        target_mids.append(p_mid)
+                    elif snap_pick == "under" and "under" in pt_lower:
+                        target_mids.append(p_mid)
+                elif len(pick_rows) == 1:
+                    target_mids.append(p_mid)
 
             summary = getattr(snapshot, "ai_summary", None) or ""
 

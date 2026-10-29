@@ -1583,7 +1583,7 @@ def betsy_picks(request):
         if not scores:
             continue
 
-        avg_score = round(sum(scores) / len(scores), 1)
+        avg_score = round(sum(scores) / len(scores), 2)
 
         # Grade outcome against winning side
         from .board import extract_game_result_score, check_live_covering
@@ -1783,6 +1783,64 @@ def betsy_picks(request):
             delim = "&" if "?" in analysis_url else "?"
             analysis_url = f"{analysis_url}{delim}preview={preview_arg}"
 
+        # Compute pick-oriented Pikkit line movement & Reverse Line Movement (RLM: line moved against pick)
+        snap_db = (snap.raw_data or {}).get("database") if isinstance(getattr(snap, "raw_data", None), dict) else None
+        p_key_lower = (snap.pick or "").lower().strip()
+        raw_lm_val = None
+        is_total_lm_axis = False
+        if mkt == "total":
+            raw_lm_val = raw.get("lm_total_change_pk")
+            if raw_lm_val is None and isinstance(snap_db, dict):
+                raw_lm_val = snap_db.get("lm_total_change_pk")
+            is_total_lm_axis = True
+        elif mkt == "moneyline":
+            raw_lm_val = raw.get("lm_ml_change_pk")
+            if raw_lm_val is None and isinstance(snap_db, dict):
+                raw_lm_val = snap_db.get("lm_ml_change_pk")
+            if raw_lm_val is None:
+                raw_lm_val = raw.get("lm_spread_change_pk")
+                if raw_lm_val is None and isinstance(snap_db, dict):
+                    raw_lm_val = snap_db.get("lm_spread_change_pk")
+        elif mkt in ("team_total", "tt"):
+            tot_lm = raw.get("lm_total_change_pk")
+            if tot_lm is None and isinstance(snap_db, dict):
+                tot_lm = snap_db.get("lm_total_change_pk")
+            if tot_lm is not None:
+                raw_lm_val = tot_lm
+                is_total_lm_axis = True
+            else:
+                raw_lm_val = raw.get("lm_spread_change_pk")
+                if raw_lm_val is None and isinstance(snap_db, dict):
+                    raw_lm_val = snap_db.get("lm_spread_change_pk")
+        else:
+            raw_lm_val = raw.get("lm_spread_change_pk")
+            if raw_lm_val is None and isinstance(snap_db, dict):
+                raw_lm_val = snap_db.get("lm_spread_change_pk")
+            if raw_lm_val is None:
+                raw_lm_val = raw.get("lm_ml_change_pk")
+                if raw_lm_val is None and isinstance(snap_db, dict):
+                    raw_lm_val = snap_db.get("lm_ml_change_pk")
+
+        oriented_lm = 0.0
+        has_lm = False
+        has_rlm = False
+        lm_badge_label = ""
+        if raw_lm_val is not None and str(raw_lm_val).strip() not in ("", "None", "nan"):
+            try:
+                f_lm = float(raw_lm_val)
+                if is_total_lm_axis:
+                    oriented_lm = round(f_lm if "over" in p_key_lower else -f_lm, 1)
+                else:
+                    oriented_lm = round(f_lm if "home" in p_key_lower else -f_lm, 1)
+                has_lm = True
+                if oriented_lm < -0.05:
+                    has_rlm = True
+                    lm_badge_label = f"RLM {oriented_lm:+.1f}%"
+                elif oriented_lm > 0.05:
+                    lm_badge_label = f"LM {oriented_lm:+.1f}%"
+            except (ValueError, TypeError):
+                pass
+
         all_rows.append({
             "mid": f"{gid}_{mkt}",
             "sports_data_id": gid,
@@ -1816,6 +1874,10 @@ def betsy_picks(request):
             "analysis_pick": snap.pick,
             "created_at": snap.created_at,
             "source_count": src_cnt,
+            "oriented_lm": oriented_lm,
+            "has_lm": has_lm,
+            "has_rlm": has_rlm,
+            "lm_badge_label": lm_badge_label,
         })
 
     def calc_tier_stats(picks, is_fade=False):
@@ -1854,6 +1916,7 @@ def betsy_picks(request):
         units_label = f"{tot_units:+.2f}u" if graded > 0 else "0.00u"
         record = f"{wins}-{losses}" + (f"-{pushes}" if pushes else "")
         return {
+            "count": len(picks),
             "wins": wins,
             "losses": losses,
             "pushes": pushes,
@@ -1871,24 +1934,24 @@ def betsy_picks(request):
     tier_specs = [
         {
             "key": "t1",
-            "range": "7.50 – 10.0",
+            "range": "7.77 – 10.0",
             "label": "High Conviction Play",
             "sub": "Consensus AI agreement (>70% win rate)",
             "border_color": "rgba(34, 197, 94, 0.4)",
             "color": "#4ade80",
             "bg": "rgba(34, 197, 94, 0.12)",
-            "filter_fn": lambda p: 7.50 <= p["average_score"] <= 10.0,
+            "filter_fn": lambda p: 7.77 <= p["average_score"] <= 10.0,
             "show_roi": True,
         },
         {
             "key": "t2",
-            "range": "6.00 – 7.49",
+            "range": "6.00 – 7.76",
             "label": "Solid Value Lean",
             "sub": "Positive expected value (EV) lean",
             "border_color": "rgba(56, 189, 248, 0.4)",
             "color": "#38bdf8",
             "bg": "rgba(56, 189, 248, 0.12)",
-            "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.50,
+            "filter_fn": lambda p: 6.00 <= p["average_score"] < 7.77,
             "show_roi": False,
         },
         {
@@ -1930,6 +1993,8 @@ def betsy_picks(request):
     for spec in tier_specs:
         t_picks = [p for p in filtered_pool if spec["filter_fn"](p)]
         t_stats = calc_tier_stats(t_picks)
+        t_with_rlm = calc_tier_stats([p for p in t_picks if p.get("has_rlm")])
+        t_without_rlm = calc_tier_stats([p for p in t_picks if not p.get("has_rlm")])
         card_dict = {
             "key": spec["key"],
             "range": spec["range"],
@@ -1950,6 +2015,8 @@ def betsy_picks(request):
             "roi": t_stats["roi"],
             "roi_label": t_stats["roi_label"],
             "is_fade": spec.get("is_fade", False),
+            "with_rlm": t_with_rlm,
+            "without_rlm": t_without_rlm,
         }
         if spec.get("is_fade"):
             f_stats = calc_tier_stats(t_picks, is_fade=True)
@@ -1959,12 +2026,16 @@ def betsy_picks(request):
             card_dict["fade_units_label"] = f_stats["units_label"]
             card_dict["fade_roi"] = f_stats["roi"]
             card_dict["fade_roi_label"] = f_stats["roi_label"]
+            card_dict["fade_with_rlm"] = calc_tier_stats([p for p in t_picks if p.get("has_rlm")], is_fade=True)
+            card_dict["fade_without_rlm"] = calc_tier_stats([p for p in t_picks if not p.get("has_rlm")], is_fade=True)
 
         tier_cards.append(card_dict)
 
-    # Total Picks summary card for qualifying picks (>= 7.50)
-    qualifying_picks = [p for p in filtered_pool if p["average_score"] >= 7.50]
+    # Total Picks summary card for qualifying picks (>= 7.77)
+    qualifying_picks = [p for p in filtered_pool if p["average_score"] >= 7.77]
     q_stats = calc_tier_stats(qualifying_picks)
+    q_with_rlm = calc_tier_stats([p for p in qualifying_picks if p.get("has_rlm")])
+    q_without_rlm = calc_tier_stats([p for p in qualifying_picks if not p.get("has_rlm")])
     total_picks_summary = {
         "count": len(qualifying_picks),
         "wins": q_stats["wins"],
@@ -1976,6 +2047,8 @@ def betsy_picks(request):
         "units_label": q_stats["units_label"],
         "roi": q_stats["roi"],
         "roi_label": q_stats["roi_label"],
+        "with_rlm": q_with_rlm,
+        "without_rlm": q_without_rlm,
     }
 
     # Filter by tier
@@ -1986,8 +2059,8 @@ def betsy_picks(request):
         active_filter_label = spec_map[selected_tier]["label"]
     else:
         selected_tier = "all_qualifying"
-        rows = [p for p in filtered_pool if p["average_score"] >= 7.50]
-        active_filter_label = "Average Score >= 7.50"
+        rows = [p for p in filtered_pool if p["average_score"] >= 7.77]
+        active_filter_label = "Average Score >= 7.77"
 
     # Sort rows
     selected_sort = request.GET.get("sort") or "date_desc"
