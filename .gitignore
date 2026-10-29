@@ -13,6 +13,7 @@ gpt-oss/last_model_used.txt
 *.html.gz
 *.html2.gz
 *.md
+*workspace
 !django/**/*.html
 !django/**/*.md
 !AGENTS.md
