@@ -744,9 +744,14 @@ def format_ranked_summary_message(
             lines.append(f"   • 🤖 *Argon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
             lines.append(f"   • 📈 *RLM/LM:* {short_lm}{read_more_str}")
         else:
+            sharp_line = (
+                align.get("short_sharp_summary")
+                if len(ranked) >= 8
+                else align.get("sharp_dir_summary", "N/A")
+            )
             lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
             lines.append(f"   • 🤖 *Gemini 4 Argon Score:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
-            lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {align.get('sharp_dir_summary', 'N/A')}")
+            lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {sharp_line}")
             lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
 
             # Include top 1-line nugget takeaway if available (capped so multi-pick slates never exceed Slack's 4000-char limit)
@@ -757,7 +762,7 @@ def format_ranked_summary_message(
             ]
             if summary_bullets:
                 nugget = summary_bullets[0]
-                max_nugget = 165 if len(ranked) >= 6 else 240
+                max_nugget = 120 if len(ranked) >= 8 else (140 if len(ranked) >= 6 else 220)
                 if len(nugget) > max_nugget:
                     nugget = nugget[: max_nugget - 1].rstrip() + "…"
                 lines.append(f"   • 💡 *Betsy Key Nugget:* {nugget}")

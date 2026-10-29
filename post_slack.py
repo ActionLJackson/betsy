@@ -1406,10 +1406,30 @@ def build_alert_blocks(message, channel_name=None):
 
 
 
+def build_chunked_mrkdwn_blocks(text, max_chunk=2600):
+    chunks = []
+    current_lines = []
+    current_len = 0
+    for line in (text or "").splitlines():
+        line_len = len(line) + 1
+        if current_lines and current_len + line_len > max_chunk:
+            chunks.append("\n".join(current_lines))
+            current_lines = [line]
+            current_len = line_len
+        else:
+            current_lines.append(line)
+            current_len += line_len
+    if current_lines:
+        chunks.append("\n".join(current_lines))
+    return [{"type": "section", "text": {"type": "mrkdwn", "text": c[:2900]}} for c in chunks[:50]]
+
+
 def chat_post_message(channel, text, blocks=None, thread_ts=None):
+    if not blocks and text and len(text) > 2600:
+        blocks = build_chunked_mrkdwn_blocks(text)
     post_kwargs = {
         "channel": channel,
-        "text": text,
+        "text": text[:1500] if (blocks and text and len(text) > 1500) else text,
     }
     if blocks:
         post_kwargs["blocks"] = blocks
@@ -1426,10 +1446,12 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
 
 
 def chat_update_message(channel, ts, text, blocks=None):
+    if not blocks and text and len(text) > 2600:
+        blocks = build_chunked_mrkdwn_blocks(text)
     update_kwargs = {
         "channel": channel,
         "ts": str(ts),
-        "text": text,
+        "text": text[:1500] if (blocks and text and len(text) > 1500) else text,
         "blocks": blocks if blocks else [],
     }
     try:
