@@ -716,7 +716,13 @@ def resolve_game_link(
     def expand_candidates(team_str: str) -> list[str]:
         up = team_str.upper().strip()
         if sport == "NFL":
-            return NFL_CODE_TO_NAMES.get(up, [team_str])
+            if up in NFL_CODE_TO_NAMES:
+                return NFL_CODE_TO_NAMES[up]
+            last_word = up.split()[-1] if up.split() else up
+            for names in NFL_CODE_TO_NAMES.values():
+                if any(up == n.upper() or last_word == n.upper() for n in names):
+                    return names
+            return [team_str, team_str.split()[-1]] if " " in team_str else [team_str]
         if sport == "NBA":
             if up in NBA_ALIASES_TO_NICKNAMES:
                 return NBA_ALIASES_TO_NICKNAMES[up]

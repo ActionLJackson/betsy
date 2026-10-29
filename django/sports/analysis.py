@@ -1919,6 +1919,14 @@ def build_manual_analysis_alert_message(snapshot, username="user", comments=None
         msg_parts.append(f"ai_summary: {ai_summary}")
     if analysis_url:
         msg_parts.append(f"url: {analysis_url}")
+    try:
+        from update_live_scores import resolve_bovada_matchup
+        bov_info = resolve_bovada_matchup(sport_prefix, home, away)
+        bov_url = (bov_info or {}).get("bovada_url") or ""
+        if bov_url:
+            msg_parts.append(f"bovada_url: {bov_url}")
+    except Exception:
+        pass
     if vsin_str:
         msg_parts.append(vsin_str)
 
@@ -2006,6 +2014,15 @@ def build_live_in_play_alert_message(live_obj, username="user", comments=None, b
         msg_parts.append(f"ai_summary: {clean_text}")
     if analysis_url:
         msg_parts.append(f"url: {analysis_url}")
+    if away and home:
+        try:
+            from update_live_scores import resolve_bovada_matchup
+            bov_info = resolve_bovada_matchup(sport_prefix, home, away)
+            bov_url = (bov_info or {}).get("bovada_url") or ""
+            if bov_url:
+                msg_parts.append(f"bovada_url: {bov_url}")
+        except Exception:
+            pass
 
     return "\n".join(msg_parts)
 

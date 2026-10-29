@@ -33,15 +33,15 @@ load_dotenv()
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 SPORT_MAP = {
-    'BASEBALL': 'MLB', 'MLB': 'MLB', 'KBO': 'KBO', 'NPB': 'NPB', 'CPBL': 'CPBL', 'CBASE': 'CBASE', 'COLLEGE-BASEBALL': 'CBASE',
-    'BASKETBALL': 'NBA', 'NBA': 'NBA', 'WNBA': 'WNBA',
-    'COLLEGE-BASKETBALL': 'CBB', 'NCAAM': 'CBB', 'CBB': 'CBB', 'NCAAW': 'CBB', 'COLLEGE-BASKETBALL-WOMEN': 'CBB',
+    'BASEBALL': 'MLB', 'MLB': 'MLB', 'KBO': 'KBO', 'NPB': 'NPB', 'CPBL': 'CPBL', 'CBASE': 'CBASE', 'COLLEGE-BASEBALL': 'CBASE', 'NCAABASEBALL': 'CBASE', 'NCAA BASEBALL': 'CBASE',
+    'BASKETBALL': 'NBA', 'NBA': 'NBA', 'WNBA': 'WNBA', 'EUROLEAGUE': 'EUR', 'EUR': 'EUR',
+    'COLLEGE-BASKETBALL': 'CBB', 'NCAAM': 'CBB', 'NCAAB': 'CBB', 'CBB': 'CBB', 'NCAAW': 'CBB', 'COLLEGE-BASKETBALL-WOMEN': 'CBB',
     'FOOTBALL': 'NFL', 'NFL': 'NFL', 'CFL': 'CFL', 'UFL': 'UFL', 'AFL': 'AFL',
-    'COLLEGE-FOOTBALL': 'CFB', 'NCAAFB': 'CFB', 'CFB': 'CFB',
+    'COLLEGE-FOOTBALL': 'CFB', 'NCAAFB': 'CFB', 'NCAAF': 'CFB', 'CFB': 'CFB',
     'HOCKEY': 'NHL', 'NHL': 'NHL',
     'TENNIS': 'TEN', 'TEN': 'TEN', 'ATP': 'TEN', 'WTA': 'TEN',
     'MMA': 'UFC', 'UFC': 'UFC', 'BOXING': 'BOX',
-    'SOCCER': 'SOC', 'SOC': 'SOC', 'EPL': 'SOC', 'PREMIER LEAGUE': 'SOC', 'LA LIGA': 'SOC', 'SERIE A': 'SOC', 'BUNDESLIGA': 'SOC', 'MLS': 'SOC', 'CHAMPIONS LEAGUE': 'SOC', 'UCL': 'SOC', 'EUROPA LEAGUE': 'SOC', 'UEL': 'SOC', 'COPA': 'SOC', 'EURO': 'SOC', 'LIGUE 1': 'SOC',
+    'SOCCER': 'SOC', 'SOC': 'SOC', 'EPL': 'SOC', 'PREMIER LEAGUE': 'SOC', 'LA LIGA': 'SOC', 'SERIE A': 'SOC', 'BUNDESLIGA': 'SOC', 'MLS': 'SOC', 'CHAMPIONS LEAGUE': 'SOC', 'UCL': 'SOC', 'EUROPA LEAGUE': 'SOC', 'UEL': 'SOC', 'COPA': 'SOC', 'EURO': 'SOC', 'LIGUE 1': 'SOC', 'WORLDCUP': 'SOC', 'WORLD CUP': 'SOC', 'FIFA WORLD CUP': 'SOC',
     'GOLF': 'GOLF', 'PGA': 'GOLF', 'LIV': 'GOLF',
     'NASCAR': 'NAS', 'NAS': 'NAS', 'F1': 'F1', 'FORMULA 1': 'F1',
     'PLL': 'PLL', 'LACROSSE': 'PLL',

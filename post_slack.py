@@ -1020,10 +1020,52 @@ def stable_alert_mid(pick, line):
     return (digits or "0")[:7]
 
 
+BOVADA_SPORT_PATHS = {
+    "NFL": "football/nfl",
+    "FOOTBALL": "football/nfl",
+    "CFB": "football/college-football",
+    "NCAAF": "football/college-football",
+    "NCAAFB": "football/college-football",
+    "NBA": "basketball/nba",
+    "BASKETBALL": "basketball/nba",
+    "CBB": "basketball/college-basketball",
+    "NCAAB": "basketball/college-basketball",
+    "WNBA": "basketball/wnba",
+    "WNB": "basketball/wnba",
+    "EUR": "basketball/europe",
+    "EUROLEAGUE": "basketball/europe",
+    "MLB": "baseball/mlb",
+    "BASEBALL": "baseball/mlb",
+    "CBA": "baseball/college-baseball",
+    "CBASE": "baseball/college-baseball",
+    "NHL": "hockey/nhl",
+    "HOCKEY": "hockey/nhl",
+    "TEN": "tennis",
+    "TENNIS": "tennis",
+    "ATP": "tennis",
+    "WTA": "tennis",
+    "SOC": "soccer",
+    "SOCCER": "soccer",
+    "UFC": "ufc-mma",
+    "MMA": "ufc-mma",
+    "BOX": "boxing",
+    "BOXING": "boxing",
+}
+
+
+def get_bovada_sport_fallback_url(sport):
+    sport_up = (sport or "").strip().upper()
+    path = BOVADA_SPORT_PATHS.get(sport_up)
+    if path:
+        return f"https://www.bovada.lv/sports/{path}"
+    return "https://www.bovada.lv/sports"
+
+
 def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False):
     mid = stable_alert_mid(pick, line)
     elements = []
-    if is_live_betting_opportunity or pick.get("bovada_url"):
+    bovada_url = pick.get("bovada_url") or get_bovada_sport_fallback_url(pick.get("sport"))
+    if is_live_betting_opportunity:
         if pick.get("url"):
             elements.append({
                 "type": "button",
@@ -1035,7 +1077,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         elements.append({
             "type": "button",
             "text": {"type": "plain_text", "text": "🎰 Open on Bovada", "emoji": True},
-            "url": pick.get("bovada_url") or "https://www.bovada.lv/sports",
+            "url": bovada_url,
             "action_id": f"open_bovada_{mid}",
         })
     else:
@@ -1049,9 +1091,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎯 Betsy's Picks", "emoji": True},
-            "url": "https://betsy.gpt-bet.com/betsy/betsy-picks/",
-            "action_id": f"view_betsy_picks_{mid}",
+            "text": {"type": "plain_text", "text": "🎰 Open on Bovada", "emoji": True},
+            "url": bovada_url,
+            "action_id": f"open_bovada_{mid}",
         })
 
     # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification
@@ -1383,6 +1425,23 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
         raise
 
 
+def chat_update_message(channel, ts, text, blocks=None):
+    update_kwargs = {
+        "channel": channel,
+        "ts": str(ts),
+        "text": text,
+        "blocks": blocks if blocks else [],
+    }
+    try:
+        return slack_client.chat_update(**update_kwargs)
+    except SlackApiError as e:
+        if blocks and e.response.get("error") in BLOCK_FALLBACK_ERRORS:
+            print(f"Block Kit update failed ({describe_slack_error(e)}); retrying as plain text.")
+            update_kwargs["blocks"] = []
+            return slack_client.chat_update(**update_kwargs)
+        raise
+
+
 def print_dry_run_blocks(blocks):
     if blocks:
         print("[dry-run] Block Kit payload:")
@@ -1407,6 +1466,8 @@ def main(argv=None):
                         help='Explicit channel name flag')
     parser.add_argument('--reply-to', type=str, default=None, metavar='MSG_TS',
                         help='Slack message ts (timestamp) to reply to in a thread')
+    parser.add_argument('--update-ts', type=str, default=None, metavar='MSG_TS',
+                        help='Slack message ts (timestamp) to edit/update in place')
     parser.add_argument('--score',   type=float, default=None,
                         help='Gemini score for emoji reaction (>=7.5: thumbsup, <=2.5: thumbsdown)')
     parser.add_argument('--result', type=str, default="0",
@@ -1490,7 +1551,20 @@ def main(argv=None):
         resolved_channel = CHANNEL_ID_MAP.get(clean_channel, f"#{clean_channel}")
 
     try:
-        if reply_to_ts:
+        if getattr(args, "update_ts", None):
+            update_ts = args.update_ts
+            if dry_run:
+                print(f"[dry-run] Would update message at ts {update_ts} in channel {channel_name}:\n{message[:100]}...")
+                print_dry_run_blocks(blocks)
+            else:
+                response = chat_update_message(
+                    channel=resolved_channel,
+                    ts=update_ts,
+                    text=message,
+                    blocks=blocks,
+                )
+                print(f"Message successfully updated in {channel_name} at ts {response.get('ts') or update_ts}.")
+        elif reply_to_ts:
             
             # Thread mode — post Gemini analysis as a thread under the pick msg
             if message:
@@ -1505,7 +1579,7 @@ def main(argv=None):
                         blocks=blocks,
                         thread_ts=reply_to_ts,
                     )
-                    print(f"Thread posted under message {reply_to_ts} in channel {channel_name}.")
+                    print(f"Thread posted under message {reply_to_ts} in channel {channel_name} at ts {response.get('ts')}.")
                     resolved_channel = response["channel"]
 
             # Reactions on the original pick message

@@ -180,8 +180,9 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None) -> list[dic
     """
     from splits_helper import CONTEXT_COLUMNS, row_to_context
 
-    date_filter_sql = "AND (d.date::date = %s::date OR p.created_at::date = %s::date)" if target_date else "AND p.created_at >= NOW() - INTERVAL '2 days'"
-    params = (target_date, target_date) if target_date else ()
+    effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    date_filter_sql = "AND d.date::date = %s::date"
+    params = (effective_date,)
 
     cur.execute(
         f"""
@@ -387,7 +388,10 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
             "avg_tickets": round(sum(tickets_list) / len(tickets_list), 1) if tickets_list else None,
             "avg_cash": round(sum(cashes_list) / len(cashes_list), 1) if cashes_list else None,
             "top_sources": [f"{n} {g:+.0f}%" for n, g in matching[:3]],
-            "matches_majority": len(active) > 0 and (len(matching) > len(active) / 2.0 or (len(matching) >= 2 and sum(gaps) >= 15.0)),
+            "matches_majority": len(active) > 0 and (
+                (len(matching) > len(active) / 2.0 and sum(gaps) >= 0.0)
+                or (len(matching) >= 2 and sum(gaps) >= 15.0)
+            ),
         }
 
     lm_sp = game.get("lm_spread_change_pk")
@@ -475,17 +479,25 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
             f"{verdict_icon} — {primary_stats['match_count']}/{primary_stats['active_count']} sources favor {dir_label} "
             f"(Combined gap: {primary_stats['combined_gap']:+.1f}%; {top_src_str})"
         )
+        short_sharp_summary = (
+            f"{verdict_icon} ({primary_stats['match_count']}/{primary_stats['active_count']} {dir_label}, "
+            f"`{primary_stats['combined_gap']:+.1f}%`)"
+        )
     else:
         tot_ok = primary_stats["matches_majority"]
         side_ok = secondary_stats["matches_majority"] if secondary_stats else False
         if tot_ok and side_ok:
             verdict_icon = "✅ YES (Both Total & Side)"
+            short_verdict = "✅ YES"
         elif tot_ok:
             verdict_icon = "✅ YES (Game Total)"
+            short_verdict = "✅ YES (Total)"
         elif side_ok:
             verdict_icon = "⚠️ PARTIAL (Team Side only; Total opposes)"
+            short_verdict = "⚠️ PARTIAL (Side)"
         else:
             verdict_icon = "❌ NO"
+            short_verdict = "❌ NO"
         sec_top = ", ".join(secondary_stats["top_sources"]) if (secondary_stats and secondary_stats["top_sources"]) else "none"
         sharp_dir_summary = (
             f"{verdict_icon} — {dir_label}: {primary_stats['match_count']}/{primary_stats['active_count']} sources "
@@ -493,8 +505,14 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
             f"{sec_label}: {secondary_stats['match_count']}/{secondary_stats['active_count']} sources "
             f"({secondary_stats['combined_gap']:+.1f}% gap; {sec_top})"
         )
+        short_sharp_summary = (
+            f"{short_verdict} (Tot {primary_stats['match_count']}/{primary_stats['active_count']} "
+            f"`{primary_stats['combined_gap']:+.1f}%`; Side {secondary_stats['match_count']}/{secondary_stats['active_count']} "
+            f"`{secondary_stats['combined_gap']:+.1f}%`)"
+        )
 
     lm_rlm_summary = " | ".join(positive_signs) if positive_signs else "None (line movement opposes or flat)"
+    short_lm_rlm_summary = " | ".join(positive_signs[:2]) if positive_signs else "None (opposes/flat)"
 
     return {
         "matches_most": matches_most,
@@ -506,8 +524,30 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
         "has_positive_lm_rlm": bool(positive_signs),
         "positive_signs_count": len(positive_signs),
         "sharp_dir_summary": sharp_dir_summary,
+        "short_sharp_summary": short_sharp_summary,
         "lm_rlm_summary": lm_rlm_summary,
+        "short_lm_rlm_summary": short_lm_rlm_summary,
     }
+
+
+def build_slack_permalink(
+    channel_id: str,
+    message_ts: str | None,
+    thread_ts: str | None = None,
+    workspace_domain: str = "wallstreetsports",
+) -> str | None:
+    """
+    Constructs a Slack permalink jumping directly to `message_ts` inside `thread_ts`
+    in `channel_id` (e.g. the ranked summary at the bottom of the #sicscore thread).
+    """
+    if not message_ts:
+        return None
+    clean_msg_ts = str(message_ts).strip()
+    p_code = "p" + clean_msg_ts.replace(".", "")
+    if thread_ts:
+        clean_th = f"{float(thread_ts):.6f}" if re.match(r"^\d+(?:\.\d+)?$", str(thread_ts)) else str(thread_ts)
+        return f"https://{workspace_domain}.slack.com/archives/{channel_id}/{p_code}?thread_ts={clean_th}"
+    return f"https://{workspace_domain}.slack.com/archives/{channel_id}/{p_code}"
 
 
 def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: str = "https://betsy.gpt-bet.com") -> str:
@@ -642,14 +682,19 @@ def format_ranked_summary_message(
     picks: list[dict],
     date_label: str,
     for_betsy_channel: bool = False,
+    thread_summary_permalinks: dict[str, str] | None = None,
+    default_summary_permalink: str | None = None,
 ) -> str:
     """
     Formats the ranked Best-to-Worst summary of Dr. Chao's plays, noting:
     1. Gemini 4 Argon's score (and AI Consensus Avg) for each play,
     2. Whether it matches the sharp cash-tickets direction for most data sources,
     3. Whether it shows positive RLM or LM in that direction.
+    When `for_betsy_channel=True`, trims each pick to 3 succinct lines and appends
+    a `_read more_` link jumping to the summary at the bottom of the #sicscore thread.
     """
     ranked = sorted(picks, key=compute_rank_key, reverse=True)
+    thread_summary_permalinks = thread_summary_permalinks or {}
 
     lines = []
     if for_betsy_channel:
@@ -682,38 +727,433 @@ def format_ranked_summary_message(
         others_str = f" ({', '.join(other_models)})" if other_models else ""
 
         medal = "🥇" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else f"*{idx}.*"))
-        lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
-        lines.append(f"   • 🤖 *Gemini 4 Argon Score:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
-        lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {align.get('sharp_dir_summary', 'N/A')}")
-        lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
 
-        # Include top 1-line nugget takeaway if available
-        summary_bullets = [
-            b.lstrip("•-* ").strip()
-            for b in (p.get("ai_summary") or "").splitlines()
-            if b.strip()
-        ]
-        if summary_bullets:
-            lines.append(f"   • 💡 *Betsy Key Nugget:* {summary_bullets[0]}")
-        lines.append("")
+        if for_betsy_channel:
+            # Succinct 3-line format for #betsy with _read more_ link to #sicscore thread summary
+            th_ts = f"{float(p['slack_message_id']):.6f}" if p.get("slack_message_id") else None
+            permalink = (
+                (thread_summary_permalinks.get(th_ts) if th_ts else None)
+                or default_summary_permalink
+                or (build_slack_permalink(SICSCORE_CHANNEL_ID, th_ts, th_ts) if th_ts else None)
+            )
+            read_more_str = f" — <{permalink}|_read more_>" if permalink else ""
+            short_sharp = align.get("short_sharp_summary") or align.get("sharp_dir_summary", "N/A")
+            short_lm = align.get("short_lm_rlm_summary") or align.get("lm_rlm_summary", "None")
+
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
+            lines.append(f"   • 🤖 *Argon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
+            lines.append(f"   • 📈 *RLM/LM:* {short_lm}{read_more_str}")
+        else:
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
+            lines.append(f"   • 🤖 *Gemini 4 Argon Score:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
+            lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {align.get('sharp_dir_summary', 'N/A')}")
+            lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
+
+            # Include top 1-line nugget takeaway if available (capped so multi-pick slates never exceed Slack's 4000-char limit)
+            summary_bullets = [
+                b.lstrip("•-* ").strip()
+                for b in (p.get("ai_summary") or "").splitlines()
+                if b.strip()
+            ]
+            if summary_bullets:
+                nugget = summary_bullets[0]
+                max_nugget = 165 if len(ranked) >= 6 else 240
+                if len(nugget) > max_nugget:
+                    nugget = nugget[: max_nugget - 1].rstrip() + "…"
+                lines.append(f"   • 💡 *Betsy Key Nugget:* {nugget}")
+            lines.append("")
 
     return "\n".join(lines).strip()
 
 
-def post_to_slack_cmd(message: str, channel: str, reply_to: str | None = None, is_alert: bool = False, dry_run: bool = False) -> bool:
+# ---------------------------------------------------------------------------
+# Grading Helpers for Dr. Chao Picks (Sides, Totals, 2H, Team Totals & Props)
+# ---------------------------------------------------------------------------
+
+ESPN_SPORT_PATHS = {
+    "NBA": "basketball/nba",
+    "WNBA": "basketball/wnba",
+    "NFL": "football/nfl",
+    "CFB": "football/college-football",
+    "CBB": "basketball/mens-college-basketball",
+    "MLB": "baseball/mlb",
+    "NHL": "hockey/nhl",
+}
+
+_ESPN_SCOREBOARD_CACHE: dict[tuple[str, str], list[dict]] = {}
+_ESPN_SUMMARY_CACHE: dict[tuple[str, str], dict] = {}
+
+
+def _get_espn_scoreboard(sport: str, date_yyyymmdd: str) -> list[dict]:
+    import requests
+    key = (sport.upper(), date_yyyymmdd)
+    if key not in _ESPN_SCOREBOARD_CACHE:
+        path = ESPN_SPORT_PATHS.get(sport.upper())
+        if not path:
+            return []
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard?dates={date_yyyymmdd}&limit=200"
+        try:
+            _ESPN_SCOREBOARD_CACHE[key] = requests.get(url, timeout=10).json().get("events", [])
+        except Exception:
+            _ESPN_SCOREBOARD_CACHE[key] = []
+    return _ESPN_SCOREBOARD_CACHE[key]
+
+
+def _get_espn_summary(sport: str, event_id: str) -> dict:
+    import requests
+    key = (sport.upper(), str(event_id))
+    if key not in _ESPN_SUMMARY_CACHE:
+        path = ESPN_SPORT_PATHS.get(sport.upper())
+        if not path:
+            return {}
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/summary?event={event_id}"
+        try:
+            _ESPN_SUMMARY_CACHE[key] = requests.get(url, timeout=10).json()
+        except Exception:
+            _ESPN_SUMMARY_CACHE[key] = {}
+    return _ESPN_SUMMARY_CACHE[key]
+
+
+def _norm_player_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower().replace("jr", "").replace("iii", "").replace("ii", ""))
+
+
+def _match_team_side(team_str: str, away_team: str, home_team: str) -> str:
+    ts = (team_str or "").lower().strip()
+    aw = (away_team or "").lower().strip()
+    hm = (home_team or "").lower().strip()
+    if aw and (aw in ts or ts in aw):
+        return "away"
+    if hm and (hm in ts or ts in hm):
+        return "home"
+    aw_toks = [t for t in re.split(r"\W+", aw) if len(t) >= 3]
+    hm_toks = [t for t in re.split(r"\W+", hm) if len(t) >= 3]
+    aw_hits = sum(1 for t in aw_toks if t in ts)
+    hm_hits = sum(1 for t in hm_toks if t in ts)
+    if aw_hits > hm_hits:
+        return "away"
+    if hm_hits > aw_hits:
+        return "home"
+    return "home"
+
+
+def extract_odds_from_pick_text(pick_text: str, default_odds: int = -110) -> int:
+    clean = re.sub(r"\s*\[\s*\d+\s*Stars?\s*\]\s*$", "", pick_text or "", flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\s*\(Live\)\s*", " ", clean, flags=re.IGNORECASE).strip()
+    m_odds = re.search(r"\s+([+-]\d{3,4})\s*$", clean)
+    if m_odds:
+        try:
+            return int(m_odds.group(1))
+        except Exception:
+            pass
+    return default_odds
+
+
+def compute_chao_units_and_risk(outcome: str, pick_text: str) -> tuple[float, float]:
+    """
+    Computes (units, risk) using standard betting convention:
+    - Favorite (-120): risk 1.20u to win +1.00u (or standard 1u risk -> +0.83u).
+      Matches morning_alert_summary.py convention:
+      For negative odds (-X): risk = X/100.0, win = +1.00u, loss = -(X/100.0)u
+      For positive odds (+X): risk = 1.00u, win = +(X/100.0)u, loss = -1.00u
+    """
+    odds = extract_odds_from_pick_text(pick_text, default_odds=-110)
+    if odds < 0:
+        risk = abs(odds) / 100.0
+        win_u = 1.0
+    else:
+        risk = 1.0
+        win_u = odds / 100.0
+
+    if outcome == "WIN":
+        return round(win_u, 4), round(risk, 4)
+    if outcome == "LOSS":
+        return round(-risk, 4), round(risk, 4)
+    return 0.0, 0.0
+
+
+def grade_single_chao_pick(
+    sport: str,
+    pick_text: str,
+    is_prop: bool,
+    g_date: dt.date,
+    away_team: str,
+    home_team: str,
+    away_score,
+    home_score,
+    is_final: bool,
+) -> tuple[str, bool | None, str]:
+    """
+    Grades a single Dr. Chao pick (side, total, ML, 2H, team total, or player prop).
+    Returns `(outcome_str, db_result_bool_or_none, result_detail_str)` where:
+    - outcome_str in ("WIN", "LOSS", "PUSH", "PENDING")
+    - db_result_bool_or_none is True (WIN), False (LOSS), or None (PUSH/VOID/PENDING)
+    """
+    if not is_final or away_score is None or home_score is None:
+        return "PENDING", None, ""
+
+    clean = re.sub(r"\s*\[\s*\d+\s*Stars?\s*\]\s*$", "", pick_text or "", flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\s*\(Live\)\s*", " ", clean, flags=re.IGNORECASE).strip()
+    m_odds = re.search(r"\s+([+-]\d{3,4})\s*$", clean)
+    body = clean[:m_odds.start()].strip() if m_odds else clean
+
+    a_sc = float(away_score)
+    h_sc = float(home_score)
+    date_str = g_date.strftime("%Y%m%d") if hasattr(g_date, "strftime") else str(g_date)[:10].replace("-", "")
+
+    # 1. Second-Half (2H) picks
+    if re.search(r"\b2H\b", body, re.IGNORECASE):
+        body_no_2h = re.sub(r"\b2H\b", "", body, flags=re.IGNORECASE).strip()
+        events = _get_espn_scoreboard(sport, date_str)
+        for ev in events:
+            ev_name = (ev.get("name") or "").lower()
+            aw_tok = [t for t in re.split(r"\W+", (away_team or "").lower()) if len(t) >= 4]
+            hm_tok = [t for t in re.split(r"\W+", (home_team or "").lower()) if len(t) >= 4]
+            if any(t in ev_name for t in aw_tok) and any(t in ev_name for t in hm_tok):
+                comp = (ev.get("competitions") or [{}])[0]
+                comps = comp.get("competitors", [])
+                h_2h = a_2h = None
+                for c in comps:
+                    ls = c.get("linescores", [])
+                    if len(ls) >= 4:
+                        sc_2h = sum(float(x.get("value", 0)) for x in ls[2:])
+                        if c.get("homeAway") == "home":
+                            h_2h = sc_2h
+                        else:
+                            a_2h = sc_2h
+                if h_2h is not None and a_2h is not None:
+                    m_tot = re.search(r"\b([OU])\s*(\d+(?:\.\d+)?)\b", body_no_2h, re.IGNORECASE)
+                    if m_tot:
+                        ou = m_tot.group(1).upper()
+                        line = float(m_tot.group(2))
+                        tot_2h = h_2h + a_2h
+                        if tot_2h == line:
+                            return "PUSH", None, f"2H Tot {tot_2h:.0f}"
+                        win = (tot_2h > line) if ou == "O" else (tot_2h < line)
+                        return ("WIN" if win else "LOSS"), win, f"2H Tot {tot_2h:.0f}"
+                    m_sp = re.search(r"^(.+?)\s+([+-]\d+(?:\.\d+)?)$", body_no_2h)
+                    if m_sp:
+                        side = _match_team_side(m_sp.group(1), away_team, home_team)
+                        line = float(m_sp.group(2))
+                        margin = (a_2h - h_2h) if side == "away" else (h_2h - a_2h)
+                        if margin + line == 0:
+                            return "PUSH", None, f"2H {a_2h:.0f}-{h_2h:.0f}"
+                        win = (margin + line) > 0
+                        return ("WIN" if win else "LOSS"), win, f"2H {a_2h:.0f}-{h_2h:.0f}"
+        return "PENDING", None, "2H ungraded"
+
+    # 2. Team Total picks
+    m_tt = re.search(r"^(.+?)\s+([OU])(\d+(?:\.\d+)?)\s+Team\s+Total", body, re.IGNORECASE)
+    if m_tt:
+        side = _match_team_side(m_tt.group(1), away_team, home_team)
+        ou = m_tt.group(2).upper()
+        line = float(m_tt.group(3))
+        tm_sc = a_sc if side == "away" else h_sc
+        if tm_sc == line:
+            return "PUSH", None, f"TT {tm_sc:.0f}"
+        win = (tm_sc > line) if ou == "O" else (tm_sc < line)
+        return ("WIN" if win else "LOSS"), win, f"TT {tm_sc:.0f}"
+
+    # 3. Player Props via ESPN Boxscore API
+    if is_prop:
+        m_prop = re.search(r"^([A-Za-z.\s'-]+?)(?:\s*\(([^)]+)\))?\s+([OU])(\d+(?:\.\d+)?)\s*(.*)$", body, re.IGNORECASE)
+        if m_prop:
+            player_name = m_prop.group(1).strip()
+            ou = m_prop.group(3).upper()
+            line = float(m_prop.group(4))
+            stat_type = (m_prop.group(5) or "points").strip().lower()
+            p_norm = _norm_player_name(player_name)
+
+            base_date = g_date if isinstance(g_date, dt.date) else dt.date.fromisoformat(str(g_date)[:10])
+            for d_off in (0, -1, 1):
+                d_str = (base_date + dt.timedelta(days=d_off)).strftime("%Y%m%d")
+                events = _get_espn_scoreboard(sport, d_str)
+                for ev in events:
+                    ev_name = (ev.get("name") or "").lower()
+                    aw_tok = [t for t in re.split(r"\W+", (away_team or "").lower()) if len(t) >= 4]
+                    hm_tok = [t for t in re.split(r"\W+", (home_team or "").lower()) if len(t) >= 4]
+                    if not (any(t in ev_name for t in aw_tok) or any(t in ev_name for t in hm_tok)):
+                        continue
+                    summ = _get_espn_summary(sport, ev["id"])
+                    players_groups = summ.get("boxscore", {}).get("players", [])
+                    if not players_groups:
+                        continue
+                    found_ath = None
+                    for t_grp in players_groups:
+                        for st_blk in t_grp.get("statistics", []):
+                            b_name = (st_blk.get("name") or "").lower()
+                            labels = [l.upper() for l in st_blk.get("labels", [])]
+                            for ath in st_blk.get("athletes", []):
+                                aname = ath.get("athlete", {}).get("displayName", "")
+                                an_norm = _norm_player_name(aname)
+                                if an_norm and (an_norm == p_norm or p_norm in an_norm or an_norm in p_norm):
+                                    if ath.get("didNotPlay"):
+                                        return "PUSH", None, "DNP (Void)"
+                                    stats = ath.get("stats", [])
+                                    if not stats:
+                                        continue
+                                    smap = dict(zip(labels, stats))
+                                    if found_ath is None:
+                                        found_ath = {}
+                                    found_ath.update(smap)
+                                    if b_name:
+                                        found_ath[f"{b_name}_YDS"] = smap.get("YDS")
+                    if found_ath is not None:
+                        min_val = str(found_ath.get("MIN", "")).strip()
+                        if min_val in ("0", "0:00", "--") and "PTS" in found_ath:
+                            return "PUSH", None, "DNP (0 MIN)"
+
+                        def _fval(k: str) -> float:
+                            try:
+                                return float(found_ath.get(k, 0))
+                            except Exception:
+                                return 0.0
+
+                        if stat_type in ("pra", "points+rebounds+assists", "pts+reb+ast"):
+                            val = _fval("PTS") + _fval("REB") + _fval("AST")
+                            lbl = f"{val:.0f} PRA"
+                        elif stat_type in ("p+r", "points+rebounds", "pts+reb"):
+                            val = _fval("PTS") + _fval("REB")
+                            lbl = f"{val:.0f} P+R"
+                        elif stat_type in ("p+a", "points+assists", "pts+ast"):
+                            val = _fval("PTS") + _fval("AST")
+                            lbl = f"{val:.0f} P+A"
+                        elif stat_type in ("r+a", "rebounds+assists", "reb+ast"):
+                            val = _fval("REB") + _fval("AST")
+                            lbl = f"{val:.0f} R+A"
+                        elif "reb" in stat_type:
+                            val = _fval("REB")
+                            lbl = f"{val:.0f} REB"
+                        elif "ast" in stat_type or "assist" in stat_type:
+                            val = _fval("AST")
+                            lbl = f"{val:.0f} AST"
+                        elif "receiving" in stat_type:
+                            val = float(found_ath.get("receiving_YDS") or _fval("YDS"))
+                            lbl = f"{val:.0f} REC YDS"
+                        elif "rushing" in stat_type:
+                            val = float(found_ath.get("rushing_YDS") or _fval("YDS"))
+                            lbl = f"{val:.0f} RUSH YDS"
+                        else:
+                            val = _fval("PTS")
+                            lbl = f"{val:.0f} PTS"
+
+                        if val == line:
+                            return "PUSH", None, lbl
+                        win = (val > line) if ou == "O" else (val < line)
+                        return ("WIN" if win else "LOSS"), win, lbl
+                    return "PUSH", None, "DNP (Void)"
+        return "PENDING", None, "Prop ungraded"
+
+    # 4. Full-game Total (e.g. "Indiana Pacers - Brooklyn Nets O231.5")
+    m_tot = re.search(r"\b([OU])(\d+(?:\.\d+)?)\s*$", body, re.IGNORECASE)
+    if m_tot:
+        ou = m_tot.group(1).upper()
+        line = float(m_tot.group(2))
+        tot = a_sc + h_sc
+        if tot == line:
+            return "PUSH", None, f"{a_sc:.0f}-{h_sc:.0f} (Tot {tot:.0f})"
+        win = (tot > line) if ou == "O" else (tot < line)
+        return ("WIN" if win else "LOSS"), win, f"{a_sc:.0f}-{h_sc:.0f} (Tot {tot:.0f})"
+
+    # 5. Full-game Moneyline (e.g. "Atlanta Hawks ML")
+    m_ml = re.search(r"^(.+?)\s+ML\s*$", body, re.IGNORECASE)
+    if m_ml:
+        side = _match_team_side(m_ml.group(1), away_team, home_team)
+        margin = (a_sc - h_sc) if side == "away" else (h_sc - a_sc)
+        if margin == 0:
+            return "PUSH", None, f"{a_sc:.0f}-{h_sc:.0f}"
+        win = margin > 0
+        return ("WIN" if win else "LOSS"), win, f"{a_sc:.0f}-{h_sc:.0f}"
+
+    # 6. Full-game Spread (e.g. "Toronto Raptors -4.5")
+    m_sp = re.search(r"^(.+?)\s+([+-]\d+(?:\.\d+)?)\s*$", body)
+    if m_sp:
+        side = _match_team_side(m_sp.group(1), away_team, home_team)
+        line = float(m_sp.group(2))
+        margin = (a_sc - h_sc) if side == "away" else (h_sc - a_sc)
+        if margin + line == 0:
+            return "PUSH", None, f"{a_sc:.0f}-{h_sc:.0f}"
+        win = (margin + line) > 0
+        return ("WIN" if win else "LOSS"), win, f"{a_sc:.0f}-{h_sc:.0f}"
+
+    return "PENDING", None, ""
+
+
+def grade_chao_picks(cur, lookback_days: int = 30, force: bool = False) -> int:
+    """
+    Grades finished Dr. Chao picks in `temp.picks` over the last `lookback_days`
+    and persists `result = True/False` for WIN/LOSS outcomes.
+    """
+    cur.execute(
+        """
+        SELECT p.mid, p.sport, p.pick_text, p.prop, p.result,
+               d.date::date, d.away_team, d.home_team, d.away_score, d.home_score,
+               (d.is_final IS TRUE OR LOWER(COALESCE(d.status, '')) IN ('finished', 'closed', 'final', 'complete')) AS is_done
+        FROM temp.picks p
+        JOIN sports.data d ON p.sports_data_id = d.id
+        WHERE p.expert_name = 'DrChao'
+          AND d.date >= NOW() - (%s || ' days')::interval
+        ORDER BY d.date DESC, p.mid ASC
+        """,
+        (str(lookback_days),),
+    )
+    rows = cur.fetchall()
+    updated = 0
+    for mid, sport, pick_text, is_prop, curr_res, g_date, aw, hm, a_sc, h_sc, is_done in rows:
+        if not is_done:
+            continue
+        if curr_res is not None and not force:
+            continue
+        outcome, db_bool, _ = grade_single_chao_pick(
+            sport or "NBA", pick_text, bool(is_prop), g_date, aw, hm, a_sc, h_sc, bool(is_done)
+        )
+        if db_bool is not None and DISTINCT_FROM_BOOL(curr_res, db_bool):
+            cur.execute("UPDATE temp.picks SET result = %s, modified_at = NOW() WHERE mid = %s", (db_bool, mid))
+            updated += 1
+    return updated
+
+
+def DISTINCT_FROM_BOOL(a, b) -> bool:
+    return (a is None and b is not None) or (a is not None and b is None) or (bool(a) != bool(b))
+
+
+def post_to_slack_cmd(
+    message: str,
+    channel: str,
+    reply_to: str | None = None,
+    update_ts: str | None = None,
+    is_alert: bool = False,
+    dry_run: bool = False,
+) -> tuple[bool, str | None]:
     cmd = [sys.executable, str(REPO_DIR / "post_slack.py"), message, channel]
-    if reply_to:
+    if update_ts:
+        cmd.extend(["--update-ts", str(update_ts)])
+    elif reply_to:
         cmd.extend(["--reply-to", str(reply_to)])
     if is_alert:
         cmd.append("--alert")
     if dry_run:
         cmd.append("--dry-run")
     res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, check=False)
+    if res.returncode != 0 and update_ts:
+        print(f"[monitor_chao] Warning updating ts={update_ts} in {channel} ({res.stderr or res.stdout}); falling back to new post.")
+        return post_to_slack_cmd(
+            message=message,
+            channel=channel,
+            reply_to=reply_to,
+            update_ts=None,
+            is_alert=is_alert,
+            dry_run=dry_run,
+        )
     if res.returncode != 0:
         print(f"[monitor_chao] Error posting to {channel} (reply_to={reply_to}): {res.stderr or res.stdout}")
-        return False
-    print(res.stdout.strip())
-    return True
+        return False, None
+    out = res.stdout.strip()
+    print(out)
+    # Extract last `at ts <ts>` from post_slack output
+    ts_matches = re.findall(r"at ts (\d+\.\d+)", out)
+    posted_ts = ts_matches[-1] if ts_matches else update_ts
+    return True, posted_ts
 
 
 def run_chao_monitor(
@@ -723,6 +1163,7 @@ def run_chao_monitor(
     scrape_first: bool = False,
     force_reanalyze: bool = False,
     force_post: bool = False,
+    betsy_only: bool = False,
     providers: str = "openai,gemini,gpt_oss",
     dry_run: bool = False,
 ) -> int:
@@ -738,6 +1179,7 @@ def run_chao_monitor(
     cur = conn.cursor()
 
     resolve_missing_links_and_threads(cur, target_date=target_date)
+    grade_chao_picks(cur, lookback_days=30)
     picks = fetch_chao_picks_with_games(cur, target_date=target_date)
     if not picks:
         print(f"[monitor_chao] No linked DrChao picks found for date={target_date or 'recent'}.")
@@ -769,83 +1211,153 @@ def run_chao_monitor(
 
     # Step 3: Post each pick's Block Kit alert card into its #sicscore thread
     newly_alerted_threads = set()
-    for p in picks:
-        mid_key = str(p["mid"])
-        thread_ts = p.get("slack_message_id")
-        thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
+    if not betsy_only:
+        for p in picks:
+            mid_key = str(p["mid"])
+            thread_ts = p.get("slack_message_id")
+            thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
 
-        if not force_post and mid_key in state["pick_alerts"]:
-            print(f"[monitor_chao] Pick mid={mid_key} ({p['pick_text']}) already alerted; skipping individual card.")
-            continue
+            if not force_post and mid_key in state["pick_alerts"]:
+                print(f"[monitor_chao] Pick mid={mid_key} ({p['pick_text']}) already alerted; skipping individual card.")
+                continue
 
-        alert_msg = build_chao_pick_alert_message(p, p["alignment"])
-        print(f"\n📨 [monitor_chao] Posting pick alert for mid={mid_key} to #{channel} (thread_ts={thread_ts_str}):")
-        ok = post_to_slack_cmd(
-            alert_msg,
-            channel=channel,
-            reply_to=thread_ts_str,
-            is_alert=True,
-            dry_run=dry_run,
-        )
-        if ok and not dry_run:
-            state["pick_alerts"][mid_key] = {
-                "pick_text": p["pick_text"],
-                "thread_ts": thread_ts_str,
-                "score_gemini": p.get("score_gemini"),
-                "average_score": p.get("average_score"),
-                "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
-            }
-            save_state(state)
-            if thread_ts_str:
-                newly_alerted_threads.add(thread_ts_str)
+            alert_msg = build_chao_pick_alert_message(p, p["alignment"])
+            print(f"\n📨 [monitor_chao] Posting pick alert for mid={mid_key} to #{channel} (thread_ts={thread_ts_str}):")
+            ok, reply_ts = post_to_slack_cmd(
+                alert_msg,
+                channel=channel,
+                reply_to=thread_ts_str,
+                is_alert=True,
+                dry_run=dry_run,
+            )
+            if ok and not dry_run:
+                state["pick_alerts"][mid_key] = {
+                    "pick_text": p["pick_text"],
+                    "thread_ts": thread_ts_str,
+                    "reply_ts": reply_ts,
+                    "score_gemini": p.get("score_gemini"),
+                    "average_score": p.get("average_score"),
+                    "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                }
+                save_state(state)
+                if thread_ts_str:
+                    newly_alerted_threads.add(thread_ts_str)
 
-    # Step 4: Group picks by thread_ts and post ranked summary at the bottom of the Dr. Chao thread(s)
-    # and post combined ranked summary to #betsy channel
+    # Step 4: Group picks by thread_ts and post/edit ranked summary at the bottom of the Dr. Chao thread(s)
+    # and post/edit succinct ranked summary with _read more_ links in #betsy channel
     date_label = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    current_mids = sorted(int(p["mid"]) for p in picks if p.get("mid") is not None)
     by_thread: dict[str, list[dict]] = {}
     for p in picks:
         if p.get("slack_message_id"):
             ts_str = f"{float(p['slack_message_id']):.6f}"
             by_thread.setdefault(ts_str, []).append(p)
 
-    if by_thread:
-        # Post the ranked summary at the bottom of the primary Dr. Chao picks thread (most picks / latest ts)
-        primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
-        if force_post or primary_ts not in state["thread_summaries"] or newly_alerted_threads:
-            thread_summary_msg = format_ranked_summary_message(
-                picks,
-                date_label=date_label,
-                for_betsy_channel=False,
-            )
-            print(f"\n📊 [monitor_chao] Posting ranked summary to #{channel} thread {primary_ts}...")
-            ok = post_to_slack_cmd(
-                thread_summary_msg,
-                channel=channel,
-                reply_to=primary_ts,
-                is_alert=False,
-                dry_run=dry_run,
-            )
-            if ok and not dry_run:
-                state["thread_summaries"][primary_ts] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
-                save_state(state)
+    thread_summary_permalinks: dict[str, str] = {}
+    default_summary_permalink: str | None = None
 
-    # Also post the full slate ranked summary to #betsy channel
-    if force_post or date_label not in state["betsy_summaries"] or newly_alerted_threads:
+    if by_thread:
+        primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
+        thread_summary_msg = format_ranked_summary_message(
+            picks,
+            date_label=date_label,
+            for_betsy_channel=False,
+        )
+        for th_ts in sorted(by_thread.keys(), key=float):
+            existing_th_entry = state["thread_summaries"].get(th_ts)
+            if not isinstance(existing_th_entry, dict):
+                existing_th_entry = {}
+            existing_th_summary_ts = existing_th_entry.get("summary_ts")
+            prev_th_mids = sorted(int(m) for m in (existing_th_entry.get("mids") or []))
+            th_mids_changed = bool(prev_th_mids != current_mids)
+
+            if not betsy_only and (
+                force_post
+                or th_ts not in state["thread_summaries"]
+                or newly_alerted_threads
+                or th_mids_changed
+            ):
+                action_verb = "Editing" if (existing_th_summary_ts and not force_post) else "Posting"
+                print(f"\n📊 [monitor_chao] {action_verb} ranked summary in #{channel} thread {th_ts}...")
+                ok, summary_reply_ts = post_to_slack_cmd(
+                    thread_summary_msg,
+                    channel=channel,
+                    reply_to=th_ts,
+                    update_ts=existing_th_summary_ts if not force_post else None,
+                    is_alert=False,
+                    dry_run=dry_run,
+                )
+                if ok and not dry_run:
+                    final_th_ts = summary_reply_ts or existing_th_summary_ts or th_ts
+                    plink = build_slack_permalink(SICSCORE_CHANNEL_ID, final_th_ts, th_ts)
+                    state["thread_summaries"][th_ts] = {
+                        "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                        "summary_ts": final_th_ts,
+                        "permalink": plink,
+                        "mids": current_mids,
+                    }
+                    save_state(state)
+
+        # Build permalink map from stored state or fallback to thread_ts
+        for th_ts in by_thread:
+            entry = state["thread_summaries"].get(th_ts)
+            if isinstance(entry, dict) and entry.get("permalink"):
+                thread_summary_permalinks[th_ts] = entry["permalink"]
+            elif isinstance(entry, dict) and entry.get("summary_ts"):
+                thread_summary_permalinks[th_ts] = build_slack_permalink(SICSCORE_CHANNEL_ID, entry["summary_ts"], th_ts)
+
+        prim_entry = state["thread_summaries"].get(primary_ts)
+        if isinstance(prim_entry, dict) and prim_entry.get("permalink"):
+            default_summary_permalink = prim_entry["permalink"]
+        else:
+            default_summary_permalink = build_slack_permalink(SICSCORE_CHANNEL_ID, primary_ts, primary_ts)
+
+    # Also post or edit the trimmed succinct slate summary with _read more_ links in #betsy channel
+    existing_betsy_entry = state["betsy_summaries"].get(date_label)
+    if not isinstance(existing_betsy_entry, dict):
+        existing_betsy_entry = {}
+    existing_betsy_ts = existing_betsy_entry.get("ts")
+    prev_betsy_mids = sorted(int(m) for m in (existing_betsy_entry.get("mids") or []))
+    betsy_mids_changed = bool(prev_betsy_mids != current_mids)
+
+    if (
+        betsy_only
+        or force_post
+        or date_label not in state["betsy_summaries"]
+        or newly_alerted_threads
+        or betsy_mids_changed
+    ):
         betsy_summary_msg = format_ranked_summary_message(
             picks,
             date_label=date_label,
             for_betsy_channel=True,
+            thread_summary_permalinks=thread_summary_permalinks,
+            default_summary_permalink=default_summary_permalink,
         )
-        print(f"\n📢 [monitor_chao] Posting 'Dr. Chao & Betsy's best bets of the day' summary to #{betsy_channel}...")
-        ok = post_to_slack_cmd(
+        if existing_betsy_ts and not force_post:
+            print(
+                f"\n✏️ [monitor_chao] Editing existing 'Dr. Chao & Betsy's best bets of the day' "
+                f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(picks)} ranked pick(s)..."
+            )
+        else:
+            print(
+                f"\n📢 [monitor_chao] Posting succinct 'Dr. Chao & Betsy's best bets of the day' "
+                f"summary to #{betsy_channel}..."
+            )
+        ok, betsy_ts = post_to_slack_cmd(
             betsy_summary_msg,
             channel=betsy_channel,
             reply_to=None,
+            update_ts=existing_betsy_ts if not force_post else None,
             is_alert=False,
             dry_run=dry_run,
         )
         if ok and not dry_run:
-            state["betsy_summaries"][date_label] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+            state["betsy_summaries"][date_label] = {
+                "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                "ts": betsy_ts or existing_betsy_ts,
+                "mids": current_mids,
+            }
             save_state(state)
 
     return 0
@@ -859,6 +1371,7 @@ def main() -> int:
     parser.add_argument("--scrape", action="store_true", help="Run sicscore_picks.py scraper before processing linked picks.")
     parser.add_argument("--force-reanalyze", action="store_true", help="Force re-running AI pick pipeline on all matched picks.")
     parser.add_argument("--force-post", action="store_true", help="Force posting Slack thread alerts and summaries even if already sent.")
+    parser.add_argument("--betsy-only", action="store_true", help="Only post/update the succinct ranked summary in #betsy.")
     parser.add_argument("--providers", type=str, default="openai,gemini,gpt_oss", help="Providers for run_pick_pipeline.py.")
     parser.add_argument("--dry-run", action="store_true", help="Print actions without running models or posting to Slack.")
     args = parser.parse_args()
@@ -870,6 +1383,7 @@ def main() -> int:
         scrape_first=args.scrape,
         force_reanalyze=args.force_reanalyze,
         force_post=args.force_post,
+        betsy_only=args.betsy_only,
         providers=args.providers,
         dry_run=args.dry_run,
     )

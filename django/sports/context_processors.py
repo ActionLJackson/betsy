@@ -1,5 +1,60 @@
 #!/usr/bin/env python3
+import json
+from pathlib import Path
 from sports.models import UserProfile
+
+BETSY_PICKS_VISIBILITY_OVERRIDE = None
+
+
+def get_site_settings_path() -> Path:
+    return Path(__file__).resolve().parent.parent.parent / "site_settings.json"
+
+
+def is_betsy_picks_visible() -> bool:
+    """
+    Returns True if the Betsy's Picks page is currently unhidden via Admin Tools.
+    Defaults to False (hidden) until explicitly unhidden by an admin.
+    """
+    if BETSY_PICKS_VISIBILITY_OVERRIDE is not None:
+        return bool(BETSY_PICKS_VISIBILITY_OVERRIDE)
+    path = get_site_settings_path()
+    if path.is_file():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return bool(data.get("show_betsy_picks", False))
+        except Exception:
+            return False
+    return False
+
+
+def set_betsy_picks_visible(visible: bool, persist: bool = True) -> bool:
+    """
+    Updates the Betsy's Picks page visibility flag.
+    """
+    global BETSY_PICKS_VISIBILITY_OVERRIDE
+    val = bool(visible)
+    if not persist:
+        BETSY_PICKS_VISIBILITY_OVERRIDE = val
+        return val
+    BETSY_PICKS_VISIBILITY_OVERRIDE = None
+    path = get_site_settings_path()
+    data = {}
+    if path.is_file():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    data["show_betsy_picks"] = val
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        BETSY_PICKS_VISIBILITY_OVERRIDE = val
+    return val
 
 
 def user_role(request):
@@ -9,6 +64,7 @@ def user_role(request):
     User 'joe', staff, and superusers are ADMIN.
     """
     user = getattr(request, 'user', None)
+    show_betsy_picks = is_betsy_picks_visible()
     is_public_host = False
     try:
         host = request.get_host().lower()
@@ -29,6 +85,7 @@ def user_role(request):
             'is_free_preview': False,
             'is_public_paid_preview': False,
             'raw_is_admin': False,
+            'show_betsy_picks': show_betsy_picks,
         }
 
     is_joe = user.username.lower() == 'joe'
@@ -115,4 +172,5 @@ def user_role(request):
         'public_paid_preview_url': public_paid_preview_url,
         'exit_vip_preview_url': exit_preview_url,
         'exit_preview_url': exit_preview_url,
+        'show_betsy_picks': show_betsy_picks,
     }

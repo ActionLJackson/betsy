@@ -159,11 +159,11 @@ def main():
         run_subcommand([python_bin, "monitor_dk_nfl.py", "print"], "1. DraftKings NFL Monitor")
         run_subcommand([python_bin, "monitor_circa_nfl.py", "print"], "2. Circa NFL Monitor")
 
-    # 2. Pikkit League Fetch & Postgres Import
+    # 2. Pikkit League Fetch & Postgres Enrichment
     if not args.skip_pikkit:
         run_subcommand(
-            [python_bin, "pikkit_get_league.py", "--sport", "nfl", "--week", str(week_num), "--import_db", "--refresh_events", "--force"],
-            f"3. Pikkit NFL Week {week_num} Fetch & Import"
+            [python_bin, "pikkit_get_league.py", "--sport", "nfl", "--week", str(week_num), "--refresh_events", "--force"],
+            f"3. Pikkit NFL Week {week_num} Fetch & Enrich"
         )
 
     # 3. Update Kickoff Start Times via ESPN API

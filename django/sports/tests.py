@@ -2218,19 +2218,20 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertTrue(len(analysis_blocks) >= 1)
         self.assertIn("8.2/10", analysis_blocks[0]["text"]["text"])
 
-        # Check action buttons (Run all models should be removed; View analysis and Betsy's Picks should be present)
+        # Check action buttons (Run all models and Betsy's Picks should be removed; View analysis and Open on Bovada should be present)
         action_block = next((b for b in blocks if b["type"] == "actions"), None)
         self.assertIsNotNone(action_block)
         btn_texts = [e["text"]["text"] for e in action_block["elements"]]
         self.assertNotIn("Run all models", btn_texts)
+        self.assertNotIn("🎯 Betsy's Picks", btn_texts)
         self.assertTrue(any("View Analysis" in t for t in btn_texts))
-        self.assertTrue(any("Betsy's Picks" in t for t in btn_texts))
+        self.assertTrue(any("Open on Bovada" in t for t in btn_texts))
         # Without betsy-knn channel, clone button should not be present
         self.assertFalse(any("Post to #" in t for t in btn_texts))
 
-        board_btn = next((e for e in action_block["elements"] if "Betsy's Picks" in e["text"]["text"]), None)
-        self.assertIsNotNone(board_btn)
-        self.assertEqual(board_btn["url"], "https://betsy.gpt-bet.com/betsy/betsy-picks/")
+        bovada_btn = next((e for e in action_block["elements"] if "Open on Bovada" in e["text"]["text"]), None)
+        self.assertIsNotNone(bovada_btn)
+        self.assertEqual(bovada_btn["url"], "https://www.bovada.lv/sports/baseball/mlb")
 
         # When channel is betsy-knn, clone button SHOULD be present
         knn_blocks = build_alert_blocks(msg, channel_name="betsy-knn")
@@ -5014,13 +5015,25 @@ class PublicPaidUserTests(TestCase):
         self.assertEqual(resp_root_vip.url, reverse("board"))
 
     def test_public_paid_navbar_excludes_historical_board(self):
-        # Public-paid user sees Betsy's Picks in navbar and NOT Historical Board
+        from .context_processors import set_betsy_picks_visible
+        # By default Betsy's Picks is hidden
+        set_betsy_picks_visible(False, persist=False)
         self.client.force_login(self.public_paid_user)
-        resp = self.client.get(reverse("betsy_picks"))
-        self.assertEqual(resp.status_code, 200)
-        content = resp.content.decode("utf-8")
-        self.assertIn("🎯 <span>Betsy's Picks</span>", content)
-        self.assertNotIn("Historical Board", content)
+        resp_board = self.client.get(reverse("board"))
+        self.assertEqual(resp_board.status_code, 200)
+        self.assertNotIn("🎯 <span>Betsy's Picks</span>", resp_board.content.decode("utf-8"))
+        self.assertNotIn("Historical Board", resp_board.content.decode("utf-8"))
+
+        # When unhidden via Admin Tools, Public-paid user sees Betsy's Picks in navbar and NOT Historical Board
+        set_betsy_picks_visible(True, persist=False)
+        try:
+            resp = self.client.get(reverse("betsy_picks"))
+            self.assertEqual(resp.status_code, 200)
+            content = resp.content.decode("utf-8")
+            self.assertIn("🎯 <span>Betsy's Picks</span>", content)
+            self.assertNotIn("Historical Board", content)
+        finally:
+            set_betsy_picks_visible(False, persist=False)
 
         # VIP user sees Historical Board in navbar
         self.client.force_login(self.vip_user)
@@ -5261,6 +5274,8 @@ class BetsyPicksViewTests(TestCase):
 
     def setUp(self):
         from .models import UserProfile
+        from .context_processors import set_betsy_picks_visible
+        set_betsy_picks_visible(True, persist=False)
         self.admin_user = User.objects.create_superuser(
             username="admin_betsy", email="admin@example.com", password="password"
         )
@@ -5278,6 +5293,55 @@ class BetsyPicksViewTests(TestCase):
             username="public_paid_betsy", email="public@example.com", password="password"
         )
         UserProfile.objects.update_or_create(user=self.public_paid_user, defaults={"role": "PUBLIC_PAID"})
+
+    def tearDown(self):
+        from .context_processors import set_betsy_picks_visible
+        set_betsy_picks_visible(False, persist=False)
+
+    def test_betsy_picks_hidden_by_default_and_admin_tasks_toggle(self):
+        from .context_processors import is_betsy_picks_visible, set_betsy_picks_visible, get_site_settings_path
+        set_betsy_picks_visible(False, persist=False)
+
+        # 1. When hidden, VIP user does not see Betsy's Picks in navbar and /betsy/betsy-picks/ redirects to board
+        self.client.force_login(self.vip_user)
+        resp_board = self.client.get(reverse("board"))
+        self.assertEqual(resp_board.status_code, 200)
+        self.assertNotIn("🎯 <span>Betsy's Picks</span>", resp_board.content.decode("utf-8"))
+
+        resp_picks_hidden = self.client.get(reverse("betsy_picks"))
+        self.assertEqual(resp_picks_hidden.status_code, 302)
+        self.assertEqual(resp_picks_hidden.url, reverse("board"))
+
+        # 2. Admin can unhide Betsy's Picks in Admin Tasks
+        self.client.force_login(self.admin_user)
+        resp_admin_tasks = self.client.get(reverse("admin_tasks"))
+        self.assertEqual(resp_admin_tasks.status_code, 200)
+        self.assertContains(resp_admin_tasks, "Unhide Betsy's Picks")
+
+        try:
+            resp_toggle_on = self.client.post(
+                reverse("admin_tasks"),
+                {"action": "toggle_betsy_picks", "visibility": "show"},
+            )
+            self.assertEqual(resp_toggle_on.status_code, 302)
+            self.assertTrue(is_betsy_picks_visible())
+
+            resp_picks_visible = self.client.get(reverse("betsy_picks"))
+            self.assertEqual(resp_picks_visible.status_code, 200)
+            self.assertIn("🎯 <span>Betsy's Picks</span>", resp_picks_visible.content.decode("utf-8"))
+
+            # 3. Admin can hide it back in Admin Tasks
+            resp_toggle_off = self.client.post(
+                reverse("admin_tasks"),
+                {"action": "toggle_betsy_picks", "visibility": "hide"},
+            )
+            self.assertEqual(resp_toggle_off.status_code, 302)
+            self.assertFalse(is_betsy_picks_visible())
+        finally:
+            settings_path = get_site_settings_path()
+            if settings_path.is_file():
+                settings_path.unlink()
+            set_betsy_picks_visible(True, persist=False)
 
     def test_betsy_picks_access_control(self):
         # 1. Anonymous user redirected to login

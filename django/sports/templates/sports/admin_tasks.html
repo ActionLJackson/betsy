@@ -281,6 +281,43 @@
             </button>
         </div>
     </div>
+
+    <!-- Task 5: Betsy's Picks Page Visibility Toggle -->
+    <div class="task-card">
+        <div>
+            <div class="task-card-header" style="justify-content: space-between;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span style="font-size: 1.4rem;">🎯</span>
+                    <span class="task-card-title">Betsy's Picks Page</span>
+                </div>
+                {% if show_betsy_picks %}
+                    <span class="terminal-status-badge status-complete">VISIBLE</span>
+                {% else %}
+                    <span class="terminal-status-badge status-error">HIDDEN</span>
+                {% endif %}
+            </div>
+            <p class="task-card-desc">
+                Controls whether the Betsy's Picks page is visible in the navigation bar and accessible to users. Currently <strong>{% if show_betsy_picks %}visible{% else %}hidden{% endif %}</strong>.
+            </p>
+        </div>
+        <div class="task-card-controls">
+            <form method="post" action="{% url 'admin_tasks' %}" style="margin: 0;">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="toggle_betsy_picks" />
+                {% if show_betsy_picks %}
+                    <input type="hidden" name="visibility" value="hide" />
+                    <button type="submit" class="primary-button" style="width: 100%; justify-content: center; background: #e11d48;">
+                        🙈 Hide Betsy's Picks
+                    </button>
+                {% else %}
+                    <input type="hidden" name="visibility" value="show" />
+                    <button type="submit" class="primary-button" style="width: 100%; justify-content: center; background: #16a34a;">
+                        👁️ Unhide Betsy's Picks
+                    </button>
+                {% endif %}
+            </form>
+        </div>
+    </div>
 </div>
 
 <!-- Live Terminal Console Stream -->

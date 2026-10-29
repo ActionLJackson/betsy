@@ -1447,6 +1447,39 @@ def evaluate_live_betting_opportunity(
     return None
 
 
+BOVADA_SPORT_PATHS = {
+    "NFL": "football/nfl",
+    "FOOTBALL": "football/nfl",
+    "CFB": "football/college-football",
+    "NCAAF": "football/college-football",
+    "NCAAFB": "football/college-football",
+    "NBA": "basketball/nba",
+    "BASKETBALL": "basketball/nba",
+    "CBB": "basketball/college-basketball",
+    "NCAAB": "basketball/college-basketball",
+    "WNBA": "basketball/wnba",
+    "WNB": "basketball/wnba",
+    "EUR": "basketball/europe",
+    "EUROLEAGUE": "basketball/europe",
+    "MLB": "baseball/mlb",
+    "BASEBALL": "baseball/mlb",
+    "CBA": "baseball/college-baseball",
+    "CBASE": "baseball/college-baseball",
+    "NHL": "hockey/nhl",
+    "HOCKEY": "hockey/nhl",
+    "TEN": "tennis",
+    "TENNIS": "tennis",
+    "ATP": "tennis",
+    "WTA": "tennis",
+    "SOC": "soccer",
+    "SOCCER": "soccer",
+    "UFC": "ufc-mma",
+    "MMA": "ufc-mma",
+    "BOX": "boxing",
+    "BOXING": "boxing",
+}
+
+
 def resolve_bovada_matchup(sport, home, away, fav_side="home"):
     """
     Queries Bovada's public v2 events API to resolve the exact Bovada matchup page URL
@@ -1454,15 +1487,8 @@ def resolve_bovada_matchup(sport, home, away, fav_side="home"):
     as well as any live Bovada odds offered on the event.
     """
     sport_up = (sport or "").strip().upper()
-    if sport_up == "NBA":
-        bovada_path = "basketball/nba"
-        fallback_url = "https://www.bovada.lv/sports/basketball/nba"
-    elif sport_up in ("TEN", "TENNIS", "ATP", "WTA"):
-        bovada_path = "tennis"
-        fallback_url = "https://www.bovada.lv/sports/tennis"
-    else:
-        bovada_path = None
-        fallback_url = "https://www.bovada.lv/sports"
+    bovada_path = BOVADA_SPORT_PATHS.get(sport_up)
+    fallback_url = f"https://www.bovada.lv/sports/{bovada_path}" if bovada_path else "https://www.bovada.lv/sports"
 
     result = {
         "bovada_url": fallback_url,

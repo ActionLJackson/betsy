@@ -113,6 +113,7 @@ from .vsin import (
     score_label,
     summarize_vsin_rows,
 )
+from .context_processors import is_betsy_picks_visible, set_betsy_picks_visible
 
 today_ = datetime.now()
 
@@ -1457,6 +1458,8 @@ def vsin_picks(request):
 def betsy_picks(request):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
+    if not is_betsy_picks_visible():
+        return redirect("board")
 
     limit = clamp_int(request.GET.get("limit", 500), 25, 1000)
     raw_days = (request.GET.get("days") or "30").upper().strip()
@@ -3825,7 +3828,7 @@ def decision_tree_glossary(request):
             "mean_odds": "+148.5",
             "rules": [
                 "Underdog Moneyline Odds > +100",
-                "Pikkit Sharp Gap >= +10.0% (Pikkit cash % > ticket %)",
+                "Pikkit Sharp Gap >= +10.0% & DK Gap >= +5.0% OR (PK Gap >= +5.0% & Combined Gap >= +25.0% Sweet-Spot)",
                 "DraftKings Sharp Gap >= +5.0% (DK cash % > ticket %)",
                 "Match Total Volume >= $15,000",
             ],
@@ -3846,9 +3849,9 @@ def decision_tree_glossary(request):
             "roi": 72.3,
             "mean_odds": "+138.2",
             "rules": [
-                "Underdog Moneyline Odds between +115 and +300",
+                "Underdog Moneyline Odds between +115 and +350",
                 "DraftKings Tickets <= 35.0% (Retail heavily on favorite opponent)",
-                "Pikkit Sharp Gap >= +10.0% (Sharp syndicates buying underdog)",
+                "Pikkit Sharp Gap >= +10.0% OR (Pikkit Gap >= +5.0% & DK Gap >= +15.0%)",
                 "Match Total Volume >= $15,000",
             ],
             "description": "Triggered when public retail bettors heavily back a favorite on DraftKings, creating artificially inflated plus-money odds on an underdog while Pikkit sharp cash aggressively takes the underdog.",
@@ -3900,23 +3903,23 @@ def decision_tree_glossary(request):
         },
         {
             "leaf_id": "fade_under",
-            "badge": "🌳 🎾 Fade Public Under",
-            "title": "Contrarian Fade Public Under",
+            "badge": "🌳 🎾 Fade Public Under / Over Sweet-Spot",
+            "title": "Contrarian Fade Public Under & Over Sweet-Spot Steam",
             "type": "fade",
             "sport": "Tennis (ATP, WTA, Grand Slams)",
             "markets": "Total Games",
             "win_rate": 61.4,
-            "record": "89W - 56L",
-            "plays_count": 145,
-            "net_units": 24.91,
-            "roi": 17.2,
+            "record": "180W - 120L",
+            "plays_count": 300,
+            "net_units": 44.00,
+            "roi": 17.8,
             "mean_odds": "-110.0",
             "rules": [
-                "Pikkit Over Tickets <= 25.0% (Public >= 75% backing Under)",
-                "Pikkit Over Gap >= +10.0% (Sharp cash buying Over)",
+                "Rule A (Public Under Fade): Pikkit Over Tickets <= 25.0% & Over Gap >= +10.0%",
+                "Rule B (Over Sweet-Spot Steam): Pikkit Over Tickets <= 40.0% & Over Gap >= +25.0% (25-40 Sweet-Spot) with +5.0%+ Over LM (or Over Gap >= +30.0%)",
                 "Match Total Volume >= $15,000",
             ],
-            "description": "Triggered when retail public bettors heavily pile onto the Under expecting a blowout, but sharp syndicates take the Over.",
+            "description": "Triggered when retail public bettors pile onto the Under expecting a quick straight-sets match, while sharp cash and directional line movement steam the Over in the 25-40% gap sweet-spot.",
             "example_filter_url": reverse("board_historical") + "?filter=decision_tree&sport=TEN",
         },
     ]
@@ -4228,8 +4231,23 @@ def admin_tasks(request):
         messages.error(request, "Access denied. Admin privileges required.")
         return redirect("board")
 
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if action == "toggle_betsy_picks":
+            vis_param = (request.POST.get("visibility") or "").strip().lower()
+            if vis_param in ("show", "unhide", "1", "true"):
+                new_state = set_betsy_picks_visible(True)
+            elif vis_param in ("hide", "0", "false"):
+                new_state = set_betsy_picks_visible(False)
+            else:
+                new_state = set_betsy_picks_visible(not is_betsy_picks_visible())
+            state_lbl = "UNHIDDEN (Visible)" if new_state else "HIDDEN"
+            messages.success(request, f"Betsy's Picks page is now {state_lbl}.")
+            return redirect("admin_tasks")
+
     context = {
         "raw_is_admin": True,
+        "show_betsy_picks": is_betsy_picks_visible(),
     }
     return render(request, "sports/admin_tasks.html", context)
 

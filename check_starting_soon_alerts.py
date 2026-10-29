@@ -484,7 +484,7 @@ def compute_oriented_lm_pct(raw_game, market_key, pick_key):
     return round(oriented, 1), True
 
 
-def format_alert_lm_rlm_label(raw_game, market_key, pick_key):
+def format_alert_lm_rlm_label(raw_game, market_key, pick_key, markets=None):
     """
     Formats the pick-oriented LM% / RLM% string for Slack alert cards (`pk_move:`),
     so users can immediately see whether a play has Steam (`LM`) or Reverse Line
@@ -492,8 +492,23 @@ def format_alert_lm_rlm_label(raw_game, market_key, pick_key):
     """
     oriented_lm, has_lm = compute_oriented_lm_pct(raw_game, market_key, pick_key)
     if has_lm:
+        avg_pick_tix = None
+        if isinstance(markets, dict):
+            m_obj = markets.get((market_key or "").lower().strip()) or {}
+            tix_vals = [float(s["tickets"]) for s in m_obj.get("sources", []) if s.get("tickets") is not None]
+            if tix_vals:
+                raw_avg_tix = sum(tix_vals) / len(tix_vals)
+                p_low = (pick_key or "").lower().strip()
+                if (market_key or "").lower().strip() == "total":
+                    avg_pick_tix = raw_avg_tix if "over" in p_low else (100.0 - raw_avg_tix)
+                else:
+                    # Board source tickets are Away %
+                    avg_pick_tix = (100.0 - raw_avg_tix) if "home" in p_low else raw_avg_tix
+
         if oriented_lm < -0.05:
             return f"{oriented_lm:+.1f}% RLM (Against Move)"
+        if oriented_lm >= 1.95 and avg_pick_tix is not None and avg_pick_tix < 50.0:
+            return f"{oriented_lm:+.1f}% RLM/Steam (With Pick vs {100.0 - avg_pick_tix:.0f}% Public Tickets)"
         if oriented_lm >= 2.0:
             return f"{oriented_lm:+.1f}% LM (Steam)"
         if oriented_lm > 0.05:
@@ -1007,9 +1022,24 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         ml_src = ml_m.get("source_count", 0) if ml_m else 0
         tot_src = total_m.get("source_count", 0) if total_m else 0
 
-        sp_gap = spread_m.get("combined_gap") if (spread_m and sp_src >= 2) else None
+        raw_sp_gap = spread_m.get("combined_gap") if spread_m else None
         ml_gap = ml_m.get("combined_gap") if (ml_m and ml_src >= 2) else None
-        tot_gap = total_m.get("combined_gap") if (total_m and tot_src >= 2) else None
+        if spread_m and sp_src >= 2:
+            sp_gap = raw_sp_gap
+        elif is_tennis and spread_m and sp_src >= 1 and ml_gap is not None and raw_sp_gap is not None and (raw_sp_gap * ml_gap > 0):
+            # Include 1-source Pikkit Tennis spread gap when aligned with 2-source Moneyline gap
+            sp_gap = raw_sp_gap
+        else:
+            sp_gap = None
+
+        raw_tot_gap = total_m.get("combined_gap") if total_m else None
+        if total_m and tot_src >= 2:
+            tot_gap = raw_tot_gap
+        elif is_tennis and total_m and tot_src >= 1 and raw_tot_gap is not None and abs(raw_tot_gap) >= 25.0:
+            # Allow 1-source Pikkit Tennis Total when gap >= 25.0 (DK rarely posts Tennis Total splits)
+            tot_gap = raw_tot_gap
+        else:
+            tot_gap = None
 
         side_sources = max(sp_src, ml_src)
         total_sources = tot_src
@@ -1018,7 +1048,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         combined_side_gap = (sp_gap or 0) + (ml_gap or 0) if (sp_gap is not None or ml_gap is not None) else None
         side_avg = abs(combined_side_gap) / side_sources if (combined_side_gap is not None and side_sources >= 2) else 0.0
 
-        tot_avg = abs(tot_gap) / total_sources if (tot_gap is not None and total_sources >= 2) else 0.0
+        tot_avg = abs(tot_gap) / total_sources if (tot_gap is not None and (total_sources >= 2 or (is_tennis and total_sources >= 1))) else 0.0
 
         combined_tt_gap = (abs(combined_side_gap or 0) + abs(tot_gap or 0)) if (combined_side_gap is not None or tot_gap is not None) else 0.0
         tt_avg = combined_tt_gap / tt_sources if tt_sources >= 2 else 0.0
@@ -1158,8 +1188,9 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                         "detail": f"Soccer Total Gap: {abs(soc_tot_gap):g} (>=25, {soc_src} source{'s' if soc_src > 1 else ''})",
                     })
 
-        # 1. Combined Side Gap per Source > 25.0 (min 2 sources; non-Soccer)
-        if not is_soccer and combined_side_gap is not None and side_sources >= 2 and side_avg > 25.0:
+        # 1. Combined Side Gap per Source > 25.0 (> 22.0 for Tennis with aligned Spread+ML; min 2 sources; non-Soccer)
+        side_threshold = 22.0 if (is_tennis and sp_gap is not None and ml_gap is not None) else 25.0
+        if not is_soccer and combined_side_gap is not None and side_sources >= 2 and side_avg > side_threshold:
             target_side = "home" if combined_side_gap > 0 else "away"
             if sport_prefix in ("NHL", "HOCKEY"):
                 m_key = "moneyline" if ml_m else "spread"
@@ -1168,26 +1199,33 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             else:
                 m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
             instruction_str = format_alert_pick_instruction(m_key, target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
+            side_lm_lbl = format_alert_lm_rlm_label(raw_game, m_key, target_side, markets=markets)
+            sweet_lbl = " [25-40 Sweet-Spot]" if 25.0 <= abs(ml_gap or combined_side_gap) <= 40.0 else ""
+            lm_suffix = f" • {side_lm_lbl}" if side_lm_lbl else ""
             triggers.append({
                 "type": "side",
                 "key": f"{game_id}_side_25",
                 "market_key": m_key,
                 "pick_key": target_side,
                 "instruction": instruction_str,
-                "detail": f">25.0 Gap/Source (Combined Side Gap: {abs(combined_side_gap or 0):.1f}, {side_sources} sources)",
+                "detail": f">{side_threshold:g} Gap/Source (Combined Side Gap: {abs(combined_side_gap or 0):.1f}, {side_sources} sources{sweet_lbl}){lm_suffix}",
             })
 
-        # 2. Total Combined Gap per Source > 17.5 (min 2 sources)
-        if tot_gap is not None and total_sources >= 2 and tot_avg > 17.5:
+        # 2. Total Combined Gap per Source > 17.5 (min 2 sources, or 1-source Tennis Pikkit Total >= 25.0)
+        if tot_gap is not None and (total_sources >= 2 or (is_tennis and total_sources >= 1 and tot_avg >= 25.0)) and tot_avg > 17.5:
             target_direction = "over" if tot_gap > 0 else "under"
             instruction_str = format_alert_pick_instruction("total", target_direction, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
+            tot_lm_lbl = format_alert_lm_rlm_label(raw_game, "total", target_direction, markets=markets)
+            tot_sweet_lbl = " [25-40 Sweet-Spot]" if 25.0 <= abs(tot_gap) <= 40.0 else ""
+            tot_lm_suffix = f" • {tot_lm_lbl}" if tot_lm_lbl else ""
+            src_word = "source" if total_sources == 1 else "sources"
             triggers.append({
                 "type": "total",
                 "key": f"{game_id}_total_17.5",
                 "market_key": "total",
                 "pick_key": target_direction,
                 "instruction": instruction_str,
-                "detail": f">17.5 Gap/Source (Combined Total Gap: {abs(tot_gap or 0):.1f}, {total_sources} sources)",
+                "detail": f">17.5 Gap/Source (Combined Total Gap: {abs(tot_gap or 0):.1f}, {total_sources} {src_word}{tot_sweet_lbl}){tot_lm_suffix}",
             })
 
         # 3. Combined TT Gap per Source > 35.0 (min 2 sources; restricted to NFL only per Rule A2)
@@ -1538,7 +1576,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             else:
                 avg_cash_str, avg_tickets_str = get_market_averages(r, [m_key] if m_key else ["spread", "moneyline", "total"])
 
-            pk_move_val = format_alert_lm_rlm_label(raw_game, market_type, pick_key)
+            pk_move_val = format_alert_lm_rlm_label(raw_game, market_type, pick_key, markets=markets)
 
             alert_prefix = primary_trig.get("prefix") or "30 MIN WARNING:"
             rot_str = f"rotation number: {rot}" if rot else ""
@@ -1585,6 +1623,15 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 msg_parts.append(f"ai_summary: {summary_text}")
             if analysis_url:
                 msg_parts.append(f"url: {analysis_url}")
+            bovada_url = ""
+            try:
+                from update_live_scores import resolve_bovada_matchup
+                bov_info = resolve_bovada_matchup(sport_prefix, home, away)
+                bovada_url = (bov_info or {}).get("bovada_url") or ""
+            except Exception:
+                pass
+            if bovada_url:
+                msg_parts.append(f"bovada_url: {bovada_url}")
             if vsin_str:
                 msg_parts.append(vsin_str)
 

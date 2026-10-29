@@ -508,14 +508,14 @@ if __name__ == "__main__":
                         call(["cp", filename + ".html", "todays_splits/SOC.WC.html"])
                         call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=CIRCA&sport=WC", filename])
                         call(["cp", filename + ".html", "todays_splits/SOC.WC_CIRCA.html"])
-                        call([sys.executable, "./pikkit_get_league.py", "--sport", "WORLDCUP", "--today", "--import_db"],stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "WORLDCUP", "--today"],stderr=subprocess.STDOUT)
                     
                 elif "UFC" in gameid:
                     sport_code = "UFC"
                     if check_and_update_ratelimit(sport_code):
                         call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=DK&sport=UFC", filename])
                         call(["cp", filename + ".html", "todays_splits/UFC.splits.html"])
-                        call([sys.executable, "./pikkit_get_league.py", "--sport", "ufc", "--today", "--import_db"], stderr=subprocess.STDOUT)
+                        call([sys.executable, "./pikkit_get_league.py", "--sport", "ufc", "--today"], stderr=subprocess.STDOUT)
                 elif "NBA" in gameid:
                     sport_code = "nba"
                     if check_and_update_ratelimit(sport_code):

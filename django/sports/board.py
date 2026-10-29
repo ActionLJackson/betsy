@@ -3184,21 +3184,48 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 leaf_badge = ""
                 is_pp_play = False
 
+                comb_ml_gap = (pk_gap if has_pk else 0.0) + (dk_gap if has_dk else 0.0)
+                active_tix = [t for t, has_s in ((pk_tix, has_pk), (dk_tix, has_dk)) if has_s]
+                avg_side_tix = (sum(active_tix) / len(active_tix)) if active_tix else 50.0
+
+                if side_lm >= 1.95 and avg_side_tix < 50.0:
+                    lm_note = f"{side_lm:+.1f}% RLM/Steam (vs {100.0 - avg_side_tix:.0f}% Opp Tix)"
+                elif side_lm >= 2.0:
+                    lm_note = f"{side_lm:+.1f}% LM Steam"
+                elif side_lm > 0.05:
+                    lm_note = f"{side_lm:+.1f}% LM"
+                elif side_lm < -0.05:
+                    lm_note = f"{side_lm:+.1f}% RLM Against"
+                else:
+                    lm_note = "0.0% LM"
+
+                if 25.0 <= comb_ml_gap <= 40.0:
+                    gap_note = f"Sweet-Spot +{comb_ml_gap:.0f}% Gap"
+                else:
+                    gap_note = f"+{comb_ml_gap:.0f}% Comb Gap"
+
                 # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
-                if odds is not None and odds > 100 and pk_gap >= 10.0 and dk_gap >= 5.0:
+                # Loosened: also qualifies when PK gap >= 5% and DK gap >= 20% (or PK+DK >= 25% with both >= 5%)
+                if odds is not None and odds > 100 and (
+                    (pk_gap >= 10.0 and dk_gap >= 5.0)
+                    or (has_pk and has_dk and pk_gap >= 5.0 and (dk_gap >= 20.0 or (dk_gap >= 5.0 and comb_ml_gap >= 25.0)))
+                ):
                     leaf_id = "dog_steam"
                     leaf_type = "steam"
                     leaf_title = "Dual Underdog Steam"
                     leaf_badge = "🌳 🎾 Underdog Steam"
-                    badge_text = "🌳 🎾 Dual Underdog Steam (70% Win, +117% ROI)"
+                    badge_text = f"🌳 🎾 Dual Underdog Steam (70% Win, +117% ROI • {gap_note} • {lm_note})"
 
                 # Rule 2: DK Public Fade Underdog (70.8% Win, +72.3% ROI)
-                elif odds is not None and (115 <= odds <= 300) and dk_tix <= 35.0 and pk_gap >= 10.0:
+                # Loosened: odds up to +350, and allows PK gap >= 5% when DK gap >= 15% (or PK gap >= 10%)
+                elif odds is not None and (115 <= odds <= 350) and dk_tix <= 35.0 and (
+                    pk_gap >= 10.0 or (pk_gap >= 5.0 and dk_gap >= 15.0)
+                ):
                     leaf_id = "fade_dog"
                     leaf_type = "fade"
                     leaf_title = "DK Public Fade Dog"
                     leaf_badge = "🌳 🎾 Public Fade Dog"
-                    badge_text = "🌳 🎾 DK Public Fade Dog (71% Win, +72% ROI)"
+                    badge_text = f"🌳 🎾 DK Public Fade Dog (71% Win, +72% ROI • {gap_note} • {lm_note})"
 
                 # Rule 9: Short Favorite (-200..-101) DK Public Fade + Pikkit Sharp (75.8% Win, +26.9% ROI)
                 elif odds is not None and (-200 <= odds < 0) and has_dk and has_pk and dk_tix <= 45.0 and pk_gap >= 10.0:
@@ -3206,7 +3233,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     leaf_type = "fade"
                     leaf_title = "Tennis Short Favorite DK Public Fade"
                     leaf_badge = "🌳 🎾 Short Fav DK Fade"
-                    badge_text = "🌳 🎾 Short Fav DK Fade (76% Win, +27% ROI)"
+                    badge_text = f"🌳 🎾 Short Fav DK Fade (76% Win, +27% ROI • {gap_note} • {lm_note})"
 
                 # Rule 10: Competitive ML (-200..+200) Pikkit Sharp Gap + Line Steam (74.5% Win, +43.0% ROI)
                 elif odds is not None and (-200 <= odds <= 200) and has_pk and pk_gap >= 15.0 and side_lm >= 5.0:
@@ -3214,7 +3241,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     leaf_type = "steam"
                     leaf_title = "Tennis Sharp Gap + Line Steam ML"
                     leaf_badge = "🌳 🎾 Sharp Gap + Steam ML"
-                    badge_text = "🌳 🎾 Sharp Gap + Steam ML (75% Win, +43% ROI)"
+                    badge_text = f"🌳 🎾 Sharp Gap + Steam ML (75% Win, +43% ROI • {gap_note} • {lm_note})"
 
                 if leaf_id is not None:
                     outcome = None
@@ -3252,19 +3279,27 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
                 win_total_side = tot_m.get("winning_side")
 
+                if lm_pk >= 1.95 and pk_t_tix < 50.0:
+                    tot_lm_note = f"{lm_pk:+.1f}% RLM/Steam → Over (vs {100.0 - pk_t_tix:.0f}% Under Tix)"
+                elif lm_pk >= 2.0:
+                    tot_lm_note = f"{lm_pk:+.1f}% LM Steam → Over"
+                elif lm_pk > 0.05:
+                    tot_lm_note = f"{lm_pk:+.1f}% LM → Over"
+                elif lm_pk < -0.05:
+                    tot_lm_note = f"{lm_pk:+.1f}% RLM Against Over"
+                else:
+                    tot_lm_note = "0.0% LM"
+
+                if 25.0 <= pk_t_gap <= 40.0:
+                    tot_gap_note = f"Sweet-Spot +{pk_t_gap:.0f}% Over Gap"
+                else:
+                    tot_gap_note = f"+{pk_t_gap:.0f}% Over Gap"
+
                 tot_leaf_id = None
                 tot_leaf_type = ""
                 tot_leaf_title = ""
                 tot_badge_text = ""
                 tot_leaf_badge = ""
-
-                # Rule 4: High-Volume Tennis Over Steam - Disabled per user request (LM orientation fix)
-                # if pk_t_gap >= 10.0 and lm_pk >= 0.0:
-                #     tot_leaf_id = "over_steam"
-                #     tot_leaf_type = "steam"
-                #     tot_leaf_title = "Tennis Over Steam"
-                #     tot_leaf_badge = "🌳 🎾 Over Steam"
-                #     tot_badge_text = "🌳 🎾 Tennis Over Steam (62-68% Win, +18-30% ROI)"
 
                 # Rule 5: Contrarian Public Fade Over (61% Win, +17% ROI)
                 # Public heavily on Under (Over tickets <= 25%), but sharp cash on Over (gap >= 10%)
@@ -3273,7 +3308,16 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     tot_leaf_type = "fade"
                     tot_leaf_title = "Contrarian Fade Public Under"
                     tot_leaf_badge = "🌳 🎾 Fade Public Under"
-                    tot_badge_text = "🌳 🎾 Contrarian Fade Public Under (61% Win, +17% ROI)"
+                    tot_badge_text = f"🌳 🎾 Contrarian Fade Public Under (61% Win, +17% ROI • {tot_gap_note} • {tot_lm_note})"
+
+                # Rule 4 (Loosened): Tennis Over Sweet-Spot Steam (59% Win overall, 75% Win with 10%+ Over LM)
+                # Public on Under (Over tickets <= 40%) with strong Pikkit Over cash gap (>= 25% + 5% Over LM, or >= 30% Over gap)
+                elif pk_t_tix <= 40.0 and ((pk_t_gap >= 25.0 and lm_pk >= 5.0) or pk_t_gap >= 30.0):
+                    tot_leaf_id = "over_steam"
+                    tot_leaf_type = "steam"
+                    tot_leaf_title = "Tennis Over Sweet-Spot Steam"
+                    tot_leaf_badge = "🌳 🎾 Over Sweet-Spot"
+                    tot_badge_text = f"🌳 🎾 Tennis Over Sweet-Spot Steam (59% Win, +19% ROI • {tot_gap_note} • {tot_lm_note})"
 
                 if tot_leaf_id is not None:
                     outcome = None

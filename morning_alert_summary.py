@@ -925,6 +925,313 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
     return channel_name, full_text, blocks
 
 
+def fetch_historical_chao_records(lookback_days=35):
+    """
+    Fetches historical AI-evaluated Dr. Chao ('DrChao') picks from temp.picks,
+    grades finished games/props via monitor_chao, and ranks each day's slate
+    from #1 (Best) to #X (Worst) using monitor_chao.compute_rank_key.
+    """
+    import psycopg2
+    from monitor_chao import (
+        DB_DSN,
+        compute_chao_units_and_risk,
+        compute_rank_key,
+        evaluate_market_alignment,
+        grade_chao_picks,
+        grade_single_chao_pick,
+    )
+    from splits_helper import CONTEXT_COLUMNS, row_to_context
+
+    conn = psycopg2.connect(DB_DSN)
+    conn.autocommit = True
+    cur = conn.cursor()
+
+    try:
+        grade_chao_picks(cur, lookback_days=lookback_days)
+    except Exception as exc:
+        print(f"[chao_summary] Warning in grade_chao_picks: {exc}")
+
+    cur.execute(
+        """
+        SELECT p.mid, p.sport, p.pick_text, p.prop, p.sports_data_id,
+               p.score_openai, p.score_gemini, p.score_gpt_oss, p.score_claude,
+               p.average_score, p.result,
+               d.date::date AS game_date, d.away_team, d.home_team,
+               d.away_score, d.home_score,
+               (d.is_final IS TRUE OR LOWER(COALESCE(d.status, '')) IN ('finished', 'closed', 'final', 'complete')) AS is_done
+        FROM temp.picks p
+        JOIN sports.data d ON p.sports_data_id = d.id
+        WHERE p.expert_name = 'DrChao'
+          AND p.sports_data_id IS NOT NULL
+          AND p.sports_data_id > 0
+          AND (p.score_gemini IS NOT NULL OR p.average_score IS NOT NULL)
+          AND d.date >= NOW() - (%s || ' days')::interval
+        ORDER BY d.date::date DESC, p.mid ASC
+        """,
+        (str(lookback_days),),
+    )
+    rows = cur.fetchall()
+    if not rows:
+        conn.close()
+        return []
+
+    q_cols = ", ".join(CONTEXT_COLUMNS)
+    by_date = defaultdict(list)
+
+    for (
+        mid,
+        sport,
+        pick_text,
+        is_prop,
+        sd_id,
+        sc_oai,
+        sc_gem,
+        sc_oss,
+        sc_cla,
+        avg_sc,
+        db_res,
+        g_date,
+        away,
+        home,
+        a_sc,
+        h_sc,
+        is_done,
+    ) in rows:
+        cur.execute(f"SELECT {q_cols} FROM sports.data WHERE id = %s", (sd_id,))
+        g_row = cur.fetchone()
+        game_ctx = row_to_context(g_row) if g_row else {}
+
+        cur.execute(
+            """
+            SELECT rlm_force_sp, rlm_force_ml, rlm_force_tot, is_steam_move_sp
+            FROM sports.splits_features
+            WHERE game_id = %s
+            """,
+            (sd_id,),
+        )
+        sf_row = cur.fetchone()
+        sf_ctx = (
+            {
+                "rlm_force_sp": sf_row[0],
+                "rlm_force_ml": sf_row[1],
+                "rlm_force_tot": sf_row[2],
+                "is_steam_move_sp": sf_row[3],
+            }
+            if sf_row
+            else {}
+        )
+
+        item = {
+            "mid": mid,
+            "sport": (sport or game_ctx.get("sport") or "NBA").upper(),
+            "pick_text": pick_text,
+            "prop": bool(is_prop),
+            "sports_data_id": sd_id,
+            "score_openai": sc_oai,
+            "score_gemini": sc_gem,
+            "score_gpt_oss": sc_oss,
+            "score_claude": sc_cla,
+            "average_score": avg_sc,
+            "date": g_date,
+            "away": away or game_ctx.get("away_team") or "Away",
+            "home": home or game_ctx.get("home_team") or "Home",
+            "game": game_ctx,
+            "splits_features": sf_ctx,
+        }
+        item["alignment"] = evaluate_market_alignment(item)
+        item["matches_most"] = bool(item["alignment"].get("matches_most"))
+        item["has_positive_lm_rlm"] = bool(item["alignment"].get("has_positive_lm_rlm"))
+
+        outcome, _, detail = grade_single_chao_pick(
+            item["sport"],
+            pick_text,
+            bool(is_prop),
+            g_date,
+            item["away"],
+            item["home"],
+            a_sc,
+            h_sc,
+            bool(is_done),
+        )
+        if outcome == "PENDING" and db_res is not None:
+            outcome = "WIN" if db_res else "LOSS"
+
+        units, risk = compute_chao_units_and_risk(outcome, pick_text)
+        item["outcome"] = outcome
+        item["result_score"] = detail
+        item["units"] = units
+        item["risk"] = risk
+        item["rank_key"] = compute_rank_key(item)
+        by_date[g_date].append(item)
+
+    conn.close()
+
+    all_records = []
+    for d_key in sorted(by_date.keys(), reverse=True):
+        day_list = sorted(by_date[d_key], key=lambda x: x["rank_key"], reverse=True)
+        total_n = len(day_list)
+        for idx, rec in enumerate(day_list, start=1):
+            rec["daily_rank"] = idx
+            rec["daily_total"] = total_n
+            all_records.append(rec)
+
+    return all_records
+
+
+def build_chao_top_x_table(chao_rows, target_date):
+    """
+    Builds the ASCII table for Chao+Betsy Top-X tiers across Yesterday, 7d, 14d, 30d.
+    """
+    windows = [
+        ("Yest", 1),
+        ("7d", 7),
+        ("14d", 14),
+        ("30d", 30),
+    ]
+    yest_rows = [r for r in chao_rows if r["date"] == target_date]
+    max_x = max((len(yest_rows), 6))
+
+    tiers = [
+        ("Top 1 (Top Play)", lambda r: r["daily_rank"] <= 1),
+        ("Top 2 Plays", lambda r: r["daily_rank"] <= 2),
+        ("Top 3 Plays", lambda r: r["daily_rank"] <= 3),
+        ("Top 4 Plays", lambda r: r["daily_rank"] <= 4),
+        ("Top 5 Plays", lambda r: r["daily_rank"] <= 5),
+    ]
+    for k in range(6, len(yest_rows) + 1):
+        lbl = f"Top {k} (All)" if k == len(yest_rows) else f"Top {k} Plays"
+        tiers.append((lbl, (lambda lim: (lambda r: r["daily_rank"] <= lim))(k)))
+    if len(yest_rows) < 6:
+        tiers.append((f"Top X (All Plays)", lambda r: True))
+    tiers.append(("Argon>=6.4+Sharp", lambda r: (r.get("score_gemini") or 0) >= 6.4 and r.get("matches_most")))
+
+    header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
+    header = f"{'Chao+Betsy Tier':<17} | {header_cols}"
+    sep = "-" * len(header)
+    lines = [header, sep]
+
+    for t_label, t_fn in tiers:
+        row_cells = []
+        for w_label, w_days in windows:
+            start_date = target_date - timedelta(days=w_days - 1)
+            sub = [
+                r for r in chao_rows
+                if start_date <= r["date"] <= target_date and t_fn(r)
+            ]
+            st = compute_stats(sub)
+            row_cells.append(f"{format_cell(st):<23}")
+        lines.append(f"{t_label:<17} | " + " | ".join(row_cells))
+
+    return "\n".join(lines)
+
+
+def build_chao_slack_payload(target_date, chao_rows):
+    """
+    Constructs the Slack text and Block Kit blocks for the morning Chao+Betsy
+    look-back recap, broken down by Top Play Only (Top 1), Top 2, 3, 4, 5, ..., Top X.
+    """
+    yest_rows = sorted(
+        [r for r in chao_rows if r["date"] == target_date],
+        key=lambda x: x["daily_rank"],
+    )
+    date_str = target_date.strftime("%b %d, %Y")
+    total_x = len(yest_rows)
+    yest_all_st = compute_stats(yest_rows)
+    top3_st = compute_stats([r for r in yest_rows if r["daily_rank"] <= 3])
+    top5_st = compute_stats([r for r in yest_rows if r["daily_rank"] <= 5])
+
+    header_title = f"🏥🏆 Chao+Betsy Morning Look-Back & Top-X Breakdown ({date_str})"
+
+    pick_lines = []
+    for r in yest_rows:
+        idx = r["daily_rank"]
+        icon = "✅" if r["outcome"] == "WIN" else ("❌" if r["outcome"] == "LOSS" else ("➖" if r["outcome"] == "PUSH" else "⏳"))
+        sc_str = f" ({r['result_score']})" if r["result_score"] else ""
+        gem_str = f"{float(r['score_gemini']):.1f}" if r.get("score_gemini") is not None else "N/A"
+        avg_str = f"{float(r['average_score']):.2f}" if r.get("average_score") is not None else "N/A"
+        sharp_badge = "✅ Sharp Match" if r.get("matches_most") else "❌ Opposes/Mixed"
+        lm_badge = "📈 RLM/LM" if r.get("has_positive_lm_rlm") else "➖ No RLM/LM"
+        pick_lines.append(
+            f"{icon} *#{idx} [{r['sport']}] {r['pick_text']}* _({r['away']} @ {r['home']})_ — "
+            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Argon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
+        )
+
+    t3_p = f"-{top3_st['pushes']}P" if top3_st["pushes"] else ""
+    t5_p = f"-{top5_st['pushes']}P" if top5_st["pushes"] else ""
+    all_p = f"-{yest_all_st['pushes']}P" if yest_all_st["pushes"] else ""
+
+    recap_summary = (
+        f"*Yesterday's Chao+Betsy Ranked Slate ({total_x} Plays):* "
+        f"*Top 3:* *{top3_st['wins']}W-{top3_st['losses']}L{t3_p}* (*{top3_st['win_pct']:.1f}%*, `{top3_st['units']:+.2f}u`)  |  "
+        f"*Top 5:* *{top5_st['wins']}W-{top5_st['losses']}L{t5_p}* (*{top5_st['win_pct']:.1f}%*, `{top5_st['units']:+.2f}u`)  |  "
+        f"*All (Top {total_x}):* *{yest_all_st['wins']}W-{yest_all_st['losses']}L{all_p}* (*{yest_all_st['win_pct']:.1f}%*, `{yest_all_st['units']:+.2f}u`)\n"
+        + "\n".join(pick_lines)
+    )
+
+    top_x_bullets = []
+    for k in range(1, total_x + 1):
+        sub_k = [r for r in yest_rows if r["daily_rank"] <= k]
+        st_k = compute_stats(sub_k)
+        push_sfx = f"-{st_k['pushes']}P (DNP/Void)" if st_k["pushes"] else ""
+        if k == 1:
+            lbl = "🥇 *Top Play Only (Top 1):*"
+        elif k == total_x:
+            lbl = f"📋 *Top {k} (All {total_x} Plays):*"
+        else:
+            lbl = f"• *Top {k} Plays:*"
+        top_x_bullets.append(
+            f"{lbl} *{st_k['wins']}-{st_k['losses']}{push_sfx}* "
+            f"(*{st_k['win_pct']:.1f}%*, `{st_k['units']:+.2f}u`, ROI `{st_k['roi']:+.1f}%`)"
+        )
+
+    top_x_block_text = (
+        f"*🎯 Yesterday's Cumulative Record by Rank Cutoff (Top 1, 2, 3, 4, 5 .. Top {total_x}):*\n"
+        + "\n".join(top_x_bullets)
+    )
+
+    table_str = build_chao_top_x_table(chao_rows, target_date)
+    table_block_text = (
+        f"*📊 Chao+Betsy Historical Performance by Rank Cutoff (Yest / 7d / 14d / 30d):*\n"
+        f"```{table_str}```"
+    )
+
+    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{top_x_block_text}\n\n{table_block_text}"
+
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": header_title[:150],
+                "emoji": True,
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": recap_summary[:3000],
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": top_x_block_text[:3000],
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": table_block_text[:3000],
+            },
+        },
+    ]
+
+    return full_text, blocks
+
+
 def post_summary_to_slack(channel_name, text, blocks, dry_run=False):
     load_dotenv(os.path.join(REPO_DIR, ".env"))
     load_dotenv(os.path.join(REPO_DIR, ".env.local"))
@@ -970,6 +1277,7 @@ def main():
     parser.add_argument("--date", type=str, default=None, help="Target alert date YYYY-MM-DD (default: yesterday in US/Eastern).")
     parser.add_argument("--sport", type=str, default=None, help="Comma-separated sport codes (e.g. NFL,WNBA,SOC).")
     parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")
+    parser.add_argument("--chao-only", action="store_true", help="Only run and post the Chao+Betsy Top-X morning look-back.")
     parser.add_argument("--dry-run", action="store_true", help="Print summaries without posting to Slack.")
     parser.add_argument("--force", action="store_true", help="Bypass daily deduplication state file.")
     args = parser.parse_args()
@@ -980,45 +1288,63 @@ def main():
     else:
         target_date = (now_est - timedelta(days=1)).date()
 
-    records = fetch_historical_alert_records(lookback_days=95)
-    by_sport = defaultdict(list)
-    for r in records:
-        by_sport[r["sport"]].append(r)
-
-    if args.sport:
-        target_sports = [normalize_sport_code(s) for s in args.sport.split(",") if s.strip()]
-    elif args.all_sports:
-        target_sports = sorted(by_sport.keys())
-    else:
-        # Only sports that had at least 1 graded alert on target_date (yesterday)
-        target_sports = sorted([
-            sp for sp, rows in by_sport.items()
-            if any(r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH") for r in rows)
-        ])
-
-    if not target_sports:
-        print(f"No sports had graded alerts on {target_date.isoformat()}.")
-        return
-
-    print(f"Target Date: {target_date.isoformat()} | Sports to summarize: {', '.join(target_sports)}")
     state = load_summary_state()
     state_changed = False
 
-    for sp in target_sports:
-        dedup_key = f"{target_date.isoformat()}_{sp}"
-        if not args.force and not args.dry_run and dedup_key in state:
-            print(f"Skipping {sp} for {target_date.isoformat()} (already posted at {state[dedup_key]}).")
-            continue
+    if not args.chao_only:
+        records = fetch_historical_alert_records(lookback_days=95)
+        by_sport = defaultdict(list)
+        for r in records:
+            by_sport[r["sport"]].append(r)
 
-        sp_rows = by_sport.get(sp, [])
-        if not sp_rows:
-            continue
+        if args.sport:
+            target_sports = [normalize_sport_code(s) for s in args.sport.split(",") if s.strip()]
+        elif args.all_sports:
+            target_sports = sorted(by_sport.keys())
+        else:
+            # Only sports that had at least 1 graded alert on target_date (yesterday)
+            target_sports = sorted([
+                sp for sp, rows in by_sport.items()
+                if any(r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH") for r in rows)
+            ])
 
-        channel_name, text, blocks = build_sport_slack_payload(sp, target_date, sp_rows)
-        ok = post_summary_to_slack(channel_name, text, blocks, dry_run=args.dry_run)
-        if ok and not args.dry_run:
-            state[dedup_key] = now_est.isoformat()
-            state_changed = True
+        if not target_sports:
+            print(f"No sports had graded alerts on {target_date.isoformat()}.")
+        else:
+            print(f"Target Date: {target_date.isoformat()} | Sports to summarize: {', '.join(target_sports)}")
+            for sp in target_sports:
+                dedup_key = f"{target_date.isoformat()}_{sp}"
+                if not args.force and not args.dry_run and dedup_key in state:
+                    print(f"Skipping {sp} for {target_date.isoformat()} (already posted at {state[dedup_key]}).")
+                    continue
+
+                sp_rows = by_sport.get(sp, [])
+                if not sp_rows:
+                    continue
+
+                channel_name, text, blocks = build_sport_slack_payload(sp, target_date, sp_rows)
+                ok = post_summary_to_slack(channel_name, text, blocks, dry_run=args.dry_run)
+                if ok and not args.dry_run:
+                    state[dedup_key] = now_est.isoformat()
+                    state_changed = True
+
+    # Run Chao+Betsy Morning Look-Back & Top-X Breakdown
+    if args.chao_only or not args.sport:
+        chao_dedup_key = f"{target_date.isoformat()}_CHAO_BETSY"
+        if not args.force and not args.dry_run and chao_dedup_key in state:
+            print(f"Skipping Chao+Betsy summary for {target_date.isoformat()} (already posted at {state[chao_dedup_key]}).")
+        else:
+            chao_records = fetch_historical_chao_records(lookback_days=35)
+            yest_chao = [r for r in chao_records if r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH")]
+            if yest_chao:
+                chao_text, chao_blocks = build_chao_slack_payload(target_date, chao_records)
+                ok_betsy = post_summary_to_slack("betsy", chao_text, chao_blocks, dry_run=args.dry_run)
+                ok_sic = post_summary_to_slack("sicscore", chao_text, chao_blocks, dry_run=args.dry_run)
+                if (ok_betsy or ok_sic) and not args.dry_run:
+                    state[chao_dedup_key] = now_est.isoformat()
+                    state_changed = True
+            else:
+                print(f"No graded Chao+Betsy plays found on {target_date.isoformat()}.")
 
     if state_changed and not args.dry_run:
         save_summary_state(state)

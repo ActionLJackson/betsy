@@ -479,7 +479,7 @@ def main():
     parser.add_argument('--delay', type=float, default=10.0, help="Delay in seconds between API requests to prevent bans (default: 5.0s)")
     parser.add_argument('--refresh_events', '--refresh-events', dest='refresh_events', action='store_true', help="Force re-fetching the daily events list from the API instead of using cached files")
     parser.add_argument('--force', '--force-refresh', dest='force', action='store_true', help="Force re-fetching each individual game's split data from the API instead of using cached response files")
-    parser.add_argument('--import_db', '--import-to-db', dest='import_db', action='store_true', help="Import parsed CSV splits into Postgres DB")
+    parser.add_argument('--db-dry-run', '--db_dry_run', dest='db_dry_run', action='store_true', help="Simulate DB updates without modifying PostgreSQL")
     args = parser.parse_args()
     
     if not args.start_date and not args.today and not args.tom and not args.week:
@@ -551,6 +551,28 @@ def _run_league_main(args):
             os.remove(md_filename)
     write_csv_headers_if_needed(csv_filename)
     write_md_headers_if_needed(md_filename)
+
+    db_conn = None
+    db_cur = None
+    translations = None
+    enrich_fn = None
+    try:
+        import psycopg2
+        from importers.import_pikkit_raw_json import DB_DSN
+        from pikkit_probe_event_range import load_team_translations_map
+        from pikkit_get_today import enrich_db_with_event as _enrich_db_with_event
+
+        enrich_fn = _enrich_db_with_event
+        db_conn = psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN))
+        db_conn.autocommit = True
+        db_cur = db_conn.cursor()
+        print("🗄️  Connected to PostgreSQL (sports.data) for live enrichment.")
+        translations = load_team_translations_map(db_cur)
+    except Exception as e:
+        print(f"Warning: Could not connect to DB: {e}", file=sys.stderr)
+
+    processed_count = 0
+    enriched_count = 0
             
     # Loop over the days / weeks
     for date_str in dates_to_process:
@@ -776,14 +798,29 @@ def _run_league_main(args):
                     with open(csv_filename, 'a', newline='') as f:
                         writer = csv.writer(f)
                         writer.writerow(row)
+
+                    processed_count += 1
+                    # Live DB Enrichment right after receiving/parsing event JSON
+                    if db_cur and enrich_fn:
+                        if enrich_fn(
+                            db_cur,
+                            extracted_event_id,
+                            event_data,
+                            translations=translations,
+                            db_dry_run=getattr(args, "db_dry_run", False),
+                        ):
+                            enriched_count += 1
                 
                     # Sleep briefly to avoid getting rate limited by their API
                     if fetched:
                         time.sleep(args.delay)
         else:
             print(f"No valid event data found for {date_str}.")
+
+    if db_conn:
+        db_conn.close()
             
-    print(f"\nAll done! Check {csv_filename} for your complete dataset.")
+    print(f"\nAll done! Enriched {enriched_count} games in sports.data across {processed_count} Pikkit events. Check {csv_filename} for your complete dataset.")
 
     # Synchronize alternate CSV filenames (pikkit_{sport}.csv) and todays_splits copy
     if not args.clean and os.path.exists(csv_filename):
@@ -794,16 +831,6 @@ def _run_league_main(args):
                 shutil.copy2(csv_filename, target_copy)
             except Exception:
                 pass
-
-    if args.import_db:
-        print("\nStarting database import...")
-        print(f"Running import_to_pgsql.py for {args.sport}...")
-        subprocess.run(
-            [sys.executable, "import_to_pgsql.py", "--sport", args.sport],
-            cwd=os.path.join(os.path.dirname(os.path.realpath(__file__)), "pikkit_splits"),
-            check=True,
-        )
-        print("Database import complete.")
 
 
 if __name__ == "__main__":
