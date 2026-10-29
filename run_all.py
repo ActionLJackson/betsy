@@ -426,6 +426,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "monitor_jd.log",
         })
 
+    chao_script = os.path.join(repo_dir, "monitor_chao.py")
+    if os.path.exists(chao_script):
+        chao_cmd = [sys.executable, "-u", chao_script]
+        if dry_run:
+            chao_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "Dr. Chao Official Picks AI Pipeline & Thread Monitor",
+            "cmd": chao_cmd,
+            "log": "monitor_chao.log",
+        })
+
     nba_live_scanner_script = os.path.join(repo_dir, "betsy_nba_live_scanner.py")
     if os.path.exists(nba_live_scanner_script):
         nba_scanner_cmd = [sys.executable, "-u", nba_live_scanner_script]

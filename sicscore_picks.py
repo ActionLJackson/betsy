@@ -928,6 +928,15 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
             save_last_seen_state(state)
 
     print(f"🏁 [sicscore] Completed: {total_notified} post(s) sent to #{channel}, {total_picks_saved} pick(s) saved to temp.picks.")
+
+    if total_picks_saved > 0 and not dry_run:
+        try:
+            from monitor_chao import run_chao_monitor
+            print("[sicscore] Triggering monitor_chao.py to analyze linked Dr. Chao picks and post thread alerts...")
+            run_chao_monitor(channel=channel, dry_run=dry_run)
+        except Exception as chao_exc:
+            print(f"[sicscore] Warning running monitor_chao: {chao_exc}")
+
     return {
         "status": "success",
         "notified": total_notified,
