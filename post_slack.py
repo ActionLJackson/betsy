@@ -374,6 +374,10 @@ def parse_alert_line(line):
         "📢 MANUAL ANALYSIS:",
         "MANUAL ANALYSIS!:",
         "MANUAL ANALYSIS:",
+        "🏥 DR. CHAO OFFICIAL PLAY!:",
+        "🏥 DR. CHAO OFFICIAL PLAY:",
+        "DR. CHAO OFFICIAL PLAY!:",
+        "DR. CHAO OFFICIAL PLAY:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE!:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE:",
         "⚡ SHOT QUALITY & ROTATION LIVE EDGE!:",
@@ -906,6 +910,10 @@ def split_alert_message(message):
         ("📢 MANUAL ANALYSIS:", "📢 Manual Analysis"),
         ("MANUAL ANALYSIS!:", "📢 Manual Analysis!"),
         ("MANUAL ANALYSIS:", "📢 Manual Analysis"),
+        ("🏥 DR. CHAO OFFICIAL PLAY!:", "🏥 Dr. Chao Official Play!"),
+        ("🏥 DR. CHAO OFFICIAL PLAY:", "🏥 Dr. Chao Official Play"),
+        ("DR. CHAO OFFICIAL PLAY!:", "🏥 Dr. Chao Official Play!"),
+        ("DR. CHAO OFFICIAL PLAY:", "🏥 Dr. Chao Official Play"),
         (":moneybag:", "Money Alert"),
         ("20 MIN WARNING:", "20 Min Warning"),
         ("30 MIN WARNING:", "30 Min Warning"),
@@ -1126,8 +1134,11 @@ def build_alert_blocks(message, channel_name=None):
     is_live_in_play = bool(
         re.search(r"\b(?:live\s*in-?play)\b|⚡", message, re.IGNORECASE)
     )
+    is_chao_official_play = bool(
+        re.search(r"dr\.\s*chao\s*official\s*play", message, re.IGNORECASE)
+    )
     is_health_decision_tree = bool(
-        re.search(r"\b(?:health\s*decision\s*tree)\b|🏥", message, re.IGNORECASE)
+        not is_chao_official_play and re.search(r"\b(?:health\s*decision\s*tree)\b|🏥", message, re.IGNORECASE)
     )
     # 10+ Health Gap (H10 leaf) gets its own header so it stands out from other health trees
     is_health_gap_10 = bool(
@@ -1183,6 +1194,15 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "⚡ Live In-Play Analysis",
+                "emoji": True,
+            },
+        })
+    elif is_chao_official_play:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🏥 Dr. Chao Official Play",
                 "emoji": True,
             },
         })

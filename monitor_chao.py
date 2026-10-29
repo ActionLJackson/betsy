@@ -562,8 +562,6 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     score_display = f"{float(avg_score):.1f}/10" if avg_score is not None else (
         f"{float(gem_score):.1f}/10" if gem_score is not None else ""
     )
-    if gem_score is not None and avg_score is not None:
-        score_display = f"{float(avg_score):.1f}/10 (Gemini 4 Argon: {float(gem_score):.1f}/10)"
 
     analysis_url = f"{base_url}/betsy/vsin/{pick_item['mid']}/analysis/"
     if not pick_item.get("prop"):
@@ -593,7 +591,7 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     msg_parts = [
         " ".join(head_parts).strip(),
         f"threshold: Dr. Chao ({stars_str}) | {' | '.join(model_breakdown) if model_breakdown else 'AI Pipeline'}",
-        f"comments: Sharp Cash-Tickets Match: {alignment['sharp_dir_summary']} | LM/RLM: {alignment['lm_rlm_summary']}",
+        f"comments: Sharp Cash-Tickets: {alignment['sharp_dir_summary']} | LM/RLM: {alignment['lm_rlm_summary']}",
         f"matchup: {away} @ {home}",
     ]
     if vol_str:
@@ -607,7 +605,7 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     if analysis_url:
         msg_parts.append(f"url: {analysis_url}")
 
-    return "\n".join(msg_parts)
+    return " ".join(part for part in msg_parts if part).strip()
 
 
 def compute_rank_key(pick_item: dict) -> tuple:
@@ -655,11 +653,11 @@ def format_ranked_summary_message(
 
     lines = []
     if for_betsy_channel:
-        lines.append("🏥 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
+        lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
         lines.append(f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Argon + Sharp Market Splits & RLM/LM_")
     else:
-        lines.append("🏥 *Dr. Chao & Betsy's Best Bets Ranking — Best to Worst*")
-        lines.append(f"📅 _Slate Date: {date_label} (subject to change if latest min info comes in)_")
+        lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
+        lines.append(f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label}_")
     lines.append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
     for idx, p in enumerate(ranked, start=1):
@@ -810,26 +808,26 @@ def run_chao_monitor(
             ts_str = f"{float(p['slack_message_id']):.6f}"
             by_thread.setdefault(ts_str, []).append(p)
 
-    for ts_str, thread_picks in by_thread.items():
-        if not force_post and ts_str in state["thread_summaries"] and ts_str not in newly_alerted_threads:
-            continue
-        # Post in thread if there are picks in this thread
-        thread_summary_msg = format_ranked_summary_message(
-            picks if len(by_thread) > 1 and len(thread_picks) >= 2 else thread_picks,
-            date_label=date_label,
-            for_betsy_channel=False,
-        )
-        print(f"\n📊 [monitor_chao] Posting ranked summary to #{channel} thread {ts_str}...")
-        ok = post_to_slack_cmd(
-            thread_summary_msg,
-            channel=channel,
-            reply_to=ts_str,
-            is_alert=False,
-            dry_run=dry_run,
-        )
-        if ok and not dry_run:
-            state["thread_summaries"][ts_str] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
-            save_state(state)
+    if by_thread:
+        # Post the ranked summary at the bottom of the primary Dr. Chao picks thread (most picks / latest ts)
+        primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
+        if force_post or primary_ts not in state["thread_summaries"] or newly_alerted_threads:
+            thread_summary_msg = format_ranked_summary_message(
+                picks,
+                date_label=date_label,
+                for_betsy_channel=False,
+            )
+            print(f"\n📊 [monitor_chao] Posting ranked summary to #{channel} thread {primary_ts}...")
+            ok = post_to_slack_cmd(
+                thread_summary_msg,
+                channel=channel,
+                reply_to=primary_ts,
+                is_alert=False,
+                dry_run=dry_run,
+            )
+            if ok and not dry_run:
+                state["thread_summaries"][primary_ts] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+                save_state(state)
 
     # Also post the full slate ranked summary to #betsy channel
     if force_post or date_label not in state["betsy_summaries"] or newly_alerted_threads:
