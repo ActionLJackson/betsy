@@ -424,6 +424,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "VSiN NHL Picks Monitor (J.D.)",
             "cmd": [sys.executable, "-u", jd_script],
             "log": "monitor_jd.log",
+            "channel": "vsin-nhl-ai-sorted",
         })
 
     chao_script = os.path.join(repo_dir, "monitor_chao.py")
