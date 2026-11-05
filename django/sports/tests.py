@@ -5887,10 +5887,16 @@ class BoardLayoutAndFilterTests(SimpleTestCase):
 
     def test_golf_and_horse_removed_from_sport_cards(self):
         import inspect
+        import re
         from sports.views import board
         source = inspect.getsource(board)
         self.assertNotIn('("GOLF"', source)
         self.assertNotIn('("HORSE"', source)
+        self.assertIn('("CBB", "CBB", "cbb"', source)
+        # Ensure all SPORT_META icons are distinct
+        entries = re.findall(r'\("([A-Z]+)",\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)', source)
+        icons = [icon for _, _, icon, _ in entries]
+        self.assertEqual(len(icons), len(set(icons)), f"Duplicate sport icons found: {icons}")
 
 
 class DjangoSixFeatureUpgradeTests(TestCase):

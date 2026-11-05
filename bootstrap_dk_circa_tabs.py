@@ -369,21 +369,61 @@ def bootstrap_tabs(
     # -------------------------------------------------------------------------
     # Step 1: Refresh the two permanent main tabs (DK first, then CIRCA) so main
     # sports are seeded before Circa updates and before checking other leagues.
+    # If either permanent main tab is missing (e.g. after a reboot or Chrome restart),
+    # automatically open it and restore VSiN cookies if needed.
     # Always keep the two main tabs open regardless of game count!
     # -------------------------------------------------------------------------
     for source in ("DK", "CIRCA"):
         handle = main_tabs_by_source.get(source)
-        if not handle:
-            continue
+        default_main_url = f"https://data.vsin.com/betting-splits/?source={source}"
         try:
-            driver.switch_to.window(handle)
-            url = driver.current_url or ""
-            if request_count > 0:
-                pace_sleep(sleep_min, sleep_max, f"refreshing permanent {source} main tab")
-            print(f"\n🔄 [Step 1] Refreshing permanent {source} main tab (always kept open): {url}", flush=True)
-            driver.refresh()
-            wait_for_vsin_dom(driver)
-            request_count += 1
+            if not handle:
+                if dry_run:
+                    print(f"\n[DRY-RUN] Permanent {source} main tab is missing; would open {default_main_url}", flush=True)
+                    continue
+                if request_count > 0:
+                    pace_sleep(sleep_min, sleep_max, f"opening missing permanent {source} main tab")
+                print(f"\n🆕 [Step 1] Opening missing permanent {source} main tab: {default_main_url}", flush=True)
+                driver.switch_to.new_window("tab")
+                handle = driver.current_window_handle
+                driver.get(default_main_url)
+                wait_for_vsin_dom(driver)
+                request_count += 1
+                # Ensure VSiN Pro cookies are present in Chrome session
+                try:
+                    auth_c = driver.get_cookie("vsin_auth")
+                    cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
+                    if (not auth_c or str(auth_c.get("value", "")).lower() not in ("premium", "pro")) and cookie_pkl.is_file():
+                        import pickle
+                        with open(cookie_pkl, "rb") as cf:
+                            saved_cookies = pickle.load(cf)
+                        for c in saved_cookies:
+                            if isinstance(c, dict) and "name" in c and "value" in c:
+                                try:
+                                    driver.add_cookie({
+                                        "name": c["name"],
+                                        "value": c["value"],
+                                        "domain": c.get("domain", ".vsin.com"),
+                                        "path": c.get("path", "/"),
+                                    })
+                                except Exception:
+                                    pass
+                        driver.refresh()
+                        wait_for_vsin_dom(driver)
+                except Exception as c_exc:
+                    print(f"   ⚠️ Warning checking/restoring VSiN cookies: {c_exc}", flush=True)
+                main_tabs_by_source[source] = handle
+                protected_handles.append(handle)
+                url = driver.current_url or default_main_url
+            else:
+                driver.switch_to.window(handle)
+                url = driver.current_url or default_main_url
+                if request_count > 0:
+                    pace_sleep(sleep_min, sleep_max, f"refreshing permanent {source} main tab")
+                print(f"\n🔄 [Step 1] Refreshing permanent {source} main tab (always kept open): {url}", flush=True)
+                driver.refresh()
+                wait_for_vsin_dom(driver)
+                request_count += 1
 
             html = driver.page_source or ""
             if "sp-table-wrap" in html or "<table" in html.lower():
