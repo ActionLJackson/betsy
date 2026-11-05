@@ -266,3 +266,4 @@ if __name__ == "__main__":
     dry = "--dry-run" in sys.argv
     result = ensure_tailscale(dry_run=dry, verbose=True)
     print(json.dumps(result, indent=2))
+
