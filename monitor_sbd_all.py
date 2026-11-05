@@ -74,7 +74,6 @@ WITH candidate AS (
           AND NOT (id = ANY(%(excluded_ids)s::int[]))
          )
     )
-    AND (is_final IS NOT TRUE)
     AND date >= (CURRENT_DATE - INTERVAL '1 day')
     AND date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
     AND (
@@ -83,12 +82,30 @@ WITH candidate AS (
     )
 )
 UPDATE sports.data AS target
-SET tickets_sbd = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END, target.tickets_sbd),
-    cash_sbd = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END, target.cash_sbd),
-    tickets_sbd_t = COALESCE(%(tickets_total)s, target.tickets_sbd_t),
-    cash_sbd_t = COALESCE(%(cash_total)s, target.cash_sbd_t),
-    tickets_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END, target.tickets_sbd_ml),
-    cash_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END, target.cash_sbd_ml),
+SET tickets_sbd = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd, CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END)
+        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END, target.tickets_sbd)
+    END,
+    cash_sbd = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd, CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END)
+        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END, target.cash_sbd)
+    END,
+    tickets_sbd_t = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd_t, %(tickets_total)s)
+        ELSE COALESCE(%(tickets_total)s, target.tickets_sbd_t)
+    END,
+    cash_sbd_t = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd_t, %(cash_total)s)
+        ELSE COALESCE(%(cash_total)s, target.cash_sbd_t)
+    END,
+    tickets_sbd_ml = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd_ml, CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END)
+        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END, target.tickets_sbd_ml)
+    END,
+    cash_sbd_ml = CASE
+        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd_ml, CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END)
+        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END, target.cash_sbd_ml)
+    END,
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     date = CASE
         WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
