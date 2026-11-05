@@ -183,6 +183,7 @@ def ensure_tailscale(dry_run=False, verbose=True):
         _run(["sudo", "-n", "systemctl", "enable", "--now", "ssh.socket"], timeout=15)
         if shutil.which("ufw"):
             _run(["sudo", "-n", "ufw", "allow", "in", "on", "tailscale0"], timeout=15)
+            _run(["sudo", "-n", "ufw", "allow", "22/tcp"], timeout=15)
 
         # 3. Inspect current Tailscale status
         st = _parse_tailscale_status() or {}
