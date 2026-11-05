@@ -4311,6 +4311,11 @@ def admin_tasks_stream(request):
         ]
         task_title = "Refresh VSiN Expert Picks"
 
+    elif task == "tailscale_setup":
+        ts_script = repo_dir / "setup_tailscale.py"
+        cmd = [python_bin, str(ts_script)]
+        task_title = "Tailscale Mesh & SSH Setup / Status"
+
     else:
         return HttpResponseForbidden(f"Unknown task: {task}")
 
