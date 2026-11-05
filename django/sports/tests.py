@@ -1654,6 +1654,35 @@ class VsinViewsAndPropMatchingTests(TestCase):
         self.assertEqual(mkt, "total")
         self.assertEqual(pick, "under")
 
+        # 3b. Repeated matchup header with multiple ' at ' occurrences (regression for UnboundLocalError)
+        nfl_game = {"id": 2524679, "home_team": "Eagles", "away_team": "Giants", "sport": "NFL"}
+        away_spread_text = (
+            "NFL Dustin Swedelson– Cashing Out– Nov 3, 3:10 AM Sun November 8th, 2026 – "
+            "1:00 PM ET – Giants at Eagles Giants (-3) (-120) at Eagles"
+        )
+        mkt, pick, is_p = resolve_pick_analysis_target(away_spread_text, is_prop=False, game_ctx=nfl_game)
+        self.assertEqual(mkt, "spread")
+        self.assertEqual(pick, "away")
+        self.assertFalse(is_p)
+
+        home_spread_game = {"id": 2524680, "home_team": "Commanders", "away_team": "Rams", "sport": "NFL"}
+        home_spread_text = (
+            "NFL Wes Reynolds– Long Shots– Nov 4, 12:22 AM Sun November 8th, 2026 – "
+            "1:00 PM ET – Rams at Commanders Commanders (+6) (-113) vs Rams"
+        )
+        mkt, pick, is_p = resolve_pick_analysis_target(home_spread_text, is_prop=False, game_ctx=home_spread_game)
+        self.assertEqual(mkt, "spread")
+        self.assertEqual(pick, "home")
+
+        bare_multi_at_game = {"id": 2524681, "home_team": "Bears", "away_team": "Buccaneers", "sport": "NFL"}
+        bare_multi_at_text = (
+            "NFL Brandon Kravitz– Money Moves– Nov 4, 11:47 AM Sun November 8th, 2026 – "
+            "8:20 PM ET – Buccaneers at Bears Buccaneers at Bears"
+        )
+        mkt, pick, is_p = resolve_pick_analysis_target(bare_multi_at_text, is_prop=False, game_ctx=bare_multi_at_game)
+        self.assertEqual(mkt, "moneyline")
+        self.assertIn(pick, ("home", "away"))
+
         # 4. Verify build_row uses exactly the 5 active models and builds the correct URL
         row = build_row(
             {"mid": 857153, "pick_text": pick_text, "sports_data_id": 2514837},

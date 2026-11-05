@@ -94,13 +94,29 @@ def _parse_tailscale_status():
     ts_bin = shutil.which("tailscale")
     if not ts_bin:
         return None
-    try:
-        res = _run([ts_bin, "status", "--json"], timeout=8)
-        if res.stdout.strip():
-            return json.loads(res.stdout)
-    except Exception:
-        pass
+    for cmd in ([ts_bin, "status", "--json"], ["sudo", "-n", ts_bin, "status", "--json"]):
+        try:
+            res = _run(cmd, timeout=8)
+            if res.stdout and res.stdout.strip():
+                return json.loads(res.stdout)
+        except Exception:
+            pass
     return None
+
+
+def _get_tailscaled_service_state():
+    try:
+        res = _run(["systemctl", "is-active", "tailscaled"], timeout=5)
+        return (res.stdout or res.stderr or "unknown").strip()
+    except Exception:
+        return "unknown"
+
+
+def _sanitize_diag(text):
+    if not text:
+        return None
+    redacted = re.sub(r"https://login\.tailscale\.com/\S+", "[REDACTED_AUTH_URL]", text)
+    return " ".join(redacted.split())[-240:] or None
 
 
 def _extract_auth_url_from_log():
@@ -177,7 +193,8 @@ def ensure_tailscale(dry_run=False, verbose=True):
                 print("[tailscale] SUCCESS: Tailscale package installed.", flush=True)
 
         # 2. Ensure tailscaled, OpenSSH, and UFW on tailscale0 are active
-        _run(["sudo", "-n", "systemctl", "enable", "--now", "tailscaled"], timeout=20)
+        _run(["sudo", "-n", "systemctl", "unmask", "tailscaled", "tailscaled.service"], timeout=10)
+        ts_start = _run(["sudo", "-n", "systemctl", "enable", "--now", "tailscaled"], timeout=20)
         _run(["sudo", "-n", "systemctl", "unmask", "ssh", "ssh.socket"], timeout=10)
         _run(["sudo", "-n", "systemctl", "enable", "--now", "ssh"], timeout=15)
         _run(["sudo", "-n", "systemctl", "enable", "--now", "ssh.socket"], timeout=15)
@@ -246,14 +263,17 @@ def ensure_tailscale(dry_run=False, verbose=True):
                     _write_file(LAST_AUTH_URL_FILE, auth_url)
 
         self_node = st.get("Self") or {}
+        diag_raw = _read_file_stripped(UP_LOG_FILE) or (ts_start.stderr if ts_start.returncode != 0 else "")
         return {
             "supported": True,
             "installed": True,
+            "tailscaled_service": _get_tailscaled_service_state(),
             "backend_state": backend_state,
             "tailscale_ip": ipv4,
             "dns_name": (self_node.get("DNSName") or "").rstrip(".") or None,
             "auth_pending": bool(auth_url and backend_state != "Running"),
             "ssh_listeners": _get_ssh_listeners(),
+            "diag": _sanitize_diag(diag_raw) if backend_state != "Running" else None,
         }
     finally:
         try:

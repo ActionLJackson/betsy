@@ -851,17 +851,19 @@ def resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=None):
     elif re.search(r'\([+-]\d+(\.5)?\)', clean):
         market = 'spread'
 
+    pick = 'home'
     if not game_ctx:
-        return market, 'home', False
+        return market, pick, False
 
     home = game_ctx.get('home_team') or ''
     away = game_ctx.get('away_team') or ''
 
-    # Extract candidate target string
-    m = re.search(r'-\s*([A-Za-z0-9\s/.\'\-]+?)\s*\(\s*[+-]', clean)
+    # Extract candidate target string before the first (+ / (- line/odds group,
+    # supporting ASCII hyphen (-), en-dash (–), and em-dash (—) separators.
+    m = re.search(r'[-\u2013\u2014]\s*([A-Za-z0-9\s/.\'\-]+?)\s*\(\s*[+-]', clean)
     if not m:
         m = re.search(r'([A-Za-z0-9\s/.\'\-]+?)\s*\(\s*[+-]', clean)
-    target = m.group(1).split(' - ')[-1].strip() if m else clean
+    target = re.split(r'\s+[-\u2013\u2014]\s+', m.group(1))[-1].strip() if m else clean
 
     def team_matches(cand, full):
         if not cand or not full:
@@ -882,6 +884,25 @@ def resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=None):
             return True
         return False
 
+    def last_team_pos(text_val, full):
+        if not text_val or not full:
+            return -1
+        t_low = text_val.lower()
+        candidates = {full.lower().strip()}
+        nm = norm_team_vsin(full)
+        if nm:
+            candidates.add(nm.lower())
+        for tok in re.findall(r'[a-z]+', full.lower()):
+            if len(tok) > 2:
+                candidates.add(tok)
+        best = -1
+        for c in candidates:
+            if c:
+                idx = t_low.rfind(c)
+                if idx > best:
+                    best = idx
+        return best
+
     h_match = team_matches(target, home)
     a_match = team_matches(target, away)
 
@@ -890,17 +911,50 @@ def resolve_pick_analysis_target(pick_text, is_prop=False, game_ctx=None):
     elif h_match and not a_match:
         pick = 'home'
     else:
-        if ' at ' in clean.lower():
-            p_parts = re.split(r'\s+at\s+', clean, flags=re.I)
-            if len(p_parts) == 2:
-                if team_matches(p_parts[0], away):
-                    pick = 'away'
-                elif team_matches(p_parts[1], home):
-                    pick = 'away'
+        resolved = False
+        # Disambiguate when VSiN repeats the matchup header before the picked team, e.g.:
+        # "Giants at Eagles Giants (-3) (-120) at Eagles" or "Rams at Commanders Commanders (+6) (-113) vs Rams"
+        post_m = re.search(r'(?:\(\s*[+-][^)]+\)\s*)+(?:at|vs\.?|@)\s+([A-Za-z0-9\s/.\'\-]+)', clean, re.I)
+        if post_m:
+            opp = re.sub(
+                r'(?:1st|2nd|3rd|4th|first|second)\s+(?:half|quarter|period|set).*$',
+                '',
+                post_m.group(1),
+                flags=re.I,
+            ).strip()
+            opp_is_home = team_matches(opp, home)
+            opp_is_away = team_matches(opp, away)
+            if opp_is_home and not opp_is_away:
+                pick = 'away'
+                resolved = True
+            elif opp_is_away and not opp_is_home:
+                pick = 'home'
+                resolved = True
+
+        if not resolved and m and h_match and a_match:
+            h_pos = last_team_pos(target, home)
+            a_pos = last_team_pos(target, away)
+            if a_pos > h_pos:
+                pick = 'away'
+                resolved = True
+            elif h_pos > a_pos:
+                pick = 'home'
+                resolved = True
+
+        if not resolved:
+            if ' at ' in clean.lower():
+                p_parts = re.split(r'\s+at\s+', clean, flags=re.I)
+                if len(p_parts) == 2:
+                    if team_matches(p_parts[0], away):
+                        pick = 'away'
+                    elif team_matches(p_parts[1], home):
+                        pick = 'away'
+                    else:
+                        pick = 'home'
                 else:
                     pick = 'home'
-        else:
-            pick = 'home'
+            else:
+                pick = 'home'
 
     return market, pick, False
 
