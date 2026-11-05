@@ -16,14 +16,15 @@ import psycopg2
 from dk_splits_db import ensure_sbd_split_columns
 
 
-DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb", "nba"]
+DEFAULT_SPORTS = ["mlb", "nfl", "nhl", "ncaafb", "nba", "ncaamb"]
 SBD_SPORT_ALIASES = {
     "cfb": "ncaafb",
     "ncaaf": "ncaafb",
     "college-football": "ncaafb",
-    "cbb": "ncaab",
-    "ncaab": "ncaab",
-    "college-basketball": "ncaab",
+    "cbb": "ncaamb",
+    "ncaab": "ncaamb",
+    "ncaamb": "ncaamb",
+    "college-basketball": "ncaamb",
     "basketball": "nba",
     "nba": "nba",
 }
@@ -34,6 +35,9 @@ SPORT_TO_DB_SPORTS = {
     "nhl": ["NHL"],
     "ncaafb": ["CFB"],
     "cfb": ["CFB"],
+    "ncaamb": ["CBB"],
+    "ncaab": ["CBB"],
+    "cbb": ["CBB"],
 }
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 EASTERN = ZoneInfo("America/New_York")
@@ -71,7 +75,7 @@ WITH candidate AS (
          )
     )
     AND (is_final IS NOT TRUE)
-    AND date >= CURRENT_TIMESTAMP - INTERVAL '1 day'
+    AND date >= (CURRENT_DATE - INTERVAL '1 day')
     AND date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
     AND (
         %(max_time_diff_seconds)s IS NULL
@@ -86,6 +90,20 @@ SET tickets_sbd = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_spread)
     tickets_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END, target.tickets_sbd_ml),
     cash_sbd_ml = COALESCE(CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END, target.cash_sbd_ml),
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
+    date = CASE
+        WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
+             AND %(game_time)s::timestamp::time != '00:00:00'
+             AND target.date::date = %(game_date)s::date
+        THEN %(game_time)s::timestamp
+        ELSE target.date
+    END,
+    start_time_confirmed = CASE
+        WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
+             AND %(game_time)s::timestamp::time != '00:00:00'
+             AND target.date::date = %(game_date)s::date
+        THEN TRUE
+        ELSE target.start_time_confirmed
+    END,
     modified_at = CURRENT_TIMESTAMP
 FROM candidate
 WHERE target.id = candidate.id
@@ -329,15 +347,19 @@ def extract_competitor_aliases(comp, sport="", translations=None):
                 for alias_item in v:
                     aliases.add(alias_item.upper())
 
-    # If College Football, generate full dynamic and translation aliases
-    if sport_lower in ("ncaafb", "cfb", "ncaaf", "college-football"):
+    # If College Football or College Basketball, generate full dynamic and translation aliases
+    if sport_lower in ("ncaafb", "cfb", "ncaaf", "college-football", "ncaamb", "ncaab", "cbb", "college-basketball"):
         cfb_aliases = generate_dynamic_cfb_aliases(market, name, abbr)
         for a in cfb_aliases:
             aliases.add(a.upper())
 
     # Apply database team_translations if available
     if translations:
-        db_sport_keys = SPORT_TO_DB_SPORTS.get(sport_lower, [sport_lower.upper()])
+        db_sport_keys = list(SPORT_TO_DB_SPORTS.get(sport_lower, [sport_lower.upper()]))
+        if any(k in ("CFB", "CBB") for k in db_sport_keys):
+            for col_sp in ("CFB", "CBB"):
+                if col_sp not in db_sport_keys:
+                    db_sport_keys.append(col_sp)
         for db_key in db_sport_keys:
             for a in list(aliases):
                 trans = translations.get((db_key, a.lower())) or translations.get((db_key, a.strip()))
@@ -402,8 +424,9 @@ def event_values(match, within_minutes=300, sport="", translations=None):
     t_ml = parse_percentage(away_moneyline.get("betsPercentage"))
     c_ml = parse_percentage(away_moneyline.get("stakePercentage"))
 
-    # Skip non-FBS games with completely empty betting splits (e.g. D2/D3/FCS non-betting games)
-    is_fbs = bool((match.get("filter_key") or {}).get("I-A"))
+    # Skip non-FBS/non-D1 games with completely empty betting splits (e.g. D2/D3/FCS non-betting games)
+    fk = match.get("filter_key") or {}
+    is_fbs = bool(fk.get("I-A") or fk.get("NCAA Division I"))
     if (
         t_spread is None
         and c_spread is None
