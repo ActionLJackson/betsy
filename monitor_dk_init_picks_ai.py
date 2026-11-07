@@ -549,9 +549,9 @@ if __name__ == "__main__":
                 else:
                     sport_code = "MAJOR"
 
-                # Try to generate game-specific splits from DB
-                from splits_helper import generate_game_splits_context
-                db_splits_file = generate_game_splits_context(
+                # Generate splits-free Fundamental + Blinded-KNN context from DB
+                from fundamental_knn_helper import generate_game_fundamental_knn_context
+                db_splits_file = generate_game_fundamental_knn_context(
                     c,
                     gameid,
                     strdate,
@@ -561,7 +561,7 @@ if __name__ == "__main__":
                 )
                 if db_splits_file:
                     gemini_args.append(db_splits_file)
-                    print(f"Using DB-queried splits context: {db_splits_file}")
+                    print(f"Using DB-queried fundamental+KNN context: {db_splits_file}")
                 else:
                     # An explicit non-MAJOR filename prevents provider wrappers
                     # from silently attaching the full-board files.
@@ -587,7 +587,7 @@ if __name__ == "__main__":
                                 print(f"Error removing stale file {fpath}: {ex}")
 
                     if is_failed_pending_openai or is_new:
-                        cmd = ["bash", "openai-business.sh"] + gemini_args
+                        cmd = ["bash", "openai-business-v2.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, OPENAI_ANALYSIS_TIMEOUT, cwd="openai/")
                         if returncode is None:
                             print("Process openai-business killed due to timeout.")
@@ -618,7 +618,7 @@ if __name__ == "__main__":
                                     time.sleep(20)
 
                     if is_failed_pending_gemini or is_new:
-                        cmd = ["bash", "gemini3-free.sh"] + gemini_args
+                        cmd = ["bash", "gemini3-free-v2.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, GEMINI_ANALYSIS_TIMEOUT, cwd="gemini/")
                         if returncode is None:
                             print("Process gemini3-free killed due to timeout.")
@@ -648,7 +648,7 @@ if __name__ == "__main__":
                                     time.sleep(20)
 
                     if is_failed_pending_claude or is_new:
-                        cmd = ["bash", "claude-agy.sh"] + gemini_args
+                        cmd = ["bash", "claude-agy-v2.sh"] + gemini_args
                         returncode, stdout, stderr = run_with_timeout(cmd, CLAUDE_ANALYSIS_TIMEOUT, cwd="claude/")
                         if returncode is None:
                             print("Process claude-agy killed due to timeout.")

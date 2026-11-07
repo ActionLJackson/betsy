@@ -25,6 +25,10 @@ if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
 from splits_helper import CONTEXT_COLUMNS, generate_markdown  # noqa: E402
+from fundamental_knn_helper import (  # noqa: E402
+    generate_fundamental_markdown_from_context,
+    sanitize_context_text_for_v2,
+)
 
 from .board import MARKET_PICK_OPTIONS, normalize_board_row, impute_three_way_soccer_moneyline
 from .models import GameAnalysisSnapshot, GameDataRefresh, ModelAnalysisAttempt
@@ -37,28 +41,28 @@ PROVIDERS = {
     "openai": {
         "label": "OpenAI",
         "directory": "openai",
-        "script": "openai-business.sh",
+        "script": "openai-business-v2.sh",
         "timeout_env": "OPENAI_ANALYSIS_TIMEOUT",
         "default_timeout": 900,
     },
     "gemini": {
         "label": "Gemini",
         "directory": "gemini",
-        "script": "gemini3-free.sh",
+        "script": "gemini3-free-v2.sh",
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
     "gpt_oss": {
         "label": "GPT-OSS 120B",
         "directory": "gpt-oss",
-        "script": "gpt-oss-120b.sh",
+        "script": "gpt-oss-120b-v2.sh",
         "timeout_env": "GPT_OSS_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
     "claude": {
         "label": "Claude Opus 5.5",
         "directory": "claude",
-        "script": "claude-agy.sh",
+        "script": "claude-agy-v2.sh",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "default_timeout": 1800,
     },
@@ -379,6 +383,30 @@ def is_game_in_progress(game):
     return False
 
 
+def is_live_snapshot(snapshot) -> bool:
+    """
+    Returns True if the snapshot was generated during a live in-progress game,
+    or contains live in-play analyses / second half deep think.
+    """
+    if not snapshot:
+        return False
+    if getattr(snapshot, "second_half_deep_think_status", None):
+        return True
+    raw = getattr(snapshot, "raw_data", None) or {}
+    if raw.get("is_live") or (raw.get("game") or {}).get("is_live"):
+        return True
+    status = (raw.get("game") or {}).get("status") or raw.get("status")
+    if str(status).lower() in ("inprogress", "in_progress", "halftime", "live"):
+        return True
+    try:
+        from sports.models import LiveInPlayAnalysis
+        if LiveInPlayAnalysis.objects.filter(snapshot_id=snapshot.pk).exists():
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def check_halftime_deep_think_in_progress(sports_data_id, game=None, snapshot=None):
     """
     Checks if Gemini Deep Think is currently in progress for the game, specifically:
@@ -422,7 +450,7 @@ def check_halftime_deep_think_in_progress(sports_data_id, game=None, snapshot=No
     return False
 
 
-def create_snapshot(sports_data_id, market, pick, requested_by=None):
+def create_snapshot(sports_data_id, market, pick, requested_by=None, force_live=False):
     if market not in MARKET_PICK_OPTIONS or pick not in MARKET_PICK_OPTIONS[market]:
         raise ValueError("Invalid market or pick for analysis snapshot.")
     context = fetch_game_context(sports_data_id)
@@ -445,6 +473,31 @@ def create_snapshot(sports_data_id, market, pick, requested_by=None):
         raw_data={"database": json_safe(context), "game": json_safe(normalized)},
         requested_by=requested_by,
     )
+
+
+def upgrade_snapshot_to_live(snapshot):
+    """
+    Refreshes an existing GameAnalysisSnapshot with current live game context and scores.
+    """
+    if not snapshot:
+        return snapshot
+    context = fetch_game_context(snapshot.sports_data_id)
+    if not context:
+        return snapshot
+    markdown = generate_markdown(context)
+    normalized = normalize_board_row(context)
+    pick_text = selection_text(context, snapshot.market, snapshot.pick)
+    digest = hashlib.sha256(
+        (markdown + "\n" + snapshot.market + "\n" + snapshot.pick).encode("utf-8")
+    ).hexdigest()
+    GameAnalysisSnapshot.objects.filter(pk=snapshot.pk).update(
+        selection_text=pick_text,
+        context_hash=digest,
+        context_markdown=markdown,
+        raw_data={"database": json_safe(context), "game": json_safe(normalized)},
+    )
+    snapshot.refresh_from_db()
+    return snapshot
 
 
 def latest_snapshot(sports_data_id, market, pick):
@@ -733,7 +786,14 @@ def run_attempt(attempt_id):
             with cli_lock:
                 ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(started_at=timezone.now())
                 context_path.parent.mkdir(parents=True, exist_ok=True)
-                context_path.write_text(attempt.snapshot.context_markdown, encoding="utf-8")
+                raw_db = (attempt.snapshot.raw_data or {}).get("database") or {}
+                if not raw_db and attempt.snapshot.sports_data_id:
+                    raw_db = fetch_game_context(attempt.snapshot.sports_data_id) or {}
+                splits_free_md = generate_fundamental_markdown_from_context(
+                    raw_db,
+                    pick_text=attempt.snapshot.selection_text,
+                )
+                context_path.write_text(splits_free_md, encoding="utf-8")
                 # Clean up only this provider's local approval file (prevent clobbering concurrent models)
                 try:
                     approval_path.unlink()
@@ -841,16 +901,24 @@ def run_attempt(attempt_id):
                 except Exception as sec_exc:
                     print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
 
-            # 3. All 5 models completion trigger -> generate full 5-model summary with Gemini 3.8
+            # 3. All 5 models completion trigger -> generate all summaries if no active models remain
             all_active_left = ModelAnalysisAttempt.objects.filter(
                 snapshot_id=attempt.snapshot_id,
                 status__in=ACTIVE_STATUSES
             ).exists()
             if not all_active_left:
                 try:
+                    generate_and_save_ai_summary(attempt.snapshot)
+                except Exception as sum_exc:
+                    print(f"[analysis] Warning: Final AI summary generation failed: {sum_exc}", file=sys.stderr)
+                try:
+                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
+                except Exception as sec_exc:
+                    print(f"[analysis] Warning: Final super grok/fable summary failed: {sec_exc}", file=sys.stderr)
+                try:
                     generate_and_save_full_summary(attempt.snapshot)
                 except Exception as full_exc:
-                    print(f"[analysis] Warning: Auto full 5-model summary failed: {full_exc}", file=sys.stderr)
+                    print(f"[analysis] Warning: Final full 5-model summary failed: {full_exc}", file=sys.stderr)
 
     except Exception as exc:
         current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
@@ -901,14 +969,16 @@ def generate_and_save_ai_summary(snapshot):
         sys.path.insert(0, str(REPO_DIR / "gemini"))
         from gemini_summary import summarize_analyses
 
-    # Only include completed attempts from the 3 main models
-    attempts = snapshot.attempts.filter(
+    # Only include latest completed attempt for each of the 3 main models
+    attempts_map = {}
+    for att in snapshot.attempts.filter(
         provider__in=MAIN_PROVIDERS,
         status=ModelAnalysisAttempt.STATUS_COMPLETE
-    ).order_by("created_at")
+    ).order_by("created_at"):
+        attempts_map[att.provider] = att
 
     model_data_list = []
-    for att in attempts:
+    for att in attempts_map.values():
         if att.analysis_text:
             model_data_list.append({
                 "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
@@ -1081,13 +1151,16 @@ def generate_and_save_super_grok_fable_summary(snapshot):
         sys.path.insert(0, str(REPO_DIR / "gemini"))
         from gemini_summary import summarize_super_grok_fable
 
-    attempts = snapshot.attempts.filter(
+    # Only include latest completed attempt for each secondary model
+    attempts_map = {}
+    for att in snapshot.attempts.filter(
         provider__in=SECONDARY_PROVIDERS,
         status=ModelAnalysisAttempt.STATUS_COMPLETE
-    ).order_by("created_at")
+    ).order_by("created_at"):
+        attempts_map[att.provider] = att
 
     model_data_list = []
-    for att in attempts:
+    for att in attempts_map.values():
         if att.analysis_text:
             model_data_list.append({
                 "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
@@ -1130,12 +1203,15 @@ def generate_and_save_full_summary(snapshot):
         sys.path.insert(0, str(REPO_DIR / "gemini"))
         from gemini_summary import summarize_full_5_models
 
-    attempts = snapshot.attempts.filter(
+    # Only include latest completed attempt for each model
+    attempts_map = {}
+    for att in snapshot.attempts.filter(
         status=ModelAnalysisAttempt.STATUS_COMPLETE
-    ).order_by("created_at")
+    ).order_by("created_at"):
+        attempts_map[att.provider] = att
 
     model_data_list = []
-    for att in attempts:
+    for att in attempts_map.values():
         if att.analysis_text:
             model_data_list.append({
                 "provider": PROVIDERS.get(att.provider, {}).get("label", att.provider),
@@ -2041,5 +2117,113 @@ def post_live_analysis_to_slack(live_obj, username="user", comments=None, channe
     if res.returncode != 0:
         raise RuntimeError(f"post_slack failed (code {res.returncode}): {res.stderr or res.stdout}")
     return {"ok": True, "channel": channel, "output": res.stdout}
+
+
+def continue_handicap_conversation(
+    snapshot,
+    user_message: str,
+    providers=None,
+    live_analysis_id=None,
+) -> dict:
+    """
+    Continues a conversation on a GameAnalysisSnapshot with any selected model
+    (`gemini`, `openai`, `claude`, `gpt_oss`) or all models at once (`all`),
+    using splits-free fundamental/situational context.
+    """
+    from datetime import datetime
+    from .views import _run_followup_model_reply
+
+    if isinstance(providers, str):
+        p_norm = providers.strip().lower()
+        selected_providers = ["gemini", "openai", "claude", "gpt_oss"] if p_norm in ("all", "") else [p_norm]
+    elif isinstance(providers, (list, tuple)):
+        if any(str(x).strip().lower() == "all" for x in providers):
+            selected_providers = ["gemini", "openai", "claude", "gpt_oss"]
+        else:
+            selected_providers = [str(x).strip().lower() for x in providers if str(x).strip()]
+    else:
+        selected_providers = ["gemini", "openai", "claude", "gpt_oss"]
+
+    payloads = provider_payloads(snapshot)
+    game_raw = (snapshot.raw_data or {}).get("database") or fetch_game_context(snapshot.sports_data_id) or {}
+    away = game_raw.get("away_team") or "Away"
+    home = game_raw.get("home_team") or "Home"
+    sport = game_raw.get("sport") or ""
+    game_info = (
+        f"Matchup: {away} @ {home} (Date: {game_raw.get('date')}, Status: {game_raw.get('status')}, "
+        f"Score: {game_raw.get('away_score')}-{game_raw.get('home_score')}). "
+        f"Spread: {game_raw.get('line_spread_dk')}, Total: {game_raw.get('line_total_dk')}, ML: {game_raw.get('line_moneyline_dk')}."
+    )
+
+    model_labels = {
+        "gemini": "Gemini 4 Argon",
+        "openai": "OpenAI GPT-5.4",
+        "claude": "Claude Opus",
+        "gpt_oss": "GPT-OSS 120B",
+    }
+
+    if len(selected_providers) > 1:
+        active = [
+            k for k in selected_providers
+            if k in model_labels and (
+                (payloads.get(k) or {}).get("score") is not None
+                or bool((payloads.get(k) or {}).get("analysis_text"))
+            )
+        ]
+        target_keys = active if active else ["gemini", "openai"]
+    else:
+        target_keys = [k for k in selected_providers if k in model_labels] or ["gemini"]
+
+    history = list(getattr(snapshot, "discussion_history", None) or [])
+    prior_turns_text = "\n".join(
+        f"{turn.get('author', turn.get('role', 'user')).upper()}: {turn.get('text', '')}"
+        for turn in history[-8:]
+    )
+    now_label = datetime.now().strftime("%b %d, %I:%M %p")
+    history.append({
+        "role": "user",
+        "author": "You",
+        "text": user_message,
+        "created_at": now_label,
+    })
+
+    replies = []
+    for m_key in target_keys:
+        p_card = payloads.get(m_key) or {}
+        m_label = model_labels[m_key]
+        m_score = p_card.get("score")
+        m_text = p_card.get("analysis_text") or snapshot.ai_summary or ""
+        reply_text = _run_followup_model_reply(
+            provider_key=m_key,
+            model_label=m_label,
+            model_score=m_score,
+            model_initial_text=m_text,
+            pick_text=snapshot.selection_text or f"{away} @ {home} ({snapshot.market} {snapshot.pick})",
+            expert_name="Board Selection",
+            sport=sport,
+            game_info=game_info,
+            prior_turns_text=prior_turns_text,
+            user_msg=user_message,
+        )
+        replies.append(reply_text)
+        history.append({
+            "role": m_key,
+            "author": m_label,
+            "text": reply_text,
+            "created_at": now_label,
+        })
+
+    snapshot.discussion_history = history[-40:]
+    try:
+        snapshot.save(update_fields=["discussion_history"])
+    except Exception:
+        pass
+
+    return {
+        "reply": "\n\n".join(replies),
+        "history": snapshot.discussion_history,
+        "discussion_history": snapshot.discussion_history,
+    }
+
 
 

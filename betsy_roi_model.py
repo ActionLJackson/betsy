@@ -761,6 +761,21 @@ def grade_historical_market(raw, market):
     return None
 
 
+def smooth_prob_to_score_10(win_prob):
+    """
+    Maps a smoothed true W/L or O/U probability (0.0-1.0) onto the 1-10 score scale
+    so a 61.5% win rate maps to ~6.5/10 and 69.5% maps to ~7.5/10.
+    """
+    wp = max(0.05, min(0.95, float(win_prob)))
+    edge_over_50 = wp - 0.50
+    raw = 5.0 + (edge_over_50 / 0.08) * 1.0
+    if raw > 8.2:
+        raw = 8.2 + 1.4 * math.tanh((raw - 8.2) / 1.5)
+    elif raw < 1.8:
+        raw = 1.8 - 1.4 * math.tanh((1.8 - raw) / 1.5)
+    return round(max(1.0, min(9.8, raw)), 2)
+
+
 def _compute_calibrated_score(win_prob, implied_prob, expected_roi, meta):
     """
     Maps the ensemble's predicted win probability edge and expected unit ROI
@@ -853,7 +868,7 @@ def train_betsy_roi_model(dsn=None, save_path=DEFAULT_MODEL_PATH, verbose=True):
             juice_spread, juice_spread_dk, juice_spread_mgm,
             juice_total, juice_total_dk, juice_total_mgm,
             juice_moneyline, juice_moneyline_mgm,
-            home_score, away_score, home_reg_score, away_reg_score,
+            home_score, away_score, home_reg_score, away_reg_score, is_overtime,
             cover, cover_ml, cover_t, is_final, status
         FROM sports.data
         WHERE (
@@ -944,6 +959,9 @@ def train_betsy_roi_model(dsn=None, save_path=DEFAULT_MODEL_PATH, verbose=True):
                     w *= 1.35
                 elif sport_norm == "TEN":
                     w *= 0.65
+                # De-weight overtime games so OT fluke outcomes do not distort regulation process weights
+                if bool(g.get("is_overtime")):
+                    w *= 0.35
 
                 X_list.append(vec)
                 y_win_list.append(is_win)
@@ -1174,6 +1192,7 @@ def predict_betsy_roi(raw, market, pick, vsin_picks=None, model_path=DEFAULT_MOD
     score, expected_roi_pct, prob_edge_pct = _compute_calibrated_score(
         win_prob, meta["implied_prob"], expected_roi, meta
     )
+    prob_smoothed_score = smooth_prob_to_score_10(win_prob)
     score_1d = round(score, 1)
 
     if score >= 7.77:
@@ -1241,8 +1260,8 @@ def predict_betsy_roi(raw, market, pick, vsin_picks=None, model_path=DEFAULT_MOD
     lines = [
         f"🧬 BETSY ROI FOUNDATION MODEL — {side_label}",
         f"Stance: {stance}",
-        f"Foundation Score: {score:.2f}/10 (Display: {score_1d}/10)",
-        f"Projected ROI Edge: {expected_roi_pct:+.1f}% | Win Prob: {win_prob*100:.1f}% vs {meta['implied_prob']*100:.1f}% Breakeven ({prob_edge_pct:+.1f}%)",
+        f"Foundation Score: {score:.2f}/10 (Display: {score_1d}/10) | Prob-Smoothed Score: {prob_smoothed_score:.2f}/10",
+        f"Projected ROI Edge: {expected_roi_pct:+.1f}% | Smoothed True W/L (O/U) Prob: {win_prob*100:.1f}% vs {meta['implied_prob']*100:.1f}% Breakeven ({prob_edge_pct:+.1f}%)",
         "",
         "1. Multi-Book Handle vs. Ticket Microstructure:",
         f"  - Reporting Sources: {meta['modern_source_count'] or meta['source_count']} books | Combined Side Gap: {meta['side_combined_gap']:+.0f}% (Avg {meta['side_avg_gap']:+.1f}%/book)",

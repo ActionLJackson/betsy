@@ -287,7 +287,10 @@
         <!-- Action CTA Buttons -->
         <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 1rem;">
             <a href="#handicap-conversation-section" style="background: #2563eb; color: #fff; font-weight: 800; padding: 9px 15px; border-radius: 7px; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;">
-                💬 View Analysis &amp; Talk to Gemini Argon
+                💬 Read Analysis &amp; Continue Talking to Models
+            </a>
+            <a href="{{ bovada_prep_url }}" target="_blank" rel="noopener" style="background: #ef4444; color: #fff; font-weight: 800; padding: 9px 15px; border-radius: 7px; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;">
+                🎰 Bet $250 on Bovada
             </a>
             <a href="{{ underdog_prep_url }}" target="_blank" rel="noopener" style="background: #facc15; color: #0f172a; font-weight: 800; padding: 9px 15px; border-radius: 7px; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;">
                 🐶 Add to Underdog &amp; Load Play
@@ -367,9 +370,14 @@
                                 {% if provider.key == "openai" %}🟢{% elif provider.key == "gemini" %}🔷{% elif provider.key == "claude" %}🟣{% else %}⭐{% endif %}
                                 {{ provider.label }}
                             </span>
-                            <span class="model-card-score {% if provider.score >= 7.5 %}score-high{% elif provider.score <= 2.5 and provider.score is not None %}score-low{% elif provider.score is not None %}score-mid{% else %}score-na{% endif %}">
-                                {{ provider.score_label }} / 10
-                            </span>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <button type="button" onclick="selectConversationModel('{{ provider.key }}', true)" style="background: rgba(37, 99, 235, 0.22); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); border-radius: 6px; padding: 4px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer;">
+                                    💬 Talk to {{ provider.label }}
+                                </button>
+                                <span class="model-card-score {% if provider.score >= 7.5 %}score-high{% elif provider.score <= 2.5 and provider.score is not None %}score-low{% elif provider.score is not None %}score-mid{% else %}score-na{% endif %}">
+                                    {{ provider.score_label }} / 10
+                                </span>
+                            </div>
                         </div>
                         {% if provider.text %}
                             <div class="model-text-content">{{ provider.text }}</div>
@@ -421,31 +429,49 @@
     </section>
     {% endif %}
 
-    <!-- Button 1 Target: Continue Talking to Gemini Argon -->
+    <!-- Button 1 Target: Read Analysis & Continue Talking to Models -->
     <section id="handicap-conversation-section" class="market-context-card" style="margin-top: 1.75rem; border-color: rgba(59, 130, 246, 0.45);">
-        <div class="market-context-title" style="color: #60a5fa; font-size: 1.05rem;">
-            <span>💬 Continue Talking to Gemini 4 Argon About This Play</span>
+        <div class="market-context-title" style="color: #60a5fa; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <span>💬 Read Analysis &amp; Continue Talking to Models</span>
+            <div id="model-selector-pills" style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <button type="button" data-model="all" onclick="selectConversationModel('all', false)" class="model-target-pill" style="background: #2563eb; color: #fff; border: 1px solid #3b82f6; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; cursor: pointer;">
+                    🤖 All Models at Once
+                </button>
+                <button type="button" data-model="gemini" onclick="selectConversationModel('gemini', false)" class="model-target-pill" style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🔷 Gemini 4 Argon
+                </button>
+                <button type="button" data-model="openai" onclick="selectConversationModel('openai', false)" class="model-target-pill" style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🟢 OpenAI GPT-5.4
+                </button>
+                <button type="button" data-model="claude" onclick="selectConversationModel('claude', false)" class="model-target-pill" style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🟣 Claude Opus
+                </button>
+                <button type="button" data-model="gpt_oss" onclick="selectConversationModel('gpt_oss', false)" class="model-target-pill" style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    ⭐ GPT-OSS 120B
+                </button>
+            </div>
         </div>
         <p style="font-size: 0.85rem; color: #94a3b8; margin: 0 0 1rem;">
-            Ask Gemini 4 Argon follow-up questions on injury impacts, goalie/lineup adjustments, Underdog correlation legs, or whether a sub-4.0 score warrants a direct fade.
+            Select a specific AI handicapper above (or <strong>All Models at Once</strong>) to ask follow-up questions, explain new situational/injury context, or challenge a model's score on <strong>{{ pick.pick_text }}</strong>.
         </p>
         <div id="gemini-chat-history" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 1rem;">
             {% for turn in discussion_history %}
-                <div style="background: {% if turn.role == 'gemini' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role == 'gemini' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role == 'gemini' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
-                        {% if turn.role == 'gemini' %}🔷 Gemini 4 Argon{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
+                <div style="background: {% if turn.role != 'user' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role != 'user' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
+                    <div style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role != 'user' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
+                        {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Argon" }}{% elif turn.role == 'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{ turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{ turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
                         <span style="color: #64748b; font-weight: 500; margin-left: 6px;">{{ turn.created_at }}</span>
                     </div>
                     <div style="font-size: 0.9rem; color: #f1f5f9; white-space: pre-wrap; line-height: 1.5;">{{ turn.text }}</div>
                 </div>
             {% empty %}
-                <div id="gemini-chat-empty" style="font-size: 0.85rem; color: #64748b; font-style: italic;">No follow-up questions yet. Ask Gemini 4 Argon anything about {{ pick.pick_text }} below!</div>
+                <div id="gemini-chat-empty" style="font-size: 0.85rem; color: #64748b; font-style: italic;">No follow-up questions yet. Select a model (or All Models) and ask or explain anything about {{ pick.pick_text }} below!</div>
             {% endfor %}
         </div>
-        <form id="gemini-chat-form" onsubmit="return sendGeminiQuestion(event)" style="display: flex; gap: 10px; flex-wrap: wrap;">
-            <input type="text" id="gemini-question-input" placeholder="Ask Gemini 4 Argon about injuries, sharp splits, or Underdog correlation..." style="flex: 1; min-width: 240px; background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 7px; padding: 10px 14px; font-size: 0.9rem;" required />
+        <form id="gemini-chat-form" onsubmit="return sendModelQuestion(event)" style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <input type="hidden" id="selected-model-input" value="all" />
+            <input type="text" id="gemini-question-input" placeholder="Ask or explain something to All Models at Once (injuries, matchup angles, pace, revenge)..." style="flex: 1; min-width: 240px; background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 7px; padding: 10px 14px; font-size: 0.9rem;" required />
             <button type="submit" id="gemini-send-btn" class="primary-button" style="padding: 10px 18px; font-weight: 800;">
-                Ask Gemini Argon →
+                Ask All Models →
             </button>
         </form>
     </section>
@@ -457,6 +483,47 @@
 </div>
 
 <script>
+const MODEL_LABELS = {
+    all: 'All Models at Once',
+    gemini: 'Gemini 4 Argon',
+    openai: 'OpenAI GPT-5.4',
+    claude: 'Claude Opus',
+    gpt_oss: 'GPT-OSS 120B'
+};
+
+const MODEL_BADGES = {
+    gemini: { icon: '🔷', label: 'Gemini 4 Argon', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' },
+    openai: { icon: '🟢', label: 'OpenAI GPT-5.4', bg: 'rgba(6,78,59,0.35)', border: 'rgba(16,185,129,0.4)', color: '#6ee7b7' },
+    claude: { icon: '🟣', label: 'Claude Opus', bg: 'rgba(88,28,135,0.35)', border: 'rgba(168,85,247,0.4)', color: '#d8b4fe' },
+    gpt_oss: { icon: '⭐', label: 'GPT-OSS 120B', bg: 'rgba(120,53,15,0.35)', border: 'rgba(245,158,11,0.4)', color: '#fcd34d' }
+};
+
+function selectConversationModel(modelKey, scrollToSection) {
+    const hidden = document.getElementById('selected-model-input');
+    const input = document.getElementById('gemini-question-input');
+    const btn = document.getElementById('gemini-send-btn');
+    if (hidden) hidden.value = modelKey;
+    document.querySelectorAll('.model-target-pill').forEach(pill => {
+        const isSel = pill.getAttribute('data-model') === modelKey;
+        pill.style.background = isSel ? '#2563eb' : 'rgba(15, 23, 42, 0.85)';
+        pill.style.color = isSel ? '#fff' : '#cbd5e1';
+        pill.style.borderColor = isSel ? '#3b82f6' : '#334155';
+        pill.style.fontWeight = isSel ? '800' : '700';
+    });
+    const label = MODEL_LABELS[modelKey] || 'Selected Model';
+    if (input) {
+        input.placeholder = `Ask or explain something to ${label} (injuries, matchup angles, pace, revenge)...`;
+    }
+    if (btn && !btn.disabled) {
+        btn.textContent = modelKey === 'all' ? 'Ask All Models →' : `Ask ${label} →`;
+    }
+    if (scrollToSection) {
+        const sec = document.getElementById('handicap-conversation-section');
+        if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (input) setTimeout(() => input.focus(), 300);
+    }
+}
+
 function getCsrfToken() {
     const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
     if (input) return input.value;
@@ -464,17 +531,20 @@ function getCsrfToken() {
     return m ? m[1] : '';
 }
 
-async function sendGeminiQuestion(ev) {
+async function sendModelQuestion(ev) {
     ev.preventDefault();
     const input = document.getElementById('gemini-question-input');
+    const modelInput = document.getElementById('selected-model-input');
     const btn = document.getElementById('gemini-send-btn');
     const historyBox = document.getElementById('gemini-chat-history');
     const emptyEl = document.getElementById('gemini-chat-empty');
     const question = (input.value || '').trim();
+    const selectedModel = (modelInput && modelInput.value) || 'all';
     if (!question) return false;
 
+    const label = MODEL_LABELS[selectedModel] || 'Models';
     btn.disabled = true;
-    btn.textContent = '⏳ Asking Gemini Argon...';
+    btn.textContent = `⏳ Talking to ${label}...`;
     try {
         const resp = await fetch('{% url "continue_vsin_pick_conversation" pick.mid %}', {
             method: 'POST',
@@ -483,7 +553,7 @@ async function sendGeminiQuestion(ev) {
                 'Accept': 'application/json',
                 'X-CSRFToken': getCsrfToken()
             },
-            body: JSON.stringify({ message: question })
+            body: JSON.stringify({ message: question, provider: selectedModel })
         });
         const data = await resp.json();
         if (data.ok) {
@@ -492,18 +562,23 @@ async function sendGeminiQuestion(ev) {
             historyBox.innerHTML = '';
             (data.history || []).forEach(turn => {
                 const div = document.createElement('div');
-                const isGem = turn.role === 'gemini';
-                div.style.cssText = `background:${isGem ? 'rgba(30,58,138,0.35)' : 'rgba(15,23,42,0.85)'};border:1px solid ${isGem ? 'rgba(59,130,246,0.4)' : 'rgba(255,255,255,0.08)'};border-radius:8px;padding:10px 14px;`;
-                div.innerHTML = `<div style="font-size:0.75rem;font-weight:800;color:${isGem ? '#93c5fd' : '#cbd5e1'};margin-bottom:4px;">${isGem ? '🔷 Gemini 4 Argon' : '👤 ' + (turn.author || 'You')} <span style="color:#64748b;font-weight:500;margin-left:6px;">${turn.created_at || ''}</span></div><div style="font-size:0.9rem;color:#f1f5f9;white-space:pre-wrap;line-height:1.5;"></div>`;
+                const isUser = turn.role === 'user';
+                const badge = MODEL_BADGES[turn.role] || { icon: '🤖', label: turn.author || 'AI Model', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' };
+                div.style.cssText = `background:${isUser ? 'rgba(15,23,42,0.85)' : badge.bg};border:1px solid ${isUser ? 'rgba(255,255,255,0.08)' : badge.border};border-radius:8px;padding:10px 14px;`;
+                const headerText = isUser ? ('👤 ' + (turn.author || 'You')) : (`${badge.icon} ${turn.author || badge.label}`);
+                div.innerHTML = `<div style="font-size:0.75rem;font-weight:800;color:${isUser ? '#cbd5e1' : badge.color};margin-bottom:4px;"><span></span> <span style="color:#64748b;font-weight:500;margin-left:6px;">${turn.created_at || ''}</span></div><div style="font-size:0.9rem;color:#f1f5f9;white-space:pre-wrap;line-height:1.5;"></div>`;
+                div.firstChild.firstChild.textContent = headerText;
                 div.lastChild.textContent = turn.text;
                 historyBox.appendChild(div);
             });
+        } else if (data.error) {
+            alert(data.error);
         }
     } catch (err) {
-        alert('Error contacting Gemini Argon: ' + err.message);
+        alert('Error contacting models: ' + err.message);
     } finally {
         btn.disabled = false;
-        btn.textContent = 'Ask Gemini Argon →';
+        btn.textContent = selectedModel === 'all' ? 'Ask All Models →' : `Ask ${label} →`;
     }
     return false;
 }

@@ -15,8 +15,8 @@ sicscore_picks.py + monitor_chao.py:
    context into the AI prompt so the AI score decides how good the play is.
 4. Includes any other VSiN cappers who like another play in that same game (`sports_data_id`),
    without requiring those other cappers' plays to be graded by OpenAI.
-5. Posts a summary Block Kit card for each JD pick to `#vsin-nhl-ai-sorted` (`C0C5KRJ2SGK`) with 3 CTA buttons:
-   - Button 1: `💬 View Analysis & Talk to Gemini Argon` (`/betsy/vsin/<mid>/analysis/#handicap-conversation-section`)
+5. Posts a summary Block Kit card for each JD pick to `#vsin-nhl-ai-sorted` (`C0C5KRJ2SGK`) with 2 CTA buttons:
+   - Button 1: `💬 Read Analysis & Continue Talking to Models` (`/betsy/vsin/<mid>/analysis/#handicap-conversation-section`)
    - Button 2: `🐶 Add to Underdog` (`/betsy/underdog-bet/<mid>/`)
 6. Grades JD's picks (and VSiN specialists) immediately throughout the night as games finish
    (instead of waiting until the next morning), marking sub-4.0 AI plays (`< 4.0`) as Fades
@@ -978,8 +978,8 @@ def build_jd_pick_alert_message(
 ) -> str:
     """
     Formats a single JD pick as a Betsy Block Kit alert payload string for
-    `post_slack.py --alert` with CTA buttons:
-    1. View Analysis & Talk to Gemini Argon (`url:`)
+    `post_slack.py --alert` with the 2 required CTA buttons:
+    1. Read Analysis & Continue Talking to Models (`url:`)
     2. Add to Underdog (`underdog_url:`)
     Plus includes any other VSiN cappers who like another play in that game (`vsin:`).
     """
@@ -1053,7 +1053,13 @@ def build_jd_pick_alert_message(
         comments_parts.append(f"Injury Note: {extra_meta['injury_note'][:160]}")
 
     mid = pick_item["mid"]
+    sports_data_id = game.get("id") or pick_item.get("sports_data_id")
     analysis_url = f"{base_url}/betsy/vsin/{mid}/analysis/#handicap-conversation-section"
+    bovada_url = (
+        f"{base_url}/betsy/bovada-bet/{sports_data_id}/?stake=250"
+        if sports_data_id
+        else "https://www.bovada.lv/sports/hockey/nhl?stake=250"
+    )
     underdog_url = f"{base_url}/betsy/underdog-bet/{mid}/"
 
     head_parts = ["🏒 JD OFFICIAL PLAY:"]
@@ -1077,6 +1083,7 @@ def build_jd_pick_alert_message(
     if pick_item.get("ai_summary"):
         msg_parts.append(f"ai_summary: {pick_item['ai_summary'].strip()}")
     msg_parts.append(f"url: {analysis_url}")
+    msg_parts.append(f"bovada_url: {bovada_url}")
     msg_parts.append(f"underdog_url: {underdog_url}")
 
     return " ".join(part for part in msg_parts if part).strip()
@@ -1106,7 +1113,7 @@ def format_jd_ranked_summary_message(
     - Confidence Booster banner when all recommended picks won or when Recommended + Sub-4.0 Fades are performing well,
     - Other VSiN cappers in each game,
     - 3-Star, 2u SOG Parlay, and Injury-Adjusted AI tags,
-    - Direct links for View Analysis / Talk to Gemini Argon and Add to Underdog.
+    - Direct links for Read Analysis & Continue Talking to Models and Add to Underdog.
     """
     extra_by_mid = extra_by_mid or {}
     ranked = sorted(picks, key=compute_jd_rank_key, reverse=True)
@@ -1180,7 +1187,13 @@ def format_jd_ranked_summary_message(
             c_list = ", ".join(f"*{c['capper']}* ({c['pick_text']})" for c in other_cappers[:3])
             other_line = f"\n   • 🎯 *Other VSiN Cappers in Game:* {c_list}"
 
+        sports_data_id = game.get("id") or p.get("sports_data_id")
         analysis_link = f"{base_url}/betsy/vsin/{mid}/analysis/#handicap-conversation-section"
+        bovada_link = (
+            f"{base_url}/betsy/bovada-bet/{sports_data_id}/?stake=250"
+            if sports_data_id
+            else "https://www.bovada.lv/sports/hockey/nhl?stake=250"
+        )
         underdog_link = f"{base_url}/betsy/underdog-bet/{mid}/"
 
         lines.append(f"{medal} *#{idx}: {pick_text}* _({away} @ {home})_ — {status_badge}")
@@ -1188,7 +1201,7 @@ def format_jd_ranked_summary_message(
             f"   • 🤖 *Gemini 4 Argon:* {gem_str} | *OpenAI:* `{oai_str}` | *Composite:* `{avg_str}`{inj_str}"
         )
         lines.append(
-            f"   • 🔗 <{analysis_link}|💬 Talk to Gemini Argon>  |  <{underdog_link}|🐶 Add to Underdog>{other_line}"
+            f"   • 🔗 <{analysis_link}|💬 Read Analysis & Continue Talking to Models>  |  <{bovada_link}|🎰 Bet $250 on Bovada>  |  <{underdog_link}|🐶 Add to Underdog>{other_line}"
         )
         lines.append("")
 

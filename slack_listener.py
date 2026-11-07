@@ -19,17 +19,17 @@ REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 ANALYSIS_PROVIDERS = {
     "openai": {
         "script_dir": "openai",
-        "script_name": "openai-business.sh",
+        "script_name": "openai-business-v2.sh",
         "label": "OpenAI",
     },
     "gemini": {
         "script_dir": "gemini",
-        "script_name": "gemini3-free.sh",
+        "script_name": "gemini3-free-v2.sh",
         "label": "Gemini",
     },
     "claude": {
         "script_dir": "claude",
-        "script_name": "claude-agy.sh",
+        "script_name": "claude-agy-v2.sh",
         "label": "Claude",
     },
 }
@@ -136,21 +136,21 @@ socket_client = SocketModeClient(app_token=APP_TOKEN, web_client=web_client)
 ANALYSIS_JOBS = {
     "openai": {
         "script_dir": "openai",
-        "script_name": "openai-business.sh",
+        "script_name": "openai-business-v2.sh",
         "label": "OpenAI",
         "timeout_env": "OPENAI_ANALYSIS_TIMEOUT",
         "timeout": 900,
     },
     "gemini": {
         "script_dir": "gemini",
-        "script_name": "gemini3-free.sh",
+        "script_name": "gemini3-free-v2.sh",
         "label": "Gemini",
         "timeout_env": "GEMINI_ANALYSIS_TIMEOUT",
         "timeout": 1800,
     },
     "claude": {
         "script_dir": "claude",
-        "script_name": "claude-agy.sh",
+        "script_name": "claude-agy-v2.sh",
         "label": "Claude",
         "timeout_env": "CLAUDE_ANALYSIS_TIMEOUT",
         "timeout": 1800,
@@ -308,7 +308,7 @@ def refresh_splits_for_game(gameid, sport_name):
             print(f"Error running mdconvert.py: {e}")
 
 def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
-    from splits_helper import generate_game_splits_context
+    from fundamental_knn_helper import generate_game_fundamental_knn_context
 
     gameid_text = str(gameid or "")
     if len(gameid_text) >= 8 and gameid_text[:8].isdigit():
@@ -320,7 +320,7 @@ def create_minimal_md_for_game(pick_text, gameid, sport_name, mid):
     conn.autocommit = True
     try:
         cursor = conn.cursor()
-        return generate_game_splits_context(
+        return generate_game_fundamental_knn_context(
             cursor,
             gameid_text,
             date_str,

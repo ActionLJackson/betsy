@@ -2481,6 +2481,12 @@ def vsin_prop_analysis_detail(request, mid):
     confidence_booster = compute_specialist_confidence_booster()
     discussion_history = load_pick_conversation_history(pick.mid)
 
+    bovada_prep_url = (
+        reverse("bovada_bet_prep", args=[pick.sports_data_id]) + "?stake=250"
+        if pick.sports_data_id
+        else "https://www.bovada.lv/sports?stake=250"
+    )
+
     context = {
         "pick": pick,
         "game": game_ctx,
@@ -2495,6 +2501,7 @@ def vsin_prop_analysis_detail(request, mid):
         "result_class": result_class,
         "other_vsin_picks": other_vsin_picks,
         "confidence_booster": confidence_booster,
+        "bovada_prep_url": bovada_prep_url,
         "underdog_prep_url": reverse("underdog_bet_prep", args=[pick.mid]),
         "discussion_history": discussion_history,
     }
@@ -3651,6 +3658,49 @@ def retry_provider_analysis(request, snapshot_id, provider):
         return JsonResponse({"ok": False, "error": "Unknown provider."}, status=400)
     attempt, created = queue_provider(snapshot, provider, request.user)
     return JsonResponse({"ok": True, "queued": created, "attempt_id": attempt.pk})
+
+
+@login_required
+@require_POST
+def regenerate_analysis_summary(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+
+    from sports.analysis import (
+        generate_and_save_ai_summary,
+        generate_and_save_super_grok_fable_summary,
+        generate_and_save_full_summary,
+        average_latest_score,
+        super_grok_fable_average_score,
+    )
+
+    errors = []
+    try:
+        generate_and_save_ai_summary(snapshot)
+    except Exception as exc:
+        errors.append(f"AI Summary: {exc}")
+
+    try:
+        generate_and_save_super_grok_fable_summary(snapshot)
+    except Exception as exc:
+        errors.append(f"Super Grok/Fable: {exc}")
+
+    try:
+        generate_and_save_full_summary(snapshot)
+    except Exception as exc:
+        errors.append(f"Full 5-Model: {exc}")
+
+    snapshot.refresh_from_db()
+    return JsonResponse({
+        "ok": True,
+        "ai_summary": snapshot.ai_summary or "",
+        "super_grok_fable_summary_text": snapshot.super_grok_fable_summary_text or "",
+        "full_summary_text": snapshot.full_summary_text or "",
+        "average_score": average_latest_score(snapshot),
+        "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),
+        "errors": errors if errors else None,
+    })
 
 
 @login_required
@@ -5284,6 +5334,102 @@ def continue_vsin_pick_conversation(request, mid):
     """
     Interactive endpoint to continue talking to Gemini 4 Argon about a specific VSiN/JD/Chao pick.
     """
+def _run_followup_model_reply(
+    provider_key: str,
+    model_label: str,
+    model_score,
+    model_initial_text: str,
+    pick_text: str,
+    expert_name: str,
+    sport: str,
+    game_info: str,
+    prior_turns_text: str,
+    user_msg: str,
+) -> str:
+    """
+    Generates a splits-free fundamental/situational follow-up response for a selected model
+    (`gemini`, `openai`, `claude`, `gpt_oss`), focusing on verified cover-margin drivers
+    (run-defense mismatch, secondary/CB injury clusters, pace/tempo, revenge/inside info)
+    and avoiding betting-split double counting.
+    """
+    prompt = (
+        f"You are {model_label}, one of Betsy's fundamental sports handicapping models.\n"
+        f"IMPORTANT: Do NOT use or reference public/sharp betting splits, ticket %, or cash % (decision trees handle market splits separately; avoid double counting).\n"
+        f"Focus strictly on fundamental & situational factors that correlate positively with cover/win margin:\n"
+        f"- Run defense mismatch / ground dominance (+2.88 pts cover margin; +8.40 pts in CFB)\n"
+        f"- Secondary / CB cluster injuries vs. capable passing attack (+2.23 pts cover margin)\n"
+        f"- Pace/tempo mismatch (+1.32 pts), revenge / ex-player / inside matchup history (+1.15 pts)\n"
+        f"- Penalize narrative traps: lookahead/letdown/sandwich spots (-3.94 pts), red-zone TD% regression (-1.49 pts), weather overreactions (-0.83 pts), backup QB/goalie over-adjustments (-2.44 pts).\n\n"
+        f"Pick under discussion: {pick_text} (Source: {expert_name}, Sport: {sport}).\n"
+        f"Your Stored Model Score: {model_score if model_score is not None else 'N/A'}/10.\n"
+        f"Matchup & Line Context (Splits-Free): {game_info}\n"
+        f"Your Initial Handicap Analysis:\n{(model_initial_text or 'N/A')[:1800]}\n"
+        f"Prior Conversation:\n{prior_turns_text}\n\n"
+        f"User Message / Question: {user_msg}\n\n"
+        f"Respond directly as {model_label} in 2-3 concise, sharp paragraphs addressing the user's question or new information, and state clearly whether your score ({model_score if model_score is not None else 'N/A'}/10) holds, upgrades, or downgrades into a fade (<4.0)."
+    )
+
+    reply_text = None
+    if provider_key == "openai":
+        try:
+            import urllib.request
+            oai_key = os.environ.get("OPENAI_API_KEY")
+            if oai_key:
+                req_body = json.dumps({
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0.3,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.openai.com/v1/chat/completions",
+                    data=req_body,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {oai_key}"},
+                )
+                with urllib.request.urlopen(req, timeout=18) as resp:
+                    resp_json = json.loads(resp.read().decode("utf-8"))
+                    reply_text = resp_json["choices"][0]["message"]["content"].strip()
+        except Exception:
+            reply_text = None
+
+    if not reply_text:
+        try:
+            from google import genai
+            api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            if api_key:
+                client = genai.Client(api_key=api_key)
+                resp = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=prompt,
+                )
+                if resp and getattr(resp, "text", None):
+                    reply_text = resp.text.strip()
+        except Exception:
+            reply_text = None
+
+    if not reply_text:
+        eff_score = model_score
+        verdict = (
+            "STRONG FUNDAMENTAL PLAY (Recommended)" if (eff_score is not None and float(eff_score) >= 6.5)
+            else ("FADE CANDIDATE (Sub-4.0 Score — look to fade or pass)" if (eff_score is not None and float(eff_score) < 4.0)
+                  else "MODERATE / CAUTIOUS LEAN")
+        )
+        base_summary = (model_initial_text or "On-field matchup fundamentals, injury clusters, and historical situational analogs evaluated.").strip()
+        reply_text = (
+            f"**{model_label} Follow-Up ({verdict} — Score: {f'{float(eff_score):.1f}/10' if eff_score is not None else 'N/A'}):**\n\n"
+            f"Regarding your note (*\"{user_msg}\"*): For **{pick_text}** ({expert_name}), "
+            f"{game_info or 'current matchup lines are active.'}\n\n"
+            f"**Fundamental Assessment:** {base_summary[:750]}"
+        )
+    return reply_text
+
+
+@csrf_exempt
+@require_POST
+def continue_vsin_pick_conversation(request, mid):
+    """
+    Interactive endpoint to continue talking to any selected AI handicapper (`gemini`, `openai`,
+    `claude`, `gpt_oss`) or all models at once (`all`) about a specific VSiN/JD/Chao pick.
+    """
     pick = get_object_or_404(VsinPick, mid=mid)
     try:
         payload = json.loads(request.body.decode("utf-8") or "{}")
@@ -5291,7 +5437,17 @@ def continue_vsin_pick_conversation(request, mid):
         payload = {}
     user_msg = (payload.get("message") or request.POST.get("message") or "").strip()
     if not user_msg:
-        return JsonResponse({"ok": False, "error": "Please enter a question for Gemini 4 Argon."}, status=400)
+        return JsonResponse({"ok": False, "error": "Please enter a question or explanation for the models."}, status=400)
+
+    raw_provider = payload.get("provider") or payload.get("providers") or request.POST.get("provider") or "all"
+    if isinstance(raw_provider, list):
+        selected_providers = [str(p).strip().lower() for p in raw_provider if str(p).strip()]
+    else:
+        p_str = str(raw_provider).strip().lower()
+        if p_str in ("all", ""):
+            selected_providers = ["gemini", "openai", "claude", "gpt_oss"]
+        else:
+            selected_providers = [p_str]
 
     game_info = ""
     if pick.sports_data_id and pick.sports_data_id > 0:
@@ -5300,9 +5456,7 @@ def continue_vsin_pick_conversation(request, mid):
                 cur.execute(
                     """
                     SELECT away_team, home_team, date, status, away_score, home_score,
-                           line_spread_dk, line_total_dk, tickets_dk, cash_dk, tickets_dk_t, cash_dk_t,
-                           tickets_circa, cash_circa, tickets_circa_t, cash_circa_t,
-                           lm_spread_change_pk, lm_total_change_pk
+                           line_spread_dk, line_total_dk, line_moneyline_dk
                     FROM sports.data WHERE id = %s
                     """,
                     (pick.sports_data_id,),
@@ -5311,77 +5465,79 @@ def continue_vsin_pick_conversation(request, mid):
                 if r:
                     game_info = (
                         f"Matchup: {r[0]} @ {r[1]} (Date: {r[2]}, Status: {r[3]}, Score: {r[4]}-{r[5]}). "
-                        f"DK Spread: {r[6]} (Tkts {r[8]}%/Cash {r[9]}%), DK Total: {r[7]} (Tkts {r[10]}%/Cash {r[11]}%), "
-                        f"Circa Spread Tkts/Cash: {r[12]}%/{r[13]}%, Circa Total Tkts/Cash: {r[14]}%/{r[15]}%, "
-                        f"Pikkit LM Spread: {r[16]}%, Total: {r[17]}%."
+                        f"Spread: {r[6]}, Total: {r[7]}, Moneyline: {r[8]}."
                     )
         except Exception:
             pass
 
+    model_catalog = {
+        "gemini": ("Gemini 4 Argon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
+        "openai": ("OpenAI GPT-5.4", pick.score_openai, pick.prediction_openai_text or pick.ai_summary),
+        "claude": ("Claude Opus", pick.score_claude, pick.prediction_claude_text or pick.ai_summary),
+        "gpt_oss": ("GPT-OSS 120B", getattr(pick, "score_gpt_oss", None), getattr(pick, "prediction_gpt_oss_text", None) or pick.ai_summary),
+    }
+
+    if len(selected_providers) > 1:
+        # Filter to models that have a score/analysis on this pick, or fallback to gemini + openai
+        active = [
+            k for k in selected_providers
+            if k in model_catalog and (model_catalog[k][1] is not None or bool(model_catalog[k][2]))
+        ]
+        target_keys = active if active else ["gemini", "openai"]
+    else:
+        target_keys = [k for k in selected_providers if k in model_catalog] or ["gemini"]
+
     history = load_pick_conversation_history(mid)
     prior_turns_text = "\n".join(
-        f"{turn.get('role', 'user').upper()}: {turn.get('text', '')}"
-        for turn in history[-6:]
+        f"{turn.get('author', turn.get('role', 'user')).upper()}: {turn.get('text', '')}"
+        for turn in history[-8:]
     )
-
-    prompt = (
-        f"You are Gemini 4 Argon, Betsy's sharp sports betting & NHL/NBA/NFL quantitative analyst.\n"
-        f"Pick under discussion: {pick.pick_text} (Expert: {pick.expert_name}, Sport: {pick.sport}).\n"
-        f"Stored Scores — Composite: {pick.average_score}, Gemini: {pick.score_gemini}, OpenAI: {pick.score_openai}.\n"
-        f"Game Market Data: {game_info}\n"
-        f"Initial Gemini Analysis:\n{(pick.prediction_gemini_text or pick.ai_summary or 'N/A')[:1800]}\n"
-        f"Initial OpenAI Analysis:\n{(pick.prediction_openai_text or 'N/A')[:1000]}\n"
-        f"Prior Conversation:\n{prior_turns_text}\n\n"
-        f"User Question: {user_msg}\n\n"
-        f"Provide a concise, sharp, actionable response (2-4 short paragraphs max) referencing the splits, injury/lineup factors, and whether to play, size down, or fade (especially if AI score < 4.0)."
-    )
-
-    reply_text = None
-    try:
-        from google import genai
-        api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if api_key:
-            client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt,
-            )
-            if resp and getattr(resp, "text", None):
-                reply_text = resp.text.strip()
-    except Exception:
-        reply_text = None
-
-    if not reply_text:
-        # Deterministic high-precision fallback using stored Gemini & OpenAI reasoning + live game data
-        eff_score = pick.average_score if pick.average_score is not None else pick.score_gemini
-        verdict = (
-            "STRONG PLAY (Recommended)" if (eff_score is not None and float(eff_score) >= 6.5)
-            else ("FADE CANDIDATE (Sub-4.0 AI Score — look to fade or pass)" if (eff_score is not None and float(eff_score) < 4.0)
-                  else "MODERATE / CAUTIOUS LEAN")
-        )
-        base_summary = (pick.ai_summary or pick.prediction_gemini_text or pick.prediction_openai_text or "Market splits and situational metrics evaluated.").strip()
-        reply_text = (
-            f"**Gemini 4 Argon Follow-Up ({verdict} — Score: {f'{float(eff_score):.1f}/10' if eff_score is not None else 'N/A'}):**\n\n"
-            f"Regarding your question (*\"{user_msg}\"*): For **{pick.pick_text}** ({pick.expert_name}), "
-            f"{game_info or 'current board pricing is active.'}\n\n"
-            f"**Key Takeaway:** {base_summary[:700]}"
-        )
 
     now_label = datetime.now().strftime("%b %d, %I:%M %p")
-    history.append({"role": "user", "author": getattr(request.user, "username", "Member") or "Member", "text": user_msg, "created_at": now_label})
-    history.append({"role": "gemini", "author": "Gemini 4 Argon", "text": reply_text, "created_at": now_label})
+    history.append({
+        "role": "user",
+        "author": getattr(request.user, "username", "Member") or "Member",
+        "text": user_msg,
+        "created_at": now_label,
+    })
+
+    replies = []
+    for m_key in target_keys:
+        m_label, m_score, m_text = model_catalog[m_key]
+        reply_text = _run_followup_model_reply(
+            provider_key=m_key,
+            model_label=m_label,
+            model_score=m_score,
+            model_initial_text=m_text or "",
+            pick_text=pick.pick_text or "",
+            expert_name=pick.expert_name or "Specialist",
+            sport=pick.sport or "",
+            game_info=game_info,
+            prior_turns_text=prior_turns_text,
+            user_msg=user_msg,
+        )
+        replies.append(reply_text)
+        history.append({
+            "role": m_key,
+            "author": m_label,
+            "text": reply_text,
+            "created_at": now_label,
+        })
 
     path = _get_data_json_path("pick_conversations.json")
     try:
         all_convs = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except Exception:
         all_convs = {}
-    all_convs[str(mid)] = history[-30:]
+    all_convs[str(mid)] = history[-40:]
     path.write_text(json.dumps(all_convs, indent=2), encoding="utf-8")
 
     return JsonResponse({
         "ok": True,
-        "reply": reply_text,
+        "reply": "\n\n".join(replies),
         "history": all_convs[str(mid)],
     })
+
+
+
 

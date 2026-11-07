@@ -5,77 +5,79 @@
 
 {% block extra_head %}
 <style>
-.vsin-badge {
-    display: inline-block;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    vertical-align: middle;
-}
-.vsin-badge-win {
-    background: rgba(16, 185, 129, 0.2);
-    color: #34d399;
-    border: 1px solid rgba(16, 185, 129, 0.5);
-}
-.vsin-badge-loss {
-    background: rgba(239, 68, 68, 0.2);
-    color: #f87171;
-    border: 1px solid rgba(239, 68, 68, 0.5);
-}
-.vsin-badge-push {
-    background: rgba(234, 179, 8, 0.2);
-    color: #facc15;
-    border: 1px solid rgba(234, 179, 8, 0.5);
-}
-.vsin-badge-pending {
-    background: rgba(100, 116, 139, 0.2);
-    color: #94a3b8;
-    border: 1px solid #475569;
-}
-.vsin-badge-pending-covering {
-    background: rgba(16, 185, 129, 0.2);
-    color: #34d399;
-    border: 1px solid rgba(16, 185, 129, 0.5);
-}
-.vsin-badge-pending-failing {
-    background: rgba(239, 68, 68, 0.2);
-    color: #f87171;
-    border: 1px solid rgba(239, 68, 68, 0.5);
-}
-.vsin-badge-pending-neutral {
-    background: rgba(148, 163, 184, 0.2);
-    color: #cbd5e1;
-    border: 1px solid rgba(148, 163, 184, 0.4);
-}
-.final-score-banner {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    margin: 0.45rem 0 0.65rem;
-    flex-wrap: wrap;
-}
+    .vsin-badge {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        vertical-align: middle;
+    }
+
+    .vsin-badge-win {
+        background: rgba(16, 185, 129, 0.2);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.5);
+    }
+
+    .vsin-badge-loss {
+        background: rgba(239, 68, 68, 0.2);
+        color: #f87171;
+        border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+
+    .vsin-badge-push {
+        background: rgba(234, 179, 8, 0.2);
+        color: #facc15;
+        border: 1px solid rgba(234, 179, 8, 0.5);
+    }
+
+    .vsin-badge-pending {
+        background: rgba(100, 116, 139, 0.2);
+        color: #94a3b8;
+        border: 1px solid #475569;
+    }
+
+    .vsin-badge-pending-covering {
+        background: rgba(16, 185, 129, 0.2);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.5);
+    }
+
+    .vsin-badge-pending-failing {
+        background: rgba(239, 68, 68, 0.2);
+        color: #f87171;
+        border: 1px solid rgba(239, 68, 68, 0.5);
+    }
+
+    .vsin-badge-pending-neutral {
+        background: rgba(148, 163, 184, 0.2);
+        color: #cbd5e1;
+        border: 1px solid rgba(148, 163, 184, 0.4);
+    }
+
+    .final-score-banner {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        margin: 0.45rem 0 0.65rem;
+        flex-wrap: wrap;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
-<div
-    class="analysis-detail"
-    data-analysis-detail
-    data-snapshot-id="{{ snapshot.id }}"
-    data-market="{{ snapshot.market }}"
-    data-pick="{{ snapshot.pick }}"
-    data-sports-data-id="{{ snapshot.sports_data_id }}"
-    data-follow-latest="{{ follow_latest|yesno:'true,false' }}"
+<div class="analysis-detail" data-analysis-detail data-snapshot-id="{{ snapshot.id }}"
+    data-market="{{ snapshot.market }}" data-pick="{{ snapshot.pick }}"
+    data-sports-data-id="{{ snapshot.sports_data_id }}" data-follow-latest="{{ follow_latest|yesno:'true,false' }}"
     data-status-url="{% if snapshot.id %}{% url 'analysis_status' snapshot.id %}{% endif %}"
     data-run-all-url="{{ run_all_url }}"
     data-refresh-url="{% if snapshot.id %}{% url 'refresh_game_data' snapshot.id %}{% endif %}"
-    data-poll-interval="2500"
-    data-is-admin="{% if is_admin or raw_is_admin %}true{% else %}false{% endif %}"
->
-    <div class="detail-breadcrumb"><a href="{% url 'board' %}">Market Board</a><span>/</span><span>Shared Analysis</span></div>
+    data-poll-interval="2500" data-is-admin="{% if is_admin or raw_is_admin %}true{% else %}false{% endif %}">
+    <div class="detail-breadcrumb"><a href="{% url 'board' %}">Market Board</a><span>/</span><span>Shared
+            Analysis</span></div>
 
     <header class="detail-header">
         <div>
@@ -86,14 +88,18 @@
                 <span class="pill">{{ snapshot.get_market_display }}</span>
             </div>
             <h1>{{ game.away_team }} <span>@</span> {{ game.home_team }}</h1>
-            <div class="final-score-banner" data-final-score-banner style="{% if not final_result or not final_result.score_display %}display: none;{% endif %}">
-                <span data-final-status-pill class="pill" style="font-weight: 800; font-size: 0.78rem; background: {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.2){% else %}rgba(245, 158, 11, 0.2){% endif %}; color: {% if final_result and final_result.is_final %}#60a5fa{% else %}#fbbf24{% endif %}; border: 1px solid {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.4){% else %}rgba(245, 158, 11, 0.4){% endif %};">
+            <div class="final-score-banner" data-final-score-banner
+                style="{% if not final_result or not final_result.score_display %}display: none;{% endif %}">
+                <span data-final-status-pill class="pill"
+                    style="font-weight: 800; font-size: 0.78rem; background: {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.2){% else %}rgba(245, 158, 11, 0.2){% endif %}; color: {% if final_result and final_result.is_final %}#60a5fa{% else %}#fbbf24{% endif %}; border: 1px solid {% if final_result and final_result.is_final %}rgba(59, 130, 246, 0.4){% else %}rgba(245, 158, 11, 0.4){% endif %};">
                     {% if final_result and final_result.is_final %}FINAL{% else %}IN PROGRESS{% endif %}
                 </span>
                 <span data-final-score-text style="font-size: 1.05rem; font-weight: 700; color: #f8fafc;">
                     {{ final_result.score_display|default:"" }}
                 </span>
-                <span data-final-result-badge class="vsin-badge vsin-badge-{{ final_result.result_class|default:'pending' }}" style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px; {% if not final_result or not final_result.result_label or final_result.result_label == 'PENDING' %}display: none;{% endif %}">
+                <span data-final-result-badge
+                    class="vsin-badge vsin-badge-{{ final_result.result_class|default:'pending' }}"
+                    style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px; {% if not final_result or not final_result.result_label or final_result.result_label == 'PENDING' %}display: none;{% endif %}">
                     {{ final_result.result_label|default:"" }}
                 </span>
             </div>
@@ -101,71 +107,74 @@
                 <span>Selected play</span>
                 <strong>{{ snapshot.selection_text }}</strong>
                 {% if selected_market.combined_gap_label %}
-                    <span class="gap-value detail-gap {% if selected_market.combined_gap > 0 %}gap-positive{% elif selected_market.combined_gap < 0 %}gap-negative{% endif %}">
-                        {{ selected_market.combined_gap_label }}
-                    </span>
+                <span
+                    class="gap-value detail-gap {% if selected_market.combined_gap > 0 %}gap-positive{% elif selected_market.combined_gap < 0 %}gap-negative{% endif %}">
+                    {{ selected_market.combined_gap_label }}
+                </span>
                 {% endif %}
                 {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
-                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.82rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 0.35rem;">
-                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
-                    </span>
+                <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
+                    style="font-size: 0.82rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 0.35rem;">
+                    {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){%
+                    endif %}
+                </span>
                 {% endif %}
             </div>
         </div>
         <div class="detail-actions" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
             {% if not is_public_paid %}
-            <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif %}>Refresh status</button>
-            <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif %}>Refresh market data</button>
+            <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif
+                %}>Refresh status</button>
+            <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif
+                %}>Refresh market data</button>
+            <button class="link-button" type="button" data-redo-summary {% if snapshot.id
+                %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %} {% if not snapshot.id
+                %}hidden{% endif %} title="Redo / Regenerate AI summaries from completed models">🔄 Redo
+                Summaries</button>
             {% endif %}
-            <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else %}Run all models{% endif %}</button>
+            <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else
+                %}Run all models{% endif %}</button>
             {% if is_public_paid %}
-            <a href="{% url 'public_glossary' %}" class="link-button" style="text-decoration: none; font-weight: 700;">📖 Glossary</a>
+            <a href="{% url 'public_glossary' %}" class="link-button"
+                style="text-decoration: none; font-weight: 700;">📖 Glossary</a>
             {% endif %}
             {% if not is_public_paid %}
-            <button
-                class="slack-post-button"
-                type="button"
-                data-post-slack-trigger
-                data-post-slack-url="{{ post_slack_url }}"
-                {% if not snapshot.ai_summary %}disabled{% endif %}
-            >📢 Post to #betsy</button>
+            <button class="slack-post-button" type="button" data-post-slack-trigger
+                data-post-slack-url="{{ post_slack_url }}" {% if not snapshot.ai_summary %}disabled{% endif %}>📢 Post
+                to #betsy</button>
             {% endif %}
-            <button class="danger-button" type="button" data-cancel-all {% if snapshot.id %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}"{% endif %} hidden>Cancel running models</button>
+            <button class="danger-button" type="button" data-cancel-all {% if snapshot.id
+                %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}" {% endif %} hidden>Cancel running
+                models</button>
 
             <!-- Admin Delete Actions -->
             {% if not is_public_paid and is_admin or not is_public_paid and raw_is_admin %}
-                {% if snapshot.id %}
-                    <button
-                        class="danger-button"
-                        type="button"
-                        id="btn-delete-snapshot"
-                        data-delete-snapshot
-                        data-delete-url="{{ delete_snapshot_url }}"
-                        style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
-                        title="Admin only: Permanently delete this analysis snapshot"
-                    >🗑️ Delete Snapshot</button>
-                {% endif %}
-                {% if live_in_play_analyses %}
-                    <button
-                        class="danger-button"
-                        type="button"
-                        id="btn-delete-live-in-play"
-                        data-delete-all-in-play
-                        data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
-                        style="background: rgba(225, 29, 72, 0.16); border: 1px solid rgba(225, 29, 72, 0.5); color: #fda4af; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
-                        title="Admin only: Delete all live in-play analyses for this game"
-                    >🗑️ Delete Live In-Play</button>
-                {% endif %}
+            {% if snapshot.id %}
+            <button class="danger-button" type="button" id="btn-delete-snapshot" data-delete-snapshot
+                data-delete-url="{{ delete_snapshot_url }}"
+                style="background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.5); color: #fca5a5; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
+                title="Admin only: Permanently delete this analysis snapshot">🗑️ Delete Snapshot</button>
+            {% endif %}
+            {% if live_in_play_analyses %}
+            <button class="danger-button" type="button" id="btn-delete-live-in-play" data-delete-all-in-play
+                data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
+                style="background: rgba(225, 29, 72, 0.16); border: 1px solid rgba(225, 29, 72, 0.5); color: #fda4af; font-size: 0.78rem; font-weight: 700; padding: 0.4rem 0.8rem; border-radius: 6px; cursor: pointer;"
+                title="Admin only: Delete all live in-play analyses for this game">🗑️ Delete Live In-Play</button>
+            {% endif %}
             {% endif %}
 
             {% if not is_public_paid %}
             <!-- Live In-Play Controls: Dropdown + Single Button (Hidden unless game is actually in-progress) -->
-            <div class="live-in-play-controls" id="live-in-play-controls" style="{% if not is_in_progress %}display: none;{% else %}display: inline-flex;{% endif %} align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
-                <select id="in-play-model-select" class="in-play-select" {% if deep_think_in_progress %}disabled{% endif %} style="background: rgba(15, 23, 42, 0.85); color: {% if deep_think_in_progress %}#94a3b8{% else %}#f8fafc{% endif %}; border: 1px solid {% if deep_think_in_progress %}#475569{% else %}rgba(168, 85, 247, 0.5){% endif %}; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: {% if deep_think_in_progress %}not-allowed{% else %}pointer{% endif %}; outline: none;">
+            <div class="live-in-play-controls" id="live-in-play-controls"
+                style="{% if not is_in_progress %}display: none;{% else %}display: inline-flex;{% endif %} align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
+                <select id="in-play-model-select" class="in-play-select" {% if deep_think_in_progress %}disabled{% endif
+                    %}
+                    style="background: rgba(15, 23, 42, 0.85); color: {% if deep_think_in_progress %}#94a3b8{% else %}#f8fafc{% endif %}; border: 1px solid {% if deep_think_in_progress %}#475569{% else %}rgba(168, 85, 247, 0.5){% endif %}; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: {% if deep_think_in_progress %}not-allowed{% else %}pointer{% endif %}; outline: none;">
                     {% if deep_think_in_progress %}
                     <option value="deep_think" selected>🧠 Gemini Deep Think (Running)</option>
                     {% endif %}
-                    <option value="claude_fable" {% if not deep_think_in_progress %}selected{% endif %}>🎭 Claude Fable 5.1 (Default)</option>
+                    <option value="claude_fable" {% if not deep_think_in_progress %}selected{% endif %}>🎭 Claude Fable
+                        5.1 (Default)</option>
                     <option value="gemini_38">🌟 Gemini 3.8</option>
                     <option value="gpt_sol_56">⚡ GPT Sol 5.6</option>
                     <option value="grok_46">🚀 Grok 4.6</option>
@@ -174,21 +183,18 @@
                     <option value="deep_think">🧠 Gemini Deep Think</option>
                     {% endif %}
                 </select>
-                <button
-                    class="primary-button in-play-button"
-                    type="button"
-                    id="btn-run-in-play"
-                    data-run-in-play
-                    data-run-in-play-url="{{ run_in_play_url }}"
-                    data-market="{{ snapshot.market }}"
-                    data-pick="{{ snapshot.pick }}"
-                    {% if deep_think_in_progress %}disabled{% endif %}
+                <button class="primary-button in-play-button" type="button" id="btn-run-in-play" data-run-in-play
+                    data-run-in-play-url="{{ run_in_play_url }}" data-market="{{ snapshot.market }}"
+                    data-pick="{{ snapshot.pick }}" {% if deep_think_in_progress %}disabled{% endif %}
                     style="{% if deep_think_in_progress %}background: #334155; border: 1px solid #475569; color: #94a3b8; cursor: not-allowed; opacity: 0.85; box-shadow: none;{% else %}background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; box-shadow: 0 0 12px rgba(147, 51, 234, 0.35);{% endif %}"
-                    title="{% if deep_think_in_progress %}Deep Think is currently in progress by the Shared system{% endif %}"
-                >{% if deep_think_in_progress %}🧠 Deep Think in progress (Shared system){% else %}⚡ Run with live in-play context{% endif %}</button>
+                    title="{% if deep_think_in_progress %}Deep Think is currently in progress by the Shared system{% endif %}">{%
+                    if deep_think_in_progress %}🧠 Deep Think in progress (Shared system){% else %}⚡ Run with live
+                    in-play context{% endif %}</button>
                 {% if deep_think_in_progress %}
-                <span id="deep-think-shared-badge" class="deep-think-shared-badge" style="font-size: 0.75rem; color: #cbd5e1; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(51, 65, 85, 0.6); border: 1px solid rgba(148, 163, 184, 0.3); padding: 0.25rem 0.5rem; border-radius: 4px;">
-                    <span class="spinner" style="width: 10px; height: 10px; border-width: 2px;" aria-hidden="true"></span>
+                <span id="deep-think-shared-badge" class="deep-think-shared-badge"
+                    style="font-size: 0.75rem; color: #cbd5e1; font-weight: 600; display: inline-flex; align-items: center; gap: 0.35rem; background: rgba(51, 65, 85, 0.6); border: 1px solid rgba(148, 163, 184, 0.3); padding: 0.25rem 0.5rem; border-radius: 4px;">
+                    <span class="spinner" style="width: 10px; height: 10px; border-width: 2px;"
+                        aria-hidden="true"></span>
                     Deep Think in progress by <strong>Shared system</strong>
                 </span>
                 {% endif %}
@@ -208,21 +214,40 @@
         </span>
     </div>
     {% if not is_public_paid %}
-    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %} style="flex-direction: column; gap: 0.65rem;">
-        {% if not follow_latest %}
-            <div style="display: flex; justify-content: space-between; gap: 1rem; width: 100%;">
-                <span>Viewing an archived snapshot.</span>
-                <a href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open latest shared analysis</a>
-            </div>
-        {% endif %}
-        <div class="snapshot-summary-box" data-main-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not ai_summary %}hidden{% endif %}>
+    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not
+        super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %}
+        style="flex-direction: column; gap: 0.65rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+            {% if not follow_latest %}
+            <span>Viewing an archived snapshot. <a
+                    href="{% url 'game_analysis_detail' snapshot.sports_data_id snapshot.market snapshot.pick %}">Open
+                    latest shared analysis</a></span>
+            {% else %}
+            <span
+                style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em;">AI
+                Synthesis Summaries</span>
+            {% endif %}
+            <button class="link-button" type="button" data-redo-summary {% if snapshot.id
+                %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %}
+                style="font-size: 0.78rem; padding: 0.2rem 0.5rem;"
+                title="Redo / Regenerate AI summaries from completed models">🔄 Redo Summaries</button>
+        </div>
+        <div class="snapshot-summary-box" data-main-summary-box
+            style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not ai_summary
+            %}hidden{% endif %}>
             <strong style="color: #60a5fa;">Summary:</strong> <span data-ai-summary>{{ ai_summary }}</span>
         </div>
-        <div class="snapshot-summary-box" data-super-grok-fable-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(242, 184, 75, 0.3); background: rgba(242, 184, 75, 0.04);" {% if not super_grok_fable_summary_text %}hidden{% endif %}>
-            <strong style="color: #ffd074;">⚡ Super Grok & Fable Summary (Claude Fable 5.1):</strong> <span data-super-grok-fable-summary>{{ super_grok_fable_summary_text }}</span>
+        <div class="snapshot-summary-box" data-super-grok-fable-summary-box
+            style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(242, 184, 75, 0.3); background: rgba(242, 184, 75, 0.04);"
+            {% if not super_grok_fable_summary_text %}hidden{% endif %}>
+            <strong style="color: #ffd074;">⚡ Super Grok & Fable Summary (Claude Fable 5.1):</strong> <span
+                data-super-grok-fable-summary>{{ super_grok_fable_summary_text }}</span>
         </div>
-        <div class="snapshot-summary-box" data-full-summary-box style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.04);" {% if not full_summary_text %}hidden{% endif %}>
-            <strong style="color: #c084fc;">🌟 Full 5-Model Synthesis (Gemini 3.8 High):</strong> <span data-full-summary>{{ full_summary_text }}</span>
+        <div class="snapshot-summary-box" data-full-summary-box
+            style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem; border-color: rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.04);"
+            {% if not full_summary_text %}hidden{% endif %}>
+            <strong style="color: #c084fc;">🌟 Full 5-Model Synthesis (Gemini 3.8 High):</strong> <span
+                data-full-summary>{{ full_summary_text }}</span>
         </div>
     </div>
     {% endif %}
@@ -235,24 +260,26 @@
             </div>
             <div class="section-meta">
                 {{ snapshot.get_second_half_deep_think_status_display }}
-                {% if snapshot.second_half_deep_think_profile %} via {{ snapshot.second_half_deep_think_profile }}{% endif %}
+                {% if snapshot.second_half_deep_think_profile %} via {{ snapshot.second_half_deep_think_profile }}{%
+                endif %}
             </div>
         </div>
         {% if snapshot.second_half_deep_think_error %}
-            <div class="model-error">{{ snapshot.second_half_deep_think_error }}</div>
+        <div class="model-error">{{ snapshot.second_half_deep_think_error }}</div>
         {% endif %}
         {% if snapshot.second_half_deep_think_text %}
-            <pre class="model-analysis-text">{{ snapshot.second_half_deep_think_text }}</pre>
+        <pre class="model-analysis-text">{{ snapshot.second_half_deep_think_text }}</pre>
         {% else %}
-            <div class="model-progress">
-                <span class="spinner" aria-hidden="true"></span>
-                <span>Deep Think analysis is in progress</span>
-            </div>
+        <div class="model-progress">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>Deep Think analysis is in progress</span>
+        </div>
         {% endif %}
         {% if snapshot.second_half_deep_think_chat_url %}
-            <div style="margin-top: 0.75rem;">
-                <a class="link-button" href="{{ snapshot.second_half_deep_think_chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
-            </div>
+        <div style="margin-top: 0.75rem;">
+            <a class="link-button" href="{{ snapshot.second_half_deep_think_chat_url }}" target="_blank"
+                rel="noopener">Open Gemini conversation</a>
+        </div>
         {% endif %}
     </section>
     {% endif %}
@@ -260,7 +287,8 @@
 
     {% if not is_public_paid %}
     <!-- Live In-Play Analysis Section -->
-    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not live_in_play_analyses %}style="display: none;"{% endif %}>
+    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not
+        live_in_play_analyses %}style="display: none;" {% endif %}>
         <div class="section-heading">
             <div>
                 <p class="eyebrow" style="color: #c084fc;">⚡ Live In-Play Handicapping</p>
@@ -269,83 +297,80 @@
             <div class="section-meta" style="display: flex; align-items: center; gap: 0.75rem;">
                 <span id="live-in-play-count">{{ live_in_play_analyses|length }} in-play run(s)</span>
                 {% if is_admin or raw_is_admin %}
-                    <button
-                        type="button"
-                        data-delete-all-in-play
-                        data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
-                        style="background: rgba(225, 29, 72, 0.15); border: 1px solid rgba(225, 29, 72, 0.4); color: #fda4af; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; cursor: pointer;"
-                        title="Admin: Delete all live in-play analyses for this game"
-                    >🗑️ Clear All In-Play</button>
+                <button type="button" data-delete-all-in-play data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
+                    style="background: rgba(225, 29, 72, 0.15); border: 1px solid rgba(225, 29, 72, 0.4); color: #fda4af; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; cursor: pointer;"
+                    title="Admin: Delete all live in-play analyses for this game">🗑️ Clear All In-Play</button>
                 {% endif %}
             </div>
         </div>
 
-        <div class="live-in-play-grid" id="live-in-play-container" style="display: flex; flex-direction: column; gap: 1rem;">
+        <div class="live-in-play-grid" id="live-in-play-container"
+            style="display: flex; flex-direction: column; gap: 1rem;">
             {% for item in live_in_play_analyses %}
-                <article class="live-in-play-card" data-live-analysis-id="{{ item.id }}" style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 8px; padding: 1rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.5rem;">
-                        <div style="display: flex; align-items: center; gap: 0.6rem;">
-                            <span class="pill" style="background: rgba(147, 51, 234, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 800;">
-                                {{ item.get_provider_display|default:item.provider }}
-                            </span>
-                            <span style="font-size: 0.82rem; font-weight: 700; color: #ffd074;">
-                                {{ item.live_score|default:"Live in-play" }}
-                            </span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 0.6rem;">
-                            <span class="model-status" style="text-transform: capitalize; font-size: 0.75rem;">
-                                {{ item.status }}
-                            </span>
-                            <span style="font-size: 0.75rem; color: var(--muted);">
-                                {{ item.created_at|date:"g:i A" }}
-                            </span>
-                            {% if is_admin or raw_is_admin %}
-                                <button
-                                    type="button"
-                                    data-delete-live-item
-                                    data-delete-item-url="{% url 'delete_live_in_play_item' item.id %}"
-                                    style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; cursor: pointer; margin-left: 0.2rem;"
-                                    title="Admin: Delete this in-play run"
-                                >🗑️</button>
-                            {% endif %}
-                        </div>
+            <article class="live-in-play-card" data-live-analysis-id="{{ item.id }}"
+                style="background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(168, 85, 247, 0.35); border-radius: 8px; padding: 1rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);">
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.5rem;">
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span class="pill"
+                            style="background: rgba(147, 51, 234, 0.25); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); font-weight: 800;">
+                            {{ item.get_provider_display|default:item.provider }}
+                        </span>
+                        <span style="font-size: 0.82rem; font-weight: 700; color: #ffd074;">
+                            {{ item.live_score|default:"Live in-play" }}
+                        </span>
                     </div>
+                    <div style="display: flex; align-items: center; gap: 0.6rem;">
+                        <span class="model-status" style="text-transform: capitalize; font-size: 0.75rem;">
+                            {{ item.status }}
+                        </span>
+                        <span style="font-size: 0.75rem; color: var(--muted);">
+                            {{ item.created_at|date:"g:i A" }}
+                        </span>
+                        {% if is_admin or raw_is_admin %}
+                        <button type="button" data-delete-live-item
+                            data-delete-item-url="{% url 'delete_live_in_play_item' item.id %}"
+                            style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; cursor: pointer; margin-left: 0.2rem;"
+                            title="Admin: Delete this in-play run">🗑️</button>
+                        {% endif %}
+                    </div>
+                </div>
 
-                    {% if item.status == "running" or item.status == "pending" %}
-                        <div class="model-progress" style="margin: 1rem 0;">
-                            <span class="spinner" aria-hidden="true"></span>
-                            <span>Generating live in-play handicap with refreshed score and context...</span>
-                        </div>
-                    {% elif item.error_message %}
-                        <div class="model-error" style="margin-top: 0.5rem;">{{ item.error_message }}</div>
-                    {% endif %}
+                {% if item.status == "running" or item.status == "pending" %}
+                <div class="model-progress" style="margin: 1rem 0;">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <span>Generating live in-play handicap with refreshed score and context...</span>
+                </div>
+                {% elif item.error_message %}
+                <div class="model-error" style="margin-top: 0.5rem;">{{ item.error_message }}</div>
+                {% endif %}
 
-                    {% if item.analysis_text %}
-                        <pre class="model-analysis-text" style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">{{ item.analysis_text }}</pre>
-                    {% endif %}
+                {% if item.analysis_text %}
+                <pre class="model-analysis-text"
+                    style="white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.5; color: #f1f5f9; background: rgba(0, 0, 0, 0.25); padding: 0.85rem; border-radius: 6px; margin: 0.5rem 0 0;">{{ item.analysis_text }}</pre>
+                {% endif %}
 
-                    {% if item.status == "complete" and item.analysis_text %}
-                        <div style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-                            <button
-                                type="button"
-                                class="slack-post-button"
-                                data-post-live-slack-trigger
-                                data-live-analysis-id="{{ item.id }}"
-                                data-post-live-slack-url="{% url 'post_live_in_play_to_slack' item.id %}"
-                                data-provider-label="{{ item.get_provider_display|default:item.provider }}"
-                                data-live-score="{{ item.live_score|default:'' }}"
-                                style="background: rgba(147, 51, 234, 0.2); border: 1px solid rgba(168, 85, 247, 0.5); color: #d8b4fe; font-size: 0.78rem; font-weight: 700; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;"
-                            >📢 Post to #betsy-live</button>
-                            {% if item.chat_url %}
-                                <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
-                            {% endif %}
-                        </div>
-                    {% elif item.chat_url %}
-                        <div style="margin-top: 0.75rem;">
-                            <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini conversation</a>
-                        </div>
+                {% if item.status == "complete" and item.analysis_text %}
+                <div style="margin-top: 0.75rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                    <button type="button" class="slack-post-button" data-post-live-slack-trigger
+                        data-live-analysis-id="{{ item.id }}"
+                        data-post-live-slack-url="{% url 'post_live_in_play_to_slack' item.id %}"
+                        data-provider-label="{{ item.get_provider_display|default:item.provider }}"
+                        data-live-score="{{ item.live_score|default:'' }}"
+                        style="background: rgba(147, 51, 234, 0.2); border: 1px solid rgba(168, 85, 247, 0.5); color: #d8b4fe; font-size: 0.78rem; font-weight: 700; padding: 0.35rem 0.75rem; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;">📢
+                        Post to #betsy-live</button>
+                    {% if item.chat_url %}
+                    <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini
+                        conversation</a>
                     {% endif %}
-                </article>
+                </div>
+                {% elif item.chat_url %}
+                <div style="margin-top: 0.75rem;">
+                    <a class="link-button" href="{{ item.chat_url }}" target="_blank" rel="noopener">Open Gemini
+                        conversation</a>
+                </div>
+                {% endif %}
+            </article>
             {% endfor %}
         </div>
     </section>
@@ -358,45 +383,56 @@
                 <h2 id="raw-data-heading">Market data</h2>
             </div>
             {% if not is_public_paid %}
-                {% if game.total_wagered_pk != "-" or game.num_bets_pk != "-" %}
-                    <div class="section-meta">Pikkit {{ game.total_wagered_pk }} across {{ game.num_bets_pk }} bets</div>
-                {% endif %}
+            {% if game.total_wagered_pk != "-" or game.num_bets_pk != "-" %}
+            <div class="section-meta">Pikkit {{ game.total_wagered_pk }} across {{ game.num_bets_pk }} bets</div>
+            {% endif %}
             {% endif %}
         </div>
 
         <div class="raw-market-grid">
             {% for market in game.markets %}
-                <article class="raw-market {% if market.key == snapshot.market %}is-selected-market{% endif %}">
-                    <div class="raw-market-head">
-                        <div>
-                            <span>{{ market.label }}</span>
-                            <small>Line {{ market.line_label }}</small>
-                        </div>
-                        <strong class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
-                            {{ market.combined_gap_label }}
-                        </strong>
+            <article class="raw-market {% if market.key == snapshot.market %}is-selected-market{% endif %}">
+                <div class="raw-market-head">
+                    <div>
+                        <span>{{ market.label }}</span>
+                        <small>Line {{ market.line_label }}</small>
                     </div>
-                    <table class="raw-source-table">
-                        <thead>
-                            <tr><th>Source</th><th>Tickets</th><th>Cash</th><th>Gap</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for source in market.sources %}
-                                <tr>
-                                    <td>{{ source.label }}</td>
-                                    <td>{{ source.tickets_label }}</td>
-                                    <td>{{ source.cash_label }}</td>
-                                    <td class="{% if source.gap > 0 %}gap-positive{% elif source.gap < 0 %}gap-negative{% endif %}">{{ source.gap_label }}</td>
-                                </tr>
-                            {% empty %}
-                                <tr><td colspan="4" class="muted">No matched source data</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                    {% if market.sharp_pick %}
-                        <div class="raw-sharp"><span>Sharp lean</span><strong>{{ market.sharp_pick_label }}</strong><small>{{ market.sharp_reason }}</small></div>
-                    {% endif %}
-                </article>
+                    <strong
+                        class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
+                        {{ market.combined_gap_label }}
+                    </strong>
+                </div>
+                <table class="raw-source-table">
+                    <thead>
+                        <tr>
+                            <th>Source</th>
+                            <th>Tickets</th>
+                            <th>Cash</th>
+                            <th>Gap</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for source in market.sources %}
+                        <tr>
+                            <td>{{ source.label }}</td>
+                            <td>{{ source.tickets_label }}</td>
+                            <td>{{ source.cash_label }}</td>
+                            <td
+                                class="{% if source.gap > 0 %}gap-positive{% elif source.gap < 0 %}gap-negative{% endif %}">
+                                {{ source.gap_label }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4" class="muted">No matched source data</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% if market.sharp_pick %}
+                <div class="raw-sharp"><span>Sharp lean</span><strong>{{ market.sharp_pick_label }}</strong><small>{{
+                        market.sharp_reason }}</small></div>
+                {% endif %}
+            </article>
             {% endfor %}
         </div>
     </section>
@@ -405,20 +441,26 @@
         <div class="section-heading">
             <div>
                 <p class="eyebrow">{% if is_public_paid %}AI Consensus{% else %}Shared Results{% endif %}</p>
-                <h2 id="model-analysis-heading">{% if is_public_paid %}AI MoE Analysis{% else %}Model analysis{% endif %}</h2>
+                <h2 id="model-analysis-heading">{% if is_public_paid %}AI MoE Analysis{% else %}Model analysis{% endif
+                    %}</h2>
             </div>
             <div class="average-score" style="display: flex; gap: 1.25rem; align-items: baseline; flex-wrap: wrap;">
-                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if
+                        average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
                 {% if not is_public_paid %}
-                <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score == None %}hidden{% endif %} style="color: #ffd074; font-size: 0.88rem;">
-                    Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{ super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
+                <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score==None %}hidden{% endif %}
+                    style="color: #ffd074; font-size: 0.88rem;">
+                    Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{
+                        super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
                 </div>
                 {% endif %}
                 {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
                 <div style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem;">
                     <span style="color: #94a3b8; font-weight: 600;">Prediction Result:</span>
-                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px;">
-                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
+                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
+                        style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px;">
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score
+                        }}){% endif %}
                     </span>
                 </div>
                 {% endif %}
@@ -426,117 +468,228 @@
         </div>
 
         {% if is_public_paid %}
-            <!-- Public-Paid Unified MoE Model Summary Card -->
-            <div class="moe-public-card" style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 14px; padding: 1.75rem; margin-top: 1rem; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);">
-                <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.85rem; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
-                    <div style="display: flex; align-items: center; gap: 0.65rem;">
-                        <span style="font-size: 1.5rem;">🧠</span>
-                        <h3 style="font-size: 1.2rem; font-weight: 800; color: #ffffff; margin: 0;">MoE Model Summary</h3>
-                    </div>
-                    <div style="display: flex; align-items: center; gap: 0.65rem;">
-                        <span style="font-size: 0.85rem; color: #94a3b8;">Consensus Rating:</span>
-                        <span class="pill" style="font-size: 0.95rem; font-weight: 800; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 12px; border-radius: 6px;" data-public-moe-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</span>
-                        {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
-                        <span class="vsin-badge vsin-badge-{{ final_result.result_class }}" style="font-size: 0.85rem; font-weight: 800; padding: 3px 8px; border-radius: 4px;">
-                            {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
-                        </span>
-                        {% endif %}
-                    </div>
+        <!-- Public-Paid Unified MoE Model Summary Card -->
+        <div class="moe-public-card"
+            style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 14px; padding: 1.75rem; margin-top: 1rem; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);">
+            <div
+                style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 0.85rem; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
+                <div style="display: flex; align-items: center; gap: 0.65rem;">
+                    <span style="font-size: 1.5rem;">🧠</span>
+                    <h3 style="font-size: 1.2rem; font-weight: 800; color: #ffffff; margin: 0;">MoE Model Summary</h3>
                 </div>
-
-                <!-- In Progress Placeholder State -->
-                <div data-public-moe-progress style="{% if ai_summary or not snapshot.id %}display: none;{% else %}display: flex;{% endif %} flex-direction: column; align-items: center; justify-content: center; padding: 2.75rem 1rem; text-align: center; gap: 0.75rem;">
-                    <span class="spinner" style="width: 32px; height: 32px; border-width: 3px;" aria-hidden="true"></span>
-                    <strong style="color: #f8fafc; font-size: 1rem;">Synthesizing MoE consensus prediction...</strong>
-                    <p style="color: #94a3b8; font-size: 0.85rem; max-width: 500px; margin: 0; line-height: 1.5;">The Mixture of Experts engine is analyzing market sentiment divergence, syndicate flow, and roster health data.</p>
-                </div>
-
-                <!-- Not Started / Unstarted State -->
-                <div data-public-moe-unstarted style="{% if ai_summary or snapshot.id %}display: none;{% else %}display: flex;{% endif %} flex-direction: column; align-items: center; justify-content: center; padding: 2.75rem 1rem; text-align: center; gap: 0.75rem;">
-                    <p style="color: #94a3b8; font-size: 0.95rem; margin: 0;">No completed MoE analysis for this game snapshot yet.</p>
-                    <button class="primary-button" type="button" onclick="document.querySelector('[data-run-all]').click()" style="margin-top: 0.5rem; font-size: 0.9rem; padding: 0.6rem 1.4rem;">⚡ Run MoE Analysis</button>
-                </div>
-
-                <!-- Completed Summary State -->
-                <div data-public-moe-content style="{% if not ai_summary %}display: none;{% endif %} font-size: 0.95rem; line-height: 1.65; color: #f1f5f9;">
-                    <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1.4rem; white-space: pre-line;" data-public-moe-text>{{ ai_summary }}</div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem; font-size: 0.82rem; color: #94a3b8; flex-wrap: wrap; gap: 0.5rem;">
-                        <span>Synthesized from multi-source market intelligence &amp; team health indices.</span>
-                        <a href="{% url 'public_glossary' %}" style="color: #60a5fa; text-decoration: none; font-weight: 700;">How MoE scores work &rarr;</a>
-                    </div>
+                <div style="display: flex; align-items: center; gap: 0.65rem;">
+                    <span style="font-size: 0.85rem; color: #94a3b8;">Consensus Rating:</span>
+                    <span class="pill"
+                        style="font-size: 0.95rem; font-weight: 800; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 12px; border-radius: 6px;"
+                        data-public-moe-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif
+                        %}</span>
+                    {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
+                    <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
+                        style="font-size: 0.85rem; font-weight: 800; padding: 3px 8px; border-radius: 4px;">
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score
+                        }}){% endif %}
+                    </span>
+                    {% endif %}
                 </div>
             </div>
+
+            <!-- In Progress Placeholder State -->
+            <div data-public-moe-progress
+                style="{% if ai_summary or not snapshot.id %}display: none;{% else %}display: flex;{% endif %} flex-direction: column; align-items: center; justify-content: center; padding: 2.75rem 1rem; text-align: center; gap: 0.75rem;">
+                <span class="spinner" style="width: 32px; height: 32px; border-width: 3px;" aria-hidden="true"></span>
+                <strong style="color: #f8fafc; font-size: 1rem;">Synthesizing MoE consensus prediction...</strong>
+                <p style="color: #94a3b8; font-size: 0.85rem; max-width: 500px; margin: 0; line-height: 1.5;">The
+                    Mixture of Experts engine is analyzing market sentiment divergence, syndicate flow, and roster
+                    health data.</p>
+            </div>
+
+            <!-- Not Started / Unstarted State -->
+            <div data-public-moe-unstarted
+                style="{% if ai_summary or snapshot.id %}display: none;{% else %}display: flex;{% endif %} flex-direction: column; align-items: center; justify-content: center; padding: 2.75rem 1rem; text-align: center; gap: 0.75rem;">
+                <p style="color: #94a3b8; font-size: 0.95rem; margin: 0;">No completed MoE analysis for this game
+                    snapshot yet.</p>
+                <button class="primary-button" type="button" onclick="document.querySelector('[data-run-all]').click()"
+                    style="margin-top: 0.5rem; font-size: 0.9rem; padding: 0.6rem 1.4rem;">⚡ Run MoE Analysis</button>
+            </div>
+
+            <!-- Completed Summary State -->
+            <div data-public-moe-content
+                style="{% if not ai_summary %}display: none;{% endif %} font-size: 0.95rem; line-height: 1.65; color: #f1f5f9;">
+                <div style="background: rgba(30, 41, 59, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1.4rem; white-space: pre-line;"
+                    data-public-moe-text>{{ ai_summary }}</div>
+                <div
+                    style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem; font-size: 0.82rem; color: #94a3b8; flex-wrap: wrap; gap: 0.5rem;">
+                    <span>Synthesized from multi-source market intelligence &amp; team health indices.</span>
+                    <a href="{% url 'public_glossary' %}"
+                        style="color: #60a5fa; text-decoration: none; font-weight: 700;">How MoE scores work &rarr;</a>
+                </div>
+            </div>
+        </div>
         {% else %}
-            <!-- Original Individual Model Cards Grid for VIP and Admin -->
-            <div class="model-analysis-grid">
-                {% for provider in provider_cards %}
-                    <article class="model-analysis-card status-{{ provider.status }}" data-provider-card="{{ provider.provider }}" data-status="{{ provider.status }}">
-                        <header>
-                            <div>
-                                <h3>{{ provider.label }}</h3>
-                                <span class="model-status" data-provider-status>{{ provider.status_label }}</span>
-                            </div>
-                            <div class="model-score" data-provider-score>{% if provider.score != None %}{{ provider.score }}/10{% else %}-{% endif %}</div>
-                        </header>
-                        <div class="model-progress" data-provider-spinner {% if provider.status != "pending" and provider.status != "running" %}hidden{% endif %}>
-                            <span class="spinner" aria-hidden="true"></span>
-                            <span>Analysis in progress</span>
-                        </div>
-                        <div class="model-error" data-provider-error {% if not provider.error_message %}hidden{% endif %}>{{ provider.error_message }}</div>
-                        <pre class="model-analysis-text" data-provider-text>{% if provider.analysis_text %}{{ provider.analysis_text }}{% else %}No completed analysis for this snapshot.{% endif %}</pre>
-                        <footer>
-                            <span data-provider-time>{% if provider.completed_at %}Completed {{ provider.completed_at }}{% endif %}</span>
-                            <button
-                                class="link-button model-retry"
-                                type="button"
-                                data-retry-provider
-                                data-retry-url="{% if snapshot.id %}{% url 'retry_provider_analysis' snapshot.id provider.provider %}{% endif %}"
-                                {% if not snapshot.id or provider.status == "pending" or provider.status == "running" %}disabled{% endif %}
-                            >{% if provider.status == "failed" or provider.status == "timed_out" %}Retry{% else %}Refresh{% endif %}</button>
-                        </footer>
-                    </article>
-                {% endfor %}
-
-                <article class="model-analysis-card vsin-picks-analysis-card" data-vsin-picks-card>
-                    <header>
-                        <div>
-                            <h3>⚡ VSiN Picks</h3>
-                            <span class="model-status">{% if vsin_picks %}{{ vsin_picks|length }} pick{{ vsin_picks|length|pluralize }}{% else %}Consensus{% endif %}</span>
-                        </div>
-                        <div class="model-score" style="font-size: 0.82rem; color: #ffd074;">Consensus</div>
-                    </header>
-                    <div class="vsin-card-body" style="padding: 0.75rem 0.85rem; overflow-y: auto; flex: 1; min-height: 12rem; max-height: 24rem;">
-                        {% if vsin_picks %}
-                            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem;">
-                                {% for pick in vsin_picks %}
-                                    <li style="display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.82rem; border-bottom: 1px solid rgba(214, 221, 231, 0.06); padding-bottom: 0.45rem;">
-                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
-                                            {% if pick.expert_name or pick.expert %}
-                                                <strong style="color: #ffd074; font-size: 0.8rem;">{{ pick.expert_name|default:pick.expert }}</strong>
-                                            {% endif %}
-                                            {% if pick.average_score or pick.score %}
-                                                <span style="font-size: 0.72rem; color: var(--muted);">Score: {{ pick.average_score|default:pick.score }}</span>
-                                            {% endif %}
-                                        </div>
-                                        <span style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %} line-height: 1.35;">
-                                            {{ pick.pick_text|default:pick.full_text|default:pick.text }}
-                                        </span>
-                                    </li>
-                                {% endfor %}
-                            </ul>
-                        {% else %}
-                            <div style="color: var(--muted); font-size: 0.82rem; padding: 1.5rem 0.5rem; text-align: center;">
-                                No consensus expert picks recorded for this game.
-                            </div>
-                        {% endif %}
+        <!-- Original Individual Model Cards Grid for VIP and Admin -->
+        <div class="model-analysis-grid">
+            {% for provider in provider_cards %}
+            <article class="model-analysis-card status-{{ provider.status }}"
+                data-provider-card="{{ provider.provider }}" data-status="{{ provider.status }}">
+                <header>
+                    <div>
+                        <h3>{{ provider.label }}</h3>
+                        <span class="model-status" data-provider-status>{{ provider.status_label }}</span>
                     </div>
-                    <footer>
-                        <span>VSiN Expert Consensus</span>
-                    </footer>
-                </article>
-            </div>
+                    <div class="model-score" data-provider-score>{% if provider.score != None %}{{ provider.score
+                        }}/10{% else %}-{% endif %}</div>
+                </header>
+                <div class="model-progress" data-provider-spinner {% if provider.status !="pending" and provider.status
+                    !="running" %}hidden{% endif %}>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <span>Analysis in progress</span>
+                </div>
+                <div class="model-error" data-provider-error {% if not provider.error_message %}hidden{% endif %}>{{
+                    provider.error_message }}</div>
+                <pre class="model-analysis-text"
+                    data-provider-text>{% if provider.analysis_text %}{{ provider.analysis_text }}{% else %}No completed analysis for this snapshot.{% endif %}</pre>
+                <footer>
+                    <span data-provider-time>{% if provider.completed_at %}Completed {{ provider.completed_at }}{% endif
+                        %}</span>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        {% if provider.provider != "betsy_roi" %}
+                        <button class="link-button" type="button"
+                            onclick="selectGameConversationModel('{{ provider.provider }}', true)"
+                            style="font-size: 0.76rem; color: #93c5fd;">💬 Talk to {{ provider.label }}</button>
+                        {% endif %}
+                        <button class="link-button model-retry" type="button" data-retry-provider
+                            data-retry-url="{% if snapshot.id %}{% url 'retry_provider_analysis' snapshot.id provider.provider %}{% endif %}"
+                            {% if not snapshot.id or provider.status=="pending" or provider.status=="running"
+                            %}disabled{% endif %}>{% if provider.status == "failed" or provider.status == "timed_out"
+                            %}Retry{% else %}Refresh{% endif %}</button>
+                    </div>
+                </footer>
+            </article>
+            {% endfor %}
+
+            <article class="model-analysis-card vsin-picks-analysis-card" data-vsin-picks-card>
+                <header>
+                    <div>
+                        <h3>⚡ VSiN Picks</h3>
+                        <span class="model-status">{% if vsin_picks %}{{ vsin_picks|length }} pick{{
+                            vsin_picks|length|pluralize }}{% else %}Consensus{% endif %}</span>
+                    </div>
+                    <div class="model-score" style="font-size: 0.82rem; color: #ffd074;">Consensus</div>
+                </header>
+                <div class="vsin-card-body"
+                    style="padding: 0.75rem 0.85rem; overflow-y: auto; flex: 1; min-height: 12rem; max-height: 24rem;">
+                    {% if vsin_picks %}
+                    <ul
+                        style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.55rem;">
+                        {% for pick in vsin_picks %}
+                        <li
+                            style="display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.82rem; border-bottom: 1px solid rgba(214, 221, 231, 0.06); padding-bottom: 0.45rem;">
+                            <div
+                                style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
+                                {% if pick.expert_name or pick.expert %}
+                                <strong style="color: #ffd074; font-size: 0.8rem;">{{
+                                    pick.expert_name|default:pick.expert }}</strong>
+                                {% endif %}
+                                {% if pick.average_score or pick.score %}
+                                <span style="font-size: 0.72rem; color: var(--muted);">Score: {{
+                                    pick.average_score|default:pick.score }}</span>
+                                {% endif %}
+                            </div>
+                            <span
+                                style="{% if pick.is_duplicate %}font-weight: 700; color: #fbbf24; text-decoration: underline;{% else %}color: var(--text);{% endif %} line-height: 1.35;">
+                                {{ pick.pick_text|default:pick.full_text|default:pick.text }}
+                            </span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <div style="color: var(--muted); font-size: 0.82rem; padding: 1.5rem 0.5rem; text-align: center;">
+                        No consensus expert picks recorded for this game.
+                    </div>
+                    {% endif %}
+                </div>
+                <footer>
+                    <span>VSiN Expert Consensus</span>
+                </footer>
+            </article>
+        </div>
         {% endif %}
     </section>
+
+    {% if not is_public_paid and continue_conversation_url %}
+    <section class="detail-section" id="handicap-conversation-section" aria-labelledby="handicap-conversation-heading"
+        style="border: 1px solid rgba(59, 130, 246, 0.45);">
+        <div class="section-heading" style="flex-wrap: wrap; gap: 0.75rem;">
+            <div>
+                <p class="eyebrow" style="color: #60a5fa;">Interactive Follow-Up</p>
+                <h2 id="handicap-conversation-heading">💬 Read Analysis &amp; Continue Talking to Models</h2>
+            </div>
+            <div id="game-model-selector-pills" style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <button type="button" data-model="all" onclick="selectGameConversationModel('all', false)"
+                    class="game-model-target-pill"
+                    style="background: #2563eb; color: #fff; border: 1px solid #3b82f6; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 800; cursor: pointer;">
+                    🤖 All Models at Once
+                </button>
+                <button type="button" data-model="gemini" onclick="selectGameConversationModel('gemini', false)"
+                    class="game-model-target-pill"
+                    style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🔷 Gemini 4 Argon
+                </button>
+                <button type="button" data-model="openai" onclick="selectGameConversationModel('openai', false)"
+                    class="game-model-target-pill"
+                    style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🟢 OpenAI GPT-5.4
+                </button>
+                <button type="button" data-model="claude" onclick="selectGameConversationModel('claude', false)"
+                    class="game-model-target-pill"
+                    style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    🟣 Claude Opus
+                </button>
+                <button type="button" data-model="gpt_oss" onclick="selectGameConversationModel('gpt_oss', false)"
+                    class="game-model-target-pill"
+                    style="background: rgba(15, 23, 42, 0.85); color: #cbd5e1; border: 1px solid #334155; border-radius: 999px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+                    ⭐ GPT-OSS 120B
+                </button>
+            </div>
+        </div>
+        <p style="font-size: 0.85rem; color: #94a3b8; margin: 0 0 1rem;">
+            Select a specific AI handicapper above (or <strong>All Models at Once</strong>) to keep talking, explain
+            situational/injury news, or ask follow-up questions on <strong>{{ snapshot.selection_text }}</strong>.
+        </p>
+        <div id="game-chat-history" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 1rem;">
+            {% for turn in discussion_history %}
+            <div
+                style="background: {% if turn.role != 'user' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role != 'user' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
+                <div
+                    style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role != 'user' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
+                    {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Argon" }}{% elif turn.role ==
+                    'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{
+                    turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{
+                    turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI
+                    Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
+                    <span style="color: #64748b; font-weight: 500; margin-left: 6px;">{{ turn.created_at }}</span>
+                </div>
+                <div style="font-size: 0.9rem; color: #f1f5f9; white-space: pre-wrap; line-height: 1.5;">{{ turn.text }}
+                </div>
+            </div>
+            {% empty %}
+            <div id="game-chat-empty" style="font-size: 0.85rem; color: #64748b; font-style: italic;">No follow-up
+                messages yet. Select a model (or All Models) and ask or explain anything below!</div>
+            {% endfor %}
+        </div>
+        <form id="game-chat-form" onsubmit="return sendGameModelQuestion(event)"
+            style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <input type="hidden" id="game-selected-model-input" value="all" />
+            <input type="text" id="game-question-input" placeholder="Ask or explain something to All Models at Once..."
+                style="flex: 1; min-width: 240px; background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 7px; padding: 10px 14px; font-size: 0.9rem;"
+                required />
+            <button type="submit" id="game-send-btn" class="primary-button"
+                style="padding: 10px 18px; font-weight: 800;">
+                Ask All Models →
+            </button>
+        </form>
+    </section>
+    {% endif %}
 
     {% if not is_public_paid %}
     <section class="detail-section" aria-labelledby="history-heading">
@@ -548,16 +701,27 @@
         </div>
         <div class="history-table-wrap">
             <table class="history-table">
-                <thead><tr><th>Snapshot</th><th>Context</th><th>Models</th><th>Average</th><th>Requested by</th></tr></thead>
+                <thead>
+                    <tr>
+                        <th>Snapshot</th>
+                        <th>Context</th>
+                        <th>Models</th>
+                        <th>Average</th>
+                        <th>Requested by</th>
+                    </tr>
+                </thead>
                 <tbody>
                     {% for item in history %}
-                        <tr {% if item.is_current %}class="is-current"{% endif %}>
-                            <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{ item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
-                            <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}"><code>{{ item.snapshot.context_hash|slice:":10" }}</code></a></td>
-                            <td>{{ item.completed }}/3 complete</td>
-                            <td>{% if item.average_score != None %}{{ item.average_score }}/10{% else %}-{% endif %}</td>
-                            <td>{{ item.snapshot.requested_by.get_username|default:"Shared system" }}</td>
-                        </tr>
+                    <tr {% if item.is_current %}class="is-current" {% endif %}>
+                        <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{
+                                item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
+                        <td><a
+                                href="{% url 'analysis_snapshot_detail' item.snapshot.id %}"><code>{{ item.snapshot.context_hash|slice:":10" }}</code></a>
+                        </td>
+                        <td>{{ item.completed }}/3 complete</td>
+                        <td>{% if item.average_score != None %}{{ item.average_score }}/10{% else %}-{% endif %}</td>
+                        <td>{{ item.snapshot.requested_by.get_username|default:"Shared system" }}</td>
+                    </tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -578,15 +742,12 @@
                 <div class="slack-modal-preview">
                     <span class="pill pill-green">{{ game.sport_prefix }}</span>
                     <strong>{{ snapshot.selection_text }}</strong>
-                    <span class="slack-modal-meta">Triggered by <strong>{{ request.user.get_username|default:"user" }}</strong></span>
+                    <span class="slack-modal-meta">Triggered by <strong>{{ request.user.get_username|default:"user"
+                            }}</strong></span>
                 </div>
                 <label for="slack-modal-comments" class="slack-modal-label">Additional Comments (Optional):</label>
-                <textarea
-                    id="slack-modal-comments"
-                    class="slack-modal-textarea"
-                    rows="4"
-                    placeholder="Type any additional comments you want betsy channel members to see...."
-                ></textarea>
+                <textarea id="slack-modal-comments" class="slack-modal-textarea" rows="4"
+                    placeholder="Type any additional comments you want betsy channel members to see...."></textarea>
                 <div class="slack-modal-error" data-modal-error hidden></div>
             </div>
             <footer class="slack-modal-footer">
@@ -604,27 +765,27 @@
                     <span class="slack-modal-icon">⚡</span>
                     <h3 id="live-slack-modal-title">Post Live In-Play Analysis to #betsy-live</h3>
                 </div>
-                <button type="button" class="slack-modal-close" data-live-modal-close aria-label="Close">&times;</button>
+                <button type="button" class="slack-modal-close" data-live-modal-close
+                    aria-label="Close">&times;</button>
             </header>
             <div class="slack-modal-body">
                 <div class="slack-modal-preview">
                     <span class="pill pill-green" id="live-modal-sport">{{ game.sport_prefix }}</span>
                     <strong id="live-modal-matchup">{{ snapshot.selection_text }}</strong>
                     <span class="slack-modal-meta">Model: <strong id="live-modal-model">Claude Fable</strong></span>
-                    <span class="slack-modal-meta" id="live-modal-score-wrap">Score: <strong id="live-modal-score"></strong></span>
+                    <span class="slack-modal-meta" id="live-modal-score-wrap">Score: <strong
+                            id="live-modal-score"></strong></span>
                 </div>
                 <label for="live-slack-modal-comments" class="slack-modal-label">Additional Comments (Optional):</label>
-                <textarea
-                    id="live-slack-modal-comments"
-                    class="slack-modal-textarea"
-                    rows="4"
-                    placeholder="Type any additional comments you want #betsy-live channel members to see...."
-                ></textarea>
+                <textarea id="live-slack-modal-comments" class="slack-modal-textarea" rows="4"
+                    placeholder="Type any additional comments you want #betsy-live channel members to see...."></textarea>
                 <div class="slack-modal-error" data-live-modal-error hidden></div>
             </div>
             <footer class="slack-modal-footer">
                 <button type="button" class="link-button" data-live-modal-cancel>Cancel</button>
-                <button type="button" class="slack-modal-submit" data-live-modal-submit style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7;">Post to #betsy-live</button>
+                <button type="button" class="slack-modal-submit" data-live-modal-submit
+                    style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7;">Post to
+                    #betsy-live</button>
             </footer>
         </div>
     </div>
@@ -633,5 +794,109 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+    const GAME_MODEL_LABELS = {
+        all: 'All Models at Once',
+        gemini: 'Gemini 4 Argon',
+        openai: 'OpenAI GPT-5.4',
+        claude: 'Claude Opus',
+        gpt_oss: 'GPT-OSS 120B'
+    };
+
+    const GAME_MODEL_BADGES = {
+        gemini: { icon: '🔷', label: 'Gemini 4 Argon', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' },
+        openai: { icon: '🟢', label: 'OpenAI GPT-5.4', bg: 'rgba(6,78,59,0.35)', border: 'rgba(16,185,129,0.4)', color: '#6ee7b7' },
+        claude: { icon: '🟣', label: 'Claude Opus', bg: 'rgba(88,28,135,0.35)', border: 'rgba(168,85,247,0.4)', color: '#d8b4fe' },
+        gpt_oss: { icon: '⭐', label: 'GPT-OSS 120B', bg: 'rgba(120,53,15,0.35)', border: 'rgba(245,158,11,0.4)', color: '#fcd34d' }
+    };
+
+    function selectGameConversationModel(modelKey, scrollToSection) {
+        const hidden = document.getElementById('game-selected-model-input');
+        const input = document.getElementById('game-question-input');
+        const btn = document.getElementById('game-send-btn');
+        if (hidden) hidden.value = modelKey;
+        document.querySelectorAll('.game-model-target-pill').forEach(pill => {
+            const isSel = pill.getAttribute('data-model') === modelKey;
+            pill.style.background = isSel ? '#2563eb' : 'rgba(15, 23, 42, 0.85)';
+            pill.style.color = isSel ? '#fff' : '#cbd5e1';
+            pill.style.borderColor = isSel ? '#3b82f6' : '#334155';
+            pill.style.fontWeight = isSel ? '800' : '700';
+        });
+        const label = GAME_MODEL_LABELS[modelKey] || 'Selected Model';
+        if (input) {
+            input.placeholder = `Ask or explain something to ${label}...`;
+        }
+        if (btn && !btn.disabled) {
+            btn.textContent = modelKey === 'all' ? 'Ask All Models →' : `Ask ${label} →`;
+        }
+        if (scrollToSection) {
+            const sec = document.getElementById('handicap-conversation-section');
+            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (input) setTimeout(() => input.focus(), 300);
+        }
+    }
+
+    function getGameCsrfToken() {
+        const m = document.cookie.match(/csrftoken=([^;]+)/);
+        return m ? m[1] : '';
+    }
+
+    async function sendGameModelQuestion(ev) {
+        ev.preventDefault();
+        const input = document.getElementById('game-question-input');
+        const modelInput = document.getElementById('game-selected-model-input');
+        const btn = document.getElementById('game-send-btn');
+        const historyBox = document.getElementById('game-chat-history');
+        const emptyEl = document.getElementById('game-chat-empty');
+        const question = (input.value || '').trim();
+        const selectedModel = (modelInput && modelInput.value) || 'all';
+        if (!question) return false;
+
+        const label = GAME_MODEL_LABELS[selectedModel] || 'Models';
+        btn.disabled = true;
+        btn.textContent = `⏳ Talking to ${label}...`;
+        try {
+            const resp = await fetch('{{ continue_conversation_url }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRFToken': getGameCsrfToken()
+                },
+                body: JSON.stringify({
+                    message: question,
+                    provider: selectedModel,
+                    market: '{{ snapshot.market }}',
+                    pick: '{{ snapshot.pick }}'
+                })
+            });
+            const data = await resp.json();
+            if (data.ok) {
+                if (emptyEl) emptyEl.remove();
+                input.value = '';
+                historyBox.innerHTML = '';
+                (data.history || []).forEach(turn => {
+                    const div = document.createElement('div');
+                    const isUser = turn.role === 'user';
+                    const badge = GAME_MODEL_BADGES[turn.role] || { icon: '🤖', label: turn.author || 'AI Model', bg: 'rgba(30,58,138,0.35)', border: 'rgba(59,130,246,0.4)', color: '#93c5fd' };
+                    div.style.cssText = `background:${isUser ? 'rgba(15,23,42,0.85)' : badge.bg};border:1px solid ${isUser ? 'rgba(255,255,255,0.08)' : badge.border};border-radius:8px;padding:10px 14px;`;
+                    const headerText = isUser ? ('👤 ' + (turn.author || 'You')) : (`${badge.icon} ${turn.author || badge.label}`);
+                    div.innerHTML = `<div style="font-size:0.75rem;font-weight:800;color:${isUser ? '#cbd5e1' : badge.color};margin-bottom:4px;"><span></span> <span style="color:#64748b;font-weight:500;margin-left:6px;">${turn.created_at || ''}</span></div><div style="font-size:0.9rem;color:#f1f5f9;white-space:pre-wrap;line-height:1.5;"></div>`;
+                    div.firstChild.firstChild.textContent = headerText;
+                    div.lastChild.textContent = turn.text;
+                    historyBox.appendChild(div);
+                });
+            } else if (data.error) {
+                alert(data.error);
+            }
+        } catch (err) {
+            alert('Error contacting models: ' + err.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = selectedModel === 'all' ? 'Ask All Models →' : `Ask ${label} →`;
+        }
+        return false;
+    }
+</script>
 <script src="{% static 'sports/analysis.js' %}?v=20260917-live-in-play-slack-2"></script>
 {% endblock %}

@@ -18,11 +18,18 @@ from pathlib import Path
 import psycopg2
 
 from splits_helper import find_game_in_db, generate_game_splits_context
+from fundamental_knn_helper import generate_game_fundamental_knn_context
 
 
 REPO_DIR = Path(__file__).resolve().parent
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 PROVIDERS = (
+    ("openai", "openai-business-v2.sh", "OPENAI_ANALYSIS_TIMEOUT", 900),
+    ("gemini", "gemini3-free-v2.sh", "GEMINI_ANALYSIS_TIMEOUT", 1800),
+    ("gpt_oss", "gpt-oss-120b-v2.sh", "GPT_OSS_ANALYSIS_TIMEOUT", 1800),
+    ("claude", "claude-agy-v2.sh", "CLAUDE_ANALYSIS_TIMEOUT", 1800),
+)
+LEGACY_PROVIDERS = (
     ("openai", "openai-business.sh", "OPENAI_ANALYSIS_TIMEOUT", 900),
     ("gemini", "gemini3-free.sh", "GEMINI_ANALYSIS_TIMEOUT", 1800),
     ("gpt_oss", "gpt-oss-120b.sh", "GPT_OSS_ANALYSIS_TIMEOUT", 1800),
@@ -374,6 +381,7 @@ def main():
     parser.add_argument("--providers", default="openai,gemini,gpt_oss", help="Comma-separated providers to run")
     parser.add_argument("--max-age", type=int, default=3600, help="Max data age in seconds before refreshing splits (default: 3600 = 1h)")
     parser.add_argument("--skip-models", action="store_true", help="Skip running model analysis and only refresh splits/context")
+    parser.add_argument("--legacy-splits", action="store_true", help="Use legacy v1 market-splits prompt/context instead of v2 Fundamental+Blinded-KNN")
     args = parser.parse_args()
 
     sport = infer_sport(args.game_id, args.pick, args.sport)
@@ -440,7 +448,8 @@ def main():
         if should_refresh and args.max_age < 864000:
             refresh_betting_splits(sport, args.date)
 
-        context_file = generate_game_splits_context(
+        ctx_generator = generate_game_splits_context if args.legacy_splits else generate_game_fundamental_knn_context
+        context_file = ctx_generator(
             cursor,
             args.game_id,
             args.date,
@@ -458,8 +467,9 @@ def main():
         clear_provider_outputs()
         return_codes = {}
         requested_provs = {p.strip().lower() for p in (args.providers or "").split(",") if p.strip()}
+        provider_table = LEGACY_PROVIDERS if args.legacy_splits else PROVIDERS
         active_providers = [
-            (p, s, t, d) for (p, s, t, d) in PROVIDERS
+            (p, s, t, d) for (p, s, t, d) in provider_table
             if not requested_provs or p in requested_provs
         ]
 

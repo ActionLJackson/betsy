@@ -1094,6 +1094,18 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
     mid = stable_alert_mid(pick, line)
     elements = []
     bovada_url = pick.get("bovada_url") or get_bovada_sport_fallback_url(pick.get("sport"))
+    raw_pick_url = pick.get("url") or ""
+    if not pick.get("bovada_url") and raw_pick_url:
+        m_game = re.search(r"/games/(\d+)/analysis/([^/#?]+)/([^/#?]+)", raw_pick_url)
+        if m_game:
+            bovada_url = (
+                f"https://betsy.gpt-bet.com/betsy/bovada-bet/{m_game.group(1)}/"
+                f"?stake=250&market={m_game.group(2)}&pick={m_game.group(3)}"
+            )
+    if "stake=" not in bovada_url:
+        bov_sep = "&" if "?" in bovada_url else "?"
+        bovada_url = f"{bovada_url}{bov_sep}stake=250"
+
     norm_chan = (channel_name or "").strip().lstrip("#").lower()
     is_in_betsy_live = norm_chan in ("betsy-live", "c09p9r5n2s1", "c0c2jcdntlk")
     is_in_vsin_ai_sorted = norm_chan in (
@@ -1121,10 +1133,16 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
 
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "💬 View Analysis & Talk to Gemini Argon", "emoji": True},
+            "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
             "url": argon_url,
             "action_id": f"view_analysis_argon_{mid}",
             "style": "primary",
+        })
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
+            "url": bovada_url,
+            "action_id": f"open_bovada_{mid}",
         })
         elements.append({
             "type": "button",
@@ -1138,13 +1156,10 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         live_url = raw_url if "#" in raw_url else f"{raw_url}#live-in-play-section"
         sep = "&" if "?" in base_no_hash else "?"
         orig_url = pick.get("original_url") or f"{base_no_hash}{sep}view=original-first#model-analysis-heading"
-        if "stake=" not in bovada_url:
-            bov_sep = "&" if "?" in bovada_url else "?"
-            bovada_url = f"{bovada_url}{bov_sep}stake=250"
 
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "💬 Live Analysis & Discussion", "emoji": True},
+            "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
             "url": live_url,
             "action_id": f"view_live_analysis_{mid}",
             "style": "primary",
@@ -1165,14 +1180,14 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         if pick.get("url"):
             elements.append({
                 "type": "button",
-                "text": {"type": "plain_text", "text": "📊 View Analysis", "emoji": True},
+                "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
                 "url": pick["url"],
                 "action_id": f"view_analysis_{mid}",
                 "style": "primary",
             })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎰 Open on Bovada", "emoji": True},
+            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
             "url": bovada_url,
             "action_id": f"open_bovada_{mid}",
         })
