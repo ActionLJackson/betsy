@@ -26,6 +26,19 @@ def extract_tables_as_markdown(html_content):
 
     tables = soup.find_all("table")
 
+    # Pre-clean VSiN ProPicks single-row elements (tr.pp-row) before markdown conversion
+    # so rank badges (#1) and market tags (e.g. "2nd half total", "PP") don't glue onto pick text
+    for pp_row in soup.select("tr.pp-row"):
+        for rank_el in pp_row.select(".pp-rank"):
+            rank_el.decompose()
+        for tag_el in pp_row.select(".pp-play .pp-tag"):
+            tag_txt = tag_el.get_text(strip=True).upper()
+            classes = tag_el.get("class") or []
+            if tag_txt == "PP" or "player" in classes:
+                tag_el.replace_with(" PP")
+            else:
+                tag_el.decompose()
+
     if not tables:
         # Fallback: strip scripts/styles then convert everything
         for tag in soup(["script", "style", "head", "nav", "footer"]):

@@ -231,20 +231,41 @@
 {% endblock %}
 
 {% block content %}
+{% csrf_token %}
 <div class="prop-detail-container">
     <div class="prop-breadcrumb">
         <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
         <span>/</span>
-        <span>Prop Analysis</span>
+        <span>Prop &amp; Play Analysis</span>
         <span>/</span>
         <span>Pick #{{ pick.mid }}</span>
     </div>
 
+    {% if confidence_booster and confidence_booster.is_performing_well %}
+    <div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(30, 64, 175, 0.22)); border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 10px; padding: 12px 16px; margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <div>
+            <div style="font-weight: 800; color: #6ee7b7; font-size: 0.98rem;">{{ confidence_booster.headline }}</div>
+            <div style="font-size: 0.82rem; color: #cbd5e1; margin-top: 2px;">{{ confidence_booster.subtext }}</div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+            <span class="vsin-badge vsin-badge-win">Rec (≥6.0): {{ confidence_booster.rec_record }}</span>
+            <span class="vsin-badge vsin-badge-loss">Sub-4.0 Fades: {{ confidence_booster.fade_record }}</span>
+        </div>
+    </div>
+    {% endif %}
+
     <header class="prop-header">
         <div class="prop-meta-row">
             <span class="pill pill-green">{{ pick.sport|default:"PROP" }}</span>
-            <span class="vsin-badge vsin-badge-prop">Player Prop</span>
+            {% if pick.prop %}
+                <span class="vsin-badge vsin-badge-prop">Player Prop</span>
+            {% else %}
+                <span class="vsin-badge vsin-badge-prop">Official Play</span>
+            {% endif %}
             <span class="vsin-badge vsin-badge-{{ result_class }}">{{ result_label }}</span>
+            {% if is_sub_4_fade %}
+                <span class="vsin-badge vsin-badge-loss" title="AI Score under 4.0 — Recommended Fade">🔄 FADE CANDIDATE (AI &lt; 4.0){% if result_label == 'LOSS' %} — ✅ FADE WON{% endif %}</span>
+            {% endif %}
             {% if pick.created_at %}
                 <span class="pill" style="color: #94a3b8; font-size: 0.8rem;">Recorded {{ pick.created_at|date:"M j, g:i A" }}</span>
             {% endif %}
@@ -263,10 +284,20 @@
             </div>
         {% endif %}
 
+        <!-- Action CTA Buttons -->
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 1rem;">
+            <a href="#handicap-conversation-section" style="background: #2563eb; color: #fff; font-weight: 800; padding: 9px 15px; border-radius: 7px; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;">
+                💬 View Analysis &amp; Talk to Gemini Argon
+            </a>
+            <a href="{{ underdog_prep_url }}" target="_blank" rel="noopener" style="background: #facc15; color: #0f172a; font-weight: 800; padding: 9px 15px; border-radius: 7px; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 6px;">
+                🐶 Add to Underdog &amp; Load Play
+            </a>
+        </div>
+
         <div class="prop-avg-banner">
             <div class="prop-avg-score-box">
                 <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Composite Score:</span>
-                <span class="prop-avg-val {% if average_score >= 7.5 %}score-high{% elif average_score <= 2.5 and average_score is not None %}score-low{% elif average_score is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
+                <span class="prop-avg-val {% if average_score >= 7.5 %}score-high{% elif average_score < 4.0 and average_score is not None %}score-low{% elif average_score is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
                     {{ average_score_label }} / 10
                 </span>
             </div>
@@ -359,8 +390,122 @@
         {% endif %}
     </section>
 
-    <div style="margin-top: 2.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 1.25rem;">
+    {% if other_vsin_picks %}
+    <section class="market-context-card" style="margin-top: 1.75rem; border-color: rgba(168, 85, 247, 0.35);">
+        <div class="market-context-title" style="color: #d8b4fe;">
+            <span>🎯 Other VSiN Cappers on This Game ({{ game.away_team }} @ {{ game.home_team }})</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem;">
+            {% for op in other_vsin_picks %}
+            <div class="market-item" style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                <div>
+                    <div style="font-size: 0.78rem; color: #c084fc; font-weight: 800; text-transform: uppercase;">👤 {{ op.expert_name }}</div>
+                    <div style="font-size: 0.92rem; font-weight: 700; color: #f8fafc; margin-top: 2px;">{{ op.pick_text }}</div>
+                    <div style="margin-top: 4px; display: flex; gap: 6px; align-items: center;">
+                        {% if op.average_score is not None %}
+                            <span class="vsin-badge {% if op.average_score >= 6.5 %}vsin-badge-win{% elif op.is_sub_4_fade %}vsin-badge-loss{% else %}vsin-badge-pending{% endif %}">
+                                AI: {{ op.average_score }}/10{% if op.is_sub_4_fade %} (FADE){% endif %}
+                            </span>
+                        {% else %}
+                            <span class="vsin-badge vsin-badge-pending">VSiN Capper Action</span>
+                        {% endif %}
+                        {% if op.result_label != 'PENDING' %}
+                            <span class="vsin-badge vsin-badge-{% if op.result_label == 'WIN' %}win{% else %}loss{% endif %}">{{ op.result_label }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <a href="{{ op.analysis_url }}" style="color: #60a5fa; font-size: 0.82rem; font-weight: 700; text-decoration: none; white-space: nowrap;">View →</a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- Button 1 Target: Continue Talking to Gemini Argon -->
+    <section id="handicap-conversation-section" class="market-context-card" style="margin-top: 1.75rem; border-color: rgba(59, 130, 246, 0.45);">
+        <div class="market-context-title" style="color: #60a5fa; font-size: 1.05rem;">
+            <span>💬 Continue Talking to Gemini 4 Argon About This Play</span>
+        </div>
+        <p style="font-size: 0.85rem; color: #94a3b8; margin: 0 0 1rem;">
+            Ask Gemini 4 Argon follow-up questions on injury impacts, goalie/lineup adjustments, Underdog correlation legs, or whether a sub-4.0 score warrants a direct fade.
+        </p>
+        <div id="gemini-chat-history" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 1rem;">
+            {% for turn in discussion_history %}
+                <div style="background: {% if turn.role == 'gemini' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role == 'gemini' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
+                    <div style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role == 'gemini' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
+                        {% if turn.role == 'gemini' %}🔷 Gemini 4 Argon{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
+                        <span style="color: #64748b; font-weight: 500; margin-left: 6px;">{{ turn.created_at }}</span>
+                    </div>
+                    <div style="font-size: 0.9rem; color: #f1f5f9; white-space: pre-wrap; line-height: 1.5;">{{ turn.text }}</div>
+                </div>
+            {% empty %}
+                <div id="gemini-chat-empty" style="font-size: 0.85rem; color: #64748b; font-style: italic;">No follow-up questions yet. Ask Gemini 4 Argon anything about {{ pick.pick_text }} below!</div>
+            {% endfor %}
+        </div>
+        <form id="gemini-chat-form" onsubmit="return sendGeminiQuestion(event)" style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <input type="text" id="gemini-question-input" placeholder="Ask Gemini 4 Argon about injuries, sharp splits, or Underdog correlation..." style="flex: 1; min-width: 240px; background: #0f172a; border: 1px solid #334155; color: #f8fafc; border-radius: 7px; padding: 10px 14px; font-size: 0.9rem;" required />
+            <button type="submit" id="gemini-send-btn" class="primary-button" style="padding: 10px 18px; font-weight: 800;">
+                Ask Gemini Argon →
+            </button>
+        </form>
+    </section>
+
+    <div style="margin-top: 2.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 1.25rem; display: flex; gap: 12px; flex-wrap: wrap;">
         <a href="{% url 'vsin_picks' %}" class="primary-button" style="text-decoration: none; display: inline-block;">← Back to VSiN Picks</a>
+        <a href="{{ underdog_prep_url }}" target="_blank" rel="noopener" class="primary-button" style="background: #facc15; color: #0f172a; font-weight: 800; text-decoration: none; display: inline-block;">🐶 Load Play in Underdog</a>
     </div>
 </div>
+
+<script>
+function getCsrfToken() {
+    const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input) return input.value;
+    const m = document.cookie.match(/csrftoken=([^;]+)/);
+    return m ? m[1] : '';
+}
+
+async function sendGeminiQuestion(ev) {
+    ev.preventDefault();
+    const input = document.getElementById('gemini-question-input');
+    const btn = document.getElementById('gemini-send-btn');
+    const historyBox = document.getElementById('gemini-chat-history');
+    const emptyEl = document.getElementById('gemini-chat-empty');
+    const question = (input.value || '').trim();
+    if (!question) return false;
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Asking Gemini Argon...';
+    try {
+        const resp = await fetch('{% url "continue_vsin_pick_conversation" pick.mid %}', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': getCsrfToken()
+            },
+            body: JSON.stringify({ message: question })
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            if (emptyEl) emptyEl.remove();
+            input.value = '';
+            historyBox.innerHTML = '';
+            (data.history || []).forEach(turn => {
+                const div = document.createElement('div');
+                const isGem = turn.role === 'gemini';
+                div.style.cssText = `background:${isGem ? 'rgba(30,58,138,0.35)' : 'rgba(15,23,42,0.85)'};border:1px solid ${isGem ? 'rgba(59,130,246,0.4)' : 'rgba(255,255,255,0.08)'};border-radius:8px;padding:10px 14px;`;
+                div.innerHTML = `<div style="font-size:0.75rem;font-weight:800;color:${isGem ? '#93c5fd' : '#cbd5e1'};margin-bottom:4px;">${isGem ? '🔷 Gemini 4 Argon' : '👤 ' + (turn.author || 'You')} <span style="color:#64748b;font-weight:500;margin-left:6px;">${turn.created_at || ''}</span></div><div style="font-size:0.9rem;color:#f1f5f9;white-space:pre-wrap;line-height:1.5;"></div>`;
+                div.lastChild.textContent = turn.text;
+                historyBox.appendChild(div);
+            });
+        }
+    } catch (err) {
+        alert('Error contacting Gemini Argon: ' + err.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Ask Gemini Argon →';
+    }
+    return false;
+}
+</script>
 {% endblock %}

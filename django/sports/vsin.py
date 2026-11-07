@@ -14,6 +14,56 @@ GAME_ID_RE = re.compile(r"gameid=([A-Za-z0-9]+)")
 EVENT_DATE_RE = re.compile(r"eventdate=(\d{4}-\d{2}-\d{2})")
 EVENT_TIME_RE = re.compile(r"\b(\d{1,2}:\d{2}\s+[AP]M\s+ET)\b", re.IGNORECASE)
 POSTED_AT_RE = re.compile(r"(\d{4}-\d{2}-\d{2}\s+@\s+.+)$")
+POSTED_SHORT_RE = re.compile(
+    r"([A-Z][a-z]{2}\s+\d{1,2},\s+\d{1,2}:\d{2}\s+[AP]M|\d{4}-\d{2}-\d{2}\s+@\s+\d{1,2}:\d{2}\s+[AP]M)"
+)
+PP_TAG_SUFFIX_RE = re.compile(
+    r"(?:\s*(?:"
+    r"PP|SS|Parlay|Teaser|Draw|Other|Team total|"
+    r"(?:1st|2nd|3rd|4th|First|Second)\s+(?:half|quarter|period|set|inning|5 innings)\s+(?:total|spread|money\s*line|run\s*line|puck\s*line)|"
+    r"(?:1st|2nd|3rd|4th|First|Second)\s+(?:half|quarter|period|set|inning|5 innings)"
+    r"))\s*$",
+    re.IGNORECASE,
+)
+
+
+def extract_markdown_links(value):
+    """
+    Returns a list of (start_idx, end_idx, anchor_text, url) for all markdown links
+    [anchor](url) in value, properly handling nested square brackets inside anchor_text
+    such as `[Pick text [1.5 units]](/propicks/game/?gameid=...)`.
+    """
+    if not value:
+        return []
+    text = str(value)
+    links = []
+    i = 0
+    pattern = re.compile(r"\]\(([^)]+)\)")
+    while i < len(text):
+        m = pattern.search(text, i)
+        if not m:
+            break
+        close_bracket_idx = m.start()
+        url_end_idx = m.end()
+        url = m.group(1)
+        depth = 0
+        open_idx = -1
+        for j in range(close_bracket_idx - 1, -1, -1):
+            if text[j] == "]":
+                depth += 1
+            elif text[j] == "[":
+                if depth == 0:
+                    open_idx = j
+                    break
+                else:
+                    depth -= 1
+        if open_idx != -1:
+            anchor = text[open_idx + 1 : close_bracket_idx]
+            links.append((open_idx, url_end_idx, anchor, url))
+            i = url_end_idx
+        else:
+            i = close_bracket_idx + 1
+    return links
 
 
 def normalize_spaces(value):
@@ -144,21 +194,163 @@ def parse_vsin_pair(meta_cells, pick_cells):
     }
 
 
+def parse_vsin_single_row(cells):
+    """
+    Parses a single-row VSiN ProPicks markdown entry (VSiN's updated tr.pp-row layout):
+    | [score] [WIN/LOSS/–] | [SPORT](/propicks/sport/?...) [#1][Expert](/propicks/vsinexpert/?...) Show Date [BOOK] [YYYY-MM-DD](/propicks/eventdate/?...) HH:MM PM ET [Status] [Matchup](/propicks/game/?...) [Pick](/propicks/game/?...) [Tag] |
+    """
+    side_col = strip_markdown_links(cells[0] if cells else "")
+    main_col = cells[1] if len(cells) > 1 else ""
+
+    result_label = ""
+    result_score = ""
+    side_clean = normalize_spaces(side_col)
+    m_res = re.search(r"\b(WIN|LOSS|PUSH|CAN|CANCELLED)\b\s*$", side_clean, re.IGNORECASE)
+    if m_res:
+        result_label = m_res.group(1).upper()
+        raw_sc = side_clean[: m_res.start()].strip()
+        if raw_sc and raw_sc not in ("–", "-", "—"):
+            result_score = re.sub(r"\s*-\s*", "-", raw_sc)
+
+    links = extract_markdown_links(main_col)
+    sport = ""
+    expert_name = ""
+    event_date = ""
+    sport_end = 0
+    expert_end = 0
+    eventdate_start = len(main_col)
+    eventdate_end = 0
+    game_links = []
+
+    for start, end, anchor, url in links:
+        if ("/propicks/sport/" in url or "sportid=" in url) and not sport:
+            sport = normalize_spaces(anchor).upper()
+            sport_end = end
+        elif "vsinexpertid=" in url and not expert_name:
+            expert_name = normalize_spaces(anchor)
+            expert_end = end
+        elif "eventdate=" in url and not event_date:
+            m_ed = EVENT_DATE_RE.search(url)
+            event_date = m_ed.group(1) if m_ed else normalize_spaces(anchor)
+            eventdate_start = start
+            eventdate_end = end
+        elif "gameid=" in url:
+            game_links.append((start, end, anchor, url))
+
+    if not event_date:
+        m_ed = EVENT_DATE_RE.search(main_col)
+        if m_ed:
+            event_date = m_ed.group(1)
+
+    between_expert_and_date = strip_markdown_links(main_col[expert_end:eventdate_start])
+    show_name = ""
+    posted_at = ""
+    book = ""
+    m_post = POSTED_SHORT_RE.search(between_expert_and_date)
+    if m_post:
+        posted_at = m_post.group(1).strip()
+        show_name = between_expert_and_date[: m_post.start()].strip(" -–")
+        after_post = between_expert_and_date[m_post.end() :].strip()
+        if after_post in {"DK", "FD", "MGM", "BETMGM", "CIRCA", "CZR", "CAESARS", "ESPN", "B365", "FAN", "FANDUEL", "DRAFTKINGS", "BR", "PN", "HR", "BOL"}:
+            book = after_post
+    else:
+        show_name = between_expert_and_date.strip(" -–")
+
+    after_date_raw = main_col[eventdate_end:] if eventdate_end else main_col
+    after_date_clean = strip_markdown_links(after_date_raw)
+    m_time = EVENT_TIME_RE.search(after_date_clean)
+    event_time = m_time.group(1).upper() if m_time else ""
+
+    vsingameid = ""
+    raw_pick = ""
+    if len(game_links) >= 2:
+        # First game link is the matchup in .pp-when; last game link is the pick in .pp-play
+        pick_link = game_links[-1]
+        m_gid = GAME_ID_RE.search(pick_link[3]) or GAME_ID_RE.search(game_links[0][3])
+        vsingameid = m_gid.group(1) if m_gid else ""
+        raw_pick = pick_link[2] + main_col[pick_link[1] :]
+    elif len(game_links) == 1:
+        only_link = game_links[0]
+        m_gid = GAME_ID_RE.search(only_link[3])
+        vsingameid = m_gid.group(1) if m_gid else ""
+        after_link = main_col[only_link[1] :].strip()
+        after_link_stripped = PP_TAG_SUFFIX_RE.sub("", after_link).strip()
+        if after_link_stripped:
+            raw_pick = after_link
+        else:
+            raw_pick = only_link[2] + main_col[only_link[1] :]
+    else:
+        tail = after_date_clean
+        if m_time:
+            tail = tail[m_time.end() :].strip()
+        tail = re.sub(r"^(?:Final|Live|In Progress|Postponed|Delayed)\b\s*", "", tail, flags=re.IGNORECASE)
+        raw_pick = tail
+
+    m_tag = PP_TAG_SUFFIX_RE.search(raw_pick)
+    tag_text = ""
+    if m_tag:
+        tag_text = m_tag.group(0).strip().upper()
+        raw_pick = raw_pick[: m_tag.start()].strip()
+
+    pick_text = strip_markdown_links(raw_pick)
+    is_prop_tag = tag_text == "PP"
+    is_prop = is_prop_pick(pick_text, is_prop_flag=is_prop_tag)
+
+    return {
+        "mid": pick_mid(vsingameid, expert_name, pick_text),
+        "sport": sport,
+        "expert_name": expert_name,
+        "show_name": show_name,
+        "posted_at": posted_at,
+        "book": book,
+        "is_prop": is_prop,
+        "result_label": result_label,
+        "result_class": result_class(result_label),
+        "result_score": result_score,
+        "event_date": event_date,
+        "event_time": event_time,
+        "vsingameid": vsingameid,
+        "pick_text": pick_text,
+        "db_backed": False,
+        "source": "Markdown",
+    }
+
+
 def parse_vsin_picks_markdown(content, limit=500):
     rows = []
     lines = [line for line in content.splitlines() if line.strip().startswith("|")]
     index = 0
-    while index < len(lines) - 1:
-        meta_cells = markdown_cells(lines[index])
-        pick_cells = markdown_cells(lines[index + 1])
-        is_meta = len(meta_cells) >= 2 and "vsinexpertid=" in (meta_cells[1] or "")
-        is_pick = len(pick_cells) >= 2 and ("gameid=" in pick_cells[1] or "---" in pick_cells[1])
-        if is_meta and is_pick:
-            rows.append(parse_vsin_pair(meta_cells, pick_cells))
-            index += 2
-            if len(rows) >= limit:
-                break
+    while index < len(lines):
+        cells = markdown_cells(lines[index])
+        is_single_row = (
+            len(cells) >= 2
+            and "vsinexpertid=" in (cells[1] or "")
+            and any(tok in (cells[1] or "") for tok in ("/propicks/sport/", "eventdate=", "gameid="))
+        )
+        if is_single_row:
+            parsed = parse_vsin_single_row(cells)
+            if parsed.get("expert_name") and parsed.get("pick_text"):
+                rows.append(parsed)
+                if len(rows) >= limit:
+                    break
+            index += 1
             continue
+
+        if index + 1 < len(lines):
+            meta_cells = cells
+            pick_cells = markdown_cells(lines[index + 1])
+            is_meta = len(meta_cells) >= 2 and "vsinexpertid=" in (meta_cells[1] or "")
+            is_pick = (
+                len(pick_cells) >= 2
+                and "vsinexpertid=" not in (pick_cells[1] or "")
+                and ("gameid=" in pick_cells[1] or "---" in pick_cells[1])
+            )
+            if is_meta and is_pick:
+                rows.append(parse_vsin_pair(meta_cells, pick_cells))
+                index += 2
+                if len(rows) >= limit:
+                    break
+                continue
         index += 1
     return rows
 
@@ -1005,6 +1197,16 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
             row["ai_summary"] = db_summary
 
     # Ensure event_date and event_time are populated
+    if row.get("pick_text") and re.search(r"\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\s+[AP]M\s+ET", row.get("pick_text") or ""):
+        parsed_corrupt = clean_corrupted_pick_string(row.get("pick_text"))
+        if parsed_corrupt:
+            row["pick_text"] = parsed_corrupt["pick_text"]
+            if not row.get("expert_name") or len(str(row.get("expert_name") or "")) > 45:
+                row["expert_name"] = parsed_corrupt["expert"]
+            if not row.get("sport") or any(w in str(row.get("sport") or "") for w in ("WIN", "LOSS", "–", "-")):
+                row["sport"] = parsed_corrupt["sport"]
+            if parsed_corrupt.get("is_prop"):
+                row["is_prop"] = True
     if not row.get("event_date"):
         gid = row.get("vsingameid")
         if gid:
@@ -1649,9 +1851,182 @@ def refresh_vsin_picks_no_slack(force=False):
     return refresh_vsin_picks_with_slack(post_to_slack=False, force=force)
 
 
+CORRUPTED_VSIN_ROW_RE = re.compile(
+    r"^(?P<sport>[A-Z0-9\s/]+?)\s+"
+    r"(?:#\d+\s*)?"
+    r"(?P<who>.+?)\s*[-\u2013\u2014]?\s*"
+    r"(?P<posted>[A-Z][a-z]{2}\s+\d{1,2},\s+\d{1,2}:\d{2}\s+[AP]M|\d{4}-\d{2}-\d{2}\s+@\s+\d{1,2}:\d{2}\s+[AP]M)\s+"
+    r"(?:(?P<book>DK|FD|MGM|BETMGM|CIRCA|CZR|CAESARS|ESPN|B365|FAN|FANDUEL|DRAFTKINGS|BR|PN|HR|BOL)\s+)?"
+    r"(?P<edate>(?:[A-Z][a-z]{2}\s+[A-Z][a-z]+\s+\d{1,2}(?:st|nd|rd|th)?,\s+\d{4}|Today,\s+[A-Z][a-z]{2}\s+\d{1,2}|[A-Z][a-z]{2},\s+[A-Z][a-z]{2}\s+\d{1,2}|\d{4}-\d{2}-\d{2}))"
+    r"(?:\s*[-\u2013\u2014]?\s*(?P<etime>\d{1,2}:\d{2}\s+[AP]M\s+ET))?"
+    r"(?:\s*[-\u2013\u2014]?\s*(?:Final|Live|In Progress|Postponed|Delayed))?"
+    r"(?:\s*[-\u2013\u2014])?\s+"
+    r"(?P<rest>.+)$"
+)
+
+KNOWN_VSIN_SHOWS = [
+    "VSiN Live",
+    "VSiN By The Books",
+    "VSiN By the Books",
+    "VSiN PrimeTime",
+    "VSiN.com",
+    "Cashing Out",
+    "Cashing In",
+    "Follow The Money",
+    "Follow the Money",
+    "A Numbers Game",
+    "Guest",
+    "Make It Rain",
+    "Prop Points",
+    "PrimeLines",
+    "Long Shots",
+    "Weekend Morning Line",
+    "The Greg Peterson Experience",
+    "The Handle",
+    "Money Moves",
+    "Pro Football Blitz",
+    "College Football Tailgate",
+    "College Lines",
+    "Hardwood Handicappers",
+    "Betting Across America",
+    "Sharp Money",
+]
+
+
+def clean_corrupted_pick_string(s):
+    """
+    Parses a corrupted single-row string produced when the old 2-row VSiN parser
+    consumed the new 1-row tr.pp-row format, extracting clean sport, expert,
+    event_date, event_time, pick_text (stripping duplicate matchup prefixes and
+    trailing .pp-tag labels), and is_prop.
+    """
+    if not s:
+        return None
+    m = CORRUPTED_VSIN_ROW_RE.match(s.strip())
+    if not m:
+        return None
+    sport = m.group("sport").strip()
+    who = m.group("who").strip()
+    if "–" in who:
+        expert = who.split("–", 1)[0].strip()
+    else:
+        expert = who
+        for sh in sorted(KNOWN_VSIN_SHOWS, key=len, reverse=True):
+            if who.lower().endswith(" " + sh.lower()):
+                expert = who[: -(len(sh) + 1)].strip()
+                break
+    rest = m.group("rest").strip()
+    m_tag = PP_TAG_SUFFIX_RE.search(rest)
+    is_prop_tag = False
+    if m_tag:
+        tag_val = m_tag.group(0).strip().upper()
+        if tag_val == "PP":
+            is_prop_tag = True
+        rest = rest[: m_tag.start()].strip()
+
+    # Strip duplicated matchup prefix ("Away at Home ")
+    for m_at in re.finditer(r"\s+at\s+", rest):
+        away = rest[: m_at.start()].strip()
+        if not away or "(" in away or "[" in away or len(away) > 35:
+            continue
+        after_at = rest[m_at.end() :]
+        tokens = after_at.split()
+        stripped = False
+        for k in range(1, min(6, len(tokens))):
+            home = " ".join(tokens[:k])
+            if "(" in home or "[" in home:
+                break
+            rem = " ".join(tokens[k:])
+            if (
+                rem.startswith(f"{away} at {home}")
+                or rem.startswith(f"{away} (")
+                or rem.startswith(f"{home} (")
+                or rem.startswith(f"{away} -")
+                or rem.startswith(f"{home} -")
+                or rem.startswith(f"{away} +")
+                or rem.startswith(f"{home} +")
+                or rem.startswith(f"{away} ML")
+                or rem.startswith(f"{home} ML")
+                or re.match(r"^[A-Za-z.\'\-\s]+\((?:OVER|UNDER|[A-Z]{2,4})\)", rem)
+                or re.match(r"^(?:Over|Under)\s+\d", rem, re.I)
+            ):
+                rest = rem
+                stripped = True
+                break
+        if stripped:
+            break
+
+    is_prop = is_prop_pick(rest, is_prop_flag=is_prop_tag)
+    return {
+        "sport": sport,
+        "expert": expert,
+        "event_date": m.group("edate"),
+        "event_time": m.group("etime") or "",
+        "pick_text": rest,
+        "is_prop": is_prop,
+    }
+
+
+def repair_corrupted_temp_picks(cursor):
+    """
+    Repairs rows in temp.picks that were saved with the old 2-row parser after VSiN
+    switched to a 1-row layout (where sport held the score/result, expert_name held
+    Pick N's entire row string, and pick_text held Pick N+1's entire row string).
+    """
+    try:
+        cursor.execute(
+            """
+            SELECT mid, vsingameid, sport, expert_name, pick_text, prop
+            FROM temp.picks
+            WHERE LENGTH(expert_name) > 40
+               OR sport LIKE '%%–%%'
+               OR sport LIKE '%%WIN%%'
+               OR sport LIKE '%%LOSS%%'
+               OR pick_text ~ '\\d{4}-\\d{2}-\\d{2}\\s+\\d{1,2}:\\d{2}\\s+[AP]M\\s+ET'
+            """
+        )
+        bad_rows = cursor.fetchall()
+        if not bad_rows:
+            return 0
+        repaired = 0
+        for mid, vsingameid, sport, expert_name, pick_text, prop in bad_rows:
+            parsed_pick = clean_corrupted_pick_string(pick_text)
+            parsed_exp = clean_corrupted_pick_string(expert_name)
+            parsed = parsed_pick or parsed_exp
+            if parsed:
+                new_sport = parsed["sport"]
+                new_expert = parsed["expert"]
+                new_pick = parsed["pick_text"]
+                new_prop = bool(prop) or parsed["is_prop"]
+                cursor.execute(
+                    """
+                    UPDATE temp.picks
+                    SET sport = %s,
+                        expert_name = %s,
+                        pick_text = %s,
+                        prop = %s
+                    WHERE mid = %s
+                    """,
+                    (new_sport, new_expert, new_pick, new_prop, mid),
+                )
+                repaired += 1
+            elif sport and any(w in sport for w in ("WIN", "LOSS", "–", "-")):
+                m_sp = re.search(r"^\d{8}([A-Z]+)", vsingameid or "")
+                new_sport = m_sp.group(1) if m_sp else ""
+                cursor.execute("UPDATE temp.picks SET sport = %s WHERE mid = %s", (new_sport, mid))
+                repaired += 1
+        if repaired:
+            print(f"[vsin] Repaired {repaired} corrupted VSiN rows in temp.picks.")
+        return repaired
+    except Exception as exc:
+        print(f"[vsin] Error repairing corrupted rows: {exc}")
+        return 0
+
+
 def deduplicate_temp_picks(cursor):
     """
     Purges duplicate pick rows from temp.picks:
+    - First repairs any corrupted single-row strings in temp.picks.
     - Clusters rows by (expert_name, clean_pick_text) within 3 days of match/creation date.
     - Always preserves the canonical pick_mid (derived from vsingameid + expert + pick_text).
     - Merges all AI prediction scores, analysis texts, and Slack message IDs into the kept row.
@@ -1659,6 +2034,8 @@ def deduplicate_temp_picks(cursor):
     try:
         from collections import defaultdict
         from datetime import date, timedelta
+
+        repair_corrupted_temp_picks(cursor)
 
         cursor.execute("""
             SELECT p.mid, p.sports_data_id, p.vsingameid, p.expert_name, p.pick_text, p.created_at,
@@ -1765,15 +2142,12 @@ def deduplicate_temp_picks(cursor):
                         best_row[idx] = dup[idx]
                         fields_to_update[col_name] = dup[idx]
 
-            # If best_row was missing vsingameid and a duplicate had it, update vsingameid and canonical mid
+            # If best_row was missing vsingameid and a duplicate had it, update vsingameid
             for dup in group[1:]:
                 dup_vs = (dup[2] or "").strip()
                 if dup_vs and not (best_row[2] or "").strip():
                     best_row[2] = dup_vs
                     fields_to_update["vsingameid"] = dup_vs
-                    canon_mid = pick_mid(dup_vs, best_row[3], best_row[4])
-                    if canon_mid and canon_mid != best_mid:
-                        fields_to_update["mid"] = canon_mid
 
             if fields_to_update:
                 set_clauses = [f"{col} = %s" for col in fields_to_update.keys()]
@@ -1784,6 +2158,18 @@ def deduplicate_temp_picks(cursor):
         if mids_to_delete:
             cursor.execute("DELETE FROM temp.picks WHERE mid IN %s;", [tuple(mids_to_delete)])
             print(f"[vsin] Cleaned out {cursor.rowcount} duplicate rows from temp.picks based on match date (merged AI predictions on {merged_count} rows).")
+
+        # Re-align any remaining rows whose mid is non-canonical after repair
+        cursor.execute("SELECT mid FROM temp.picks WHERE mid IS NOT NULL")
+        existing_mids = {r[0] for r in cursor.fetchall()}
+        cursor.execute("SELECT mid, vsingameid, expert_name, pick_text FROM temp.picks WHERE pick_text IS NOT NULL AND pick_text != ''")
+        all_rows = cursor.fetchall()
+        for row_mid, vs_id, exp_name, p_text in all_rows:
+            canon = pick_mid(vs_id or "", exp_name or "", p_text or "")
+            if canon and canon != row_mid and canon not in existing_mids:
+                cursor.execute("UPDATE temp.picks SET mid = %s WHERE mid = %s", (canon, row_mid))
+                existing_mids.discard(row_mid)
+                existing_mids.add(canon)
     except Exception as exc:
         print(f"[vsin] Deduplication error: {exc}")
 

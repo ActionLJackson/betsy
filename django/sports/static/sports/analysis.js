@@ -93,6 +93,15 @@ async function pollAnalysis() {
             root.dataset.snapshotId = data.latest_snapshot_id;
         }
 
+        if (data.snapshot_id) {
+            document.querySelectorAll("[data-redo-summary]").forEach((btn) => {
+                btn.hidden = false;
+                if (!btn.dataset.redoUrl || btn.dataset.redoUrl.includes("undefined")) {
+                    btn.dataset.redoUrl = `/betsy/api/analysis/${data.snapshot_id}/regenerate-summary/`;
+                }
+            });
+        }
+
         Object.entries(data.providers).forEach(([provider, state]) => setProviderState(provider, state));
         const average = document.querySelector("[data-average-score]");
         if (average) average.textContent = data.average_score == null ? "-" : `${data.average_score}/10`;
@@ -429,7 +438,8 @@ document.addEventListener("click", async (event) => {
     const refresh = event.target.closest("[data-refresh-data]");
     const cancelAll = event.target.closest("[data-cancel-all]");
     const refreshStatus = event.target.closest("[data-refresh-status]");
-    const button = retry || runAll || refresh || cancelAll || refreshStatus;
+    const redoSummary = event.target.closest("[data-redo-summary]");
+    const button = retry || runAll || refresh || cancelAll || refreshStatus || redoSummary;
     if (!button) return;
 
     event.preventDefault();
@@ -440,6 +450,34 @@ document.addEventListener("click", async (event) => {
             await pollAnalysis();
             startPolling();
             button.disabled = false;
+            return;
+        }
+        if (redoSummary) {
+            const originalText = redoSummary.textContent;
+            document.querySelectorAll("[data-redo-summary]").forEach(btn => {
+                btn.disabled = true;
+                btn.textContent = "⏳ Regenerating...";
+            });
+            try {
+                const url = redoSummary.dataset.redoUrl || (root.dataset.snapshotId ? `/betsy/api/analysis/${root.dataset.snapshotId}/regenerate-summary/` : "");
+                if (!url) {
+                    throw new Error("No active analysis snapshot found to regenerate summaries for.");
+                }
+                const data = await postAnalysisAction(url);
+                if (data && data.ok) {
+                    showPageMessage("✓ AI Summaries successfully regenerated!");
+                    await pollAnalysis();
+                } else {
+                    showPageMessage((data && data.error) || "Failed to regenerate summaries.", true);
+                }
+            } catch (err) {
+                showPageMessage(err.message, true);
+            } finally {
+                document.querySelectorAll("[data-redo-summary]").forEach(btn => {
+                    btn.disabled = false;
+                    btn.textContent = originalText;
+                });
+            }
             return;
         }
         const url = retry
@@ -478,6 +516,11 @@ document.addEventListener("click", async (event) => {
                 postSlackBtn.disabled = true;
                 postSlackBtn.dataset.postSlackUrl = `/betsy/api/analysis/${data.new_snapshot_id}/post-slack/`;
             }
+
+            document.querySelectorAll("[data-redo-summary]").forEach((btn) => {
+                btn.hidden = false;
+                btn.dataset.redoUrl = `/betsy/api/analysis/${data.new_snapshot_id}/regenerate-summary/`;
+            });
 
             const publicMoeProgress = document.querySelector("[data-public-moe-progress]");
             const publicMoeContent = document.querySelector("[data-public-moe-content]");

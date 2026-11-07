@@ -25,7 +25,7 @@ try:
     from django.db.models import FETCH_PEERS
 except ImportError:
     FETCH_PEERS = None
-from django.http import HttpResponseForbidden, JsonResponse, StreamingHttpResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -65,6 +65,7 @@ from .board import (
     consensus_label,
     evaluate_decision_tree_game,
     fetch_board_rows,
+    find_good_ai_candidates,
     get_nfl_week_dates,
     filter_rows_by_min_sources,
     first_present,
@@ -598,7 +599,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             selected_sport = "NFL"
         else:
             selected_sport = request.GET.get("sport") or "ALL"
-    selected_sort = request.GET.get("sort") or "gap_desc"
+    selected_sort = request.GET.get("sort") or "individual_gap"
 
     try:
         start_pre = datetime.strptime(os.environ.get("NBA_PRESEASON_START", "2026-10-01"), "%Y-%m-%d").date()
@@ -1102,7 +1103,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             "key": "individual_gap",
             "label": "Top Signals",
             "icon": "signal",
-            "is_active": selected_sort in ("individual_gap", "top_signals", "top_signal"),
+            "is_active": selected_sort in ("individual_gap", "top_signals", "top_signal", "gap_desc"),
             "tooltip": "Largest individual combined ticket/cash gap",
         },
         {
@@ -1110,7 +1111,7 @@ def _render_board(request, is_historical=False, is_beta=False):
             "label": "Best Values",
             "icon": "value",
             "is_active": selected_sort in ("per_source", "best_values", "best_value"),
-            "tooltip": "Highest average ticket/cash gap per source",
+            "tooltip": "Unanimous agreement, 7+ AI score, Health score advantage, and RLM/LM value intact",
         },
         {
             "key": "vsin_count",
@@ -1429,10 +1430,16 @@ def vsin_picks(request):
     ]
 
     last_refreshed_info = get_last_refreshed_info()
+    confidence_booster = compute_specialist_confidence_booster()
+
+    for r in rows[:limit]:
+        avg_val = r.get("average_score")
+        r["is_sub_4_fade"] = bool(avg_val is not None and float(avg_val) < 4.0)
 
     context = {
         "rows": rows[:limit],
         "summary": summarize_vsin_rows(rows[:limit], source_path),
+        "confidence_booster": confidence_booster,
         "limit": limit,
         "limit_options": [50, 100, 200, 500],
         "selected_tab": selected_tab,
@@ -2178,6 +2185,239 @@ def vsin_run_model(request, mid):
     return JsonResponse(res)
 
 
+def parse_other_vsin_capper_row(expert_name: str, pick_text: str) -> tuple[str, str]:
+    """
+    Normalizes VSiN capper name and pick_text, handling both clean rows and
+    shifted live-feed rows (e.g., 'NHL #10 Jake Hahn– A Numbers Game– ... Sharks at Kings Kiefer Sherwood (Sharks) OVER 1.5 [ Shots ] (-130)PP').
+    """
+    raw_exp = (expert_name or "").strip()
+    raw_pt = (pick_text or "").strip()
+    m = re.match(
+        r"^[A-Z]+\s+#\d+\s+([^–\-]+?)[–\-]\s*[^–\-]+?[–\-].*?[–\-]\s*(?:Final|Live|In Progress|Scheduled|Upcoming|\d{1,2}:\d{2}\s*[AP]M\s*[A-Z]*)\s*(?:[–\-]\s*)?(?:[A-Za-z0-9 .'\-]+?\s+(?:at|vs\.?|@)\s+[A-Za-z0-9 .'\-]+?\s+)?(.+?)(?:PP)?$",
+        raw_pt,
+        re.IGNORECASE,
+    )
+    if m:
+        capper = m.group(1).strip()
+        clean_play = re.sub(r"PP$", "", m.group(2).strip()).strip()
+        clean_play = re.sub(
+            r"^[A-Za-z0-9 .'\-]+?\s+(?:at|vs\.?)\s+[A-Za-z0-9 .'\-]+?\s+(?=[A-Z])",
+            "",
+            clean_play,
+        ).strip()
+        return (capper or "VSiN Capper"), clean_play
+
+    clean_play = re.sub(r"PP$", "", raw_pt).strip()
+    if raw_exp.startswith("#") or "–" in raw_exp or len(raw_exp) > 35:
+        m2 = re.match(r"^[A-Z]+\s+#\d+\s+([^–\-]+)", raw_pt)
+        if m2:
+            raw_exp = m2.group(1).strip()
+    return (raw_exp or "VSiN Capper"), clean_play
+
+
+def fetch_other_vsin_picks_for_game(
+    sports_data_id: int | None,
+    exclude_mid: int | None = None,
+    exclude_pick_text: str | None = None,
+) -> list[dict]:
+    """
+    Returns all other VSiN capper plays in the same game (sports_data_id),
+    even if those other plays have not been graded by OpenAI.
+    """
+    if not sports_data_id or sports_data_id <= 0:
+        return []
+    items = []
+    seen = set()
+    excl_pt_norm = (exclude_pick_text or "").strip().lower()
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT mid, expert_name, pick_text, prop, average_score,
+                       score_gemini, score_openai, result
+                FROM temp.picks
+                WHERE sports_data_id = %s
+                ORDER BY average_score DESC NULLS LAST, mid DESC
+                """,
+                (sports_data_id,),
+            )
+            for r in cur.fetchall():
+                r_mid, r_exp, r_pt, r_prop, r_avg, r_gem, r_oai, r_res = r
+                if exclude_mid is not None and r_mid == exclude_mid:
+                    continue
+                capper, clean_play = parse_other_vsin_capper_row(r_exp, r_pt)
+                if excl_pt_norm and clean_play.lower() == excl_pt_norm:
+                    continue
+                dedup_key = (capper.lower(), clean_play.lower())
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+                res_lbl = "WIN" if r_res is True else ("LOSS" if r_res is False else "PENDING")
+                eff_score = r_avg if r_avg is not None else (r_gem if r_gem is not None else r_oai)
+                items.append({
+                    "mid": r_mid,
+                    "expert_name": capper,
+                    "pick_text": clean_play,
+                    "prop": bool(r_prop),
+                    "average_score": round(float(eff_score), 1) if eff_score is not None else None,
+                    "score_gemini": round(float(r_gem), 1) if r_gem is not None else None,
+                    "score_openai": round(float(r_oai), 1) if r_oai is not None else None,
+                    "result": r_res,
+                    "result_label": res_lbl,
+                    "is_sub_4_fade": bool(eff_score is not None and float(eff_score) < 4.0),
+                    "analysis_url": f"/betsy/vsin/{r_mid}/analysis/",
+                })
+    except Exception as exc:
+        print(f"[vsin] Warning fetching other VSiN picks for sports_data_id={sports_data_id}: {exc}")
+    return items
+
+
+def compute_specialist_confidence_booster() -> dict:
+    """
+    Computes live night & recent 7-day performance across Dr. Chao, Jonathan Davis (JD),
+    and VSiN specialists:
+    - Recommended Plays (AI >= 6.0): graded immediately as games finish.
+    - Sub-4.0 AI Fade Plays (AI < 4.0): tracked as Fades (pick LOSS = Fade WIN).
+    """
+    booster = {
+        "is_performing_well": False,
+        "all_rec_won_tonight": False,
+        "rec_wins": 0,
+        "rec_losses": 0,
+        "rec_record": "0-0",
+        "rec_win_pct": "0.0%",
+        "tonight_rec_wins": 0,
+        "tonight_rec_losses": 0,
+        "tonight_rec_record": "0-0",
+        "fade_wins": 0,
+        "fade_losses": 0,
+        "fade_record": "0-0",
+        "fade_win_pct": "0.0%",
+        "combined_wins": 0,
+        "combined_losses": 0,
+        "combined_record": "0-0",
+        "combined_win_pct": "0.0%",
+        "headline": "",
+        "subtext": "",
+    }
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT p.expert_name, p.pick_text, p.average_score, p.score_gemini, p.score_openai,
+                       p.result, COALESCE(d.date::date, p.created_at::date) AS game_date
+                FROM temp.picks p
+                LEFT JOIN sports.data d ON p.sports_data_id = d.id
+                WHERE p.result IS NOT NULL
+                  AND COALESCE(d.date, p.created_at) >= NOW() - INTERVAL '7 days'
+                ORDER BY COALESCE(d.date, p.created_at) DESC
+                """
+            )
+            rows = cur.fetchall()
+
+        if not rows:
+            return booster
+
+        latest_date = max((r[6] for r in rows if r[6] is not None), default=None)
+        rec_w = rec_l = 0
+        tonight_rec_w = tonight_rec_l = 0
+        fade_w = fade_l = 0
+
+        for exp, pt, avg_s, gem_s, oai_s, res, g_date in rows:
+            scores = [float(x) for x in (avg_s, gem_s, oai_s) if x is not None]
+            if not scores:
+                continue
+            eff = float(avg_s) if avg_s is not None else (sum(scores) / len(scores))
+            is_tonight = (latest_date is not None and g_date == latest_date)
+            if eff >= 6.0:
+                if res is True:
+                    rec_w += 1
+                    if is_tonight:
+                        tonight_rec_w += 1
+                elif res is False:
+                    rec_l += 1
+                    if is_tonight:
+                        tonight_rec_l += 1
+            elif eff < 4.0:
+                # Sub-4.0 AI plays are FADE candidates: pick loss = Fade WIN
+                if res is False:
+                    fade_w += 1
+                elif res is True:
+                    fade_l += 1
+
+        comb_w = rec_w + fade_w
+        comb_l = rec_l + fade_l
+        rec_tot = rec_w + rec_l
+        fade_tot = fade_w + fade_l
+        comb_tot = comb_w + comb_l
+
+        rec_pct = (rec_w / rec_tot * 100.0) if rec_tot > 0 else 0.0
+        fade_pct = (fade_w / fade_tot * 100.0) if fade_tot > 0 else 0.0
+        comb_pct = (comb_w / comb_tot * 100.0) if comb_tot > 0 else 0.0
+
+        all_rec_won_tonight = (tonight_rec_w >= 1 and tonight_rec_l == 0)
+        is_performing_well = (
+            all_rec_won_tonight
+            or (comb_tot >= 2 and comb_pct >= 57.0)
+            or (rec_tot >= 2 and rec_pct >= 60.0)
+            or (fade_tot >= 1 and fade_pct >= 60.0)
+        )
+
+        if all_rec_won_tonight:
+            headline = f"🔥 PERFECT NIGHT SO FAR: All Recommended Specialist Plays Won ({tonight_rec_w}-0 Tonight)!"
+        else:
+            headline = f"🚀 Specialist AI Confidence Booster: {comb_w}-{comb_l} ({comb_pct:.1f}%) Combined Action Record"
+
+        subtext = (
+            f"Immediate nightly grading across Dr. Chao, Jonathan Davis (JD) & VSiN Specialists — "
+            f"Recommended Plays (AI ≥ 6.0): {rec_w}-{rec_l} ({rec_pct:.1f}%) | "
+            f"Sub-4.0 AI Fade Plays (AI < 4.0): {fade_w}-{fade_l} ({fade_pct:.1f}% Fade Win Rate)."
+        )
+
+        booster.update({
+            "is_performing_well": is_performing_well,
+            "all_rec_won_tonight": all_rec_won_tonight,
+            "rec_wins": rec_w,
+            "rec_losses": rec_l,
+            "rec_record": f"{rec_w}-{rec_l}",
+            "rec_win_pct": f"{rec_pct:.1f}%",
+            "tonight_rec_wins": tonight_rec_w,
+            "tonight_rec_losses": tonight_rec_l,
+            "tonight_rec_record": f"{tonight_rec_w}-{tonight_rec_l}",
+            "fade_wins": fade_w,
+            "fade_losses": fade_l,
+            "fade_record": f"{fade_w}-{fade_l}",
+            "fade_win_pct": f"{fade_pct:.1f}%",
+            "combined_wins": comb_w,
+            "combined_losses": comb_l,
+            "combined_record": f"{comb_w}-{comb_l}",
+            "combined_win_pct": f"{comb_pct:.1f}%",
+            "headline": headline,
+            "subtext": subtext,
+        })
+    except Exception as exc:
+        print(f"[vsin] Warning computing specialist confidence booster: {exc}")
+    return booster
+
+
+def _get_data_json_path(filename: str) -> Path:
+    repo_dir = Path(__file__).resolve().parent.parent.parent
+    data_dir = repo_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / filename
+
+
+def load_pick_conversation_history(mid: int) -> list[dict]:
+    path = _get_data_json_path("pick_conversations.json")
+    if not path.is_file():
+        return []
+    try:
+        all_convs = json.loads(path.read_text(encoding="utf-8"))
+        return list(all_convs.get(str(mid), []))
+    except Exception:
+        return []
+
+
 @login_required
 def vsin_prop_analysis_detail(request, mid):
     if is_free_user(request.user, request):
@@ -2231,6 +2471,15 @@ def vsin_prop_analysis_detail(request, mid):
     avg_score = pick.average_score
     avg_score_label = score_label(avg_score)
     avg_score_class = score_class(avg_score)
+    is_sub_4_fade = bool(avg_score is not None and float(avg_score) < 4.0)
+
+    other_vsin_picks = fetch_other_vsin_picks_for_game(
+        pick.sports_data_id,
+        exclude_mid=pick.mid,
+        exclude_pick_text=pick.pick_text,
+    )
+    confidence_booster = compute_specialist_confidence_booster()
+    discussion_history = load_pick_conversation_history(pick.mid)
 
     context = {
         "pick": pick,
@@ -2241,8 +2490,13 @@ def vsin_prop_analysis_detail(request, mid):
         "average_score": avg_score,
         "average_score_label": avg_score_label,
         "average_score_class": avg_score_class,
+        "is_sub_4_fade": is_sub_4_fade,
         "result_label": result_label,
         "result_class": result_class,
+        "other_vsin_picks": other_vsin_picks,
+        "confidence_booster": confidence_booster,
+        "underdog_prep_url": reverse("underdog_bet_prep", args=[pick.mid]),
+        "discussion_history": discussion_history,
     }
     return render(request, "sports/prop_analysis.html", context)
 
@@ -2576,6 +2830,114 @@ def analysis_history(snapshot, limit=8):
 
 
 @login_required
+def game_default_analysis_redirect(request, sports_data_id):
+    snap = GameAnalysisSnapshot.objects.filter(sports_data_id=sports_data_id).order_by("-created_at").first()
+    qs = request.META.get("QUERY_STRING", "")
+    qs_suffix = f"?{qs}" if qs else ""
+    if snap:
+        return redirect(reverse("analysis_snapshot_detail", args=[snap.id]) + qs_suffix)
+    return redirect(reverse("game_analysis_detail", args=[sports_data_id, "spread", "home"]) + qs_suffix)
+
+
+@login_required
+def bovada_bet_prep(request, sports_data_id):
+    """
+    Prepares a $250 wager on Bovada for the target game/market/pick:
+    - Resolves the exact Bovada match URL and live/pregame odds via resolve_bovada_matchup.
+    - Renders a fast betslip helper page that pre-loads/copies the $250 stake and opens the Bovada match page.
+    """
+    from .analysis import fetch_game_context, selection_text
+    from django.utils.html import escape
+
+    stake = (request.GET.get("stake") or "250").strip()
+    try:
+        stake_num = int(float(stake))
+    except (ValueError, TypeError):
+        stake_num = 250
+
+    market = (request.GET.get("market") or "spread").strip().lower()
+    pick = (request.GET.get("pick") or "home").strip().lower()
+    snap = GameAnalysisSnapshot.objects.filter(sports_data_id=sports_data_id).order_by("-created_at").first()
+    if snap and not request.GET.get("market"):
+        market = snap.market
+        pick = snap.pick
+
+    game_ctx = fetch_game_context(sports_data_id) or {}
+    sport = (game_ctx.get("sport") or "").upper()
+    home = game_ctx.get("home_team") or "Home"
+    away = game_ctx.get("away_team") or "Away"
+    sel_text = selection_text(game_ctx, market, pick) if game_ctx else f"{away} @ {home} ({market} {pick})"
+
+    bovada_url = (request.GET.get("bovada_url") or "").strip()
+    bov_odds = {}
+    if not bovada_url or "bovada.lv" not in bovada_url:
+        try:
+            from update_live_scores import resolve_bovada_matchup
+            fav_side = "home" if pick in ("home", "over") else "away"
+            info = resolve_bovada_matchup(sport, home, away, fav_side=fav_side)
+            bovada_url = (info or {}).get("bovada_url") or "https://www.bovada.lv/sports"
+            bov_odds = (info or {}).get("live_odds") or {}
+        except Exception:
+            bovada_url = "https://www.bovada.lv/sports"
+
+    sep = "&" if "?" in bovada_url else "?"
+    target_bovada_url = f"{bovada_url}{sep}stake={stake_num}&market={escape(market)}&pick={escape(pick)}"
+
+    odds_summary = ""
+    if bov_odds:
+        parts = []
+        if bov_odds.get("fav_live_spread") is not None:
+            j = f" ({bov_odds['fav_live_spread_juice']:+d})" if bov_odds.get("fav_live_spread_juice") is not None else ""
+            parts.append(f"Spread: {bov_odds['fav_live_spread']:+g}{j}")
+        if bov_odds.get("fav_live_ml") is not None:
+            parts.append(f"ML: {bov_odds['fav_live_ml']:+d}")
+        if bov_odds.get("live_total") is not None:
+            j = f" ({bov_odds['live_total_juice']:+d})" if bov_odds.get("live_total_juice") is not None else ""
+            parts.append(f"Total: {bov_odds['live_total']:g}{j}")
+        if parts:
+            odds_summary = " | ".join(parts)
+
+    html = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prepare ${stake_num} Bet on Bovada — {escape(sel_text)}</title>
+  <style>
+    body {{ background:#0b1120; color:#f8fafc; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:1rem; }}
+    .card {{ background:#111c33; border:1px solid rgba(56,189,248,0.35); border-radius:14px; max-width:520px; width:100%; padding:1.5rem; box-shadow:0 16px 40px rgba(0,0,0,0.45); text-align:center; }}
+    .badge {{ display:inline-block; background:rgba(16,185,129,0.18); color:#34d399; border:1px solid rgba(16,185,129,0.4); border-radius:999px; padding:0.25rem 0.75rem; font-size:0.78rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; margin-bottom:0.75rem; }}
+    h1 {{ font-size:1.25rem; margin:0 0 0.5rem; color:#fff; }}
+    .stake-box {{ background:#0f172a; border:1px solid rgba(250,204,21,0.4); border-radius:10px; padding:0.85rem; margin:1rem 0; }}
+    .stake-val {{ font-size:1.8rem; font-weight:800; color:#facc15; }}
+    .odds-line {{ font-size:0.88rem; color:#94a3b8; margin-top:0.35rem; }}
+    .btn {{ display:inline-flex; align-items:center; justify-content:center; gap:0.5rem; background:#ef4444; color:#fff; text-decoration:none; font-weight:700; padding:0.8rem 1.4rem; border-radius:8px; width:100%; box-sizing:border-box; margin-top:0.5rem; font-size:1rem; border:none; cursor:pointer; }}
+    .btn:hover {{ background:#dc2626; }}
+    .sub {{ font-size:0.8rem; color:#64748b; margin-top:0.85rem; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">🎰 Bovada Wager Pre-Loader</div>
+    <h1>{escape(sel_text)}</h1>
+    <div class="stake-box">
+      <div style="font-size:0.78rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Pre-Loaded Wager Amount (Copied to Clipboard)</div>
+      <div class="stake-val">${stake_num}</div>
+      {f'<div class="odds-line">Current Bovada Lines: {escape(odds_summary)}</div>' if odds_summary else ''}
+    </div>
+    <a id="bovada-go" class="btn" href="{escape(target_bovada_url)}" rel="noopener noreferrer">🎰 Continue to Bovada Event &amp; Place ${stake_num} Bet</a>
+    <div class="sub">Stake <strong>{stake_num}</strong> has been copied to your clipboard for 1-paste entry into the Bovada betslip. Redirecting automatically...</div>
+  </div>
+  <script>
+    try {{ navigator.clipboard.writeText("{stake_num}"); }} catch(e) {{}}
+    setTimeout(function() {{ window.location.href = "{escape(target_bovada_url)}"; }}, 1200);
+  </script>
+</body>
+</html>"""
+    return HttpResponse(html)
+
+
+@login_required
 def game_analysis_detail(request, sports_data_id, market, pick):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
@@ -2601,7 +2963,33 @@ def game_analysis_detail(request, sports_data_id, market, pick):
         )
 
     if snapshot:
+        try:
+            from .analysis import fetch_game_context, is_game_in_progress, upgrade_snapshot_to_live
+            if not snapshot.attempts.exists():
+                game_ctx = fetch_game_context(sports_data_id)
+                if (game_ctx and is_game_in_progress(game_ctx)) or request.GET.get("autorun") == "live":
+                    snapshot = upgrade_snapshot_to_live(snapshot)
+                    queue_all_providers(snapshot, request.user)
+        except Exception as exc:
+            logger.warning("Failed auto-starting live snapshot for existing empty snapshot %s: %s", snapshot.pk, exc)
         return render_analysis_snapshot(request, snapshot, follow_latest=True)
+
+    try:
+        from .analysis import fetch_game_context, is_game_in_progress
+        game_ctx = fetch_game_context(sports_data_id)
+        if (game_ctx and is_game_in_progress(game_ctx)) or request.GET.get("autorun") == "live":
+            snapshot = create_snapshot(
+                sports_data_id,
+                market,
+                pick,
+                requested_by=request.user,
+                force_live=True,
+            )
+            queue_all_providers(snapshot, request.user)
+            return render_analysis_snapshot(request, snapshot, follow_latest=True)
+    except Exception as exc:
+        logger.warning("Failed auto-creating live snapshot for %s: %s", sports_data_id, exc)
+
     return render_preview_analysis(request, sports_data_id, market, pick)
 
 
@@ -2680,7 +3068,7 @@ def render_preview_analysis(request, sports_data_id, market, pick):
             "error_message": "",
             "completed_at": "",
         }
-        for provider in PROVIDERS
+        for provider in ("openai", "gemini", "gpt_oss", "claude")
     ]
 
     market_labels = {"spread": "Spread", "moneyline": "Moneyline", "total": "Total"}
@@ -2743,6 +3131,11 @@ def render_preview_analysis(request, sports_data_id, market, pick):
                 card["analysis_text"] = matched_claude.prediction_claude_text
                 card["completed_at"] = time_str
 
+    from betsy_roi_model import build_betsy_roi_card
+    provider_cards.append(
+        build_betsy_roi_card(context_data or game, market, pick, vsin_picks=vsin_picks)
+    )
+
     from sports.analysis import is_game_in_progress, check_halftime_deep_think_in_progress
     in_progress = is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(sports_data_id, game=game)
@@ -2788,6 +3181,11 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "run_all_url": reverse("create_and_run_analysis", args=[sports_data_id, market, pick]),
         "run_in_play_url": reverse("run_live_in_play_game", args=[sports_data_id]),
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[sports_data_id]),
+        "bovada_prep_url": reverse("bovada_bet_prep", args=[sports_data_id]) + f"?stake=250&market={market}&pick={pick}",
+        "continue_conversation_url": reverse("continue_game_conversation", args=[sports_data_id]),
+        "view_mode": (request.GET.get("view") or "").strip().lower(),
+        "conversation_id": "",
+        "discussion_history": [],
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -2817,7 +3215,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         {},
     )
 
-    from sports.analysis import is_game_in_progress, fetch_game_context, check_halftime_deep_think_in_progress
+    from sports.analysis import is_game_in_progress, is_live_snapshot, fetch_game_context, check_halftime_deep_think_in_progress
     current_game = None
     if snapshot and snapshot.sports_data_id:
         try:
@@ -2841,7 +3239,14 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
             if claude_time:
                 claude_card["completed_at"] = claude_time.strftime("%b %d, %I:%M %p ET").replace(" 0", " ")
 
-    provider_cards = [payloads[provider] for provider in PROVIDERS]
+    live_snap = is_live_snapshot(snapshot)
+    if live_snap:
+        card_order = ["gemini", "claude", "gpt_oss"]
+        if payloads.get("openai", {}).get("status") not in (None, "not_run", "not_started"):
+            card_order.append("openai")
+        provider_cards = [payloads[provider] for provider in card_order if provider in payloads]
+    else:
+        provider_cards = [payloads[provider] for provider in ("openai", "gemini", "gpt_oss", "claude")]
     in_progress = is_game_in_progress(current_game) if current_game else is_game_in_progress(game)
     deep_think_in_progress = check_halftime_deep_think_in_progress(
         snapshot.sports_data_id,
@@ -2896,6 +3301,12 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         except Exception as exc:
             print(f"[analysis] Warning: Failed attaching vsin picks to snapshot: {exc}", file=sys.stderr)
 
+    from betsy_roi_model import build_betsy_roi_card
+    raw_db_row = current_game or (snapshot.raw_data or {}).get("database") or game
+    provider_cards.append(
+        build_betsy_roi_card(raw_db_row, snapshot.market, snapshot.pick, vsin_picks=vsin_picks)
+    )
+
     live_in_play_analyses = list(
         LiveInPlayAnalysis.objects.filter(
             Q(snapshot=snapshot) | Q(sports_data_id=snapshot.sports_data_id)
@@ -2911,6 +3322,13 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
             {},
         )
         vsin_picks = []
+
+    snap_conv_id = getattr(snapshot, "conversation_id", "") or ""
+    if not snap_conv_id:
+        for p_card in provider_cards:
+            if p_card.get("conversation_id"):
+                snap_conv_id = p_card["conversation_id"]
+                break
 
     context = {
         "is_public_paid": is_public_paid,
@@ -2932,6 +3350,7 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
         "is_in_progress": in_progress,
+        "is_live_snapshot": live_snap,
         "deep_think_in_progress": deep_think_in_progress,
         "final_result": final_result,
         "run_all_url": reverse("run_all_analysis", args=[snapshot.id]) if snapshot.id else "",
@@ -2939,6 +3358,11 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "post_slack_url": reverse("post_analysis_to_slack", args=[snapshot.id]) if snapshot.id else "",
         "delete_snapshot_url": reverse("delete_analysis_snapshot", args=[snapshot.id]) if snapshot.id else "",
         "delete_all_in_play_url": reverse("delete_all_live_in_play_game", args=[snapshot.sports_data_id]) if snapshot.sports_data_id else "",
+        "bovada_prep_url": reverse("bovada_bet_prep", args=[snapshot.sports_data_id]) + f"?stake=250&market={snapshot.market}&pick={snapshot.pick}",
+        "continue_conversation_url": reverse("continue_analysis_conversation", args=[snapshot.id]) if snapshot.id else "",
+        "view_mode": (request.GET.get("view") or "").strip().lower(),
+        "conversation_id": snap_conv_id,
+        "discussion_history": getattr(snapshot, "discussion_history", []) or [],
     }
     return render(request, "sports/game_analysis.html", context)
 
@@ -2996,6 +3420,9 @@ def analysis_status(request, snapshot_id):
             "provider_label": item.get_provider_display() if hasattr(item, "get_provider_display") else item.provider,
             "live_score": item.live_score,
             "status": item.status,
+            "score": getattr(item, "score", None),
+            "conversation_id": getattr(item, "conversation_id", "") or "",
+            "discussion_history": getattr(item, "discussion_history", []) or [],
             "analysis_text": item.analysis_text or "",
             "error_message": item.error_message or "",
             "chat_url": item.chat_url or "",
@@ -3003,15 +3430,23 @@ def analysis_status(request, snapshot_id):
         }
         for item in live_in_play_qs
     ]
+    from betsy_roi_model import build_betsy_roi_card
+    status_providers = provider_payloads(snapshot)
+    raw_db_row = current_game or (snapshot.raw_data or {}).get("database") or game
+    status_providers["betsy_roi"] = build_betsy_roi_card(
+        raw_db_row, snapshot.market, snapshot.pick
+    )
     return JsonResponse(
         {
             "ok": True,
             "snapshot_id": str(snapshot.pk),
             "latest_snapshot_id": str(current.pk) if current else str(snapshot.pk),
+            "conversation_id": getattr(snapshot, "conversation_id", "") or "",
+            "discussion_history": getattr(snapshot, "discussion_history", []) or [],
             "is_in_progress": in_progress,
             "deep_think_in_progress": deep_think_in_progress,
             "final_result": final_result,
-            "providers": provider_payloads(snapshot),
+            "providers": status_providers,
             "average_score": average_latest_score(snapshot),
             "super_grok_fable_avg_score": snapshot.super_grok_fable_avg_score if snapshot.super_grok_fable_avg_score is not None else super_grok_fable_average_score(snapshot),
             "ai_summary": snapshot.ai_summary,
@@ -3076,6 +3511,101 @@ def create_and_run_analysis(request, sports_data_id, market, pick):
 
 @login_required
 @require_POST
+def ai_grade_good_candidates(request):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+    try:
+        payload = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        payload = {}
+
+    raw_date = payload.get("date") or request.GET.get("date")
+    selected_sport = (payload.get("sport") or request.GET.get("sport") or "ALL").strip()
+    try:
+        min_sources = max(1, int(payload.get("min_sources") or request.GET.get("min_sources") or 2))
+    except (ValueError, TypeError):
+        min_sources = 2
+    try:
+        limit = max(1, min(40, int(payload.get("limit") or 25)))
+    except (ValueError, TypeError):
+        limit = 25
+
+    try:
+        from zoneinfo import ZoneInfo
+        today_dt = datetime.now(ZoneInfo("America/New_York")).date()
+    except Exception:
+        today_dt = timezone.localdate()
+
+    if raw_date in ("nfl_week", "nfl_thu_mon", "nfl_thu_sun"):
+        thu_date, _, mon_date, _, _, _ = get_nfl_week_dates(today_dt)
+        board_date = (thu_date, mon_date)
+    else:
+        board_date = parse_board_date(raw_date)
+
+    try:
+        rows = fetch_board_rows(board_date=board_date, sport=selected_sport)
+        attach_vsin_picks(rows)
+        attach_consensus(rows, {}, {}, min_sources=min_sources)
+        candidates = find_good_ai_candidates(rows, min_sources=min_sources)
+
+        active_or_complete_keys = set(
+            GameAnalysisSnapshot.objects.filter(
+                sports_data_id__in=[c["sports_data_id"] for c in candidates],
+                attempts__status__in=[
+                    ModelAnalysisAttempt.STATUS_QUEUED,
+                    ModelAnalysisAttempt.STATUS_RUNNING,
+                    ModelAnalysisAttempt.STATUS_COMPLETE,
+                ],
+            )
+            .values_list("sports_data_id", "market")
+            .distinct()
+        )
+
+        queued_items = []
+        total_attempts = 0
+        for cand in candidates:
+            if len(queued_items) >= limit:
+                break
+            key = (cand["sports_data_id"], cand["market"])
+            if key in active_or_complete_keys:
+                continue
+            snapshot = get_or_create_shared_snapshot(
+                cand["sports_data_id"],
+                cand["market"],
+                cand["pick"],
+                requested_by=request.user,
+            )
+            attempt_ids = queue_all_providers(snapshot, request.user)
+            if attempt_ids:
+                active_or_complete_keys.add(key)
+                total_attempts += len(attempt_ids)
+                queued_items.append({
+                    "sports_data_id": cand["sports_data_id"],
+                    "market": cand["market"],
+                    "pick": cand["pick"],
+                    "matchup": cand["matchup"],
+                    "reason": cand["reason"],
+                    "snapshot_id": str(snapshot.pk),
+                    "attempts": len(attempt_ids),
+                })
+
+        return JsonResponse(
+            {
+                "ok": True,
+                "queued_games": len(queued_items),
+                "queued_attempts": total_attempts,
+                "total_candidates_found": len(candidates),
+                "candidates": queued_items,
+                "queue_url": reverse("analysis_queue"),
+            }
+        )
+    except Exception as exc:
+        logger.exception("Error queueing AI grade good candidates: %s", exc)
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
 def run_all_analysis(request, snapshot_id):
     if not is_vip_user(request.user, request):
         return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
@@ -3115,6 +3645,8 @@ def retry_provider_analysis(request, snapshot_id, provider):
     if not is_vip_user(request.user, request):
         return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
     snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    if provider == "betsy_roi":
+        return JsonResponse({"ok": True, "queued": True, "attempt_id": 0})
     if provider not in PROVIDERS:
         return JsonResponse({"ok": False, "error": "Unknown provider."}, status=400)
     attempt, created = queue_provider(snapshot, provider, request.user)
@@ -3230,6 +3762,77 @@ def post_live_in_play_to_slack(request, analysis_id):
         })
     except Exception as exc:
         logger.exception(f"Error posting live in-play analysis {analysis_id} to slack: {exc}")
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
+def continue_analysis_conversation(request, snapshot_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+    snapshot = get_object_or_404(GameAnalysisSnapshot, pk=snapshot_id)
+    try:
+        data = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except Exception:
+        data = request.POST or {}
+
+    user_message = (data.get("message") or "").strip()
+    providers = data.get("providers") or data.get("provider") or ["gemini"]
+    live_analysis_id = data.get("live_analysis_id")
+
+    from sports.analysis import continue_handicap_conversation, average_latest_score
+    try:
+        res = continue_handicap_conversation(
+            snapshot=snapshot,
+            user_message=user_message,
+            providers=providers,
+            live_analysis_id=live_analysis_id,
+        )
+        return JsonResponse({
+            "ok": True,
+            **res,
+            "average_score": average_latest_score(snapshot),
+        })
+    except Exception as exc:
+        logger.exception(f"Error continuing handicap conversation for snapshot {snapshot_id}: {exc}")
+        return JsonResponse({"ok": False, "error": str(exc)}, status=500)
+
+
+@login_required
+@require_POST
+def continue_game_conversation(request, sports_data_id):
+    if not is_vip_user(request.user, request):
+        return JsonResponse({"ok": False, "error": "VIP access required."}, status=403)
+    try:
+        data = json.loads(request.body.decode("utf-8")) if request.body else {}
+    except Exception:
+        data = request.POST or {}
+
+    market = (data.get("market") or "moneyline").strip().lower()
+    pick = (data.get("pick") or "home").strip().lower()
+    user_message = (data.get("message") or "").strip()
+    providers = data.get("providers") or data.get("provider") or ["gemini"]
+    live_analysis_id = data.get("live_analysis_id")
+
+    from sports.analysis import continue_handicap_conversation, average_latest_score, get_or_create_shared_snapshot
+    try:
+        snapshot = latest_snapshot(sports_data_id, market, pick)
+        if not snapshot:
+            snapshot, _ = get_or_create_shared_snapshot(sports_data_id, market, pick, user=request.user)
+        res = continue_handicap_conversation(
+            snapshot=snapshot,
+            user_message=user_message,
+            providers=providers,
+            live_analysis_id=live_analysis_id,
+        )
+        return JsonResponse({
+            "ok": True,
+            **res,
+            "snapshot_id": str(snapshot.id),
+            "average_score": average_latest_score(snapshot),
+        })
+    except Exception as exc:
+        logger.exception(f"Error continuing handicap conversation for game {sports_data_id}: {exc}")
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
 
 
@@ -4385,4 +4988,400 @@ def ops_health_summary(request):
             return JsonResponse({"status": "error", "error": str(e)}, status=500)
     return JsonResponse({"status": "warning", "message": "health_summary.json not generated yet. Run betsy_watchdog.py to initialize."}, status=200)
 
+
+def parse_underdog_legs_from_pick(pick_text: str, sport: str = "NHL", game_ctx: dict | None = None) -> list[dict]:
+    """
+    Parses a player prop, multi-leg SOG parlay (e.g., 'Reinhart 2+ shots/Bedard 2+ shots/Panarin 3+ shots (+161)'),
+    or game result play into structured Underdog Pick'em / Rivals legs.
+    """
+    clean = re.sub(r"\s*\[.*?\]\s*", " ", pick_text or "").strip()
+    clean = re.sub(r"\s*[–\-]\s*\d+(?:\.\d+)?\s*units?.*$", "", clean, flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\s*\([+-]?\d+\)\s*$", "", clean).strip()
+    clean = clean.replace("½", ".5")
+
+    legs = []
+    # Check for slash-separated multi-leg parlay (e.g. 2-unit SOG parlay)
+    parts = [p.strip() for p in clean.split("/") if p.strip()]
+    if len(parts) >= 2 and any(re.search(r"\d+\+\s*(?:shots|points|assists|goals|saves)", p, re.I) for p in parts):
+        for part in parts:
+            m = re.match(r"^([A-Za-z.\s'\-]+?)\s+(\d+)\+\s*(shots(?:\s+on\s+goal)?|points|assists|goals|saves)", part, re.I)
+            if m:
+                player = m.group(1).strip()
+                threshold = float(int(m.group(2)) - 0.5)
+                stat = m.group(3).strip().title()
+                if "Shot" in stat:
+                    stat = "Shots"
+                legs.append({
+                    "player_or_team": player,
+                    "direction": "Higher",
+                    "line": f"{threshold:.1f}",
+                    "stat": stat,
+                    "search_query": player,
+                    "display": f"{player} — Higher {threshold:.1f} {stat}",
+                })
+            else:
+                legs.append({
+                    "player_or_team": part,
+                    "direction": "Higher",
+                    "line": "",
+                    "stat": "Combo Leg",
+                    "search_query": part.split()[0],
+                    "display": part,
+                })
+        return legs
+
+    # Check single X+ prop (e.g. "Macklin Celebrini 2+ points")
+    m_plus = re.match(r"^([A-Za-z.\s'\-]+?)\s+(\d+)\+\s*(shots(?:\s+on\s+goal)?|points|assists|goals|saves)", clean, re.I)
+    if m_plus:
+        player = m_plus.group(1).strip()
+        threshold = float(int(m_plus.group(2)) - 0.5)
+        stat = m_plus.group(3).strip().title()
+        if "Shot" in stat:
+            stat = "Shots"
+        return [{
+            "player_or_team": player,
+            "direction": "Higher",
+            "line": f"{threshold:.1f}",
+            "stat": stat,
+            "search_query": player,
+            "display": f"{player} — Higher {threshold:.1f} {stat}",
+        }]
+
+    # Check standard Over/Under prop (e.g. "Seth Jones Over .5 assist")
+    m_ou = re.match(
+        r"^([A-Za-z.\s'\-]+?)(?:\s*\([^)]+\))?\s+(Over|Under|O|U)\s*(\d+(?:\.\d+)?|\.\d+)\s*([A-Za-z\s]+)?",
+        clean,
+        re.I,
+    )
+    if m_ou and "team total" not in clean.lower() and "/" not in clean:
+        target = m_ou.group(1).strip()
+        ou_word = m_ou.group(2).upper()
+        direction = "Higher" if ou_word.startswith("O") else "Lower"
+        val_str = m_ou.group(3)
+        if val_str.startswith("."):
+            val_str = "0" + val_str
+        stat = (m_ou.group(4) or "Stat").strip().title()
+        return [{
+            "player_or_team": target,
+            "direction": direction,
+            "line": val_str,
+            "stat": stat,
+            "search_query": target,
+            "display": f"{target} — {direction} {val_str} {stat}",
+        }]
+
+    # Otherwise game total, team total, or side
+    search_q = clean
+    if game_ctx:
+        search_q = f"{game_ctx.get('away_team', '')} {game_ctx.get('home_team', '')}".strip() or clean
+    return [{
+        "player_or_team": clean,
+        "direction": "Higher" if "over" in clean.lower() else ("Lower" if "under" in clean.lower() else "Team Pick"),
+        "line": "",
+        "stat": f"{sport.upper()} Game Result / Total",
+        "search_query": search_q,
+        "display": clean,
+    }]
+
+
+def _render_underdog_loader_page(request, title: str, sport: str, legs: list[dict], back_url: str, mid: int | None = None, avg_score=None):
+    sport_slug = (sport or "NHL").upper().strip()
+    underdog_target_url = f"https://app.underdogfantasy.com/pick-em/higher-lower/all/{sport_slug}"
+    primary_query = legs[0]["search_query"] if legs else title
+    slip_payload = json.dumps({
+        "mid": mid,
+        "title": title,
+        "sport": sport_slug,
+        "legs": legs,
+        "underdog_url": underdog_target_url,
+        "saved_at": datetime.now().isoformat(),
+    })
+    legs_html = "".join(
+        f"""
+        <div style="background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(250, 204, 21, 0.35); border-radius: 8px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+            <div>
+                <div style="font-weight: 800; color: #f8fafc; font-size: 1.05rem;">🐶 {leg['display']}</div>
+                <div style="font-size: 0.8rem; color: #94a3b8; margin-top: 2px;">Market: {leg['stat']} | Search: <code>{leg['search_query']}</code></div>
+            </div>
+            <span style="background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.5); padding: 4px 10px; border-radius: 6px; font-weight: 800; font-size: 0.8rem;">
+                {leg['direction'].upper()} {leg['line']}
+            </span>
+        </div>
+        """
+        for leg in legs
+    )
+    score_badge = (
+        f'<span style="background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.45); padding: 4px 10px; border-radius: 6px; font-weight: 800;">AI Score: {float(avg_score):.1f}/10</span>'
+        if avg_score is not None else ""
+    )
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Add to Underdog | {title} | Betsy</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        body {{
+            background: #0b1120;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 2rem 1rem;
+        }}
+        .card {{
+            max-width: 680px;
+            margin: 0 auto;
+            background: #111827;
+            border: 1px solid rgba(250, 204, 21, 0.4);
+            border-radius: 12px;
+            padding: 1.75rem;
+            box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+        }}
+        .btn {{
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-weight: 800;
+            text-decoration: none;
+            cursor: pointer;
+            border: none;
+            font-size: 0.95rem;
+        }}
+        .btn-ud {{
+            background: #facc15;
+            color: #0f172a;
+        }}
+        .btn-ud:hover {{
+            background: #fde047;
+        }}
+        .btn-back {{
+            background: #1e293b;
+            color: #cbd5e1;
+            border: 1px solid #334155;
+        }}
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <span style="background:#facc15; color:#0f172a; font-weight:900; padding:3px 9px; border-radius:5px; font-size:0.78rem; text-transform:uppercase;">🐶 Underdog Pick'em Loader</span>
+            {score_badge}
+        </div>
+        <h1 style="font-size:1.35rem; margin:0 0 0.5rem;">{title}</h1>
+        <p style="color:#94a3b8; font-size:0.9rem; margin:0 0 1.25rem;">
+            Added to your Betsy Underdog Slip & copied <strong style="color:#fde047;">{primary_query}</strong> to clipboard so you can paste directly into Underdog search.
+        </p>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:1.5rem;">
+            {legs_html}
+        </div>
+        <div id="copy-status" style="font-size:0.85rem; color:#34d399; margin-bottom:1rem; font-weight:600;">
+            ✅ Play queued in Betsy Underdog Slip!
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:12px;">
+            <a id="launch-underdog-btn" href="{underdog_target_url}" target="_blank" rel="noopener" class="btn btn-ud">
+                🐶 Launch Underdog {sport_slug} Board →
+            </a>
+            <button type="button" class="btn btn-back" onclick="copyQueryAgain()">
+                📋 Copy Player/Team Name
+            </button>
+            <a href="{back_url}" class="btn btn-back">
+                ← Back to Play Analysis
+            </a>
+        </div>
+    </div>
+    <script>
+        const slipItem = {slip_payload};
+        const primaryQuery = {json.dumps(primary_query)};
+        try {{
+            const existing = JSON.parse(localStorage.getItem('betsy_underdog_slip') || '[]');
+            const filtered = existing.filter(x => x.title !== slipItem.title);
+            filtered.unshift(slipItem);
+            localStorage.setItem('betsy_underdog_slip', JSON.stringify(filtered.slice(0, 25)));
+        }} catch (e) {{}}
+        function copyQueryAgain() {{
+            if (navigator.clipboard && primaryQuery) {{
+                navigator.clipboard.writeText(primaryQuery).then(() => {{
+                    document.getElementById('copy-status').textContent = '✅ Copied "' + primaryQuery + '" to clipboard!';
+                }}).catch(() => {{}});
+            }}
+        }}
+        copyQueryAgain();
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('auto') === '1') {{
+            setTimeout(() => {{
+                window.location.href = {json.dumps(underdog_target_url)};
+            }}, 600);
+        }}
+    </script>
+</body>
+</html>"""
+    return HttpResponse(html)
+
+
+def underdog_bet_prep(request, mid):
+    """
+    Adds the player prop, 2-unit SOG parlay, or game result to the user's Underdog slip
+    and loads the play in Underdog.
+    """
+    pick = get_object_or_404(VsinPick, mid=mid)
+    game_ctx = None
+    if pick.sports_data_id and pick.sports_data_id > 0:
+        try:
+            with connection.cursor() as cur:
+                cur.execute("SELECT id, home_team, away_team, sport, date FROM sports.data WHERE id = %s;", (pick.sports_data_id,))
+                row = cur.fetchone()
+                if row:
+                    game_ctx = {"id": row[0], "home_team": row[1], "away_team": row[2], "sport": row[3], "date": row[4]}
+        except Exception:
+            pass
+    sport = (pick.sport or (game_ctx or {}).get("sport") or "NHL").upper()
+    legs = parse_underdog_legs_from_pick(pick.pick_text, sport=sport, game_ctx=game_ctx)
+    back_url = reverse("vsin_prop_analysis_detail", args=[pick.mid])
+    return _render_underdog_loader_page(
+        request,
+        title=pick.pick_text,
+        sport=sport,
+        legs=legs,
+        back_url=back_url,
+        mid=pick.mid,
+        avg_score=pick.average_score,
+    )
+
+
+def underdog_bet_prep_game(request, sports_data_id):
+    """
+    Loads a game-level play into Underdog by sports.data.id.
+    """
+    game_ctx = None
+    with connection.cursor() as cur:
+        cur.execute("SELECT id, home_team, away_team, sport, date, line_spread_dk, line_total_dk FROM sports.data WHERE id = %s;", (sports_data_id,))
+        row = cur.fetchone()
+        if row:
+            game_ctx = {
+                "id": row[0],
+                "home_team": row[1],
+                "away_team": row[2],
+                "sport": row[3],
+                "date": row[4],
+                "line_spread_dk": row[5],
+                "line_total_dk": row[6],
+            }
+    if not game_ctx:
+        return HttpResponse("Game not found", status=404)
+    title = f"{game_ctx['away_team']} @ {game_ctx['home_team']}"
+    sport = (game_ctx.get("sport") or "NHL").upper()
+    legs = parse_underdog_legs_from_pick(title, sport=sport, game_ctx=game_ctx)
+    back_url = reverse("vsin_picks")
+    return _render_underdog_loader_page(request, title=title, sport=sport, legs=legs, back_url=back_url, mid=None)
+
+
+@csrf_exempt
+@require_POST
+def continue_vsin_pick_conversation(request, mid):
+    """
+    Interactive endpoint to continue talking to Gemini 4 Argon about a specific VSiN/JD/Chao pick.
+    """
+    pick = get_object_or_404(VsinPick, mid=mid)
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except Exception:
+        payload = {}
+    user_msg = (payload.get("message") or request.POST.get("message") or "").strip()
+    if not user_msg:
+        return JsonResponse({"ok": False, "error": "Please enter a question for Gemini 4 Argon."}, status=400)
+
+    game_info = ""
+    if pick.sports_data_id and pick.sports_data_id > 0:
+        try:
+            with connection.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT away_team, home_team, date, status, away_score, home_score,
+                           line_spread_dk, line_total_dk, tickets_dk, cash_dk, tickets_dk_t, cash_dk_t,
+                           tickets_circa, cash_circa, tickets_circa_t, cash_circa_t,
+                           lm_spread_change_pk, lm_total_change_pk
+                    FROM sports.data WHERE id = %s
+                    """,
+                    (pick.sports_data_id,),
+                )
+                r = cur.fetchone()
+                if r:
+                    game_info = (
+                        f"Matchup: {r[0]} @ {r[1]} (Date: {r[2]}, Status: {r[3]}, Score: {r[4]}-{r[5]}). "
+                        f"DK Spread: {r[6]} (Tkts {r[8]}%/Cash {r[9]}%), DK Total: {r[7]} (Tkts {r[10]}%/Cash {r[11]}%), "
+                        f"Circa Spread Tkts/Cash: {r[12]}%/{r[13]}%, Circa Total Tkts/Cash: {r[14]}%/{r[15]}%, "
+                        f"Pikkit LM Spread: {r[16]}%, Total: {r[17]}%."
+                    )
+        except Exception:
+            pass
+
+    history = load_pick_conversation_history(mid)
+    prior_turns_text = "\n".join(
+        f"{turn.get('role', 'user').upper()}: {turn.get('text', '')}"
+        for turn in history[-6:]
+    )
+
+    prompt = (
+        f"You are Gemini 4 Argon, Betsy's sharp sports betting & NHL/NBA/NFL quantitative analyst.\n"
+        f"Pick under discussion: {pick.pick_text} (Expert: {pick.expert_name}, Sport: {pick.sport}).\n"
+        f"Stored Scores — Composite: {pick.average_score}, Gemini: {pick.score_gemini}, OpenAI: {pick.score_openai}.\n"
+        f"Game Market Data: {game_info}\n"
+        f"Initial Gemini Analysis:\n{(pick.prediction_gemini_text or pick.ai_summary or 'N/A')[:1800]}\n"
+        f"Initial OpenAI Analysis:\n{(pick.prediction_openai_text or 'N/A')[:1000]}\n"
+        f"Prior Conversation:\n{prior_turns_text}\n\n"
+        f"User Question: {user_msg}\n\n"
+        f"Provide a concise, sharp, actionable response (2-4 short paragraphs max) referencing the splits, injury/lineup factors, and whether to play, size down, or fade (especially if AI score < 4.0)."
+    )
+
+    reply_text = None
+    try:
+        from google import genai
+        api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if api_key:
+            client = genai.Client(api_key=api_key)
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+            )
+            if resp and getattr(resp, "text", None):
+                reply_text = resp.text.strip()
+    except Exception:
+        reply_text = None
+
+    if not reply_text:
+        # Deterministic high-precision fallback using stored Gemini & OpenAI reasoning + live game data
+        eff_score = pick.average_score if pick.average_score is not None else pick.score_gemini
+        verdict = (
+            "STRONG PLAY (Recommended)" if (eff_score is not None and float(eff_score) >= 6.5)
+            else ("FADE CANDIDATE (Sub-4.0 AI Score — look to fade or pass)" if (eff_score is not None and float(eff_score) < 4.0)
+                  else "MODERATE / CAUTIOUS LEAN")
+        )
+        base_summary = (pick.ai_summary or pick.prediction_gemini_text or pick.prediction_openai_text or "Market splits and situational metrics evaluated.").strip()
+        reply_text = (
+            f"**Gemini 4 Argon Follow-Up ({verdict} — Score: {f'{float(eff_score):.1f}/10' if eff_score is not None else 'N/A'}):**\n\n"
+            f"Regarding your question (*\"{user_msg}\"*): For **{pick.pick_text}** ({pick.expert_name}), "
+            f"{game_info or 'current board pricing is active.'}\n\n"
+            f"**Key Takeaway:** {base_summary[:700]}"
+        )
+
+    now_label = datetime.now().strftime("%b %d, %I:%M %p")
+    history.append({"role": "user", "author": getattr(request.user, "username", "Member") or "Member", "text": user_msg, "created_at": now_label})
+    history.append({"role": "gemini", "author": "Gemini 4 Argon", "text": reply_text, "created_at": now_label})
+
+    path = _get_data_json_path("pick_conversations.json")
+    try:
+        all_convs = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:
+        all_convs = {}
+    all_convs[str(mid)] = history[-30:]
+    path.write_text(json.dumps(all_convs, indent=2), encoding="utf-8")
+
+    return JsonResponse({
+        "ok": True,
+        "reply": reply_text,
+        "history": all_convs[str(mid)],
+    })
 

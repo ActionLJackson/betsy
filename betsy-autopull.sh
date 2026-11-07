@@ -2,9 +2,11 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
+REPO_DIR="${REPO_DIR:-/home/ubuntu/git/betsy}"
 BRANCH="master2"
 CHECK_INTERVAL=15
+DJANGO_UPGRADE_INTERVAL=21600
+LAST_DJANGO_CHECK=0
 VENV_PYTHON="${VENV_PYTHON:-$REPO_DIR/.venv/bin/python}"
 VENV_PIP="${VENV_PIP:-$REPO_DIR/.venv/bin/pip}"
 
@@ -12,6 +14,18 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 if [ -f "$HOME/.ssh/id_rsa" ]; then
     export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -i $HOME/.ssh/id_rsa"
 fi
+
+check_django_stable_upgrade() {
+    if [ -x "$VENV_PIP" ] && [ -x "$VENV_PYTHON" ]; then
+        BEFORE_VER=$("$VENV_PYTHON" -c "import django; print(django.get_version())" 2>/dev/null || echo "")
+        "$VENV_PIP" install --upgrade "Django>=6.1.3" --quiet 2>/dev/null || true
+        AFTER_VER=$("$VENV_PYTHON" -c "import django; print(django.get_version())" 2>/dev/null || echo "")
+        if [ -n "$BEFORE_VER" ] && [ -n "$AFTER_VER" ] && [ "$BEFORE_VER" != "$AFTER_VER" ]; then
+            echo "[$(date '+%Y-%m-%d %H:%M:%S')] Auto-upgraded Django stable release: ${BEFORE_VER} -> ${AFTER_VER}. Restarting betsy-web.service..."
+            sudo systemctl restart betsy-web || true
+        fi
+    fi
+}
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Betsy Auto-Pull service for branch ${BRANCH} in ${REPO_DIR}..."
 
@@ -21,6 +35,12 @@ cd "$REPO_DIR" || exit 1
 git config core.filemode false
 
 while true; do
+    NOW_TS=$(date +%s)
+    if [ $((NOW_TS - LAST_DJANGO_CHECK)) -ge "$DJANGO_UPGRADE_INTERVAL" ]; then
+        check_django_stable_upgrade
+        LAST_DJANGO_CHECK=$NOW_TS
+    fi
+
     if git fetch origin "$BRANCH" --quiet 2>/dev/null; then
         LOCAL=$(git rev-parse HEAD 2>/dev/null)
         REMOTE=$(git rev-parse "origin/$BRANCH" 2>/dev/null)

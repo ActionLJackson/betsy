@@ -115,7 +115,7 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
             SELECT mid, vsingameid, sport, pick_text, prop, sports_data_id, slack_message_id, created_at
             FROM temp.picks
             WHERE expert_name = 'DrChao'
-              AND (created_at::date = %s::date OR created_at::date = %s::date + INTERVAL '1 day')
+              AND (created_at::date BETWEEN %s::date - INTERVAL '2 days' AND %s::date + INTERVAL '1 day')
             ORDER BY created_at ASC
             """,
             (target_date, target_date),
@@ -134,14 +134,26 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
     if not rows:
         return
 
-    # 1. Resolve missing sports_data_id links
+    # 1. Resolve missing or qualifier-mismatched sports_data_id links
     for mid, vsingameid, sport, pick_text, prop, sd_id, slack_ts, created_at in rows:
+        created_date = created_at.strftime("%Y-%m-%d") if created_at else None
+        ref_date = target_date if (target_date and created_date and abs((dt.date.fromisoformat(target_date[:10]) - dt.date.fromisoformat(created_date)).days) <= 1) else (created_date or target_date)
         if not sd_id or sd_id == 0:
-            ref_date = target_date or (created_at.strftime("%Y-%m-%d") if created_at else None)
             new_sd_id = resolve_game_link(cur, (sport or "NBA").upper(), pick_text, target_date=ref_date)
             if new_sd_id and new_sd_id > 0:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (new_sd_id, mid))
                 print(f"[monitor_chao] Linked DrChao pick mid={mid} ('{pick_text}') -> sports.data id={new_sd_id}")
+        elif not prop:
+            # Verify non-prop picks against qualifier mismatches (e.g. 'Georgia' mislinked to 'Georgia ST Panthers')
+            cur.execute("SELECT home_team, away_team, date::date FROM sports.data WHERE id = %s", (sd_id,))
+            g_chk = cur.fetchone()
+            if g_chk:
+                hm_chk, aw_chk, g_dt_chk = g_chk
+                chk_date = str(g_dt_chk) if g_dt_chk else ref_date
+                new_sd_id = resolve_game_link(cur, (sport or "NBA").upper(), pick_text, target_date=chk_date)
+                if new_sd_id and new_sd_id > 0 and new_sd_id != sd_id:
+                    cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (new_sd_id, mid))
+                    print(f"[monitor_chao] Corrected DrChao pick link mid={mid} ('{pick_text}') from id={sd_id} -> id={new_sd_id}")
 
     # 2. Resolve missing slack_message_id from #sicscore history if needed
     missing_ts_rows = [r for r in rows if not r[6]]
@@ -174,7 +186,7 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
             print(f"[monitor_chao] Warning looking up #sicscore thread timestamps: {exc}")
 
 
-def fetch_chao_picks_with_games(cur, target_date: str | None = None) -> list[dict]:
+def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str | None = None) -> list[dict]:
     """
     Fetches linked DrChao picks along with their sports.data context and splits_features.
     """
@@ -182,7 +194,10 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None) -> list[dic
 
     effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
     date_filter_sql = "AND d.date::date = %s::date"
-    params = (effective_date,)
+    params: list = [effective_date]
+    if sport:
+        date_filter_sql += " AND UPPER(p.sport) = %s"
+        params.append(sport.upper().strip())
 
     cur.execute(
         f"""
@@ -191,16 +206,16 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None) -> list[dic
                p.score_claude, p.average_score, p.ai_summary,
                p.prediction_openai_text, p.prediction_gemini_text,
                p.prediction_gpt_oss_text, p.prediction_claude_text,
-               p.created_at
+               p.result, p.created_at
         FROM temp.picks p
         JOIN sports.data d ON p.sports_data_id = d.id
         WHERE p.expert_name = 'DrChao'
           AND p.sports_data_id IS NOT NULL
           AND p.sports_data_id > 0
           {date_filter_sql}
-        ORDER BY p.created_at ASC, p.mid ASC
+        ORDER BY d.date ASC, p.created_at ASC, p.mid ASC
         """,
-        params,
+        tuple(params),
     )
     pick_rows = cur.fetchall()
     if not pick_rows:
@@ -212,7 +227,7 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None) -> list[dic
         "score_claude", "average_score", "ai_summary",
         "prediction_openai_text", "prediction_gemini_text",
         "prediction_gpt_oss_text", "prediction_claude_text",
-        "created_at",
+        "result", "created_at",
     ]
 
     results = []
@@ -345,20 +360,10 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
     is_under_prop = bool(re.search(r"\b(?:u\d+(?:\.\d+)?|under\s+\d+)", pt_lower))
 
     # Determine which team the pick/player belongs to
-    team_side = "home"  # 'home' or 'away'
-    if away and away.lower() in pt_lower:
-        team_side = "away"
-    elif home and home.lower() in pt_lower:
-        team_side = "home"
-    else:
-        for tok in away.lower().split():
-            if len(tok) >= 4 and tok in pt_lower:
-                team_side = "away"
-                break
-        for tok in home.lower().split():
-            if len(tok) >= 4 and tok in pt_lower:
-                team_side = "home"
-                break
+    core_team_str = re.sub(r"\s*\[\s*\d+\s*Stars?\s*\]\s*$", "", pick_text, flags=re.IGNORECASE).strip()
+    core_team_str = re.sub(r"\s+[+-]\d{3,4}\s*$", "", core_team_str).strip()
+    core_team_str = re.sub(r"\s+(?:ML|[+-]\d+(?:\.\d+)?|[OU]\d+(?:\.\d+)?.*)$", "", core_team_str, flags=re.IGNORECASE).strip()
+    team_side = _match_team_side(core_team_str or pick_text, away, home)
 
     def compute_directional_stats(sources, favor_positive_away_or_over: bool):
         active = []
@@ -370,6 +375,8 @@ def evaluate_market_alignment(pick_item: dict) -> dict:
             if tup is None:
                 continue
             t_raw, c_raw, g_raw = tup
+            if float(t_raw) == 0.0 and float(c_raw) == 0.0:
+                continue
             if favor_positive_away_or_over:
                 t_dir, c_dir, g_dir = float(t_raw), float(c_raw), float(g_raw)
             else:
@@ -604,20 +611,6 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     )
 
     analysis_url = f"{base_url}/betsy/vsin/{pick_item['mid']}/analysis/"
-    if not pick_item.get("prop"):
-        try:
-            import django
-            django.setup()
-            from sports.models import GameAnalysisSnapshot
-            snap = (
-                GameAnalysisSnapshot.objects.filter(sports_data_id=pick_item["sports_data_id"])
-                .order_by("-created_at")
-                .first()
-            )
-            if snap:
-                analysis_url = f"{base_url}/betsy/analysis/{snap.pk}"
-        except Exception:
-            pass
 
     head_parts = ["🏥 DR. CHAO OFFICIAL PLAY:"]
     if time_lbl:
@@ -651,8 +644,8 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
 def compute_rank_key(pick_item: dict) -> tuple:
     """
     Computes a composite sort key to rank Dr. Chao's picks from Best to Worst:
-    Prioritizes Gemini 4 Argon score, AI consensus average score, sharp cash-tickets
-    source majority match, positive RLM/LM confirmation, and Dr. Chao star rating.
+    Prioritizes Gemini 4 Argon score, AI consensus average score, Dr. Chao's star confidence
+    (2 Stars vs 1 Star), sharp cash-tickets source majority match, and positive RLM/LM confirmation.
     """
     gem = float(pick_item.get("score_gemini") or 0.0)
     avg = float(pick_item.get("average_score") or gem)
@@ -661,16 +654,17 @@ def compute_rank_key(pick_item: dict) -> tuple:
     has_lm_rlm = 1.0 if align.get("has_positive_lm_rlm") else 0.0
     stars_num, _ = extract_stars_label(pick_item.get("pick_text") or "")
 
-    # Composite rank score centered on Gemini 4 Argon + AI consensus + market confirmation
+    # Composite rank score centered on Gemini 4 Argon + AI consensus + Dr. Chao confidence (2★ vs 1★) + market confirmation
     composite = (
-        gem * 0.55
-        + avg * 0.30
+        gem * 0.50
+        + avg * 0.25
+        + (stars_num - 1) * 0.85
         + matches_most * 0.75
         + has_lm_rlm * 0.40
-        + (stars_num - 1) * 0.25
     )
     return (
         round(composite, 3),
+        stars_num,
         gem,
         avg,
         matches_most,
@@ -687,9 +681,10 @@ def format_ranked_summary_message(
 ) -> str:
     """
     Formats the ranked Best-to-Worst summary of Dr. Chao's plays, noting:
-    1. Gemini 4 Argon's score (and AI Consensus Avg) for each play,
-    2. Whether it matches the sharp cash-tickets direction for most data sources,
-    3. Whether it shows positive RLM or LM in that direction.
+    1. Dr. Chao's confidence rating (2 Stars vs 1 Star),
+    2. Gemini 4 Argon's score (and AI Consensus Avg) for each play,
+    3. Whether it matches the sharp cash-tickets direction for most data sources,
+    4. Whether it shows positive RLM or LM in that direction.
     When `for_betsy_channel=True`, trims each pick to 3 succinct lines and appends
     a `_read more_` link jumping to the summary at the bottom of the #sicscore thread.
     """
@@ -699,10 +694,14 @@ def format_ranked_summary_message(
     lines = []
     if for_betsy_channel:
         lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
-        lines.append(f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Argon + Sharp Market Splits & RLM/LM_")
+        lines.append(
+            f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Argon + Dr. Chao Confidence (2★ vs 1★) + Sharp Market Splits & RLM/LM_"
+        )
     else:
         lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
-        lines.append(f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label}_")
+        lines.append(
+            f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label} — Factoring Gemini 4 Argon, Dr. Chao Confidence (2★ vs 1★), Sharp Splits & RLM/LM_"
+        )
     lines.append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
     for idx, p in enumerate(ranked, start=1):
@@ -711,6 +710,15 @@ def format_ranked_summary_message(
         home = game.get("home_team") or "Home"
         sport = (p.get("sport") or game.get("sport") or "").upper()
         pick_text = (p.get("pick_text") or "").strip()
+        stars_num, stars_str = extract_stars_label(pick_text)
+        star_icons = "⭐" * max(1, stars_num)
+        chao_conf_badge = (
+            f"{star_icons} *{stars_str} (High Confidence)*"
+            if stars_num >= 2
+            else f"{star_icons} *{stars_str}*"
+        )
+        short_chao_badge = f"{star_icons} *{stars_str}*" if stars_num >= 2 else f"{star_icons} {stars_str}"
+
         gem_sc = p.get("score_gemini")
         avg_sc = p.get("average_score")
         openai_sc = p.get("score_openai")
@@ -727,6 +735,15 @@ def format_ranked_summary_message(
         others_str = f" ({', '.join(other_models)})" if other_models else ""
 
         medal = "🥇" if idx == 1 else ("🥈" if idx == 2 else ("🥉" if idx == 3 else f"*{idx}.*"))
+        eff_sc = float(avg_sc) if avg_sc is not None else (float(gem_sc) if gem_sc is not None else None)
+        is_sub_4 = bool(eff_sc is not None and eff_sc < 4.0)
+        res_val = p.get("result")
+        if res_val is True:
+            live_res_tag = " — ✅ *WON*" if not is_sub_4 else " — ⚠️ *PICK WON (Fade Lost)*"
+        elif res_val is False:
+            live_res_tag = " — 🔄✅ *FADE WON (Sub-4.0 AI)*" if is_sub_4 else " — ❌ *LOST*"
+        else:
+            live_res_tag = " — 🔄 *FADE (<4.0 AI)*" if is_sub_4 else ""
 
         if for_betsy_channel:
             # Succinct 3-line format for #betsy with _read more_ link to #sicscore thread summary
@@ -740,8 +757,8 @@ def format_ranked_summary_message(
             short_sharp = align.get("short_sharp_summary") or align.get("sharp_dir_summary", "N/A")
             short_lm = align.get("short_lm_rlm_summary") or align.get("lm_rlm_summary", "None")
 
-            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
-            lines.append(f"   • 🤖 *Argon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_{live_res_tag}")
+            lines.append(f"   • 🏥 *Chao:* {short_chao_badge} | 🤖 *Argon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
             lines.append(f"   • 📈 *RLM/LM:* {short_lm}{read_more_str}")
         else:
             sharp_line = (
@@ -749,8 +766,8 @@ def format_ranked_summary_message(
                 if len(ranked) >= 8
                 else align.get("sharp_dir_summary", "N/A")
             )
-            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_")
-            lines.append(f"   • 🤖 *Gemini 4 Argon Score:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_{live_res_tag}")
+            lines.append(f"   • 🏥 *Dr. Chao Confidence:* {chao_conf_badge} | 🤖 *Gemini 4 Argon:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
             lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {sharp_line}")
             lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
 
@@ -824,17 +841,31 @@ def _norm_player_name(s: str) -> str:
 
 
 def _match_team_side(team_str: str, away_team: str, home_team: str) -> str:
-    ts = (team_str or "").lower().strip()
-    aw = (away_team or "").lower().strip()
-    hm = (home_team or "").lower().strip()
+    def _norm(s: str) -> str:
+        s = re.sub(r"\bState\b", "st", (s or "").lower(), flags=re.IGNORECASE)
+        s = re.sub(r"\bInternational\b", "intl", s, flags=re.IGNORECASE)
+        return s.strip()
+
+    ts = _norm(team_str)
+    aw = _norm(away_team)
+    hm = _norm(home_team)
     if aw and (aw in ts or ts in aw):
         return "away"
     if hm and (hm in ts or ts in hm):
         return "home"
-    aw_toks = [t for t in re.split(r"\W+", aw) if len(t) >= 3]
-    hm_toks = [t for t in re.split(r"\W+", hm) if len(t) >= 3]
-    aw_hits = sum(1 for t in aw_toks if t in ts)
-    hm_hits = sum(1 for t in hm_toks if t in ts)
+    ts_toks = [t for t in re.split(r"\W+", ts) if len(t) >= 2]
+    aw_toks = [t for t in re.split(r"\W+", aw) if len(t) >= 2]
+    hm_toks = [t for t in re.split(r"\W+", hm) if len(t) >= 2]
+
+    def _score_toks(cand_toks: list[str]) -> int:
+        if "st" in cand_toks and "st" not in ts_toks:
+            return -10
+        if "st" in ts_toks and "st" not in cand_toks:
+            return -10
+        return sum(2 if t in cand_toks else (1 if len(t) >= 4 and any(ct.startswith(t) for ct in cand_toks) else 0) for t in ts_toks)
+
+    aw_hits = _score_toks(aw_toks)
+    hm_hits = _score_toks(hm_toks)
     if aw_hits > hm_hits:
         return "away"
     if hm_hits > aw_hits:
@@ -1163,6 +1194,7 @@ def post_to_slack_cmd(
 
 def run_chao_monitor(
     target_date: str | None = None,
+    sport: str | None = None,
     channel: str = SICSCORE_CHANNEL,
     betsy_channel: str = BETSY_CHANNEL,
     scrape_first: bool = False,
@@ -1185,7 +1217,7 @@ def run_chao_monitor(
 
     resolve_missing_links_and_threads(cur, target_date=target_date)
     grade_chao_picks(cur, lookback_days=30)
-    picks = fetch_chao_picks_with_games(cur, target_date=target_date)
+    picks = fetch_chao_picks_with_games(cur, target_date=target_date, sport=sport)
     if not picks:
         print(f"[monitor_chao] No linked DrChao picks found for date={target_date or 'recent'}.")
         conn.close()
@@ -1193,15 +1225,57 @@ def run_chao_monitor(
 
     print(f"[monitor_chao] Found {len(picks)} linked DrChao pick(s) for date={target_date or 'recent'}.")
 
-    # Step 1: Ensure every pick has valid pick-specific AI analysis + summary nuggets
+    state = load_state()
+    state.setdefault("pick_alerts", {})
+    state.setdefault("thread_summaries", {})
+    state.setdefault("betsy_summaries", {})
+
+    # Step 1: Ensure every pick has valid pick-specific AI analysis + summary nuggets,
+    # and immediately post/overwrite its thread card as soon as it finishes.
     reanalyzed_any = False
+    already_posted_in_loop = set()
+    newly_alerted_threads = set()
+
     for p in picks:
+        mid_key = str(p["mid"])
         if force_reanalyze or not is_pick_analysis_valid(p):
             run_pipeline_for_pick(p, providers=providers, dry_run=dry_run)
             reanalyzed_any = True
+            if not dry_run and not betsy_only:
+                refreshed = fetch_chao_picks_with_games(cur, target_date=target_date, sport=sport)
+                updated_p = next((x for x in refreshed if str(x["mid"]) == mid_key), None)
+                if updated_p:
+                    updated_p["alignment"] = evaluate_market_alignment(updated_p)
+                    thread_ts = updated_p.get("slack_message_id")
+                    thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
+                    existing_reply_ts = (state["pick_alerts"].get(mid_key) or {}).get("reply_ts")
+                    alert_msg = build_chao_pick_alert_message(updated_p, updated_p["alignment"])
+                    action_lbl = f"Overwriting reply_ts={existing_reply_ts}" if existing_reply_ts else f"Posting to thread_ts={thread_ts_str}"
+                    print(f"\n📨 [monitor_chao] {action_lbl} for mid={mid_key} in #{channel}:")
+                    ok, reply_ts = post_to_slack_cmd(
+                        alert_msg,
+                        channel=channel,
+                        reply_to=thread_ts_str,
+                        update_ts=existing_reply_ts,
+                        is_alert=True,
+                        dry_run=dry_run,
+                    )
+                    if ok:
+                        state["pick_alerts"][mid_key] = {
+                            "pick_text": updated_p["pick_text"],
+                            "thread_ts": thread_ts_str,
+                            "reply_ts": reply_ts or existing_reply_ts,
+                            "score_gemini": updated_p.get("score_gemini"),
+                            "average_score": updated_p.get("average_score"),
+                            "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                        }
+                        save_state(state)
+                        already_posted_in_loop.add(mid_key)
+                        if thread_ts_str:
+                            newly_alerted_threads.add(thread_ts_str)
 
     if reanalyzed_any and not dry_run:
-        picks = fetch_chao_picks_with_games(cur, target_date=target_date)
+        picks = fetch_chao_picks_with_games(cur, target_date=target_date, sport=sport)
 
     conn.close()
 
@@ -1209,29 +1283,29 @@ def run_chao_monitor(
     for p in picks:
         p["alignment"] = evaluate_market_alignment(p)
 
-    state = load_state()
-    state.setdefault("pick_alerts", {})
-    state.setdefault("thread_summaries", {})
-    state.setdefault("betsy_summaries", {})
-
-    # Step 3: Post each pick's Block Kit alert card into its #sicscore thread
-    newly_alerted_threads = set()
+    # Step 3: Post or overwrite each pick's Block Kit alert card into its #sicscore thread
     if not betsy_only:
         for p in picks:
             mid_key = str(p["mid"])
+            if mid_key in already_posted_in_loop:
+                continue
             thread_ts = p.get("slack_message_id")
             thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
+            existing_entry = state["pick_alerts"].get(mid_key) or {}
+            existing_reply_ts = existing_entry.get("reply_ts") if isinstance(existing_entry, dict) else None
 
             if not force_post and mid_key in state["pick_alerts"]:
                 print(f"[monitor_chao] Pick mid={mid_key} ({p['pick_text']}) already alerted; skipping individual card.")
                 continue
 
             alert_msg = build_chao_pick_alert_message(p, p["alignment"])
-            print(f"\n📨 [monitor_chao] Posting pick alert for mid={mid_key} to #{channel} (thread_ts={thread_ts_str}):")
+            action_lbl = f"Overwriting reply_ts={existing_reply_ts}" if existing_reply_ts else f"Posting to thread_ts={thread_ts_str}"
+            print(f"\n📨 [monitor_chao] {action_lbl} for mid={mid_key} to #{channel}:")
             ok, reply_ts = post_to_slack_cmd(
                 alert_msg,
                 channel=channel,
                 reply_to=thread_ts_str,
+                update_ts=existing_reply_ts,
                 is_alert=True,
                 dry_run=dry_run,
             )
@@ -1239,7 +1313,7 @@ def run_chao_monitor(
                 state["pick_alerts"][mid_key] = {
                     "pick_text": p["pick_text"],
                     "thread_ts": thread_ts_str,
-                    "reply_ts": reply_ts,
+                    "reply_ts": reply_ts or existing_reply_ts,
                     "score_gemini": p.get("score_gemini"),
                     "average_score": p.get("average_score"),
                     "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
@@ -1278,17 +1352,18 @@ def run_chao_monitor(
 
             if not betsy_only and (
                 force_post
+                or reanalyzed_any
                 or th_ts not in state["thread_summaries"]
                 or newly_alerted_threads
                 or th_mids_changed
             ):
-                action_verb = "Editing" if (existing_th_summary_ts and not force_post) else "Posting"
-                print(f"\n📊 [monitor_chao] {action_verb} ranked summary in #{channel} thread {th_ts}...")
+                action_verb = "Editing" if existing_th_summary_ts else "Posting"
+                print(f"\n📊 [monitor_chao] {action_verb} ranked summary in #{channel} thread {th_ts} (update_ts={existing_th_summary_ts})...")
                 ok, summary_reply_ts = post_to_slack_cmd(
                     thread_summary_msg,
                     channel=channel,
                     reply_to=th_ts,
-                    update_ts=existing_th_summary_ts if not force_post else None,
+                    update_ts=existing_th_summary_ts,
                     is_alert=False,
                     dry_run=dry_run,
                 )
@@ -1328,6 +1403,7 @@ def run_chao_monitor(
     if (
         betsy_only
         or force_post
+        or reanalyzed_any
         or date_label not in state["betsy_summaries"]
         or newly_alerted_threads
         or betsy_mids_changed
@@ -1339,7 +1415,7 @@ def run_chao_monitor(
             thread_summary_permalinks=thread_summary_permalinks,
             default_summary_permalink=default_summary_permalink,
         )
-        if existing_betsy_ts and not force_post:
+        if existing_betsy_ts:
             print(
                 f"\n✏️ [monitor_chao] Editing existing 'Dr. Chao & Betsy's best bets of the day' "
                 f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(picks)} ranked pick(s)..."
@@ -1353,7 +1429,7 @@ def run_chao_monitor(
             betsy_summary_msg,
             channel=betsy_channel,
             reply_to=None,
-            update_ts=existing_betsy_ts if not force_post else None,
+            update_ts=existing_betsy_ts,
             is_alert=False,
             dry_run=dry_run,
         )
@@ -1371,11 +1447,12 @@ def run_chao_monitor(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Monitor Dr. Chao picks, run AI pick pipeline, and post thread alerts + ranked summaries.")
     parser.add_argument("--date", type=str, default=None, help="Target date YYYY-MM-DD (default: recent/today).")
+    parser.add_argument("--sport", type=str, default=None, help="Filter picks by sport (e.g. CFB, NBA, NFL).")
     parser.add_argument("--channel", type=str, default=SICSCORE_CHANNEL, help="Slack channel for pick threads (default: sicscore).")
     parser.add_argument("--betsy-channel", type=str, default=BETSY_CHANNEL, help="Slack channel for best bets announcement (default: betsy).")
     parser.add_argument("--scrape", action="store_true", help="Run sicscore_picks.py scraper before processing linked picks.")
     parser.add_argument("--force-reanalyze", action="store_true", help="Force re-running AI pick pipeline on all matched picks.")
-    parser.add_argument("--force-post", action="store_true", help="Force posting Slack thread alerts and summaries even if already sent.")
+    parser.add_argument("--force-post", action="store_true", help="Force posting/overwriting Slack thread alerts and summaries even if already sent.")
     parser.add_argument("--betsy-only", action="store_true", help="Only post/update the succinct ranked summary in #betsy.")
     parser.add_argument("--providers", type=str, default="openai,gemini,gpt_oss", help="Providers for run_pick_pipeline.py.")
     parser.add_argument("--dry-run", action="store_true", help="Print actions without running models or posting to Slack.")
@@ -1383,6 +1460,7 @@ def main() -> int:
 
     return run_chao_monitor(
         target_date=args.date,
+        sport=args.sport,
         channel=args.channel,
         betsy_channel=args.betsy_channel,
         scrape_first=args.scrape,

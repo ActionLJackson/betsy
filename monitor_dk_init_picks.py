@@ -82,6 +82,40 @@ def extract_picks_with_experts(file_path):
     
     extracted_data = []
 
+    pp_rows = soup.select('tr.pp-row')
+    if pp_rows:
+        for tr_row in pp_rows:
+            for tag_el in tr_row.select('.pp-play .pp-tag'):
+                tag_el.decompose()
+            pick_a_tag = tr_row.select_one('.pp-play a[href*="gameid="]')
+            if not pick_a_tag:
+                pick_a_tag = tr_row.select_one('.pp-when a[href*="gameid="]')
+            gameid = ''
+            if pick_a_tag and pick_a_tag.get('href'):
+                parsed_url = urllib.parse.urlparse(pick_a_tag['href'])
+                query_params = urllib.parse.parse_qs(parsed_url.query)
+                gameid = query_params.get('gameid', [''])[0]
+            play_div = tr_row.select_one('.pp-play')
+            pick_text = play_div.get_text(' ', strip=True) if play_div else (pick_a_tag.get_text(strip=True) if pick_a_tag else '')
+            expert_a_tag = tr_row.select_one('a[href*="vsinexpertid="]')
+            expert_name = expert_a_tag.get_text(strip=True) if expert_a_tag else "Unknown Expert"
+            outcome = None
+            res_el = tr_row.select_one('.pp-side .res')
+            if res_el:
+                res_txt = res_el.get_text(strip=True).upper()
+                if 'WIN' in res_txt:
+                    outcome = True
+                elif 'LOSS' in res_txt:
+                    outcome = False
+            if gameid and pick_text:
+                extracted_data.append({
+                    'expert': expert_name,
+                    'gameid': gameid,
+                    'pick': pick_text,
+                    'outcome': outcome,
+                })
+        return extracted_data
+
     # Find all anchor <a> tags that have an 'href' containing 'gameid='
     for pick_a_tag in soup.find_all('a', href=lambda href: href and 'gameid=' in href):
         href = pick_a_tag['href']

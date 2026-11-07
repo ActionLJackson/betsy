@@ -221,14 +221,16 @@ def safe_close_current_tab(driver, fallback_handles: list):
         print(f"  ⚠️ Warning switching to fallback tab after close: {exc}", flush=True)
 
 
-def should_keep_league_tab_open(source: str, today_games: int, dk_min_games: int = 5, circa_min_games: int = 6) -> bool:
+def should_keep_league_tab_open(source: str, today_games: int, dk_min_games: int = 999, circa_min_games: int = 999) -> bool:
     """
-    DK: keep open if today_games >= 5 (default dk_min_games=5).
-    CIRCA: keep open if today_games > 5 (default circa_min_games=6).
+    League-specific tabs (Soccer, Tennis, Other Leagues) are NEVER kept open
+    during the day. Instead, bootstrap_dk_circa_tabs.py seeds all "other" games
+    once at 7:00 AM (recording each game's dk_id and circa_id in sports.data),
+    and update_dk_circa_browser.py fetches per-game line history
+    (splits_history.php?gamecode=...) starting ~1h before gametime through
+    ~15-20m after start time (saving the final .html.gz to stop polling).
     """
-    if source.upper() == "CIRCA":
-        return today_games >= circa_min_games
-    return today_games >= dk_min_games
+    return False
 
 
 def bootstrap_tabs(
@@ -237,8 +239,8 @@ def bootstrap_tabs(
     output_dir: str = "selenium",
     sleep_min: float = 8.0,
     sleep_max: float = 12.0,
-    dk_min_games: int = 5,
-    circa_min_games: int = 6,
+    dk_min_games: int = 999,
+    circa_min_games: int = 999,
     dry_run: bool = False,
     quiet: bool = False,
     force: bool = False,
@@ -454,86 +456,24 @@ def bootstrap_tabs(
             print(f"   ⚠️ Warning refreshing permanent {source} main tab: {exc}", flush=True)
 
     # -------------------------------------------------------------------------
-    # Step 2: Audit existing open sport/league tabs in Chrome 9222.
-    # Close any league tab that does not have enough games scheduled for TODAY
-    # (or is a duplicate).
+    # Step 2: Close any leftover open sport/league tabs in Chrome 9222 immediately.
+    # Only the 2 permanent main tabs (DK & CIRCA) stay open; "Other" games are
+    # seeded at 7:00 AM and later polled per-game by dk_id / circa_id (~1h before start).
     # -------------------------------------------------------------------------
     if existing_league_tabs:
-        print(f"\n🧹 [Step 2] Auditing {len(existing_league_tabs)} existing open league/sport tab(s)...", flush=True)
+        print(f"\n🧹 [Step 2] Closing {len(existing_league_tabs)} leftover open league/sport tab(s)...", flush=True)
 
     for handle, url, source, sport, league in existing_league_tabs:
-        league_key = (source, sport, league)
         try:
             if handle not in driver.window_handles:
                 continue
             driver.switch_to.window(handle)
+            print(f"  🔒 [Close Leftover Tab] {source} {sport} (league={league}): {url}")
+            if not dry_run:
+                safe_close_current_tab(driver, protected_handles)
+            tabs_closed.append(url)
         except Exception:
             continue
-
-        # Close duplicate tabs for the exact same (source, sport, league)
-        if league_key in processed_leagues:
-            print(f"  🔒 Closing duplicate open tab for {source} {sport} (league={league}): {url}")
-            if not dry_run:
-                safe_close_current_tab(driver, protected_handles)
-            tabs_closed.append(url)
-            continue
-
-        if sport in EXCLUDED_SPORTS or league.upper() in EXCLUDED_SPORTS:
-            print(f"  🔒 Closing excluded sport tab {source} {sport}: {url}")
-            if not dry_run:
-                safe_close_current_tab(driver, protected_handles)
-            tabs_closed.append(url)
-            processed_leagues.add(league_key)
-            continue
-
-        if request_count > 0:
-            pace_sleep(sleep_min, sleep_max, f"auditing existing tab {source} {sport}")
-        print(f"  🔄 Refreshing existing league tab {source} {sport} (league={league}): {url}", flush=True)
-        try:
-            driver.refresh()
-            wait_for_vsin_dom(driver)
-            request_count += 1
-            html = driver.page_source or ""
-        except Exception as exc:
-            print(f"  ⚠️ Error refreshing {url}: {exc}")
-            html = ""
-
-        today_games = 0
-        if html and ("sp-table-wrap" in html or "<table" in html.lower()):
-            src_prefix = source.lower()
-            sport_tag = "ufc" if sport in ("UFC", "MMA") else (f"{sport.lower()}.{league}" if league else sport.lower())
-            save_html_snapshots(
-                html,
-                gz_path=os.path.join(output_dir, f"{src_prefix}-{today_str}-{sport_tag}.html.gz"),
-                todays_path=todays_splits_dir / f"{src_prefix}.{sport_tag}.html",
-                dry_run=dry_run,
-            )
-            soup = BeautifulSoup(html, "html.parser")
-            stats = parse_tab_splits(soup, source, cur, dry_run=dry_run, quiet=quiet)
-            total_inserted_dk += stats["inserted_dk"]
-            total_updated_dk += stats["updated_dk"]
-            total_updated_circa += stats["updated_circa"]
-            today_games = stats.get("games_by_date", {}).get(today_str, 0)
-
-        processed_leagues.add(league_key)
-        keep_open = should_keep_league_tab_open(source, today_games, dk_min_games=dk_min_games, circa_min_games=circa_min_games)
-        min_req = circa_min_games if source == "CIRCA" else dk_min_games
-
-        if keep_open:
-            print(
-                f"  ✅ [Keep Open] Existing tab {source} {sport} (league={league}) has {today_games} games "
-                f"scheduled for today ({today_str}) (threshold >= {min_req})."
-            )
-            protected_handles.append(handle)
-            tabs_kept_open.append(url)
-        else:
-            print(
-                f"  🔒 [Close Tab] Existing tab {source} {sport} (league={league}) has {today_games} games "
-                f"scheduled for today ({today_str}) (below threshold {min_req}). Closing tab."
-            )
-            if not dry_run:
-                safe_close_current_tab(driver, protected_handles)
-            tabs_closed.append(url)
 
     # -------------------------------------------------------------------------
     # Step 3 & Step 4: Check view=all for DK and CIRCA ("Other Leagues", "Soccer", "Tennis")
@@ -542,133 +482,104 @@ def bootstrap_tabs(
         picker_url = f"https://data.vsin.com/betting-splits/?source={source}&view=all"
         src_prefix = source.lower()
         picker_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.other")
-        min_req = circa_min_games if source == "CIRCA" else dk_min_games
 
         if request_count > 0:
             pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
 
-        print(f"\n🔎 [Step 3 - {source}] Opening picker page: {picker_url}", flush=True)
+        print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
         picker_html = ""
+        worker_tab_opened = False
         try:
             driver.switch_to.new_window("tab")
+            worker_tab_opened = True
             driver.get(picker_url)
             wait_for_vsin_dom(driver)
             request_count += 1
             picker_html = driver.page_source or ""
-        except Exception as exc:
-            print(f"  ⚠️ Failed to load picker page {picker_url}: {exc}", flush=True)
-        finally:
-            safe_close_current_tab(driver, protected_handles)
 
-        if not picker_html:
-            print(f"  ⚠️ Empty DOM from {picker_url}, skipping {source} other leagues.")
-            continue
-
-        save_html_snapshots(
-            picker_html,
-            gz_path=picker_base + ".html.gz",
-            html_path=picker_base + ".html",
-            dry_run=dry_run,
-        )
-
-        picker_soup = BeautifulSoup(picker_html, "html.parser")
-        leagues = extract_other_leagues_from_picker(picker_soup, default_source=source)
-        print(
-            f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
-            f"'Other Leagues', 'Soccer', and 'Tennis'."
-        )
-
-        for idx, lg in enumerate(leagues, 1):
-            sport_code = lg["sport"]
-            league_id = lg["league"]
-            target_url = lg["url"]
-            card_games = lg["games"]
-            section_name = lg["section"]
-            league_key = (source, sport_code, league_id)
-
-            if league_key in processed_leagues:
-                print(
-                    f"  [{idx}/{len(leagues)}] Skipping {source} {sport_code} (league={league_id}): "
-                    f"already checked in existing tabs."
-                )
+            if not picker_html:
+                print(f"  ⚠️ Empty DOM from {picker_url}, skipping {source} other leagues.")
                 continue
 
-            pace_sleep(sleep_min, sleep_max, f"{source} {sport_code}.{league_id} [{idx}/{len(leagues)}]")
+            save_html_snapshots(
+                picker_html,
+                gz_path=picker_base + ".html.gz",
+                html_path=picker_base + ".html",
+                dry_run=dry_run,
+            )
+
+            picker_soup = BeautifulSoup(picker_html, "html.parser")
+            leagues = extract_other_leagues_from_picker(picker_soup, default_source=source)
             print(
-                f"\n  [{idx}/{len(leagues)}] Loading {source} [{section_name}] {sport_code} "
-                f"(league={league_id}, card_total={card_games}): {target_url}",
-                flush=True,
+                f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
+                f"'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
             )
 
-            tab_html = ""
-            opened_tab = False
-            try:
-                driver.switch_to.new_window("tab")
-                opened_tab = True
-                driver.get(target_url)
-                wait_for_vsin_dom(driver)
-                request_count += 1
-                tab_html = driver.page_source or ""
-            except Exception as exc:
-                print(f"    ⚠️ Error loading {target_url}: {exc}", flush=True)
-                if opened_tab:
-                    safe_close_current_tab(driver, protected_handles)
-                continue
+            for idx, lg in enumerate(leagues, 1):
+                sport_code = lg["sport"]
+                league_id = lg["league"]
+                target_url = lg["url"]
+                card_games = lg["games"]
+                section_name = lg["section"]
+                league_key = (source, sport_code, league_id)
 
-            processed_leagues.add(league_key)
-            today_games = 0
-            dates_summary = {}
+                if league_key in processed_leagues:
+                    continue
 
-            if tab_html and ("sp-table-wrap" in tab_html or "<table" in tab_html.lower()):
-                league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{sport_code}.{league_id}")
-                sport_tag = "ufc" if sport_code in ("UFC", "MMA") else (
-                    f"{sport_code.lower()}.{league_id}" if league_id else sport_code.lower()
-                )
-                save_html_snapshots(
-                    tab_html,
-                    gz_path=league_base + ".html.gz",
-                    html_path=league_base + ".html",
-                    todays_path=todays_splits_dir / f"{src_prefix}.{sport_tag}.html",
-                    dry_run=dry_run,
-                )
-
-                league_soup = BeautifulSoup(tab_html, "html.parser")
-                stats = parse_tab_splits(league_soup, source, cur, dry_run=dry_run, quiet=quiet)
-                total_inserted_dk += stats["inserted_dk"]
-                total_updated_dk += stats["updated_dk"]
-                total_updated_circa += stats["updated_circa"]
-                dates_summary = stats.get("games_by_date", {})
-                today_games = dates_summary.get(today_str, 0)
-            else:
-                print(f"    ⚠️ No betting splits table found on {target_url}")
-
-            keep_open = should_keep_league_tab_open(
-                source, today_games, dk_min_games=dk_min_games, circa_min_games=circa_min_games
-            )
-
-            if keep_open and not dry_run:
-                curr_handle = driver.current_window_handle
-                protected_handles.append(curr_handle)
-                tabs_kept_open.append(target_url)
+                pace_sleep(sleep_min, sleep_max, f"{source} {sport_code}.{league_id} [{idx}/{len(leagues)}]")
                 print(
-                    f"    ✅ [LEAVE TAB OPEN] {source} {sport_code} (league={league_id}): "
-                    f"{today_games} games scheduled for today ({today_str}) >= {min_req} "
-                    f"(all dates: {dates_summary}). Left open in Chrome 9222!"
+                    f"\n  [{idx}/{len(leagues)}] Seeding {source} [{section_name}] {sport_code} "
+                    f"(league={league_id}, card_total={card_games}): {target_url}",
+                    flush=True,
                 )
-            else:
-                if keep_open and dry_run:
-                    print(
-                        f"    [DRY-RUN] Would leave tab open for {source} {sport_code} (league={league_id}): "
-                        f"{today_games} games today >= {min_req} (closing tab because dry-run)."
+
+                tab_html = ""
+                try:
+                    driver.get(target_url)
+                    wait_for_vsin_dom(driver)
+                    request_count += 1
+                    tab_html = driver.page_source or ""
+                except Exception as exc:
+                    print(f"    ⚠️ Error loading {target_url}: {exc}", flush=True)
+                    continue
+
+                processed_leagues.add(league_key)
+                today_games = 0
+                dates_summary = {}
+
+                if tab_html and ("sp-table-wrap" in tab_html or "<table" in tab_html.lower()):
+                    league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{sport_code}.{league_id}")
+                    sport_tag = "ufc" if sport_code in ("UFC", "MMA") else (
+                        f"{sport_code.lower()}.{league_id}" if league_id else sport_code.lower()
                     )
+                    save_html_snapshots(
+                        tab_html,
+                        gz_path=league_base + ".html.gz",
+                        html_path=league_base + ".html",
+                        todays_path=todays_splits_dir / f"{src_prefix}.{sport_tag}.html",
+                        dry_run=dry_run,
+                    )
+
+                    league_soup = BeautifulSoup(tab_html, "html.parser")
+                    stats = parse_tab_splits(league_soup, source, cur, dry_run=dry_run, quiet=quiet)
+                    total_inserted_dk += stats["inserted_dk"]
+                    total_updated_dk += stats["updated_dk"]
+                    total_updated_circa += stats["updated_circa"]
+                    dates_summary = stats.get("games_by_date", {})
+                    today_games = dates_summary.get(today_str, 0)
                 else:
-                    print(
-                        f"    🔒 [IMPORTED & CLOSE TAB] {source} {sport_code} (league={league_id}): "
-                        f"{today_games} games scheduled for today ({today_str}) < {min_req} "
-                        f"(all dates: {dates_summary}). Imported games and closing tab."
-                    )
-                safe_close_current_tab(driver, protected_handles)
+                    print(f"    ⚠️ No betting splits table found on {target_url}")
+
+                print(
+                    f"    ✅ [SEEDED] {source} {sport_code} (league={league_id}): "
+                    f"{today_games} games today ({today_str}), all dates={dates_summary}."
+                )
                 tabs_closed.append(target_url)
+        except Exception as exc:
+            print(f"  ⚠️ Error in {source} other-leagues seeding loop: {exc}", flush=True)
+        finally:
+            if worker_tab_opened:
+                safe_close_current_tab(driver, protected_handles)
 
     # Focus back on a main tab before disconnecting WebDriver
     try:
@@ -727,8 +638,8 @@ def main():
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
     parser.add_argument("--sleep-min", type=float, default=8.0, help="Minimum random sleep between page loads in seconds (default: 8.0).")
     parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between page loads in seconds (default: 12.0).")
-    parser.add_argument("--dk-min-games", type=int, default=5, help="Minimum games scheduled today to keep a DK league tab open (default: 5, i.e. >= 5).")
-    parser.add_argument("--circa-min-games", type=int, default=6, help="Minimum games scheduled today to keep a CIRCA league tab open (default: 6, i.e. > 5).")
+    parser.add_argument("--dk-min-games", type=int, default=999, help="Minimum games scheduled today to keep a DK league tab open (default: 999 = always close after seeding).")
+    parser.add_argument("--circa-min-games", type=int, default=999, help="Minimum games scheduled today to keep a CIRCA league tab open (default: 999 = always close after seeding).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or leaving new tabs open.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
     parser.add_argument("--force", action="store_true", help="Bypass overnight break and daily completion marker.")

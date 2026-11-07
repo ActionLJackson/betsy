@@ -30,7 +30,7 @@ SPORT_CHOICES = [
 
 SORT_CHOICES = [
     ("individual_gap", "Top signals (Largest gap)"),
-    ("per_source", "Best values (Avg / source)"),
+    ("per_source", "Best values (Unanimous + 7+ AI + Health + RLM)"),
     ("vsin_count", "Strong VSiN support"),
     ("health", "Team health gap (NFL & NBA)"),
     ("time", "Game time"),
@@ -45,7 +45,7 @@ SORT_CHOICES = [
 
 MIN_SOURCE_CHOICES = [1, 2, 3, 4]
 DEFAULT_MIN_SOURCES = 2
-MAJOR_SPORTS = {"WNBA", "NBA", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB"}
+MAJOR_SPORTS = {"WNBA", "NBA", "CBB", "NHL", "MLB", "NFL", "CFB", "UFC", "MLS", "XFB"}
 
 MARKET_PICK_OPTIONS = {
     "spread": ("away", "home", "pass"),
@@ -1324,6 +1324,7 @@ def normalize_board_row(raw):
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
         "num_bets_pk": _format_count(raw.get("num_bets_pk")),
         "best_signal": best_signal(markets),
+        "mobile_default_market": best_signal(markets).get("market_key") or "spread",
         "is_final": is_final,
         "status": (raw.get("status") or "").lower(),
         "status_updated_at": raw.get("status_updated_at"),
@@ -1658,8 +1659,8 @@ def build_market(raw, spec):
     if juice_value is not None:
         try:
             j_int = int(round(float(juice_value)))
-            # Sanity check: spread and total juice should be in reasonable sports betting bounds (-250 to +250)
-            if spec["key"] in ("spread", "total") and (j_int > 250 or j_int < -250):
+            # Sanity check: allow NHL puckline / runline juice up to ±600
+            if spec["key"] in ("spread", "total") and (j_int > 600 or j_int < -600):
                 juice_label = ""
                 juice_value = None
             else:
@@ -1667,8 +1668,29 @@ def build_market(raw, spec):
         except (ValueError, TypeError):
             juice_label = f"({juice_value})"
 
+    sport_upper = str(raw.get("sport") or "").upper()
     if juice_label and raw_line_label != "-" and spec["key"] != "moneyline":
         display_line_label = f"{raw_line_label} {juice_label}"
+        if sport_upper.startswith("NHL") and spec["key"] == "spread" and line_value is not None:
+            away_pl_juice = raw.get("juice_spread_mgm")
+            if away_pl_juice is not None:
+                try:
+                    aj_int = int(round(float(away_pl_juice)))
+                    if -600 <= aj_int <= 600 and (juice_value is None or aj_int != int(round(float(juice_value)))):
+                        opp_line = _format_line(-float(line_value), market_key="spread")
+                        display_line_label = f"{raw_line_label} {juice_label} / {opp_line} ({aj_int:+d})"
+                except (ValueError, TypeError):
+                    pass
+        elif sport_upper.startswith("NHL") and spec["key"] == "total":
+            under_juice = raw.get("juice_total_mgm")
+            if under_juice is not None and juice_value is not None:
+                try:
+                    oj_int = int(round(float(juice_value)))
+                    uj_int = int(round(float(under_juice)))
+                    if -600 <= uj_int <= 600:
+                        display_line_label = f"{raw_line_label} (O {oj_int:+d} / U {uj_int:+d})"
+                except (ValueError, TypeError):
+                    pass
     else:
         display_line_label = raw_line_label
 
@@ -2273,10 +2295,13 @@ def filter_rows_by_min_sources(rows, min_sources):
 
 
 def sort_board_rows(rows, sort_key):
-    if sort_key in ("top_signals", "top_signal"):
+    if sort_key in ("top_signals", "top_signal", "gap_desc"):
         sort_key = "individual_gap"
     elif sort_key in ("best_values", "best_value"):
         sort_key = "per_source"
+
+    for row in rows:
+        row["mobile_default_market"] = resolve_mobile_default_market(row, sort_key=sort_key)
 
     if sort_key in ("health", "health_gap"):
         def health_sort_value(row):
@@ -2367,18 +2392,22 @@ def sort_board_rows(rows, sort_key):
         return sorted(rows, key=individual_gap_sort_value)
 
     if sort_key in ("per_source", "avg_gap"):
-        def per_source_sort_value(row):
-            avg_gaps = []
+        for row in rows:
             for m in row.get("markets", []):
-                cnt = m.get("source_count", 0)
-                gap = m.get("combined_gap")
-                if gap is not None and cnt and cnt > 0:
-                    avg_gaps.append(abs(float(gap)) / float(cnt))
-            if not avg_gaps:
-                return (True, 0.0)
-            return (False, -max(avg_gaps))
+                bv_m = evaluate_best_value_market(row, m)
+                if bv_m.get("qualifies") and bv_m.get("badge_text") and not m.get("combined_badge"):
+                    m["combined_badge"] = bv_m["badge_text"]
 
-        return sorted(rows, key=per_source_sort_value)
+        def best_values_sort_value(row):
+            bv = evaluate_best_value_game(row)
+            return (
+                not bv.get("has_any_signal", False),
+                -int(bv.get("tier", 0)),
+                -float(bv.get("score", 0.0)),
+                -float(bv.get("avg_gap", 0.0)),
+            )
+
+        return sorted(rows, key=best_values_sort_value)
 
     if sort_key == "vsin_count":
         def vsin_count_sort_value(row):
@@ -3204,6 +3233,22 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                 else:
                     gap_note = f"+{comb_ml_gap:.0f}% Comb Gap"
 
+                # Guard against Tennis Favorites that may be playing hurt / compromised:
+                # Multiple factors indicate a favorite could be playing hurt:
+                #   1) Reverse line movement drifting against the favorite (side_lm < -2.0%)
+                #   2) DK sharp cash fading the favorite (dk_gap < -5.0%)
+                #   3) Circa or SBD sharp money fading the favorite (ci_gap < 0 or sb_gap < -10.0)
+                is_fav_hurt_risk = bool(
+                    odds is not None
+                    and odds < 0
+                    and (
+                        side_lm < -2.0
+                        or (has_dk and dk_gap < -5.0)
+                        or (ci_gap is not None and ci_gap < 0.0)
+                        or (sb_gap is not None and sb_gap < -10.0)
+                    )
+                )
+
                 # Rule 1: Dual-Sharp Underdog Steam (70.4% Win, +116.7% ROI)
                 # Loosened: also qualifies when PK gap >= 5% and DK gap >= 20% (or PK+DK >= 25% with both >= 5%)
                 if odds is not None and odds > 100 and (
@@ -3228,7 +3273,17 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                     badge_text = f"🌳 🎾 DK Public Fade Dog (71% Win, +72% ROI • {gap_note} • {lm_note})"
 
                 # Rule 9: Short Favorite (-200..-101) DK Public Fade + Pikkit Sharp (75.8% Win, +26.9% ROI)
-                elif odds is not None and (-200 <= odds < 0) and has_dk and has_pk and dk_tix <= 45.0 and pk_gap >= 10.0:
+                # Excludes favorites showing hurt/compromised market factors (negative LM or book fade)
+                elif (
+                    odds is not None
+                    and (-200 <= odds < 0)
+                    and not is_fav_hurt_risk
+                    and has_dk
+                    and has_pk
+                    and dk_tix <= 45.0
+                    and pk_gap >= 10.0
+                    and dk_gap >= 0.0
+                ):
                     leaf_id = "Ten_ShortFav_DKFade"
                     leaf_type = "fade"
                     leaf_title = "Tennis Short Favorite DK Public Fade"
@@ -4060,25 +4115,337 @@ def is_decision_tree_game(row, ruleset="default", min_sources=1):
     return evaluate_decision_tree_game(row, ruleset=ruleset, min_sources=min_sources)["qualifies"]
 
 
+def evaluate_best_value_market(row, market, thresh=15.0, min_sources=1):
+    """
+    Evaluates a single market for 'Best Values' criteria:
+    1. Unanimous agreement: All reporting bookmaker sources with non-trivial gap agree on the sharp side,
+       and VSiN does not disagree.
+    2. 7+ AI score: Market AI score >= 7.0 on the sharp side (or ungraded candidate; < 7.0 or opposing AI is penalized).
+    3. Health score advantage: Team health differential favors the sharp side (or does not oppose it by >= 3 pts).
+    4. RLM or LM hasn't sucked out all value: Oriented line movement in the pick direction has not steamed >= 15%.
+    """
+    if not market:
+        return {"qualifies": False, "tier": 0, "score": 0.0, "avg_gap": 0.0}
+
+    gap = market.get("combined_gap")
+    sharp_pick = market.get("sharp_pick")
+    sources = market.get("sources") or []
+    src_cnt = len(sources)
+    m_key = market.get("key")
+
+    try:
+        min_src = max(1, int(min_sources))
+    except (ValueError, TypeError):
+        min_src = 1
+
+    if gap is None or not sharp_pick or src_cnt < min_src or abs(float(gap)) < 10.0:
+        return {"qualifies": False, "tier": 0, "score": 0.0, "avg_gap": 0.0}
+
+    f_gap = float(gap)
+    abs_gap = abs(f_gap)
+    avg_gap = abs_gap / float(max(1, src_cnt))
+
+    # 1. Unanimous agreement across sources
+    non_zero_gaps = [float(s["gap"]) for s in sources if s.get("gap") is not None and abs(float(s["gap"])) >= 2.0]
+    opposing_sources = [g for g in non_zero_gaps if (g > 0) != (f_gap > 0)]
+    is_unanimous_books = (len(non_zero_gaps) >= min_src and len(opposing_sources) == 0)
+
+    vsin_disagrees = bool(market.get("vsin_disagreement"))
+    vsin_side = market.get("vsin_consensus_side")
+    if vsin_side and vsin_side != sharp_pick:
+        vsin_disagrees = True
+
+    is_unanimous = is_unanimous_books and not vsin_disagrees
+
+    # 2. RLM or LM hasn't sucked out all value
+    lm_pct = market.get("lm_pct")
+    pick_lm = 0.0
+    if lm_pct is not None:
+        try:
+            f_lm = float(lm_pct)
+            pick_lm = f_lm if sharp_pick in ("home", "over") else -f_lm
+        except (ValueError, TypeError):
+            pick_lm = 0.0
+
+    # If line already steamed >= 15% in the pick direction (or is_lm_big in pick direction), value is sucked out
+    value_sucked_out = (pick_lm >= 15.0) or (bool(market.get("is_lm_big")) and pick_lm > 5.0)
+    lm_preserves_value = not value_sucked_out
+    has_rlm_bonus = bool(market.get("is_lm_highlight") and lm_preserves_value) or (-12.0 <= pick_lm <= 3.0)
+
+    # 3. 7+ AI Score check
+    betsy_sc = market.get("betsy_ai_score")
+    vsin_sc = market.get("vsin_ai_score")
+    raw_ai = betsy_sc if betsy_sc is not None else vsin_sc
+    betsy_side = market.get("betsy_side")
+
+    has_ai_7plus = False
+    ai_disagrees = False
+    ai_val = 0.0
+    if raw_ai is not None:
+        try:
+            ai_val = float(raw_ai)
+            if ai_val >= 7.0 and (not betsy_side or betsy_side == sharp_pick):
+                has_ai_7plus = True
+            elif ai_val > 0:
+                ai_disagrees = True
+        except (ValueError, TypeError):
+            pass
+
+    # 4. Health Score Advantage check
+    h_diff = row.get("health_diff")
+    side_health_edge = 0.0
+    has_health_advantage = False
+    health_opposes = False
+    if h_diff is not None and m_key in ("spread", "moneyline"):
+        try:
+            fh = float(h_diff)
+            # h_diff > 0 means Away is healthier; h_diff < 0 means Home is healthier
+            side_health_edge = fh if sharp_pick == "away" else (-fh if sharp_pick == "home" else 0.0)
+            if side_health_edge >= 3.0:
+                has_health_advantage = True
+            elif side_health_edge <= -3.0:
+                health_opposes = True
+        except (ValueError, TypeError):
+            pass
+
+    qualifies = (
+        is_unanimous
+        and lm_preserves_value
+        and (not ai_disagrees)
+        and (not health_opposes)
+        and avg_gap >= min(float(thresh or 15.0), 15.0)
+    )
+
+    if qualifies:
+        if has_ai_7plus and has_health_advantage:
+            tier = 4
+        elif has_ai_7plus:
+            tier = 3
+        elif has_health_advantage:
+            tier = 2
+        else:
+            tier = 1
+    else:
+        tier = 0
+
+    score = (
+        (avg_gap * 1.5)
+        + (25.0 if is_unanimous else 0.0)
+        + (30.0 + ai_val * 3.0 if has_ai_7plus else (-25.0 if ai_disagrees else 0.0))
+        + (max(0.0, side_health_edge) * 2.0 if has_health_advantage else (-20.0 if health_opposes else 0.0))
+        + (12.0 if has_rlm_bonus else 0.0)
+        - (40.0 if value_sucked_out else 0.0)
+    )
+
+    reasons = []
+    if is_unanimous:
+        reasons.append(f"Unanimous ({src_cnt}/{src_cnt})")
+    if has_ai_7plus:
+        reasons.append(f"AI {ai_val:.1f}")
+    if has_health_advantage:
+        reasons.append(f"Health +{side_health_edge:.1f}")
+    if lm_preserves_value:
+        if market.get("is_lm_highlight"):
+            reasons.append("RLM")
+        elif abs(pick_lm) < 5.0:
+            reasons.append("Fresh Line")
+
+    return {
+        "qualifies": qualifies,
+        "tier": tier,
+        "score": round(score, 2),
+        "avg_gap": round(avg_gap, 2),
+        "is_unanimous": is_unanimous,
+        "has_ai_7plus": has_ai_7plus,
+        "has_health_advantage": has_health_advantage,
+        "lm_preserves_value": lm_preserves_value,
+        "market_key": m_key,
+        "recommended_pick": sharp_pick,
+        "badge_text": ("💎 Best Value: " + " • ".join(reasons)) if qualifies and reasons else "",
+    }
+
+
+def evaluate_best_value_game(row, thresh=25.0, min_sources=1):
+    markets = row.get("markets") or []
+    evals = [evaluate_best_value_market(row, m, thresh=thresh, min_sources=min_sources) for m in markets]
+    valid = [e for e in evals if e.get("avg_gap", 0.0) > 0]
+    if not valid:
+        return {"qualifies": False, "has_any_signal": False, "tier": 0, "score": 0.0, "avg_gap": 0.0, "market_key": "spread"}
+    best = max(valid, key=lambda e: (e.get("tier", 0), e.get("score", 0.0), e.get("avg_gap", 0.0)))
+    best["has_any_signal"] = True
+    return best
+
+
 def is_per_source_game(row, thresh=25.0, min_sources=1):
+    bv = evaluate_best_value_game(row, thresh=thresh, min_sources=min_sources)
+    if bv.get("qualifies"):
+        return True
     try:
         thresh_val = float(thresh)
     except (ValueError, TypeError):
         thresh_val = 25.0
-
     try:
         min_src = int(min_sources)
     except (ValueError, TypeError):
         min_src = 1
-
     for m in row.get("markets", []):
         gap = m.get("combined_gap")
         cnt = m.get("source_count", 0)
         if gap is not None and cnt and cnt >= min_src and cnt >= 1:
             req_gap = max(2, cnt) * thresh_val
             if abs(float(gap)) >= req_gap:
-                return True
+                ev = evaluate_best_value_market(row, m, thresh=thresh_val, min_sources=min_src)
+                if ev.get("lm_preserves_value", True):
+                    return True
     return False
+
+
+def resolve_mobile_default_market(row, sort_key="individual_gap", active_filter=None, thresh=85):
+    """
+    Determines which market tab ('spread', 'moneyline', or 'total') should be active
+    by default on mobile for a given game row so the user lands directly on the Top Signal
+    or active filter/sort category.
+    """
+    markets = row.get("markets") or []
+    if not markets:
+        return "spread"
+
+    if sort_key in ("spread", "moneyline", "total"):
+        return sort_key
+
+    for m in markets:
+        if m.get("is_dt_chosen"):
+            return m.get("key") or "spread"
+
+    for m in markets:
+        if m.get("is_combined_chosen"):
+            return m.get("key") or "spread"
+
+    if active_filter == "decision_tree":
+        for m in markets:
+            if m.get("dt_leaf_id"):
+                return m.get("key") or "spread"
+
+    if active_filter == "per_source" or sort_key in ("per_source", "best_values", "best_value", "avg_gap"):
+        bv = evaluate_best_value_game(row)
+        if bv.get("market_key"):
+            return bv["market_key"]
+
+    if active_filter == "ai" or sort_key == "ai_score":
+        scored = []
+        for m in markets:
+            sc = m.get("betsy_ai_score") if m.get("betsy_ai_score") is not None else m.get("vsin_ai_score")
+            if sc is not None:
+                try:
+                    scored.append((float(sc), abs(float(m.get("combined_gap") or 0.0)), m.get("key")))
+                except (ValueError, TypeError):
+                    pass
+        if scored:
+            scored.sort(reverse=True)
+            return scored[0][2] or "spread"
+
+    if active_filter == "vsin" or sort_key == "vsin_count":
+        vsin_m = []
+        for m in markets:
+            cons = m.get("vsin_consensus")
+            if cons and cons.get("agrees") and cons.get("count"):
+                vsin_m.append((int(cons["count"]), abs(float(m.get("combined_gap") or 0.0)), m.get("key")))
+        if vsin_m:
+            vsin_m.sort(reverse=True)
+            return vsin_m[0][2] or "spread"
+
+    # Default / Top Signal: pick the market that qualifies as a top signal or has the largest abs(combined_gap)
+    pos_thresh, neg_thresh = parse_top_signal_threshold(thresh)
+    qualifying_top = []
+    all_gaps = []
+    for m in markets:
+        gap = m.get("combined_gap")
+        if gap is not None:
+            f_gap = float(gap)
+            abs_g = abs(f_gap)
+            all_gaps.append((abs_g, m.get("source_count", 0), m.get("key")))
+            if f_gap >= pos_thresh or f_gap <= neg_thresh:
+                qualifying_top.append((abs_g, m.get("source_count", 0), m.get("key")))
+
+    if qualifying_top:
+        qualifying_top.sort(reverse=True)
+        return qualifying_top[0][2] or "spread"
+    if all_gaps:
+        all_gaps.sort(reverse=True)
+        return all_gaps[0][2] or "spread"
+    return "spread"
+
+
+def find_good_ai_candidates(rows, min_sources=2, thresh=85):
+    """
+    Identifies all unstarted/non-final good candidate plays (sports_data_id, market_key, pick)
+    across the given board rows that do not yet have a completed or active AI grade.
+    """
+    candidates = []
+    seen = set()
+    pos_thresh, neg_thresh = parse_top_signal_threshold(thresh)
+
+    for row in rows:
+        if row.get("is_final"):
+            continue
+        gid = row.get("id")
+        if not gid:
+            continue
+
+        dt_eval = evaluate_decision_tree_game(row, ruleset="default", min_sources=min_sources)
+        dt_plays_by_mkt = {p.get("market_key"): p for p in dt_eval.get("plays", [])} if dt_eval.get("qualifies") else {}
+
+        for m in row.get("markets", []):
+            m_key = m.get("key")
+            if m_key not in ("spread", "moneyline", "total"):
+                continue
+
+            # Skip if already has a Betsy AI score
+            if m.get("betsy_ai_score") is not None:
+                continue
+
+            bv = evaluate_best_value_market(row, m, thresh=18.0, min_sources=min_sources)
+            if not bv.get("lm_preserves_value", True):
+                continue
+
+            sharp_pick = m.get("sharp_pick")
+            gap = m.get("combined_gap")
+            src_cnt = m.get("source_count", 0)
+            f_gap = float(gap) if gap is not None else 0.0
+
+            rec_pick = None
+            priority_score = 0.0
+            reason = ""
+
+            # 1. Decision Tree play
+            if m_key in dt_plays_by_mkt:
+                rec_pick = dt_plays_by_mkt[m_key].get("recommended_pick")
+                priority_score = 100.0 + abs(f_gap)
+                reason = dt_plays_by_mkt[m_key].get("leaf_title") or "Decision Tree"
+            # 2. Best Value (Unanimous + RLM/LM value intact + not opposed by health)
+            elif bv.get("qualifies") and sharp_pick:
+                rec_pick = sharp_pick
+                priority_score = 80.0 + float(bv.get("score", 0.0))
+                reason = "Best Value (Unanimous)"
+            # 3. Top Signal (gap >= pos_thresh or <= neg_thresh, or >= 70 with 2+ sources)
+            elif sharp_pick and src_cnt >= min_sources and (f_gap >= min(pos_thresh, 70.0) or f_gap <= max(neg_thresh, -70.0)):
+                rec_pick = sharp_pick
+                priority_score = 70.0 + abs(f_gap)
+                reason = f"Top Signal ({f_gap:+.0f})"
+
+            if rec_pick and (gid, m_key, rec_pick) not in seen:
+                seen.add((gid, m_key, rec_pick))
+                candidates.append({
+                    "sports_data_id": gid,
+                    "market": m_key,
+                    "pick": rec_pick,
+                    "priority": priority_score,
+                    "reason": reason,
+                    "matchup": f"{row.get('away_team', 'Away')} @ {row.get('home_team', 'Home')}",
+                })
+
+    candidates.sort(key=lambda x: -x["priority"])
+    return candidates
 
 
 def signal_level(gap):
@@ -4178,9 +4545,10 @@ def first_present(raw, fields, market_key=None):
 def best_signal(markets):
     visible = [market for market in markets if market["combined_gap"] is not None]
     if not visible:
-        return {"label": "No signal", "level": "missing", "value": None}
+        return {"label": "No signal", "level": "missing", "value": None, "market_key": "spread"}
     market = max(visible, key=lambda item: abs(item["combined_gap"]))
     return {
+        "market_key": market.get("key") or "spread",
         "label": market["label"],
         "level": market["level"],
         "value": market["combined_gap"],
@@ -4997,9 +5365,9 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                 m["betsy_ai_score"] = score
                 m["betsy_ai_model"] = model_type
 
-                if score >= 7.5:
+                if score >= 7.0:
                     m["betsy_side"] = orig_pick
-                elif score <= 2.5:
+                elif score <= 3.0:
                     m["betsy_side"] = get_opposite_side(orig_pick)
                 else:
                     m.pop("betsy_side", None)
@@ -5189,9 +5557,14 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                             opt["icon_type"] = "decision_tree"
                             opt["dt_leaf_id"] = matching_dt_play.get("leaf_id")
             elif active_filter == "per_source":
-                if src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
+                bv_m = evaluate_best_value_market(row, market, thresh=per_source_val, min_sources=min_src)
+                if bv_m.get("qualifies"):
+                    eval_side = bv_m.get("recommended_pick")
+                    if not market.get("combined_badge") and bv_m.get("badge_text"):
+                        market["combined_badge"] = bv_m.get("badge_text")
+                elif src_cnt >= min_src and src_cnt >= 1 and gap is not None and sharp_pick:
                     req_gap = max(2, src_cnt) * per_source_val
-                    if abs(float(gap)) >= req_gap:
+                    if abs(float(gap)) >= req_gap and bv_m.get("lm_preserves_value", True):
                         eval_side = sharp_pick
             elif active_filter == "ai":
                 if betsy_side and betsy_sc is not None and float(betsy_sc) > 0:
@@ -5281,6 +5654,13 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
                 elif is_vsin:
                     opt["is_vsin_consensus"] = True
                     opt["icon_type"] = "vsin"
+
+        row["mobile_default_market"] = resolve_mobile_default_market(
+            row,
+            sort_key="per_source" if active_filter == "per_source" else "individual_gap",
+            active_filter=active_filter,
+            thresh=thresh,
+        )
 
     return rows
 

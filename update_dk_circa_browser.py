@@ -28,7 +28,7 @@ REPO_DIR = Path(__file__).resolve().parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines
+from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines, parse_line
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
@@ -189,12 +189,13 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             cash_circa = %(cash_circa)s,
             cash_circa_t = %(cash_circa_t)s,
             cash_circa_ml = %(cash_circa_ml)s,
+            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = (
             SELECT id
             FROM sports.data
             WHERE (
-                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
                 OR (
                     (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
@@ -213,7 +214,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 )
             )
             ORDER BY
-                CASE WHEN %(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+                CASE WHEN %(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) THEN 0 ELSE 1 END,
                 CASE WHEN (away_team = %(away_team)s AND home_team = %(home_team)s) THEN 0 ELSE 1 END,
                 id ASC
             LIMIT 1
@@ -229,12 +230,13 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
             cash_circa = %(cash_circa)s,
             cash_circa_t = %(cash_circa_t)s,
             cash_circa_ml = %(cash_circa_ml)s,
+            circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = (
             SELECT id
             FROM sports.tennis
             WHERE (
-                (%(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
                 OR (
                     (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1)
                     AND (
@@ -248,7 +250,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                 )
             )
             ORDER BY
-                CASE WHEN %(dk_id)s IS NOT NULL AND %(dk_id)s != 'n/a' AND dk_id = %(dk_id)s THEN 0 ELSE 1 END,
+                CASE WHEN %(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) THEN 0 ELSE 1 END,
                 CASE WHEN (away_team = %(away_team)s AND home_team = %(home_team)s) THEN 0 ELSE 1 END,
                 id ASC
             LIMIT 1
@@ -373,7 +375,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                             "cash_circa": handle_rl,
                             "cash_circa_t": handle_total,
                             "cash_circa_ml": handle_ml,
-                            "dk_id": gameid,
+                            "circa_id": gameid,
                             "g_date": g_date,
                             "sport_id": sport_id,
                             "away_team": away_team,
@@ -386,16 +388,16 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                             if cur.rowcount > 0:
                                 updated_circa += 1
                                 if not quiet:
-                                    print(f"  [Circa Update] {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                                    print(f"  [Circa Update] {sport_id}: {away_team} @ {home_team} (circa_id: {gameid})")
                             elif (sport_id or '').upper() in ('TEN', 'TENNIS'):
                                 cur.execute(circa_tennis_query, circa_params)
                                 if cur.rowcount > 0:
                                     updated_circa += 1
                                     if not quiet:
-                                        print(f"  [Circa Tennis Archive Update] {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                                        print(f"  [Circa Tennis Archive Update] {sport_id}: {away_team} @ {home_team} (circa_id: {gameid})")
                         else:
                             if not quiet:
-                                print(f"  [DRY-RUN Circa] Would update {sport_id}: {away_team} @ {home_team} (dk_id: {gameid})")
+                                print(f"  [DRY-RUN Circa] Would update {sport_id}: {away_team} @ {home_team} (circa_id: {gameid})")
 
                 except Exception as exc:
                     continue
@@ -407,6 +409,380 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         "dates": [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in found_dates],
         "games_by_date": games_by_date,
     }
+
+
+MAIN_OVERVIEW_SPORTS = {"NFL", "CFB", "NBA", "CBB", "NHL", "MLB", "WNBA"}
+
+
+def splits_history_has_score(soup: BeautifulSoup) -> bool:
+    """
+    Returns True if the VSiN splits_history.php HTML indicates that the game
+    now has a live or final score (so this is the final pre-game/closing update).
+    """
+    if not soup:
+        return False
+
+    if soup.find(class_="sp-game-final"):
+        return True
+
+    card_wrap = soup.find("div", class_="sp-game-card-wrap")
+    if card_wrap:
+        if card_wrap.find(class_="box_highlight_for1"):
+            return True
+
+        table = card_wrap.find("table")
+        if table:
+            thead = table.find("thead")
+            score_col_idx = 1
+            if thead:
+                ths = thead.find_all("th")
+                if ths:
+                    status_text = ths[0].get_text(" ", strip=True)
+                    if status_text and not re.search(r"\b\d{1,2}:\d{2}\s*(?:AM|PM)\b", status_text, re.IGNORECASE):
+                        if re.search(
+                            r"\b(?:final|half|halftime|1q|2q|3q|4q|ot|1st|2nd|3rd|in\s*progress|live|end|top|bot|mid)\b|\d{1,2}:\d{2}\s*-",
+                            status_text,
+                            re.IGNORECASE,
+                        ):
+                            return True
+                for idx, th in enumerate(ths):
+                    if th.get_text(strip=True).lower() == "score":
+                        score_col_idx = idx
+                        break
+
+            tbody = table.find("tbody")
+            if tbody:
+                for tr in tbody.find_all("tr"):
+                    tds = tr.find_all("td")
+                    if len(tds) > score_col_idx:
+                        score_txt = tds[score_col_idx].get_text(strip=True)
+                        if re.fullmatch(r"\d+", score_txt) and int(score_txt) > 0:
+                            return True
+
+    return False
+
+
+def parse_splits_history_html(html: str):
+    """
+    Parses VSiN's splits_history.php HTML fragment, returning the latest line & splits
+    (from 'Last N Changes' or falling back to 'Opening Split') plus whether the page
+    reports a score now.
+    """
+    if not html or "sp-hist-table" not in html:
+        return None
+
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table", class_="sp-hist-table")
+    if not table:
+        return None
+
+    theads = table.find_all("thead")
+    tbodies = table.find_all("tbody")
+    if not tbodies:
+        return None
+
+    # Prefer the "Last N Changes" tbody first, then fall back to "Opening Split"
+    candidate_tbodies = []
+    for idx, thead in enumerate(theads):
+        header_text = thead.get_text(" ", strip=True).lower()
+        if ("changes" in header_text or "last" in header_text) and idx < len(tbodies):
+            candidate_tbodies.append(tbodies[idx])
+    for tb in reversed(tbodies):
+        if tb not in candidate_tbodies:
+            candidate_tbodies.append(tb)
+
+    r1 = None
+    r2 = None
+    for tbody in candidate_tbodies:
+        rows = tbody.find_all("tr")
+        for i, row in enumerate(rows):
+            if row.find("td", class_="sp-hist-meta") and i + 1 < len(rows):
+                r1 = row
+                r2 = rows[i + 1]
+                break
+        if r1 and r2:
+            break
+
+    if not r1 or not r2:
+        return None
+
+    r1_tds = r1.find_all("td")
+    r2_tds = r2.find_all("td")
+    if len(r1_tds) < 11 or len(r2_tds) < 9:
+        return None
+
+    meta_cell = r1.find("td", class_="sp-hist-meta")
+    date_span = meta_cell.find("span", class_="sp-hist-date") if meta_cell else None
+    time_span = meta_cell.find("span", class_="sp-hist-time-pill") if meta_cell else None
+    record_time = f"{date_span.get_text(strip=True) if date_span else ''} {time_span.get_text(strip=True) if time_span else ''}".strip()
+
+    away_team_cell = r1.find("td", class_="sp-cell-team")
+    home_team_cell = r2.find("td", class_="sp-cell-team")
+    away_team = away_team_cell.get_text(strip=True) if away_team_cell else ""
+    home_team = home_team_cell.get_text(strip=True) if home_team_cell else ""
+
+    r2_has_meta = bool(r2_tds and "sp-hist-meta" in (r2_tds[0].get("class") or []))
+    r2_offset = 0 if r2_has_meta else -1
+
+    spread_line = parse_line(r2_tds[2 + r2_offset].get_text()) if len(r2_tds) > 2 + r2_offset else None
+    if spread_line is None and len(r1_tds) > 2:
+        r1_sp = parse_line(r1_tds[2].get_text())
+        if r1_sp is not None:
+            spread_line = -r1_sp
+
+    spread_handle = parse_perc(r1_tds[3].get_text())
+    spread_bets = parse_perc(r1_tds[4].get_text())
+
+    total_line = parse_line(r2_tds[5 + r2_offset].get_text()) if len(r2_tds) > 5 + r2_offset else None
+    if total_line is None and len(r1_tds) > 5:
+        total_line = parse_line(r1_tds[5].get_text())
+    total_handle = parse_perc(r1_tds[6].get_text())
+    total_bets = parse_perc(r1_tds[7].get_text())
+
+    ml_line = parse_line(r2_tds[8 + r2_offset].get_text()) if len(r2_tds) > 8 + r2_offset else None
+    if ml_line is None and len(r1_tds) > 8:
+        r1_ml = parse_line(r1_tds[8].get_text())
+        if r1_ml is not None:
+            if abs(r1_ml) <= 105:
+                ml_line = -r1_ml
+            elif r1_ml > 0:
+                ml_line = -(r1_ml + 20)
+            else:
+                ml_line = abs(r1_ml) - 20 if abs(r1_ml) > 120 else -r1_ml
+
+    ml_handle = parse_perc(r1_tds[9].get_text())
+    ml_bets = parse_perc(r1_tds[10].get_text())
+
+    return {
+        "record_time": record_time,
+        "away_team": away_team,
+        "home_team": home_team,
+        "spread_line": spread_line,
+        "spread_handle": spread_handle,
+        "spread_bets": spread_bets,
+        "total_line": total_line,
+        "total_handle": total_handle,
+        "total_bets": total_bets,
+        "ml_line": ml_line,
+        "ml_handle": ml_handle,
+        "ml_bets": ml_bets,
+        "has_score": splits_history_has_score(soup),
+    }
+
+
+def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
+    """
+    Fetches https://data.vsin.com/betting-splits/splits_history.php?gamecode=...&source=...
+    using same-origin XHR inside the open VSiN Chrome tab (matching VSiN's own modal button JS).
+    """
+    rel_url = f"/betting-splits/splits_history.php?gamecode={urllib.parse.quote(str(gamecode))}&source={urllib.parse.quote(str(source))}"
+    try:
+        driver.set_script_timeout(20)
+        html = driver.execute_async_script(
+            """
+            const url = arguments[0];
+            const done = arguments[arguments.length - 1];
+            fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+              .then(r => r.ok ? r.text() : '')
+              .then(t => done(t || ''))
+              .catch(() => done(''));
+            """,
+            rel_url,
+        )
+        if html and "sp-hist-table" in html:
+            return html
+    except Exception as exc:
+        print(f"    ⚠️ Warning fetching splits_history via XHR ({source} {gamecode}): {exc}")
+    return ""
+
+
+def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False):
+    """
+    Polls single-game line history (splits_history.php) for "Other" games (and any game with
+    dk_id / circa_id not on the main overview tabs) starting ~1h before gametime up to ~15-20m
+    after the recorded start time:
+      - Updates sports.data with the latest line and splits constructed from splits_history.php.
+      - When the game splits page reports a score now OR current time is >= 15m after the recorded
+        start time, treats that as the final update and writes selenium/dk-{dk_id}.html.gz (and/or
+        selenium/circa-{circa_id}.html.gz).
+      - Uses the existence of that .html.gz file on disk to stop polling DK and/or Circa.
+    """
+    if cur is None:
+        return {"dk_updated": 0, "circa_updated": 0, "files_saved": 0}
+
+    import time
+
+    now_naive = now_ny.replace(tzinfo=None)
+    # Window: ~1h before gametime (now + 65m) back to ~15-20m after start time
+    # (35m lookback guarantees at least one 15-minute cron cycle lands in [+15m, +35m])
+    window_start = now_naive - dt.timedelta(minutes=35)
+    window_end = now_naive + dt.timedelta(minutes=65)
+
+    cur.execute(
+        """
+        SELECT id, sport, date, dk_id, circa_id, away_team, home_team,
+               is_final, status, home_score, away_score
+        FROM sports.data
+        WHERE date >= %s
+          AND date <= %s
+          AND date::time != '00:00:00'
+          AND (
+              (dk_id IS NOT NULL AND dk_id != '' AND dk_id != 'n/a')
+              OR (circa_id IS NOT NULL AND circa_id != '' AND circa_id != 'n/a')
+          )
+          AND UPPER(COALESCE(sport, '')) NOT IN ('BOX', 'BOXING', 'CBASE')
+        ORDER BY date ASC, id ASC
+        """,
+        (window_start, window_end),
+    )
+    rows = cur.fetchall()
+
+    # Filter to "other" section games (or any game whose dk_id does not start with a 202x main rotation prefix)
+    candidates = []
+    for row in rows:
+        gid, sport, g_date, dk_id, circa_id, away_team, home_team, is_final, status, h_score, a_score = row
+        sport_up = (sport or "").upper().strip()
+        is_other_sport = sport_up not in MAIN_OVERVIEW_SPORTS or (dk_id and not str(dk_id).startswith("202"))
+        if is_other_sport:
+            candidates.append(row)
+
+    if not candidates:
+        return {"dk_updated": 0, "circa_updated": 0, "files_saved": 0}
+
+    print(f"\n🎯 [line-history] Checking {len(candidates)} 'Other' game(s) in [-20m, +60m] window for per-game line history...")
+    dk_updated = 0
+    circa_updated = 0
+    files_saved = 0
+    req_count = 0
+
+    for gid, sport, g_date, dk_id, circa_id, away_team, home_team, is_final, status, h_score, a_score in candidates:
+        minutes_since_start = (now_naive - g_date).total_seconds() / 60.0
+        db_has_score = bool(
+            is_final
+            or (status or "").lower() in ("inprogress", "halftime", "finished", "closed")
+            or (h_score is not None and float(h_score) > 0)
+            or (a_score is not None and float(a_score) > 0)
+        )
+
+        sources_to_poll = []
+        if dk_id and str(dk_id).strip() and str(dk_id).strip() != "n/a":
+            dk_code = str(dk_id).strip()
+            dk_gz = os.path.join(output_dir, f"dk-{dk_code}.html.gz")
+            if os.path.exists(dk_gz) and os.path.getsize(dk_gz) > 0:
+                if not quiet:
+                    print(f"  ⏭️ [DK Skip] {sport}: {away_team} @ {home_team} ({dk_code}) — final {os.path.basename(dk_gz)} already exists.")
+            else:
+                sources_to_poll.append(("DK", dk_code, dk_gz))
+
+        c_code = None
+        if circa_id and str(circa_id).strip() and str(circa_id).strip() != "n/a":
+            c_code = str(circa_id).strip()
+        elif dk_id and str(dk_id).strip().startswith("202"):
+            c_code = str(dk_id).strip()
+        if c_code:
+            circa_gz = os.path.join(output_dir, f"circa-{c_code}.html.gz")
+            alt_circa_gz = os.path.join(output_dir, f"circa-{dk_id}.html.gz") if dk_id else None
+            if (os.path.exists(circa_gz) and os.path.getsize(circa_gz) > 0) or (
+                alt_circa_gz and os.path.exists(alt_circa_gz) and os.path.getsize(alt_circa_gz) > 0
+            ):
+                if not quiet:
+                    print(f"  ⏭️ [Circa Skip] {sport}: {away_team} @ {home_team} ({c_code}) — final {os.path.basename(circa_gz)} already exists.")
+            else:
+                sources_to_poll.append(("CIRCA", c_code, circa_gz))
+
+        for source, code, gz_path in sources_to_poll:
+            if req_count > 0:
+                time.sleep(round(random.uniform(1.5, 3.0), 2))
+            req_count += 1
+
+            html = fetch_splits_history_via_chrome(driver, code, source)
+            if not html:
+                continue
+
+            parsed = parse_splits_history_html(html)
+            if not parsed:
+                continue
+
+            if not dry_run:
+                if source == "DK":
+                    cur.execute(
+                        """
+                        UPDATE sports.data
+                        SET cash_dk = COALESCE(%s, cash_dk),
+                            cash_dk_ml = COALESCE(%s, cash_dk_ml),
+                            cash_dk_t = COALESCE(%s, cash_dk_t),
+                            tickets_dk = COALESCE(%s, tickets_dk),
+                            tickets_dk_ml = COALESCE(%s, tickets_dk_ml),
+                            tickets_dk_t = COALESCE(%s, tickets_dk_t),
+                            line_spread_dk = COALESCE(%s, line_spread_dk),
+                            line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
+                            line_total_dk = COALESCE(%s, line_total_dk),
+                            close_spread_pk = COALESCE(close_spread_pk, %s),
+                            close_ml_pk = COALESCE(close_ml_pk, %s),
+                            close_total_pk = COALESCE(close_total_pk, %s),
+                            modified_at = CURRENT_TIMESTAMP
+                        WHERE id = %s
+                        """,
+                        (
+                            parsed["spread_handle"],
+                            parsed["ml_handle"],
+                            parsed["total_handle"],
+                            parsed["spread_bets"],
+                            parsed["ml_bets"],
+                            parsed["total_bets"],
+                            parsed["spread_line"],
+                            parsed["ml_line"],
+                            parsed["total_line"],
+                            parsed["spread_line"],
+                            parsed["ml_line"],
+                            parsed["total_line"],
+                            gid,
+                        ),
+                    )
+                    dk_updated += 1
+                else:
+                    cur.execute(
+                        """
+                        UPDATE sports.data
+                        SET cash_circa = COALESCE(%s, cash_circa),
+                            cash_circa_ml = COALESCE(%s, cash_circa_ml),
+                            cash_circa_t = COALESCE(%s, cash_circa_t),
+                            tickets_circa = COALESCE(%s, tickets_circa),
+                            tickets_circa_ml = COALESCE(%s, tickets_circa_ml),
+                            tickets_circa_t = COALESCE(%s, tickets_circa_t),
+                            modified_at = CURRENT_TIMESTAMP
+                        WHERE id = %s
+                        """,
+                        (
+                            parsed["spread_handle"],
+                            parsed["ml_handle"],
+                            parsed["total_handle"],
+                            parsed["spread_bets"],
+                            parsed["ml_bets"],
+                            parsed["total_bets"],
+                            gid,
+                        ),
+                    )
+                    circa_updated += 1
+
+            is_final_update = parsed["has_score"] or db_has_score or (minutes_since_start >= 15.0)
+            if is_final_update:
+                reason = "score detected" if (parsed["has_score"] or db_has_score) else f"{minutes_since_start:.0f}m post-start"
+                if not dry_run:
+                    with gzip.open(gz_path, "wb") as f_gz:
+                        f_gz.write(html.encode("utf-8"))
+                    files_saved += 1
+                print(
+                    f"  💾 [{source} Final Line History ({reason})] {sport}: {away_team} @ {home_team} "
+                    f"({code}) -> saved {os.path.basename(gz_path)} (polling complete)"
+                )
+            else:
+                print(
+                    f"  🔄 [{source} Line History Update ({minutes_since_start:+.0f}m)] {sport}: {away_team} @ {home_team} "
+                    f"({code}, as of {parsed['record_time']})"
+                )
+
+    return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
 
 
 def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=False, force=False):
@@ -479,6 +855,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     total_updated_circa = 0
     tabs_processed = 0
     all_dates_seen = set()
+    vsin_tab_handle = None
 
     for idx, handle in enumerate(handles):
         try:
@@ -490,6 +867,9 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
         if not url.startswith("http") or "betting-splits" not in url:
             continue
+
+        if vsin_tab_handle is None:
+            vsin_tab_handle = handle
 
         if reload_tabs:
             if tabs_processed > 0 and sleep_max > 0:
@@ -583,6 +963,28 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         total_updated_circa += stats["updated_circa"]
         for d in stats.get("dates", []):
             all_dates_seen.add(d)
+
+        if sport_tag != "all" and not dry_run:
+            try:
+                if len(driver.window_handles) > 2:
+                    print(f"   🔒 Closing extra league tab ({sport_tag.upper()}) to conserve RAM: {url}")
+                    driver.close()
+            except Exception as close_exc:
+                print(f"   ⚠️ Warning closing extra league tab: {close_exc}")
+
+    # Poll per-game line history (splits_history.php) for upcoming/just-started "Other" games
+    try:
+        if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
+            driver.switch_to.window(vsin_tab_handle)
+        elif driver.window_handles:
+            driver.switch_to.window(driver.window_handles[0])
+        hist_stats = poll_upcoming_game_line_histories(
+            driver, cur, output_dir=output_dir, now_ny=now_ny, dry_run=dry_run, quiet=quiet
+        )
+        total_updated_dk += hist_stats.get("dk_updated", 0)
+        total_updated_circa += hist_stats.get("circa_updated", 0)
+    except Exception as hist_exc:
+        print(f"  ⚠️ Warning polling per-game line histories: {hist_exc}")
 
     # Disconnect driver cleanly without closing Chrome or any tabs
     try:

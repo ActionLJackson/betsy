@@ -162,6 +162,8 @@ class GameAnalysisSnapshot(models.Model):
     second_half_deep_think_completed_at = models.DateTimeField(null=True, blank=True)
     second_half_deep_think_slack_ts = models.CharField(max_length=40, blank=True, default="")
     second_half_deep_think_slack_skipped_at = models.DateTimeField(null=True, blank=True)
+    conversation_id = models.CharField(max_length=128, blank=True, default="")
+    discussion_history = models.JSONField(default=list, blank=True)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -198,6 +200,7 @@ class LiveInPlayAnalysis(models.Model):
     PROVIDER_CHOICES = [
         (PROVIDER_CLAUDE_FABLE, "Claude Fable 5.1"),
         (PROVIDER_GEMINI_38, "Gemini 3.8"),
+        ("gemini_4", "Gemini 4 (AGY)"),
         (PROVIDER_GPT_SOL_56, "GPT Sol 5.6"),
         (PROVIDER_GROK_46, "Grok 4.6"),
         (PROVIDER_GPT_OSS_120B, "GPT-OSS 120B"),
@@ -235,6 +238,9 @@ class LiveInPlayAnalysis(models.Model):
     analysis_text = models.TextField(null=True, blank=True)
     error_message = models.TextField(blank=True, default="")
     chat_url = models.URLField(max_length=500, blank=True, default="")
+    score = models.FloatField(null=True, blank=True)
+    conversation_id = models.CharField(max_length=128, blank=True, default="")
+    discussion_history = models.JSONField(default=list, blank=True)
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -294,6 +300,7 @@ class ModelAnalysisAttempt(models.Model):
     score = models.FloatField(null=True, blank=True)
     analysis_text = models.TextField(blank=True)
     error_message = models.TextField(blank=True)
+    conversation_id = models.CharField(max_length=128, blank=True, default="")
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

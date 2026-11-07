@@ -31,14 +31,49 @@ urlpatterns = [
     path('total/', views.my_view_list_total, name='my_view_list_total'),
     path('ten/', views.my_view_tennis, name='my_view_tennis'),
     path(
+        'games/<int:sports_data_id>/',
+        views.game_default_analysis_redirect,
+        name='game_default_analysis_redirect',
+    ),
+    path(
         'games/<int:sports_data_id>/<str:market>/<str:pick>/',
         views.game_analysis_detail,
         name='game_analysis_detail',
     ),
     path(
+        'bovada-bet/<int:sports_data_id>/',
+        views.bovada_bet_prep,
+        name='bovada_bet_prep',
+    ),
+    path(
+        'underdog-bet/<int:mid>/',
+        views.underdog_bet_prep,
+        name='underdog_bet_prep',
+    ),
+    path(
+        'underdog-bet/game/<int:sports_data_id>/',
+        views.underdog_bet_prep_game,
+        name='underdog_bet_prep_game',
+    ),
+    path(
         'analysis/<uuid:snapshot_id>/',
         views.analysis_snapshot_detail,
         name='analysis_snapshot_detail',
+    ),
+    path(
+        'api/analysis/<uuid:snapshot_id>/continue-conversation/',
+        views.continue_analysis_conversation,
+        name='continue_analysis_conversation',
+    ),
+    path(
+        'api/games/<int:sports_data_id>/continue-conversation/',
+        views.continue_game_conversation,
+        name='continue_game_conversation',
+    ),
+    path(
+        'api/vsin/<int:mid>/continue-conversation/',
+        views.continue_vsin_pick_conversation,
+        name='continue_vsin_pick_conversation',
     ),
     path('api/consensus/', views.update_consensus, name='consensus_update'),
     path(
@@ -57,9 +92,19 @@ urlpatterns = [
         name='retry_provider_analysis',
     ),
     path(
+        'api/analysis/<uuid:snapshot_id>/regenerate-summary/',
+        views.regenerate_analysis_summary,
+        name='regenerate_analysis_summary',
+    ),
+    path(
         'api/games/<int:sports_data_id>/<str:market>/<str:pick>/run/',
         views.create_and_run_analysis,
         name='create_and_run_analysis',
+    ),
+    path(
+        'api/board/ai-grade-good-candidates/',
+        views.ai_grade_good_candidates,
+        name='ai_grade_good_candidates',
     ),
     path(
         'api/analysis/<uuid:snapshot_id>/refresh-data/',

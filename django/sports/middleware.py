@@ -1,6 +1,38 @@
 from datetime import timedelta
+from django.http import HttpResponseRedirect
 from django.utils import timezone
 from .models import UserProfile
+
+
+class HttpsRedirectMiddleware:
+    """
+    Redirects all incoming http:// requests to their https:// equivalent with a 302 redirect,
+    preventing CSRF 403 Forbidden errors when users access the site over plain HTTP.
+    """
+
+    LOCAL_EXEMPT_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        host_header = request.get_host()
+        hostname = host_header.lower().split(":")[0]
+        forwarded_proto = (request.META.get("HTTP_X_FORWARDED_PROTO") or "").split(",")[0].strip().lower()
+        cf_visitor = (request.META.get("HTTP_CF_VISITOR") or "").lower()
+
+        is_https = (
+            request.is_secure()
+            or forwarded_proto == "https"
+            or '"scheme":"https"' in cf_visitor
+        )
+        if not is_https:
+            explicit_http = forwarded_proto == "http" or '"scheme":"http"' in cf_visitor
+            if explicit_http or hostname not in self.LOCAL_EXEMPT_HOSTS:
+                https_url = f"https://{host_header}{request.get_full_path()}"
+                return HttpResponseRedirect(https_url)
+
+        return self.get_response(request)
 
 
 class LastActivityMiddleware:

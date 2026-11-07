@@ -281,6 +281,32 @@
 
 <div id="refresh-notice" class="notice" style="display: none; margin-bottom: 16px;"></div>
 
+{% if confidence_booster and confidence_booster.is_performing_well %}
+<section class="confidence-booster-banner" style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(30, 64, 175, 0.22)); border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);">
+    <div>
+        <div style="font-size: 1.05rem; font-weight: 800; color: #6ee7b7; display: flex; align-items: center; gap: 8px;">
+            <span>{{ confidence_booster.headline }}</span>
+            {% if confidence_booster.all_rec_won_tonight %}
+                <span class="vsin-badge vsin-badge-win" style="font-size: 10px;">UNBEATEN TONIGHT</span>
+            {% endif %}
+        </div>
+        <div style="font-size: 0.84rem; color: #cbd5e1; margin-top: 4px;">
+            {{ confidence_booster.subtext }}
+        </div>
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 8px; padding: 6px 12px; text-align: center;">
+            <div style="font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700;">Recommended (≥6.0)</div>
+            <div style="font-size: 0.95rem; font-weight: 800; color: #34d399;">{{ confidence_booster.rec_record }} ({{ confidence_booster.rec_win_pct }})</div>
+        </div>
+        <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(248, 113, 113, 0.45); border-radius: 8px; padding: 6px 12px; text-align: center;">
+            <div style="font-size: 10px; color: #94a3b8; text-transform: uppercase; font-weight: 700;">Sub-4.0 AI Fades</div>
+            <div style="font-size: 0.95rem; font-weight: 800; color: #fca5a5;">{{ confidence_booster.fade_record }} ({{ confidence_booster.fade_win_pct }} Fade W%)</div>
+        </div>
+    </div>
+</section>
+{% endif %}
+
 {% if selected_tab != 'historical' %}
 <section class="metric-grid" aria-label="VSiN summary">
     <div class="metric">
@@ -631,6 +657,9 @@
                     <div class="vsin-pick-text-wrap">
                         <span class="vsin-pick-text">{{ row.clean_pick_text|default:row.pick_text|default:"No pick text" }}</span>
                         {% if row.is_prop %}<span class="vsin-badge vsin-badge-prop">Prop</span>{% endif %}
+                        {% if row.is_sub_4_fade %}
+                            <span class="vsin-badge vsin-badge-loss" title="Sub-4.0 AI Score — Contrarian Fade Candidate (Pick Loss = Fade Win)">🔄 FADE (&lt;4.0 AI)</span>
+                        {% endif %}
                         {% if row.result_label %}
                             <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_display|default:row.result_label }}</span>
                         {% endif %}

@@ -25,6 +25,8 @@ DK_LINE_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_spread_dk double precision",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_total_dk double precision",
     "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS line_moneyline_dk double precision",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS circa_id text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS circa_id text",
 )
 
 SBD_SPLIT_SCHEMA_STATEMENTS = (
@@ -253,11 +255,12 @@ def extract_dk_home_lines(away_data, home_data):
 
 def ensure_dk_line_columns(cursor):
     cursor.execute("""
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'sports' AND table_name = 'data' AND column_name = 'line_spread_dk'
-        LIMIT 1
+        SELECT count(*) FROM information_schema.columns 
+        WHERE table_schema = 'sports' AND table_name = 'data'
+          AND column_name IN ('line_spread_dk', 'circa_id')
     """)
-    if not cursor.fetchone():
+    row = cursor.fetchone()
+    if not row or row[0] < 2:
         for statement in DK_LINE_SCHEMA_STATEMENTS:
             cursor.execute(statement)
 

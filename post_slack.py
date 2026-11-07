@@ -45,6 +45,11 @@ NUMBER_EMOJI = {
     10: '10-0',
 }
 
+VSIN_AI_SORTED_CHANNEL_ID = os.getenv(
+    "VSIN_AI_SORTED_CHANNEL_ID",
+    os.getenv("VSIN_NHL_AI_SORTED_CHANNEL_ID", "C0C5KRJ2SGK"),
+)
+
 CHANNEL_ID_MAP = {
     "worldcup": "C04CE1FSSHE",
     "world-cup": "C04CE1FSSHE",
@@ -77,10 +82,13 @@ CHANNEL_ID_MAP = {
     "betsy-knn": "C02L4QT5GGZ",
     "besty-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
-    "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "#betsy-live"),
-    "player-props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
-    "playerprops": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
-    "props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "#player-props"),
+    "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "C0C2JCDNTLK"),
+    "player-props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "C0C5KRJ2SGK"),
+    "playerprops": os.getenv("PLAYER_PROPS_CHANNEL_ID", "C0C5KRJ2SGK"),
+    "props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "C0C5KRJ2SGK"),
+    "vsin-nhl-ai-sorted": VSIN_AI_SORTED_CHANNEL_ID,
+    "vsin-ai-sorted": VSIN_AI_SORTED_CHANNEL_ID,
+    "vsin_ai_sorted": VSIN_AI_SORTED_CHANNEL_ID,
     "sicsports": "C0BTU54LMME",
     "sic": "C0BTU54LMME",
     "sicscore": "C0BTU54LMME",
@@ -378,6 +386,10 @@ def parse_alert_line(line):
         "🏥 DR. CHAO OFFICIAL PLAY:",
         "DR. CHAO OFFICIAL PLAY!:",
         "DR. CHAO OFFICIAL PLAY:",
+        "🏒 JD OFFICIAL PLAY!:",
+        "🏒 JD OFFICIAL PLAY:",
+        "JD OFFICIAL PLAY!:",
+        "JD OFFICIAL PLAY:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE!:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE:",
         "⚡ SHOT QUALITY & ROTATION LIVE EDGE!:",
@@ -418,6 +430,8 @@ def parse_alert_line(line):
         "shooting_luck": "",
         "starter_rotation": "",
         "bovada_url": "",
+        "original_url": "",
+        "underdog_url": "",
         "cash": "",
         "spread_cash": "",
         "total_cash": "",
@@ -451,7 +465,7 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|original_url:|underdog_url:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
@@ -531,6 +545,8 @@ def parse_alert_line(line):
         "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
         "bovada_url": r"\bbovada_url:\s*(?P<value>https?://\S+)",
+        "original_url": r"\boriginal_url:\s*(?P<value>https?://\S+)",
+        "underdog_url": r"\bunderdog_url:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "dk_pct": r"\bdk%:\s+(?P<value>-?\d+(?:\.\d+)?)",
         "circa_pct": r"\bcirca_t%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -914,6 +930,12 @@ def split_alert_message(message):
         ("🏥 DR. CHAO OFFICIAL PLAY:", "🏥 Dr. Chao Official Play"),
         ("DR. CHAO OFFICIAL PLAY!:", "🏥 Dr. Chao Official Play!"),
         ("DR. CHAO OFFICIAL PLAY:", "🏥 Dr. Chao Official Play"),
+        ("🏒 JD OFFICIAL PLAY!:", "🏒 JD Official NHL Play!"),
+        ("🏒 JD OFFICIAL PLAY:", "🏒 JD Official NHL Play"),
+        ("JD OFFICIAL PLAY!:", "🏒 JD Official NHL Play!"),
+        ("JD OFFICIAL PLAY:", "🏒 JD Official NHL Play"),
+        ("🏒 JONATHAN DAVIS OFFICIAL PLAY!:", "🏒 JD Official NHL Play!"),
+        ("🏒 JONATHAN DAVIS OFFICIAL PLAY:", "🏒 JD Official NHL Play"),
         (":moneybag:", "Money Alert"),
         ("20 MIN WARNING:", "20 Min Warning"),
         ("30 MIN WARNING:", "30 Min Warning"),
@@ -1061,24 +1083,83 @@ def get_bovada_sport_fallback_url(sport):
     return "https://www.bovada.lv/sports"
 
 
-def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False):
+def get_underdog_sport_fallback_url(sport):
+    sport_up = (sport or "NHL").strip().upper()
+    if sport_up in ("NHL", "NBA", "NFL", "CFB", "MLB", "CBB", "WNBA", "UFC", "SOC"):
+        return f"https://app.underdogfantasy.com/pick-em/higher-lower/all/{sport_up}"
+    return "https://app.underdogfantasy.com/pick-em/higher-lower/all/NHL"
+
+
+def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False, is_live_in_play=False):
     mid = stable_alert_mid(pick, line)
     elements = []
     bovada_url = pick.get("bovada_url") or get_bovada_sport_fallback_url(pick.get("sport"))
-    if is_live_betting_opportunity:
-        if pick.get("url"):
-            elements.append({
-                "type": "button",
-                "text": {"type": "plain_text", "text": "⚡ Run Game Analysis", "emoji": True},
-                "url": pick["url"],
-                "action_id": f"view_analysis_{mid}",
-                "style": "primary",
-            })
+    norm_chan = (channel_name or "").strip().lstrip("#").lower()
+    is_in_betsy_live = norm_chan in ("betsy-live", "c09p9r5n2s1", "c0c2jcdntlk")
+    is_in_vsin_ai_sorted = norm_chan in (
+        "vsin-nhl-ai-sorted",
+        "vsin-ai-sorted",
+        "vsin_ai_sorted",
+        "player-props",
+        "playerprops",
+        "props",
+        "c0c5krj2sgk",
+    )
+
+    if is_in_vsin_ai_sorted or pick.get("underdog_url"):
+        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/vsin/"
+        base_no_hash = raw_url.split("#", 1)[0]
+        argon_url = raw_url if "#" in raw_url else f"{base_no_hash}#handicap-conversation-section"
+
+        underdog_url = pick.get("underdog_url")
+        if not underdog_url:
+            m_vsin = re.search(r"/vsin/(\d+)/analysis", base_no_hash)
+            if m_vsin:
+                underdog_url = f"https://betsy.gpt-bet.com/betsy/underdog-bet/{m_vsin.group(1)}/"
+            else:
+                underdog_url = get_underdog_sport_fallback_url(pick.get("sport"))
+
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎰 Open on Bovada", "emoji": True},
+            "text": {"type": "plain_text", "text": "💬 View Analysis & Talk to Gemini Argon", "emoji": True},
+            "url": argon_url,
+            "action_id": f"view_analysis_argon_{mid}",
+            "style": "primary",
+        })
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "🐶 Add to Underdog", "emoji": True},
+            "url": underdog_url,
+            "action_id": f"open_underdog_{mid}",
+        })
+    elif is_live_in_play or is_live_betting_opportunity or is_in_betsy_live or pick.get("original_url"):
+        raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/"
+        base_no_hash = raw_url.split("#", 1)[0]
+        live_url = raw_url if "#" in raw_url else f"{raw_url}#live-in-play-section"
+        sep = "&" if "?" in base_no_hash else "?"
+        orig_url = pick.get("original_url") or f"{base_no_hash}{sep}view=original-first#model-analysis-heading"
+        if "stake=" not in bovada_url:
+            bov_sep = "&" if "?" in bovada_url else "?"
+            bovada_url = f"{bovada_url}{bov_sep}stake=250"
+
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "💬 Live Analysis & Discussion", "emoji": True},
+            "url": live_url,
+            "action_id": f"view_live_analysis_{mid}",
+            "style": "primary",
+        })
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
             "url": bovada_url,
             "action_id": f"open_bovada_{mid}",
+        })
+        elements.append({
+            "type": "button",
+            "text": {"type": "plain_text", "text": "📖 Read Original Handicap First", "emoji": True},
+            "url": orig_url,
+            "action_id": f"read_original_{mid}",
         })
     else:
         if pick.get("url"):
@@ -1179,6 +1260,9 @@ def build_alert_blocks(message, channel_name=None):
     is_chao_official_play = bool(
         re.search(r"dr\.\s*chao\s*official\s*play", message, re.IGNORECASE)
     )
+    is_jd_official_play = bool(
+        re.search(r"\b(?:jd|jonathan\s+davis)\s+official\s+play", message, re.IGNORECASE)
+    )
     is_health_decision_tree = bool(
         not is_chao_official_play and re.search(r"\b(?:health\s*decision\s*tree)\b|🏥", message, re.IGNORECASE)
     )
@@ -1245,6 +1329,15 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "🏥 Dr. Chao Official Play",
+                "emoji": True,
+            },
+        })
+    elif is_jd_official_play:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🏒 JD Official NHL Play",
                 "emoji": True,
             },
         })
@@ -1388,6 +1481,7 @@ def build_alert_blocks(message, channel_name=None):
                     line,
                     channel_name=channel_name,
                     is_live_betting_opportunity=is_live_betting_opportunity,
+                    is_live_in_play=is_live_in_play,
                 )
             )
         else:
@@ -1443,6 +1537,90 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
             post_kwargs.pop("blocks", None)
             return slack_client.chat_postMessage(**post_kwargs)
         raise
+
+
+def upload_text_snippet(channel, text, thread_ts=None, title=None, fallback_blocks=None):
+    """
+    Uploads `text` as a collapsible Slack plain-text snippet (`files_upload_v2` with `snippet_type="text"`).
+    Tries the active `slack_client` first, then any candidate Slack tokens with `files:write`.
+    If no token has `files:write`, falls back to posting a single consolidated Block Kit message.
+    """
+    import time as _time
+
+    snippet_title = title or "Analysis"
+    slug = re.sub(r"[^a-zA-Z0-9._-]+", "_", snippet_title).strip("_").lower() or "analysis"
+    filename = slug if slug.endswith((".md", ".txt")) else f"{slug[:60]}.md"
+    clients_to_try = [slack_client]
+    for env_key in (
+        "SLACK_SNIPPET_TOKEN",
+        "GEMINI_SLACK_TOKEN",
+        "SLACK_GEMINI_TOKEN",
+        "PICKALERTS_SLACK_TOKEN",
+        "OPENAI_SLACK_TOKEN",
+        "SLACK_BOT_TOKEN",
+        "SLACK_API_TOKEN",
+        "SLACK_API_KEY",
+    ):
+        tok = os.getenv(env_key)
+        if tok:
+            clients_to_try.append(WebClient(token=tok))
+
+    def _extract_share_ts(f_obj):
+        shares = (f_obj or {}).get("shares") or {}
+        for share_group in (shares.get("public") or {}, shares.get("private") or {}):
+            if channel in share_group and share_group[channel]:
+                return share_group[channel][0].get("ts")
+            for ch_shares in share_group.values():
+                if ch_shares and isinstance(ch_shares, list) and ch_shares[0].get("ts"):
+                    return ch_shares[0].get("ts")
+        return None
+
+    last_err = None
+    seen_tokens = set()
+    for client in clients_to_try:
+        if client is None:
+            continue
+        tok = getattr(client, "token", None)
+        if tok in seen_tokens:
+            continue
+        seen_tokens.add(tok)
+        try:
+            upload_kwargs = {
+                "channel": channel,
+                "content": text,
+                "filename": filename,
+                "title": snippet_title,
+                "snippet_type": "text",
+            }
+            if thread_ts:
+                upload_kwargs["thread_ts"] = str(thread_ts)
+            resp = client.files_upload_v2(**upload_kwargs)
+            file_obj = (resp.get("files") or [resp.get("file") or {}])[0]
+            ts = _extract_share_ts(file_obj)
+            file_id = (file_obj or {}).get("id")
+            if not ts and file_id:
+                for _ in range(6):
+                    _time.sleep(0.8)
+                    try:
+                        info_resp = client.files_info(file=file_id)
+                        ts = _extract_share_ts(info_resp.get("file") or {})
+                        if ts:
+                            break
+                    except Exception:
+                        break
+            return {"ok": True, "ts": ts or str(thread_ts or ""), "channel": channel, "snippet": True}
+        except SlackApiError as e:
+            last_err = e
+            if e.response.get("error") == "missing_scope":
+                continue
+            break
+
+    print(
+        f"[post_slack] Note: Slack token lacks 'files:write' scope for text snippet upload "
+        f"({describe_slack_error(last_err) if last_err else 'missing_scope'}); "
+        f"falling back to single consolidated message in {channel}."
+    )
+    return chat_post_message(channel=channel, text=text, blocks=fallback_blocks, thread_ts=thread_ts)
 
 
 def chat_update_message(channel, ts, text, blocks=None):
@@ -1503,6 +1681,8 @@ def main(argv=None):
     parser.add_argument('--slack-provider', choices=('pickalerts', 'openai', 'gemini', 'claude', 'grok', 'kimi', 'gpt_oss', 'gpt-oss'), default='pickalerts',
                         help='Slack token identity to use for this post/reaction')
     parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
+    parser.add_argument('--snippet', action='store_true', help='Upload the message as a single collapsible Slack text snippet instead of multiple messages')
+    parser.add_argument('--snippet-title', type=str, default=None, help='Title for the Slack text snippet when --snippet is used')
     parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
 
     # Custom Expert Pick blocks arguments
@@ -1591,16 +1771,26 @@ def main(argv=None):
             # Thread mode — post Gemini analysis as a thread under the pick msg
             if message:
                 if dry_run:
-                    print(f"[dry-run] Would post thread reply under message {reply_to_ts} in channel {channel_name}:\n{message[:100]}...")
+                    mode_str = "text snippet" if getattr(args, "snippet", False) else "thread reply"
+                    print(f"[dry-run] Would post {mode_str} under message {reply_to_ts} in channel {channel_name}:\n{message[:100]}...")
                     print_dry_run_blocks(blocks)
                     resolved_channel = "dry-run-channel"
                 else:
-                    response = chat_post_message(
-                        channel=resolved_channel,
-                        text=message,
-                        blocks=blocks,
-                        thread_ts=reply_to_ts,
-                    )
+                    if getattr(args, "snippet", False):
+                        response = upload_text_snippet(
+                            channel=resolved_channel,
+                            text=message,
+                            thread_ts=reply_to_ts,
+                            title=getattr(args, "snippet_title", None),
+                            fallback_blocks=blocks,
+                        )
+                    else:
+                        response = chat_post_message(
+                            channel=resolved_channel,
+                            text=message,
+                            blocks=blocks,
+                            thread_ts=reply_to_ts,
+                        )
                     print(f"Thread posted under message {reply_to_ts} in channel {channel_name} at ts {response.get('ts')}.")
                     resolved_channel = response["channel"]
 
@@ -1670,16 +1860,26 @@ def main(argv=None):
         else:
             # Normal mode — post to the specified channel
             if dry_run:
-                print(f"[dry-run] Would post to {channel_name}:\n{message[:100]}...")
+                mode_str = "text snippet" if getattr(args, "snippet", False) else "message"
+                print(f"[dry-run] Would post {mode_str} to {channel_name}:\n{message[:100]}...")
                 print_dry_run_blocks(blocks)
                 ts = "dry-run-ts"
                 resolved_channel = "dry-run-channel"
             else:
-                response = chat_post_message(
-                    channel=resolved_channel,
-                    text=message,
-                    blocks=blocks,
-                )
+                if getattr(args, "snippet", False):
+                    response = upload_text_snippet(
+                        channel=resolved_channel,
+                        text=message,
+                        thread_ts=None,
+                        title=getattr(args, "snippet_title", None),
+                        fallback_blocks=blocks,
+                    )
+                else:
+                    response = chat_post_message(
+                        channel=resolved_channel,
+                        text=message,
+                        blocks=blocks,
+                    )
                 ts = response["ts"]
                 resolved_channel = response["channel"]
                 print(f"Message successfully posted to {channel_name} at ts {ts}.")

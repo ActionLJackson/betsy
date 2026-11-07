@@ -46,6 +46,11 @@ CHANNEL_ID_MAP = {
     "general": "CJCTM9SBA",
     "betsy-knn": "C02L4QT5GGZ",
     "betsy": "CJ6HJ8GAD",
+    "betsy-live": "C0C2JCDNTLK",
+    "player-props": "C0C5KRJ2SGK",
+    "vsin-nhl-ai-sorted": "C0C5KRJ2SGK",
+    "vsin-ai-sorted": "C0C5KRJ2SGK",
+    "vsin_ai_sorted": "C0C5KRJ2SGK",
 }
 
 def get_slack_client(channel_id="C0AKB9QPHJ8"):
