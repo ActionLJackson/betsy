@@ -13,6 +13,7 @@ import atexit
 import argparse
 import gzip
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.backends import default_backend
 import psycopg2
@@ -438,8 +439,11 @@ def _run_today_main(args):
 
     load_dotenv()
     session_id = os.environ.get("PIKKIT_SESSION_ID", "6a13c476e4196d0e9023b741")
-    current_date = datetime.now().date()
-    date_str = current_date.strftime("%Y-%m-%d")
+    if getattr(args, "date", None):
+        date_str = args.date.strip()
+    else:
+        current_date = datetime.now(ZoneInfo("America/New_York")).date()
+        date_str = current_date.strftime("%Y-%m-%d")
 
     repo_dir = os.path.dirname(os.path.realpath(__file__))
     os.makedirs(os.path.join(repo_dir, "pikkit_splits"), exist_ok=True)
@@ -537,6 +541,7 @@ if __name__ == "__main__":
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
     parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 10.0s)")
+    parser.add_argument("--date", type=str, default=None, help="Target date in YYYY-MM-DD format (defaults to today in America/New_York)")
 
     args = parser.parse_args()
 
