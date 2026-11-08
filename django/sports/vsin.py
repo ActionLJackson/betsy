@@ -316,9 +316,102 @@ def parse_vsin_single_row(cells):
     }
 
 
+def parse_vsin_pcard_line(line):
+    """
+    Parses VSiN's updated `div.pp-pcard` markdown line:
+    `[NHL](/propicks/sport/?sportid=nhl&timeframe=current)Today 8:07 PM ET0-0–1.5u0m ago![](/img/vsinexperts/headshot_1260.png)[**Jensen Lewis**](/propicks/vsinexpert/?vsinexpertid=1260&timeframe=current)VSiN By the Books[Lightning at Wild - OVER (6.5) (-113)](/propicks/game/?gameid=20261107NHL00116)`
+    """
+    links = extract_markdown_links(line)
+    sport = ""
+    expert_name = ""
+    sport_end = 0
+    expert_start = 0
+    expert_end = 0
+    game_links = []
+
+    for start, end, anchor, url in links:
+        if ("/propicks/sport/" in url or "sportid=" in url) and not sport:
+            sport = normalize_spaces(anchor.replace("*", "")).upper()
+            sport_end = end
+        elif "vsinexpertid=" in url and not expert_name:
+            expert_name = normalize_spaces(anchor.replace("*", ""))
+            expert_start = start
+            expert_end = end
+        elif "gameid=" in url:
+            game_links.append((start, end, anchor, url))
+
+    if not expert_name or not game_links:
+        return {}
+
+    pick_link = game_links[-1]
+    m_gid = GAME_ID_RE.search(pick_link[3])
+    vsingameid = m_gid.group(1) if m_gid else ""
+    pick_text = normalize_spaces(strip_markdown_links(pick_link[2]))
+
+    event_date = ""
+    if len(vsingameid) >= 8 and vsingameid[:8].isdigit():
+        event_date = f"{vsingameid[:4]}-{vsingameid[4:6]}-{vsingameid[6:8]}"
+
+    header_segment = strip_markdown_links(line[sport_end:expert_start])
+    m_time = re.search(r"(\d{1,2}:\d{2}\s*[AP]M\s*ET)", header_segment, re.IGNORECASE)
+    event_time = normalize_spaces(m_time.group(1)).upper() if m_time else ""
+
+    result_label = ""
+    m_res = re.search(r"\b(WIN|LOSS|PUSH|CAN|CANCELLED)\b", header_segment, re.IGNORECASE)
+    if m_res:
+        result_label = m_res.group(1).upper()
+
+    result_score = ""
+    m_sc = re.search(r"\b(\d+\s*-\s*\d+)\b", header_segment)
+    if m_sc:
+        result_score = re.sub(r"\s*-\s*", "-", m_sc.group(1))
+
+    m_post = POSTED_SHORT_RE.search(header_segment)
+    posted_at = m_post.group(1).strip() if m_post else ""
+
+    book = ""
+    for b_tok in ("CIRCA", "DRAFTKINGS", "FANDUEL", "BETMGM", "CAESARS", "DK", "FD", "MGM", "CZR", "ESPN"):
+        if re.search(rf"(?:–|-|\b){b_tok}(?:\d|\b)", header_segment):
+            book = b_tok
+            break
+
+    show_name = normalize_spaces(strip_markdown_links(line[expert_end : pick_link[0]])).strip(" -–")
+    is_prop = is_prop_pick(pick_text, is_prop_flag=False)
+
+    return {
+        "mid": pick_mid(vsingameid, expert_name, pick_text),
+        "sport": sport,
+        "expert_name": expert_name,
+        "show_name": show_name,
+        "posted_at": posted_at,
+        "book": book,
+        "is_prop": is_prop,
+        "result_label": result_label,
+        "result_class": result_class(result_label),
+        "result_score": result_score,
+        "event_date": event_date,
+        "event_time": event_time,
+        "vsingameid": vsingameid,
+        "pick_text": pick_text,
+        "db_backed": False,
+        "source": "Markdown",
+    }
+
+
 def parse_vsin_picks_markdown(content, limit=500):
     rows = []
     lines = [line for line in content.splitlines() if line.strip().startswith("|")]
+    if not lines:
+        # Handle VSiN's div.pp-pcard markdown lines (no pipe delimiters)
+        for raw_line in content.splitlines():
+            s_line = raw_line.strip()
+            if "vsinexpertid=" in s_line and "gameid=" in s_line:
+                parsed = parse_vsin_pcard_line(s_line)
+                if parsed.get("expert_name") and parsed.get("pick_text"):
+                    rows.append(parsed)
+                    if len(rows) >= limit:
+                        break
+        return rows
     index = 0
     while index < len(lines):
         cells = markdown_cells(lines[index])

@@ -228,16 +228,27 @@ def extract_picks(driver, include_commentary=True):
 
     content_output = []
     WebDriverWait(driver, 30).until(EC.presence_of_element_located((By.CLASS_NAME, "td-post-sharing-bottom")))
-    paragraphs = driver.find_elements(By.TAG_NAME, "p")
-    for p in paragraphs:
-        text = p.text.strip()
+    elements = driver.find_elements(By.CSS_SELECTOR, ".td-post-content p, .td-post-content li")
+    if not elements:
+        elements = driver.find_elements(By.TAG_NAME, "p")
+    for el in elements:
+        text = (el.text or "").strip()
         if not text:
             continue
         lower_text = text.lower()
-        if "predictions and best bets" in lower_text or "predictions & best bets" in lower_text or "expert picks" in lower_text:
+        tag = (el.tag_name or "p").lower()
+        is_pick_item = (
+            tag == "li"
+            or "predictions and best bets" in lower_text
+            or "predictions & best bets" in lower_text
+            or "expert picks" in lower_text
+            or lower_text.startswith("best bets")
+            or bool(re.search(r"[–\-]\s*(?:\d+(?:\.\d+)?|[½¼¾])\s*units?\b", lower_text))
+        )
+        if is_pick_item:
             content_output.append(f"*PICKS:* {text}")
         elif include_commentary:
-            if len(text) > 50 and not text.startswith("VSiN"):
+            if (len(text) > 35 or " at " in lower_text or " vs" in lower_text) and not text.startswith("VSiN"):
                 content_output.append(f"_Commentary:_ {text}")
     return "\n\n".join(content_output)
 
@@ -344,7 +355,7 @@ def parse_jd_markdown_picks(md_text: str) -> list[dict]:
         lower_core = core_play.lower()
         is_prop = bool(
             is_sog_parlay
-            or re.search(r"\b(?:assist|assists|points|shots|sog|saves|goals|blocked)\b", lower_core)
+            or re.search(r"\b(?:assist|assists|point|points|shots|sog|saves|goal|goals|blocked|anytime)\b", lower_core)
         ) and not bool(re.search(r"\bteam\s+total\b|\bgame\s+goal\b", lower_core))
 
         comm_text = " ".join(c.replace("_Commentary:_", "").strip() for c in current_commentary)

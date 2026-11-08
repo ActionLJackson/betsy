@@ -82,14 +82,16 @@ def extract_picks_with_experts(file_path):
     
     extracted_data = []
 
-    pp_rows = soup.select('tr.pp-row')
+    pp_rows = soup.select('tr.pp-row, div.pp-pcard')
     if pp_rows:
         for tr_row in pp_rows:
             for tag_el in tr_row.select('.pp-play .pp-tag'):
                 tag_el.decompose()
-            pick_a_tag = tr_row.select_one('.pp-play a[href*="gameid="]')
-            if not pick_a_tag:
-                pick_a_tag = tr_row.select_one('.pp-when a[href*="gameid="]')
+            pick_a_tag = (
+                tr_row.select_one('a.pick[href*="gameid="]')
+                or tr_row.select_one('.pp-play a[href*="gameid="]')
+                or tr_row.select_one('.pp-when a[href*="gameid="]')
+            )
             gameid = ''
             if pick_a_tag and pick_a_tag.get('href'):
                 parsed_url = urllib.parse.urlparse(pick_a_tag['href'])
@@ -100,7 +102,7 @@ def extract_picks_with_experts(file_path):
             expert_a_tag = tr_row.select_one('a[href*="vsinexpertid="]')
             expert_name = expert_a_tag.get_text(strip=True) if expert_a_tag else "Unknown Expert"
             outcome = None
-            res_el = tr_row.select_one('.pp-side .res')
+            res_el = tr_row.select_one('.pp-side .res, .head .res')
             if res_el:
                 res_txt = res_el.get_text(strip=True).upper()
                 if 'WIN' in res_txt:
