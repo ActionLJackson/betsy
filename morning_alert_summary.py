@@ -79,7 +79,7 @@ def normalize_sport_code(raw_sport):
     sp = (raw_sport or "").upper().strip()
     if sp.startswith("TEN") or sp in ("ATP", "WTA"):
         return "TEN"
-    if sp.startswith("SOC") or sp in ("WORLD-CUP", "WORLDCUP", "SOCCER"):
+    if sp.startswith("SOC") or sp in ("WORLD-CUP", "WORLDCUP", "SOCCER", "MLS", "WSOC"):
         return "SOC"
     if sp.startswith("CFB") or sp in ("NCAAF", "NCAAFB"):
         return "CFB"
@@ -88,6 +88,139 @@ def normalize_sport_code(raw_sport):
     if sp.startswith("UFC") or sp in ("MMA",):
         return "UFC"
     return sp
+
+
+MLS_US_SOCCER_TEAMS = {
+    "atlanta utd", "atl united", "atlanta united",
+    "austin fc",
+    "cf montreal", "montreal impact",
+    "charlotte fc",
+    "chi fire", "chicago fire",
+    "col rapids", "colorado rapids",
+    "columbus crew",
+    "dc utd", "d.c. united", "dc united",
+    "fc cincinnati", "cincinnati",
+    "fc dallas",
+    "hou dynamo", "houston dynamo",
+    "inter miami", "inter miami cf",
+    "la galaxy", "los angeles galaxy",
+    "lafc", "los angeles fc",
+    "minnesota utd", "min united", "minnesota united",
+    "nashville sc",
+    "ne revolution", "new england revolution",
+    "new york city fc", "nycfc", "ny city fc",
+    "new york red bulls", "ny red bulls",
+    "orlando city", "orl city", "orlando city sc",
+    "phi union", "philadelphia union",
+    "por timbers", "portland timbers",
+    "real salt lake", "rsl",
+    "san diego fc",
+    "seattle sounders", "sea sounders",
+    "sj earthquakes", "san jose earthquakes",
+    "sporting kc", "sporting kansas city",
+    "st louis city sc", "stl city", "st. louis city",
+    "toronto fc",
+    "vancouver whitecaps",
+    # USL / NWSL / US domestic clubs
+    "birmingham legion fc", "birmingham legion",
+    "brooklyn fc",
+    "charleston battery", "colorado springs switchbacks",
+    "detroit city", "detroit city fc",
+    "el paso locomotive", "fc tulsa", "hartford athletic",
+    "indy eleven", "las vegas lights", "lexington sc",
+    "loudoun united", "louisville city", "miami fc",
+    "monterey bay", "new mexico united", "north carolina fc",
+    "oakland roots", "orange county sc", "phoenix rising",
+    "pittsburgh riverhounds", "rhode island fc",
+    "sacramento republic", "san antonio fc", "tampa bay rowdies",
+}
+
+WORLD_NATIONAL_SOCCER_TEAMS = {
+    # UEFA
+    "albania", "andorra", "armenia", "austria", "azerbaijan", "belarus", "belgium",
+    "bosnia", "bosnia & herzegovina", "bosnia and herzegovina", "bulgaria", "croatia",
+    "cyprus", "czechia", "czech republic", "denmark", "england", "estonia",
+    "faroe islands", "finland", "france", "georgia", "germany", "gibraltar", "greece",
+    "hungary", "iceland", "ireland", "republic of ireland", "israel", "italy",
+    "kazakhstan", "kosovo", "latvia", "liechtenstein", "lithuania", "luxembourg",
+    "malta", "moldova", "montenegro", "netherlands", "north macedonia",
+    "northern ireland", "norway", "poland", "portugal", "romania", "russia",
+    "san marino", "scotland", "serbia", "slovakia", "slovenia", "spain", "sweden",
+    "switzerland", "turkey", "turkiye", "ukraine", "wales",
+    # CONCACAF
+    "anguilla", "antigua & barbuda", "antigua and barbuda", "aruba", "bahamas",
+    "barbados", "belize", "bermuda", "bonaire", "british virgin islands", "canada",
+    "cayman islands", "costa rica", "cuba", "curacao", "dominica",
+    "dominican republic", "el salvador", "french guiana", "grenada", "guadeloupe",
+    "guatemala", "guyana", "haiti", "honduras", "jamaica", "martinique", "mexico",
+    "montserrat", "nicaragua", "panama", "puerto rico", "saint kitts and nevis",
+    "st kitts & nevis", "saint lucia", "st lucia", "saint martin", "sint maarten",
+    "saint vincent and the grenadines", "suriname", "trinidad & tobago",
+    "trinidad and tobago", "turks & caicos islands", "turks and caicos islands",
+    "usa", "united states", "us virgin islands",
+    # CONMEBOL
+    "argentina", "bolivia", "brazil", "chile", "colombia", "ecuador", "paraguay",
+    "peru", "uruguay", "venezuela",
+    # CAF
+    "algeria", "angola", "benin", "botswana", "burkina faso", "burundi", "cameroon",
+    "cape verde", "central african republic", "chad", "comoros", "congo", "dr congo",
+    "djibouti", "egypt", "equatorial guinea", "eritrea", "eswatini", "ethiopia",
+    "gabon", "gambia", "ghana", "guinea", "guinea-bissau", "ivory coast",
+    "cote d ivoire", "kenya", "lesotho", "liberia", "libya", "madagascar", "malawi",
+    "mali", "mauritania", "mauritius", "morocco", "mozambique", "namibia", "niger",
+    "nigeria", "rwanda", "sao tome and principe", "senegal", "seychelles",
+    "sierra leone", "somalia", "south africa", "south sudan", "sudan", "tanzania",
+    "togo", "tunisia", "uganda", "zambia", "zimbabwe",
+    # AFC & OFC
+    "australia", "bahrain", "china", "chinese taipei", "hong kong", "india",
+    "indonesia", "iran", "iraq", "japan", "jordan", "kuwait", "kyrgyzstan",
+    "lebanon", "malaysia", "maldives", "myanmar", "nepal", "new zealand",
+    "north korea", "oman", "pakistan", "palestine", "philippines", "qatar",
+    "saudi arabia", "singapore", "south korea", "korea republic", "syria",
+    "tajikistan", "thailand", "timor-leste", "turkmenistan", "uae",
+    "united arab emirates", "uzbekistan", "vietnam", "yemen", "fiji", "tahiti",
+    "new caledonia", "papua new guinea", "solomon islands", "vanuatu", "samoa", "tonga",
+}
+
+SOCCER_CATEGORY_BADGES = {
+    "MLS": "🇺🇸 MLS",
+    "EURO": "🌍 EURO",
+    "WORLD": "🏆 WORLD",
+}
+
+SOCCER_CATEGORY_LABELS = {
+    "MLS": "🇺🇸 MLS (US Domestic)",
+    "EURO": "🌍 EURO (Non-US Club)",
+    "WORLD": "🏆 World Tournaments (WC / Euro / CONCACAF)",
+}
+
+
+def _clean_soccer_team_name(name):
+    s = (name or "").lower().strip()
+    s = re.sub(r"\[(?:w|m|u\d+)\]", "", s)
+    s = re.sub(r"\b(?:u17|u19|u20|u21|u23|women|men)\b", "", s)
+    return " ".join(s.split())
+
+
+def classify_soccer_category(away, home, raw_sport=None):
+    """
+    Classifies a soccer matchup into one of 3 categories:
+      - 'MLS': MLS & US domestic soccer clubs
+      - 'WORLD': World tournaments (World Cup, Euro, CONCACAF, Nations League, Copa America, Olympics, National Teams)
+      - 'EURO': All other non-US club soccer (EPL, La Liga, Serie A, Bundesliga, Ligue 1, UCL/UEL, Liga MX, Brasileirão, etc.)
+    """
+    sp = (raw_sport or "").upper().strip()
+    if sp in ("WORLD-CUP", "WORLDCUP") or "OLYMPIC" in sp:
+        return "WORLD"
+    if sp == "MLS":
+        return "MLS"
+    a_clean = _clean_soccer_team_name(away)
+    h_clean = _clean_soccer_team_name(home)
+    if a_clean in WORLD_NATIONAL_SOCCER_TEAMS and h_clean in WORLD_NATIONAL_SOCCER_TEAMS:
+        return "WORLD"
+    if a_clean in MLS_US_SOCCER_TEAMS or h_clean in MLS_US_SOCCER_TEAMS:
+        return "MLS"
+    return "EURO"
 
 
 def format_lm_rlm_badge(oriented_lm):
@@ -329,6 +462,26 @@ def fetch_historical_alert_records(lookback_days=95):
                     except Exception:
                         pass
 
+        g_dt = raw.get("date")
+        if isinstance(g_dt, str):
+            try:
+                g_dt = datetime.fromisoformat(g_dt[:19])
+            except Exception:
+                g_dt = None
+        g_date = g_dt.date() if (g_dt and hasattr(g_dt, "date")) else snap.created_at.date()
+
+        # If a past soccer match already has home_score and away_score populated, treat as final
+        today_est = datetime.now(ZoneInfo("America/New_York")).date()
+        if (
+            sport == "SOC"
+            and g_date < today_est
+            and raw.get("home_score") is not None
+            and raw.get("away_score") is not None
+            and not raw.get("is_final")
+        ):
+            raw = dict(raw)
+            raw["is_final"] = True
+
         win_side = grade_market_outcome(raw, mkt, line_val, pick=pck)
         if not win_side:
             outcome = "PENDING"
@@ -371,10 +524,17 @@ def fetch_historical_alert_records(lookback_days=95):
                 risk = 1.10
                 units = 1.00 if outcome == "WIN" else -1.10
             else:
-                if odds > 2000:
-                    odds = 200
-                elif odds < -2000:
-                    odds = -200
+                if sport == "SOC":
+                    # Guard against extreme imputed or in-play 3-way ML glitches (+1325 / +1070)
+                    if odds > 350:
+                        odds = 350
+                    elif odds < -350:
+                        odds = -350
+                else:
+                    if odds > 2000:
+                        odds = 200
+                    elif odds < -2000:
+                        odds = -200
                 if odds < 0:
                     risk = abs(odds) / 100.0
                     units = 1.00 if outcome == "WIN" else -risk
@@ -433,20 +593,17 @@ def fetch_historical_alert_records(lookback_days=95):
         is_dt = any("_dt_" in t for t in trigs)
         is_health_dt = any("H10" in t or "Health" in t for t in trigs)
 
-        g_dt = raw.get("date")
-        if isinstance(g_dt, str):
-            try:
-                g_dt = datetime.fromisoformat(g_dt[:19])
-            except Exception:
-                g_dt = None
-        g_date = g_dt.date() if (g_dt and hasattr(g_dt, "date")) else snap.created_at.date()
+        away_name = raw.get("away_team") or "Away"
+        home_name = raw.get("home_team") or "Home"
+        soc_cat = classify_soccer_category(away_name, home_name, raw.get("sport")) if sport == "SOC" else None
 
         rec_item = {
             "gid": gid,
             "sport": sport,
+            "soc_category": soc_cat,
             "date": g_date,
-            "away": raw.get("away_team") or "Away",
-            "home": raw.get("home_team") or "Home",
+            "away": away_name,
+            "home": home_name,
             "market": mkt,
             "pick": pck,
             "selection_text": snap.selection_text or f"{mkt.upper()} {pck.upper()}",
@@ -476,9 +633,12 @@ def fetch_historical_alert_records(lookback_days=95):
         rec_item["passes_active_rules"] = passes_active
         rec_item["active_rule_reason"] = active_reason
         rec_item["in_sport_channel"] = (
-            (sport == "SOC")
-            or any("H10" in str(t) for t in trigs)
-            or (avg_score is not None and avg_score >= 7.11)
+            passes_active
+            if sport == "SOC"
+            else (
+                any("H10" in str(t) for t in trigs)
+                or (avg_score is not None and avg_score >= 7.11)
+            )
         )
         records.append(rec_item)
 
@@ -622,6 +782,80 @@ def build_active_rule_verification_summary(sport, sport_rows, target_date):
     }
 
 
+def build_soccer_category_breakdown(sport_rows, target_date):
+    """
+    Builds the #world-cup breakdown by soccer category:
+      1. 🇺🇸 MLS (US Domestic)
+      2. 🌍 EURO (Non-US Club)
+      3. 🏆 World Tournaments (World Cup / Euro / CONCACAF / International)
+    Returns (summary_bullets_str, ascii_table_str).
+    """
+    end_date = target_date
+    windows = [
+        ("Yest", 1),
+        ("7d", 7),
+        ("14d", 14),
+        ("30d", 30),
+        ("60d", 60),
+        ("90d", 90),
+    ]
+
+    def _cat_of(r):
+        return r.get("soc_category") or classify_soccer_category(r.get("away"), r.get("home"), r.get("sport"))
+
+    def _win_stats(days, cat_code, only_active=False):
+        s_date = end_date - timedelta(days=days - 1)
+        sub = [
+            r for r in sport_rows
+            if s_date <= r["date"] <= end_date
+            and _cat_of(r) == cat_code
+            and (not only_active or _row_passes_active(r))
+        ]
+        return compute_stats(sub)
+
+    bullet_lines = []
+    for cat_code in ("MLS", "EURO", "WORLD"):
+        label = SOCCER_CATEGORY_LABELS[cat_code]
+        k_1 = _win_stats(1, cat_code, only_active=True)
+        k_14 = _win_stats(14, cat_code, only_active=True)
+        k_30 = _win_stats(30, cat_code, only_active=True)
+        k_90 = _win_stats(90, cat_code, only_active=True)
+        a_90 = _win_stats(90, cat_code, only_active=False)
+        bullet_lines.append(
+            f"• *{label}:*\n"
+            f"   ◦ *Active Rules Kept:* Yest `{k_1['wins']}-{k_1['losses']} ({k_1['units']:+.2f}u)` | "
+            f"14d `{k_14['wins']}-{k_14['losses']} ({k_14['win_pct']:.0f}%, {k_14['units']:+.2f}u)` | "
+            f"30d `{k_30['wins']}-{k_30['losses']} ({k_30['win_pct']:.0f}%, {k_30['units']:+.2f}u)` | "
+            f"90d `{k_90['wins']}-{k_90['losses']} ({k_90['win_pct']:.1f}%, {k_90['units']:+.2f}u)`\n"
+            f"   ◦ *All Triggered (90d):* `{a_90['wins']}-{a_90['losses']} ({a_90['win_pct']:.1f}%, {a_90['units']:+.2f}u, ROI {a_90['roi']:+.1f}%)`"
+        )
+
+    cat_rows_spec = [
+        ("MLS (Active)", lambda r: _cat_of(r) == "MLS" and _row_passes_active(r)),
+        ("MLS (All)", lambda r: _cat_of(r) == "MLS"),
+        ("EURO (Active)", lambda r: _cat_of(r) == "EURO" and _row_passes_active(r)),
+        ("EURO (All)", lambda r: _cat_of(r) == "EURO"),
+        ("WORLD (Active)", lambda r: _cat_of(r) == "WORLD" and _row_passes_active(r)),
+        ("WORLD (All)", lambda r: _cat_of(r) == "WORLD"),
+    ]
+
+    header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
+    header = f"{'Soccer Category':<17} | {header_cols}"
+    sep = "-" * len(header)
+    t_lines = [header, sep]
+
+    for r_label, r_fn in cat_rows_spec:
+        row_cells = []
+        for _, w_days in windows:
+            start_date = end_date - timedelta(days=w_days - 1)
+            sub = [r for r in sport_rows if start_date <= r["date"] <= end_date and r_fn(r)]
+            st = compute_stats(sub)
+            row_cells.append(f"{format_cell(st):<23}")
+        t_lines.append(f"{r_label:<17} | " + " | ".join(row_cells))
+
+    return "\n".join(bullet_lines), "\n".join(t_lines)
+
+
 def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
     """
     Evaluates post-facto subsets on variables NOT part of the initial decision tree trigger
@@ -687,11 +921,21 @@ def compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90):
         ("Sport Ch + Total Only", lambda r: r["in_sport_channel"] and r["market"] == "total"),
     ]
 
+    if any(r.get("sport") == "SOC" for r in pool):
+        candidate_slices.extend([
+            ("Category: MLS (US Domestic) - All", lambda r: r.get("soc_category") == "MLS"),
+            ("Category: MLS (US Domestic) - Active Rules", lambda r: r.get("soc_category") == "MLS" and _row_passes_active(r)),
+            ("Category: EURO (Non-US Club) - All", lambda r: r.get("soc_category") == "EURO"),
+            ("Category: EURO (Non-US Club) - Active Rules", lambda r: r.get("soc_category") == "EURO" and _row_passes_active(r)),
+            ("Category: World Tournaments (WC/Euro/CONCACAF) - All", lambda r: r.get("soc_category") == "WORLD"),
+            ("Category: World Tournaments (WC/Euro/CONCACAF) - Active Rules", lambda r: r.get("soc_category") == "WORLD" and _row_passes_active(r)),
+        ])
+
     results = []
     for label, fn in candidate_slices:
         sub = [r for r in pool if fn(r)]
         st = compute_stats(sub)
-        if st["n"] >= min_sample_n:
+        if st["n"] >= min_sample_n or (label.startswith("Category:") and st["n"] >= 5):
             results.append({"label": label, **st})
 
     results.sort(key=lambda x: (x["units"], x["win_pct"]), reverse=True)
@@ -706,6 +950,7 @@ def generate_agy_argon_review(
     ch_baseline,
     ortho_results,
     rule_verification_text="",
+    soccer_category_text="",
 ):
     """
     Calls `agy` CLI with `--model=gemini-4-argon --effort=high` (`argon-4-high`)
@@ -717,8 +962,9 @@ def generate_agy_argon_review(
         passes = _row_passes_active(r)
         ch_tag = "Sport Channel (Kept)" if passes else f"#betsy-knn ({r.get('active_rule_reason', 'Gated')})"
         lm_tag = f"RLM={r['oriented_lm']:+.1f}%" if r["oriented_lm"] < 0 else f"LM={r['oriented_lm']:+.1f}%"
+        cat_prefix = f"[{r.get('soc_category')}] " if r.get("soc_category") else ""
         yest_lines.append(
-            f"- {r['away']} @ {r['home']} ({r['market'].upper()} {r['pick'].upper()}): "
+            f"- {cat_prefix}{r['away']} @ {r['home']} ({r['market'].upper()} {r['pick'].upper()}): "
             f"{r['outcome']} ({r['units']:+.2f}u) | Avg AI={r['avg_score']} "
             f"(OpenAI={r['openai']}, Gemini={r['gemini']}, GPT-OSS={r['gpt_oss']}, Claude={r['claude']}) | "
             f"Posted Gap={r['m_gap']:.1f} (Avg/Src={r['avg_gap_per_src']:.1f}) | "
@@ -732,6 +978,12 @@ def generate_agy_argon_review(
             f"({item['win_pct']:.1f}% Win, {item['units']:+.2f}u, {item['roi']:+.1f}% ROI, N={item['n']})"
         )
 
+    soc_extra_section = (
+        f"\n=== SOCCER CATEGORY BREAKDOWN (MLS vs EURO Non-US vs WORLD TOURNAMENTS) ===\n{soccer_category_text}\n"
+        if soccer_category_text
+        else ""
+    )
+
     prompt = f"""You are Betsy Quantitative Post-Mortem Analyst.
 Review the historical alert performance for {sport} and yesterday's alert outcomes.
 
@@ -740,7 +992,7 @@ Review the historical alert performance for {sport} and yesterday's alert outcom
 
 === ACTIVE RULE & FILTER VERIFICATION ({sport}) ===
 {rule_verification_text}
-
+{soc_extra_section}
 === {sport} AI SCORE THRESHOLD TABLE (1d / 7d / 14d / 30d / 60d / 90d) ===
 {table_str}
 
@@ -753,7 +1005,7 @@ Task:
 Write a very short, punchy *TL;DR — Actionable Adjustments & Rule Check* for the #{sport_channel_for(sport)} Slack channel.
 Do NOT overfit on tiny sample sizes (only cite slices with N>=10). Summarize in plain English:
 1. *Active Rule Verification:* State clearly whether the active {sport} filter (`Active Rules` vs `Filtered Out` over Yesterday, 14d, and 90d) is continuing to be the right move and saving units.
-2. *Best Orthogonal Edge (N>=10):* Highlight the strongest validated subset (e.g., Avg Gap/Src >= 20, LM vs RLM behavior, or OpenAI/Gemini agreement) that drives ~60-70%+ accuracy.
+2. *Best Orthogonal / League Edge (N>=10):* Highlight the strongest validated subset (including MLS vs EURO vs World Tournaments if {sport} == SOC, or Avg Gap/Src >= 20, LM vs RLM behavior, or model agreement) that drives strong accuracy.
 3. *Yesterday's Takeaway:* In 1 short sentence, note how yesterday's pick(s) (including their LM% / RLM% and model scores) confirmed or tested our active rules.
 
 Formatting rules:
@@ -826,6 +1078,11 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
 
     table_str, _ = build_threshold_table(sport_rows, target_date)
     rule_verif_text, _ = build_active_rule_verification_summary(sport, sport_rows, target_date)
+
+    soc_cat_bullets, soc_cat_table = ("", "")
+    if sport == "SOC":
+        soc_cat_bullets, soc_cat_table = build_soccer_category_breakdown(sport_rows, target_date)
+
     baseline_90, ch_baseline_90, ortho_results = compute_orthogonal_subsets(sport_rows, target_date, lookback_days=90)
     argon_review = generate_agy_argon_review(
         sport,
@@ -835,6 +1092,7 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
         ch_baseline_90,
         ortho_results,
         rule_verification_text=rule_verif_text,
+        soccer_category_text=f"{soc_cat_bullets}\n\n{soc_cat_table}" if sport == "SOC" else "",
     )
 
     date_str = target_date.strftime("%b %d, %Y")
@@ -849,8 +1107,9 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
         passes = _row_passes_active(r)
         ch_badge = f"#{channel_name}" if passes else f"#betsy-knn ({r.get('active_rule_reason', 'Gated')})"
         lm_badge = format_lm_rlm_badge(r["oriented_lm"])
+        cat_badge_str = f"`[{SOCCER_CATEGORY_BADGES.get(r.get('soc_category'), '🌍 EURO')}]` " if sport == "SOC" else ""
         pick_lines.append(
-            f"{icon} *{r['away']} @ {r['home']}* — `{r['market'].upper()} {r['pick'].upper()}` "
+            f"{icon} {cat_badge_str}*{r['away']} @ {r['home']}* — `{r['market'].upper()} {r['pick'].upper()}` "
             f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | AI: *{ai_str}* "
             f"(OAI:{r['openai'] or '-'} Gem:{r['gemini'] or '-'} OSS:{r['gpt_oss'] or '-'}) | "
             f"Gap: `{r['m_gap']:.1f}` (`{r['avg_gap_per_src']:.1f}/src`) | Vol: `${r['vol']:,.0f}` | {lm_badge} [{ch_badge}]"
@@ -870,6 +1129,14 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
         f"{rule_verif_text}"
     )
 
+    soc_cat_block_text = ""
+    if sport == "SOC":
+        soc_cat_block_text = (
+            f"*⚽ #world-cup Breakdown by League / Tournament (MLS vs EURO Non-US vs World Tournaments):*\n"
+            f"{soc_cat_bullets}\n"
+            f"```{soc_cat_table}```"
+        )
+
     table_block_text = (
         f"*📊 {sport} Alert Performance by AI Score Threshold & Active Rules (1d / 7d / 14d / 30d / 60d / 90d):*\n"
         f"```{table_str}```"
@@ -880,7 +1147,11 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
         f"{argon_review}"
     )
 
-    full_text = f"*{header_title}*\n\n{recap_summary}\n\n{rule_verif_block_text}\n\n{table_block_text}\n\n{review_block_text}"
+    text_parts = [f"*{header_title}*", recap_summary, rule_verif_block_text]
+    if soc_cat_block_text:
+        text_parts.append(soc_cat_block_text)
+    text_parts.extend([table_block_text, review_block_text])
+    full_text = "\n\n".join(text_parts)
 
     blocks = [
         {
@@ -905,6 +1176,18 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
                 "text": rule_verif_block_text[:3000],
             },
         },
+    ]
+    if soc_cat_block_text:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": soc_cat_block_text[:3000],
+                },
+            }
+        )
+    blocks.extend([
         {
             "type": "section",
             "text": {
@@ -920,7 +1203,7 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
                 "text": review_block_text[:3000],
             },
         },
-    ]
+    ])
 
     return channel_name, full_text, blocks
 
@@ -1302,10 +1585,10 @@ def main():
         elif args.all_sports:
             target_sports = sorted(by_sport.keys())
         else:
-            # Only sports that had at least 1 graded alert on target_date (yesterday)
+            # Sports that had at least 1 alert on target_date (yesterday)
             target_sports = sorted([
                 sp for sp, rows in by_sport.items()
-                if any(r["date"] == target_date and r["outcome"] in ("WIN", "LOSS", "PUSH") for r in rows)
+                if any(r["date"] == target_date for r in rows)
             ])
 
         if not target_sports:

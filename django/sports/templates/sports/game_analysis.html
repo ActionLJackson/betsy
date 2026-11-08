@@ -115,25 +115,19 @@
                 {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
                 <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
                     style="font-size: 0.82rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 0.35rem;">
-                    {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){%
-                    endif %}
+                    {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
                 </span>
                 {% endif %}
             </div>
         </div>
         <div class="detail-actions" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
             {% if not is_public_paid %}
-            <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif
-                %}>Refresh status</button>
-            <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif
-                %}>Refresh market data</button>
-            <button class="link-button" type="button" data-redo-summary {% if snapshot.id
-                %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %} {% if not snapshot.id
-                %}hidden{% endif %} title="Redo / Regenerate AI summaries from completed models">🔄 Redo
+            <button class="link-button" type="button" data-refresh-status {% if not snapshot.id %}hidden{% endif %}>Refresh status</button>
+            <button class="link-button" type="button" data-refresh-data {% if not snapshot.id %}hidden{% endif %}>Refresh market data</button>
+            <button class="link-button" type="button" data-redo-summary {% if snapshot.id %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %} {% if not snapshot.id %}hidden{% endif %} title="Redo / Regenerate AI summaries from completed models">🔄 Redo
                 Summaries</button>
             {% endif %}
-            <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else
-                %}Run all models{% endif %}</button>
+            <button class="primary-button" type="button" data-run-all>{% if is_public_paid %}Run MoE Analysis{% else %}Run all models{% endif %}</button>
             {% if is_public_paid %}
             <a href="{% url 'public_glossary' %}" class="link-button"
                 style="text-decoration: none; font-weight: 700;">📖 Glossary</a>
@@ -143,8 +137,7 @@
                 data-post-slack-url="{{ post_slack_url }}" {% if not snapshot.ai_summary %}disabled{% endif %}>📢 Post
                 to #betsy</button>
             {% endif %}
-            <button class="danger-button" type="button" data-cancel-all {% if snapshot.id
-                %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}" {% endif %} hidden>Cancel running
+            <button class="danger-button" type="button" data-cancel-all {% if snapshot.id %}data-cancel-url="{% url 'cancel_all_analysis' snapshot.id %}" {% endif %} hidden>Cancel running
                 models</button>
 
             <!-- Admin Delete Actions -->
@@ -167,8 +160,7 @@
             <!-- Live In-Play Controls: Dropdown + Single Button (Hidden unless game is actually in-progress) -->
             <div class="live-in-play-controls" id="live-in-play-controls"
                 style="{% if not is_in_progress %}display: none;{% else %}display: inline-flex;{% endif %} align-items: center; gap: 0.4rem; padding-left: 0.4rem; border-left: 1px solid rgba(255, 255, 255, 0.15);">
-                <select id="in-play-model-select" class="in-play-select" {% if deep_think_in_progress %}disabled{% endif
-                    %}
+                <select id="in-play-model-select" class="in-play-select" {% if deep_think_in_progress %}disabled{% endif %}
                     style="background: rgba(15, 23, 42, 0.85); color: {% if deep_think_in_progress %}#94a3b8{% else %}#f8fafc{% endif %}; border: 1px solid {% if deep_think_in_progress %}#475569{% else %}rgba(168, 85, 247, 0.5){% endif %}; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; font-weight: 600; cursor: {% if deep_think_in_progress %}not-allowed{% else %}pointer{% endif %}; outline: none;">
                     {% if deep_think_in_progress %}
                     <option value="deep_think" selected>🧠 Gemini Deep Think (Running)</option>
@@ -187,8 +179,7 @@
                     data-run-in-play-url="{{ run_in_play_url }}" data-market="{{ snapshot.market }}"
                     data-pick="{{ snapshot.pick }}" {% if deep_think_in_progress %}disabled{% endif %}
                     style="{% if deep_think_in_progress %}background: #334155; border: 1px solid #475569; color: #94a3b8; cursor: not-allowed; opacity: 0.85; box-shadow: none;{% else %}background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; box-shadow: 0 0 12px rgba(147, 51, 234, 0.35);{% endif %}"
-                    title="{% if deep_think_in_progress %}Deep Think is currently in progress by the Shared system{% endif %}">{%
-                    if deep_think_in_progress %}🧠 Deep Think in progress (Shared system){% else %}⚡ Run with live
+                    title="{% if deep_think_in_progress %}Deep Think is currently in progress by the Shared system{% endif %}">{% if deep_think_in_progress %}🧠 Deep Think in progress (Shared system){% else %}⚡ Run with live
                     in-play context{% endif %}</button>
                 {% if deep_think_in_progress %}
                 <span id="deep-think-shared-badge" class="deep-think-shared-badge"
@@ -214,8 +205,7 @@
         </span>
     </div>
     {% if not is_public_paid %}
-    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not
-        super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %}
+    <div class="archived-snapshot" data-ai-summary-container {% if follow_latest and not ai_summary and not super_grok_fable_summary_text and not full_summary_text %}hidden{% endif %}
         style="flex-direction: column; gap: 0.65rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
             {% if not follow_latest %}
@@ -227,14 +217,12 @@
                 style="font-size: 0.78rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em;">AI
                 Synthesis Summaries</span>
             {% endif %}
-            <button class="link-button" type="button" data-redo-summary {% if snapshot.id
-                %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %}
+            <button class="link-button" type="button" data-redo-summary {% if snapshot.id %}data-redo-url="{% url 'regenerate_analysis_summary' snapshot.id %}" {% endif %}
                 style="font-size: 0.78rem; padding: 0.2rem 0.5rem;"
                 title="Redo / Regenerate AI summaries from completed models">🔄 Redo Summaries</button>
         </div>
         <div class="snapshot-summary-box" data-main-summary-box
-            style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not ai_summary
-            %}hidden{% endif %}>
+            style="width: 100%; white-space: pre-line; line-height: 1.45; font-size: 0.82rem;" {% if not ai_summary %}hidden{% endif %}>
             <strong style="color: #60a5fa;">Summary:</strong> <span data-ai-summary>{{ ai_summary }}</span>
         </div>
         <div class="snapshot-summary-box" data-super-grok-fable-summary-box
@@ -260,8 +248,7 @@
             </div>
             <div class="section-meta">
                 {{ snapshot.get_second_half_deep_think_status_display }}
-                {% if snapshot.second_half_deep_think_profile %} via {{ snapshot.second_half_deep_think_profile }}{%
-                endif %}
+                {% if snapshot.second_half_deep_think_profile %} via {{ snapshot.second_half_deep_think_profile }}{% endif %}
             </div>
         </div>
         {% if snapshot.second_half_deep_think_error %}
@@ -287,8 +274,7 @@
 
     {% if not is_public_paid %}
     <!-- Live In-Play Analysis Section -->
-    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not
-        live_in_play_analyses %}style="display: none;" {% endif %}>
+    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not live_in_play_analyses %}style="display: none;" {% endif %}>
         <div class="section-heading">
             <div>
                 <p class="eyebrow" style="color: #c084fc;">⚡ Live In-Play Handicapping</p>
@@ -429,8 +415,7 @@
                     </tbody>
                 </table>
                 {% if market.sharp_pick %}
-                <div class="raw-sharp"><span>Sharp lean</span><strong>{{ market.sharp_pick_label }}</strong><small>{{
-                        market.sharp_reason }}</small></div>
+                <div class="raw-sharp"><span>Sharp lean</span><strong>{{ market.sharp_pick_label }}</strong><small>{{ market.sharp_reason }}</small></div>
                 {% endif %}
             </article>
             {% endfor %}
@@ -441,17 +426,14 @@
         <div class="section-heading">
             <div>
                 <p class="eyebrow">{% if is_public_paid %}AI Consensus{% else %}Shared Results{% endif %}</p>
-                <h2 id="model-analysis-heading">{% if is_public_paid %}AI MoE Analysis{% else %}Model analysis{% endif
-                    %}</h2>
+                <h2 id="model-analysis-heading">{% if is_public_paid %}AI MoE Analysis{% else %}Model analysis{% endif %}</h2>
             </div>
             <div class="average-score" style="display: flex; gap: 1.25rem; align-items: baseline; flex-wrap: wrap;">
-                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if
-                        average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
+                <div>{% if is_public_paid %}AI MoE Score{% else %}Main 3 Avg{% endif %} <strong data-average-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</strong></div>
                 {% if not is_public_paid %}
-                <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score==None %}hidden{% endif %}
+                <div data-super-grok-fable-score-container {% if super_grok_fable_avg_score == None %}hidden{% endif %}
                     style="color: #ffd074; font-size: 0.88rem;">
-                    Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{
-                        super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
+                    Grok/Fable Avg <strong data-super-grok-fable-score>{% if super_grok_fable_avg_score != None %}{{ super_grok_fable_avg_score }}/10{% else %}-{% endif %}</strong>
                 </div>
                 {% endif %}
                 {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
@@ -459,8 +441,7 @@
                     <span style="color: #94a3b8; font-weight: 600;">Prediction Result:</span>
                     <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
                         style="font-size: 0.82rem; font-weight: 800; padding: 2.5px 8px; border-radius: 4px;">
-                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score
-                        }}){% endif %}
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
                     </span>
                 </div>
                 {% endif %}
@@ -481,13 +462,11 @@
                     <span style="font-size: 0.85rem; color: #94a3b8;">Consensus Rating:</span>
                     <span class="pill"
                         style="font-size: 0.95rem; font-weight: 800; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 12px; border-radius: 6px;"
-                        data-public-moe-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif
-                        %}</span>
+                        data-public-moe-score>{% if average_score != None %}{{ average_score }}/10{% else %}-{% endif %}</span>
                     {% if final_result and final_result.result_label and final_result.result_label != "PENDING" %}
                     <span class="vsin-badge vsin-badge-{{ final_result.result_class }}"
                         style="font-size: 0.85rem; font-weight: 800; padding: 3px 8px; border-radius: 4px;">
-                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score
-                        }}){% endif %}
+                        {{ final_result.result_label }}{% if final_result.short_score %} ({{ final_result.short_score }}){% endif %}
                     </span>
                     {% endif %}
                 </div>
@@ -536,21 +515,17 @@
                         <h3>{{ provider.label }}</h3>
                         <span class="model-status" data-provider-status>{{ provider.status_label }}</span>
                     </div>
-                    <div class="model-score" data-provider-score>{% if provider.score != None %}{{ provider.score
-                        }}/10{% else %}-{% endif %}</div>
+                    <div class="model-score" data-provider-score>{% if provider.score != None %}{{ provider.score }}/10{% else %}-{% endif %}</div>
                 </header>
-                <div class="model-progress" data-provider-spinner {% if provider.status !="pending" and provider.status
-                    !="running" %}hidden{% endif %}>
+                <div class="model-progress" data-provider-spinner {% if provider.status != "pending" and provider.status != "running" %}hidden{% endif %}>
                     <span class="spinner" aria-hidden="true"></span>
                     <span>Analysis in progress</span>
                 </div>
-                <div class="model-error" data-provider-error {% if not provider.error_message %}hidden{% endif %}>{{
-                    provider.error_message }}</div>
+                <div class="model-error" data-provider-error {% if not provider.error_message %}hidden{% endif %}>{{ provider.error_message }}</div>
                 <pre class="model-analysis-text"
                     data-provider-text>{% if provider.analysis_text %}{{ provider.analysis_text }}{% else %}No completed analysis for this snapshot.{% endif %}</pre>
                 <footer>
-                    <span data-provider-time>{% if provider.completed_at %}Completed {{ provider.completed_at }}{% endif
-                        %}</span>
+                    <span data-provider-time>{% if provider.completed_at %}Completed {{ provider.completed_at }}{% endif %}</span>
                     <div style="display: flex; align-items: center; gap: 0.5rem;">
                         {% if provider.provider != "betsy_roi" %}
                         <button class="link-button" type="button"
@@ -559,9 +534,7 @@
                         {% endif %}
                         <button class="link-button model-retry" type="button" data-retry-provider
                             data-retry-url="{% if snapshot.id %}{% url 'retry_provider_analysis' snapshot.id provider.provider %}{% endif %}"
-                            {% if not snapshot.id or provider.status=="pending" or provider.status=="running"
-                            %}disabled{% endif %}>{% if provider.status == "failed" or provider.status == "timed_out"
-                            %}Retry{% else %}Refresh{% endif %}</button>
+                            {% if not snapshot.id or provider.status == "pending" or provider.status == "running" %}disabled{% endif %}>{% if provider.status == "failed" or provider.status == "timed_out" %}Retry{% else %}Refresh{% endif %}</button>
                     </div>
                 </footer>
             </article>
@@ -571,8 +544,7 @@
                 <header>
                     <div>
                         <h3>⚡ VSiN Picks</h3>
-                        <span class="model-status">{% if vsin_picks %}{{ vsin_picks|length }} pick{{
-                            vsin_picks|length|pluralize }}{% else %}Consensus{% endif %}</span>
+                        <span class="model-status">{% if vsin_picks %}{{ vsin_picks|length }} pick{{ vsin_picks|length|pluralize }}{% else %}Consensus{% endif %}</span>
                     </div>
                     <div class="model-score" style="font-size: 0.82rem; color: #ffd074;">Consensus</div>
                 </header>
@@ -587,12 +559,10 @@
                             <div
                                 style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;">
                                 {% if pick.expert_name or pick.expert %}
-                                <strong style="color: #ffd074; font-size: 0.8rem;">{{
-                                    pick.expert_name|default:pick.expert }}</strong>
+                                <strong style="color: #ffd074; font-size: 0.8rem;">{{ pick.expert_name|default:pick.expert }}</strong>
                                 {% endif %}
                                 {% if pick.average_score or pick.score %}
-                                <span style="font-size: 0.72rem; color: var(--muted);">Score: {{
-                                    pick.average_score|default:pick.score }}</span>
+                                <span style="font-size: 0.72rem; color: var(--muted);">Score: {{ pick.average_score|default:pick.score }}</span>
                                 {% endif %}
                             </div>
                             <span
@@ -662,11 +632,7 @@
                 style="background: {% if turn.role != 'user' %}rgba(30, 58, 138, 0.35){% else %}rgba(15, 23, 42, 0.85){% endif %}; border: 1px solid {% if turn.role != 'user' %}rgba(59, 130, 246, 0.4){% else %}rgba(255,255,255,0.08){% endif %}; border-radius: 8px; padding: 10px 14px;">
                 <div
                     style="font-size: 0.75rem; font-weight: 800; color: {% if turn.role != 'user' %}#93c5fd{% else %}#cbd5e1{% endif %}; margin-bottom: 4px;">
-                    {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Argon" }}{% elif turn.role ==
-                    'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{
-                    turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{
-                    turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI
-                    Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
+                    {% if turn.role == 'gemini' %}🔷 {{ turn.author|default:"Gemini 4 Argon" }}{% elif turn.role == 'openai' %}🟢 {{ turn.author|default:"OpenAI GPT-5.4" }}{% elif turn.role == 'claude' %}🟣 {{ turn.author|default:"Claude Opus" }}{% elif turn.role == 'gpt_oss' %}⭐ {{ turn.author|default:"GPT-OSS 120B" }}{% elif turn.role != 'user' %}🤖 {{ turn.author|default:"AI Model" }}{% else %}👤 {{ turn.author|default:"You" }}{% endif %}
                     <span style="color: #64748b; font-weight: 500; margin-left: 6px;">{{ turn.created_at }}</span>
                 </div>
                 <div style="font-size: 0.9rem; color: #f1f5f9; white-space: pre-wrap; line-height: 1.5;">{{ turn.text }}
@@ -713,8 +679,7 @@
                 <tbody>
                     {% for item in history %}
                     <tr {% if item.is_current %}class="is-current" {% endif %}>
-                        <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{
-                                item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
+                        <td><a href="{% url 'analysis_snapshot_detail' item.snapshot.id %}">{{ item.snapshot.created_at|date:"M j, Y g:i:s A" }}</a></td>
                         <td><a
                                 href="{% url 'analysis_snapshot_detail' item.snapshot.id %}"><code>{{ item.snapshot.context_hash|slice:":10" }}</code></a>
                         </td>
@@ -742,8 +707,7 @@
                 <div class="slack-modal-preview">
                     <span class="pill pill-green">{{ game.sport_prefix }}</span>
                     <strong>{{ snapshot.selection_text }}</strong>
-                    <span class="slack-modal-meta">Triggered by <strong>{{ request.user.get_username|default:"user"
-                            }}</strong></span>
+                    <span class="slack-modal-meta">Triggered by <strong>{{ request.user.get_username|default:"user" }}</strong></span>
                 </div>
                 <label for="slack-modal-comments" class="slack-modal-label">Additional Comments (Optional):</label>
                 <textarea id="slack-modal-comments" class="slack-modal-textarea" rows="4"

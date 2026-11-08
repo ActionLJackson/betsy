@@ -96,6 +96,7 @@ CHANNEL_ID_MAP = {
     "eur": "C0CBNUS854N",
     "euroleague": "C0CBNUS854N",
     "euro-league": "C0CBNUS854N",
+    "perplexity": "C08RHLSUJJH",
 }
 
 BLOCK_FALLBACK_ERRORS = {"invalid_blocks", "invalid_arguments"}
@@ -1551,6 +1552,14 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
             print(f"Block Kit post failed ({describe_slack_error(e)}); retrying as plain text.")
             post_kwargs.pop("blocks", None)
             return slack_client.chat_postMessage(**post_kwargs)
+        if e.response.get("error") in ("channel_not_found", "not_in_channel"):
+            for env_names in (OPENAI_SLACK_TOKEN_ENVS, GEMINI_SLACK_TOKEN_ENVS, CLAUDE_SLACK_TOKEN_ENVS):
+                alt_tok, _ = first_env_value(env_names)
+                if alt_tok and alt_tok != getattr(slack_client, "token", None):
+                    try:
+                        return WebClient(token=alt_tok).chat_postMessage(**post_kwargs)
+                    except SlackApiError:
+                        continue
         raise
 
 

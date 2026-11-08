@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess
 import sys
 from collections import Counter
@@ -217,7 +218,7 @@ def send_sms_code(phone_number, code_str, carrier="google_voice"):
     except Exception as e:
         print(f"[SMS GATEWAY ERROR] {e}")
 
-    print(f"[SMS LOG] Sent code {code_str} to SMS Gateway {gateway_email} (Carrier: {carrier_key})")
+    print(f"[SMS LOG] Sent verification code to SMS Gateway {gateway_email} (Carrier: {carrier_key})")
     return True
 
 
@@ -245,54 +246,57 @@ def forgot_password(request):
 
             if not user:
                 error = f"No account found matching '{identifier}'."
+            elif user.is_superuser or user.username.lower() == "joe":
+                error = "Self-service password reset is disabled for administrator accounts."
             else:
-                code_str = f"{random.randint(100000, 999999)}"
-                expires_at = timezone.now() + timedelta(minutes=15)
+                prof = getattr(user, "profile", None)
+                saved_phone = (getattr(prof, "phone_number", "") or "").strip()
+                saved_phone_digits = "".join(filter(str.isdigit, saved_phone))
+                saved_carrier = (getattr(prof, "phone_carrier", "") or carrier or "google_voice").strip().lower()
+                saved_email = (user.email or "").strip()
 
-                destination = ""
-                if delivery_method == "sms":
-                    destination = getattr(user.profile, "phone_number", None) or identifier
-                    # Save phone and carrier to UserProfile if found
-                    if user.profile:
-                        user.profile.phone_number = destination
-                        user.profile.phone_carrier = carrier
-                        user.profile.save()
+                if delivery_method == "sms" and len(saved_phone_digits) < 10:
+                    error = "No verified phone number is registered on this account for SMS reset."
+                elif delivery_method != "sms" and not saved_email:
+                    error = "No verified email address is registered on this account."
                 else:
-                    destination = user.email or identifier
+                    code_str = f"{secrets.randbelow(900000) + 100000}"
+                    expires_at = timezone.now() + timedelta(minutes=15)
+                    destination = saved_phone if delivery_method == "sms" else saved_email
 
-                reset_obj = PasswordResetCode.objects.create(
-                    user=user,
-                    code=code_str,
-                    delivery_method=delivery_method,
-                    destination=destination,
-                    carrier=carrier,
-                    expires_at=expires_at,
-                )
+                    # Invalidate any prior unused codes for this user
+                    PasswordResetCode.objects.filter(user=user, is_used=False).update(is_used=True)
 
-                if delivery_method == "sms":
-                    send_sms_code(destination, code_str, carrier=carrier)
-                    carrier_name = dict(CARRIER_CHOICES).get(carrier, carrier)
-                    success_msg = f"A 6-digit verification code has been sent via SMS ({carrier_name}) to {destination}."
-                else:
-                    try:
-                        send_mail(
-                            subject="Betsy Board Password Reset Code",
-                            message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
-                            from_email="noreply@betsy.gpt-bet.com",
-                            recipient_list=[user.email] if user.email else [],
-                            fail_silently=True,
-                        )
-                    except Exception:
-                        pass
-                    success_msg = f"A 6-digit verification code has been sent via Email to {destination or user.username}."
-                    print(f"[EMAIL LOG] Sent code {code_str} to user {user.username} ({user.email})")
+                    reset_obj = PasswordResetCode.objects.create(
+                        user=user,
+                        code=code_str,
+                        delivery_method=delivery_method,
+                        destination=destination,
+                        carrier=saved_carrier,
+                        expires_at=expires_at,
+                    )
 
-                request.session["reset_user_id"] = user.id
-                request.session["reset_code_id"] = reset_obj.id
-                request.session["reset_demo_code"] = code_str
-                request.session["reset_delivery"] = delivery_method
+                    if delivery_method == "sms":
+                        send_sms_code(destination, code_str, carrier=saved_carrier)
+                    else:
+                        try:
+                            send_mail(
+                                subject="Betsy Board Password Reset Code",
+                                message=f"Hello {user.username},\n\nYour 6-digit password reset verification code is: {code_str}\n\nThis code will expire in 15 minutes.",
+                                from_email="noreply@betsy.gpt-bet.com",
+                                recipient_list=[saved_email],
+                                fail_silently=True,
+                            )
+                        except Exception:
+                            pass
+                        print(f"[EMAIL LOG] Sent verification code to user {user.username}")
 
-                return redirect("reset_password")
+                    request.session["reset_user_id"] = user.id
+                    request.session["reset_code_id"] = reset_obj.id
+                    request.session["reset_delivery"] = delivery_method
+                    request.session.pop("reset_demo_code", None)
+
+                    return redirect("reset_password")
 
     return render(
         request,
@@ -311,14 +315,16 @@ def reset_password(request):
         return redirect("board")
 
     user_id = request.session.get("reset_user_id")
-    demo_code = request.session.get("reset_demo_code")
     delivery = request.session.get("reset_delivery", "email")
+    request.session.pop("reset_demo_code", None)
 
     if not user_id:
         return redirect("forgot_password")
 
     user = User.objects.filter(id=user_id).first()
-    if not user:
+    if not user or user.is_superuser or user.username.lower() == "joe":
+        request.session.pop("reset_user_id", None)
+        request.session.pop("reset_code_id", None)
         return redirect("forgot_password")
 
     error = None
@@ -360,7 +366,6 @@ def reset_password(request):
         "registration/reset_password.html",
         {
             "username": user.username,
-            "demo_code": demo_code,
             "delivery": delivery,
             "error": error,
         },

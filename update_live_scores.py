@@ -3002,6 +3002,18 @@ def update_live_scores(
     updated_count = 0
     matchup_index_map = Counter()
 
+    alerted_game_ids = set()
+    try:
+        sent_alerts_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "sent_starting_soon_alerts.json")
+        if os.path.isfile(sent_alerts_path):
+            with open(sent_alerts_path, "r", encoding="utf-8") as f_sa:
+                for k_sa in json.load(f_sa).keys():
+                    p0_sa = k_sa.split("_")[0]
+                    if p0_sa.isdigit():
+                        alerted_game_ids.add(int(p0_sa))
+    except Exception:
+        pass
+
     update_sql = """
         UPDATE sports.data
         SET date = CASE 
@@ -3150,6 +3162,16 @@ def update_live_scores(
                     a_tr = translations.get((g_sport_up, away.lower().strip()), away)
                     if h_tr != home or a_tr != away:
                         result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
+
+            # Fallback to SofaScore for alerted SOC games (or when explicitly running for SOC/CFB)
+            if not result and (not (is_all and is_soc) or gid in alerted_game_ids):
+                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
+                if not result and translations:
+                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+                    if h_trans != home or a_trans != away:
+                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
+                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
         # 2. TEN: Exclusively use Pikkit (by user rule: tennis finalization works via Pikkit)
         elif g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA'):
@@ -3460,6 +3482,19 @@ def update_live_scores(
             print(f"   ⚠️ NHL exact odds sync warning: {nhl_err}")
 
     if not dry_run:
+        try:
+            cur.execute(
+                """
+                UPDATE sports.data
+                SET is_final = TRUE, status = 'finished'
+                WHERE UPPER(sport) LIKE 'SOC%'
+                  AND home_score IS NOT NULL AND away_score IS NOT NULL
+                  AND (is_final IS NOT TRUE)
+                  AND date < NOW() - INTERVAL '4 hours'
+                """
+            )
+        except Exception:
+            pass
         grade_ungraded_finished_games(conn=conn, target_dates=[target_date])
 
     cur.close()

@@ -1765,6 +1765,10 @@ def grade_market_outcome(raw, market_key, line_val, pick=None):
 
     sport_str = (raw.get("sport") or raw.get("sport_prefix") or "").upper()
     is_tennis = sport_str in ("TEN", "TENNIS") or sport_str.startswith("TEN")
+    is_soccer = (
+        sport_str.startswith("SOC")
+        or sport_str in ("WORLD-CUP", "WORLDCUP", "SOCCER", "MLS", "WSOC")
+    )
 
     away_score = raw.get("away_score")
     home_score = raw.get("home_score")
@@ -1786,8 +1790,9 @@ def grade_market_outcome(raw, market_key, line_val, pick=None):
     if market_key == "moneyline":
         cover_ml = raw.get("cover_ml")
         if cover_ml is not None:
-            if isinstance(cover_ml, str) and cover_ml.lower() in ("home", "away", "push"):
-                return cover_ml.lower()
+            if isinstance(cover_ml, str) and cover_ml.lower() in ("home", "away", "push", "draw"):
+                res_ml = cover_ml.lower()
+                return "draw" if (is_soccer and res_ml == "push") else res_ml
             try:
                 f_cover_ml = float(cover_ml)
                 if f_cover_ml > 0:
@@ -1795,7 +1800,7 @@ def grade_market_outcome(raw, market_key, line_val, pick=None):
                 elif f_cover_ml < 0:
                     return "away"
                 elif f_cover_ml == 0:
-                    return "push"
+                    return "draw" if is_soccer else "push"
             except (ValueError, TypeError):
                 pass
         # In Tennis, Moneyline winner is based on Sets Won (home_reg_score vs away_reg_score)
@@ -1813,7 +1818,7 @@ def grade_market_outcome(raw, market_key, line_val, pick=None):
             elif away_score > home_score:
                 return "away"
             else:
-                return "push"
+                return "draw" if is_soccer else "push"
         return None
 
     elif market_key == "total":
