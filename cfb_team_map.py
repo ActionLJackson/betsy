@@ -117,7 +117,7 @@ CFB_CUSTOM_MAP = {
     "FAU": ["FAU", "FLORIDA ATLANTIC", "FL ATLANTIC", "OWLS"],
     "ECU": ["EAST CAROLINA", "E CAROLINA", "PIRATES", "ECU"],
     "TEM": ["TEMPLE", "OWLS", "TEM"],
-    "TUL": ["TULSA", "GOLDEN HURRICANE", "TUL"],
+    "TUL": ["TULSA", "GOLDEN HURRICANE", "GOLDEN HURRICANES", "TUL"],
     "UAB": ["UAB", "ALABAMA-BIRMINGHAM", "ALABAMA BIRMINGHAM", "BLAZERS"],
     "UNT": ["NORTH TEXAS", "N TEXAS", "MEAN GREEN", "UNT"],
     "RICE": ["RICE", "OWLS", "RICE"],
@@ -176,19 +176,27 @@ CFB_CUSTOM_MAP = {
     "QUC": ["QUEENS UNIVERSITY", "QUEENS NC", "QUEENS (NC)", "QUEENS CHARLOTTE", "ROYALS", "QUC"],
     "LMU": ["LOYOLA MARYMOUNT", "LOYOLA-MARYMOUNT", "LIONS", "LMU"],
     "L-IL": ["LOYOLA CHICAGO", "LOYOLA-CHICAGO", "LOYOLA (IL)", "RAMBLERS", "L-IL", "LUC"],
-    "MILW": ["MILWAUKEE", "UW-MILWAUKEE", "UW MILWAUKEE", "WISCONSIN-MILWAUKEE", "PANTHERS", "MILW", "UWM"],
-    "GB": ["GREEN BAY", "UW-GREEN BAY", "UW GREEN BAY", "WISCONSIN-GREEN BAY", "PHOENIX", "GB", "UWGB"],
-    "SMC": ["SAINT MARY'S", "SAINT MARYS", "ST. MARY'S", "ST MARY'S", "ST MARYS", "ST. MARYS", "GAELS", "SMC"],
+    "MILW": ["MILWAUKEE", "UW-MILWAUKEE", "UW MILWAUKEE", "WISC MILWAUKEE", "WISC-MILWAUKEE", "WISCONSIN-MILWAUKEE", "PANTHERS", "MILW", "UWM"],
+    "GB": ["GREEN BAY", "UW-GREEN BAY", "UW GREEN BAY", "WISC GREEN BAY", "WISC-GREEN BAY", "WISCONSIN-GREEN BAY", "PHOENIX", "GB", "UWGB"],
+    "SMC": ["SAINT MARY'S", "SAINT MARYS", "SAINT MARY'S CA", "SAINT MARY'S (CA)", "ST. MARY'S", "ST. MARY'S (CA)", "ST. MARY'S CA", "ST MARY'S", "ST MARY'S (CA)", "ST MARY'S CA", "ST MARYS", "ST MARYS CA", "ST. MARYS", "GAELS", "SMC"],
     "JOES": ["SAINT JOSEPH'S", "SAINT JOSEPHS", "ST. JOSEPH'S", "ST JOSEPH'S", "ST JOSEPHS", "ST. JOSEPHS", "HAWKS", "JOES", "SJU"],
     "SPC": ["SAINT PETER'S", "SAINT PETERS", "ST. PETER'S", "ST PETER'S", "ST PETERS", "ST. PETERS", "PEACOCKS", "SPC"],
     "SJU": ["ST. JOHN'S", "ST JOHNS", "ST. JOHNS", "SAINT JOHN'S", "SAINT JOHNS", "RED STORM", "SJU"],
-    "CSUN": ["CAL STATE NORTHRIDGE", "CSU NORTHRIDGE", "CSU-NORTHRIDGE", "CS NORTHRIDGE", "MATADORS", "CSUN"],
-    "CSUF": ["CAL STATE FULLERTON", "CSU FULLERTON", "CSU-FULLERTON", "CS FULLERTON", "TITANS", "CSUF"],
-    "CSUB": ["CAL STATE BAKERSFIELD", "CSU BAKERSFIELD", "CSU-BAKERSFIELD", "CS BAKERSFIELD", "ROADRUNNERS", "CSUB"],
+    "CSUN": ["CAL STATE NORTHRIDGE", "CSU NORTHRIDGE", "CSU-NORTHRIDGE", "CS NORTHRIDGE", "CS-NORTHRIDGE", "MATADORS", "CSUN", "CSN"],
+    "CSN": ["CAL STATE NORTHRIDGE", "CSU NORTHRIDGE", "CSU-NORTHRIDGE", "CS NORTHRIDGE", "CS-NORTHRIDGE", "MATADORS", "CSUN", "CSN"],
+    "CSUF": ["CAL STATE FULLERTON", "CSU FULLERTON", "CSU-FULLERTON", "CS FULLERTON", "CS-FULLERTON", "TITANS", "CSUF", "CSF"],
+    "CSF": ["CAL STATE FULLERTON", "CSU FULLERTON", "CSU-FULLERTON", "CS FULLERTON", "CS-FULLERTON", "TITANS", "CSUF", "CSF"],
+    "CSUB": ["CAL STATE BAKERSFIELD", "CSU BAKERSFIELD", "CSU-BAKERSFIELD", "CS BAKERSFIELD", "CS-BAKERSFIELD", "ROADRUNNERS", "CSUB", "CSB"],
+    "CSB": ["CAL STATE BAKERSFIELD", "CSU BAKERSFIELD", "CSU-BAKERSFIELD", "CS BAKERSFIELD", "CS-BAKERSFIELD", "ROADRUNNERS", "CSUB", "CSB"],
+    "LBS": ["LONG BEACH STATE", "LONG BEACH ST", "CAL STATE LONG BEACH", "CSU LONG BEACH", "CSU-LONG BEACH", "CS LONG BEACH", "BEACH", "49ERS", "LBS", "LBSU"],
+    "UCSD": ["UC SAN DIEGO", "UC-SAN DIEGO", "UC - SAN DIEGO", "CALIFORNIA SAN DIEGO", "TRITONS", "UCSD"],
+    "UCSB": ["UC SANTA BARBARA", "UC-SANTA BARBARA", "UC - SANTA BARBARA", "CALIFORNIA SANTA BARBARA", "GAUCHOS", "UCSB"],
+    "UCI": ["UC IRVINE", "UC-IRVINE", "UC - IRVINE", "CALIFORNIA IRVINE", "ANTEATERS", "UCI"],
+    "UCRV": ["UC RIVERSIDE", "UC-RIVERSIDE", "UC - RIVERSIDE", "CALIFORNIA RIVERSIDE", "HIGHLANDERS", "UCRV", "UCR"],
     "UMES": ["MARYLAND-EASTERN SHORE", "MARYLAND EASTERN SHORE", "MD-E SHORE", "MD EASTERN SHORE", "HAWKS", "UMES"],
     "ARPB": ["ARKANSAS-PINE BLUFF", "ARKANSAS PINE BLUFF", "ARK-PINE BLUFF", "ARK PINE BLUFF", "GOLDEN LIONS", "ARPB", "UAPB"],
     "PFW": ["PURDUE FORT WAYNE", "IPFW", "FORT WAYNE", "MASTODONS", "PFW"],
-    "MASSL": ["UMASS LOWELL", "UMASS-LOWELL", "MASS-LOWELL", "MASS LOWELL", "RIVER HAWKS", "MASSL", "UML"],
+    "MASSL": ["UMASS LOWELL", "UMASS-LOWELL", "U MASS LOWELL", "U MASS-LOWELL", "MASS-LOWELL", "MASS LOWELL", "RIVER HAWKS", "MASSL", "UML"],
     "MRMK": ["MERRIMACK", "WARRIORS", "MRMK", "MEW"],
     "MEW": ["MERRIMACK", "WARRIORS", "MRMK", "MEW"],
     "ETAM": ["EAST TEXAS A&M", "TEXAS A&M-COMMERCE", "TEXAS A&M COMMERCE", "TX A&M-COMMERCE", "LIONS", "ETAM", "TAMUC"],
@@ -205,17 +213,19 @@ CFB_CUSTOM_MAP = {
     "CP": ["CAL POLY", "CAL POLY SLO", "CAL POLY-SLO", "MUSTANGS", "CP"],
     "SUU": ["SOUTHERN UTAH", "S UTAH", "THUNDERBIRDS", "SUU"],
     "UTU": ["UTAH TECH", "TRAILBLAZERS", "UTU"],
+    "UVU": ["UTAH VALLEY", "UTAH VALLEY STATE", "UTAH VALLEY ST", "WOLVERINES", "UVU"],
     "TAR": ["TARLETON STATE", "TARLETON ST", "TARLETON", "TEXANS", "TAR"],
-    "ACU": ["ABILENE CHRISTIAN", "ABILENE CHR", "WILDCATS", "ACU"],
+    "ACU": ["ABILENE CHRISTIAN", "ABILENE CHR", "WILDCATS", "ACU", "AC"],
+    "AC": ["ABILENE CHRISTIAN", "ABILENE CHR", "WILDCATS", "ACU", "AC"],
     "SFA": ["STEPHEN F. AUSTIN", "STEPHEN F AUSTIN", "LUMBERJACKS", "SFA"],
     "CARK": ["CENTRAL ARKANSAS", "C ARKANSAS", "BEARS", "CARK", "UCA"],
     "EKU": ["EASTERN KENTUCKY", "E KENTUCKY", "COLONELS", "EKU"],
     "APSU": ["AUSTIN PEAY", "GOVERNORS", "APSU", "PEAY"],
     "UNA": ["NORTH ALABAMA", "N ALABAMA", "LIONS", "UNA"],
     "UTM": ["TENNESSEE-MARTIN", "TENNESSEE MARTIN", "UT MARTIN", "UT-MARTIN", "SKYHAWKS", "UTM"],
-    "SEMO": ["SOUTHEAST MISSOURI", "SOUTHEAST MISSOURI STATE", "SE MISSOURI", "SEMO", "REDHAWKS"],
+    "SEMO": ["SOUTHEAST MISSOURI", "SOUTHEAST MISSOURI STATE", "SOUTHEAST MISSOURI ST", "SE MISSOURI", "SE MISSOURI ST", "SE MISSOURI STATE", "SEMO", "REDHAWKS"],
     "EIU": ["EASTERN ILLINOIS", "E ILLINOIS", "PANTHERS", "EIU"],
-    "SIU": ["SOUTHERN ILLINOIS", "S ILLINOIS", "SALUKIS", "SIU"],
+    "SIU": ["SOUTHERN ILLINOIS", "S ILLINOIS", "SO ILLINOIS", "SALUKIS", "SIU"],
     "ILST": ["ILLINOIS STATE", "ILLINOIS ST", "REDBIRDS", "ILST", "ISU"],
     "INST": ["INDIANA STATE", "INDIANA ST", "SYCAMORES", "INST", "ISU"],
     "MOST": ["MISSOURI STATE", "MISSOURI ST", "MISSOURI ST.", "BEARS", "MOST", "MOSU", "MSU"],
@@ -223,7 +233,7 @@ CFB_CUSTOM_MAP = {
     "YSU": ["YOUNGSTOWN STATE", "YOUNGSTOWN ST", "PENGUINS", "YSU"],
     "UNI": ["NORTHERN IOWA", "N IOWA", "PANTHERS", "UNI"],
     "WIU": ["WESTERN ILLINOIS", "W ILLINOIS", "LEATHERNECKS", "WIU"],
-    "CHAT": ["CHATTANOOGA", "MOCS", "CHAT", "UTC"],
+    "CHAT": ["CHATTANOOGA", "TENN CHATTANOOGA", "TENN CHATANOOGA", "UT CHATTANOOGA", "TENNESSEE-CHATTANOOGA", "TENNESSEE CHATTANOOGA", "MOCS", "CHAT", "UTC"],
     "ETSU": ["ETSU", "EAST TENNESSEE STATE", "E TENNESSEE ST", "BUCCANEERS"],
     "FUR": ["FURMAN", "PALADINS", "FUR"],
     "MER": ["MERCER", "BEARS", "MER"],
@@ -231,9 +241,9 @@ CFB_CUSTOM_MAP = {
     "CIT": ["THE CITADEL", "CITADEL", "BULLDOGS", "CIT"],
     "WOF": ["WOFFORD", "TERRIERS", "WOF"],
     "WCU": ["WESTERN CAROLINA", "W CAROLINA", "CATAMOUNTS", "WCU"],
-    "VMI": ["VMI", "KEYDETS", "VMI"],
+    "VMI": ["VMI", "VIRGINIA MILITARY", "VIRGINIA MILITARY INSTITUTE", "KEYDETS"],
     "VILL": ["VILLANOVA", "WILDCATS", "VILL"],
-    "ALBY": ["ALBANY", "UNIVERSITY AT ALBANY", "GREAT DANES", "ALBY"],
+    "ALBY": ["ALBANY", "ALBANY NY", "ALBANY (NY)", "UNIVERSITY AT ALBANY", "GREAT DANES", "ALBY"],
     "UNH": ["NEW HAMPSHIRE", "WILDCATS", "UNH"],
     "URI": ["RHODE ISLAND", "RAMS", "URI"],
     "ME": ["MAINE", "BLACK BEARS", "ME"],
@@ -245,7 +255,10 @@ CFB_CUSTOM_MAP = {
     "RICH": ["RICHMOND", "SPIDERS", "RICH", "UR"],
     "DEL": ["DELAWARE", "FIGHTING BLUE HENS", "DEL", "UD"],
     "HAMP": ["HAMPTON", "PIRATES", "HAMP"],
-    "NCAT": ["NORTH CAROLINA A&T", "N CAROLINA A&T", "NC A&T", "AGGIES", "NCAT"],
+    "NCAT": ["NORTH CAROLINA A&T", "N CAROLINA A&T", "N. CAROLINA A&T", "NORTH CAROLINA A&T STATE", "NORTH CAROLINA A&T ST", "NC A&T", "AGGIES", "NCAT"],
+    "UNCA": ["UNC ASHEVILLE", "UNC-ASHEVILLE", "NC ASHEVILLE", "NORTH CAROLINA ASHEVILLE", "N CAROLINA ASHEVILLE", "BULLDOGS", "UNCA"],
+    "UNCG": ["UNC GREENSBORO", "UNC-GREENSBORO", "NC GREENSBORO", "NORTH CAROLINA GREENSBORO", "N CAROLINA GREENSBORO", "SPARTANS", "UNCG"],
+    "UNCW": ["UNC WILMINGTON", "UNC-WILMINGTON", "NC WILMINGTON", "NORTH CAROLINA WILMINGTON", "N CAROLINA WILMINGTON", "SEAHAWKS", "UNCW"],
     "CAMP": ["CAMPBELL", "FIGHTING CAMELS", "CAMP"],
     "LAF": ["LAFAYETTE", "LEOPARDS", "LAF"],
     "LEH": ["LEHIGH", "MOUNTAIN HAWKS", "LEH"],
@@ -254,7 +267,7 @@ CFB_CUSTOM_MAP = {
     "FOR": ["FORDHAM", "RAMS", "FOR"],
     "BUCK": ["BUCKNELL", "BISON", "BUCK"],
     "GTWN": ["GEORGETOWN", "HOYAS", "GTWN"],
-    "HCU": ["HOUSTON CHRISTIAN", "HUSKIES", "HCU"],
+    "HCU": ["HOUSTON CHRISTIAN", "HOUSTON BAPTIST", "HUSKIES", "HCU", "HBU"],
     "SELA": ["SOUTHEASTERN LOUISIANA", "SE LOUISIANA", "LIONS", "SELA"],
     "MCN": ["MCNEESE", "MCNEESE STATE", "MCNEESE ST", "COWBOYS", "MCN"],
     "NICH": ["NICHOLLS", "NICHOLLS STATE", "NICHOLLS ST", "COLONELS", "NICH"],
@@ -262,8 +275,12 @@ CFB_CUSTOM_MAP = {
     "UIW": ["INCARNATE WORD", "CARDINALS", "UIW"],
     "LAM": ["LAMAR", "CARDINALS", "LAM"],
     "TAMUC": ["TEXAS A&M-COMMERCE", "TEXAS A&M COMMERCE", "EAST TEXAS A&M", "LIONS", "TAMUC"],
+    "AMCC": ["TEXAS A&M-CORPUS CHRISTI", "TEXAS A&M CORPUS CHRISTI", "TEXAS A&M CORPUS", "TEXAS A&M CC", "TEXAS A&M-CC", "TX A&M-CORPUS CHRISTI", "TX A&M CORPUS CHRISTI", "TX A&M-CC", "TX A&M CC", "ISLANDERS", "AMCC", "TAMUCC"],
+    "UTA": ["UT ARLINGTON", "UT-ARLINGTON", "TEXAS-ARLINGTON", "TEXAS ARLINGTON", "TX-ARLINGTON", "TX ARLINGTON", "MAVERICKS", "UTA"],
+    "UTRGV": ["UT RIO GRANDE VALLEY", "UT RIO GRAND VALLEY", "UT-RIO GRANDE VALLEY", "TEXAS-RIO GRANDE VALLEY", "TEXAS RIO GRANDE VALLEY", "UTRGV", "VAQUEROS"],
     "WEBB": ["GARDNER-WEBB", "GARDNER WEBB", "RUNNIN' BULLDOGS", "RUNNIN BULLDOGS", "WEBB", "GWU"],
     "CHSO": ["CHARLESTON SOUTHERN", "BUCCANEERS", "CHSO", "CSU"],
+    "COFC": ["CHARLESTON", "COLLEGE OF CHARLESTON", "COLL OF CHARLESTON", "COUGARS", "COFC", "CHAR"],
     "LINW": ["LINDENWOOD", "LIONS", "LINW"],
     "MHU": ["MERCY HURST", "MERCYHURST", "LAKERS", "MHU"],
     "MVSU": ["MISSISSIPPI VALLEY STATE", "MISS VALLEY ST", "MISS VALLEY STATE", "MISSISSIPPI VALLEY ST", "DELTA DEVILS", "MVSU"],
@@ -276,15 +293,30 @@ CFB_CUSTOM_MAP = {
     "DSU": ["DELAWARE STATE", "DELAWARE ST", "HORNETS", "DSU"],
     "PENN": ["PENN", "PENNSYLVANIA", "PENN QUAKERS", "PENNSYLVANIA QUAKERS", "UPENN", "U OF PENN"],
     "UST": ["ST. THOMAS", "ST THOMAS", "ST. THOMAS (MN)", "ST THOMAS (MN)", "ST. THOMAS-MN", "ST THOMAS-MN", "ST THOMAS MN", "SAINT THOMAS", "TOMMIES", "UST"],
-    "LIU": ["LONG ISLAND", "LIU", "LIU-POST", "LIU POST", "LONG ISLAND UNIVERSITY", "SHARKS", "LIU SHARKS"],
+    "LIU": ["LONG ISLAND", "LIU", "LIU-POST", "LIU POST", "LIU-BROOKLYN", "LIU BROOKLYN", "LONG ISLAND UNIVERSITY", "SHARKS", "LIU SHARKS"],
     "GRAM": ["GRAMBLING", "GRAMBLING STATE", "GRAMBLING ST", "TIGERS", "GRAM"],
     "PV": ["PRAIRIE VIEW", "PRAIRIE VIEW A&M", "PRAIRIE VIEW AM", "PANTHERS", "PV", "PVAMU"],
+    "SEA": ["SEATTLE", "SEATTLE U", "SEATTLE U.", "SEATTLE UNIVERSITY", "REDHAWKS", "SEA"],
+    "IUIN": ["IU INDY", "IUPUI", "IU INDIANAPOLIS", "INDIANA-PURDUE INDIANAPOLIS", "JAGUARS", "IUIN"],
+    "UALR": ["LITTLE ROCK", "ARKANSAS-LITTLE ROCK", "ARKANSAS LITTLE ROCK", "ARK-LITTLE ROCK", "ARK LITTLE ROCK", "TROJANS", "UALR", "LR"],
+    "CCSU": ["CENTRAL CONNECTICUT STATE", "CENTRAL CONNECTICUT ST", "CENTRAL CONNECTICUT", "CENTRAL CONN. ST", "CENTRAL CONN ST", "CENTRAL CONN.", "CENTRAL CONN", "C CONN ST", "C CONNECTICUT ST", "BLUE DEVILS", "CCSU"],
+    "FDU": ["FAIRLEIGH DICKINSON", "FAIRLEIGH-DICKINSON", "KNIGHTS", "FDU"],
+    "UIC": ["UIC", "ILLINOIS-CHICAGO", "ILLINOIS CHICAGO", "IL CHICAGO", "FLAMES"],
+    "UMBC": ["UMBC", "MD BALTIMORE CO", "MD-BALTIMORE CO", "MARYLAND-BALTIMORE COUNTY", "MARYLAND BALTIMORE COUNTY", "RETRIEVERS"],
+    "MSM": ["MOUNT ST. MARY'S", "MOUNT ST MARY'S", "MOUNT ST MARYS", "MOUNT SAINT MARY'S", "MT. ST. MARY'S", "MT ST MARY'S", "MT ST MARYS", "MOUNTAINEERS", "MSM"],
+    "NJIT": ["NJIT", "NJ TECH", "NEW JERSEY TECH", "NEW JERSEY INSTITUTE OF TECHNOLOGY", "HIGHLANDERS"],
+    "OMA": ["OMAHA", "NEBRASKA-OMAHA", "NEBRASKA OMAHA", "NEB-OMAHA", "NEB OMAHA", "MAVERICKS", "OMA"],
+    "UNO": ["NEW ORLEANS", "LSU NEW ORLEANS", "PRIVATEERS", "UNO"],
+    "SFPA": ["SAINT FRANCIS", "SAINT FRANCIS (PA)", "SAINT FRANCIS PA", "SAINT FRANCIS-PA", "ST. FRANCIS (PA)", "ST FRANCIS (PA)", "ST. FRANCIS-PA", "ST FRANCIS-PA", "ST. FRANCIS PA", "ST FRANCIS PA", "RED FLASH", "SFPA", "SFU"],
+    "WICH": ["WICHITA STATE", "WICHITA ST", "WICHITA ST.", "SHOCKERS", "WICH", "WSU"],
 }
 
 CFB_DIR_MAPS = [
     ("EASTERN", "E"), ("WESTERN", "W"), ("SOUTHERN", "S"),
     ("NORTHERN", "N"), ("CENTRAL", "C"), ("SOUTHEASTERN", "SE"),
     ("NORTHWESTERN", "NW"), ("NORTHEASTERN", "NE"), ("SOUTHWESTERN", "SW"),
+    ("SOUTHEAST", "SE"), ("NORTHWEST", "NW"), ("NORTHEAST", "NE"), ("SOUTHWEST", "SW"),
+    ("SOUTHERN", "SO"), ("NORTHERN", "NO"),
     ("EAST", "E"), ("WEST", "W"), ("SOUTH", "S"), ("NORTH", "N")
 ]
 
@@ -334,6 +366,40 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
             market_variants.add(f"{base_m}-{st_code}".replace(".", ""))
             market_variants.add(f"{base_m}".replace(".", ""))
 
+        # Handle UC / UNC / Cal State / UT prefix conventions used by DraftKings & Circa
+        for m in list(market_variants):
+            m_uc = re.match(r"^UC\s+(.+)$", m)
+            if m_uc:
+                rest = m_uc.group(1).strip()
+                market_variants.add(f"UC-{rest}")
+                market_variants.add(f"UC - {rest}")
+                market_variants.add(f"CALIFORNIA {rest}")
+                market_variants.add(f"CAL-{rest}")
+            m_unc = re.match(r"^UNC\s+(.+)$", m)
+            if m_unc:
+                rest = m_unc.group(1).strip()
+                market_variants.add(f"UNC-{rest}")
+                market_variants.add(f"NC {rest}")
+                market_variants.add(f"NC-{rest}")
+                market_variants.add(f"NORTH CAROLINA {rest}")
+                market_variants.add(f"N CAROLINA {rest}")
+            m_csu = re.match(r"^CAL(?:IFORNIA)?\s+STATE\s+(.+)$", m)
+            if m_csu:
+                rest = m_csu.group(1).strip()
+                market_variants.add(f"CSU-{rest}")
+                market_variants.add(f"CSU {rest}")
+                market_variants.add(f"CS-{rest}")
+                market_variants.add(f"CS {rest}")
+                market_variants.add(f"CAL ST {rest}")
+            m_ut = re.match(r"^UT\s+(.+)$", m)
+            if m_ut:
+                rest = m_ut.group(1).strip()
+                market_variants.add(f"UT-{rest}")
+                market_variants.add(f"TEXAS-{rest}")
+                market_variants.add(f"TEXAS {rest}")
+                market_variants.add(f"TX-{rest}")
+                market_variants.add(f"TX {rest}")
+
         # State & Saint variants
         for m in list(market_variants):
             if re.search(r"\bSTATE\b", m):
@@ -367,6 +433,7 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
             for full_dir, short_dir in CFB_DIR_MAPS:
                 if re.match(r"^" + full_dir + r"\b", m):
                     market_variants.add(re.sub(r"^" + full_dir + r"\b", short_dir, m))
+                    market_variants.add(re.sub(r"^" + full_dir + r"\b", short_dir + ".", m))
                 if re.match(r"^" + short_dir + r"\b", m):
                     market_variants.add(re.sub(r"^" + short_dir + r"\b", full_dir, m))
 
@@ -377,6 +444,11 @@ def generate_dynamic_cfb_aliases(market, name, abbr):
                 market_variants.add(re.sub(r"\bSTATE\b", "ST.", m))
             if re.search(r"\bST\.?\b", m):
                 market_variants.add(re.sub(r"\bST\.?\b", "STATE", m))
+
+        # Add "<Market> U" variant used by Circa/DraftKings (e.g. Seattle U, Minnesota U, Utah U)
+        for m in list(market_variants):
+            if not m.endswith(" U") and not m.endswith(" ST") and not m.endswith(" STATE"):
+                market_variants.add(f"{m} U")
 
     for m in market_variants:
         aliases.add(m)

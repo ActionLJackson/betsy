@@ -2,6 +2,7 @@
 """Import SportsBettingDime betting splits into sports.data across all supported sports."""
 
 import argparse
+import glob
 import gzip
 import json
 import os
@@ -74,8 +75,11 @@ WITH candidate AS (
           AND NOT (id = ANY(%(excluded_ids)s::int[]))
          )
     )
-    AND date >= (CURRENT_DATE - INTERVAL '1 day')
-    AND date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
+    AND date >= (CURRENT_DATE - COALESCE(%(lookback_days)s, 2) * INTERVAL '1 day')
+    AND (
+        %(ignore_time_window)s IS TRUE
+        OR date <= CURRENT_TIMESTAMP + COALESCE(NULLIF(%(within_minutes)s, -1), 1440) * INTERVAL '1 minute'
+    )
     AND (
         %(max_time_diff_seconds)s IS NULL
         OR abs(extract(epoch FROM (date - %(game_time)s::timestamp))) <= %(max_time_diff_seconds)s
@@ -160,13 +164,13 @@ TEAM_ALIASES = {
     "SEA": ["SEA", "SEATTLE", "SEAHAWKS", "SEATTLE SEAHAWKS"],
     "TB":  ["TB", "TAM", "TAMPA BAY", "BUCCANEERS", "TAMPA BAY BUCCANEERS", "TAMPA BAY RAYS", "RAYS"],
     "TEN": ["TEN", "TENNESSEE", "TITANS", "TENNESSEE TITANS"],
-    "WAS": ["WAS", "WSH", "WASHINGTON", "COMMANDERS", "REDSKINS", "FOOTBALL TEAM", "WASHINGTON COMMANDERS", "NATIONALS", "WASHINGTON NATIONALS"],
+    "WAS": ["WAS", "WSH", "WASHINGTON", "COMMANDERS", "WASH COMMANDERS", "REDSKINS", "FOOTBALL TEAM", "WASHINGTON COMMANDERS", "NATIONALS", "WASHINGTON NATIONALS"],
 
     "OAK": ["OAK", "ATH", "OAKLAND ATHLETICS", "ATHLETICS", "OAKLAND", "RAIDERS", "LAS VEGAS RAIDERS"],
     "SDG": ["SDG", "SD", "SAN DIEGO PADRES", "PADRES", "SAN DIEGO", "CHARGERS", "LOS ANGELES CHARGERS"],
     "SFO": ["SFO", "SF", "SAN FRANCISCO GIANTS", "GIANTS", "SAN FRANCISCO", "49ERS", "SAN FRANCISCO 49ERS"],
     "TAM": ["TAM", "TB", "TAMPA BAY RAYS", "RAYS", "TAMPA BAY", "BUCCANEERS", "TAMPA BAY BUCCANEERS"],
-    "WSH": ["WSH", "WAS", "WASHINGTON NATIONALS", "NATIONALS", "WASHINGTON", "COMMANDERS", "WASHINGTON COMMANDERS"],
+    "WSH": ["WSH", "WAS", "WASHINGTON NATIONALS", "NATIONALS", "WASHINGTON", "COMMANDERS", "WASH COMMANDERS", "WASHINGTON COMMANDERS"],
 }
 
 
@@ -262,8 +266,8 @@ def load_team_translations_map(conn_or_cur):
         t_map = {}
         for sp, r_n, t_n in cur.fetchall():
             if r_n and t_n:
-                t_map[(sp, r_n.lower().strip())] = t_n.strip()
-                t_map[(sp, t_n.lower().strip())] = r_n.strip()
+                t_map.setdefault((sp, r_n.lower().strip()), set()).add(t_n.strip())
+                t_map.setdefault((sp, t_n.lower().strip()), set()).add(r_n.strip())
         return t_map
     except Exception as e:
         print(f"Warning loading team translations: {e}", file=sys.stderr)
@@ -272,17 +276,23 @@ def load_team_translations_map(conn_or_cur):
 
 def extract_competitor_aliases(comp, sport="", translations=None):
     aliases = set()
-    abbr = clean_team_code(comp.get("abbreviation") or comp.get("abbr") or "")
-    market = clean_team_code(comp.get("market") or "")
+    raw_abbr = str(comp.get("abbreviation") or comp.get("abbr") or "").strip().upper()
+    raw_market = str(comp.get("market") or "").strip()
+    abbr = clean_team_code(raw_abbr)
+    market = clean_team_code(raw_market)
     name = str(comp.get("name") or "").strip()
     nicknames = str(comp.get("nicknames") or "").strip()
     sport_lower = str(sport or "").lower().strip()
 
+    if raw_abbr:
+        aliases.add(raw_abbr)
     if abbr:
         aliases.add(abbr)
         if sport_lower in ("nfl", "football", ""):
             for a in get_team_aliases(abbr):
                 aliases.add(a)
+    if raw_market:
+        aliases.add(raw_market.upper())
     if market:
         aliases.add(market.upper())
         if sport_lower in ("nfl", "football", ""):
@@ -366,9 +376,11 @@ def extract_competitor_aliases(comp, sport="", translations=None):
 
     # If College Football or College Basketball, generate full dynamic and translation aliases
     if sport_lower in ("ncaafb", "cfb", "ncaaf", "college-football", "ncaamb", "ncaab", "cbb", "college-basketball"):
-        cfb_aliases = generate_dynamic_cfb_aliases(market, name, abbr)
-        for a in cfb_aliases:
-            aliases.add(a.upper())
+        for m_val, a_val in ((market, abbr), (raw_market, raw_abbr)):
+            if m_val or a_val:
+                cfb_aliases = generate_dynamic_cfb_aliases(m_val, name, a_val)
+                for a in cfb_aliases:
+                    aliases.add(a.upper())
 
     # Apply database team_translations if available
     if translations:
@@ -379,9 +391,14 @@ def extract_competitor_aliases(comp, sport="", translations=None):
                     db_sport_keys.append(col_sp)
         for db_key in db_sport_keys:
             for a in list(aliases):
-                trans = translations.get((db_key, a.lower())) or translations.get((db_key, a.strip()))
-                if trans:
-                    aliases.add(trans.upper())
+                for lookup_key in (a.lower(), a.strip()):
+                    trans = translations.get((db_key, lookup_key))
+                    if trans:
+                        if isinstance(trans, (set, list, tuple)):
+                            for tv in trans:
+                                aliases.add(str(tv).upper())
+                        else:
+                            aliases.add(str(trans).upper())
 
     return [a.upper() for a in aliases if a]
 
@@ -398,7 +415,7 @@ def parse_percentage(value):
     return percentage
 
 
-def event_values(match, within_minutes=300, sport="", translations=None):
+def event_values(match, within_minutes=300, sport="", translations=None, ignore_time_window=False, lookback_days=2):
     sbd_id = match.get("id")
     competitors = match.get("competitors") or {}
     home = competitors.get("home") or {}
@@ -414,17 +431,18 @@ def event_values(match, within_minutes=300, sport="", translations=None):
     game_date = scheduled_eastern.date()
     game_time = scheduled_eastern.replace(tzinfo=None)
 
-    # Filter out games that start more than 1 day in the future (or outside within_minutes window)
-    now_eastern = datetime.now(EASTERN).replace(tzinfo=None)
-    min_time = now_eastern - timedelta(days=1)
+    if not ignore_time_window:
+        # Filter out games that start more than 1 day in the future (or outside within_minutes window)
+        now_eastern = datetime.now(EASTERN).replace(tzinfo=None)
+        min_time = now_eastern - timedelta(days=lookback_days)
 
-    if within_minutes >= 0:
-        max_time = now_eastern + timedelta(minutes=within_minutes)
-    else:
-        max_time = now_eastern + timedelta(days=1)
+        if within_minutes >= 0:
+            max_time = now_eastern + timedelta(minutes=within_minutes)
+        else:
+            max_time = now_eastern + timedelta(days=1)
 
-    if not (min_time <= game_time <= max_time):
-        return None
+        if not (min_time <= game_time <= max_time):
+            return None
 
     splits = match.get("bettingSplits") or {}
     if not splits:
@@ -471,6 +489,9 @@ def event_values(match, within_minutes=300, sport="", translations=None):
         "tickets_moneyline": t_ml,
         "cash_moneyline": c_ml,
         "raw_match": match,
+        "lookback_days": lookback_days,
+        "ignore_time_window": ignore_time_window,
+        "from_saved_file": False,
     }
 
 
@@ -493,7 +514,7 @@ def save_response_gz(values):
     date_str = values["game_date"].strftime("%Y-%m-%d")
 
     filename = f"sbd-{date_str}-{clean_id}.json.gz" if clean_id else f"sbd-{date_str}.json.gz"
-    output_dir = os.path.join("selenium")
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selenium")
     os.makedirs(output_dir, exist_ok=True)
     output_path = os.path.join(output_dir, filename)
 
@@ -502,6 +523,68 @@ def save_response_gz(values):
             json.dump(raw_match, f, indent=2)
     except Exception as exc:
         print(f"Warning: Could not save SBD response to {output_path}: {exc}", file=sys.stderr)
+
+
+def load_saved_sbd_matches(
+    restore_days,
+    sports_list,
+    translations,
+    within_minutes=1440,
+    live_sbd_ids=None,
+    complete_db_sbd_ids=None,
+):
+    """Load saved selenium/sbd-*.json.gz files to backfill games seeded after SBD dropped them."""
+    live_sbd_ids = live_sbd_ids or set()
+    complete_db_sbd_ids = complete_db_sbd_ids or set()
+    output_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selenium")
+    if not os.path.isdir(output_dir):
+        return []
+
+    now_date = datetime.now(EASTERN).date()
+    min_date_str = (
+        (now_date - timedelta(days=restore_days)).strftime("%Y-%m-%d")
+        if restore_days > 0
+        else "0000-00-00"
+    )
+    effective_lookback = restore_days if restore_days > 0 else 3650
+
+    restored = []
+    for path in sorted(glob.glob(os.path.join(output_dir, "sbd-*.json.gz"))):
+        fname = os.path.basename(path)
+        if not fname.startswith("sbd-") or len(fname) < 15:
+            continue
+        file_date_str = fname[4:14]
+        if file_date_str < min_date_str:
+            continue
+        clean_id = fname[15:].replace(".json.gz", "")
+        candidate_sbd_id = f"sr:match:{clean_id}" if clean_id else ""
+        if candidate_sbd_id and (candidate_sbd_id in live_sbd_ids or candidate_sbd_id in complete_db_sbd_ids):
+            continue
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                raw_match = json.load(f)
+        except Exception:
+            continue
+        raw_sport = str(raw_match.get("league") or "").strip().lower()
+        sport = SBD_SPORT_ALIASES.get(raw_sport, raw_sport)
+        if sports_list and sport not in sports_list:
+            continue
+        try:
+            vals = event_values(
+                raw_match,
+                within_minutes=within_minutes,
+                sport=sport,
+                translations=translations,
+                ignore_time_window=True,
+                lookback_days=effective_lookback,
+            )
+            if vals:
+                vals["within_minutes"] = within_minutes
+                vals["from_saved_file"] = True
+                restored.append(vals)
+        except Exception:
+            continue
+    return restored
 
 
 def main():
@@ -525,20 +608,50 @@ def main():
         default=",".join(DEFAULT_SPORTS),
         help=f"Comma-separated list of SBD sports (default: {','.join(DEFAULT_SPORTS)})",
     )
+    parser.add_argument(
+        "--restore-saved",
+        action="store_true",
+        help="Restore/backfill sports.data from saved selenium/sbd-*.json.gz API responses across --restore-days.",
+    )
+    parser.add_argument(
+        "--restore-days",
+        type=int,
+        default=None,
+        help="Number of past days of saved selenium/sbd-*.json.gz files to check (default: 2 on live runs, 14 with --restore-saved, 0 for all).",
+    )
     parser.add_argument("--timeout", type=int, default=30, help="HTTP timeout in seconds")
     args = parser.parse_args()
 
     if args.all_open:
         args.within_minutes = max(args.within_minutes, 100000)
 
+    restore_days = args.restore_days
+    if restore_days is None:
+        restore_days = 14 if args.restore_saved else 2
+
     raw_sports_list = [s.strip().lower() for s in args.sports.split(",") if s.strip()]
     sports_list = [SBD_SPORT_ALIASES.get(s, s) for s in raw_sports_list]
     parsed_games = []
 
     translations = {}
+    complete_db_sbd_ids = set()
     try:
         tmp_conn = psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN))
         translations = load_team_translations_map(tmp_conn)
+        with tmp_conn.cursor() as tmp_cur:
+            lookback_q = restore_days if restore_days > 0 else 3650
+            tmp_cur.execute(
+                """
+                SELECT sbd_id FROM sports.data
+                WHERE sbd_id IS NOT NULL
+                  AND tickets_sbd IS NOT NULL
+                  AND tickets_sbd_ml IS NOT NULL
+                  AND tickets_sbd_t IS NOT NULL
+                  AND date >= CURRENT_DATE - (%s * INTERVAL '1 day')
+                """,
+                (lookback_q,),
+            )
+            complete_db_sbd_ids = {r[0] for r in tmp_cur.fetchall() if r[0]}
         tmp_conn.close()
     except Exception:
         pass
@@ -562,6 +675,20 @@ def main():
         except Exception as exc:
             print(f"Error fetching SBD {sport} API: {exc}", file=sys.stderr)
 
+    live_sbd_ids = {v.get("sbd_id") for v in parsed_games if v.get("sbd_id")}
+    saved_games = load_saved_sbd_matches(
+        restore_days=restore_days,
+        sports_list=sports_list,
+        translations=translations,
+        within_minutes=args.within_minutes,
+        live_sbd_ids=live_sbd_ids,
+        complete_db_sbd_ids=complete_db_sbd_ids,
+    )
+    if saved_games:
+        if args.restore_saved:
+            print(f"Loaded {len(saved_games)} saved SBD response file(s) from selenium/ for restoration.")
+        parsed_games.extend(saved_games)
+
     if args.dry_run:
         print(f"\nDry-run: {len(parsed_games)} games matched within target window:")
         for values in parsed_games:
@@ -580,6 +707,7 @@ def main():
         return 1
 
     updated = 0
+    restored_count = 0
     unmatched = 0
     matchup_counts = Counter(
         (values["game_date"], values["away_team"], values["home_team"])
@@ -592,7 +720,9 @@ def main():
         with conn.cursor() as cursor:
             ensure_sbd_split_columns(cursor)
             for values in parsed_games:
-                save_response_gz(values)
+                is_saved = bool(values.get("from_saved_file"))
+                if not is_saved:
+                    save_response_gz(values)
                 matchup_key = (values["game_date"], values["away_team"], values["home_team"])
                 values["excluded_ids"] = list(assigned_row_ids)
                 values["max_time_diff_seconds"] = 7200 if matchup_counts[matchup_key] > 1 else None
@@ -601,8 +731,12 @@ def main():
                 if row_ids:
                     assigned_row_ids.update(row_ids)
                     updated += len(row_ids)
-                    print(f"Updated {values['away_team']} @ {values['home_team']} (sbd_id: {values['sbd_id']}): {row_ids}")
-                else:
+                    if is_saved:
+                        restored_count += len(row_ids)
+                        print(f"Restored from saved SBD file: {values['away_team']} @ {values['home_team']} (sbd_id: {values['sbd_id']}): {row_ids}")
+                    else:
+                        print(f"Updated {values['away_team']} @ {values['home_team']} (sbd_id: {values['sbd_id']}): {row_ids}")
+                elif not is_saved:
                     unmatched += 1
                     print(
                         f"No sports.data match for {values['away_team']} @ "
@@ -611,7 +745,10 @@ def main():
     finally:
         conn.close()
 
-    print(f"SBD import complete: {updated} row(s) updated, {unmatched} game(s) unmatched.")
+    if restored_count:
+        print(f"SBD import complete: {updated} row(s) updated ({restored_count} restored from saved files), {unmatched} live game(s) unmatched.")
+    else:
+        print(f"SBD import complete: {updated} row(s) updated, {unmatched} game(s) unmatched.")
     return 0
 
 
