@@ -821,8 +821,10 @@ class PikkitScoreSource:
         except Exception:
             pass
 
-        if not res:
-            res = self.scores(eid, sport, home, away)
+        if not res or not res.get('is_final'):
+            fresh_res = self.scores(eid, sport, home, away)
+            if fresh_res:
+                res = fresh_res
 
         if res:
             res['pk_id'] = eid
@@ -3303,6 +3305,15 @@ def update_live_scores(
             a_score = result.get('away_score')
 
             if status_type in ('notstarted', 'scheduled', 'preview', 'not_started', 'postponed', 'cancelled', 'canceled', 'suspended'):
+                if (
+                    status_type in ('notstarted', 'scheduled', 'preview', 'not_started')
+                    and curr_h_score is not None
+                    and curr_a_score is not None
+                    and new_date_naive
+                    and new_date_naive < (now_est.replace(tzinfo=None) - datetime.timedelta(hours=3))
+                ):
+                    print(f"   -> [Guard] Ignoring stale '{status_type}' status for past scored game {home} vs {away} ({curr_h_score}-{curr_a_score}).")
+                    continue
                 h_score = None
                 a_score = None
 

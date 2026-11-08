@@ -6789,6 +6789,31 @@ class DjangoSixFeatureUpgradeTests(TestCase):
         self.assertIn("LM: `+2.5% (Steam)`", full_text)
         self.assertIn("RLM: `-3.5%`", full_text)
 
+    def test_soccer_recap_category_breakdown_and_3way_ml_draw_grading(self):
+        import sys
+        from datetime import date
+        sys.path.insert(0, str(settings.BASE_DIR.parent))
+        import morning_alert_summary as mas
+        from sports.board import grade_market_outcome
+
+        # 3-way soccer ML draw must return "draw" (not "push")
+        draw_game = {
+            "sport": "SOC",
+            "is_final": True,
+            "home_score": 1,
+            "away_score": 1,
+            "cover_ml": 0,
+        }
+        self.assertEqual(grade_market_outcome(draw_game, "moneyline", None, pick="home"), "draw")
+        self.assertEqual(grade_market_outcome(draw_game, "moneyline", None, pick="away"), "draw")
+
+        # Classification: MLS vs EURO vs WORLD
+        self.assertEqual(mas.classify_soccer_category("Columbus Crew", "CHI Fire", "SOC"), "MLS")
+        self.assertEqual(mas.classify_soccer_category("Tottenham", "Leeds", "SOC"), "EURO")
+        self.assertEqual(mas.classify_soccer_category("Argentina", "France", "SOC"), "WORLD")
+        self.assertEqual(mas.classify_soccer_category("Mexico", "USA", "SOC"), "WORLD")
+
+
 
 
 
