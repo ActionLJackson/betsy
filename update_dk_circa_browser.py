@@ -180,6 +180,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     updated_circa = 0
     found_dates = []
     games_by_date = {}
+    games_by_sport = {}
 
     circa_query = """
         UPDATE sports.data
@@ -320,6 +321,8 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
                         continue
 
                     games_by_date[date_iso] = games_by_date.get(date_iso, 0) + 1
+                    sport_key = (sport_id or "").upper().strip()
+                    games_by_sport[sport_key] = games_by_sport.get(sport_key, 0) + 1
 
                     away_team = standardize_team_name(away_team_raw, sport_id)
                     home_team = standardize_team_name(home_team_raw, sport_id)
@@ -408,6 +411,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
         "updated_circa": updated_circa,
         "dates": [d.isoformat() if hasattr(d, "isoformat") else str(d) for d in found_dates],
         "games_by_date": games_by_date,
+        "games_by_sport": games_by_sport,
     }
 
 

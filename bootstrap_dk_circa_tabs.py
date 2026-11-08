@@ -55,7 +55,7 @@ from update_dk_circa_browser import (
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
-OTHER_SECTION_LABELS = {"other leagues", "other", "soccer", "tennis"}
+OTHER_SECTION_LABELS = {"main sports", "other leagues", "other", "soccer", "tennis"}
 EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
 
 
@@ -92,17 +92,19 @@ def classify_tab_url(url: str):
     return ("league", source, sport, league)
 
 
-def extract_other_leagues_from_picker(soup: BeautifulSoup, default_source: str = "DK"):
+def extract_other_leagues_from_picker(soup: BeautifulSoup, default_source: str = "DK", allowed_sections=None):
     """
-    Extracts league links under 'Other Leagues', 'Soccer', and 'Tennis' from VSiN's view=all page.
+    Extracts league links under 'Main Sports', 'Other Leagues', 'Soccer', and 'Tennis'
+    from VSiN's view=all page.
     Matches monitor_dk_other.py / monitor_circa_other.py behavior.
     """
+    section_filter = {s.strip().lower() for s in allowed_sections} if allowed_sections else OTHER_SECTION_LABELS
     leagues = []
     seen_keys = set()
     labels = soup.find_all(class_="sp-league-section-label")
     for label_tag in labels:
         label_text = label_tag.get_text(strip=True)
-        if label_text.lower() not in OTHER_SECTION_LABELS:
+        if label_text.lower() not in section_filter:
             continue
 
         picker_div = label_tag.find_next_sibling(class_="sp-league-picker")
@@ -246,6 +248,7 @@ def bootstrap_tabs(
     force: bool = False,
     check_marker: bool = False,
     marker_file: str = MARKER_FILE_DEFAULT,
+    allowed_sections=None,
 ):
     if is_vsin_paused():
         print("⏸️ [VSiN Pause] bootstrap_dk_circa_tabs.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
@@ -366,6 +369,7 @@ def bootstrap_tabs(
     tabs_kept_open = []
     tabs_closed = []
     processed_leagues = set()  # (source, sport, league)
+    main_tab_sport_counts = {"DK": {}, "CIRCA": {}}
     request_count = 0
 
     # -------------------------------------------------------------------------
@@ -447,10 +451,11 @@ def bootstrap_tabs(
                 total_inserted_dk += stats["inserted_dk"]
                 total_updated_dk += stats["updated_dk"]
                 total_updated_circa += stats["updated_circa"]
+                main_tab_sport_counts[source] = stats.get("games_by_sport", {})
                 today_cnt = stats.get("games_by_date", {}).get(today_str, 0)
                 print(
                     f"   ✅ Permanent {source} main tab refreshed (today's games={today_cnt}, "
-                    f"dates={stats.get('games_by_date', {})}) — keeping tab open."
+                    f"dates={stats.get('games_by_date', {})}, sports={main_tab_sport_counts[source]}) — keeping tab open."
                 )
         except Exception as exc:
             print(f"   ⚠️ Warning refreshing permanent {source} main tab: {exc}", flush=True)
@@ -509,10 +514,12 @@ def bootstrap_tabs(
             )
 
             picker_soup = BeautifulSoup(picker_html, "html.parser")
-            leagues = extract_other_leagues_from_picker(picker_soup, default_source=source)
+            leagues = extract_other_leagues_from_picker(
+                picker_soup, default_source=source, allowed_sections=allowed_sections
+            )
             print(
                 f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
-                f"'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
+                f"'Main Sports', 'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
             )
 
             for idx, lg in enumerate(leagues, 1):
@@ -526,10 +533,22 @@ def bootstrap_tabs(
                 if league_key in processed_leagues:
                     continue
 
-                pace_sleep(sleep_min, sleep_max, f"{source} {sport_code}.{league_id} [{idx}/{len(leagues)}]")
+                if section_name.lower() == "main sports":
+                    already_on_main = main_tab_sport_counts.get(source, {}).get(sport_code.upper(), 0)
+                    if card_games <= already_on_main:
+                        print(
+                            f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [Main Sports] {sport_code}: "
+                            f"all {card_games} game(s) already covered on permanent main tab ({already_on_main}).",
+                            flush=True,
+                        )
+                        processed_leagues.add(league_key)
+                        continue
+
+                league_label = f"{sport_code}.{league_id}" if league_id else sport_code
+                pace_sleep(sleep_min, sleep_max, f"{source} {league_label} [{idx}/{len(leagues)}]")
                 print(
                     f"\n  [{idx}/{len(leagues)}] Seeding {source} [{section_name}] {sport_code} "
-                    f"(league={league_id}, card_total={card_games}): {target_url}",
+                    f"(league={league_id or 'all'}, card_total={card_games}): {target_url}",
                     flush=True,
                 )
 
@@ -548,7 +567,8 @@ def bootstrap_tabs(
                 dates_summary = {}
 
                 if tab_html and ("sp-table-wrap" in tab_html or "<table" in tab_html.lower()):
-                    league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{sport_code}.{league_id}")
+                    league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
+                    league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
                     sport_tag = "ufc" if sport_code in ("UFC", "MMA") else (
                         f"{sport_code.lower()}.{league_id}" if league_id else sport_code.lower()
                     )
@@ -645,7 +665,19 @@ def main():
     parser.add_argument("--force", action="store_true", help="Bypass overnight break and daily completion marker.")
     parser.add_argument("--check-marker", action="store_true", help="Skip if already executed today (used by run_all.py morning window).")
     parser.add_argument("--marker-file", type=str, default=MARKER_FILE_DEFAULT, help=f"Marker file path (default: {MARKER_FILE_DEFAULT}).")
+    parser.add_argument(
+        "--sections",
+        type=str,
+        default=None,
+        help="Optional comma-separated section names to seed (e.g. 'main sports' or 'main sports,other leagues').",
+    )
     args = parser.parse_args()
+
+    allowed_sections = (
+        [s.strip().lower() for s in args.sections.split(",") if s.strip()]
+        if args.sections
+        else None
+    )
 
     sys.exit(
         bootstrap_tabs(
@@ -661,6 +693,7 @@ def main():
             force=args.force,
             check_marker=args.check_marker,
             marker_file=args.marker_file,
+            allowed_sections=allowed_sections,
         )
     )
 
