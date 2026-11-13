@@ -2654,6 +2654,13 @@ def check_and_send_live_betting_opportunity_alert(
 
     now_ts = time.time()
     if sport_up == "NBA":
+        h_sc = result.get("home_score")
+        a_sc = result.get("away_score")
+        try:
+            if h_sc is not None and a_sc is not None and abs(float(h_sc) - float(a_sc)) < 14.0:
+                return False
+        except (TypeError, ValueError):
+            pass
         if (now_ts - _INFORMED_SCANNER_LAST_RUN["NBA"]) < 45.0:
             return False
         _INFORMED_SCANNER_LAST_RUN["NBA"] = now_ts
