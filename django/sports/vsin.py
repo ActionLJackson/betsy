@@ -2258,6 +2258,8 @@ def deduplicate_temp_picks(cursor):
         cursor.execute("SELECT mid, vsingameid, expert_name, pick_text FROM temp.picks WHERE pick_text IS NOT NULL AND pick_text != ''")
         all_rows = cursor.fetchall()
         for row_mid, vs_id, exp_name, p_text in all_rows:
+            if (vs_id or "").startswith(("JD_", "SIC_", "CHAO_")):
+                continue
             canon = pick_mid(vs_id or "", exp_name or "", p_text or "")
             if canon and canon != row_mid and canon not in existing_mids:
                 cursor.execute("UPDATE temp.picks SET mid = %s WHERE mid = %s", (canon, row_mid))

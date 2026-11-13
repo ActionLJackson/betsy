@@ -54,8 +54,44 @@ DEFAULT_CHANNEL = "vsin-nhl-ai-sorted"
 VSIN_AI_SORTED_CHANNEL_ID = "C0C5KRJ2SGK"
 BETSY_CHANNEL = "betsy"
 STATE_FILE = REPO_DIR / "sent_jd_pick_alerts.json"
-BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://betsy.vegas").rstrip("/")
+BASE_WEB_URL = os.environ.get("BETSY_BASE_URL", "https://betsy.gpt-bet.com").rstrip("/")
 
+
+# Complete 32-team NHL city/nickname/abbreviation aliases (including Utah Mammoth)
+NHL_TEAM_ALIASES: dict[str, list[str]] = {
+    "ANA": ["anaheim", "ducks", "anaheim ducks", "ana"],
+    "BOS": ["boston", "bruins", "boston bruins", "b's", "b’s", "bos"],
+    "BUF": ["buffalo", "sabres", "buffalo sabres", "buf"],
+    "CAR": ["carolina", "hurricanes", "carolina hurricanes", "canes", "car"],
+    "CBJ": ["columbus", "blue jackets", "columbus blue jackets", "jackets", "cbj"],
+    "CGY": ["calgary", "flames", "calgary flames", "cgy"],
+    "CHI": ["chicago", "blackhawks", "chicago blackhawks", "hawks", "chi"],
+    "COL": ["colorado", "avalanche", "colorado avalanche", "avs", "col"],
+    "DAL": ["dallas", "stars", "dallas stars", "dal"],
+    "DET": ["detroit", "red wings", "detroit red wings", "redwings", "wings", "det"],
+    "EDM": ["edmonton", "oilers", "edmonton oilers", "edm"],
+    "FLA": ["florida", "panthers", "florida panthers", "cats", "fla"],
+    "LAK": ["los angeles kings", "la kings", "los angeles", "kings", "lak"],
+    "MIN": ["minnesota", "wild", "minnesota wild", "minn", "min"],
+    "MTL": ["montreal", "canadiens", "montreal canadiens", "habs", "mtl"],
+    "NJD": ["new jersey", "devils", "new jersey devils", "njd", "nj"],
+    "NSH": ["nashville", "predators", "nashville predators", "preds", "nsh"],
+    "NYI": ["new york islanders", "ny islanders", "islanders", "isles", "nyi"],
+    "NYR": ["new york rangers", "ny rangers", "rangers", "nyr"],
+    "OTT": ["ottawa", "senators", "ottawa senators", "sens", "ott"],
+    "PHI": ["philadelphia", "flyers", "philadelphia flyers", "philly", "phi"],
+    "PIT": ["pittsburgh", "penguins", "pittsburgh penguins", "pens", "pit"],
+    "SEA": ["seattle", "kraken", "seattle kraken", "sea"],
+    "SJS": ["san jose", "sharks", "san jose sharks", "sjs"],
+    "STL": ["st. louis", "st louis", "blues", "st. louis blues", "stl"],
+    "TBL": ["tampa bay", "tampa", "lightning", "tampa bay lightning", "bolts", "tbl", "tb", "tam"],
+    "TOR": ["toronto", "maple leafs", "toronto maple leafs", "leafs", "tor"],
+    "UTA": ["utah", "mammoth", "utah mammoth", "utah hc", "utah hockey club", "uta"],
+    "VAN": ["vancouver", "canucks", "vancouver canucks", "nucks", "van"],
+    "VGK": ["vegas", "golden knights", "vegas golden knights", "knights", "vgk", "veg"],
+    "WPG": ["winnipeg", "jets", "winnipeg jets", "wpg"],
+    "WSH": ["washington", "capitals", "washington capitals", "caps", "wsh", "was"],
+}
 
 # Known NHL star/skater team mapping for player prop game resolution when team isn't in the pick line
 NHL_PLAYER_TEAM_HINTS = {
@@ -74,11 +110,70 @@ NHL_PLAYER_TEAM_HINTS = {
     "tage thompson": ["Buffalo", "Sabres"],
     "rasmus dahlin": ["Buffalo", "Sabres"],
     "brady tkachuk": ["Ottawa", "Senators"],
+    "tim stutzle": ["Ottawa", "Senators"],
+    "jake sanderson": ["Ottawa", "Senators"],
     "matthew tkachuk": ["Florida", "Panthers"],
     "aleksander barkov": ["Florida", "Panthers"],
     "jared mccann": ["Seattle", "Kraken"],
     "matty beniers": ["Seattle", "Kraken"],
     "nazem kadri": ["Calgary", "Flames"],
+    "joel farabee": ["Calgary", "Philadelphia", "Flames", "Flyers"],
+    "matt coronato": ["Calgary", "Flames"],
+    "coronato": ["Calgary", "Flames"],
+    "ryan leonard": ["Washington", "Capitals"],
+    "alex ovechkin": ["Washington", "Capitals"],
+    "quinn hughes": ["Minnesota", "Vancouver", "Wild", "Canucks"],
+    "kirill kaprizov": ["Minnesota", "Wild"],
+    "kaprizov": ["Minnesota", "Wild"],
+    "matt boldy": ["Minnesota", "Wild"],
+    "cole caufield": ["Montreal", "Canadiens"],
+    "caufield": ["Montreal", "Canadiens"],
+    "nick suzuki": ["Montreal", "Canadiens"],
+    "lane hutson": ["Montreal", "Canadiens"],
+    "david pastrnak": ["Boston", "Bruins"],
+    "pastrnak": ["Boston", "Bruins"],
+    "connor mcdavid": ["Edmonton", "Oilers"],
+    "mcdavid": ["Edmonton", "Oilers"],
+    "leon draisaitl": ["Edmonton", "Oilers"],
+    "draisaitl": ["Edmonton", "Oilers"],
+    "evan bouchard": ["Edmonton", "Oilers"],
+    "nathan mackinnon": ["Colorado", "Avalanche"],
+    "mackinnon": ["Colorado", "Avalanche"],
+    "cale makar": ["Colorado", "Avalanche"],
+    "artturi lehkonen": ["Colorado", "Avalanche"],
+    "auston matthews": ["Toronto", "Maple Leafs"],
+    "william nylander": ["Toronto", "Maple Leafs"],
+    "matthew knies": ["Toronto", "Maple Leafs"],
+    "jack hughes": ["New Jersey", "Devils"],
+    "jesper bratt": ["New Jersey", "Devils"],
+    "nico hischier": ["New Jersey", "Devils"],
+    "pavel buchnevich": ["St. Louis", "Blues"],
+    "buchnevich": ["St. Louis", "Blues"],
+    "robert thomas": ["St. Louis", "Blues"],
+    "clayton keller": ["Utah", "Mammoth"],
+    "nick schmaltz": ["Utah", "Mammoth"],
+    "josh doan": ["Utah", "Buffalo", "Mammoth", "Sabres"],
+    "jackson lacombe": ["Anaheim", "Ducks"],
+    "lacombe": ["Anaheim", "Ducks"],
+    "cutter gauthier": ["Anaheim", "Ducks"],
+    "leo carlsson": ["Anaheim", "Ducks"],
+    "nikita kucherov": ["Tampa Bay", "Lightning"],
+    "kucherov": ["Tampa Bay", "Lightning"],
+    "brayden point": ["Tampa Bay", "Lightning"],
+    "jake guentzel": ["Tampa Bay", "Lightning"],
+    "kyle connor": ["Winnipeg", "Jets"],
+    "mark scheifele": ["Winnipeg", "Jets"],
+    "gabriel vilardi": ["Winnipeg", "Jets"],
+    "neal pionk": ["Winnipeg", "Jets"],
+    "filip forsberg": ["Nashville", "Predators"],
+    "zach werenski": ["Columbus", "Blue Jackets"],
+    "kent johnson": ["Columbus", "Blue Jackets"],
+    "brock boeser": ["Vancouver", "Canucks"],
+    "elias pettersson": ["Vancouver", "Canucks"],
+    "travis konecny": ["Philadelphia", "Flyers"],
+    "matvei michkov": ["Philadelphia", "Flyers"],
+    "owen tippett": ["Philadelphia", "Flyers"],
+    "alexis lafreniere": ["NY Rangers", "Rangers"],
 }
 
 
@@ -221,6 +316,136 @@ def get_latest_blog_url(driver):
         return None
 
 
+_UNICODE_FRACTIONS: dict[str, float] = {
+    "½": 0.5,
+    "¼": 0.25,
+    "¾": 0.75,
+    "⅓": 1.0 / 3.0,
+    "⅔": 2.0 / 3.0,
+    "⅛": 0.125,
+    "⅜": 0.375,
+    "⅝": 0.625,
+    "⅞": 0.875,
+}
+
+# Matches any integer, decimal, mixed fraction (`1½`, `1 ½`, `1 1/2`), or pure fraction (`½`, `1/2`, `.25`)
+_JD_AMOUNT_PATTERN = (
+    r"(?:\d+\s*[½¼¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|\.\d+|[½¼¾⅓⅔⅛⅜⅝⅞])"
+)
+
+_JD_DASH_UNIT_RE = re.compile(
+    rf"[–—―\-]\s*({_JD_AMOUNT_PATTERN})\s*(?:units?|u)\b(.*)$",
+    re.IGNORECASE,
+)
+_JD_PAREN_UNIT_RE = re.compile(
+    rf"\(\s*(?:[+-]\d{{3,4}}\s*,\s*)?({_JD_AMOUNT_PATTERN})\s*(?:units?|u)\s*\)\s*$",
+    re.IGNORECASE,
+)
+_JD_TRAILING_UNIT_RE = re.compile(
+    rf"(?<=\))\s*({_JD_AMOUNT_PATTERN})\s*(?:units?|u)\b(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _parse_amount_token(raw_amt: str) -> float | None:
+    if not raw_amt:
+        return None
+    s = raw_amt.strip()
+    if s in _UNICODE_FRACTIONS:
+        return round(_UNICODE_FRACTIONS[s], 4)
+    for uf, val in _UNICODE_FRACTIONS.items():
+        if uf in s:
+            whole_str = s.replace(uf, "").strip()
+            whole = float(whole_str) if whole_str else 0.0
+            return round(whole + val, 4)
+    m_mixed = re.match(r"^(\d+)\s+(\d+)/(\d+)$", s)
+    if m_mixed and int(m_mixed.group(3)) != 0:
+        return round(float(m_mixed.group(1)) + float(m_mixed.group(2)) / float(m_mixed.group(3)), 4)
+    m_frac = re.match(r"^(\d+)/(\d+)$", s)
+    if m_frac and int(m_frac.group(2)) != 0:
+        return round(float(m_frac.group(1)) / float(m_frac.group(2)), 4)
+    try:
+        if s.startswith("."):
+            s = "0" + s
+        return round(float(s), 4)
+    except ValueError:
+        return None
+
+
+def _clean_html_entities(text: str) -> str:
+    if not text:
+        return ""
+    return (
+        text.replace("&#8211;", "–")
+        .replace("&#8212;", "—")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—")
+        .replace("&nbsp;", " ")
+        .replace("\xa0", " ")
+    )
+
+
+def parse_jd_unit_marker(text: str) -> tuple[float | None, str, str]:
+    """
+    Detects JD's unit bet sizing marker in `text` across all formats:
+    - `– 1 unit`, `– 1.5 units`, `– 2 units`, `– 4 units`
+    - `– 1½ units`, `– 1 ½ units`, `– 1¼ units`, `– 2½ units`, `– 1 1/2 units`
+    - `– ½ unit`, `– ¼ unit`, `– .10 units`
+    - `— 2 units` (em-dash), `(2 units)`, `(+140, 1.5u)`, `(+140) 2u`
+    - Inline trailing notes after units (`Flames TT Over 3.5 (+108) – 1 unit —Ducks given up 4+...`).
+    Returns `(units_float_or_None, core_play_without_units, trailing_note)`.
+    """
+    clean = _clean_html_entities(text or "").strip()
+    if not clean:
+        return None, "", ""
+
+    for rx in (_JD_DASH_UNIT_RE, _JD_TRAILING_UNIT_RE):
+        m = rx.search(clean)
+        if m:
+            val = _parse_amount_token(m.group(1))
+            if val is not None and 0.0 < val <= 25.0:
+                before = clean[: m.start()].strip()
+                before = re.sub(r"\s*[–—―\-]\s*$", "", before).strip()
+                after = re.sub(r"^[\s–—―\-:;,.]+", "", (m.group(2) or "")).strip()
+                return val, before, after
+
+    m_p = _JD_PAREN_UNIT_RE.search(clean)
+    if m_p:
+        val = _parse_amount_token(m_p.group(1))
+        if val is not None and 0.0 < val <= 25.0:
+            # Preserve American odds if written as `(+140, 0.5u)`
+            m_odds_inside = re.search(r"\(\s*([+-]\d{3,4})\s*,", m_p.group(0))
+            before = clean[: m_p.start()].strip()
+            if m_odds_inside:
+                before = f"{before} ({m_odds_inside.group(1)})".strip()
+            return val, before, ""
+
+    return None, clean, ""
+
+
+def extract_jd_units(pick_text: str, extra_meta: dict | None = None, default: float = 1.0) -> float:
+    """
+    Extracts JD's unit stake from `extra_meta['units']` or bracketed tags in `pick_text`
+    (`[4u Play]`, `[4u SOG Parlay]`, `[2u Play]`, `[2u SOG Parlay]`, `[1.5u Play]`, `[1.25u]`, `[1u]`).
+    """
+    if extra_meta and extra_meta.get("units") is not None:
+        try:
+            return float(extra_meta["units"])
+        except (TypeError, ValueError):
+            pass
+    pt = pick_text or ""
+    m_br = re.search(r"\[[^\]]*?(\d+(?:\.\d+)?)u\b", pt, re.IGNORECASE)
+    if m_br:
+        try:
+            return float(m_br.group(1))
+        except ValueError:
+            pass
+    u_parsed, _, _ = parse_jd_unit_marker(pt)
+    if u_parsed is not None:
+        return u_parsed
+    return default
+
+
 def extract_picks(driver, include_commentary=True):
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
@@ -228,22 +453,37 @@ def extract_picks(driver, include_commentary=True):
 
     content_output = []
     WebDriverWait(driver, 30).until(EC.presence_of_element_located((By.CLASS_NAME, "td-post-sharing-bottom")))
-    elements = driver.find_elements(By.CSS_SELECTOR, ".td-post-content p, .td-post-content li")
+    elements = driver.find_elements(
+        By.CSS_SELECTOR,
+        ".td-post-content h2, .td-post-content h3, .td-post-content h4, .td-post-content p, .td-post-content li",
+    )
     if not elements:
         elements = driver.find_elements(By.TAG_NAME, "p")
     for el in elements:
-        text = (el.text or "").strip()
+        text = _clean_html_entities(el.text or "").strip()
         if not text:
             continue
         lower_text = text.lower()
         tag = (el.tag_name or "p").lower()
+        if tag in ("h2", "h3", "h4"):
+            if " at " in lower_text or " vs" in lower_text:
+                content_output.append(f"_Matchup:_ {text}")
+            elif include_commentary and not text.startswith("VSiN"):
+                content_output.append(f"_Commentary:_ {text}")
+            continue
+
+        has_unit_marker = any(
+            parse_jd_unit_marker(sub_ln.strip())[0] is not None
+            for sub_ln in text.splitlines()
+            if sub_ln.strip()
+        )
         is_pick_item = (
             tag == "li"
             or "predictions and best bets" in lower_text
             or "predictions & best bets" in lower_text
             or "expert picks" in lower_text
             or lower_text.startswith("best bets")
-            or bool(re.search(r"[–\-]\s*(?:\d+(?:\.\d+)?|[½¼¾])\s*units?\b", lower_text))
+            or has_unit_marker
         )
         if is_pick_item:
             content_output.append(f"*PICKS:* {text}")
@@ -254,8 +494,121 @@ def extract_picks(driver, include_commentary=True):
 
 
 # ---------------------------------------------------------------------------
-# Parsing JD's 1+ Unit Plays, Props, 3-Star Plays & 2-Unit SOG Parlays
+# Parsing JD's 1+ Unit Plays, Props, 3-Star Plays, SOG Parlays & <1u Sprinkles
 # ---------------------------------------------------------------------------
+
+def _get_nhl_aliases_for_team(team_name: str) -> list[str]:
+    low = (team_name or "").strip().lower()
+    if not low:
+        return []
+    out = {low}
+    for code, aliases in NHL_TEAM_ALIASES.items():
+        if low == code.lower() or any(low == a or a in low or low in a for a in aliases if len(a) >= 4):
+            out.update(aliases)
+            out.add(code.lower())
+    return sorted(out, key=len, reverse=True)
+
+
+def _matches_any_nhl_team(text: str) -> bool:
+    low = re.sub(r"\([^)]*\)", "", (text or "").lower()).strip()
+    if not low:
+        return False
+    for aliases in NHL_TEAM_ALIASES.values():
+        for a in aliases:
+            if len(a) >= 4 and re.search(rf"\b{re.escape(a)}\b", low):
+                return True
+    return False
+
+
+_MATCHUP_HEADER_RE = re.compile(
+    r"^(?:_Matchup:_\s*|_Commentary:_\s*)?"
+    r"(?:"
+    r"([A-Za-z .'\-]+?)\s*\([+-]\d+\)\s+(?:at|vs\.?)\s+([A-Za-z .'\-]+?)\s*\([+-]\d+\)"
+    r"|([A-Za-z .'\-]+?\s+(?:vs\.?|at)\s+[A-Za-z .'\-]+?)\s*[–—\-]\s*(?:Total|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?)"
+    r")",
+    re.IGNORECASE,
+)
+_PLAIN_MATCHUP_RE = re.compile(
+    r"^(?:_Matchup:_\s*|_Commentary:_\s*)?([A-Za-z .'\-]{3,35}?)\s+(?:at|vs\.?)\s+([A-Za-z .'\-]{3,35}?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _extract_matchup_header(line: str) -> str | None:
+    clean = _clean_html_entities(line or "").strip()
+    if not clean or clean.startswith("*PICKS:*"):
+        return None
+    if parse_jd_unit_marker(clean)[0] is not None:
+        return None
+    m_hdr = _MATCHUP_HEADER_RE.search(clean)
+    if m_hdr:
+        if m_hdr.group(1) and m_hdr.group(2):
+            return f"{m_hdr.group(1).strip()} at {m_hdr.group(2).strip()}"
+        return re.sub(r"^(?:_Matchup:_|_Commentary:_)\s*", "", m_hdr.group(3) or "").strip()
+
+    if len(clean) <= 95:
+        m_plain = _PLAIN_MATCHUP_RE.match(clean)
+        if m_plain:
+            side_a = m_plain.group(1).strip()
+            side_b = m_plain.group(2).strip()
+            if _matches_any_nhl_team(side_a) and _matches_any_nhl_team(side_b):
+                return f"{side_a} at {side_b}"
+    return None
+
+
+def _normalize_jd_leg(leg: str) -> str:
+    s = leg.lower().replace("½", ".5").replace("¼", ".25").replace("¾", ".75")
+    # Remove trailing American odds or non-odds parenthesized team hints like `(Washington)`, `(Minn)`
+    s = re.sub(r"\(\s*[+-]?\d+(?:/\d+)?\s*\)", " ", s)
+    s = re.sub(r"\(\s*[a-z .'\-]+\s*\)", " ", s)
+    s = re.sub(r"\bshots\s+on\s+goal\b|\bshots\b", "sog", s)
+    s = re.sub(r"\bmoney\s+line\b", "ml", s)
+    s = re.sub(r"\bassists\b", "assist", s)
+    s = re.sub(r"\bpoints\b", "point", s)
+    s = re.sub(r"\bgoals\b", "goal", s)
+    s = re.sub(r"(?<!\d)(?<!\+)\b(assist|point)\b", r"1+ \1", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    # Canonicalize `<First> <Last> <N+ stat>` -> `<last> <N+ stat>` so `Leonard 2+ SOG` == `Ryan Leonard 2+ SOG`
+    m_skater = re.match(r"^([a-z.'\-]+(?:\s+[a-z.'\-]+)+?)\s+(\d+\+\s*(?:sog|assist|point|goal).*)$", s)
+    if m_skater:
+        name_part = m_skater.group(1).strip()
+        if not _matches_any_nhl_team(name_part) and " and " not in name_part:
+            last_tok = name_part.split()[-1]
+            s = f"{last_tok} {m_skater.group(2).strip()}"
+    return s
+
+
+def _normalize_jd_play_key(core_play: str, current_matchup: str = "") -> str:
+    base = _clean_html_entities(core_play or "").strip()
+    if "/" in base and not re.search(r"\b1st\s+goal/1st\s+period\b", base, re.IGNORECASE):
+        raw_legs = [lg.strip() for lg in base.split("/") if lg.strip()]
+        if len(raw_legs) >= 2:
+            norm_legs = sorted(_normalize_jd_leg(lg) for lg in raw_legs)
+            return " // ".join(norm_legs)
+
+    norm_single = _normalize_jd_leg(base)
+    # Disambiguate bare game/period totals (`Over 6 (-120)`, `1st period Over 1.5`) across different games
+    if current_matchup and re.match(
+        r"^(?:(?:1st|first|2nd|second|3rd|third)[-\s]+period\s+)?(?:over|under|regulation\s+draw)\b",
+        norm_single,
+        re.IGNORECASE,
+    ):
+        return f"{current_matchup.lower().strip()} :: {norm_single}"
+    return norm_single
+
+
+def _format_jd_unit_tags(units: float, is_three_star: bool, is_sog_parlay: bool) -> list[str]:
+    tags: list[str] = []
+    if is_three_star:
+        tags.append("3 Stars")
+    if is_sog_parlay:
+        tags.append(f"{units:g}u SOG Parlay")
+    elif units > 1.0:
+        tags.append(f"{units:g}u Play")
+    else:
+        tags.append(f"{units:g}u")
+    return tags
+
 
 def extract_injury_notes(commentary: str) -> str:
     """
@@ -271,116 +624,154 @@ def extract_injury_notes(commentary: str) -> str:
         re.IGNORECASE,
     )
     for sent in sentences:
-        clean_s = sent.replace("_Commentary:_", "").strip()
+        clean_s = re.sub(r"^(?:_Commentary:_|_Matchup:_)\s*", "", sent).strip()
         if injury_pattern.search(clean_s):
             notes.append(clean_s)
     return " | ".join(notes[:2])
 
 
-def parse_jd_markdown_picks(md_text: str) -> list[dict]:
+def _parse_all_jd_markdown_entries(md_text: str) -> tuple[list[dict], list[dict]]:
     """
-    Parses JD's markdown article (`todays_splits/jd_picks.md`) and extracts all:
-    - 1+ unit plays and props (`>= 1.0` units),
-    - 3-star plays (`3 star`, `3-star`, `***`),
-    - 2-unit SOG parlays (`2+ shots/... – 2 units`).
-    Deduplicates plays while attaching the matchup header, game commentary, and injury notes.
+    Internal single-pass parser over `jd_picks.md` returning `(official_1u_plus_picks, sub_1u_picks)`.
+    - `official_1u_plus_picks`: ALL plays with `units >= 1.0` (`1u`, `1.25u`, `1.5u`, `2u`, `3u`, `4u`, etc.)
+      plus any 3-star plays.
+    - `sub_1u_picks`: ALL sprinkle plays with `0 < units < 1.0` (`0.5u`, `0.25u`, `0.10u`, `0.75u`)
+      not already in `official_1u_plus_picks`.
     """
     if not md_text:
-        return []
+        return [], []
 
-    raw_lines = [ln.strip() for ln in md_text.splitlines() if ln.strip()]
+    raw_lines = [_clean_html_entities(ln).strip() for ln in md_text.splitlines() if ln.strip()]
     current_matchup = ""
     current_commentary: list[str] = []
     in_picks_block = False
-    extracted_by_key: dict[str, dict] = {}
+    official_by_key: dict[str, dict] = {}
+    sub_1u_by_key: dict[str, dict] = {}
 
-    matchup_re = re.compile(
-        r"(?:_Commentary:_\s*)?(?:([A-Za-z .'\-]+?)\s*\([+-]\d+\)\s+(?:at|vs\.?)\s+([A-Za-z .'\-]+?)\s*\([+-]\d+\)|([A-Za-z .'\-]+?\s+(?:vs\.?|at)\s+[A-Za-z .'\-]+?)\s*[–\-]\s*(?:Total|\d{1,2}(?::\d{2})?\s*[ap]\.?m\.?))",
-        re.IGNORECASE,
-    )
-    units_re = re.compile(r"[–\-]\s*(\d+(?:\.\d+)?)\s*units?\b", re.IGNORECASE)
     stars_re = re.compile(r"(?:\b(\d+)\s*[-\s]?stars?\b|\*{3})", re.IGNORECASE)
 
-    for idx, line in enumerate(raw_lines):
-        m_hdr = matchup_re.search(line)
-        if m_hdr:
-            if m_hdr.group(1) and m_hdr.group(2):
-                current_matchup = f"{m_hdr.group(1).strip()} at {m_hdr.group(2).strip()}"
-            else:
-                current_matchup = re.sub(r"^_Commentary:_\s*", "", m_hdr.group(3) or "").strip()
+    for line in raw_lines:
+        hdr = _extract_matchup_header(line)
+        if hdr:
+            current_matchup = hdr
             current_commentary = [line]
             in_picks_block = False
             continue
 
-        if line.startswith("_Commentary:_") or (not line.startswith("*PICKS:*") and not units_re.search(line) and len(line) > 65):
+        stripped_check = re.sub(r"^(?:\*PICKS:\*|_Commentary:_|_Matchup:_)\s*", "", line).strip()
+        line_units, core_candidate, trailing_note = parse_jd_unit_marker(stripped_check)
+        m_s_probe = stars_re.search(stripped_check)
+        looks_like_pick_with_units = (
+            line_units is not None
+            and len(core_candidate) <= 165
+            and not stripped_check.lower().startswith(("for more pro picks", "who does the betting public", "subscribe to vsin"))
+        )
+
+        if (
+            (line.startswith("_Commentary:_") and not looks_like_pick_with_units)
+            or (not line.startswith("*PICKS:*") and not looks_like_pick_with_units and not m_s_probe and len(line) > 65)
+        ):
             if in_picks_block:
                 current_commentary = []
                 in_picks_block = False
             current_commentary.append(line)
             continue
 
-        # Check if this line is a pick line or inside a *PICKS:* block
         if line.startswith("*PICKS:*"):
             in_picks_block = True
-        clean_line = re.sub(r"^\*PICKS:\*\s*", "", line).strip()
-        if clean_line.lower().startswith("nhl predictions and best bets") or clean_line.lower().startswith("here are tonight"):
+        clean_line = stripped_check
+        low_clean = clean_line.lower()
+        if (
+            low_clean.startswith("nhl predictions and best bets")
+            or low_clean.startswith("nhl predictions & best bets")
+            or low_clean.startswith("here are tonight")
+            or low_clean in ("best bets:", "best bets")
+        ):
             in_picks_block = True
             continue
 
-        m_u = units_re.search(clean_line)
-        m_s = stars_re.search(clean_line)
-        if not m_u and not m_s:
+        m_s = m_s_probe
+        if line_units is None and not m_s:
             continue
 
-        units = float(m_u.group(1)) if m_u else 1.0
-        stars = 3 if (m_s and (m_s.group(0) == "***" or m_s.group(1) == "3")) else (int(m_s.group(1)) if (m_s and m_s.group(1)) else 0)
+        units = line_units if line_units is not None else 1.0
+        stars = (
+            3
+            if (m_s and (m_s.group(0) == "***" or m_s.group(1) == "3"))
+            else (int(m_s.group(1)) if (m_s and m_s.group(1)) else 0)
+        )
+
+        core_play = core_candidate.strip() if line_units is not None else clean_line.strip()
+        core_play = re.sub(r"\s*[–—―\-]\s*$", "", core_play).strip()
+        if not core_play:
+            continue
+
+        # If bare total like `Over 6 (-120)` has no team/player name, attach short matchup label when available
+        if (
+            current_matchup
+            and not _matches_any_nhl_team(core_play)
+            and re.match(
+                r"^(?:(?:1st|first|2nd|second|3rd|third)[-\s]+period\s+)?(?:over|under)\s+\d",
+                core_play,
+                re.IGNORECASE,
+            )
+        ):
+            m_sides = re.split(r"\s+(?:at|vs\.?)\s+", current_matchup, maxsplit=1, flags=re.IGNORECASE)
+            if len(m_sides) == 2:
+                core_play = f"{m_sides[0].strip()}/{m_sides[1].strip()} {core_play}"
 
         is_sog_parlay = bool(
-            "/" in clean_line
-            and re.search(r"\bshots\b|\bsog\b", clean_line, re.IGNORECASE)
-            and units >= 2.0
+            "/" in core_play
+            and re.search(r"\bshots\b|\bsog\b", core_play, re.IGNORECASE)
+            and units >= 1.5
         )
         is_three_star = (stars >= 3) or ("3 star" in clean_line.lower()) or ("3-star" in clean_line.lower())
+        is_qualifying_official = (units >= 1.0) or is_three_star
 
-        # Qualify if >= 1.0 unit OR 3-star play OR 2-unit SOG parlay
-        if units < 1.0 and not is_three_star and not is_sog_parlay:
-            continue
-
-        # Core play text (without trailing `– X units`)
-        core_play = units_re.sub("", clean_line).strip()
-        core_play = re.sub(r"\s*[–\-]\s*$", "", core_play).strip()
-        norm_key = re.sub(r"\s+", " ", core_play.lower().replace("½", ".5"))
-
-        # Classify prop vs game/team play
+        norm_key = _normalize_jd_play_key(core_play, current_matchup=current_matchup)
         lower_core = core_play.lower()
         is_prop = bool(
             is_sog_parlay
-            or re.search(r"\b(?:assist|assists|point|points|shots|sog|saves|goal|goals|blocked|anytime)\b", lower_core)
-        ) and not bool(re.search(r"\bteam\s+total\b|\bgame\s+goal\b", lower_core))
+            or re.search(
+                r"\b(?:assist|assists|point|points|shot|shots|sog|saves|goal|goals|blocked|anytime)\b",
+                lower_core,
+            )
+        ) and not bool(
+            re.search(r"\bteam\s+total\b|\bgame\s+goal\b|\b1st\s+goal/1st\s+period\b|\ball\s+teams\s+to\s+score\b", lower_core)
+        )
 
-        comm_text = " ".join(c.replace("_Commentary:_", "").strip() for c in current_commentary)
+        comm_parts = [re.sub(r"^(?:_Commentary:_|_Matchup:_)\s*", "", c).strip() for c in current_commentary]
+        if trailing_note:
+            comm_parts.append(trailing_note)
+        comm_text = " ".join(p for p in comm_parts if p)
         inj_note = extract_injury_notes(comm_text)
 
-        if norm_key in extracted_by_key:
-            existing = extracted_by_key[norm_key]
+        target_dict = official_by_key if is_qualifying_official else sub_1u_by_key
+
+        if norm_key in target_dict:
+            existing = target_dict[norm_key]
             if current_matchup and not existing.get("matchup_hint"):
                 existing["matchup_hint"] = current_matchup
             if comm_text and len(comm_text) > len(existing.get("commentary", "")):
                 existing["commentary"] = comm_text
             if inj_note and not existing.get("injury_note"):
                 existing["injury_note"] = inj_note
+            has_odds_new = bool(re.search(r"\([+-]\d{3,4}\)", core_play))
+            has_odds_old = bool(re.search(r"\([+-]\d{3,4}\)", existing["core_play"]))
+            upgraded_units = units > existing["units"]
+            if upgraded_units or (has_odds_new and not has_odds_old):
+                if has_odds_new or not has_odds_old:
+                    existing["core_play"] = core_play
+                existing["units"] = max(existing["units"], units)
+                existing["is_sog_parlay"] = existing["is_sog_parlay"] or is_sog_parlay
+                existing["is_three_star"] = existing["is_three_star"] or is_three_star
+                tags = _format_jd_unit_tags(
+                    existing["units"], existing["is_three_star"], existing["is_sog_parlay"]
+                )
+                existing["pick_text"] = f"{existing['core_play']} [{', '.join(tags)}]"
         else:
-            tags = []
-            if is_three_star:
-                tags.append("3 Stars")
-            if is_sog_parlay:
-                tags.append("2u SOG Parlay")
-            elif units >= 1.5:
-                tags.append(f"{units:g}u Play")
-            else:
-                tags.append(f"{units:g}u")
-
-            extracted_by_key[norm_key] = {
+            tags = _format_jd_unit_tags(units, is_three_star, is_sog_parlay)
+            target_dict[norm_key] = {
                 "raw_line": clean_line,
                 "core_play": core_play,
                 "pick_text": f"{core_play} [{', '.join(tags)}]",
@@ -394,13 +785,126 @@ def parse_jd_markdown_picks(md_text: str) -> list[dict]:
                 "injury_note": inj_note,
             }
 
-    return list(extracted_by_key.values())
+    # Ensure no sub-1u entry duplicates an official >=1u play
+    for k in list(sub_1u_by_key.keys()):
+        if k in official_by_key:
+            del sub_1u_by_key[k]
+
+    return list(official_by_key.values()), list(sub_1u_by_key.values())
+
+
+def parse_jd_markdown_picks(md_text: str) -> list[dict]:
+    """
+    Parses JD's markdown article (`todays_splits/jd_picks.md`) and extracts ALL qualifying plays:
+    - All 1+ unit plays and props (`>= 1.0` units: `1u`, `1.25u`, `1.5u`, `2u`, `2.5u`, `3u`, `4u`, etc.),
+    - 3-star plays (`3 star`, `3-star`, `***`),
+    - Multi-unit SOG parlays (`2+ shots/... – 2 units`, `4 units`, etc.).
+    Deduplicates plays while attaching the matchup header, game commentary, and injury notes.
+    """
+    official, _ = _parse_all_jd_markdown_entries(md_text)
+    return official
+
+
+def parse_jd_sub_1u_picks(md_text: str) -> list[dict]:
+    """
+    Extracts JD's sub-1-unit (`0 < units < 1.0`, e.g. `0.5u`, `0.25u`, `0.10u`) plays
+    for evaluating Betsy's favorite market-aligned `<1u` sprinkles.
+    """
+    _, sub_1u = _parse_all_jd_markdown_entries(md_text)
+    return sub_1u
+
+
+def resolve_jd_nhl_side(
+    pick_text: str,
+    away_team: str,
+    home_team: str,
+    commentary: str = "",
+) -> str | None:
+    """
+    Determines whether a JD NHL pick or skater prop belongs to `'away'` or `'home'`
+    in `away_team @ home_team` using:
+    1. Direct NHL team/city/nickname aliases in `pick_text` (including `(Minn)`, `(Washington)`, `Habs`, `B's`, `Mammoth`),
+    2. `NHL_PLAYER_TEAM_HINTS` for known NHL skaters,
+    3. JD's own game `commentary` sentences mentioning the skater (both direct affiliation
+       like `"Boston's David Pastrnak"` / `"the Habs Cole Caufield"` AND opponent inversion
+       like `"Robert Thomas has an assist in five of the last six games against Utah"` -> `away`).
+    Returns `'away'`, `'home'`, or `None` if ambiguous.
+    """
+    aw_aliases = _get_nhl_aliases_for_team(away_team)
+    hm_aliases = _get_nhl_aliases_for_team(home_team)
+    if not aw_aliases and not hm_aliases:
+        return None
+
+    clean_pt = re.sub(r"\s*\[.*?\]\s*$", "", pick_text or "").strip().lower()
+
+    def _alias_in_text(aliases: list[str], txt: str) -> bool:
+        for a in aliases:
+            if len(a) <= 2:
+                continue
+            if re.search(rf"(?<![a-z]){re.escape(a)}(?![a-z])", txt):
+                return True
+        return False
+
+    # 1. Direct team mention in pick_text (only if single side mentioned, not `Sharks/Kings Over 6`)
+    aw_in_pt = _alias_in_text(aw_aliases, clean_pt)
+    hm_in_pt = _alias_in_text(hm_aliases, clean_pt)
+    if aw_in_pt and not hm_in_pt:
+        return "away"
+    if hm_in_pt and not aw_in_pt:
+        return "home"
+
+    # 2. Known NHL skater lookup
+    for player_key, team_hints in NHL_PLAYER_TEAM_HINTS.items():
+        if re.search(rf"\b{re.escape(player_key)}\b", clean_pt):
+            th_low = " ".join(team_hints).lower()
+            aw_match = _alias_in_text(aw_aliases, th_low)
+            hm_match = _alias_in_text(hm_aliases, th_low)
+            if aw_match and not hm_match:
+                return "away"
+            if hm_match and not aw_match:
+                return "home"
+
+    # 3. Parse JD's game commentary sentences mentioning the skater's last name
+    if commentary:
+        m_name = re.match(r"^([A-Za-z.'\-]+(?:\s+[A-Za-z.'\-]+)?)", clean_pt)
+        if m_name:
+            cand_tokens = [t.lower() for t in m_name.group(1).split() if len(t) >= 4]
+            last_tok = cand_tokens[-1] if cand_tokens else ""
+            if last_tok and last_tok not in ("over", "under", "first", "period", "team", "total"):
+                opp_prep_re = re.compile(
+                    r"\b(?:against|versus|vs\.?|facing|faced|visits?\s+to|meetings?\s+with)\s+(?:the\s+)?([A-Za-z .'\-]{3,28})",
+                    re.IGNORECASE,
+                )
+                for sent in re.split(r"(?<=[.!?])\s+|\n+", commentary):
+                    s_low = sent.lower()
+                    if last_tok not in s_low:
+                        continue
+                    # Check opponent inversion (`against Utah`, `versus Boston`, `faced the Canadiens`)
+                    for m_opp in opp_prep_re.finditer(s_low):
+                        opp_frag = m_opp.group(1).lower()
+                        opp_is_aw = _alias_in_text(aw_aliases, opp_frag)
+                        opp_is_hm = _alias_in_text(hm_aliases, opp_frag)
+                        if opp_is_hm and not opp_is_aw:
+                            return "away"
+                        if opp_is_aw and not opp_is_hm:
+                            return "home"
+                    # Strip opponent clauses and check direct team mention in same sentence
+                    stripped_sent = opp_prep_re.sub("", s_low)
+                    s_aw = _alias_in_text(aw_aliases, stripped_sent)
+                    s_hm = _alias_in_text(hm_aliases, stripped_sent)
+                    if s_aw and not s_hm:
+                        return "away"
+                    if s_hm and not s_aw:
+                        return "home"
+
+    return None
 
 
 def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -> int | None:
     """
     Resolves `sports.data.id` for a JD NHL pick using:
-    1. Exact `target_date` NHL games in `sports.data` matched against `matchup_hint`, `NHL_PLAYER_TEAM_HINTS`, or `core_play`,
+    1. Exact `target_date` NHL games in `sports.data` matched against `matchup_hint`,
+       parenthesized team hints `(Washington)` / `(Minn)`, `NHL_TEAM_ALIASES`, `NHL_PLAYER_TEAM_HINTS`, or `core_play`,
     2. `sicscore_picks.resolve_game_link` fallback.
     """
     from sicscore_picks import resolve_game_link
@@ -408,6 +912,13 @@ def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -
     core_play = pick_info.get("core_play") or ""
     matchup_hint = pick_info.get("matchup_hint") or ""
     lower_play = core_play.lower()
+
+    def _game_matches_text(aw: str, hm: str, txt: str) -> bool:
+        t_low = (txt or "").lower()
+        for alias in _get_nhl_aliases_for_team(aw) + _get_nhl_aliases_for_team(hm):
+            if len(alias) >= 3 and re.search(rf"(?<![a-z]){re.escape(alias)}(?![a-z])", t_low):
+                return True
+        return False
 
     if target_date:
         cur.execute(
@@ -424,21 +935,20 @@ def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -
         if same_day_games:
             # 1a. Check matchup_hint against same-day games
             if matchup_hint:
-                mh_low = matchup_hint.lower()
                 for gid, aw, hm in same_day_games:
-                    if (aw and aw.lower() in mh_low) or (hm and hm.lower() in mh_low):
+                    if _game_matches_text(aw or "", hm or "", matchup_hint):
                         return gid
-            # 1b. Check NHL_PLAYER_TEAM_HINTS against same-day games
-            for player_key, team_hints in NHL_PLAYER_TEAM_HINTS.items():
-                if player_key in lower_play:
-                    for gid, aw, hm in same_day_games:
-                        g_str = f"{aw} {hm}".lower()
-                        if any(th.lower() in g_str for th in team_hints):
-                            return gid
-            # 1c. Check core_play / commentary against same-day games
+            # 1b. Check explicit team / parenthesized hint in core_play (e.g. `(Washington)`, `(Minn)`, `Blues`)
             for gid, aw, hm in same_day_games:
-                if (aw and aw.lower() in lower_play) or (hm and hm.lower() in lower_play):
+                if _game_matches_text(aw or "", hm or "", lower_play):
                     return gid
+            # 1c. Check NHL_PLAYER_TEAM_HINTS against same-day games
+            for player_key, team_hints in NHL_PLAYER_TEAM_HINTS.items():
+                if re.search(rf"\b{re.escape(player_key)}\b", lower_play):
+                    th_joined = " ".join(team_hints)
+                    for gid, aw, hm in same_day_games:
+                        if _game_matches_text(aw or "", hm or "", th_joined):
+                            return gid
 
     # 2. Try matchup_hint via resolve_game_link
     if matchup_hint:
@@ -448,7 +958,7 @@ def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -
 
     # 3. Check NHL player team hints via resolve_game_link
     for player_key, team_hints in NHL_PLAYER_TEAM_HINTS.items():
-        if player_key in lower_play:
+        if re.search(rf"\b{re.escape(player_key)}\b", lower_play):
             for th in team_hints:
                 sd_id = resolve_game_link(cur, "NHL", th, target_date=target_date)
                 if sd_id and sd_id > 0:
@@ -459,7 +969,7 @@ def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -
     if sd_id and sd_id > 0:
         return sd_id
 
-    # 4. Fallback: query NHL games on target_date
+    # 5. Fallback: query NHL games within +/- 1 day of target_date
     if target_date:
         cur.execute(
             """
@@ -474,9 +984,7 @@ def resolve_jd_game_link(cur, pick_info: dict, target_date: str | None = None) -
         nhl_games = cur.fetchall()
         combined_text = f"{core_play} {matchup_hint} {pick_info.get('commentary', '')}".lower()
         for gid, aw, hm in nhl_games:
-            aw_nick = (aw or "").split()[-1].lower()
-            hm_nick = (hm or "").split()[-1].lower()
-            if (aw_nick and aw_nick in combined_text) or (hm_nick and hm_nick in combined_text):
+            if _game_matches_text(aw or "", hm or "", combined_text):
                 return gid
 
     return None
@@ -489,16 +997,21 @@ def upsert_jd_picks_to_db(
     slack_ts: float | None = None,
 ) -> list[int]:
     """
-    Upserts all of JD's qualifying plays & props into `temp.picks` (`expert_name='Jonathan Davis'`,
+    Upserts all of JD's qualifying 1+ unit plays & props into `temp.picks` (`expert_name='Jonathan Davis'`,
     `sport='NHL'`, linked `sports_data_id`, `slack_message_id`).
+    Reuses existing `mid` when `vsingameid` already exists so `mid` links remain stable.
     """
     upserted_mids: list[int] = []
     for p in parsed_picks:
         sd_id = resolve_jd_game_link(cur, p, target_date=target_date)
         pick_text = p["pick_text"]
-        mid = generate_jd_mid("NHL", p["core_play"], target_date)
-        vsingameid = f"JD_NHL_{target_date.replace('-', '')}_{mid}"
+        gen_mid = generate_jd_mid("NHL", p["core_play"], target_date)
+        vsingameid = f"JD_NHL_{target_date.replace('-', '')}_{gen_mid}"
         is_prop = bool(p["is_prop"])
+
+        cur.execute("SELECT mid FROM temp.picks WHERE vsingameid = %s LIMIT 1", (vsingameid,))
+        existing_row = cur.fetchone()
+        mid = int(existing_row[0]) if existing_row and existing_row[0] is not None else gen_mid
 
         cur.execute(
             """
@@ -508,6 +1021,7 @@ def upsert_jd_picks_to_db(
             )
             VALUES (%s, %s, 'NHL', 'Jonathan Davis', %s, %s, %s, %s)
             ON CONFLICT (mid) DO UPDATE SET
+                vsingameid = COALESCE(NULLIF(temp.picks.vsingameid, ''), EXCLUDED.vsingameid),
                 pick_text = EXCLUDED.pick_text,
                 prop = EXCLUDED.prop,
                 sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
@@ -517,10 +1031,11 @@ def upsert_jd_picks_to_db(
             (mid, vsingameid, pick_text, is_prop, sd_id, slack_ts),
         )
         p["mid"] = mid
+        p["vsingameid"] = vsingameid
         p["sports_data_id"] = sd_id
         upserted_mids.append(mid)
         print(
-            f"[monitor_jd] Upserted JD pick mid={mid} (sports_data_id={sd_id}, prop={is_prop}): "
+            f"[monitor_jd] Upserted JD pick mid={mid} (sports_data_id={sd_id}, units={p.get('units')}, prop={is_prop}): "
             f"{pick_text}"
         )
     return upserted_mids
@@ -643,44 +1158,60 @@ def grade_single_jd_pick(
     base_date = g_date if isinstance(g_date, dt.date) else dt.date.fromisoformat(str(g_date)[:10])
 
     clean = re.sub(r"\s*\[.*?\]\s*$", "", pick_text or "").strip()
-    clean = re.sub(r"\s*[–\-]\s*\d+(?:\.\d+)?\s*units?.*$", "", clean, flags=re.IGNORECASE).strip()
-    clean = re.sub(r"\s*\([+-]?\d+\)\s*$", "", clean).strip()
-    clean = clean.replace("½", ".5")
+    _, clean_no_u, _ = parse_jd_unit_marker(clean)
+    if clean_no_u:
+        clean = clean_no_u
+    clean = re.sub(r"\s*\([+-]?\d+(?:/\d+)?\)\s*$", "", clean).strip()
+    clean = clean.replace("½", ".5").replace("¼", ".25").replace("¾", ".75")
 
-    # 1. Multi-leg SOG / player prop parlay (e.g. "Reinhart 2+ shots/Bedard 2+ shots/Panarin 3+ shots")
-    if "/" in clean and re.search(r"\d+\+\s*shots", clean, re.IGNORECASE):
+    def _strip_team_parens(name_str: str) -> str:
+        return re.sub(r"\s*\([^)]*\)\s*", " ", name_str or "").strip()
+
+    # 1. Multi-leg SOG / player prop parlay (e.g. "Reinhart 2+ shots/Bedard 2+ shots", "Quinn Hughes 1+ assist/Leonard (Washington) 2+ SOG")
+    if "/" in clean and re.search(r"\d+\+\s*(?:shots?(?:\s+on\s+goal)?|sog|points?|assists?|goals?)", clean, re.IGNORECASE):
         legs = [lg.strip() for lg in clean.split("/") if lg.strip()]
         p_stats = _fetch_nhl_player_stats_for_date(base_date)
         if not p_stats:
             return "PENDING", None, "Boxscore pending"
         leg_details = []
         all_won = True
+        all_player_legs = True
         for leg in legs:
-            m_leg = re.match(r"^([A-Za-z.\s'\-]+?)\s+(\d+)\+\s*(shots|points|assists|goals)", leg, re.IGNORECASE)
-            if not m_leg:
-                return "PENDING", None, f"Unparsed leg: {leg}"
+            leg_clean = _strip_team_parens(leg)
+            m_leg = re.match(
+                r"^([A-Za-z.\s'\-]+?)\s+(?:(\d+)\+\s*)?(shots?(?:\s+on\s+goal)?|sog|points?|assists?|goals?)\b",
+                leg_clean,
+                re.IGNORECASE,
+            )
+            if not m_leg or " and " in m_leg.group(1).lower():
+                all_player_legs = False
+                break
             p_name = _norm_player_name(m_leg.group(1))
-            req_val = int(m_leg.group(2))
+            req_val = int(m_leg.group(2)) if m_leg.group(2) else 1
             stat_k = m_leg.group(3).lower()
             rec = p_stats.get(p_name)
             if not rec:
-                # Substring fallback
                 rec = next((v for k, v in p_stats.items() if p_name in k or k in p_name), None)
             if not rec:
                 return "PENDING", None, f"{m_leg.group(1)} not found"
-            actual = rec["S"] if "shot" in stat_k else (rec["PTS"] if "point" in stat_k else (rec["A"] if "assist" in stat_k else rec["G"]))
+            actual = (
+                rec["S"]
+                if ("shot" in stat_k or "sog" in stat_k)
+                else (rec["PTS"] if "point" in stat_k else (rec["A"] if "assist" in stat_k else rec["G"]))
+            )
             leg_ok = actual >= req_val
             if not leg_ok:
                 all_won = False
             leg_details.append(f"{m_leg.group(1).strip()} {actual:.0f}/{req_val}+")
-        return ("WIN" if all_won else "LOSS"), all_won, ", ".join(leg_details)
+        if all_player_legs and leg_details:
+            return ("WIN" if all_won else "LOSS"), all_won, ", ".join(leg_details)
 
     # 2. Combo Team Total + 1st 10 min goal parlay (e.g. "Sabres TT Over 3.5/Kraken game Goal 1st 10 mins")
     if "/" in clean and ("tt" in clean.lower() or "team total" in clean.lower()):
         legs = [lg.strip() for lg in clean.split("/") if lg.strip()]
         m_tt = re.search(r"^(.+?)\s+(?:TT|Team\s+Total)\s+(Over|Under|O|U)\s*(\d+(?:\.\d+)?)", legs[0], re.IGNORECASE)
         if m_tt:
-            side = _match_team_side(m_tt.group(1), away_team, home_team)
+            side = resolve_jd_nhl_side(m_tt.group(1), away_team, home_team) or _match_team_side(m_tt.group(1), away_team, home_team)
             ou = m_tt.group(2)[0].upper()
             line = float(m_tt.group(3))
             tm_sc = a_sc if side == "away" else h_sc
@@ -704,7 +1235,7 @@ def grade_single_jd_pick(
         re.IGNORECASE,
     )
     if m_tt_jd:
-        side = _match_team_side(m_tt_jd.group(1), away_team, home_team)
+        side = resolve_jd_nhl_side(m_tt_jd.group(1), away_team, home_team) or _match_team_side(m_tt_jd.group(1), away_team, home_team)
         ou = m_tt_jd.group(2)[0].upper()
         line = float(m_tt_jd.group(3))
         tm_sc = a_sc if side == "away" else h_sc
@@ -715,7 +1246,7 @@ def grade_single_jd_pick(
 
     # 4. Game Total (e.g. "Sharks/Kings Over 6")
     m_gt_jd = re.search(r"\b(Over|Under|O|U)\s*(\d+(?:\.\d+)?)\s*$", clean, re.IGNORECASE)
-    if m_gt_jd and not is_prop:
+    if m_gt_jd and not is_prop and "period" not in clean.lower():
         ou = m_gt_jd.group(1)[0].upper()
         line = float(m_gt_jd.group(2))
         tot = a_sc + h_sc
@@ -724,23 +1255,52 @@ def grade_single_jd_pick(
         win = (tot > line) if ou == "O" else (tot < line)
         return ("WIN" if win else "LOSS"), win, f"{a_sc:.0f}-{h_sc:.0f} (Tot {tot:.0f})"
 
-    # 5. Single NHL Player Prop (e.g. "Seth Jones Over .5 assist" or "Macklin Celebrini 2+ points")
-    if is_prop:
+    # 5. Single NHL Player Prop (e.g. "Seth Jones Over .5 assist", "David Pastrnak 1+ assist", "Cole Caufield anytime goal")
+    if is_prop and "/" not in clean:
         p_stats = _fetch_nhl_player_stats_for_date(base_date)
-        m_plus = re.match(r"^([A-Za-z.\s'\-]+?)\s+(\d+)\+\s*(points|assists|shots|goals)", clean, re.IGNORECASE)
+        clean_skater = _strip_team_parens(clean)
+
+        m_atg = re.match(r"^([A-Za-z.\s'\-]+?)\s+anytime\s+goal\b", clean_skater, re.IGNORECASE)
+        if m_atg and p_stats:
+            p_norm = _norm_player_name(m_atg.group(1))
+            rec = p_stats.get(p_norm) or next((v for k, v in p_stats.items() if p_norm in k or k in p_norm), None)
+            if rec:
+                actual = rec["G"]
+                win = actual >= 1
+                return ("WIN" if win else "LOSS"), win, f"{actual:.0f} G"
+
+        m_plus = re.match(
+            r"^([A-Za-z.\s'\-]+?)\s+(?:(\d+)\+\s*)(points?|assists?|shots?(?:\s+on\s+goal)?|sog|goals?)\b",
+            clean_skater,
+            re.IGNORECASE,
+        )
+        if not m_plus:
+            m_bare = re.match(r"^([A-Za-z.\s'\-]+?)\s+(assist|point)\s*$", clean_skater, re.IGNORECASE)
+            if m_bare:
+                p_norm = _norm_player_name(m_bare.group(1))
+                stat_k = m_bare.group(2).lower()
+                rec = (p_stats.get(p_norm) or next((v for k, v in p_stats.items() if p_norm in k or k in p_norm), None)) if p_stats else None
+                if rec:
+                    actual = rec["A"] if "assist" in stat_k else rec["PTS"]
+                    win = actual >= 1
+                    return ("WIN" if win else "LOSS"), win, f"{actual:.0f} {stat_k.upper()}"
         if m_plus and p_stats:
             p_norm = _norm_player_name(m_plus.group(1))
             req_val = int(m_plus.group(2))
             stat_k = m_plus.group(3).lower()
             rec = p_stats.get(p_norm) or next((v for k, v in p_stats.items() if p_norm in k or k in p_norm), None)
             if rec:
-                actual = rec["PTS"] if "point" in stat_k else (rec["A"] if "assist" in stat_k else (rec["S"] if "shot" in stat_k else rec["G"]))
+                actual = (
+                    rec["PTS"]
+                    if "point" in stat_k
+                    else (rec["A"] if "assist" in stat_k else (rec["S"] if ("shot" in stat_k or "sog" in stat_k) else rec["G"]))
+                )
                 win = actual >= req_val
-                return ("WIN" if win else "LOSS"), win, f"{actual:.0f} {stat_k.upper()}"
+                return ("WIN" if win else "LOSS"), win, f"{actual:.0f} {stat_k.split()[0].upper()}"
 
         m_ou = re.match(
-            r"^([A-Za-z.\s'\-]+?)(?:\s*\([^)]+\))?\s+(Over|Under|O|U)\s*(\d+(?:\.\d+)?|\.\d+)\s*(assist|assists|point|points|shot|shots|goal|goals)",
-            clean,
+            r"^([A-Za-z.\s'\-]+?)\s+(Over|Under|O|U)\s*(\d+(?:\.\d+)?|\.\d+)\s*(assist|assists|point|points|shot|shots|sog|goal|goals)",
+            clean_skater,
             re.IGNORECASE,
         )
         if m_ou and p_stats:
@@ -750,7 +1310,11 @@ def grade_single_jd_pick(
             stat_k = m_ou.group(4).lower()
             rec = p_stats.get(p_norm) or next((v for k, v in p_stats.items() if p_norm in k or k in p_norm), None)
             if rec:
-                actual = rec["A"] if "assist" in stat_k else (rec["PTS"] if "point" in stat_k else (rec["S"] if "shot" in stat_k else rec["G"]))
+                actual = (
+                    rec["A"]
+                    if "assist" in stat_k
+                    else (rec["PTS"] if "point" in stat_k else (rec["S"] if ("shot" in stat_k or "sog" in stat_k) else rec["G"]))
+                )
                 if actual == line:
                     return "PUSH", None, f"{actual:.0f} {stat_k.upper()}"
                 win = (actual > line) if ou == "O" else (actual < line)
@@ -799,7 +1363,7 @@ def grade_jd_picks(cur, lookback_days: int = 14, force: bool = False) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Fetching JD Picks, Other VSiN Cappers in Same Game & Running AI Pipeline
+# Fetching JD Picks, NHL Betsy Alignment & Favorite Sub-1u (<1u) Sprinkles
 # ---------------------------------------------------------------------------
 
 def parse_other_vsin_capper_row(expert_name: str, pick_text: str) -> tuple[str, str]:
@@ -868,9 +1432,15 @@ def fetch_other_vsin_cappers_for_game(cur, sports_data_id: int | None, exclude_m
 
 
 def fetch_jd_picks_with_games(cur, target_date: str | None = None) -> list[dict]:
+    """
+    Fetches ALL qualifying JD picks (`>= 1.0u` & 3-star plays) for `target_date`.
+    Uses a LEFT JOIN on `sports.data` + `vsingameid` date prefix so even multi-game `>1u`
+    parlays or props without a single `sports_data_id` are never excluded.
+    """
     from splits_helper import CONTEXT_COLUMNS, row_to_context
 
     effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    vs_prefix = f"JD_NHL_{effective_date.replace('-', '')}_%"
     cur.execute(
         """
         SELECT p.mid, p.vsingameid, p.sport, p.pick_text, p.prop, p.sports_data_id,
@@ -879,14 +1449,15 @@ def fetch_jd_picks_with_games(cur, target_date: str | None = None) -> list[dict]
                p.prediction_openai_text, p.prediction_gemini_text,
                p.result, p.created_at
         FROM temp.picks p
-        JOIN sports.data d ON p.sports_data_id = d.id
+        LEFT JOIN sports.data d ON p.sports_data_id = d.id
         WHERE p.expert_name IN ('Jonathan Davis', 'JD')
-          AND p.sports_data_id IS NOT NULL
-          AND p.sports_data_id > 0
-          AND d.date::date = %s::date
-        ORDER BY d.date ASC, p.mid ASC
+          AND (
+              (p.sports_data_id IS NOT NULL AND p.sports_data_id > 0 AND d.date::date = %s::date)
+              OR p.vsingameid LIKE %s
+          )
+        ORDER BY COALESCE(d.date, p.created_at) ASC, p.mid ASC
         """,
-        (effective_date,),
+        (effective_date, vs_prefix),
     )
     rows = cur.fetchall()
     cols = [
@@ -900,16 +1471,452 @@ def fetch_jd_picks_with_games(cur, target_date: str | None = None) -> list[dict]
     results = []
     for r in rows:
         item = dict(zip(cols, r))
-        cur.execute(f"SELECT {q_cols} FROM sports.data WHERE id = %s", (item["sports_data_id"],))
-        g_row = cur.fetchone()
-        item["game"] = row_to_context(g_row) if g_row else {}
-        cur.execute("SELECT rot, is_final, status FROM sports.data WHERE id = %s", (item["sports_data_id"],))
-        r_meta = cur.fetchone()
-        item["rot"] = r_meta[0] if r_meta else None
-        item["is_final"] = bool(r_meta[1] or str(r_meta[2] or "").lower() in ("finished", "closed", "final", "complete")) if r_meta else False
-        item["other_vsin_cappers"] = fetch_other_vsin_cappers_for_game(cur, item["sports_data_id"], exclude_mid=item["mid"])
+        sd_id = item.get("sports_data_id")
+        if sd_id and int(sd_id) > 0:
+            cur.execute(f"SELECT {q_cols} FROM sports.data WHERE id = %s", (sd_id,))
+            g_row = cur.fetchone()
+            item["game"] = row_to_context(g_row) if g_row else {}
+            cur.execute("SELECT rot, is_final, status FROM sports.data WHERE id = %s", (sd_id,))
+            r_meta = cur.fetchone()
+            item["rot"] = r_meta[0] if r_meta else None
+            item["is_final"] = (
+                bool(r_meta[1] or str(r_meta[2] or "").lower() in ("finished", "closed", "final", "complete"))
+                if r_meta
+                else False
+            )
+            item["other_vsin_cappers"] = fetch_other_vsin_cappers_for_game(cur, sd_id, exclude_mid=item["mid"])
+        else:
+            item["game"] = {}
+            item["rot"] = None
+            item["is_final"] = False
+            item["other_vsin_cappers"] = []
         results.append(item)
     return results
+
+
+def evaluate_jd_nhl_alignment(pick_item: dict, commentary: str = "") -> dict:
+    """
+    NHL-aware Betsy market & splits alignment evaluator across DraftKings, Circa, Pikkit,
+    SBD, and PlayerProps:
+    - Uses NHL Moneyline (`_ml`) splits as primary for Moneyline plays, Puck Line splits for
+      `+/-1.5` plays, Total (`_t`) splits for Over/Under plays, and Skater Team ML/PL + Game Total
+      for NHL player props (goals, assists, points, SOG).
+    - Computes both alert summary strings (`sharp_dir_summary`, `lm_rlm_summary`, `matches_most`)
+      and a numerical `alignment_score` + concise `blurb_reason` for ranking JD's `<1u` plays.
+    """
+    from splits_helper import inverse_percentage, split_values
+
+    game = pick_item.get("game") or {}
+    pick_text = (pick_item.get("pick_text") or pick_item.get("core_play") or "").strip()
+    clean_pt = re.sub(r"\s*\[.*?\]\s*$", "", pick_text).strip()
+    pt_low = clean_pt.lower()
+    is_prop = bool(pick_item.get("prop") or pick_item.get("is_prop"))
+    away = (game.get("away_team") or "").strip()
+    home = (game.get("home_team") or "").strip()
+
+    if not away or not home:
+        return {
+            "matches_most": False,
+            "alignment_score": 0.0,
+            "sharp_dir_summary": "Multi-game / unlinked NHL market",
+            "lm_rlm_summary": "",
+            "blurb_reason": "",
+        }
+
+    # Away Puck Line (`_dk`), Away Moneyline (`_ml`), and Over Total (`_t`) sources
+    raw_pl_sources = [
+        ("DK", split_values(game.get("tickets_dk"), game.get("cash_dk"))),
+        ("Circa", split_values(game.get("tickets_circa"), game.get("cash_circa"))),
+        ("PK", split_values(inverse_percentage(game.get("tickets_pk")), inverse_percentage(game.get("cash_pk")))),
+        ("SBD", split_values(game.get("tickets_sbd"), game.get("cash_sbd"))),
+        ("PP", split_values(game.get("tickets_pp"), game.get("cash_pp"))),
+    ]
+    raw_ml_sources = [
+        ("DK", split_values(game.get("tickets_dk_ml"), game.get("cash_dk_ml"))),
+        ("Circa", split_values(game.get("tickets_circa_ml"), game.get("cash_circa_ml"))),
+        ("PK", split_values(inverse_percentage(game.get("tickets_pk_ml")), inverse_percentage(game.get("cash_pk_ml")))),
+        ("SBD", split_values(game.get("tickets_sbd_ml"), game.get("cash_sbd_ml"))),
+        ("PP", split_values(game.get("tickets_pp_ml"), game.get("cash_pp_ml"))),
+    ]
+    raw_tot_sources = [
+        ("DK", split_values(game.get("tickets_dk_t"), game.get("cash_dk_t"))),
+        ("Circa", split_values(game.get("tickets_circa_t"), game.get("cash_circa_t"))),
+        ("PK", split_values(game.get("tickets_pk_t"), game.get("cash_pk_t"))),
+        ("SBD", split_values(game.get("tickets_sbd_t"), game.get("cash_sbd_t"))),
+        ("PP", split_values(game.get("tickets_pp_t"), game.get("cash_pp_t"))),
+    ]
+
+    def _stats_for_dir(sources, favor_away_or_over: bool) -> dict:
+        active = []
+        matching = []
+        gaps = []
+        t_list = []
+        for src_name, tup in sources:
+            if tup is None:
+                continue
+            t_raw, c_raw, g_raw = float(tup[0]), float(tup[1]), float(tup[2])
+            if t_raw == 0.0 and c_raw == 0.0:
+                continue
+            # Ignore degenerate 100%/100% 1-ticket Circa placeholders
+            if t_raw in (0.0, 100.0) and c_raw in (0.0, 100.0) and g_raw == 0.0:
+                continue
+            if favor_away_or_over:
+                t_d, c_d, g_d = t_raw, c_raw, g_raw
+            else:
+                t_d, c_d, g_d = 100.0 - t_raw, 100.0 - c_raw, -g_raw
+            active.append((src_name, t_d, c_d, g_d))
+            gaps.append(g_d)
+            t_list.append(t_d)
+            if g_d > 0:
+                matching.append((src_name, t_d, c_d, g_d))
+        matching.sort(key=lambda x: x[3], reverse=True)
+        comb_gap = round(sum(gaps), 1) if gaps else 0.0
+        avg_t = round(sum(t_list) / len(t_list), 1) if t_list else None
+        matches_maj = len(active) > 0 and (
+            (len(matching) > len(active) / 2.0 and comb_gap >= 5.0)
+            or (len(matching) >= 2 and comb_gap >= 15.0)
+            or (len(matching) >= 1 and comb_gap >= 18.0)
+        )
+        return {
+            "active_count": len(active),
+            "match_count": len(matching),
+            "combined_gap": comb_gap,
+            "avg_tickets": avg_t,
+            "matching_details": matching,
+            "top_sources": [f"{n} {g:+.0f}%" for n, _, _, g in matching[:3]],
+            "matches_majority": matches_maj,
+        }
+
+    def _fmt_best_source(st: dict, market_tag: str) -> str:
+        if not st["matching_details"]:
+            return ""
+        if st["match_count"] >= 2 and st["active_count"] >= 2:
+            chips = ", ".join(f"{n} `{g:+.0f}%`" for n, _, _, g in st["matching_details"][:3])
+            return f"*{st['match_count']}/{st['active_count']} {market_tag} sources* ({chips})"
+        n, t_d, c_d, g_d = st["matching_details"][0]
+        book_lbl = "Pikkit" if n == "PK" else n
+        return f"{book_lbl} *{g_d:+.0f}% {market_tag} cash gap* (`{c_d:.0f}%` cash on `{t_d:.0f}%` tix)"
+
+    is_over_total = bool(re.search(r"\b(?:over|o)\s*\d+(?:\.\d+)?", pt_low)) and not bool(
+        re.search(r"\b(?:team\s+total|tt)\b", pt_low)
+    )
+    is_under_total = bool(re.search(r"\b(?:under|u)\s*\d+(?:\.\d+)?", pt_low)) and not bool(
+        re.search(r"\b(?:team\s+total|tt)\b", pt_low)
+    )
+    is_puck_line = bool(re.search(r"[+-]\s*1\.5\b|puck\s+line", pt_low))
+    is_team_total_over = bool(re.search(r"\b(?:team\s+total|tt)\s+(?:over|o)\b", pt_low))
+    is_team_total_under = bool(re.search(r"\b(?:team\s+total|tt)\s+(?:under|u)\b", pt_low))
+
+    side = resolve_jd_nhl_side(clean_pt, away, home, commentary=commentary)
+    lm_sp = game.get("lm_spread_change_pk")
+    lm_ml = game.get("lm_ml_change_pk")
+    lm_tot = game.get("lm_total_change_pk")
+
+    positive_signs: list[str] = []
+    reason_clauses: list[str] = []
+    alignment_score = 0.0
+
+    if not is_prop and (is_over_total or is_under_total):
+        favor_over = is_over_total
+        tot_st = _stats_for_dir(raw_tot_sources, favor_away_or_over=favor_over)
+        dir_word = "OVER" if favor_over else "UNDER"
+        if tot_st["matches_majority"] or tot_st["combined_gap"] >= 10.0:
+            alignment_score += max(0.0, tot_st["combined_gap"]) * 0.45 + tot_st["match_count"] * 4.0
+            src_txt = _fmt_best_source(tot_st, dir_word)
+            if src_txt:
+                reason_clauses.append(src_txt)
+        else:
+            alignment_score += min(0.0, tot_st["combined_gap"]) * 0.35
+
+        if lm_tot is not None:
+            lm_f = float(lm_tot)
+            if (favor_over and lm_f >= 3.0) or (not favor_over and lm_f <= -3.0):
+                alignment_score += min(10.0, abs(lm_f) * 0.4)
+                positive_signs.append(f"Total LM {lm_f:+.1f}% toward {dir_word}")
+                reason_clauses.append(f"`{lm_f:+.1f}%` Total line move")
+                if tot_st["avg_tickets"] is not None and tot_st["avg_tickets"] < 50.0:
+                    alignment_score += 5.0
+                    positive_signs.append(f"Total RLM ({tot_st['avg_tickets']:.0f}% {dir_word} tickets)")
+
+        verdict = "✅ YES" if tot_st["matches_majority"] else "❌ NO"
+        top_s = ", ".join(tot_st["top_sources"]) or "none"
+        sharp_summary = (
+            f"{verdict} — {tot_st['match_count']}/{tot_st['active_count']} sources favor Total {dir_word} "
+            f"(Combined gap: {tot_st['combined_gap']:+.1f}%; {top_s})"
+        )
+        matches_most = tot_st["matches_majority"]
+
+    elif not is_prop and side in ("away", "home") and not is_team_total_over and not is_team_total_under:
+        favor_away = side == "away"
+        team_name = away if favor_away else home
+        ml_st = _stats_for_dir(raw_ml_sources, favor_away_or_over=favor_away)
+        pl_st = _stats_for_dir(raw_pl_sources, favor_away_or_over=favor_away)
+        primary_st = pl_st if (is_puck_line and pl_st["active_count"] > 0) else (ml_st if ml_st["active_count"] > 0 else pl_st)
+        mkt_lbl = "PL" if (primary_st is pl_st and is_puck_line) else "ML"
+
+        if primary_st["matches_majority"] or primary_st["combined_gap"] >= 10.0:
+            alignment_score += max(0.0, primary_st["combined_gap"]) * 0.50 + primary_st["match_count"] * 4.5
+            src_txt = _fmt_best_source(primary_st, f"{team_name} {mkt_lbl}")
+            if src_txt:
+                reason_clauses.append(src_txt)
+        else:
+            alignment_score += min(0.0, primary_st["combined_gap"]) * 0.40
+
+        if lm_ml is not None:
+            ml_f = float(lm_ml)
+            if ((not favor_away and ml_f >= 4.0) or (favor_away and ml_f <= -4.0)):
+                alignment_score += min(12.0, abs(ml_f) * 0.35)
+                positive_signs.append(f"ML LM ({ml_f:+.1f}% toward {team_name})")
+                reason_clauses.append(f"`{ml_f:+.1f}%` ML move toward {team_name}")
+                if primary_st["avg_tickets"] is not None and primary_st["avg_tickets"] < 50.0:
+                    alignment_score += 5.0
+                    positive_signs.append(f"ML RLM ({primary_st['avg_tickets']:.0f}% tickets)")
+        if lm_sp is not None:
+            sp_f = float(lm_sp)
+            if ((not favor_away and sp_f >= 4.0) or (favor_away and sp_f <= -4.0)):
+                positive_signs.append(f"PL LM ({sp_f:+.1f}% toward {team_name})")
+
+        verdict = "✅ YES" if primary_st["matches_majority"] else "❌ NO"
+        top_s = ", ".join(primary_st["top_sources"]) or "none"
+        sharp_summary = (
+            f"{verdict} — {primary_st['match_count']}/{primary_st['active_count']} sources favor {team_name} {mkt_lbl} "
+            f"(Combined gap: {primary_st['combined_gap']:+.1f}%; {top_s})"
+        )
+        matches_most = primary_st["matches_majority"]
+
+    else:
+        # NHL Skater Prop, Team Total, or Combo: check Skater's Team ML/PL support + Game Total Over support
+        favor_over = not is_under_total and not is_team_total_under
+        tot_st = _stats_for_dir(raw_tot_sources, favor_away_or_over=favor_over)
+        tot_word = "Over" if favor_over else "Under"
+
+        side_st = None
+        side_mkt = "ML"
+        team_name = ""
+        if side in ("away", "home"):
+            favor_away = (side == "away") if favor_over else (side == "home")
+            team_name = away if favor_away else home
+            ml_st = _stats_for_dir(raw_ml_sources, favor_away_or_over=favor_away)
+            pl_st = _stats_for_dir(raw_pl_sources, favor_away_or_over=favor_away)
+            if ml_st["combined_gap"] >= pl_st["combined_gap"] and ml_st["active_count"] > 0:
+                side_st = ml_st
+                side_mkt = "ML"
+            else:
+                side_st = pl_st
+                side_mkt = "PL"
+
+        tot_strong = tot_st["matches_majority"] or (tot_st["match_count"] >= 1 and tot_st["combined_gap"] >= 12.0)
+        side_strong = bool(side_st) and (
+            side_st["matches_majority"] or (side_st["match_count"] >= 1 and side_st["combined_gap"] >= 12.0)
+        )
+
+        if side_strong and side_st:
+            alignment_score += max(0.0, side_st["combined_gap"]) * 0.42 + side_st["match_count"] * 4.0
+            s_txt = _fmt_best_source(side_st, f"{team_name} {side_mkt}")
+            if s_txt:
+                reason_clauses.append(s_txt)
+        if tot_strong:
+            alignment_score += max(0.0, tot_st["combined_gap"]) * 0.38 + tot_st["match_count"] * 3.5
+            t_txt = _fmt_best_source(tot_st, tot_word)
+            if t_txt:
+                reason_clauses.append(t_txt)
+
+        if not side_strong and not tot_strong:
+            # Penalize when both team ML and game total oppose
+            neg_gap = min(0.0, tot_st["combined_gap"]) + (min(0.0, side_st["combined_gap"]) if side_st else 0.0)
+            alignment_score += neg_gap * 0.25
+
+        if side in ("away", "home") and lm_ml is not None and favor_over:
+            ml_f = float(lm_ml)
+            favor_away = side == "away"
+            if (not favor_away and ml_f >= 5.0) or (favor_away and ml_f <= -5.0):
+                alignment_score += min(8.0, abs(ml_f) * 0.25)
+                positive_signs.append(f"ML LM ({ml_f:+.1f}% toward {team_name})")
+                if len(reason_clauses) < 2:
+                    reason_clauses.append(f"`{ml_f:+.1f}%` ML move toward {team_name}")
+        if lm_tot is not None:
+            lt_f = float(lm_tot)
+            if (favor_over and lt_f >= 4.0) or (not favor_over and lt_f <= -4.0):
+                alignment_score += min(7.0, abs(lt_f) * 0.25)
+                positive_signs.append(f"Total LM ({lt_f:+.1f}% toward {tot_word.upper()})")
+                if len(reason_clauses) < 2:
+                    reason_clauses.append(f"`{lt_f:+.1f}%` Total move toward {tot_word}")
+
+        matches_most = bool(
+            (tot_st["matches_majority"] and (not side_st or side_st["combined_gap"] >= -5.0))
+            or (side_st and side_st["matches_majority"])
+        )
+        verdict = (
+            "✅ YES (Team & Total)"
+            if (tot_st["matches_majority"] and side_st and side_st["matches_majority"])
+            else ("✅ YES (Team Side)" if (side_st and side_st["matches_majority"]) else ("✅ YES (Game Total)" if tot_st["matches_majority"] else "❌ NO"))
+        )
+        tot_top = ", ".join(tot_st["top_sources"]) or "none"
+        if side_st:
+            side_top = ", ".join(side_st["top_sources"]) or "none"
+            sharp_summary = (
+                f"{verdict} — {team_name} {side_mkt}: {side_st['match_count']}/{side_st['active_count']} "
+                f"({side_st['combined_gap']:+.1f}%; {side_top}) | "
+                f"Total {tot_word.upper()}: {tot_st['match_count']}/{tot_st['active_count']} "
+                f"({tot_st['combined_gap']:+.1f}%; {tot_top})"
+            )
+        else:
+            sharp_summary = (
+                f"{verdict} — Total {tot_word.upper()}: {tot_st['match_count']}/{tot_st['active_count']} "
+                f"({tot_st['combined_gap']:+.1f}%; {tot_top})"
+            )
+
+    other_cappers = pick_item.get("other_vsin_cappers") or []
+    if other_cappers and alignment_score > 0:
+        alignment_score += min(4.0, len(other_cappers) * 1.5)
+
+    blurb_reason = ""
+    if reason_clauses:
+        blurb_reason = "Backed by " + " & ".join(reason_clauses[:2])
+
+    return {
+        "matches_most": matches_most,
+        "alignment_score": round(alignment_score, 2),
+        "sharp_dir_summary": sharp_summary,
+        "lm_rlm_summary": " | ".join(positive_signs) if positive_signs else "None (opposes/flat)",
+        "blurb_reason": blurb_reason,
+    }
+
+
+def select_favorite_sub_1u_plays(
+    cur,
+    sub_1u_picks: list[dict],
+    target_date: str | None = None,
+    max_plays: int = 3,
+) -> list[dict]:
+    """
+    Evaluates JD's `<1u` (`0.5u`, `0.25u`, `0.10u`) sprinkle plays against Betsy's NHL
+    market splits & line movement, grades any already-finished games, and returns the top
+    market-aligned favorites (`alignment_score > 0`) for the Ranked Summary blurb.
+    """
+    from splits_helper import CONTEXT_COLUMNS, row_to_context
+
+    if not sub_1u_picks:
+        return []
+
+    q_cols = ", ".join(CONTEXT_COLUMNS)
+    candidates: list[dict] = []
+
+    for sp in sub_1u_picks:
+        sd_id = sp.get("sports_data_id") or resolve_jd_game_link(cur, sp, target_date=target_date)
+        if not sd_id or int(sd_id) <= 0:
+            continue
+        cur.execute(f"SELECT {q_cols} FROM sports.data WHERE id = %s", (sd_id,))
+        g_row = cur.fetchone()
+        if not g_row:
+            continue
+        game = row_to_context(g_row)
+        cur.execute("SELECT is_final, status FROM sports.data WHERE id = %s", (sd_id,))
+        r_meta = cur.fetchone()
+        is_done = bool(r_meta[0] or str(r_meta[1] or "").lower() in ("finished", "closed", "final", "complete")) if r_meta else False
+
+        item = {
+            "core_play": sp["core_play"],
+            "pick_text": sp["pick_text"],
+            "units": float(sp["units"]),
+            "is_prop": bool(sp["is_prop"]),
+            "sports_data_id": int(sd_id),
+            "game": game,
+            "other_vsin_cappers": fetch_other_vsin_cappers_for_game(cur, int(sd_id)),
+        }
+        align = evaluate_jd_nhl_alignment(item, commentary=sp.get("commentary") or "")
+        if align["alignment_score"] <= 0 or not align.get("blurb_reason"):
+            continue
+
+        result_bool = None
+        if is_done:
+            _, result_bool, _ = grade_single_jd_pick(
+                cur,
+                sp["core_play"],
+                bool(sp["is_prop"]),
+                game.get("date"),
+                game.get("away_team") or "",
+                game.get("home_team") or "",
+                game.get("away_score"),
+                game.get("home_score"),
+                True,
+            )
+
+        # Favor stronger Betsy alignment + practical 0.5u/0.25u sprinkles ahead of 0.10u longshots when close
+        unit_pref = float(sp["units"]) * 8.0
+        rank_val = align["alignment_score"] + unit_pref
+        candidates.append({
+            "core_play": sp["core_play"],
+            "units": float(sp["units"]),
+            "is_prop": bool(sp["is_prop"]),
+            "sports_data_id": int(sd_id),
+            "away_team": game.get("away_team") or "Away",
+            "home_team": game.get("home_team") or "Home",
+            "alignment_score": align["alignment_score"],
+            "rank_val": round(rank_val, 2),
+            "blurb_reason": align["blurb_reason"],
+            "result": result_bool,
+        })
+
+    candidates.sort(key=lambda x: (x["rank_val"], x["units"]), reverse=True)
+
+    # Prefer diversity across matchups first (at most 1 per game on pass 1, then fill up to max_plays)
+    selected: list[dict] = []
+    seen_games: set[int] = set()
+    overflow: list[dict] = []
+    for c in candidates:
+        if c["sports_data_id"] not in seen_games:
+            selected.append(c)
+            seen_games.add(c["sports_data_id"])
+            if len(selected) >= max_plays:
+                break
+        else:
+            overflow.append(c)
+    for c in overflow:
+        if len(selected) >= max_plays:
+            break
+        selected.append(c)
+
+    selected.sort(key=lambda x: (x["rank_val"], x["units"]), reverse=True)
+    return selected
+
+
+def refresh_sub_1u_live_results(cur, sub_1u_favorites: list[dict]) -> list[dict]:
+    """
+    Updates live `result` (`True`/`False`/`None`) on saved `sub_1u_favorites` as NHL games finish.
+    """
+    if not sub_1u_favorites:
+        return []
+    refreshed = []
+    for fav in sub_1u_favorites:
+        fav_copy = dict(fav)
+        sd_id = fav_copy.get("sports_data_id")
+        if sd_id and fav_copy.get("result") is None:
+            cur.execute(
+                """
+                SELECT date::date, away_team, home_team, away_score, home_score,
+                       (is_final IS TRUE OR LOWER(COALESCE(status, '')) IN ('finished', 'closed', 'final', 'complete')) AS is_done
+                FROM sports.data
+                WHERE id = %s
+                """,
+                (sd_id,),
+            )
+            r = cur.fetchone()
+            if r and r[5]:
+                _, res_bool, _ = grade_single_jd_pick(
+                    cur,
+                    fav_copy.get("core_play") or "",
+                    bool(fav_copy.get("is_prop")),
+                    r[0],
+                    r[1] or "",
+                    r[2] or "",
+                    r[3],
+                    r[4],
+                    True,
+                )
+                fav_copy["result"] = res_bool
+        refreshed.append(fav_copy)
+    return refreshed
 
 
 def run_pipeline_for_jd_pick(
@@ -925,19 +1932,26 @@ def run_pipeline_for_jd_pick(
     how good the play is!
     """
     mid = pick_item["mid"]
-    sd_id = pick_item["sports_data_id"]
+    sd_id = pick_item.get("sports_data_id")
     pick_text = pick_item["pick_text"]
     vsingameid = pick_item["vsingameid"] or f"JD_NHL_{mid}"
     game = pick_item.get("game") or {}
     away = game.get("away_team") or ""
     home = game.get("home_team") or ""
-    game_date = str(game.get("date") or "")[:10] or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    game_date = str(game.get("date") or "")[:10]
+    if not game_date:
+        m_vs_dt = re.match(r"^JD_NHL_(\d{4})(\d{2})(\d{2})_", vsingameid)
+        if m_vs_dt:
+            game_date = f"{m_vs_dt.group(1)}-{m_vs_dt.group(2)}-{m_vs_dt.group(3)}"
+        else:
+            game_date = dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
 
     extra_meta = extra_meta or {}
     inj_note = (extra_meta.get("injury_note") or "").strip()
     comm = (extra_meta.get("commentary") or "").strip()
+    matchup_lbl = f"{away} @ {home}" if (away and home) else (extra_meta.get("matchup_hint") or "NHL Slate")
 
-    enriched_pick = f"{pick_text} ({away} @ {home})"
+    enriched_pick = f"{pick_text} ({matchup_lbl})"
     if inj_note:
         enriched_pick += f" [INJURY / LINEUP FACTOR — Let AI Score Decide: {inj_note[:240]}]"
     elif comm:
@@ -955,14 +1969,17 @@ def run_pipeline_for_jd_pick(
         "--expert", "Jonathan Davis",
         "--game-id", vsingameid,
         "--mid", str(mid),
-        "--sports-data-id", str(sd_id),
+    ]
+    if sd_id and int(sd_id) > 0:
+        cmd.extend(["--sports-data-id", str(sd_id)])
+    cmd.extend([
         "--date", game_date,
         "--sport", "NHL",
         "--providers", providers,
         "--skip-slack",
         "--overwrite-scores",
         "--max-age", "864000",
-    ]
+    ])
     res = subprocess.run(cmd, cwd=str(REPO_DIR), check=False)
 
     # Restore clean pick_text in temp.picks
@@ -989,14 +2006,17 @@ def build_jd_pick_alert_message(
 ) -> str:
     """
     Formats a single JD pick as a Betsy Block Kit alert payload string for
-    `post_slack.py --alert` with the 2 required CTA buttons:
+    `post_slack.py --alert` with the 3 CTA buttons:
     1. Read Analysis & Continue Talking to Models (`url:`)
-    2. Add to Underdog (`underdog_url:`)
+    2. Bet $250 on Bovada (`bovada_url:`)
+    3. Add to Underdog (`underdog_url:`)
     Plus includes any other VSiN cappers who like another play in that game (`vsin:`).
     """
+    extra_meta = extra_meta or {}
     game = pick_item.get("game") or {}
-    away = game.get("away_team") or "Away"
-    home = game.get("home_team") or "Home"
+    away = game.get("away_team") or ""
+    home = game.get("home_team") or ""
+    matchup_display = f"{away} @ {home}" if (away and home) else (extra_meta.get("matchup_hint") or "NHL Multi-Game Slate")
     rot = pick_item.get("rot") or ""
     g_date = game.get("date")
     time_lbl = ""
@@ -1011,7 +2031,7 @@ def build_jd_pick_alert_message(
 
     pick_text = (pick_item.get("pick_text") or "").strip()
     clean_play = re.sub(r"\s*\[.*?\]\s*$", "", pick_text).strip()
-    extra_meta = extra_meta or {}
+    units = extract_jd_units(pick_text, extra_meta, default=1.0)
 
     gem_score = pick_item.get("score_gemini")
     openai_score = pick_item.get("score_openai")
@@ -1022,8 +2042,14 @@ def build_jd_pick_alert_message(
     badge_parts = ["Jonathan Davis (NHL)"]
     if "3 Stars" in pick_text or extra_meta.get("is_three_star"):
         badge_parts.append("⭐⭐⭐ 3-Star Play")
-    if "2u SOG Parlay" in pick_text or extra_meta.get("is_sog_parlay"):
-        badge_parts.append("🏒 2-Unit SOG Parlay")
+    if "SOG Parlay" in pick_text or extra_meta.get("is_sog_parlay"):
+        badge_parts.append(f"🏒 {units:g}-Unit SOG Parlay")
+    elif units >= 3.0:
+        badge_parts.append(f"🔥 {units:g}-Unit Whale Play")
+    elif units > 1.0:
+        badge_parts.append(f"🔥 {units:g}-Unit High-Conviction Play")
+    else:
+        badge_parts.append(f"{units:g}u Play")
     if extra_meta.get("injury_note"):
         badge_parts.append("🏥 Injury Factor (AI Scored)")
     if is_sub_4_fade:
@@ -1046,7 +2072,7 @@ def build_jd_pick_alert_message(
     elif res_val is False:
         badge_parts.insert(0, "🔄 FADE WON (Pick Lost)" if is_sub_4_fade else "❌ LOST")
 
-    instruction = f"Take {clean_play} in {away} @ {home}"
+    instruction = f"Take {clean_play} ({units:g}u) in {matchup_display}"
     rot_str = f"rotation number: {rot}" if rot else ""
 
     other_cappers = pick_item.get("other_vsin_cappers") or []
@@ -1085,7 +2111,7 @@ def build_jd_pick_alert_message(
         " ".join(head_parts).strip(),
         f"threshold: {' • '.join(badge_parts)} | {' | '.join(model_breakdown) if model_breakdown else 'Gemini + OpenAI'}",
         f"comments: {' | '.join(comments_parts)}",
-        f"matchup: {away} @ {home}",
+        f"matchup: {matchup_display}",
     ]
     if other_vsin_str:
         msg_parts.append(f"vsin: {other_vsin_str}")
@@ -1106,32 +2132,65 @@ def compute_jd_rank_key(pick_item: dict) -> tuple:
     align = pick_item.get("alignment") or {}
     matches_most = 1.0 if align.get("matches_most") else 0.0
     pt = pick_item.get("pick_text") or ""
+    units = extract_jd_units(pt, pick_item.get("extra_meta"), default=1.0)
     is_3star = 1.0 if "3 Stars" in pt else 0.0
-    is_sog_2u = 1.0 if "2u SOG Parlay" in pt else 0.0
-    composite = gem * 0.50 + avg * 0.35 + is_3star * 0.60 + is_sog_2u * 0.45 + matches_most * 0.50
-    return (round(composite, 3), avg, gem, matches_most)
+    # Weight >1u conviction proportionally (+0.45 per unit above 1u, up to +1.35 for 4u+ plays)
+    extra_unit_boost = min(1.35, max(0.0, units - 1.0) * 0.45)
+    composite = gem * 0.50 + avg * 0.35 + is_3star * 0.60 + extra_unit_boost + matches_most * 0.50
+    return (round(composite, 3), round(units, 2), avg, gem, matches_most)
+
+
+def _format_sub_1u_blurb_lines(sub_1u_favorites: list[dict], markdown_mode: bool = False) -> list[str]:
+    if not sub_1u_favorites:
+        return []
+    out: list[str] = []
+    if markdown_mode:
+        out.append("## 💎 Betsy's Favorite Sub-1u (<1u) JD Sprinkles (Market & Splits Aligned)")
+        for fav in sub_1u_favorites:
+            u_str = f"{float(fav['units']):g}u"
+            res = fav.get("result")
+            res_tag = " — ✅ **WON**" if res is True else (" — ❌ **LOST**" if res is False else "")
+            out.append(
+                f"* **{fav['core_play']} ({u_str})** _({fav['away_team']} @ {fav['home_team']})_: "
+                f"{fav['blurb_reason']}{res_tag}"
+            )
+    else:
+        out.append("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        out.append("💎 *Betsy's Favorite Sub-1u (<1u) JD Sprinkles (Market & Splits Aligned)*")
+        for fav in sub_1u_favorites:
+            u_str = f"{float(fav['units']):g}u"
+            res = fav.get("result")
+            res_tag = " — ✅ *WON*" if res is True else (" — ❌ *LOST*" if res is False else "")
+            out.append(
+                f"• *{fav['core_play']}* `[{u_str}]` _({fav['away_team']} @ {fav['home_team']})_ — "
+                f"{fav['blurb_reason']}{res_tag}"
+            )
+    return out
 
 
 def format_jd_ranked_summary_message(
     picks: list[dict],
     date_label: str,
     extra_by_mid: dict[int, dict] | None = None,
+    sub_1u_favorites: list[dict] | None = None,
     base_url: str = BASE_WEB_URL,
 ) -> str:
     """
-    Formats the ranked Best-to-Worst summary of JD's NHL plays & props, including:
-    - Live immediate nightly grading (`✅ WON`, `❌ LOST`, `🔄 SUB-4.0 FADE WON`),
-    - Confidence Booster banner when all recommended picks won or when Recommended + Sub-4.0 Fades are performing well,
-    - Other VSiN cappers in each game,
-    - 3-Star, 2u SOG Parlay, and Injury-Adjusted AI tags,
-    - Direct links for Read Analysis & Continue Talking to Models and Add to Underdog.
+    Formats the ranked Best-to-Worst summary of ALL JD NHL plays `>= 1u` (`1u`, `1.25u`, `1.5u`,
+    `2u`, `3u`, `4u`, etc.), plus Betsy's Favorite Sub-1u (`<1u`) Market-Aligned Sprinkles blurb.
     """
     extra_by_mid = extra_by_mid or {}
+    for p in picks:
+        if p.get("mid") in extra_by_mid:
+            p["extra_meta"] = extra_by_mid[p["mid"]]
     ranked = sorted(picks, key=compute_jd_rank_key, reverse=True)
 
     rec_wins = rec_losses = 0
     fade_wins = fade_losses = 0
+    gt_1u_count = 0
     for p in ranked:
+        if extract_jd_units(p.get("pick_text") or "", p.get("extra_meta"), default=1.0) > 1.0:
+            gt_1u_count += 1
         eff = p.get("average_score") if p.get("average_score") is not None else p.get("score_gemini")
         res = p.get("result")
         if eff is None or res is None:
@@ -1148,9 +2207,14 @@ def format_jd_ranked_summary_message(
             elif res is True:
                 fade_losses += 1
 
+    unit_Mix = (
+        f"{len(ranked)} Official Plays ≥1u ({gt_1u_count} Multi-Unit >1u)"
+        if gt_1u_count > 0
+        else f"{len(ranked)} Official Plays (1u+)"
+    )
     lines = [
-        "🏒 *Jonathan Davis (JD) & Betsy AI — Ranked NHL Best Bets, Props & SOG Parlays*",
-        f"📅 _Slate Date: {date_label} | Graded Live Throughout the Night (Gemini 4 Carbon + OpenAI)_",
+        "🏒 *Jonathan Davis (JD) & Betsy AI — Ranked NHL Best Bets (1u+ Plays, Props & SOG Parlays)*",
+        f"📅 _Slate Date: {date_label} | {unit_Mix} | Graded Live (Gemini 4 Carbon + OpenAI)_",
     ]
     if rec_wins > 0 and rec_losses == 0:
         lines.append(
@@ -1166,10 +2230,15 @@ def format_jd_ranked_summary_message(
 
     for idx, p in enumerate(ranked, start=1):
         mid = p["mid"]
+        meta = extra_by_mid.get(mid) or p.get("extra_meta") or {}
         game = p.get("game") or {}
-        away = game.get("away_team") or "Away"
-        home = game.get("home_team") or "Home"
+        away = game.get("away_team") or ""
+        home = game.get("home_team") or ""
+        matchup_lbl = f"{away} @ {home}" if (away and home) else (meta.get("matchup_hint") or "NHL Multi-Game")
         pick_text = (p.get("pick_text") or "").strip()
+        units = extract_jd_units(pick_text, meta, default=1.0)
+        unit_callout = f"🔥 " if units > 1.0 else ""
+
         gem_sc = p.get("score_gemini")
         oai_sc = p.get("score_openai")
         avg_sc = p.get("average_score")
@@ -1189,7 +2258,6 @@ def format_jd_ranked_summary_message(
         oai_str = f"{float(oai_sc):.1f}/10" if oai_sc is not None else "N/A"
         avg_str = f"{eff_sc:.2f}/10" if eff_sc is not None else "N/A"
 
-        meta = extra_by_mid.get(mid) or {}
         inj_str = f" | 🏥 _Injury Factor (AI Scored): {meta['injury_note'][:95]}_" if meta.get("injury_note") else ""
 
         other_cappers = p.get("other_vsin_cappers") or []
@@ -1207,7 +2275,7 @@ def format_jd_ranked_summary_message(
         )
         underdog_link = f"{base_url}/betsy/underdog-bet/{mid}/"
 
-        lines.append(f"{medal} *#{idx}: {pick_text}* _({away} @ {home})_ — {status_badge}")
+        lines.append(f"{medal} *#{idx}: {unit_callout}{pick_text}* _({matchup_lbl})_ — {status_badge}")
         lines.append(
             f"   • 🤖 *Gemini 4 Carbon:* {gem_str} | *OpenAI:* `{oai_str}` | *Composite:* `{avg_str}`{inj_str}"
         )
@@ -1216,15 +2284,19 @@ def format_jd_ranked_summary_message(
         )
         lines.append("")
 
+    if sub_1u_favorites:
+        lines.extend(_format_sub_1u_blurb_lines(sub_1u_favorites, markdown_mode=False))
+
     return "\n".join(lines).strip()
 
 
 def refresh_jd_live_grading_summary(target_date: str | None = None, channel: str = DEFAULT_CHANNEL, dry_run: bool = False) -> int:
     """
     Called immediately by `update_live_scores.py` whenever an NHL game finishes during the night:
-    grades JD's picks in `temp.picks` and updates the live Slack summary & cards.
+    grades JD's picks in `temp.picks`, updates live results on any `<1u` favorite sprinkles,
+    and updates the live Slack summary & cards.
     """
-    from monitor_chao import evaluate_market_alignment, post_to_slack_cmd
+    from monitor_chao import post_to_slack_cmd
 
     conn = psycopg2.connect(DB_DSN)
     conn.autocommit = True
@@ -1232,22 +2304,57 @@ def refresh_jd_live_grading_summary(target_date: str | None = None, channel: str
 
     updated = grade_jd_picks(cur, lookback_days=7, force=False)
     picks = fetch_jd_picks_with_games(cur, target_date=target_date)
-    conn.close()
-
     if not picks:
+        conn.close()
         return updated
-
-    for p in picks:
-        p["alignment"] = evaluate_market_alignment(p)
 
     state = load_state()
     state.setdefault("thread_summaries", {})
-    date_label = target_date or str((picks[0].get("game") or {}).get("date") or "")[:10] or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    date_label = (
+        target_date
+        or str((picks[0].get("game") or {}).get("date") or "")[:10]
+        or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    )
     summary_entry = state["thread_summaries"].get(date_label) or {}
+    if not isinstance(summary_entry, dict):
+        summary_entry = {}
     existing_summary_ts = summary_entry.get("summary_ts")
 
+    saved_extra_raw = summary_entry.get("extra_by_mid") or {}
+    extra_by_mid: dict[int, dict] = {}
+    for k, v in saved_extra_raw.items():
+        try:
+            extra_by_mid[int(k)] = v
+        except (TypeError, ValueError):
+            pass
+
+    for p in picks:
+        comm = (extra_by_mid.get(p["mid"]) or {}).get("commentary") or ""
+        p["alignment"] = evaluate_jd_nhl_alignment(p, commentary=comm)
+
+    saved_sub_1u = summary_entry.get("sub_1u_favorites") or []
+    if saved_sub_1u:
+        sub_1u_favorites = refresh_sub_1u_live_results(cur, saved_sub_1u)
+    else:
+        sub_1u_favorites = []
+        default_md = REPO_DIR / "todays_splits" / "jd_picks.md"
+        if default_md.is_file():
+            try:
+                sub_raw = parse_jd_sub_1u_picks(default_md.read_text(encoding="utf-8"))
+                sub_1u_favorites = select_favorite_sub_1u_plays(cur, sub_raw, target_date=date_label)
+            except Exception:
+                sub_1u_favorites = []
+
+    conn.close()
+
     if existing_summary_ts or updated > 0:
-        msg = format_jd_ranked_summary_message(picks, date_label=date_label)
+        msg = format_jd_ranked_summary_message(
+            picks,
+            date_label=date_label,
+            extra_by_mid=extra_by_mid,
+            sub_1u_favorites=sub_1u_favorites,
+            base_url=BASE_WEB_URL,
+        )
         ok, new_ts = post_to_slack_cmd(
             msg,
             channel=channel,
@@ -1256,10 +2363,10 @@ def refresh_jd_live_grading_summary(target_date: str | None = None, channel: str
             dry_run=dry_run,
         )
         if ok and not dry_run:
-            state["thread_summaries"][date_label] = {
-                "summary_ts": new_ts or existing_summary_ts,
-                "updated_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
-            }
+            summary_entry["summary_ts"] = new_ts or existing_summary_ts
+            summary_entry["sub_1u_favorites"] = sub_1u_favorites
+            summary_entry["updated_at"] = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
+            state["thread_summaries"][date_label] = summary_entry
             save_state(state)
     return updated
 
@@ -1307,6 +2414,7 @@ def build_jd_model_reviews_markdown(
     provider: str,
     date_label: str,
     extra_by_mid: dict[int, dict] | None = None,
+    sub_1u_favorites: list[dict] | None = None,
 ) -> str:
     """
     Builds a single consolidated markdown file containing all 1+ unit pick reviews
@@ -1322,8 +2430,10 @@ def build_jd_model_reviews_markdown(
     def _sort_key(p: dict):
         sc = p.get(score_col)
         avg = p.get("average_score")
+        units = extract_jd_units(p.get("pick_text") or "", extra_by_mid.get(p["mid"]), default=1.0)
         return (
             float(sc) if sc is not None else -1.0,
+            units,
             float(avg) if avg is not None else -1.0,
         )
 
@@ -1331,7 +2441,7 @@ def build_jd_model_reviews_markdown(
     header = [
         f"*== {model_title}: JD's 1+ Unit NHL Picks Analysis ({date_label}) ===*",
         f"# {model_title} Full Reviews — Jonathan Davis (JD) 1+ Unit NHL Plays & Props",
-        f"**Slate Date:** {date_label} | **Total Qualifying Plays Reviewed:** {len(ordered)}",
+        f"**Slate Date:** {date_label} | **Total Qualifying Plays Reviewed (≥1u):** {len(ordered)}",
         "",
         "---",
         "",
@@ -1339,22 +2449,23 @@ def build_jd_model_reviews_markdown(
     sections: list[str] = []
     for idx, p in enumerate(ordered, start=1):
         mid = p["mid"]
+        meta = extra_by_mid.get(mid) or {}
         game = p.get("game") or {}
-        away = game.get("away_team") or "Away"
-        home = game.get("home_team") or "Home"
+        away = game.get("away_team") or ""
+        home = game.get("home_team") or ""
+        matchup_lbl = f"{away} @ {home}" if (away and home) else (meta.get("matchup_hint") or "NHL Slate")
         pick_text = (p.get("pick_text") or "").strip()
         sc = p.get(score_col)
         avg = p.get("average_score")
         sc_str = f"{float(sc):.1f}/10" if sc is not None else "N/A"
         avg_str = f"{float(avg):.2f}/10" if avg is not None else "N/A"
-        meta = extra_by_mid.get(mid) or {}
         inj_note = (meta.get("injury_note") or "").strip()
         body = (p.get(text_col) or "").strip()
         if not body:
             body = (p.get("ai_summary") or "No review text recorded.").strip()
 
         sec_lines = [
-            f"## {idx}. {pick_text} ({away} @ {home})",
+            f"## {idx}. {pick_text} ({matchup_lbl})",
             f"* **{model_title} Score:** **{sc_str}** | **Composite AI Score:** {avg_str}",
         ]
         if inj_note:
@@ -1365,6 +2476,9 @@ def build_jd_model_reviews_markdown(
         sec_lines.append("---")
         sec_lines.append("")
         sections.append("\n".join(sec_lines))
+
+    if sub_1u_favorites:
+        sections.append("\n".join(_format_sub_1u_blurb_lines(sub_1u_favorites, markdown_mode=True)))
 
     return "\n".join(header + sections).strip()
 
@@ -1381,16 +2495,17 @@ def run_jd_monitor(
     """
     End-to-end JD pipeline (identical flow to sicscore_picks.py + monitor_chao.py):
     1. Posts the original markdown of JD's picks (`jd_picks.md`) as a collapsible file (`--snippet`) to declutter.
-    2. Parses JD's 1+ unit plays/props, 3-star plays, and 2u SOG parlays from `jd_picks.md`.
-    3. Links each to `sports.data` (`NHL`) and upserts into `temp.picks`.
+    2. Parses ALL JD 1+ unit plays/props (`1u`, `1.25u`, `1.5u`, `2u`, `3u`, `4u`, etc.) and 3-star plays,
+       plus JD's `<1u` sprinkle plays for Betsy's market-alignment blurb.
+    3. Links each `>=1u` play to `sports.data` (`NHL`) and upserts into `temp.picks`.
     4. Grades any finished games right away (`grade_jd_picks`).
     5. Runs Gemini + OpenAI (`run_pick_pipeline.py --providers openai,gemini`) with injury context.
     6. Posts ONE consolidated file post for OpenAI and ONE consolidated file post for Gemini
        containing their reviews of the 1+ unit picks inside the thread of JD's original picks file post.
     7. Posts a summary Block Kit card for each play with the 3 CTA buttons + other VSiN cappers in that game.
-    8. Posts/updates the Ranked Best-to-Worst JD summary.
+    8. Posts/updates the Ranked Best-to-Worst JD summary (including all `>=1u` plays + favorite `<1u` plays blurb).
     """
-    from monitor_chao import evaluate_market_alignment, is_pick_analysis_valid, post_to_slack_cmd
+    from monitor_chao import is_pick_analysis_valid, post_to_slack_cmd
 
     md_file = md_path or (REPO_DIR / "todays_splits" / "jd_picks.md")
     if not md_file.is_file():
@@ -1398,9 +2513,9 @@ def run_jd_monitor(
         return 0
 
     md_text = md_file.read_text(encoding="utf-8")
-    parsed_picks = parse_jd_markdown_picks(md_text)
+    parsed_picks, sub_1u_raw = _parse_all_jd_markdown_entries(md_text)
     if not parsed_picks:
-        print(f"[monitor_jd] No qualifying 1+ unit / 3-star / 2u SOG parlay picks found in {md_file}")
+        print(f"[monitor_jd] No qualifying 1+ unit / 3-star picks found in {md_file}")
         return 0
 
     conn = psycopg2.connect(DB_DSN)
@@ -1456,7 +2571,10 @@ def run_jd_monitor(
         except Exception:
             slack_ts_float = None
 
-    print(f"[monitor_jd] Extracted {len(parsed_picks)} qualifying JD pick(s) for slate date {target_date}.")
+    print(
+        f"[monitor_jd] Extracted {len(parsed_picks)} qualifying ≥1u JD pick(s) "
+        f"(and {len(sub_1u_raw)} sub-1u sprinkle(s)) for slate date {target_date}."
+    )
     upsert_jd_picks_to_db(cur, parsed_picks, target_date=target_date, slack_ts=slack_ts_float)
     extra_by_mid = {p["mid"]: p for p in parsed_picks if p.get("mid")}
 
@@ -1465,7 +2583,7 @@ def run_jd_monitor(
 
     picks = fetch_jd_picks_with_games(cur, target_date=target_date)
     if not picks:
-        print(f"[monitor_jd] No linked JD picks found in temp.picks for {target_date}.")
+        print(f"[monitor_jd] No JD picks found in temp.picks for {target_date}.")
         conn.close()
         return 0
 
@@ -1487,15 +2605,27 @@ def run_jd_monitor(
             )
             reanalyzed_any = True
 
-    # Re-fetch after AI pipeline & re-run immediate grading
+    # Re-fetch after AI pipeline, re-run immediate grading, and evaluate favorite <1u sprinkles
     grade_jd_picks(cur, lookback_days=14, force=False)
     picks = fetch_jd_picks_with_games(cur, target_date=target_date)
+    sub_1u_favorites = select_favorite_sub_1u_plays(cur, sub_1u_raw, target_date=target_date)
     conn.close()
+
+    for p in picks:
+        meta_p = extra_by_mid.get(p["mid"]) or {}
+        p["extra_meta"] = meta_p
+        p["alignment"] = evaluate_jd_nhl_alignment(p, commentary=meta_p.get("commentary") or "")
 
     # 2. Post ONE file post for OpenAI and ONE file post for Gemini in the thread of JD's original picks file post
     prov_set = {pr.strip().lower() for pr in (providers or "").split(",") if pr.strip()}
     if "openai" in prov_set and (force_post or reanalyzed_any or not article_entry.get("openai_file_ts")):
-        openai_md = build_jd_model_reviews_markdown(picks, provider="openai", date_label=target_date, extra_by_mid=extra_by_mid)
+        openai_md = build_jd_model_reviews_markdown(
+            picks,
+            provider="openai",
+            date_label=target_date,
+            extra_by_mid=extra_by_mid,
+            sub_1u_favorites=sub_1u_favorites,
+        )
         openai_title = f"🤖 OpenAI Review — JD 1+ Unit NHL Picks ({target_date}).md"
         print(f"\n📎 [monitor_jd] Uploading consolidated OpenAI review file in thread {article_ts} of #{channel}...")
         ok_oai, oai_ts = post_jd_slack_snippet(
@@ -1512,7 +2642,13 @@ def run_jd_monitor(
             save_state(state)
 
     if "gemini" in prov_set and (force_post or reanalyzed_any or not article_entry.get("gemini_file_ts")):
-        gemini_md = build_jd_model_reviews_markdown(picks, provider="gemini", date_label=target_date, extra_by_mid=extra_by_mid)
+        gemini_md = build_jd_model_reviews_markdown(
+            picks,
+            provider="gemini",
+            date_label=target_date,
+            extra_by_mid=extra_by_mid,
+            sub_1u_favorites=sub_1u_favorites,
+        )
         gemini_title = f"♊ Gemini 4 Carbon Review — JD 1+ Unit NHL Picks ({target_date}).md"
         print(f"\n📎 [monitor_jd] Uploading consolidated Gemini 4 Carbon review file in thread {article_ts} of #{channel}...")
         ok_gem, gem_ts = post_jd_slack_snippet(
@@ -1527,9 +2663,6 @@ def run_jd_monitor(
             article_entry["gemini_file_ts"] = gem_ts or article_ts or "posted"
             state["article_threads"][target_date] = article_entry
             save_state(state)
-
-    for p in picks:
-        p["alignment"] = evaluate_market_alignment(p)
 
     # Post summary Block Kit card for each JD pick with the 3 CTA buttons
     for p in picks:
@@ -1561,6 +2694,7 @@ def run_jd_monitor(
         if ok and not dry_run:
             state["pick_alerts"][mid_key] = {
                 "pick_text": p["pick_text"],
+                "units": extract_jd_units(p["pick_text"], extra_by_mid.get(p["mid"]), default=1.0),
                 "reply_ts": posted_ts or existing_reply_ts,
                 "score_gemini": p.get("score_gemini"),
                 "score_openai": p.get("score_openai"),
@@ -1570,13 +2704,16 @@ def run_jd_monitor(
             }
             save_state(state)
 
-    # Post / update the Ranked Best-to-Worst JD summary
+    # Post / update the Ranked Best-to-Worst JD summary (including favorite <1u plays blurb)
     summary_entry = state["thread_summaries"].get(target_date) or {}
-    existing_summary_ts = summary_entry.get("summary_ts") if isinstance(summary_entry, dict) else None
+    if not isinstance(summary_entry, dict):
+        summary_entry = {}
+    existing_summary_ts = summary_entry.get("summary_ts")
     summary_msg = format_jd_ranked_summary_message(
         picks,
         date_label=target_date,
         extra_by_mid=extra_by_mid,
+        sub_1u_favorites=sub_1u_favorites,
         base_url=BASE_WEB_URL,
     )
     print(f"\n📊 [monitor_jd] Posting ranked JD Best-to-Worst summary to #{channel}:")
@@ -1588,8 +2725,21 @@ def run_jd_monitor(
         dry_run=dry_run,
     )
     if ok and not dry_run:
+        compact_extra = {
+            str(m): {
+                "units": meta.get("units"),
+                "is_three_star": meta.get("is_three_star"),
+                "is_sog_parlay": meta.get("is_sog_parlay"),
+                "matchup_hint": meta.get("matchup_hint"),
+                "injury_note": meta.get("injury_note"),
+                "commentary": (meta.get("commentary") or "")[:400],
+            }
+            for m, meta in extra_by_mid.items()
+        }
         state["thread_summaries"][target_date] = {
             "summary_ts": sum_ts or existing_summary_ts,
+            "sub_1u_favorites": sub_1u_favorites,
+            "extra_by_mid": compact_extra,
             "updated_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
         }
         save_state(state)

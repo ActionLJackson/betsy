@@ -26,7 +26,7 @@ try:
     from django.db.models import FETCH_PEERS
 except ImportError:
     FETCH_PEERS = None
-from django.http import HttpResponse, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseForbidden, JsonResponse, StreamingHttpResponse
 
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -2423,6 +2423,16 @@ def load_pick_conversation_history(mid: int) -> list[dict]:
         return []
 
 
+def _resolve_vsin_pick_or_404(mid: int):
+    pick = VsinPick.objects.filter(mid=mid).first()
+    if pick is not None:
+        return pick
+    pick = VsinPick.objects.filter(vsingameid__endswith=f"_{mid}").order_by("-created_at").first()
+    if pick is not None:
+        return pick
+    raise Http404(f"No VsinPick matches mid={mid}")
+
+
 @login_required
 def vsin_prop_analysis_detail(request, mid):
     if is_free_user(request.user, request):
@@ -2437,7 +2447,7 @@ def vsin_prop_analysis_detail(request, mid):
             },
         )
 
-    pick = get_object_or_404(VsinPick, mid=mid)
+    pick = _resolve_vsin_pick_or_404(mid)
     providers_list = provider_rows(pick)
     analyzed_cards = [
         p for p in providers_list
@@ -5288,7 +5298,7 @@ def underdog_bet_prep(request, mid):
     Adds the player prop, 2-unit SOG parlay, or game result to the user's Underdog slip
     and loads the play in Underdog.
     """
-    pick = get_object_or_404(VsinPick, mid=mid)
+    pick = _resolve_vsin_pick_or_404(mid)
     game_ctx = None
     if pick.sports_data_id and pick.sports_data_id > 0:
         try:
@@ -5442,7 +5452,7 @@ def continue_vsin_pick_conversation(request, mid):
     Interactive endpoint to continue talking to any selected AI handicapper (`gemini`, `openai`,
     `claude`, `gpt_oss`) or all models at once (`all`) about a specific VSiN/JD/Chao pick.
     """
-    pick = get_object_or_404(VsinPick, mid=mid)
+    pick = _resolve_vsin_pick_or_404(mid)
     try:
         payload = json.loads(request.body.decode("utf-8") or "{}")
     except Exception:
@@ -5499,7 +5509,10 @@ def continue_vsin_pick_conversation(request, mid):
     else:
         target_keys = [k for k in selected_providers if k in model_catalog] or ["gemini"]
 
-    history = load_pick_conversation_history(mid)
+    canon_mid = pick.mid
+    history = load_pick_conversation_history(canon_mid) or (
+        load_pick_conversation_history(mid) if canon_mid != mid else []
+    )
     prior_turns_text = "\n".join(
         f"{turn.get('author', turn.get('role', 'user')).upper()}: {turn.get('text', '')}"
         for turn in history[-8:]
@@ -5541,13 +5554,13 @@ def continue_vsin_pick_conversation(request, mid):
         all_convs = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except Exception:
         all_convs = {}
-    all_convs[str(mid)] = history[-40:]
+    all_convs[str(canon_mid)] = history[-40:]
     path.write_text(json.dumps(all_convs, indent=2), encoding="utf-8")
 
     return JsonResponse({
         "ok": True,
         "reply": "\n\n".join(replies),
-        "history": all_convs[str(mid)],
+        "history": all_convs[str(canon_mid)],
     })
 
 
