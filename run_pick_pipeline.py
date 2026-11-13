@@ -249,6 +249,39 @@ def score_from_file(path):
     return score, content
 
 
+def compute_prop_model_average(scores_dict):
+    """
+    Player prop AI weighting: 0.50 * OpenAI + 0.50 * Claude (eliminating GPT-OSS
+    and heavy Gemini weighting on props). Falls back cleanly if only one is available.
+    """
+    oai = None
+    cld = None
+    try:
+        if scores_dict.get("openai") is not None and float(scores_dict["openai"]) >= 0.0:
+            oai = float(scores_dict["openai"])
+    except (ValueError, TypeError):
+        oai = None
+    try:
+        if scores_dict.get("claude") is not None and float(scores_dict["claude"]) >= 0.0:
+            cld = float(scores_dict["claude"])
+    except (ValueError, TypeError):
+        cld = None
+
+    if oai is not None and cld is not None:
+        return round(0.50 * oai + 0.50 * cld, 2)
+    if oai is not None:
+        return round(oai, 2)
+    if cld is not None:
+        return round(cld, 2)
+
+    try:
+        if scores_dict.get("gemini") is not None and float(scores_dict["gemini"]) >= 0.0:
+            return round(float(scores_dict["gemini"]), 2)
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
 def compute_three_model_average(scores_dict):
     valid_scores = []
     for p in ("openai", "gemini"):
@@ -467,10 +500,15 @@ def main():
         clear_provider_outputs()
         return_codes = {}
         requested_provs = {p.strip().lower() for p in (args.providers or "").split(",") if p.strip()}
+        if is_prop:
+            # Eliminate GPT-OSS on player props and ensure OpenAI + Claude run for 0.50/0.50 prop composite
+            requested_provs.discard("gpt_oss")
+            if requested_provs:
+                requested_provs.update({"openai", "claude"})
         provider_table = LEGACY_PROVIDERS if args.legacy_splits else PROVIDERS
         active_providers = [
             (p, s, t, d) for (p, s, t, d) in provider_table
-            if not requested_provs or p in requested_provs
+            if (not requested_provs or p in requested_provs) and not (is_prop and p == "gpt_oss")
         ]
 
         def run_single_pipeline_provider(provider, script, timeout_env, default_timeout):
@@ -511,8 +549,12 @@ def main():
                 print(f"{p} score: {scores[p][0]}")
 
         scores_dict = {p: scores[p][0] for p in scores if scores[p][0] is not None}
-        valid_avg_scores = compute_three_model_average(scores_dict)
-        avg_score = round(sum(valid_avg_scores) / len(valid_avg_scores), 2) if valid_avg_scores else None
+        if is_prop:
+            avg_score = compute_prop_model_average(scores_dict)
+            print(f"[run_pick_pipeline] Prop AI composite (0.50*OpenAI + 0.50*Claude): {avg_score}")
+        else:
+            valid_avg_scores = compute_three_model_average(scores_dict)
+            avg_score = round(sum(valid_avg_scores) / len(valid_avg_scores), 2) if valid_avg_scores else None
 
         # Generate AI summary nuggets using gemini_summary.summarize_analyses
         ai_summary = None

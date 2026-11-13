@@ -644,8 +644,8 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
 def compute_rank_key(pick_item: dict) -> tuple:
     """
     Computes a composite sort key to rank Dr. Chao's picks from Best to Worst:
-    Prioritizes Gemini 4 Carbon score, AI consensus average score, Dr. Chao's star confidence
-    (2 Stars vs 1 Star), sharp cash-tickets source majority match, and positive RLM/LM confirmation.
+    - Props: 0.50 * OpenAI + 0.50 * Claude (eliminating GPT-OSS and heavy Gemini weight).
+    - Game sides/totals: Gemini 4 Carbon score + AI consensus average + star confidence + sharp market alignment.
     """
     gem = float(pick_item.get("score_gemini") or 0.0)
     avg = float(pick_item.get("average_score") or gem)
@@ -653,6 +653,32 @@ def compute_rank_key(pick_item: dict) -> tuple:
     matches_most = 1.0 if align.get("matches_most") else 0.0
     has_lm_rlm = 1.0 if align.get("has_positive_lm_rlm") else 0.0
     stars_num, _ = extract_stars_label(pick_item.get("pick_text") or "")
+
+    if pick_item.get("prop"):
+        oai = pick_item.get("score_openai")
+        cld = pick_item.get("score_claude")
+        if oai is not None and cld is not None:
+            prop_ai = 0.50 * float(oai) + 0.50 * float(cld)
+        elif oai is not None:
+            prop_ai = float(oai)
+        elif cld is not None:
+            prop_ai = float(cld)
+        else:
+            prop_ai = avg
+        composite = (
+            prop_ai * 0.75
+            + (stars_num - 1) * 0.85
+            + matches_most * 0.75
+            + has_lm_rlm * 0.40
+        )
+        return (
+            round(composite, 3),
+            stars_num,
+            round(prop_ai, 3),
+            round(prop_ai, 3),
+            matches_most,
+            align.get("primary_combined_gap", 0.0),
+        )
 
     # Composite rank score centered on Gemini 4 Carbon + AI consensus + Dr. Chao confidence (2★ vs 1★) + market confirmation
     composite = (

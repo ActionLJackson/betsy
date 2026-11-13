@@ -396,6 +396,19 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
                 return True
 
             db_cur.execute(UPDATE_TARGET_GAME_SQL, parsed)
+            try:
+                from pikkit_props_store import upsert_pikkit_event_props
+                upsert_pikkit_event_props(
+                    db_cur,
+                    event_data,
+                    sports_data_id=matched_id,
+                    sport=parsed.get("sport"),
+                    game_date=parsed.get("game_date"),
+                    away_team=m_away,
+                    home_team=m_home,
+                )
+            except Exception as prop_exc:
+                print(f"   ↳ [DB Prop Store Warning]: {prop_exc}", file=sys.stderr)
             if is_final and h_score is not None and a_score is not None:
                 try:
                     db_cur.execute("SELECT grade_sports_data_game(%s)", (matched_id,))

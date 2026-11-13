@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
@@ -535,9 +536,54 @@ def run_apt_and_release_upgrade(dry_run: bool = False) -> tuple[list, bool, str]
     return errors, reboot_req, reboot_reason
 
 
+def verify_and_repair_venv_python(dry_run: bool = False) -> Optional[str]:
+    """
+    Ensures `.venv/bin/python3` points to the Python minor version matching `.venv/lib/python3.X`
+    (protects against `do-release-upgrade` advancing `/usr/bin/python3` to a newer minor release
+    that lacks installed `.venv` site-packages like `psycopg2`).
+    """
+    venv_dir = os.path.join(REPO_DIR, ".venv")
+    venv_py = os.path.join(venv_dir, "bin", "python3")
+    if not os.path.isdir(venv_dir):
+        return None
+    try:
+        chk = subprocess.run(
+            [venv_py, "-c", "import psycopg2"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if chk.returncode == 0:
+            return None
+    except Exception:
+        pass
+
+    lib_candidates = sorted(glob.glob(os.path.join(venv_dir, "lib", "python3.*")), reverse=True)
+    for lib_path in lib_candidates:
+        py_ver = os.path.basename(lib_path)  # e.g. python3.12
+        sys_bin = f"/usr/bin/{py_ver}"
+        if os.path.isfile(sys_bin):
+            log(f"Repairing broken venv symlink {venv_py} -> {sys_bin}...")
+            if not dry_run:
+                try:
+                    if os.path.islink(venv_py) or os.path.exists(venv_py):
+                        os.unlink(venv_py)
+                    os.symlink(sys_bin, venv_py)
+                    log(f"Repaired {venv_py} -> {sys_bin} cleanly.")
+                    return None
+                except Exception as exc:
+                    return f"Failed repairing venv symlink `{venv_py}` -> `{sys_bin}`: `{exc}`"
+            return None
+    return f"`.venv/bin/python3` cannot import `psycopg2` after OS upgrade; check `{venv_dir}/lib/`."
+
+
 def restart_services_and_chrome(dry_run: bool = False):
     """Restarts managed systemd services and restores Chrome remote debugging on port 9222."""
     errors = []
+    venv_err = verify_and_repair_venv_python(dry_run=dry_run)
+    if venv_err:
+        errors.append(venv_err)
     log("Restarting Betsy services and restoring Chrome on port 9222...")
 
     if shutil.which("systemctl"):

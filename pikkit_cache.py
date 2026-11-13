@@ -188,6 +188,63 @@ def find_cached_response(
 find_cached_response_file = find_cached_response
 
 
+PREGAME_STATUSES = {"not_started", "notstarted", "open", "scheduled", "pre_match", ""}
+
+
+def _read_existing_json_gz(path: str) -> Optional[dict]:
+    if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return None
+    try:
+        if path.endswith(".gz"):
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                return json.load(f)
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> dict:
+    """
+    Preserves pre-game `popular_prop_markets`, `community`, `line_movement`, and `odds`
+    when a live or completed Pikkit poll would otherwise overwrite an earlier pre-game
+    cached snapshot (Pikkit sets `popular_prop_markets = None` and mutates `community`
+    with in-play handle once a match starts).
+    """
+    if not isinstance(new_data, dict) or not isinstance(existing_data, dict):
+        return new_data
+
+    new_status = str(((new_data.get("info") or {}).get("status") or "")).strip().lower()
+    old_status = str(((existing_data.get("info") or {}).get("status") or "")).strip().lower()
+    new_is_pregame = new_status in PREGAME_STATUSES
+    old_is_pregame = old_status in PREGAME_STATUSES
+
+    merged = dict(new_data)
+
+    # 1. Never wipe `popular_prop_markets` if the existing cache captured it pre-game
+    if not merged.get("popular_prop_markets") and existing_data.get("popular_prop_markets"):
+        merged["popular_prop_markets"] = existing_data["popular_prop_markets"]
+
+    # 2. If incoming data is live/final, preserve the pre-game snapshot intact
+    if not new_is_pregame:
+        if old_is_pregame:
+            merged["_pregame_snapshot"] = {
+                "status": old_status or "not_started",
+                "community": existing_data.get("community"),
+                "line_movement": existing_data.get("line_movement"),
+                "odds": existing_data.get("odds"),
+                "popular_prop_markets": existing_data.get("popular_prop_markets"),
+                "popular_picks": existing_data.get("popular_picks"),
+            }
+        elif isinstance(existing_data.get("_pregame_snapshot"), dict) and not merged.get("_pregame_snapshot"):
+            merged["_pregame_snapshot"] = existing_data["_pregame_snapshot"]
+
+        if merged.get("line_movement") is None and existing_data.get("line_movement") is not None:
+            merged["line_movement"] = existing_data.get("line_movement")
+
+    return merged
+
+
 def save_cached_response(
     event_id: str,
     event_data: dict,
@@ -196,6 +253,8 @@ def save_cached_response(
 ) -> str:
     """
     Saves an event response to disk as a compressed .json.gz file.
+    Automatically preserves pre-game prop markets & pre-kickoff splits inside
+    `_pregame_snapshot` if an earlier pre-game file exists on disk.
     Optionally mirrors to pikkit_db/clean/response_{event_id}.json.gz.
 
     Returns the absolute path to the primary saved .json.gz file.
@@ -213,21 +272,24 @@ def save_cached_response(
 
     os.makedirs(primary_dir, exist_ok=True)
     primary_file = os.path.join(primary_dir, f"response_{event_id_str}.json.gz")
+    clean_dir = os.path.join(REPO_DIR, "pikkit_db", "clean")
+    clean_file = os.path.join(clean_dir, f"response_{event_id_str}.json.gz")
+
+    existing_data = _read_existing_json_gz(primary_file) or _read_existing_json_gz(clean_file)
+    data_to_save = _preserve_pregame_fields(event_data, existing_data)
 
     tmp_file = primary_file + ".tmp"
     with gzip.open(tmp_file, "wt", encoding="utf-8") as f:
-        json.dump(event_data, f, indent=2)
+        json.dump(data_to_save, f, indent=2)
     os.replace(tmp_file, primary_file)
 
     # Optional mirror to pikkit_db/clean
     if mirror_clean:
-        clean_dir = os.path.join(REPO_DIR, "pikkit_db", "clean")
         try:
             os.makedirs(clean_dir, exist_ok=True)
-            clean_file = os.path.join(clean_dir, f"response_{event_id_str}.json.gz")
             tmp_clean = clean_file + ".tmp"
             with gzip.open(tmp_clean, "wt", encoding="utf-8") as f_clean:
-                json.dump(event_data, f_clean)
+                json.dump(data_to_save, f_clean)
             os.replace(tmp_clean, clean_file)
         except Exception:
             pass

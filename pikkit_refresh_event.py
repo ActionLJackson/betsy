@@ -78,20 +78,54 @@ UPDATE_SQL = """
             WHEN %(set_time)s IS TRUE AND %(status)s IN ('not_started', 'pre_match', 'scheduled') THEN NULL
             ELSE COALESCE(%(away_reg_score)s, away_reg_score)
         END,
-        tickets_pk = COALESCE(%(tickets_spread)s, tickets_pk),
-        cash_pk = COALESCE(%(cash_spread)s, cash_pk),
-        tickets_pk_ml = COALESCE(%(tickets_moneyline)s, tickets_pk_ml),
-        cash_pk_ml = COALESCE(%(cash_moneyline)s, cash_pk_ml),
-        tickets_pk_t = COALESCE(%(tickets_total)s, tickets_pk_t),
-        cash_pk_t = COALESCE(%(cash_total)s, cash_pk_t),
-        total_wagered_pk = COALESCE(%(total_wagered)s, total_wagered_pk),
-        num_bets_pk = COALESCE(%(num_bets)s, num_bets_pk),
-        lm_spread_change_pk = COALESCE(%(movement_spread)s, lm_spread_change_pk),
-        lm_total_change_pk = COALESCE(%(movement_total)s, lm_total_change_pk),
-        lm_ml_change_pk = COALESCE(%(movement_moneyline)s, lm_ml_change_pk),
+        -- STRICT T-0 FREEZE: Pre-game Pikkit handle/tickets/LM freeze once kickoff passes
+        tickets_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_spread)s, tickets_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk, %(tickets_spread)s)
+            ELSE tickets_pk END,
+        cash_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_spread)s, cash_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk, %(cash_spread)s)
+            ELSE cash_pk END,
+        tickets_pk_ml = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_moneyline)s, tickets_pk_ml)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_ml, %(tickets_moneyline)s)
+            ELSE tickets_pk_ml END,
+        cash_pk_ml = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_moneyline)s, cash_pk_ml)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_ml, %(cash_moneyline)s)
+            ELSE cash_pk_ml END,
+        tickets_pk_t = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_total)s, tickets_pk_t)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_t, %(tickets_total)s)
+            ELSE tickets_pk_t END,
+        cash_pk_t = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_total)s, cash_pk_t)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_t, %(cash_total)s)
+            ELSE cash_pk_t END,
+        total_wagered_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(total_wagered)s, total_wagered_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(total_wagered_pk, %(total_wagered)s)
+            ELSE total_wagered_pk END,
+        num_bets_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(num_bets)s, num_bets_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(num_bets_pk, %(num_bets)s)
+            ELSE num_bets_pk END,
+        lm_spread_change_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(movement_spread)s, lm_spread_change_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_spread_change_pk, %(movement_spread)s)
+            ELSE lm_spread_change_pk END,
+        lm_total_change_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(movement_total)s, lm_total_change_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_total_change_pk, %(movement_total)s)
+            ELSE lm_total_change_pk END,
+        lm_ml_change_pk = CASE
+            WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(movement_moneyline)s, lm_ml_change_pk)
+            WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_ml_change_pk, %(movement_moneyline)s)
+            ELSE lm_ml_change_pk END,
         close_spread_pk = COALESCE(%(line_spread)s, close_spread_pk),
         close_total_pk = COALESCE(%(line_total)s, close_total_pk),
-        close_ml_pk = COALESCE(%(line_moneyline)s, close_ml_pk)
+        close_ml_pk = COALESCE(NULLIF(%(line_moneyline)s, 0), close_ml_pk)
     WHERE id = %(sports_data_id)s
     RETURNING id, away_team, home_team, pk_id, modified_at, is_final, is_overtime, home_score, away_score, date
 """
@@ -135,7 +169,19 @@ from pikkit_lines_helper import extract_pikkit_spread, extract_pikkit_total
 
 
 def closing_lines(event_data):
-    lines_source = event_data.get("closing_line") or event_data.get("odds") or []
+    info = event_data.get("info") or {}
+    raw_status = str(info.get("status") or "").strip().lower()
+    is_pregame_status = raw_status in ("open", "scheduled", "notstarted", "not_started", "pre_match", "")
+    pregame_snap = event_data.get("_pregame_snapshot") if isinstance(event_data.get("_pregame_snapshot"), dict) else None
+
+    if is_pregame_status:
+        lines_source = event_data.get("closing_line") or event_data.get("odds") or []
+    elif pregame_snap:
+        lines_source = event_data.get("closing_line") or pregame_snap.get("odds") or []
+    else:
+        # Never fall back to live in-play odds once match has started!
+        lines_source = event_data.get("closing_line") or []
+
     for line in lines_source:
         if line.get("key") != "full":
             continue
@@ -149,6 +195,8 @@ def closing_lines(event_data):
         if ml_val is None:
             dec_odds = ml_home_dict.get("odds")
             ml_val = decimal_to_american(dec_odds)
+        if ml_val in (0, 0.0, "0"):
+            ml_val = None
 
         return {
             "line_spread": spread_val,
@@ -290,14 +338,32 @@ def extract_scores_and_status(event_data, sport_code=""):
 def extract_event_values(event_data, sport_code="", set_time=False):
     info = event_data.get("info") or {}
     event_info = info.get("event_info") or {}
-    community = event_data.get("community") or {}
+    raw_status = str(info.get("status") or "").strip().lower()
+    is_pregame_status = raw_status in ("open", "scheduled", "notstarted", "not_started", "pre_match", "")
+    pregame_snap = event_data.get("_pregame_snapshot") if isinstance(event_data.get("_pregame_snapshot"), dict) else None
+    is_pregame_splits = bool(is_pregame_status or pregame_snap)
+
+    if is_pregame_status:
+        community = event_data.get("community") or {}
+        lm_source = event_data
+    elif pregame_snap and isinstance(pregame_snap.get("community"), dict):
+        community = pregame_snap.get("community") or {}
+        lm_source = {
+            "info": info,
+            "closing_line": event_data.get("closing_line") or pregame_snap.get("odds"),
+            "odds": pregame_snap.get("odds") or event_data.get("odds"),
+            "line_movement": pregame_snap.get("line_movement") or event_data.get("line_movement"),
+        }
+    else:
+        community = {}
+        lm_source = None
+
     breakdowns = community.get("breakdowns") or {}
     home_spread = (breakdowns.get("spread") or {}).get("home") or {}
     home_moneyline = (breakdowns.get("moneyline") or {}).get("home") or {}
     over_total = (breakdowns.get("total") or {}).get("over") or {}
-    movement = event_data.get("line_movement") or {}
     from pikkit_lm import oriented_line_movement_pct
-    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(event_data)
+    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(lm_source) if lm_source else (None, None, None)
 
     start_time = info.get("start_time")
     start_date = None
@@ -317,6 +383,7 @@ def extract_event_values(event_data, sport_code="", set_time=False):
         "start_date": start_date,
         "tennis_date": start_date,
         "set_time": bool(set_time),
+        "is_pregame_splits": is_pregame_splits,
         "tickets_spread": percentage(home_spread.get("bet_pct")),
         "cash_spread": percentage(home_spread.get("handle_pct")),
         "tickets_moneyline": percentage(home_moneyline.get("bet_pct")),
@@ -458,6 +525,21 @@ def refresh_single_row(cursor, row, session_id, event_id_override=None, timeout=
     is_ot = updated[6]
     h_score = updated[7]
     a_score = updated[8]
+
+    # Record pre-game player prop ticket breakdowns into sports.pikkit_prop_markets
+    try:
+        from pikkit_props_store import upsert_pikkit_event_props
+        upsert_pikkit_event_props(
+            cursor,
+            event_data,
+            sports_data_id=updated[0],
+            sport=row.get("sport"),
+            game_date=updated[9] or values.get("start_date"),
+            away_team=updated[1],
+            home_team=updated[2],
+        )
+    except Exception as prop_exc:
+        print(f"Row {row['id']}: Non-fatal prop market store warning: {prop_exc}", file=sys.stderr)
 
     # If final and scores present, grade the game
     if is_final and h_score is not None and a_score is not None:

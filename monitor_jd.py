@@ -2126,6 +2126,20 @@ def build_jd_pick_alert_message(
     return " ".join(part for part in msg_parts if part).strip()
 
 
+def _compute_prop_ai_score(pick_item: dict) -> float:
+    oai = pick_item.get("score_openai")
+    cld = pick_item.get("score_claude")
+    o_val = float(oai) if oai is not None else None
+    c_val = float(cld) if cld is not None else None
+    if o_val is not None and c_val is not None:
+        return round(0.50 * o_val + 0.50 * c_val, 3)
+    if o_val is not None:
+        return o_val
+    if c_val is not None:
+        return c_val
+    return float(pick_item.get("average_score") or pick_item.get("score_gemini") or 0.0)
+
+
 def compute_jd_rank_key(pick_item: dict) -> tuple:
     gem = float(pick_item.get("score_gemini") or 0.0)
     avg = float(pick_item.get("average_score") or gem)
@@ -2136,6 +2150,10 @@ def compute_jd_rank_key(pick_item: dict) -> tuple:
     is_3star = 1.0 if "3 Stars" in pt else 0.0
     # Weight >1u conviction proportionally (+0.45 per unit above 1u, up to +1.35 for 4u+ plays)
     extra_unit_boost = min(1.35, max(0.0, units - 1.0) * 0.45)
+    if pick_item.get("prop"):
+        prop_ai = _compute_prop_ai_score(pick_item)
+        composite = prop_ai * 0.85 + is_3star * 0.60 + extra_unit_boost + matches_most * 0.50
+        return (round(composite, 3), round(units, 2), prop_ai, prop_ai, matches_most)
     composite = gem * 0.50 + avg * 0.35 + is_3star * 0.60 + extra_unit_boost + matches_most * 0.50
     return (round(composite, 3), round(units, 2), avg, gem, matches_most)
 

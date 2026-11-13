@@ -271,9 +271,26 @@ def parse_single_pikkit_dict(d):
             
     status = (info.get('status') or '').lower()
     is_final = status in ('closed', 'finished', 'final', 'completed')
-    
-    # Community splits
-    comm = d.get('community') if isinstance(d.get('community'), dict) else {}
+    is_pregame_status = status in ('open', 'scheduled', 'notstarted', 'not_started', 'pre_match', '')
+    pregame_snap = d.get('_pregame_snapshot') if isinstance(d.get('_pregame_snapshot'), dict) else None
+    is_pregame_splits = bool(is_pregame_status or pregame_snap)
+
+    # Community splits — freeze at kickoff (never use live/final in-play handle unless preserved in _pregame_snapshot)
+    if is_pregame_status:
+        comm = d.get('community') if isinstance(d.get('community'), dict) else {}
+        lm_source_dict = d
+    elif pregame_snap and isinstance(pregame_snap.get('community'), dict):
+        comm = pregame_snap['community']
+        lm_source_dict = {
+            'info': info,
+            'closing_line': d.get('closing_line') or pregame_snap.get('odds'),
+            'odds': pregame_snap.get('odds') or d.get('odds'),
+            'line_movement': pregame_snap.get('line_movement') or d.get('line_movement'),
+        }
+    else:
+        comm = {}
+        lm_source_dict = None
+
     total_wagered = comm.get('total_wagered')
     num_picks = comm.get('num_picks')
     
@@ -298,13 +315,18 @@ def parse_single_pikkit_dict(d):
     cash_pk_tot = int(round(tot_o.get('handle_pct', 0) * 100)) if tot_o.get('handle_pct') is not None else None
     
     # Closing lines. Before kickoff Pikkit's closing_line is empty, so fall back to
-    # the live full-game odds; otherwise the DB keeps a stale value forever.
+    # pre-game odds ONLY when status is pre-game (never fall back to live in-play odds!).
     close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('closing_line'))
     if close_sp is None and close_tot is None and close_ml is None:
-        close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('odds'))
+        if is_pregame_status:
+            close_sp, close_tot, close_ml = safe_extract_closing_line(d.get('odds'))
+        elif pregame_snap and pregame_snap.get('odds'):
+            close_sp, close_tot, close_ml = safe_extract_closing_line(pregame_snap.get('odds'))
+    if close_ml in (0, 0.0, '0'):
+        close_ml = None
     
-    # Line movement: oriented percent (+ = toward home / over), see pikkit_lm
-    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(d)
+    # Line movement: oriented percent (+ = toward home / over), frozen pre-game
+    lm_sp, lm_tot, lm_ml = oriented_line_movement_pct(lm_source_dict) if lm_source_dict else (None, None, None)
     
     # Scores
     ctx = info.get('event_context') if isinstance(info.get('event_context'), dict) else {}
@@ -386,6 +408,7 @@ def parse_single_pikkit_dict(d):
         'lm_spread_change_pk': lm_sp,
         'lm_total_change_pk': lm_tot,
         'lm_ml_change_pk': lm_ml,
+        'is_pregame_splits': is_pregame_splits,
     }
 
 

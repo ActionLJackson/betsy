@@ -31,20 +31,54 @@ SET pk_id = %(pk_id)s,
     start_time_confirmed = CASE 
         WHEN %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' 
         THEN TRUE ELSE start_time_confirmed END,
-    tickets_pk = COALESCE(%(tickets_pk)s, tickets_pk),
-    cash_pk = COALESCE(%(cash_pk)s, cash_pk),
-    tickets_pk_t = COALESCE(%(tickets_pk_t)s, tickets_pk_t),
-    cash_pk_t = COALESCE(%(cash_pk_t)s, cash_pk_t),
-    tickets_pk_ml = COALESCE(%(tickets_pk_ml)s, tickets_pk_ml),
-    cash_pk_ml = COALESCE(%(cash_pk_ml)s, cash_pk_ml),
-    total_wagered_pk = COALESCE(%(total_wagered_pk)s, total_wagered_pk),
-    num_bets_pk = COALESCE(%(num_bets_pk)s, num_bets_pk),
+    -- STRICT T-0 FREEZE: Pre-game Pikkit handle/tickets/LM freeze once kickoff passes
+    tickets_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk)s, tickets_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk, %(tickets_pk)s)
+        ELSE tickets_pk END,
+    cash_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk)s, cash_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk, %(cash_pk)s)
+        ELSE cash_pk END,
+    tickets_pk_t = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk_t)s, tickets_pk_t)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_t, %(tickets_pk_t)s)
+        ELSE tickets_pk_t END,
+    cash_pk_t = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk_t)s, cash_pk_t)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_t, %(cash_pk_t)s)
+        ELSE cash_pk_t END,
+    tickets_pk_ml = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk_ml)s, tickets_pk_ml)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_ml, %(tickets_pk_ml)s)
+        ELSE tickets_pk_ml END,
+    cash_pk_ml = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk_ml)s, cash_pk_ml)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_ml, %(cash_pk_ml)s)
+        ELSE cash_pk_ml END,
+    total_wagered_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(total_wagered_pk)s, total_wagered_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(total_wagered_pk, %(total_wagered_pk)s)
+        ELSE total_wagered_pk END,
+    num_bets_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(num_bets_pk)s, num_bets_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(num_bets_pk, %(num_bets_pk)s)
+        ELSE num_bets_pk END,
     close_spread_pk = COALESCE(%(close_spread_pk)s, close_spread_pk),
     close_total_pk = COALESCE(%(close_total_pk)s, close_total_pk),
-    close_ml_pk = COALESCE(%(close_ml_pk)s, close_ml_pk),
-    lm_spread_change_pk = COALESCE(%(lm_spread_change_pk)s, lm_spread_change_pk),
-    lm_total_change_pk = COALESCE(%(lm_total_change_pk)s, lm_total_change_pk),
-    lm_ml_change_pk = COALESCE(%(lm_ml_change_pk)s, lm_ml_change_pk)
+    close_ml_pk = COALESCE(NULLIF(%(close_ml_pk)s, 0), close_ml_pk),
+    lm_spread_change_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_spread_change_pk)s, lm_spread_change_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_spread_change_pk, %(lm_spread_change_pk)s)
+        ELSE lm_spread_change_pk END,
+    lm_total_change_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_total_change_pk)s, lm_total_change_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_total_change_pk, %(lm_total_change_pk)s)
+        ELSE lm_total_change_pk END,
+    lm_ml_change_pk = CASE
+        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_ml_change_pk)s, lm_ml_change_pk)
+        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_ml_change_pk, %(lm_ml_change_pk)s)
+        ELSE lm_ml_change_pk END
 WHERE id = %(target_id)s;
 """
 
