@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
@@ -1171,9 +1171,10 @@ def main() -> int:
         description="Scan live NBA games for trailing pre-game favorites with high shooting variance and alert #betsy-live."
     )
     parser.add_argument("--channel", default="betsy-live", help="Slack channel for alerts (default: betsy-live).")
-    parser.add_argument("--min-deficit", type=int, default=14, help="Minimum favorite deficit (default: 14).")
+    parser.add_argument("--min-deficit", type=int, default=8, help="Minimum favorite deficit (default: 8).")
     parser.add_argument("--max-deficit", type=int, default=24, help="Maximum favorite deficit (default: 24).")
     parser.add_argument("--min-luck", type=float, default=8.0, help="Minimum net shooting luck swing in pts (default: 8.0).")
+    parser.add_argument("--force-post-all", action="store_true", help="Post all triggered live edges to Slack even if not pregame-liked.")
     parser.add_argument("--dry-run", action="store_true", help="Run without saving state or sending live Slack alerts.")
     parser.add_argument("--send-mock", action="store_true", help="Send a mock Shot Quality Luck & Starter Rotation Live Edge alert to #betsy-live.")
     parser.add_argument("--audit-game-id", default=None, help="Audit a specific NBA gameId (e.g. 0022600001) and print shot quality & lineup stats.")
