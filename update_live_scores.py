@@ -2494,53 +2494,62 @@ def sync_started_game_live_odds_and_analysis(
             pre_tot = float(tot_dk if tot_dk is not None else tot_pk) if (tot_dk is not None or tot_pk is not None) else None
             pre_ml = float(ml_dk if ml_dk is not None else ml_pk) if (ml_dk is not None or ml_pk is not None) else None
 
-            # Find pregame leans from GameAnalysisSnapshot first
+            # STRICT #betsy-live GATE:
+            # Only run/post live re-evaluations when:
+            # 1) Betsy liked this exact SPREAD side pre-game (alerted in sent_starting_soon_alerts.json or pregame AI >= 7.11),
+            # 2) The liked team currently trails on the scoreboard (real deficit >= 4 pts), AND
+            # 3) We are playing a reasonable live spread (improved by >= 4.0 pts AND live spread between -6.5 and +10.5).
             cur.execute("""
-                SELECT id, market, pick, conversation_id
-                FROM sports_gameanalysissnapshot
-                WHERE sports_data_id = %s
-                ORDER BY created_at DESC
+                SELECT s.id, s.market, s.pick, s.conversation_id, AVG(a.score) AS avg_sc
+                FROM sports_gameanalysissnapshot s
+                LEFT JOIN sports_provideranalysisattempt a ON a.snapshot_id = s.id AND a.score IS NOT NULL
+                JOIN sports.data d ON d.id = s.sports_data_id
+                WHERE s.sports_data_id = %s
+                  AND LOWER(s.market) = 'spread'
+                  AND (d.date::time = '00:00:00' OR s.created_at < (d.date AT TIME ZONE 'America/New_York'))
+                GROUP BY s.id, s.market, s.pick, s.conversation_id, s.created_at
+                ORDER BY s.created_at DESC
                 LIMIT 3
             """, (int(gid),))
             snaps = cur.fetchall()
 
-            candidates = []
-            for snap_id, mkt, pck, conv_id in snaps:
-                candidates.append((mkt, pck, snap_id, conv_id))
+            sent_alerts_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sent_starting_soon_alerts.json")
+            sent_pregame_keys = set()
+            if os.path.isfile(sent_alerts_path):
+                try:
+                    with open(sent_alerts_path, "r", encoding="utf-8") as sf:
+                        sent_pregame_keys = set(json.load(sf).keys())
+                except Exception:
+                    pass
 
-            # If no pregame snapshot exists yet, check if Betsy's sharp consensus had a clear pregame lean (gap >= 20)
-            if not candidates:
-                sp_gap = (float(c_circa) - float(t_circa)) if (c_circa is not None and t_circa is not None) else (
-                    (float(c_dk) - float(t_dk)) if (c_dk is not None and t_dk is not None) else 0.0
-                )
-                if abs(sp_gap) >= 20:
-                    candidates.append(("spread", "home" if sp_gap > 0 else "away", None, None))
-                tot_gap = (float(c_circa_t) - float(t_circa_t)) if (c_circa_t is not None and t_circa_t is not None) else (
-                    (float(c_dk_t) - float(t_dk_t)) if (c_dk_t is not None and t_dk_t is not None) else 0.0
-                )
-                if abs(tot_gap) >= 20:
-                    candidates.append(("total", "over" if tot_gap > 0 else "under", None, None))
+            candidates = []
+            for snap_id, mkt, pck, conv_id, avg_sc in snaps:
+                was_sent = f"{gid}_spread_{str(pck).lower()}" in sent_pregame_keys
+                if was_sent or (avg_sc is not None and float(avg_sc) >= 7.11):
+                    candidates.append((mkt, pck, snap_id, conv_id))
+
+            h_live_sc = (result or {}).get("home_score")
+            a_live_sc = (result or {}).get("away_score")
 
             favorable_trigger = None
             for mkt, pck, snap_id, conv_id in candidates:
                 if mkt == "spread" and pre_sp is not None and live_sp is not None:
+                    if h_live_sc is None or a_live_sc is None:
+                        continue
                     # pre_sp and live_sp are in HOME orientation (e.g. -6.5 means Home -6.5)
-                    if pck == "home" and float(live_sp) >= float(pre_sp) + 1.0:
-                        favorable_trigger = (mkt, pck, snap_id, conv_id)
-                        break
-                    elif pck == "away" and (-float(live_sp)) >= (-float(pre_sp)) + 1.0:
-                        favorable_trigger = (mkt, pck, snap_id, conv_id)
-                        break
-                elif mkt == "total" and pre_tot is not None and live_tot is not None:
-                    diff_thresh = 0.5 if str(sport).upper().startswith(("NHL", "SOC", "MLB")) else 1.5
-                    if pck == "over" and float(live_tot) <= float(pre_tot) - diff_thresh:
-                        favorable_trigger = (mkt, pck, snap_id, conv_id)
-                        break
-                    elif pck == "under" and float(live_tot) >= float(pre_tot) + diff_thresh:
-                        favorable_trigger = (mkt, pck, snap_id, conv_id)
-                        break
-                elif mkt == "moneyline" and pre_ml is not None and live_ml is not None:
-                    if pck == "home" and float(live_ml) >= float(pre_ml) + 20:
+                    if pck == "home":
+                        deficit = float(a_live_sc) - float(h_live_sc)
+                        side_live_sp = float(live_sp)
+                        side_pre_sp = float(pre_sp)
+                    else:
+                        deficit = float(h_live_sc) - float(a_live_sc)
+                        side_live_sp = -float(live_sp)
+                        side_pre_sp = -float(pre_sp)
+                    if (
+                        deficit >= 4.0
+                        and side_live_sp >= side_pre_sp + 4.0
+                        and -6.5 <= side_live_sp <= 10.5
+                    ):
                         favorable_trigger = (mkt, pck, snap_id, conv_id)
                         break
 
