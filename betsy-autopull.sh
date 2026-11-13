@@ -27,6 +27,13 @@ check_django_stable_upgrade() {
     fi
 }
 
+check_nightly_6am_upgrade() {
+    EST_HOUR=$(TZ="America/New_York" date +%H 2>/dev/null || echo "")
+    if [ "$EST_HOUR" = "06" ] && [ -x "$VENV_PYTHON" ] && [ -f "$REPO_DIR/nightly_system_upgrade.py" ]; then
+        "$VENV_PYTHON" "$REPO_DIR/nightly_system_upgrade.py" --check-window || true
+    fi
+}
+
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Betsy Auto-Pull service for branch ${BRANCH} in ${REPO_DIR}..."
 
 cd "$REPO_DIR" || exit 1
@@ -41,6 +48,9 @@ while true; do
         LAST_DJANGO_CHECK=$NOW_TS
     fi
 
+    # Daily 6:00 AM EST maintenance & OS upgrade check (shuts down Chrome & background apps, runs apt-get upgrade & do-release-upgrade, restarts services, alerts #betsy-knn on error)
+    check_nightly_6am_upgrade
+
     if git fetch origin "$BRANCH" --quiet 2>/dev/null; then
         LOCAL=$(git rev-parse HEAD 2>/dev/null)
         REMOTE=$(git rev-parse "origin/$BRANCH" 2>/dev/null)
@@ -48,10 +58,14 @@ while true; do
         if [ -n "$REMOTE" ] && [ -n "$LOCAL" ] && [ "$LOCAL" != "$REMOTE" ]; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] New commit detected on origin/${BRANCH}: ${LOCAL:0:7} -> ${REMOTE:0:7}"
 
-            # Check if requirements.txt changed
+            # Check if requirements.txt or betsy-autopull.sh changed
             REQ_CHANGED=0
+            AUTOPULL_CHANGED=0
             if git diff --name-only "$LOCAL" "$REMOTE" | grep -q '^requirements.txt$'; then
                 REQ_CHANGED=1
+            fi
+            if git diff --name-only "$LOCAL" "$REMOTE" | grep -q '^betsy-autopull\.sh$'; then
+                AUTOPULL_CHANGED=1
             fi
 
             # Fast-forward reset to match remote cleanly
@@ -61,6 +75,11 @@ while true; do
                 if [ "$REQ_CHANGED" -eq 1 ] && [ -x "$VENV_PIP" ]; then
                     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Updating python dependencies from requirements.txt..."
                     "$VENV_PIP" install -r requirements.txt --quiet
+                fi
+
+                if [ "$AUTOPULL_CHANGED" -eq 1 ] && [ -f "$REPO_DIR/betsy-autopull.sh" ]; then
+                    sudo cp "$REPO_DIR/betsy-autopull.sh" /usr/local/bin/betsy-autopull.sh 2>/dev/null || true
+                    sudo chmod +x /usr/local/bin/betsy-autopull.sh 2>/dev/null || true
                 fi
 
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Restarting betsy-web.service..."

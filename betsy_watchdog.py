@@ -1092,11 +1092,24 @@ def run_watchdog(cron_mode=True, dry_run=False):
     """Runs all health checks, persists summary, and dispatches alerts."""
     start_time = datetime.now(timezone.utc)
 
+    # Daily 6:00 AM EST system upgrade & service restart check
+    upgrade_in_progress = False
+    try:
+        import nightly_system_upgrade
+
+        if cron_mode and not nightly_system_upgrade.is_upgrade_in_progress():
+            nightly_system_upgrade.run_nightly_upgrade(check_window=True, dry_run=dry_run)
+        upgrade_in_progress = nightly_system_upgrade.is_upgrade_in_progress()
+    except Exception as exc:
+        print(f"Warning checking nightly_system_upgrade: {exc}", file=sys.stderr)
+
     # Clean up any leftover orphaned Chrome sessions (silent, no Slack alert)
     cleaned_chrome = cleanup_orphaned_chrome_sessions(dry_run=dry_run)
 
-    # Check Chrome remote debugging session and auto-restore if down
-    chrome_status = check_and_restore_chrome(port=9222, auto_restore=True, dry_run=dry_run)
+    # Check Chrome remote debugging session and auto-restore if down (skip auto-restore if 6am upgrade is running)
+    chrome_status = check_and_restore_chrome(
+        port=9222, auto_restore=not upgrade_in_progress, dry_run=dry_run
+    )
 
     system = get_system_metrics()
     pg = get_postgres_metrics()
@@ -1105,13 +1118,17 @@ def run_watchdog(cron_mode=True, dry_run=False):
 
     # Tennis placeholders that no start-time source can resolve -> archive_unlinked_tennis.py
     tennis_archived = 0
-    if cron_mode and pg.get("status") == "ok":
+    if cron_mode and pg.get("status") == "ok" and not upgrade_in_progress:
         tennis_archived = resolve_unfindable_tennis_placeholders(pg, dry_run=dry_run)
 
-    warnings = evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
+    warnings = (
+        []
+        if upgrade_in_progress
+        else evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=chrome_status)
+    )
 
     dispatched = []
-    if cron_mode:
+    if cron_mode and not upgrade_in_progress:
         dispatched = post_to_slack_if_new(warnings, dry_run=dry_run)
 
     summary = {
