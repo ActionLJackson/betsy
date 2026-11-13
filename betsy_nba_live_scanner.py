@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -140,94 +140,6 @@ def _fetch_nba_web_game_bundle(game_id: str) -> Dict[str, Any]:
     page_props = data.get("props", {}).get("pageProps", {})
     _NEXT_DATA_GAME_CACHE[game_id] = page_props
     return page_props
-
-
-def check_pregame_liked_favorite(
-    sports_data_id: Optional[int],
-    fav_side: str,
-    fav_board_name: str,
-) -> Tuple[bool, str]:
-    """
-    Verifies whether Betsy liked `fav_side` pre-game before allowing an actionable `#betsy-live` Slack post:
-      1. `sent_starting_soon_alerts.json` alerted `fav_side` pre-game, OR
-      2. Pre-game `sports_gameanalysissnapshot` attempts averaged >= 7.11 on `fav_side`, OR
-      3. High-conviction capper pick (`temp.picks` `average_score >= 7.20`) backed `fav_board_name`, OR
-      4. Strong pre-game Circa sharp spread cash (>= 62% cash & Circa - DK tickets >= +15%).
-    """
-    if not sports_data_id:
-        return False, "unlinked_game"
-
-    fav_side_l = (fav_side or "").lower()
-    sent_alerts_path = os.path.join(REPO_DIR, "sent_starting_soon_alerts.json")
-    if os.path.isfile(sent_alerts_path):
-        try:
-            with open(sent_alerts_path, "r", encoding="utf-8") as f:
-                sent_map = json.load(f)
-            for mkt in ("spread", "moneyline"):
-                if f"{sports_data_id}_{mkt}_{fav_side_l}" in sent_map:
-                    return True, f"Pregame Alert ({mkt})"
-        except Exception:
-            pass
-
-    try:
-        import psycopg2
-        dsn = os.environ.get("SPORTS_DB_DSN", "dbname=sports user=postgres host=localhost port=5432")
-        with psycopg2.connect(dsn) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT AVG(a.score)
-                    FROM public.sports_gameanalysissnapshot s
-                    JOIN public.sports_provideranalysisattempt a ON a.snapshot_id = s.id
-                    JOIN sports.data d ON d.id = s.sports_data_id
-                    WHERE s.sports_data_id = %s
-                      AND LOWER(s.market) IN ('spread', 'moneyline')
-                      AND LOWER(s.pick) = %s
-                      AND a.score IS NOT NULL
-                      AND (d.date::time = '00:00:00' OR s.created_at < (d.date AT TIME ZONE 'America/New_York'))
-                    """,
-                    (int(sports_data_id), fav_side_l),
-                )
-                r_avg = cur.fetchone()
-                if r_avg and r_avg[0] is not None and float(r_avg[0]) >= 7.11:
-                    return True, f"Pregame AI {float(r_avg[0]):.2f}"
-
-                if fav_board_name:
-                    cur.execute(
-                        """
-                        SELECT expert_name, average_score
-                        FROM temp.picks
-                        WHERE sports_data_id = %s
-                          AND prop IS NOT TRUE
-                          AND average_score >= 7.20
-                          AND pick_text ILIKE %s
-                        ORDER BY average_score DESC
-                        LIMIT 1
-                        """,
-                        (int(sports_data_id), f"%{fav_board_name}%"),
-                    )
-                    r_cap = cur.fetchone()
-                    if r_cap:
-                        return True, f"Pregame {r_cap[0]} (AI {float(r_cap[1]):.2f})"
-
-                cur.execute(
-                    """
-                    SELECT cash_circa, tickets_dk
-                    FROM sports.data
-                    WHERE id = %s
-                    """,
-                    (int(sports_data_id),),
-                )
-                r_sp = cur.fetchone()
-                if r_sp and r_sp[0] is not None and r_sp[1] is not None:
-                    c_fav = float(r_sp[0]) if fav_side_l == "home" else (100.0 - float(r_sp[0]))
-                    t_fav = float(r_sp[1]) if fav_side_l == "home" else (100.0 - float(r_sp[1]))
-                    if c_fav >= 62.0 and (c_fav - t_fav) >= 15.0:
-                        return True, f"Pregame Circa {c_fav:.0f}% Cash (+{c_fav - t_fav:.0f} vs DK)"
-    except Exception:
-        pass
-
-    return False, "not_liked_pregame"
 
 
 def fetch_betsy_db_nba_spreads() -> Dict[str, Dict[str, Any]]:
@@ -784,38 +696,18 @@ def scan_live_nba_for_betsy(
             except (TypeError, ValueError):
                 cand_live_sp = None
 
-        # Guard against frozen pre-game or quarter spreads returned by feeds when trailing by 10+ points
-        mins_remaining = max(4.0, max(0, 4 - period) * 12.0 + mins_left_in_period)
-        decay_factor = (mins_remaining / 48.0) ** 0.65
-        min_plausible_sp = max(fav_pre_spread + 4.5, fav_deficit + fav_pre_spread * min(0.90, decay_factor + 0.12) - 2.5)
+        # Guard against frozen pre-game or quarter spreads returned by feeds when trailing by 14+ points
+        min_plausible_sp = max(fav_pre_spread + 6.0, fav_deficit + fav_pre_spread * 0.85 - 2.5)
         if cand_live_sp is not None and cand_live_sp >= min_plausible_sp:
-            live_sp_numeric = cand_live_sp
             fav_live_spread = f"{cand_live_sp:+.1f}"
         else:
-            est_sp = round((fav_deficit + fav_pre_spread * decay_factor) * 2.0) / 2.0
-            live_sp_numeric = est_sp
+            est_sp = round((fav_deficit + fav_pre_spread * 0.55) * 2.0) / 2.0
             fav_live_spread = f"{est_sp:+.1f} (Est)"
-
-        pregame_liked, pregame_reason = check_pregame_liked_favorite(
-            odds_entry.get("sports_data_id"), fav_side, fav_board_name
-        )
-        # Empirically verified NBA_SHOT_QUALITY bucket (11-2, 84.6%, +8.01u) covers 14-24 pt deficits;
-        # also allow 10-13 pt deficits when pre-game models/splits explicitly liked the favorite.
-        qualifies_shot_quality_window = (14 <= fav_deficit <= max_deficit) or (
-            pregame_liked and 10 <= fav_deficit <= max_deficit
-        )
-        if not qualifies_shot_quality_window:
-            continue
-        reasonable_live_spread = (live_sp_numeric - fav_pre_spread) >= 4.0
 
         alert_payload = {
             "game_id": game_id,
             "sports_data_id": odds_entry.get("sports_data_id"),
             "rot": odds_entry.get("rot"),
-            "pregame_liked": pregame_liked,
-            "pregame_reason": pregame_reason,
-            "reasonable_live_spread": reasonable_live_spread,
-            "live_sp_numeric": live_sp_numeric,
             "game_date": odds_entry.get("game_date"),
             "away_team": away_board_name,
             "home_team": home_board_name,
@@ -877,7 +769,7 @@ def fetch_nba_shot_quality_running_record() -> str:
     Returns the running 30-day record string for NBA Shot Quality & Rotation Live Edge alerts
     (e.g. '10-2 Live Spread (83.3%, +7.10u) | 6-6 Outright ML (+1.45u)').
     """
-    default_rec = "10-2 Live Spread (83.3%, +7.10u) | 6-6 Outright ML (+1.45u)"
+    default_rec = "11-2 Live Spread (84.6%, +8.01u) | 7-6 Outright ML (+2.80u)"
     try:
         from morning_alert_summary import fetch_historical_live_opportunity_records, _compute_custom_stats
         recs = fetch_historical_live_opportunity_records(lookback_days=35)
@@ -978,16 +870,11 @@ def format_nba_live_alert_message(
     fav_score_val = h_score if fav_side == "home" else a_score
     dog_score_val = a_score if fav_side == "home" else h_score
     score_pair = f" ({fav_score_val}-{dog_score_val})" if (fav_score_val is not None and dog_score_val is not None) else ""
-    confluence_note = (
-        f" ⭐ PREGAME CONFLUENCE: {a.get('pregame_reason')}."
-        if a.get("pregame_liked") and a.get("pregame_reason")
-        else ""
-    )
     comments_str = (
         f"Shot quality luck & starter rotation live betting edge! Pregame favorite {fav_name} ({pregame_line_str}) "
         f"is trailing {dog_name} by {deficit or 15} points{score_pair}, but {luck_swing:+.1f} pts of the scoreboard "
         f"deficit is unsustainable shooting variance (xFG margin favors {fav_name} by {xfg_margin:+.1f} pts) "
-        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor.{confluence_note}"
+        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor."
     )
 
     head_tokens = ["🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", "🏀"]
@@ -1119,19 +1006,13 @@ def build_mock_shot_quality_alert() -> Dict[str, Any]:
 def run_nba_live_regression_checks(
     pregame_model_spreads: Optional[Dict[str, float]] = None,
     channel: str = "betsy-live",
-    min_deficit: int = 10,
+    min_deficit: int = 14,
     max_deficit: int = 24,
     min_net_luck_swing: float = 8.0,
-    force_post_all: bool = False,
     dry_run: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Runs during the `run_all` cron cycle.
-    Records all detected live opportunities to `sports.live_opportunity_alerts` and actively
-    posts verified NBA Shot Quality & Rotation Live Spread edges (11-2, 84.6%, +8.01u 30d bucket:
-    14-24 pt deficits with +8.0+ xFG luck swing or +5.5+ with <=3/5 starters, plus 10-13 pt deficits
-    when pregame-liked) directly to `#betsy-live`. (Raw uninformed NBA_DEFICIT and unverified Tennis
-    remain paused.)
+    Runs during the `run_all` cron cycle and posts any qualifying alerts to `#betsy-live`.
     """
     alerts = scan_live_nba_for_betsy(
         custom_pregame_spreads=pregame_model_spreads,
@@ -1143,8 +1024,9 @@ def run_nba_live_regression_checks(
 
     for a in alerts:
         msg = format_nba_live_alert_message(a)
-        should_post_slack = force_post_all or bool(a.get("reasonable_live_spread", True))
-        if not dry_run and a.get("sports_data_id"):
+        print(f"\n{msg}\n")
+        ok = send_slack_alert_to_betsy_live(msg, channel=channel, dry_run=dry_run)
+        if ok and not dry_run and a.get("sports_data_id"):
             try:
                 import psycopg2
                 from update_live_scores import record_live_opportunity_alert_sent
@@ -1163,15 +1045,6 @@ def run_nba_live_regression_checks(
             except Exception:
                 pass
 
-        if should_post_slack:
-            print(f"\n[POSTING TO #{channel} — NBA_SHOT_QUALITY ({a.get('pregame_reason')})]\n{msg}\n")
-            send_slack_alert_to_betsy_live(msg, channel=channel, dry_run=dry_run)
-        else:
-            print(
-                f"[Betsy NBA Scanner] Logged informational live edge for {a.get('matchup')} "
-                f"(reasonable_spread={a.get('reasonable_live_spread')} [{a.get('fav_live_spread')}])."
-            )
-
     return alerts
 
 
@@ -1180,10 +1053,9 @@ def main() -> int:
         description="Scan live NBA games for trailing pre-game favorites with high shooting variance and alert #betsy-live."
     )
     parser.add_argument("--channel", default="betsy-live", help="Slack channel for alerts (default: betsy-live).")
-    parser.add_argument("--min-deficit", type=int, default=8, help="Minimum favorite deficit (default: 8).")
+    parser.add_argument("--min-deficit", type=int, default=14, help="Minimum favorite deficit (default: 14).")
     parser.add_argument("--max-deficit", type=int, default=24, help="Maximum favorite deficit (default: 24).")
     parser.add_argument("--min-luck", type=float, default=8.0, help="Minimum net shooting luck swing in pts (default: 8.0).")
-    parser.add_argument("--force-post-all", action="store_true", help="Post all triggered live edges to Slack even if not pregame-liked.")
     parser.add_argument("--dry-run", action="store_true", help="Run without saving state or sending live Slack alerts.")
     parser.add_argument("--send-mock", action="store_true", help="Send a mock Shot Quality Luck & Starter Rotation Live Edge alert to #betsy-live.")
     parser.add_argument("--audit-game-id", default=None, help="Audit a specific NBA gameId (e.g. 0022600001) and print shot quality & lineup stats.")
@@ -1215,7 +1087,6 @@ def main() -> int:
         max_deficit=args.max_deficit,
         min_net_luck_swing=args.min_luck,
         dry_run=args.dry_run,
-        force_post_all=args.force_post_all,
     )
     print(f"[Betsy NBA Scanner] Scan complete. Triggered {len(alerts)} alert(s).")
     return 0
