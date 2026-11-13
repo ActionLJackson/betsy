@@ -234,9 +234,9 @@
 {% csrf_token %}
 <div class="prop-detail-container">
     <div class="prop-breadcrumb">
-        <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
+        <a href="{% url 'props_board' %}">🎯 Player Props Hub</a>
         <span>/</span>
-        <span>Prop &amp; Play Analysis</span>
+        <a href="{% url 'vsin_picks' %}">VSiN Picks</a>
         <span>/</span>
         <span>Pick #{{ pick.mid }}</span>
     </div>
@@ -298,22 +298,88 @@
         </div>
 
         <div class="prop-avg-banner">
-            <div class="prop-avg-score-box">
-                <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Composite Score:</span>
-                <span class="prop-avg-val {% if average_score >= 7.5 %}score-high{% elif average_score < 4.0 and average_score is not None %}score-low{% elif average_score is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
-                    {{ average_score_label }} / 10
-                </span>
+            <div class="prop-avg-score-box" style="flex-wrap: wrap; gap: 1rem;">
+                {% if pick.prop %}
+                    <div>
+                        <span style="font-size: 0.8rem; color: #fde047; font-weight: 800; text-transform: uppercase;">⭐ 50/50 OpenAI + Claude:</span>
+                        <span class="prop-avg-val {% if score_50_50 >= 7.0 %}score-high{% elif score_50_50 < 4.0 and score_50_50 is not None %}score-low{% elif score_50_50 is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
+                            {{ score_50_50_label }} / 10
+                        </span>
+                    </div>
+                    <span class="pill" style="font-size: 0.85rem; border-color: rgba(16,185,129,0.45);">🟢 OpenAI: <strong>{{ score_openai_label }}</strong></span>
+                    <span class="pill" style="font-size: 0.85rem; border-color: rgba(168,85,247,0.45);">🟣 Claude: <strong>{{ score_claude_label }}</strong></span>
+                {% else %}
+                    <span style="font-size: 0.85rem; color: #94a3b8; font-weight: 700; text-transform: uppercase;">Composite Score:</span>
+                    <span class="prop-avg-val {% if average_score >= 7.5 %}score-high{% elif average_score < 4.0 and average_score is not None %}score-low{% elif average_score is not None %}score-mid{% else %}score-na{% endif %}" style="padding: 2px 10px; border-radius: 6px;">
+                        {{ average_score_label }} / 10
+                    </span>
+                {% endif %}
             </div>
-            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
                 {% for provider in providers %}
                     <span class="pill" style="font-size: 0.78rem;">
                         <strong>{{ provider.label }}:</strong>
                         <span style="font-weight: 800; font-family: var(--font-mono, monospace); margin-left: 0.25rem;">{{ provider.score_label }}</span>
                     </span>
                 {% endfor %}
+                <button type="button" onclick="runDetailPropModels({{ pick.mid }}, this)" style="background: rgba(139, 92, 246, 0.24); color: #e9d5ff; border: 1px solid rgba(139, 92, 246, 0.55); border-radius: 6px; padding: 6px 12px; font-size: 0.8rem; font-weight: 800; cursor: pointer;">
+                    ⚡ {% if has_analysis %}Re-run OpenAI + Claude{% else %}Run OpenAI + Claude{% endif %}
+                </button>
             </div>
         </div>
     </header>
+
+    {% if pick.prop and pick.pk_over_pct is not None or pick.dk_prop_line is not None or pick.dk_edge_pct is not None %}
+    <section class="market-context-card" style="border-color: rgba(168, 85, 247, 0.38);">
+        <div class="market-context-title" style="color: #d8b4fe;">
+            <span>🎯 Pikkit Prop Crowd Splits &amp; DraftKings Differential</span>
+        </div>
+        <div class="market-grid">
+            <div class="market-item">
+                <div class="market-item-label">Pikkit Pre-Game Crowd Split</div>
+                <div class="market-item-val">
+                    {% if pick.pk_over_pct is not None %}
+                        <span style="color: #fbbf24;">OVER {{ pick.pk_over_pct|floatformat:1 }}%</span> /
+                        <span style="color: #34d399;">UNDER {{ pick.pk_under_pct|floatformat:1 }}%</span>
+                        <div style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; margin-top: 2px;">{{ pick.pk_total_picks|default:0 }} slips ({{ pick.pk_over_picks|default:0 }}O / {{ pick.pk_under_picks|default:0 }}U)</div>
+                    {% else %}
+                        No Pikkit prop split matched
+                    {% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">Contrarian Crowd Delta</div>
+                <div class="market-item-val">
+                    {% if pick.pk_crowd_delta is not None %}
+                        <span style="color: {% if pick.pk_crowd_delta >= 20 %}#6ee7b7{% elif pick.pk_crowd_delta <= -20 %}#fca5a5{% else %}#f8fafc{% endif %};">{{ pick.pk_crowd_delta|floatformat:1 }}%</span>
+                        <div style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; margin-top: 2px;">{% if pick.pk_crowd_delta >= 20 %}Fading Public Majority{% elif pick.pk_crowd_delta <= -20 %}With Public Majority{% else %}Balanced Crowd{% endif %}</div>
+                    {% else %}
+                        —
+                    {% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">DraftKings Prop Line &amp; Odds</div>
+                <div class="market-item-val">
+                    {% if pick.dk_prop_line is not None %}
+                        DK {{ pick.dk_prop_line }}{% if pick.dk_prop_odds %} ({{ pick.dk_prop_odds }}){% endif %}
+                        {% if pick.dk_consensus_line is not None %}<div style="font-size: 0.78rem; color: #94a3b8; font-weight: 500; margin-top: 2px;">Consensus: {{ pick.dk_consensus_line }}</div>{% endif %}
+                    {% else %}
+                        {{ pick.prop_line|default:"—" }}
+                    {% endif %}
+                </div>
+            </div>
+            <div class="market-item">
+                <div class="market-item-label">DK Line Cushion &amp; Edge</div>
+                <div class="market-item-val">
+                    {% if pick.dk_line_diff is not None %}Cushion: {{ pick.dk_line_diff|floatformat:1 }}{% endif %}
+                    {% if pick.dk_edge_pct is not None %}<span style="color: #38bdf8; margin-left: 6px;">+{{ pick.dk_edge_pct|floatformat:1 }}% Edge</span>{% endif %}
+                    {% if pick.dk_line_diff is None and pick.dk_edge_pct is None %}—{% endif %}
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
 
     {% if game %}
     <section class="market-context-card">
@@ -581,6 +647,32 @@ async function sendModelQuestion(ev) {
         btn.textContent = selectedModel === 'all' ? 'Ask All Models →' : `Ask ${label} →`;
     }
     return false;
+}
+
+async function runDetailPropModels(mid, btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Running OpenAI + Claude...';
+    const urlTemplate = "{% url 'vsin_run_model' 999999999 %}";
+    const targetUrl = urlTemplate.replace('999999999', String(mid));
+    try {
+        const resp = await fetch(targetUrl, {
+            method: 'POST',
+            headers: { 'X-CSRFToken': getCsrfToken() },
+        });
+        const data = await resp.json();
+        if (data && data.success) {
+            window.location.reload();
+        } else {
+            alert((data && data.error) || 'Model run failed.');
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    } catch (err) {
+        alert('Error running OpenAI + Claude: ' + err.message);
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
 }
 </script>
 {% endblock %}

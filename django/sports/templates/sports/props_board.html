@@ -588,8 +588,10 @@ async function runPropModels(mid, btn) {
     const orig = btn.innerHTML;
     btn.disabled = true;
     btn.innerHTML = '⏳ Running OAI+Claude...';
+    const urlTemplate = "{% url 'vsin_run_model' 999999999 %}";
+    const targetUrl = urlTemplate.replace('999999999', String(mid));
     try {
-        const resp = await fetch(`/vsin/${mid}/run-model/`, {
+        const resp = await fetch(targetUrl, {
             method: 'POST',
             headers: {'X-CSRFToken': getCsrfToken()},
         });
