@@ -1387,6 +1387,7 @@ def is_actionable_game(r, window_minutes=30, now=None):
 
     is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
     is_tennis = sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN")
+    is_cbb = sport_prefix in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_prefix.startswith(("CBB", "NCAAB"))
 
     # Timing check if date is a datetime
     raw_dt = r.get("raw_date")
@@ -1403,7 +1404,13 @@ def is_actionable_game(r, window_minutes=30, now=None):
         if not (start_threshold <= raw_dt <= end_threshold):
             return False
 
-    if not is_soccer:
+    dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=2)
+    has_cbb_dt_edge = is_cbb and any(
+        p.get("is_cbb_dt") or p.get("leaf_id") == "PP_CBB_PKvsPPDog"
+        for p in dt_eval.get("plays", [])
+    )
+
+    if not is_soccer and not has_cbb_dt_edge:
         # Pikkit check
         has_pikkit = bool(
             r.get("pk_id")
@@ -1413,7 +1420,7 @@ def is_actionable_game(r, window_minutes=30, now=None):
         if not has_pikkit:
             return False
 
-        # Volume check: >= $15,000 for Tennis, >= $30,000 for other sports (no threshold for Soccer)
+        # Volume check: >= $15,000 for Tennis, >= $30,000 for other sports (no threshold for Soccer or CBB DT leaves)
         raw_vol = float(r.get("raw_wager_sum") or 0.0)
         pk_vol = float(r.get("raw_total_wagered_pk") or 0.0)
         min_vol_threshold = 15000.0 if is_tennis else 30000.0
@@ -3136,8 +3143,9 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     is_tennis = sport_code in ("TEN", "TENNIS", "ATP", "WTA") or sport_code.startswith("TEN")
     is_soccer = sport_code in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_code.startswith("SOC")
     is_euro = sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
+    is_cbb = sport_code in ("CBB", "NCAAB") or sport_code.startswith(("CBB", "NCAAB"))
 
-    min_vol_threshold = 0.0 if (is_soccer or is_euro or has_health_edge or is_nba_pre) else (15000.0 if is_tennis else 30000.0)
+    min_vol_threshold = 0.0 if (is_soccer or is_euro or is_cbb or has_health_edge or is_nba_pre) else (15000.0 if is_tennis else 30000.0)
     if volume < min_vol_threshold:
         return {"qualifies": False, "plays": []}
 
@@ -3151,6 +3159,7 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
     is_tennis = is_tennis or sport_code in ("TEN", "TENNIS", "ATP", "WTA") or sport_code.startswith("TEN")
     is_soccer = is_soccer or sport_code in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_code.startswith("SOC")
     is_euro = is_euro or sport_code in ("EUR", "EURO", "EUROLEAGUE") or sport_code.startswith("EUR")
+    is_cbb = is_cbb or sport_code in ("CBB", "NCAAB") or sport_code.startswith(("CBB", "NCAAB"))
 
     # 🎾 TENNIS DECISION TREE RULES (Moneyline Rules 1, 2, 9, 10 & Totals Rules 4, 5)
     if is_tennis:
@@ -3587,15 +3596,19 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
 
         if gap is None or not sharp or src_cnt < min_sources:
             continue
+        if is_cbb:
+            # CBB uses its dedicated Hot-Pocket & PlayerProps Decision Tree leaves below
+            # rather than generic multi-sport public_fade (which fires on +30 buy-game blowouts).
+            continue
 
         abs_gap = abs(float(gap))
         valid_tickets = [s["tickets"] for s in sources if s.get("tickets") is not None]
-        avg_tix_home = sum(valid_tickets) / len(valid_tickets) if valid_tickets else 50.0
+        avg_tix_away_or_over = sum(valid_tickets) / len(valid_tickets) if valid_tickets else 50.0
 
         if m_key == "total":
-            sharp_tickets = avg_tix_home if sharp == "over" else (100.0 - avg_tix_home)
+            sharp_tickets = avg_tix_away_or_over if sharp == "over" else (100.0 - avg_tix_away_or_over)
         else:
-            sharp_tickets = avg_tix_home if sharp == "home" else (100.0 - avg_tix_home)
+            sharp_tickets = avg_tix_away_or_over if sharp == "away" else (100.0 - avg_tix_away_or_over)
 
         # Sharp Steam: Tickets >= 70.87% or Public Fade: Tickets <= 59.31%
         if combined_side_gap >= 95.78 and abs_gap >= 32.0:
@@ -3725,13 +3738,13 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                         sp_leaf_badge = ""
                         sp_badge_text = ""
 
-                        # S6: CBB Pikkit vs PlayerProps Underdog (70.6% Win, +34.8% ROI — Symmetrized: Away 70.0%, Home 71.4%)
-                        if sport_code == "CBB" and pk_cash is not None and (pk_cash - pp_cash) >= 15.0 and side_line > 0:
+                        # S6: CBB Pikkit vs PlayerProps Competitive Underdog (43-22 ATS, 66.2% Win, +26.3% ROI — Symmetrized: Away 69.4%, Home 62.1%)
+                        if sport_code in ("CBB", "NCAAB") and pk_cash is not None and (pk_cash - pp_cash) >= 15.0 and 0.0 < side_line <= 12.0 and (dk_gap is None or dk_gap >= 0.0):
                             sp_leaf_id = "PP_CBB_PKvsPPDog"
                             sp_leaf_type = "fade"
-                            sp_leaf_title = "CBB Pikkit vs PlayerProps Underdog"
+                            sp_leaf_title = "CBB Pikkit vs PlayerProps Underdog (<=+12)"
                             sp_leaf_badge = "🌳 🎯 CBB PK>PP Dog"
-                            sp_badge_text = "🌳 🎯 CBB PK>PP Dog (71% Win, +35% ROI)"
+                            sp_badge_text = "🌳 🎯 CBB PK>PP Dog (66% Win, +26% ROI)"
                         # S1: NBA Pikkit Cash vs PlayerProps Tickets (68.9% Win, +31.4% ROI — Symmetrized: Away 72.7%, Home 66.7%)
                         elif sport_code == "NBA" and pk_cash is not None and (pk_cash - pp_tix) >= 15.0 and books_gap10 >= 2:
                             sp_leaf_id = "PP_NBA_SharpVsRetail"
@@ -3877,6 +3890,238 @@ def evaluate_decision_tree_game(row, ruleset="default", min_sources=2):
                                 "is_pp_dt": True,
                             })
                             tot_matched = True
+
+    # 🏀 COLLEGE BASKETBALL (CBB) HOT-POCKET DECISION TREE RULES (Spreads & Totals)
+    if sport_code in ("CBB", "NCAAB"):
+        def _cbb_away_or_over_split(m_obj, raw_tk, raw_ck, src_keys, invert_raw=False):
+            t_v = raw.get(raw_tk) if (isinstance(raw, dict) and raw.get(raw_tk) is not None) else row.get(raw_tk)
+            c_v = raw.get(raw_ck) if (isinstance(raw, dict) and raw.get(raw_ck) is not None) else row.get(raw_ck)
+            if t_v is not None and c_v is not None:
+                try:
+                    tf = float(t_v)
+                    cf = float(c_v)
+                    if raw_tk in ("tickets_dk", "tickets_dk_t") and tf == 0.0 and cf == 0.0:
+                        pass
+                    else:
+                        if invert_raw:
+                            tf = 100.0 - tf
+                            cf = 100.0 - cf
+                        return (tf, cf)
+                except (ValueError, TypeError):
+                    pass
+            if m_obj:
+                for s in m_obj.get("sources", []):
+                    if s.get("key") in src_keys or s.get("label") in src_keys:
+                        st = s.get("tickets")
+                        sc = s.get("cash")
+                        if st is not None and sc is not None:
+                            try:
+                                return (float(st), float(sc))
+                            except (ValueError, TypeError):
+                                pass
+            return (None, None)
+
+        # --- A. CBB Point Spread Hot-Pocket Leaves ---
+        if sp_m and not any(p.get("market_key") == "spread" for p in qualifying_plays):
+            dk_a = _cbb_away_or_over_split(sp_m, "tickets_dk", "cash_dk", ("dk", "draftkings", "DK", "DraftKings", "Public Book 1"), invert_raw=False)
+            pk_a = _cbb_away_or_over_split(sp_m, "tickets_pk", "cash_pk", ("pk", "pikkit", "Pikkit", "Public Syndicate Data"), invert_raw=True)
+            pp_a = _cbb_away_or_over_split(sp_m, "tickets_pp", "cash_pp", ("pp", "PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2"), invert_raw=False)
+            ci_a = _cbb_away_or_over_split(sp_m, "tickets_circa", "cash_circa", ("circa", "Circa", "Sharp Book 1"), invert_raw=False)
+            sb_a = _cbb_away_or_over_split(sp_m, "tickets_sbd", "cash_sbd", ("sbd", "SBD", "Small Stakes Book 1"), invert_raw=False)
+
+            valid_cbb_sp_books = sum(1 for b in (dk_a, pk_a, pp_a, ci_a, sb_a) if b[0] is not None and b[1] is not None)
+            if valid_cbb_sp_books >= min_sources:
+                sp_line_val = parse_market_line_number(sp_m)
+                if sp_line_val == 0.0 and sp_m.get("line") is None and not sp_m.get("line_label"):
+                    for lf in ("close_spread_pk", "line_spread_dk", "close"):
+                        lv = raw.get(lf) if (isinstance(raw, dict) and raw.get(lf) is not None) else row.get(lf)
+                        if lv is not None:
+                            try:
+                                sp_line_val = float(lv)
+                                break
+                            except (ValueError, TypeError):
+                                pass
+
+                win_sp_side = sp_m.get("winning_side")
+                cbb_sp_matched = False
+
+                for side in ("away", "home"):
+                    if cbb_sp_matched:
+                        break
+
+                    def _cbb_side_vals(b_tuple, s_dir=side):
+                        if b_tuple[0] is None or b_tuple[1] is None:
+                            return (None, None, None)
+                        t_s = b_tuple[0] if s_dir == "away" else (100.0 - b_tuple[0])
+                        c_s = b_tuple[1] if s_dir == "away" else (100.0 - b_tuple[1])
+                        return (t_s, c_s, c_s - t_s)
+
+                    dk_tix, dk_cash, dk_gap = _cbb_side_vals(dk_a)
+                    pk_tix, pk_cash, pk_gap = _cbb_side_vals(pk_a)
+                    pp_tix, pp_cash, pp_gap = _cbb_side_vals(pp_a)
+                    ci_tix, ci_cash, ci_gap = _cbb_side_vals(ci_a)
+                    sb_tix, sb_cash, sb_gap = _cbb_side_vals(sb_a)
+
+                    all_gaps = [g for g in (dk_gap, pk_gap, pp_gap, ci_gap, sb_gap) if g is not None]
+                    all_tix = [t for t in (dk_tix, pk_tix, pp_tix, ci_tix, sb_tix) if t is not None]
+                    avg_side_tix = (sum(all_tix) / len(all_tix)) if all_tix else 50.0
+                    books_pos = sum(1 for g in all_gaps if g > 0)
+
+                    side_line = (-sp_line_val) if side == "away" else sp_line_val
+                    # ml_gap is Home-oriented (>0 Home, <0 Away)
+                    side_ml_gap = (-ml_gap) if side == "away" else ml_gap
+
+                    cbb_leaf_id = None
+                    cbb_leaf_type = ""
+                    cbb_leaf_title = ""
+                    cbb_leaf_badge = ""
+                    cbb_badge_text = ""
+
+                    # 1. CBB Moneyline Sharp Spillover to Spread (74-27 ATS / 73.3% in Nov-Dec, +28% ROI)
+                    if dk_gap is not None and dk_gap >= 10.0 and side_ml_gap >= 15.0 and (ci_gap is None or ci_gap <= 18.0) and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_MLSpillover_Spread"
+                        cbb_leaf_type = "steam"
+                        cbb_leaf_title = "CBB Moneyline Sharp Spillover to Spread"
+                        cbb_leaf_badge = "🌳 🏀 CBB ML→Spread"
+                        cbb_badge_text = "🌳 🏀 CBB ML→Spread (71% Win, +35% ROI)"
+                    # 2. CBB DraftKings + Pikkit Dual-Sharp Spread (65-40 ATS all-time, 74.5% Nov 2026)
+                    elif dk_gap is not None and pk_gap is not None and abs(side_line) <= 18.0 and ((dk_gap >= 15.0 and pk_gap >= 5.0) or (0.0 < side_line <= 14.0 and dk_gap >= 12.0 and pk_gap >= 5.0)):
+                        cbb_leaf_id = "CBB_DK_PK_DualSharp"
+                        cbb_leaf_type = "steam"
+                        cbb_leaf_title = "CBB DK + Pikkit Dual Sharp Spread"
+                        cbb_leaf_badge = "🌳 🏀 CBB DK+PK Sharp"
+                        cbb_badge_text = "🌳 🏀 CBB DK+PK Sharp (68% Win, +31% ROI)"
+                    # 3. CBB DraftKings Contrarian Public Fade (54-29 ATS, 65.1% all-time, 70.7% Nov 2026, +24.2% ROI)
+                    elif dk_gap is not None and dk_gap >= 15.0 and avg_side_tix <= 42.0 and books_pos >= 2 and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_DK_Contrarian_Fade"
+                        cbb_leaf_type = "fade"
+                        cbb_leaf_title = "CBB DraftKings Contrarian Public Fade"
+                        cbb_leaf_badge = "🌳 🏀 CBB DK Public Fade"
+                        cbb_badge_text = "🌳 🏀 CBB DK Public Fade (65% Win, +24% ROI)"
+                    # 4. CBB DK vs Pikkit Favorite Divergence (26-10 ATS, 72.2% all-time, 77.8% Nov-Dec, +37.9% ROI)
+                    elif dk_gap is not None and pk_gap is not None and dk_gap >= 5.0 and pk_gap <= -12.0 and side_ml_gap <= 13.0 and abs(side_line) <= 18.0:
+                        cbb_leaf_id = "CBB_DK_vs_PK_Fav"
+                        cbb_leaf_type = "fade"
+                        cbb_leaf_title = "CBB DK vs Pikkit Divergence"
+                        cbb_leaf_badge = "🌳 🏀 CBB DK vs PK"
+                        cbb_badge_text = "🌳 🏀 CBB DK vs PK (72% Win, +38% ROI)"
+                    # 5. CBB Multi-Book Retail + Consensus Sharp (66.7% Win, +27.3% ROI)
+                    elif dk_gap is not None and pp_gap is not None and sb_gap is not None and dk_gap >= 12.0 and pp_gap >= 12.0 and sb_gap >= 5.0 and abs(side_line) <= 16.0:
+                        cbb_leaf_id = "CBB_MultiBook_Retail_Sharp"
+                        cbb_leaf_type = "steam"
+                        cbb_leaf_title = "CBB DK + PP + SBD Multi-Book Sharp"
+                        cbb_leaf_badge = "🌳 🏀 CBB Multi-Book Sharp"
+                        cbb_badge_text = "🌳 🏀 CBB Multi-Book Sharp (67% Win, +27% ROI)"
+                    # 6. CBB Competitive Underdog Sharp (0 < spread <= +12: 67-40 ATS, 62.6% all-time, 68.6% Nov-Dec)
+                    elif 0.0 < side_line <= 12.0 and (
+                        (pk_cash is not None and pp_cash is not None and (pk_cash - pp_cash) >= 15.0 and (dk_gap is None or dk_gap >= 0.0))
+                        or (dk_gap is not None and dk_gap >= 15.0 and books_pos >= 2)
+                    ):
+                        cbb_leaf_id = "CBB_CompetitiveDog_Sharp"
+                        cbb_leaf_type = "fade"
+                        cbb_leaf_title = "CBB Competitive Underdog Sharp (<=+12)"
+                        cbb_leaf_badge = "🌳 🏀 CBB Short Dog Sharp"
+                        cbb_badge_text = "🌳 🏀 CBB Short Dog Sharp (69% Win, +31% ROI)"
+
+                    if cbb_leaf_id is not None:
+                        outcome = None
+                        if win_sp_side:
+                            outcome = "win" if (side == win_sp_side) else ("push" if win_sp_side == "push" else "loss")
+                        qualifying_plays.append({
+                            "market_key": "spread",
+                            "chosen_type": "decision_tree",
+                            "leaf_id": cbb_leaf_id,
+                            "leaf_type": cbb_leaf_type,
+                            "leaf_title": cbb_leaf_title,
+                            "leaf_badge": cbb_leaf_badge,
+                            "recommended_pick": side,
+                            "badge_text": cbb_badge_text,
+                            "outcome": outcome,
+                            "is_cbb_dt": True,
+                        })
+                        cbb_sp_matched = True
+
+        # --- B. CBB Over / Under Total Hot-Pocket Leaves ---
+        tot_m_cbb = next((m for m in markets if m.get("key") == "total"), None)
+        if tot_m_cbb and not any(p.get("market_key") == "total" for p in qualifying_plays):
+            dk_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_dk_t", "cash_dk_t", ("dk", "draftkings", "DK", "DraftKings", "Public Book 1"), invert_raw=False)
+            pk_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_pk_t", "cash_pk_t", ("pk", "pikkit", "Pikkit", "Public Syndicate Data"), invert_raw=False)
+            pp_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_pp_t", "cash_pp_t", ("pp", "PlayerProps", "Recreational Public Book 2", "Retail Sportsbook 2"), invert_raw=False)
+            ci_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_circa_t", "cash_circa_t", ("circa", "Circa", "Sharp Book 1"), invert_raw=False)
+            sb_o = _cbb_away_or_over_split(tot_m_cbb, "tickets_sbd_t", "cash_sbd_t", ("sbd", "SBD", "Small Stakes Book 1"), invert_raw=False)
+
+            valid_cbb_tot_books = sum(1 for b in (dk_o, pk_o, pp_o, ci_o, sb_o) if b[0] is not None and b[1] is not None)
+            if valid_cbb_tot_books >= min_sources:
+                tot_line_val = parse_market_line_number(tot_m_cbb)
+                if tot_line_val == 0.0 and tot_m_cbb.get("line") is None and not tot_m_cbb.get("line_label"):
+                    for lf in ("close_total_pk", "line_total_dk", "total"):
+                        lv = raw.get(lf) if (isinstance(raw, dict) and raw.get(lf) is not None) else row.get(lf)
+                        if lv is not None:
+                            try:
+                                tot_line_val = float(lv)
+                                break
+                            except (ValueError, TypeError):
+                                pass
+
+                dk_o_tix, dk_o_cash = dk_o
+                dk_o_gap = (dk_o_cash - dk_o_tix) if (dk_o_tix is not None and dk_o_cash is not None) else None
+                pk_o_tix, pk_o_cash = pk_o
+                pk_o_gap = (pk_o_cash - pk_o_tix) if (pk_o_tix is not None and pk_o_cash is not None) else None
+                pp_o_tix, pp_o_cash = pp_o
+                pp_o_gap = (pp_o_cash - pp_o_tix) if (pp_o_tix is not None and pp_o_cash is not None) else None
+                ci_o_tix, ci_o_cash = ci_o
+                ci_o_gap = (ci_o_cash - ci_o_tix) if (ci_o_tix is not None and ci_o_cash is not None) else None
+                sb_o_tix, sb_o_cash = sb_o
+                sb_o_gap = (sb_o_cash - sb_o_tix) if (sb_o_tix is not None and sb_o_cash is not None) else None
+
+                # Under gaps are negative of Over gaps
+                dk_u_gap = (-dk_o_gap) if dk_o_gap is not None else None
+                pk_u_gap = (-pk_o_gap) if pk_o_gap is not None else None
+                pp_u_gap = (-pp_o_gap) if pp_o_gap is not None else None
+                ci_u_gap = (-ci_o_gap) if ci_o_gap is not None else None
+                sb_u_gap = (-sb_o_gap) if sb_o_gap is not None else None
+
+                u_gaps = [g for g in (dk_u_gap, pk_u_gap, pp_u_gap, ci_u_gap, sb_u_gap) if g is not None]
+                u_books_pos = sum(1 for g in u_gaps if g > 0)
+
+                cbb_tot_leaf_id = None
+                cbb_tot_leaf_type = ""
+                cbb_tot_leaf_title = ""
+                cbb_tot_leaf_badge = ""
+                cbb_tot_badge_text = ""
+
+                # 7B: Contrarian Fade of Public Over Steam -> Under (36-23 all-time, 69.6% Nov-Dec, 73.3% Nov 2026)
+                if dk_o_tix is not None and dk_o_gap is not None and pk_o_gap is not None and dk_o_tix >= 56.0 and dk_o_gap >= 9.0 and pk_o_gap >= 5.0:
+                    cbb_tot_leaf_id = "CBB_Fade_PublicOver_Under"
+                    cbb_tot_leaf_type = "fade"
+                    cbb_tot_leaf_title = "CBB Fade Public Over Steam (Under)"
+                    cbb_tot_leaf_badge = "🌳 🏀 CBB Fade Over Steam"
+                    cbb_tot_badge_text = "🌳 🏀 CBB Fade Over Steam (70% Nov-Dec)"
+                # 7A: Early-Season Inflated High-Total Under Consensus (63.2% all-time, +20.6% ROI on 150+ totals)
+                elif tot_line_val >= 150.0 and pp_u_gap is not None and pp_u_gap >= 10.0 and u_books_pos >= 2 and (dk_u_gap is None or dk_u_gap >= 0.0):
+                    cbb_tot_leaf_id = "CBB_EarlySeason_Inflated_Under"
+                    cbb_tot_leaf_type = "steam"
+                    cbb_tot_leaf_title = "CBB High-Total Under Consensus (150+)"
+                    cbb_tot_leaf_badge = "🌳 🏀 CBB 150+ Under Sharp"
+                    cbb_tot_badge_text = "🌳 🏀 CBB 150+ Under Sharp (64% Win)"
+
+                if cbb_tot_leaf_id is not None:
+                    win_tot_side = tot_m_cbb.get("winning_side")
+                    outcome = None
+                    if win_tot_side:
+                        outcome = "win" if ("under" == win_tot_side) else ("push" if win_tot_side == "push" else "loss")
+                    qualifying_plays.append({
+                        "market_key": "total",
+                        "chosen_type": "decision_tree",
+                        "leaf_id": cbb_tot_leaf_id,
+                        "leaf_type": cbb_tot_leaf_type,
+                        "leaf_title": cbb_tot_leaf_title,
+                        "leaf_badge": cbb_tot_leaf_badge,
+                        "recommended_pick": "under",
+                        "badge_text": cbb_tot_badge_text,
+                        "outcome": outcome,
+                        "is_cbb_dt": True,
+                    })
 
     # 🌳 🏥 HEALTH GRADE DECISION TREES (Tree & Hospital Red Cross 🏥)
     h_diff = row.get("health_diff")

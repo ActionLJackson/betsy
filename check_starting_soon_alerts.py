@@ -558,6 +558,7 @@ def evaluate_sport_channel_qualification(
     results=None,
     markets=None,
     raw_game=None,
+    group=None,
 ):
     """
     Evaluates global and sport-specific accuracy gates to decide whether an alert
@@ -616,6 +617,36 @@ def evaluate_sport_channel_qualification(
         if oriented_lm >= 2.0:
             return False, f"Soccer steam LM {oriented_lm:+.1f}% >= +2.0%"
         return True, "Soccer sweet-spot (<35 side gap, LM < +2%)"
+
+    # B5: CBB (#cbb) -> Spread & Total only (no standalone ML);
+    # - Totals with AI >= 6.50 (85.7% win rate in Nov 2026)
+    # - CBB Hot-Pocket Decision Tree leaves with AI >= 6.25 (or Gemini >= 7.0 & AI >= 6.0)
+    # - Standard CBB plays with AI >= 7.11 (or OpenAI+Gemini >= 6.5 & AI >= 6.80)
+    is_cbb = sp in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sp.startswith(("CBB", "NCAAB"))
+    if is_cbb:
+        if mkt == "moneyline":
+            return False, "CBB moneyline gated to #betsy-knn (prefer spread)"
+        has_cbb_dt = any(
+            t.get("type") == "decision_tree"
+            and (
+                t.get("is_cbb_dt")
+                or str(t.get("leaf_id") or "").startswith("CBB_")
+                or t.get("leaf_id") == "PP_CBB_PKvsPPDog"
+            )
+            for t in (group or [])
+        )
+        og_cbb = ((openai_sc + gemini_sc) / 2.0) if (openai_sc is not None and gemini_sc is not None) else None
+        if mkt == "total" and avg_score_num is not None and avg_score_num >= 6.50:
+            if gemini_sc is None or gemini_sc >= 6.5 or has_cbb_dt:
+                return True, f"CBB total AI {avg_score_num:.2f} >= 6.50 (Gem={gemini_sc}, DT={has_cbb_dt})"
+        if has_cbb_dt and avg_score_num is not None:
+            if avg_score_num >= 6.25 or (gemini_sc is not None and gemini_sc >= 7.0 and avg_score_num >= 6.0):
+                return True, f"CBB Decision Tree + AI {avg_score_num:.2f} (Gem={gemini_sc})"
+        if avg_score_num is not None and avg_score_num >= 7.11 and (og_cbb is None or og_cbb >= 6.25):
+            return True, f"CBB {mkt} AI {avg_score_num:.2f} >= 7.11"
+        if avg_score_num is not None and avg_score_num >= 6.80 and og_cbb is not None and og_cbb >= 6.50:
+            return True, f"CBB {mkt} AI {avg_score_num:.2f} >= 6.80 + OG {og_cbb:.2f} >= 6.50"
+        return False, f"CBB {mkt} AI {avg_score_num} below #cbb threshold (DT={has_cbb_dt}, Gem={gemini_sc})"
 
     # Global A1: Require Avg(OpenAI, Gemini) >= 7.0 when both scored (prevents GPT-OSS 8.5 solo-carry)
     og_avg = None
@@ -971,24 +1002,35 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         is_soccer = sport_prefix in ("SOC", "SOCCER", "WORLD-CUP", "WORLDCUP") or sport_prefix.startswith("SOC")
         is_tennis = sport_prefix in ("TEN", "TENNIS", "ATP", "WTA") or sport_prefix.startswith("TEN")
         is_euro = sport_prefix in ("EUR", "EURO", "EUROLEAGUE") or sport_prefix.startswith("EUR")
+        is_cbb = sport_prefix in ("CBB", "NCAAB", "COLLEGE_BASKETBALL", "COLLEGE-BASKETBALL") or sport_prefix.startswith(("CBB", "NCAAB"))
         has_health_edge = (r.get("health_diff") is not None and abs(float(r["health_diff"])) >= 5.0)
         g_date = raw_game.get("date")
         is_nba_pre = (sport_prefix == "NBA" and (is_nba_preseason_game(g_date) or bool(r.get("is_nba_preseason") or raw_game.get("is_nba_preseason"))))
 
-        # Filter 2: Must have Pikkit data (exempt for Soccer, EuroLeague, and Health Edge)
+        # Pre-evaluate Decision Tree leaves so CBB Hot-Pocket Decision Tree plays can run
+        # even when Pikkit backfill or $30K volume threshold hasn't been reached yet on mid-major slates.
+        dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=1 if is_euro else 2)
+        has_cbb_dt_edge = is_cbb and any(
+            p.get("is_cbb_dt") or p.get("leaf_id") == "PP_CBB_PKvsPPDog"
+            for p in dt_eval.get("plays", [])
+        )
+
+        # Filter 2: Must have Pikkit data (exempt for Soccer, EuroLeague, Health Edge, and CBB DT Hot-Pocket)
         has_pikkit = bool(raw_game.get("pk_id") or raw_game.get("tickets_pk") or raw_game.get("total_wagered_pk"))
-        if not has_pikkit and not is_soccer and not is_euro and not has_health_edge:
+        if not has_pikkit and not is_soccer and not is_euro and not has_health_edge and not has_cbb_dt_edge:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Missing Pikkit data.")
             continue
 
-        # Filter 3: Minimum Volume ($30K default, $15K for Tennis; no threshold for Soccer, EuroLeague, Health Edge, and NBA Preseason Decision Tree)
+        # Filter 3: Minimum Volume ($30K default, $15K for Tennis; no threshold for Soccer, EuroLeague, Health Edge, NBA Preseason DT, and CBB DT Hot-Pocket)
         raw_vol = float(raw_game.get("wager_sum") or 0.0)
         pk_vol = float(raw_game.get("total_wagered_pk") or 0.0)
         wager_volume = max(raw_vol, pk_vol)
         min_vol_threshold = TENNIS_MIN_VOLUME_THRESHOLD if is_tennis else MIN_VOLUME_THRESHOLD
-        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and wager_volume < min_vol_threshold:
+        if not is_soccer and not is_euro and not has_health_edge and not is_nba_pre and not has_cbb_dt_edge and wager_volume < min_vol_threshold:
             print(f"Skipping game {game_id} ({r.get('away_team')} @ {r.get('home_team')}): Volume ${wager_volume:,.0f} < ${min_vol_threshold:,.0f}.")
             continue
+
+        standard_vol_ok = is_soccer or is_euro or (has_pikkit and wager_volume >= min_vol_threshold)
 
         # Filter 4: Reject unconfirmed 00:00:00 placeholder start times
         if g_date and hasattr(g_date, "time") and g_date.time().hour == 0 and g_date.time().minute == 0:
@@ -1056,8 +1098,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
         # Check threshold criteria (all require min_sources >= 2)
         triggers = []
 
-        # 0. 🌳 DECISION TREE ALERT! (Generalized Leaves 19 & 21, Tennis Rules, and EuroLeague Rules)
-        dt_eval = evaluate_decision_tree_game(r, ruleset="default", min_sources=1 if is_euro else 2)
+        # 0. 🌳 DECISION TREE ALERT! (Generalized Leaves 19 & 21, Tennis Rules, EuroLeague Rules, and CBB Hot-Pockets)
         if dt_eval.get("qualifies"):
             for play in dt_eval.get("plays", []):
                 p_mkey = play.get("market_key")
@@ -1069,13 +1110,14 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 is_nba_pre_play = play.get("is_nba_pre_dt", False)
                 is_euro_play = play.get("is_euro_dt", False)
                 is_pp_play = play.get("is_pp_dt", False)
+                is_cbb_play = play.get("is_cbb_dt", False) or (is_cbb and p_lid == "PP_CBB_PKvsPPDog")
 
                 # Sport-specific side market optimization:
                 # - NHL: Prefer Moneyline over ±1.5 puckline spread
-                # - NFL / CFB: Prefer Spread over Moneyline
+                # - NFL / CFB / CBB: Prefer Spread over Moneyline
                 if sport_prefix in ("NHL", "HOCKEY") and p_mkey == "spread" and ml_m:
                     p_mkey = "moneyline"
-                elif sport_prefix in ("NFL", "CFB", "NCAAF") and p_mkey == "moneyline" and spread_m:
+                elif sport_prefix in ("NFL", "CFB", "NCAAF", "CBB", "NCAAB") and p_mkey == "moneyline" and spread_m:
                     p_mkey = "spread"
 
                 if is_health_play and p_lid == "H10":
@@ -1088,6 +1130,8 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     prefix_str = "🌳 🏀 NBA PRESEASON ALERT!:"
                 elif is_euro_play:
                     prefix_str = "🌳 🏀 DECISION TREE ALERT!:"
+                elif is_cbb_play:
+                    prefix_str = "🌳 🏀 CBB DECISION TREE ALERT!:"
                 elif is_pp_play:
                     prefix_str = "🌳 🎯 DECISION TREE ALERT!:"
                 else:
@@ -1120,6 +1164,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                     "detail": detail_str,
                     "leaf_id": p_lid,
                     "is_health": is_health_play,
+                    "is_cbb_dt": is_cbb_play,
                 })
 
         # Soccer Moneyline Sweet-Spot: 25 <= Gap < 35 and LM < +2.0% (min 1 source)
@@ -1190,11 +1235,11 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
 
         # 1. Combined Side Gap per Source > 25.0 (> 22.0 for Tennis with aligned Spread+ML; min 2 sources; non-Soccer)
         side_threshold = 22.0 if (is_tennis and sp_gap is not None and ml_gap is not None) else 25.0
-        if not is_soccer and combined_side_gap is not None and side_sources >= 2 and side_avg > side_threshold:
+        if not is_soccer and standard_vol_ok and combined_side_gap is not None and side_sources >= 2 and side_avg > side_threshold:
             target_side = "home" if combined_side_gap > 0 else "away"
             if sport_prefix in ("NHL", "HOCKEY"):
                 m_key = "moneyline" if ml_m else "spread"
-            elif sport_prefix in ("NFL", "CFB", "NCAAF"):
+            elif sport_prefix in ("NFL", "CFB", "NCAAF", "CBB", "NCAAB"):
                 m_key = "spread" if spread_m else "moneyline"
             else:
                 m_key = "spread" if (spread_m and sp_src >= 2) else "moneyline"
@@ -1212,7 +1257,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             })
 
         # 2. Total Combined Gap per Source > 17.5 (min 2 sources, or 1-source Tennis Pikkit Total >= 25.0)
-        if tot_gap is not None and (total_sources >= 2 or (is_tennis and total_sources >= 1 and tot_avg >= 25.0)) and tot_avg > 17.5:
+        if standard_vol_ok and tot_gap is not None and (total_sources >= 2 or (is_tennis and total_sources >= 1 and tot_avg >= 25.0)) and tot_avg > 17.5:
             target_direction = "over" if tot_gap > 0 else "under"
             instruction_str = format_alert_pick_instruction("total", target_direction, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             tot_lm_lbl = format_alert_lm_rlm_label(raw_game, "total", target_direction, markets=markets)
@@ -1229,7 +1274,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             })
 
         # 3. Combined TT Gap per Source > 35.0 (min 2 sources; restricted to NFL only per Rule A2)
-        if sport_prefix == "NFL" and combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
+        if standard_vol_ok and sport_prefix == "NFL" and combined_tt_gap > 0 and tt_sources >= 2 and tt_avg > 35.0:
             if combined_side_gap is not None and tot_gap is not None:
                 if combined_side_gap < 0 and tot_gap > 0:
                     tt_pick_side = "away_over"
@@ -1254,7 +1299,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             })
 
         # 4. Individual Spread Gap >= 74 (min 2 sources; skip on Soccer and NHL puckline)
-        if not is_soccer and sport_prefix not in ("NHL", "HOCKEY") and sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
+        if not is_soccer and standard_vol_ok and sport_prefix not in ("NHL", "HOCKEY") and sp_gap is not None and sp_src >= 2 and abs(sp_gap) >= 74:
             target_side = "home" if sp_gap > 0 else "away"
             instruction_str = format_alert_pick_instruction("spread", target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
@@ -1266,10 +1311,10 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 "detail": f"Spread Gap: {abs(sp_gap):g} (>=74, {sp_src} sources)",
             })
 
-        # 5. Individual Moneyline Gap >= 74 (min 2 sources; skip on Soccer, route NFL/CFB to spread if available)
-        if not is_soccer and ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
+        # 5. Individual Moneyline Gap >= 74 (min 2 sources; skip on Soccer, route NFL/CFB/CBB to spread if available)
+        if not is_soccer and standard_vol_ok and ml_gap is not None and ml_src >= 2 and abs(ml_gap) >= 74:
             target_side = "home" if ml_gap > 0 else "away"
-            ml_trig_mkey = "spread" if (sport_prefix in ("NFL", "CFB", "NCAAF") and spread_m) else "moneyline"
+            ml_trig_mkey = "spread" if (sport_prefix in ("NFL", "CFB", "NCAAF", "CBB", "NCAAB") and spread_m) else "moneyline"
             instruction_str = format_alert_pick_instruction(ml_trig_mkey, target_side, home, away, markets=markets, raw_game=raw_game, sport_prefix=sport_prefix)
             triggers.append({
                 "type": "ml_74",
@@ -1281,7 +1326,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
             })
 
         # 6. Unanimous VSiN Pick (No Opposition) + High Gap (min 2 sources)
-        for m_key, m_obj in markets.items():
+        for m_key, m_obj in (markets.items() if standard_vol_ok else ()):
             if not m_obj:
                 continue
             m_src = m_obj.get("source_count", 0)
@@ -1654,6 +1699,7 @@ def check_and_send_alerts(dry_run=False, channel="ai-service-plays"):
                 results=results,
                 markets=markets,
                 raw_game=raw_game,
+                group=group,
             )
             if is_euro:
                 alert_channel = "euro"

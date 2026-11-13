@@ -82,7 +82,7 @@ def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
                     SELECT count(*) FROM sports.data d
                     WHERE (d.pk_id IS NULL OR d.pk_id = '')
                       AND (d.is_final IS NOT TRUE)
-                      AND UPPER(d.sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA')
+                      AND UPPER(d.sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA', 'CBB', 'NCAAB')
                       AND d.date >= (NOW() - INTERVAL '15 minutes')
                       AND d.date <= (NOW() + (%s || ' hours')::interval)
                       AND NOT EXISTS (
@@ -328,7 +328,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             backfill_cmd = [
                 sys.executable, "-u", backfill_script,
                 "--upcoming-hours", "4",
-                "--sport", "CFB,NFL,MLB,NHL,NBA,WNBA",
+                "--sport", "CFB,NFL,MLB,NHL,NBA,WNBA,CBB",
                 "--delay", "10.0",
                 "--limit", "6",
             ]
