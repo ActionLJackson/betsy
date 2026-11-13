@@ -1064,10 +1064,23 @@ VSIN_MLB_MAP = {
 
 
 def is_prop_pick(pick_text, is_prop_flag=False):
-    pt = pick_text or ""
-    if re.search(r'\[\s*(total bases|strikeouts|hits|home runs|earned runs|h\+r\+rbi|points|rebounds|assists|3-pointers|shots on goal|saves|first inning|1st inning|nrfi|yrfi)\b', pt, re.I):
+    pt = (pick_text or "").strip()
+    if not pt:
+        return bool(is_prop_flag)
+    if re.search(r"\*?(?:BOLT|JOLT)\*?\s*[\d.]+%\s*Edge|\[DK\s", pt, re.I):
+        return True
+    if re.search(
+        r'\[\s*(total bases|strikeouts|pitching outs|walks|hits|home runs|earned runs|h\+r\+rbi|runs|rbis?|'
+        r'points|rebounds|assists|3-pointers|made threes|threes|pts\+reb\+ast|pts\+reb|pts\+ast|reb\+ast|steals|blocks|turnovers|'
+        r'passing yards|rushing yards|receiving yards|receptions|pass completions|pass attempts|rush attempts|passing tds|touchdowns|'
+        r'shots on goal|saves|goals|blocked shots|first inning|1st inning|nrfi|yrfi)\b',
+        pt,
+        re.I,
+    ):
         return True
     if re.search(r'^[A-Za-z\s.\'-]+\s*\([A-Za-z0-9\s.\'-]+\)\s*(?:OVER|UNDER)', pt, re.I):
+        return True
+    if not re.search(r'\b(at|vs\.?|@)\b', pt, re.I) and re.search(r'^[A-Za-z][A-Za-z\s.\'-]{2,35}\s+(?:OVER|UNDER|[OU]\d+(?:\.\d+)?)\b', pt, re.I):
         return True
     if is_prop_flag:
         if re.search(r'\b(at|vs\.?|@)\b', pt, re.I) and (re.search(r'\b(under|over)\s*\(\d+(\.5)?\)', pt, re.I) or re.search(r'money\s*line', pt, re.I)):
@@ -1289,6 +1302,20 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         if db_summary:
             row["ai_summary"] = db_summary
 
+        row["score_openai"] = getattr(db_pick, "score_openai", None)
+        row["score_claude"] = getattr(db_pick, "score_claude", None)
+        row["score_gemini"] = getattr(db_pick, "score_gemini", None)
+        row["score_50_50"] = getattr(db_pick, "score_50_50", None)
+        for p_attr in (
+            "prop_source", "player_name", "prop_stat_type", "prop_direction", "prop_line",
+            "pk_prop_market_id", "pk_prop_line", "pk_over_picks", "pk_under_picks", "pk_total_picks",
+            "pk_over_pct", "pk_under_pct", "pk_crowd_delta", "pk_over_odds", "pk_under_odds",
+            "dk_prop_line", "dk_prop_odds", "dk_consensus_line", "dk_line_diff", "dk_edge_pct",
+        ):
+            val = getattr(db_pick, p_attr, None)
+            if val is not None:
+                row[p_attr] = val
+
     # Ensure event_date and event_time are populated
     if row.get("pick_text") and re.search(r"\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\s+[AP]M\s+ET", row.get("pick_text") or ""):
         parsed_corrupt = clean_corrupted_pick_string(row.get("pick_text"))
@@ -1337,6 +1364,44 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         game_ctx = None
     row["is_prop"] = is_prop
 
+    if game_ctx and game_ctx.get("away_team") and game_ctx.get("home_team"):
+        row["away_team"] = game_ctx["away_team"]
+        row["home_team"] = game_ctx["home_team"]
+        row["matchup_label"] = f"{game_ctx['away_team']} @ {game_ctx['home_team']}"
+
+    if is_prop:
+        try:
+            repo_root = Path(settings.BASE_DIR).resolve().parent
+            if str(repo_root) not in os.sys.path:
+                os.sys.path.insert(0, str(repo_root))
+            from pikkit_props_store import (
+                classify_prop_source,
+                compute_50_50_prop_score,
+                parse_pick_text_prop_details,
+            )
+            if row.get("score_50_50") is None:
+                row["score_50_50"] = compute_50_50_prop_score(row.get("score_openai"), row.get("score_claude"))
+            row["prop_source"] = classify_prop_source(
+                row.get("expert_name") or "",
+                clean_pt or raw_pt,
+                row.get("prop_source") or "",
+            )
+            if not row.get("player_name") or not row.get("prop_direction") or row.get("prop_line") is None:
+                parsed_p = parse_pick_text_prop_details(clean_pt or raw_pt, sport=row.get("sport") or "")
+                if not row.get("player_name") and parsed_p.get("player_name"):
+                    row["player_name"] = parsed_p["player_name"]
+                if not row.get("prop_stat_type") and parsed_p.get("stat_type") != "other":
+                    row["prop_stat_type"] = parsed_p["stat_type"]
+                if not row.get("prop_direction") and parsed_p.get("direction"):
+                    row["prop_direction"] = parsed_p["direction"]
+                if row.get("prop_line") is None and parsed_p.get("line_value") is not None:
+                    row["prop_line"] = parsed_p["line_value"]
+                if row.get("dk_edge_pct") is None and parsed_p.get("bolt_edge_pct") is not None:
+                    row["dk_edge_pct"] = parsed_p["bolt_edge_pct"]
+        except Exception:
+            pass
+    row["score_50_50_label"] = score_label(row.get("score_50_50"))
+
     market, pick, prop_detected = resolve_pick_analysis_target(clean_pt or raw_pt, is_prop, game_ctx)
     row["analysis_market"] = market
     row["analysis_pick"] = pick
@@ -1348,16 +1413,17 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         row["button_text"] = "Future"
     elif is_prop or prop_detected:
         has_prop_scores = (
-            row.get("average_score") is not None
+            row.get("score_50_50") is not None
+            or row.get("average_score") is not None
             or any(p.get("score") is not None or bool(p.get("text")) for p in row.get("providers", []))
         )
-        if has_prop_scores and row.get("mid"):
+        if row.get("mid"):
             row["analysis_button_state"] = "active"
             try:
                 row["analysis_url"] = reverse("vsin_prop_analysis_detail", args=[row["mid"]])
             except Exception:
                 row["analysis_url"] = f"/vsin/{row['mid']}/analysis/"
-            row["button_text"] = "View Analysis →"
+            row["button_text"] = "View Analysis →" if has_prop_scores else "Analyze →"
         else:
             row["analysis_button_state"] = "prop_disabled"
             row["analysis_url"] = ""
@@ -2285,12 +2351,16 @@ def analyze_vsin_pick(mid):
     repo_dir = Path(settings.BASE_DIR).resolve().parent
 
     # Load pick details from DB or markdown
+    sd_id_val = None
+    db_is_prop = False
     try:
         db_pick = VsinPick.objects.get(mid=mid)
         game_id = db_pick.vsingameid or ""
         pick_text = db_pick.pick_text or ""
         expert_name = db_pick.expert_name or "Unknown Expert"
         sport = db_pick.sport or ""
+        sd_id_val = db_pick.sports_data_id
+        db_is_prop = bool(db_pick.prop)
     except Exception:
         markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
         matched_row = next((r for r in markdown_rows if r.get("mid") == mid), None)
@@ -2300,7 +2370,9 @@ def analyze_vsin_pick(mid):
         pick_text = matched_row.get("pick_text", "")
         expert_name = matched_row.get("expert_name", "Unknown Expert")
         sport = matched_row.get("sport", "")
+        db_is_prop = bool(matched_row.get("is_prop"))
 
+    is_prop_target = db_is_prop or is_prop_pick(pick_text, db_is_prop)
     today_date = datetime.now().strftime("%Y-%m-%d")
 
     # Look up modified_at timestamp from sports.data
@@ -2312,8 +2384,9 @@ def analyze_vsin_pick(mid):
         conn = psycopg2.connect(db_dsn)
         conn.autocommit = True
         c = conn.cursor()
-        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text)
+        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text, sports_data_id=sd_id_val)
         if game_ctx and game_ctx.get("id"):
+            sd_id_val = sd_id_val or game_ctx["id"]
             c.execute("SELECT modified_at FROM sports.data WHERE id = %s", (game_ctx["id"],))
             db_mod_row = c.fetchone()
             if db_mod_row and db_mod_row[0]:
@@ -2328,11 +2401,17 @@ def analyze_vsin_pick(mid):
         "--pick", pick_text,
         "--expert", expert_name,
         "--game-id", game_id or str(mid),
+        "--mid", str(mid),
         "--date", today_date,
         "--max-age", "3600",
+        "--skip-slack",
     ]
+    if sd_id_val:
+        cmd.extend(["--sports-data-id", str(sd_id_val)])
     if sport:
         cmd.extend(["--sport", sport])
+    if is_prop_target:
+        cmd.extend(["--providers", "openai,claude"])
 
     try:
         res = subprocess.run(cmd, cwd=repo_dir, timeout=1800, check=False)

@@ -754,6 +754,13 @@ def _run_refresh_main(args):
                             except Exception as exc:
                                 print(f"Row {r.get('id')}: Re-check refresh error: {exc}", file=sys.stderr)
 
+                if not args.dry_run and count > 0:
+                    try:
+                        from pikkit_props_store import sync_pikkit_props_to_temp_picks
+                        sync_pikkit_props_to_temp_picks(conn, days=7)
+                    except Exception as sync_exc:
+                        print(f"[Prop Sync Warning]: {sync_exc}", file=sys.stderr)
+
                 print(f"Finished refreshing {count}/{len(rows)} games.")
                 return 0
 

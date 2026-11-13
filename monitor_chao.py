@@ -270,11 +270,14 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
     return results
 
 
-def run_pipeline_for_pick(pick_item: dict, providers: str = "openai,gemini,gpt_oss", dry_run: bool = False) -> bool:
+def run_pipeline_for_pick(pick_item: dict, providers: str = "", dry_run: bool = False) -> bool:
     """
-    Executes run_pick_pipeline.py for a linked Dr. Chao pick so it receives multi-model
-    AI scores (OpenAI, Gemini 4 Carbon, GPT-OSS) and Gemini summary nuggets (ai_summary).
+    Executes run_pick_pipeline.py for a linked Dr. Chao pick.
+    Player props focus specifically on OpenAI + Claude (0.50/0.50 composite);
+    full-game sides/totals run OpenAI, Gemini, and GPT-OSS.
     """
+    if not providers:
+        providers = "openai,claude" if pick_item.get("prop") else "openai,gemini,gpt_oss"
     mid = pick_item["mid"]
     sd_id = pick_item["sports_data_id"]
     sport = pick_item["sport"] or "NBA"

@@ -433,6 +433,20 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
             db_cur.execute(INSERT_PIKKIT_UPSERT_SQL, parsed)
             res = db_cur.fetchone()
             upserted_id = res[0] if res else None
+            if upserted_id:
+                try:
+                    from pikkit_props_store import upsert_pikkit_event_props
+                    upsert_pikkit_event_props(
+                        db_cur,
+                        event_data,
+                        sports_data_id=upserted_id,
+                        sport=parsed.get("sport"),
+                        game_date=parsed.get("game_date"),
+                        away_team=parsed.get("away_team"),
+                        home_team=parsed.get("home_team"),
+                    )
+                except Exception as prop_exc:
+                    print(f"   ↳ [DB Prop Store Warning]: {prop_exc}", file=sys.stderr)
             if upserted_id and is_final and h_score is not None and a_score is not None:
                 try:
                     db_cur.execute("SELECT grade_sports_data_game(%s)", (upserted_id,))
@@ -540,6 +554,13 @@ def _run_today_main(args):
                                 enriched_count += 1
 
     if db_conn:
+        if not getattr(args, "db_dry_run", False):
+            try:
+                from pikkit_props_store import sync_pikkit_props_to_temp_picks
+                sync_res = sync_pikkit_props_to_temp_picks(db_conn, days=14)
+                print(f"   ↳ [Prop Sync] Synced Pikkit prop columns onto temp.picks: {sync_res}")
+            except Exception as sync_exc:
+                print(f"   ↳ [Prop Sync Warning]: {sync_exc}", file=sys.stderr)
         db_conn.close()
 
     print(f"\nAll done! Enriched/Upserted {enriched_count} games in sports.data across {processed_count} Pikkit events.")

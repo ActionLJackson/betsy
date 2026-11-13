@@ -468,6 +468,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "update_covers_referees.log",
         })
 
+    dk_props_script = os.path.join(repo_dir, "update_dk_prop_splits.py")
+    if os.path.exists(dk_props_script):
+        dk_props_cmd = [sys.executable, "-u", dk_props_script, "--max-requests", "8"]
+        if dry_run:
+            dk_props_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "DraftKings Prop Differentials & Pikkit Prop Splits Sync",
+            "cmd": dk_props_cmd,
+            "log": "update_dk_prop_splits.log",
+        })
+
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)
     print("All parallel primary monitor tasks completed.")
@@ -483,6 +494,19 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
+
+    # Launch non-blocking OpenAI + Claude prop AI scorer for upcoming curated props (VSiN, DrChao, DK Differential)
+    if os.path.exists(dk_props_script) and not dry_run:
+        try:
+            prop_ai_task = {
+                "name": "Curated Player Props OpenAI + Claude Scorer",
+                "cmd": [sys.executable, "-u", dk_props_script, "--sync-only", "--run-ai", "--ai-limit", "3"],
+                "log": "prop_ai_pipeline.log",
+            }
+            start_background_task(prop_ai_task, repo_dir, env)
+            print("🤖 Launched background OpenAI + Claude scorer for upcoming curated props.")
+        except Exception as prop_ai_exc:
+            print(f"Warning launching background prop AI scorer: {prop_ai_exc}")
 
     # Parallel #ref-ai-totals & #goldmine-props alert scanners
     for extra_script, extra_label in (

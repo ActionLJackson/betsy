@@ -1180,6 +1180,21 @@ def generate_game_fundamental_knn_context(
         else:
             md_content = generate_fundamental_markdown_from_context(context, pick_text=pick_text, cursor=c)
 
+        try:
+            from pikkit_props_store import format_prop_market_telemetry_markdown
+            mid_int = int(context_id) if str(context_id or "").isdigit() else None
+            prop_md = format_prop_market_telemetry_markdown(
+                c,
+                pick_text or "",
+                sports_data_id=(context.get("id") if context else sports_data_id),
+                mid=mid_int,
+                sport=sport_code or "",
+            )
+            if prop_md:
+                md_content = md_content.rstrip() + "\n" + prop_md
+        except Exception:
+            pass
+
         filepath.write_text(md_content, encoding="utf-8")
         print(f"[fundamental_knn] Wrote splits-free fundamental + blinded-KNN context to {filepath}")
         return filename

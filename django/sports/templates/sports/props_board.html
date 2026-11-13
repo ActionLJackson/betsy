@@ -1,0 +1,611 @@
+{% extends "sports/base.html" %}
+
+{% block title %}Player Props Hub | VSiN · Dr. Chao · DK Differential | Betsy{% endblock %}
+
+{% block extra_head %}
+<style>
+.props-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+}
+.props-kpi-card {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.78));
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 10px;
+    padding: 14px 16px;
+}
+.props-kpi-card.highlight-gold {
+    border-color: rgba(250, 204, 21, 0.45);
+    background: linear-gradient(145deg, rgba(30, 27, 75, 0.72), rgba(15, 23, 42, 0.92));
+}
+.props-kpi-label {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #94a3b8;
+}
+.props-kpi-val {
+    font-size: 22px;
+    font-weight: 900;
+    color: #f8fafc;
+    margin-top: 4px;
+    font-family: var(--font-mono, monospace);
+}
+.props-kpi-sub {
+    font-size: 12px;
+    color: #cbd5e1;
+    margin-top: 4px;
+}
+.src-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+}
+.src-chao {
+    background: rgba(16, 185, 129, 0.2);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+}
+.src-dk {
+    background: rgba(56, 189, 248, 0.2);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.src-vsin {
+    background: rgba(168, 85, 247, 0.2);
+    color: #d8b4fe;
+    border: 1px solid rgba(168, 85, 247, 0.45);
+}
+.dir-under {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 800;
+}
+.dir-over {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 800;
+}
+.ai-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-weight: 900;
+    font-size: 13px;
+    font-family: var(--font-mono, monospace);
+}
+.ai-pill-high {
+    background: rgba(16, 185, 129, 0.24);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+}
+.ai-pill-mid {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.4);
+}
+.ai-pill-low {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+}
+.ai-pill-na {
+    background: rgba(51, 65, 85, 0.4);
+    color: #64748b;
+    border: 1px solid rgba(71, 85, 105, 0.4);
+}
+.ai-pill-hero {
+    min-width: 58px;
+    font-size: 14px;
+    padding: 5px 10px;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.12);
+}
+.pk-split-bar {
+    width: 120px;
+    height: 7px;
+    background: rgba(16, 185, 129, 0.35);
+    border-radius: 4px;
+    overflow: hidden;
+    margin: 4px 0;
+}
+.pk-split-over {
+    height: 100%;
+    background: #f59e0b;
+}
+.props-table-wrap {
+    overflow-x: auto;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 10px;
+}
+.props-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.props-table th {
+    text-align: left;
+    padding: 11px 10px;
+    background: rgba(30, 41, 59, 0.85);
+    color: #cbd5e1;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    white-space: nowrap;
+}
+.props-table td {
+    padding: 11px 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    vertical-align: middle;
+}
+.props-table tr:hover {
+    background: rgba(30, 41, 59, 0.48);
+}
+.sniper-row {
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.09), transparent 65%);
+}
+.run-ai-btn {
+    background: rgba(139, 92, 246, 0.22);
+    color: #ddd6fe;
+    border: 1px solid rgba(139, 92, 246, 0.5);
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.run-ai-btn:hover {
+    background: rgba(139, 92, 246, 0.38);
+}
+</style>
+{% endblock %}
+
+{% block content %}
+{% csrf_token %}
+<section class="hero" style="margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; width: 100%;">
+        <div>
+            <p class="eyebrow" style="color: #d8b4fe;">Curated Player Props &amp; Pikkit Telemetry</p>
+            <h1 style="margin-bottom: 6px;">🎯 Player Props Hub</h1>
+            <p class="hero-copy" style="max-width: 820px;">
+                Exclusively tracking <strong>Dr. Chao</strong>, <strong>VSiN</strong>, and <strong>DraftKings High-Differential</strong> player props — enriched with pre-game <strong>Pikkit Crowd Splits</strong> and graded by <strong>OpenAI + Claude (50/50 Composite)</strong>.
+            </p>
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <button class="primary-button" type="button" id="btn-sync-dk-props" onclick="syncDkProps()">
+                💎 Sync DK Diffs &amp; Pikkit Splits
+            </button>
+            <a class="primary-button" href="{% url 'vsin_picks' %}" style="background: rgba(51, 65, 85, 0.55); border: 1px solid rgba(148, 163, 184, 0.35); text-decoration: none;">
+                ⚡ Full-Game VSiN Sides &amp; Totals →
+            </a>
+        </div>
+    </div>
+</section>
+
+<!-- 30-Day Performance & Active Prop KPI Cards -->
+<div class="props-kpi-grid">
+    <div class="props-kpi-card">
+        <div class="props-kpi-label">Active Curated Props</div>
+        <div class="props-kpi-val">{{ kpi.active_total }}</div>
+        <div class="props-kpi-sub">
+            🩺 Chao: <strong>{{ kpi.active_chao }}</strong> · 💎 DK Diff: <strong>{{ kpi.active_dk }}</strong> · ⚡ VSiN: <strong>{{ kpi.active_vsin }}</strong>
+            {% if kpi.active_snipers %}<br><span style="color: #6ee7b7; font-weight: 700;">🔥 {{ kpi.active_snipers }} Goldmine Sniper(s) (≥7.0)</span>{% endif %}
+        </div>
+    </div>
+    <div class="props-kpi-card highlight-gold">
+        <div class="props-kpi-label" style="color: #fde047;">⭐ 50/50 OAI+Claude ≥ 7.0 (Unders)</div>
+        <div class="props-kpi-val" style="color: #6ee7b7;">{{ kpi.s50_unders.record }} <span style="font-size: 15px;">({{ kpi.s50_unders.win_pct }})</span></div>
+        <div class="props-kpi-sub">30d Units: <strong>{{ kpi.s50_unders.units }}</strong> · All ≥7.0: {{ kpi.s50_all.record }} ({{ kpi.s50_all.win_pct }})</div>
+    </div>
+    <div class="props-kpi-card">
+        <div class="props-kpi-label" style="color: #86efac;">🟢 OpenAI ≥ 7.0 (30d Settled)</div>
+        <div class="props-kpi-val">{{ kpi.oai_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.oai_high.win_pct }})</span></div>
+        <div class="props-kpi-sub">30d Net: <strong>{{ kpi.oai_high.units }}</strong> across {{ kpi.oai_high.total }} graded props</div>
+    </div>
+    <div class="props-kpi-card">
+        <div class="props-kpi-label" style="color: #d8b4fe;">🟣 Claude ≥ 7.0 (30d Settled)</div>
+        <div class="props-kpi-val">{{ kpi.cld_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.cld_high.win_pct }})</span></div>
+        <div class="props-kpi-sub">30d Net: <strong>{{ kpi.cld_high.units }}</strong> across {{ kpi.cld_high.total }} graded props</div>
+    </div>
+</div>
+
+{% if db_warning %}
+<div style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px;">
+    {{ db_warning }}
+</div>
+{% endif %}
+
+{% if filtered_game_label %}
+<div style="background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.45); border-radius: 8px; padding: 8px 14px; margin-bottom: 14px; display: inline-flex; align-items: center; gap: 10px;">
+    <span>🎯 Filtering props for matchup: <strong>{{ filtered_game_label }}</strong></span>
+    <a href="{% url 'props_board' %}?tab={{ selected_tab }}&source={{ selected_source }}&sport={{ selected_sport }}&date={{ selected_date }}" style="color: #f8fafc; font-weight: 800; text-decoration: none;">✕ Show All Games</a>
+</div>
+{% endif %}
+
+<!-- Subtabs -->
+<div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+    <div class="browser-tabs" style="display: flex; gap: 4px; flex-wrap: wrap;">
+        <a href="?tab=active&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           ⚡ Active Curated Props
+        </a>
+        <a href="?tab=completed&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           🏆 Completed Curated Props
+        </a>
+        <a href="?tab=pikkit_markets&sport={{ selected_sport }}&date={{ selected_date }}"
+           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'pikkit_markets' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'pikkit_markets' %}#7dd3fc{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           📊 All Saved Pikkit &amp; DK Prop Markets
+        </a>
+    </div>
+</div>
+
+<!-- Filters -->
+<form class="filters" method="get" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;">
+    <input type="hidden" name="tab" value="{{ selected_tab }}" />
+    {% if selected_game_id %}
+        <input type="hidden" name="game_id" value="{{ selected_game_id }}" />
+    {% endif %}
+    {% if selected_tab != 'pikkit_markets' %}
+    <label>
+        Source
+        <select name="source" onchange="this.form.submit()">
+            {% for code, label in source_choices %}
+                <option value="{{ code }}" {% if code == selected_source %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        Side
+        <select name="direction" onchange="this.form.submit()">
+            <option value="ALL" {% if selected_direction == 'ALL' %}selected{% endif %}>All (Over &amp; Under)</option>
+            <option value="UNDER" {% if selected_direction == 'UNDER' %}selected{% endif %}>UNDER Only</option>
+            <option value="OVER" {% if selected_direction == 'OVER' %}selected{% endif %}>OVER Only</option>
+        </select>
+    </label>
+    {% endif %}
+    <label>
+        Match Date
+        <select name="date" onchange="this.form.submit()">
+            {% for code, label in date_choices %}
+                <option value="{{ code }}" {% if code == selected_date %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        Sport
+        <select name="sport" onchange="this.form.submit()">
+            {% for code, label in sport_choices %}
+                <option value="{{ code }}" {% if code == selected_sport %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% if selected_tab != 'pikkit_markets' %}
+    <label>
+        Sort By
+        <select name="sort" onchange="this.form.submit()">
+            {% for key, label in sort_choices %}
+                <option value="{{ key }}" {% if key == selected_sort %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    {% endif %}
+    <label>
+        Rows
+        <select name="limit" onchange="this.form.submit()">
+            {% for opt in limit_options %}
+                <option value="{{ opt }}" {% if opt == limit %}selected{% endif %}>{{ opt }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button class="primary-button" type="submit">Apply</button>
+</form>
+
+{% if selected_tab == 'pikkit_markets' %}
+<!-- Raw Saved Pikkit & DK Prop Markets Table -->
+<div class="props-table-wrap">
+    <table class="props-table">
+        <thead>
+            <tr>
+                <th>Matchup / Date</th>
+                <th>Player &amp; Stat</th>
+                <th>Pikkit Line &amp; Odds</th>
+                <th>Pikkit Crowd Split (Over / Under)</th>
+                <th>💎 DK vs FD Differential</th>
+                <th style="text-align: center;">⭐ 50/50 AI</th>
+                <th>Outcome</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pm in pikkit_market_rows %}
+            <tr>
+                <td>
+                    <span class="pill pill-green" style="font-size: 10.5px;">{{ pm.sport }}</span>
+                    {% if pm.is_pregame %}<span class="pill" style="font-size: 10px; color: #86efac;">T-0 Frozen</span>{% endif %}
+                    <div style="font-weight: 700; color: #f1f5f9; margin-top: 4px;">{{ pm.matchup|default:"—" }}</div>
+                    <div style="font-size: 11.5px; color: #94a3b8;">{% if pm.game_date %}{{ pm.game_date|date:"M j, g:i A" }}{% endif %}</div>
+                </td>
+                <td>
+                    <div style="font-weight: 800; color: #f8fafc; font-size: 13.5px;">{{ pm.player_name }}</div>
+                    <div style="font-size: 11.5px; color: #cbd5e1;">{{ pm.stat_type }}</div>
+                </td>
+                <td>
+                    <strong>{{ pm.line_value }}</strong>
+                    <div style="font-size: 11.5px; color: #94a3b8;">
+                        O: {{ pm.over_odds_am|default:"—" }} / U: {{ pm.under_odds_am|default:"—" }}
+                    </div>
+                </td>
+                <td>
+                    {% if pm.over_pct is not None %}
+                        <div style="font-size: 12px; font-weight: 700;">
+                            <span style="color: #fbbf24;">O {{ pm.over_pct }}%</span>
+                            <span style="color: #64748b;">/</span>
+                            <span style="color: #34d399;">U {{ pm.under_pct }}%</span>
+                        </div>
+                        <div class="pk-split-bar"><div class="pk-split-over" style="width: {{ pm.over_pct }}%;"></div></div>
+                        <div style="font-size: 11px; color: #94a3b8;">{{ pm.slips }} slips ({{ pm.over_picks|default:0 }}O / {{ pm.under_picks|default:0 }}U)</div>
+                    {% else %}
+                        <span style="color: #64748b;">{{ pm.slips }} slips</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if pm.dk_line is not None %}
+                        <div style="font-weight: 700; color: #7dd3fc;">
+                            DK {{ pm.dk_line }} <span style="font-weight: 500; color: #cbd5e1;">(O {{ pm.dk_over_am|default:"—" }} / U {{ pm.dk_under_am|default:"—" }})</span>
+                        </div>
+                        <div style="font-size: 11.5px; color: #94a3b8;">
+                            {% if pm.fd_line is not None %}FD {{ pm.fd_line }} · {% endif %}
+                            {% if pm.dk_line_diff is not None %}Diff: <strong>{{ pm.dk_line_diff|floatformat:1 }}</strong>{% endif %}
+                            {% if pm.dk_edge_pct is not None %} · Edge: <strong style="color: #6ee7b7;">{{ pm.dk_edge_pct|floatformat:1 }}%</strong>{% endif %}
+                        </div>
+                    {% else %}
+                        <span class="muted">—</span>
+                    {% endif %}
+                </td>
+                <td style="text-align: center;">
+                    {% if pm.linked_mid %}
+                        <a href="{% url 'vsin_prop_analysis_detail' pm.linked_mid %}" class="ai-pill {% if pm.score_50_50 >= 7.0 %}ai-pill-high{% elif pm.score_50_50 is not None and pm.score_50_50 < 4.0 %}ai-pill-low{% elif pm.score_50_50 is not None %}ai-pill-mid{% else %}ai-pill-na{% endif %}" style="text-decoration: none;">
+                            {{ pm.score_50_50_label }}
+                        </a>
+                    {% else %}
+                        <span class="ai-pill ai-pill-na">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if pm.over_outcome == 1 %}
+                        <span class="pill" style="background: rgba(245, 158, 11, 0.2); color: #fcd34d;">OVER ({{ pm.actual_stat }})</span>
+                    {% elif pm.over_outcome == 0 %}
+                        <span class="pill" style="background: rgba(16, 185, 129, 0.2); color: #6ee7b7;">UNDER ({{ pm.actual_stat }})</span>
+                    {% else %}
+                        <span class="muted">Pending</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="7" class="empty-state">No Pikkit prop market rows matched the selected filters.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% else %}
+<!-- Curated Props Table (VSiN, Dr. Chao, DK High-Differential) -->
+<div class="props-table-wrap">
+    <table class="props-table">
+        <thead>
+            <tr>
+                <th>Matchup &amp; Time</th>
+                <th>Source &amp; Capper</th>
+                <th>Player Prop Pick</th>
+                <th>💎 DK Differential</th>
+                <th>📊 Pikkit Crowd Splits</th>
+                <th style="text-align: center;">🟢 OpenAI</th>
+                <th style="text-align: center;">🟣 Claude</th>
+                <th style="text-align: center;">⭐ 50/50 OAI+CLD</th>
+                <th>Status &amp; Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr id="prop-row-{{ row.mid }}" class="{% if row.is_goldmine_sniper %}sniper-row{% endif %}">
+                <td>
+                    <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
+                        <span class="pill pill-green" style="font-size: 10.5px;">{{ row.sport|default:"PROP" }}</span>
+                        {% if row.event_date %}<span style="font-size: 11px; color: #94a3b8;">{{ row.event_date }}</span>{% endif %}
+                    </div>
+                    {% if row.matchup_label %}
+                        <div style="font-weight: 700; color: #f1f5f9; margin-top: 4px;">{{ row.matchup_label }}</div>
+                    {% endif %}
+                    {% if row.event_time %}
+                        <div style="font-size: 11.5px; color: #94a3b8;">{{ row.event_time }}</div>
+                    {% endif %}
+                </td>
+                <td>
+                    <span class="src-badge {{ row.source_badge_class }}">{{ row.source_badge_label }}</span>
+                    <div style="font-weight: 700; color: #e2e8f0; margin-top: 4px; font-size: 12.5px;">{{ row.expert_name }}</div>
+                </td>
+                <td style="max-width: 310px;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
+                        {% if row.prop_direction == 'UNDER' %}
+                            <span class="dir-under">UNDER {% if row.prop_line is not None %}{{ row.prop_line }}{% endif %}</span>
+                        {% elif row.prop_direction == 'OVER' %}
+                            <span class="dir-over">OVER {% if row.prop_line is not None %}{{ row.prop_line }}{% endif %}</span>
+                        {% endif %}
+                        {% if row.player_name %}
+                            <strong style="color: #f8fafc; font-size: 13.5px;">{{ row.player_name }}</strong>
+                        {% endif %}
+                        {% if row.prop_stat_type %}
+                            <span class="pill" style="font-size: 10.5px;">{{ row.prop_stat_type }}</span>
+                        {% endif %}
+                        {% if row.is_goldmine_sniper %}
+                            <span class="pill" style="background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.5); font-size: 10px; font-weight: 800;">🔥 GOLDMINE</span>
+                        {% endif %}
+                    </div>
+                    <div style="font-size: 12px; color: #cbd5e1; line-height: 1.35;">{{ row.clean_pick_text|default:row.pick_text }}</div>
+                </td>
+                <td>
+                    {% if row.dk_prop_line is not None or row.dk_edge_pct is not None %}
+                        {% if row.dk_prop_line is not None %}
+                            <div style="font-weight: 700; color: #7dd3fc;">
+                                DK {{ row.dk_prop_line }}{% if row.dk_prop_odds %} ({{ row.dk_prop_odds }}){% endif %}
+                            </div>
+                        {% endif %}
+                        <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">
+                            {% if row.dk_consensus_line is not None %}Cons: {{ row.dk_consensus_line }} · {% endif %}
+                            {% if row.dk_line_diff is not None %}
+                                Cushion: <strong style="color: {% if row.dk_line_diff > 0 %}#6ee7b7{% else %}#cbd5e1{% endif %};">{{ row.dk_line_diff|floatformat:1 }}</strong>
+                            {% endif %}
+                        </div>
+                        {% if row.dk_edge_pct is not None %}
+                            <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-top: 2px;">
+                                Edge: +{{ row.dk_edge_pct|floatformat:1 }}%
+                            </div>
+                        {% endif %}
+                    {% else %}
+                        <span class="muted" style="font-size: 11.5px;">—</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if row.pk_over_pct is not None %}
+                        <div style="font-size: 12px; font-weight: 700;">
+                            <span style="color: #fbbf24;">O {{ row.pk_over_pct|floatformat:0 }}%</span>
+                            <span style="color: #64748b;">/</span>
+                            <span style="color: #34d399;">U {{ row.pk_under_pct|floatformat:0 }}%</span>
+                        </div>
+                        <div class="pk-split-bar">
+                            <div class="pk-split-over" style="width: {{ row.pk_over_pct|floatformat:0 }}%;"></div>
+                        </div>
+                        <div style="font-size: 11px; color: #94a3b8;">
+                            {{ row.pk_total_picks|default:0 }} slips
+                            {% if row.pk_crowd_delta is not None %}
+                                · <strong style="color: {% if row.pk_crowd_delta >= 20 %}#6ee7b7{% elif row.pk_crowd_delta <= -20 %}#fca5a5{% else %}#cbd5e1{% endif %};" title="Positive = Contrarian fade of Pikkit public majority">
+                                    Δ {{ row.pk_crowd_delta|floatformat:0 }}%
+                                </strong>
+                            {% endif %}
+                        </div>
+                    {% elif row.pk_total_picks %}
+                        <span style="font-size: 11.5px; color: #94a3b8;">{{ row.pk_total_picks }} Pikkit slips</span>
+                    {% else %}
+                        <span class="muted" style="font-size: 11.5px;">No Pikkit split</span>
+                    {% endif %}
+                </td>
+                <td style="text-align: center;" class="cell-openai">
+                    <span class="ai-pill {% if row.score_openai >= 7.0 %}ai-pill-high{% elif row.score_openai is not None and row.score_openai < 4.0 %}ai-pill-low{% elif row.score_openai is not None %}ai-pill-mid{% else %}ai-pill-na{% endif %}">
+                        {{ row.openai_label }}
+                    </span>
+                </td>
+                <td style="text-align: center;" class="cell-claude">
+                    <span class="ai-pill {% if row.score_claude >= 7.0 %}ai-pill-high{% elif row.score_claude is not None and row.score_claude < 4.0 %}ai-pill-low{% elif row.score_claude is not None %}ai-pill-mid{% else %}ai-pill-na{% endif %}">
+                        {{ row.claude_label }}
+                    </span>
+                </td>
+                <td style="text-align: center;" class="cell-s50">
+                    <span class="ai-pill ai-pill-hero {% if row.score_50_50 >= 7.0 %}ai-pill-high{% elif row.score_50_50 is not None and row.score_50_50 < 4.0 %}ai-pill-low{% elif row.score_50_50 is not None %}ai-pill-mid{% else %}ai-pill-na{% endif %}">
+                        {{ row.score_50_50_label }}
+                    </span>
+                </td>
+                <td>
+                    <div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-start;">
+                        {% if row.result_label %}
+                            <span class="pill {{ row.result_class }}" style="font-weight: 800; font-size: 11px;">{{ row.result_display|default:row.result_label }}</span>
+                        {% endif %}
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                            {% if row.analysis_url %}
+                                <a href="{{ row.analysis_url }}" class="pill" style="background: rgba(59, 130, 246, 0.22); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); text-decoration: none; font-weight: 700; font-size: 11.5px;">
+                                    {{ row.button_text }}
+                                </a>
+                            {% endif %}
+                            {% if row.mid %}
+                                <button type="button" class="run-ai-btn" onclick="runPropModels({{ row.mid }}, this)" title="Run OpenAI + Claude (50/50) with Pikkit &amp; DK telemetry">
+                                    ⚡ {% if row.score_openai is not None and row.score_claude is not None %}Re-score{% else %}Run OAI+Claude{% endif %}
+                                </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="9" class="empty-state">No curated player props matched the selected filters. Click "💎 Sync DK Diffs &amp; Pikkit Splits" to scan live DraftKings &amp; Pikkit markets.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+function getCsrfToken() {
+    const el = document.querySelector('[name=csrfmiddlewaretoken]');
+    return el ? el.value : '';
+}
+
+async function syncDkProps() {
+    const btn = document.getElementById('btn-sync-dk-props');
+    if (!btn) return;
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Syncing DK & Pikkit Props...';
+    try {
+        const resp = await fetch("{% url 'props_sync_dk' %}", {
+            method: 'POST',
+            headers: {'X-CSRFToken': getCsrfToken()},
+        });
+        await resp.json();
+        window.location.reload();
+    } catch (err) {
+        alert('Sync error: ' + err);
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
+}
+
+async function runPropModels(mid, btn) {
+    const orig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Running OAI+Claude...';
+    try {
+        const resp = await fetch(`/vsin/${mid}/run-model/`, {
+            method: 'POST',
+            headers: {'X-CSRFToken': getCsrfToken()},
+        });
+        const data = await resp.json();
+        if (data && data.success) {
+            window.location.reload();
+        } else {
+            alert((data && data.error) || 'Model run failed.');
+            btn.disabled = false;
+            btn.innerHTML = orig;
+        }
+    } catch (err) {
+        alert('Error running OpenAI + Claude: ' + err);
+        btn.disabled = false;
+        btn.innerHTML = orig;
+    }
+}
+</script>
+{% endblock %}

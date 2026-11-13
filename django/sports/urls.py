@@ -21,6 +21,8 @@ urlpatterns = [
     path('picks/', RedirectView.as_view(pattern_name='betsy_picks', permanent=False)),
     path('vsin/', views.vsin_picks, name='vsin_picks'),
     path('vsin/vip/', views.vsin_picks, name='vsin_picks_vip'),
+    path('props/', views.props_board, name='props_board'),
+    path('props/sync-dk/', views.props_sync_dk, name='props_sync_dk'),
     path('vsin/refresh/', views.vsin_refresh_picks, name='vsin_refresh_picks'),
     path('scores/refresh/', views.refresh_live_scores, name='refresh_live_scores'),
     path('vsin/<int:mid>/run-model/', views.vsin_run_model, name='vsin_run_model'),

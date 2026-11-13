@@ -7,9 +7,9 @@
 <section class="hero">
     <div>
         <p class="eyebrow">VSiN Pick Stream</p>
-        <h1>Expert Picks</h1>
+        <h1>Full-Game Expert Picks (Sides &amp; Totals)</h1>
         <p class="hero-copy">
-            Live VSiN pick feed with stored model scores, automated background refresh, and historical win/loss matrix.
+            Live VSiN full-game Sides &amp; Totals feed with multi-model AI scores and historical win/loss matrix. Player props have moved to the dedicated <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 700;">🎯 Player Props Hub</a>.
         </p>
     </div>
 </section>
@@ -38,6 +38,9 @@
 
     <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding-bottom: 6px;">
         <span style="font-size: 13px; color: #a0aec0;">Last refreshed: <strong>{{ last_refreshed_info.label }}</strong></span>
+        <a class="primary-button" href="{% url 'props_board' %}" style="background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.55); text-decoration: none;">
+            🎯 Player Props Hub →
+        </a>
         <button class="primary-button" type="button" id="btn-refresh-picks" onclick="refreshPicks()">
             🔄 Refresh Picks
         </button>

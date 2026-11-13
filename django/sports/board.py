@@ -822,7 +822,9 @@ def attach_vsin_picks(rows, model_type="moe"):
         )
         WHERE d.id IN %s;
     """
+    from .vsin import is_prop_pick
     picks_by_game = {}
+    prop_picks_by_game = {}
     seen_keys = set()
     with connection.cursor() as cursor:
         try:
@@ -846,14 +848,19 @@ def attach_vsin_picks(rows, model_type="moe"):
                 if is_season_future_prop(clean_text) or is_season_future_prop(pick_text):
                     continue
 
-                if gid not in picks_by_game:
-                    picks_by_game[gid] = []
-
                 expert_clean = (expert or "VSiN Expert").strip()
                 dedup_key = (gid, expert_clean.lower(), clean_text.lower())
                 if dedup_key in seen_keys:
                     continue
                 seen_keys.add(dedup_key)
+
+                # Exclude player props from the main board VSiN display; track count separately for Props Hub badge
+                if is_prop_pick(clean_text, bool(is_prop)):
+                    prop_picks_by_game.setdefault(gid, []).append(mid)
+                    continue
+
+                if gid not in picks_by_game:
+                    picks_by_game[gid] = []
 
                 is_prop_flag = is_derivative_or_prop(clean_text, is_prop)
                 resolved_sc = resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
@@ -938,12 +945,20 @@ def attach_vsin_picks(rows, model_type="moe"):
                             matched_this_game = True
 
                     if matched_this_game:
-                        if gid not in picks_by_game:
-                            picks_by_game[gid] = []
                         expert_clean = (p_expert or "VSiN Expert").strip()
                         dedup_key = (gid, expert_clean.lower(), clean_ptext.lower())
                         if dedup_key not in seen_keys:
                             seen_keys.add(dedup_key)
+                            # Persist sports_data_id so future SQL joins find it immediately
+                            try:
+                                cursor.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (gid, p_mid))
+                            except Exception:
+                                pass
+                            if is_prop_pick(clean_ptext, bool(p_prop)):
+                                prop_picks_by_game.setdefault(gid, []).append(p_mid)
+                                break
+                            if gid not in picks_by_game:
+                                picks_by_game[gid] = []
                             resolved_sc = resolve_pick_score(p_avg, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
                             shortened_ptext = shorten_vsin_pick_display_text(clean_ptext)
                             is_prop_flag = is_derivative_or_prop(clean_ptext, p_prop)
@@ -957,11 +972,6 @@ def attach_vsin_picks(rows, model_type="moe"):
                                 "is_prop": is_prop_flag,
                                 "vsingameid": p_vsid or "",
                             })
-                            # Persist sports_data_id so future SQL joins find it immediately
-                            try:
-                                cursor.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (gid, p_mid))
-                            except Exception:
-                                pass
                         break
         except Exception:
             pass
@@ -969,6 +979,7 @@ def attach_vsin_picks(rows, model_type="moe"):
     for r in rows:
         gid = r.get("id")
         picks = picks_by_game.get(gid, [])
+        r["prop_picks_count"] = len(prop_picks_by_game.get(gid, []))
         r["vsin_count"] = len(picks)
         r["vsin_picks"] = picks
         r["vsin_has_overlap"] = bool(picks)

@@ -964,6 +964,11 @@ function triggerRefreshScores(btn) {
                                         ⚡ VSiN ({{ row.vsin_count }})
                                     </a>
                                 {% endif %}
+                                {% if not is_public_paid and row.prop_picks_count %}
+                                    <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;" title="View {{ row.prop_picks_count }} curated player prop(s) (VSiN, Dr. Chao &amp; DK Differential)">
+                                        🎯 Props ({{ row.prop_picks_count }})
+                                    </a>
+                                {% endif %}
                             </div>
                             {% if not is_public_paid %}
                             <div class="sources" style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
@@ -1051,7 +1056,7 @@ function triggerRefreshScores(btn) {
                                             {% endif %}
                                             {% if row.vsin_total_picks_grouped %}
                                                 <div class="vsin-pick-list">
-                                                    <div class="vsin-column-header">Totals & Props ({{ row.vsin_total_picks|length }})</div>
+                                                    <div class="vsin-column-header">Totals ({{ row.vsin_total_picks|length }})</div>
                                                     {% for pick in row.vsin_total_picks_grouped %}
                                                         <div class="vsin-pick-item">
                                                             {% if pick.experts_count > 1 %}
@@ -1205,6 +1210,9 @@ function triggerRefreshScores(btn) {
                         {% if row.rot %}<span class="pill">Rot {{ row.rot }}</span>{% endif %}
                         {% if not is_public_paid and row.vsin_count %}
                             <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
+                        {% endif %}
+                        {% if not is_public_paid and row.prop_picks_count %}
+                            <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;">🎯 Props ({{ row.prop_picks_count }})</a>
                         {% endif %}
                     </div>
                     <div class="teams mobile-teams">

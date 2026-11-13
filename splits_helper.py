@@ -615,7 +615,22 @@ def generate_game_splits_context(
             )
         else:
             markdown_content = generate_markdown(context)
-        
+
+        try:
+            from pikkit_props_store import format_prop_market_telemetry_markdown
+            mid_int = int(context_id) if str(context_id or "").isdigit() else None
+            prop_md = format_prop_market_telemetry_markdown(
+                c,
+                pick_text or "",
+                sports_data_id=(context.get("id") if context else sports_data_id),
+                mid=mid_int,
+                sport=sport_code or "",
+            )
+            if prop_md:
+                markdown_content = markdown_content.rstrip() + "\n" + prop_md
+        except Exception:
+            pass
+
         return write_context_markdown(markdown_content, context_id or gameid)
     except Exception as e:
         print(f"[splits_helper] Error generating game splits context: {e}")

@@ -19,6 +19,13 @@ import psycopg2
 
 from splits_helper import find_game_in_db, generate_game_splits_context
 from fundamental_knn_helper import generate_game_fundamental_knn_context
+from pikkit_props_store import (
+    compute_50_50_prop_score,
+    ensure_pikkit_prop_table,
+    ensure_temp_picks_prop_columns,
+    parse_pick_text_prop_details,
+    sync_pikkit_props_to_temp_picks,
+)
 
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -88,6 +95,11 @@ def get_pikkit_sport_code(sport):
 
 def heuristic_is_prop(pick_text):
     text = pick_text.lower()
+    if "*bolt*" in text or "*jolt*" in text or "[dk " in text:
+        return True
+    parsed = parse_pick_text_prop_details(pick_text or "")
+    if parsed.get("is_player_prop"):
+        return True
     prop_markers = (
         "total bases", "hits", "h+r+rbi", "rebounds", "assists", "player points",
         "passing yards", "rushing yards", "receiving yards", "touchdowns", "strikeouts",
@@ -380,6 +392,8 @@ def ensure_pick_columns(cursor):
         "ALTER TABLE temp.picks ADD COLUMN IF NOT EXISTS modified_at timestamptz DEFAULT CURRENT_TIMESTAMP",
     ):
         cursor.execute(statement)
+    ensure_temp_picks_prop_columns(cursor)
+    ensure_pikkit_prop_table(cursor)
 
 
 def pick_mid(game_id, expert, pick):
@@ -441,6 +455,8 @@ def main():
 
         cursor.execute("SELECT pick_text, prop, sports_data_id FROM temp.picks WHERE mid = %s", (mid,))
         existing_pick = cursor.fetchone()
+        if existing_pick and existing_pick[1] is True:
+            is_prop = True
         if not existing_pick:
             cursor.execute(
                 "INSERT INTO temp.picks (mid, vsingameid, expert_name, pick_text, prop, sports_data_id, slack_message_id) "
@@ -455,11 +471,12 @@ def main():
                 UPDATE temp.picks
                 SET vsingameid=COALESCE(NULLIF(vsingameid, ''), %s),
                     expert_name=COALESCE(NULLIF(expert_name, ''), %s),
+                    prop=COALESCE(%s, prop),
                     sports_data_id=COALESCE(%s, sports_data_id),
                     slack_message_id=COALESCE(%s, slack_message_id)
                 WHERE mid=%s
                 """,
-                (args.game_id, args.expert, linked_sd_id, slack_message_id, mid),
+                (args.game_id, args.expert, True if is_prop else None, linked_sd_id, slack_message_id, mid),
             )
 
         game = find_game_in_db(cursor, args.game_id, args.date, sport, args.pick, sports_data_id=linked_sd_id)
@@ -480,6 +497,12 @@ def main():
 
         if should_refresh and args.max_age < 864000:
             refresh_betting_splits(sport, args.date)
+
+        if is_prop:
+            try:
+                sync_pikkit_props_to_temp_picks(conn, days=7)
+            except Exception as prop_sync_exc:
+                print(f"[run_pick_pipeline] Warning: sync_pikkit_props_to_temp_picks failed: {prop_sync_exc}")
 
         ctx_generator = generate_game_splits_context if args.legacy_splits else generate_game_fundamental_knn_context
         context_file = ctx_generator(
@@ -549,8 +572,13 @@ def main():
                 print(f"{p} score: {scores[p][0]}")
 
         scores_dict = {p: scores[p][0] for p in scores if scores[p][0] is not None}
+        cursor.execute("SELECT score_openai, score_claude, pk_prop_market_id FROM temp.picks WHERE mid = %s", (mid,))
+        prev_sc_row = cursor.fetchone() or (None, None, None)
+        merged_oai = scores_dict.get("openai") if scores_dict.get("openai") is not None else (None if args.overwrite_scores else prev_sc_row[0])
+        merged_cld = scores_dict.get("claude") if scores_dict.get("claude") is not None else (None if args.overwrite_scores else prev_sc_row[1])
+        score_50_50 = compute_50_50_prop_score(merged_oai, merged_cld)
         if is_prop:
-            avg_score = compute_prop_model_average(scores_dict)
+            avg_score = score_50_50 if score_50_50 is not None else compute_prop_model_average(scores_dict)
             print(f"[run_pick_pipeline] Prop AI composite (0.50*OpenAI + 0.50*Claude): {avg_score}")
         else:
             valid_avg_scores = compute_three_model_average(scores_dict)
@@ -597,6 +625,7 @@ def main():
                     prediction_gpt_oss_text=%s,
                     gpt_oss_text=%s,
                     average_score=%s,
+                    score_50_50=%s,
                     ai_summary=COALESCE(%s, ai_summary),
                     modified_at=NOW()
                 WHERE mid=%s
@@ -609,6 +638,7 @@ def main():
                     scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
                     scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
                     avg_score,
+                    score_50_50,
                     ai_summary,
                     mid,
                 ),
@@ -630,6 +660,7 @@ def main():
                     prediction_gpt_oss_text=COALESCE(%s, prediction_gpt_oss_text),
                     gpt_oss_text=COALESCE(%s, gpt_oss_text),
                     average_score=COALESCE(%s, average_score),
+                    score_50_50=COALESCE(%s, score_50_50),
                     ai_summary=COALESCE(%s, ai_summary),
                     modified_at=NOW()
                 WHERE mid=%s
@@ -642,9 +673,22 @@ def main():
                     scores.get("gpt_oss", (None, None))[0], scores.get("gpt_oss", (None, None))[0],
                     scores.get("gpt_oss", (None, None))[1], scores.get("gpt_oss", (None, None))[1],
                     avg_score,
+                    score_50_50,
                     ai_summary,
                     mid,
                 ),
+            )
+        if is_prop and prev_sc_row[2]:
+            cursor.execute(
+                """
+                UPDATE sports.pikkit_prop_markets
+                SET linked_mid = COALESCE(linked_mid, %s),
+                    score_openai = COALESCE(%s, score_openai),
+                    score_claude = COALESCE(%s, score_claude),
+                    score_50_50 = COALESCE(%s, score_50_50)
+                WHERE id = %s
+                """,
+                (mid, merged_oai, merged_cld, score_50_50, prev_sc_row[2]),
             )
         return 0 if any(code == 0 for code in return_codes.values()) else 1
     finally:

@@ -784,24 +784,29 @@ def scan_live_nba_for_betsy(
             except (TypeError, ValueError):
                 cand_live_sp = None
 
-        # Guard against frozen pre-game or quarter spreads returned by feeds when trailing by 14+ points
-        min_plausible_sp = max(fav_pre_spread + 6.0, fav_deficit + fav_pre_spread * 0.85 - 2.5)
+        # Guard against frozen pre-game or quarter spreads returned by feeds when trailing by 10+ points
+        mins_remaining = max(4.0, max(0, 4 - period) * 12.0 + mins_left_in_period)
+        decay_factor = (mins_remaining / 48.0) ** 0.65
+        min_plausible_sp = max(fav_pre_spread + 4.5, fav_deficit + fav_pre_spread * min(0.90, decay_factor + 0.12) - 2.5)
         if cand_live_sp is not None and cand_live_sp >= min_plausible_sp:
             live_sp_numeric = cand_live_sp
             fav_live_spread = f"{cand_live_sp:+.1f}"
         else:
-            est_sp = round((fav_deficit + fav_pre_spread * 0.55) * 2.0) / 2.0
+            est_sp = round((fav_deficit + fav_pre_spread * decay_factor) * 2.0) / 2.0
             live_sp_numeric = est_sp
             fav_live_spread = f"{est_sp:+.1f} (Est)"
 
         pregame_liked, pregame_reason = check_pregame_liked_favorite(
             odds_entry.get("sports_data_id"), fav_side, fav_board_name
         )
-        reasonable_live_spread = (
-            -6.5 <= live_sp_numeric <= 10.5
-            and fav_deficit <= 18
-            and (live_sp_numeric - fav_pre_spread) >= 4.5
+        # Empirically verified NBA_SHOT_QUALITY bucket (11-2, 84.6%, +8.01u) covers 14-24 pt deficits;
+        # also allow 10-13 pt deficits when pre-game models/splits explicitly liked the favorite.
+        qualifies_shot_quality_window = (14 <= fav_deficit <= max_deficit) or (
+            pregame_liked and 10 <= fav_deficit <= max_deficit
         )
+        if not qualifies_shot_quality_window:
+            continue
+        reasonable_live_spread = (live_sp_numeric - fav_pre_spread) >= 4.0
 
         alert_payload = {
             "game_id": game_id,
@@ -973,11 +978,16 @@ def format_nba_live_alert_message(
     fav_score_val = h_score if fav_side == "home" else a_score
     dog_score_val = a_score if fav_side == "home" else h_score
     score_pair = f" ({fav_score_val}-{dog_score_val})" if (fav_score_val is not None and dog_score_val is not None) else ""
+    confluence_note = (
+        f" ⭐ PREGAME CONFLUENCE: {a.get('pregame_reason')}."
+        if a.get("pregame_liked") and a.get("pregame_reason")
+        else ""
+    )
     comments_str = (
         f"Shot quality luck & starter rotation live betting edge! Pregame favorite {fav_name} ({pregame_line_str}) "
         f"is trailing {dog_name} by {deficit or 15} points{score_pair}, but {luck_swing:+.1f} pts of the scoreboard "
         f"deficit is unsustainable shooting variance (xFG margin favors {fav_name} by {xfg_margin:+.1f} pts) "
-        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor."
+        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor.{confluence_note}"
     )
 
     head_tokens = ["🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", "🏀"]
@@ -1109,7 +1119,7 @@ def build_mock_shot_quality_alert() -> Dict[str, Any]:
 def run_nba_live_regression_checks(
     pregame_model_spreads: Optional[Dict[str, float]] = None,
     channel: str = "betsy-live",
-    min_deficit: int = 8,
+    min_deficit: int = 10,
     max_deficit: int = 24,
     min_net_luck_swing: float = 8.0,
     force_post_all: bool = False,
@@ -1117,9 +1127,11 @@ def run_nba_live_regression_checks(
 ) -> List[Dict[str, Any]]:
     """
     Runs during the `run_all` cron cycle.
-    Records all detected live opportunities to `sports.live_opportunity_alerts` for informational tracking,
-    and ONLY posts to `#betsy-live` when we liked the game pre-game AND the deficit exists with a
-    reasonable live spread (-6.5 to +10.5, deficit <= 18).
+    Records all detected live opportunities to `sports.live_opportunity_alerts` and actively
+    posts verified NBA Shot Quality & Rotation Live Spread edges (11-2, 84.6%, +8.01u 30d bucket:
+    14-24 pt deficits with +8.0+ xFG luck swing or +5.5+ with <=3/5 starters, plus 10-13 pt deficits
+    when pregame-liked) directly to `#betsy-live`. (Raw uninformed NBA_DEFICIT and unverified Tennis
+    remain paused.)
     """
     alerts = scan_live_nba_for_betsy(
         custom_pregame_spreads=pregame_model_spreads,
@@ -1131,9 +1143,7 @@ def run_nba_live_regression_checks(
 
     for a in alerts:
         msg = format_nba_live_alert_message(a)
-        should_post_slack = force_post_all or (
-            bool(a.get("pregame_liked")) and bool(a.get("reasonable_live_spread"))
-        )
+        should_post_slack = force_post_all or bool(a.get("reasonable_live_spread", True))
         if not dry_run and a.get("sports_data_id"):
             try:
                 import psycopg2
@@ -1154,13 +1164,12 @@ def run_nba_live_regression_checks(
                 pass
 
         if should_post_slack:
-            print(f"\n[POSTING TO #{channel} — {a.get('pregame_reason')}]\n{msg}\n")
+            print(f"\n[POSTING TO #{channel} — NBA_SHOT_QUALITY ({a.get('pregame_reason')})]\n{msg}\n")
             send_slack_alert_to_betsy_live(msg, channel=channel, dry_run=dry_run)
         else:
             print(
                 f"[Betsy NBA Scanner] Logged informational live edge for {a.get('matchup')} "
-                f"(Slack paused: pregame_liked={a.get('pregame_liked')} [{a.get('pregame_reason')}], "
-                f"reasonable_spread={a.get('reasonable_live_spread')} [{a.get('fav_live_spread')}])."
+                f"(reasonable_spread={a.get('reasonable_live_spread')} [{a.get('fav_live_spread')}])."
             )
 
     return alerts

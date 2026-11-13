@@ -1334,6 +1334,8 @@ def vsin_picks(request):
                 games_map[row_dict["id"]] = row_dict
 
     all_rows = merge_vsin_picks(markdown_rows, db_rows, games_map=games_map)
+    # Eliminate player props from the VSiN full-game Sides & Totals view (moved to /props/)
+    all_rows = [r for r in all_rows if not r.get("is_prop")]
 
     # Auto-sync existing completed snapshots for picks missing average_score
     missing_scores = [
@@ -1465,6 +1467,366 @@ def vsin_picks(request):
         "db_warning": db_warning,
     }
     return render(request, "sports/vsin_picks.html", context)
+
+
+@login_required
+@require_POST
+def props_sync_dk(request):
+    """Triggers a fast DraftKings prop differential + Pikkit prop telemetry sync."""
+    import subprocess
+    import sys
+    repo_dir = Path(settings.BASE_DIR).resolve().parent
+    script = repo_dir / "update_dk_prop_splits.py"
+    try:
+        res = subprocess.run(
+            [sys.executable, str(script), "--max-requests", "6"],
+            cwd=str(repo_dir),
+            timeout=120,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return JsonResponse({
+            "status": "ok" if res.returncode == 0 else "warning",
+            "returncode": res.returncode,
+            "output": (res.stdout or "")[-600:],
+        })
+    except Exception as exc:
+        return JsonResponse({"status": "error", "error": str(exc)}, status=500)
+
+
+@login_required
+def props_board(request):
+    """
+    Dedicated Player Props Hub (/betsy/props/):
+    Shows ONLY curated player props from VSiN, Dr. Chao, and Highly Differential DK Props,
+    persisting & displaying Pikkit prop crowd splits (Over %, Under %, slips, Crowd Delta),
+    DraftKings prop differentials (DK line/odds, consensus, cushion, edge %), and spotlighting
+    OpenAI, Claude, and the 0.50*OpenAI + 0.50*Claude (score_50_50) composite score.
+    Also includes a 'Pikkit & DK Prop Markets' explorer tab for raw saved Pikkit prop rows.
+    """
+    if is_free_user(request.user, request):
+        return render(request, "sports/beta_access.html")
+    if is_public_paid_request(request) or not is_vip_user(request.user, request):
+        return render(
+            request,
+            "sports/beta_access.html",
+            {
+                "is_upgrade": True,
+                "is_public_paid": True,
+            },
+        )
+
+    # Ensure schema columns exist before ORM queries
+    try:
+        repo_dir = Path(settings.BASE_DIR).resolve().parent
+        if str(repo_dir) not in os.sys.path:
+            os.sys.path.insert(0, str(repo_dir))
+        from pikkit_props_store import ensure_pikkit_prop_table, ensure_temp_picks_prop_columns
+        with connection.cursor() as cur:
+            ensure_pikkit_prop_table(cur)
+            ensure_temp_picks_prop_columns(cur)
+    except Exception:
+        pass
+
+    selected_tab = (request.GET.get("tab") or "active").lower().strip()
+    if selected_tab not in ("active", "completed", "pikkit_markets"):
+        selected_tab = "active"
+
+    selected_source = (request.GET.get("source") or "ALL").lower().strip()
+    selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
+    selected_direction = (request.GET.get("direction") or "ALL").upper().strip()
+    selected_date = (request.GET.get("date") or "ALL").strip()
+    selected_sort = (request.GET.get("sort") or "score_50_50_desc").lower().strip()
+    selected_game_id = (request.GET.get("game_id") or "").strip()
+    try:
+        game_id_int = int(selected_game_id) if selected_game_id else None
+    except ValueError:
+        game_id_int = None
+
+    try:
+        limit = max(25, min(int(request.GET.get("limit", "150")), 500))
+    except ValueError:
+        limit = 150
+
+    today = date.today()
+    date_choices = [("ALL", "All Dates")]
+    for offset in range(-7, 4):
+        d = today + timedelta(days=offset)
+        iso = d.isoformat()
+        lbl = f"{iso} (Today)" if offset == 0 else (f"{iso} (Yesterday)" if offset == -1 else (f"{iso} (Tomorrow)" if offset == 1 else iso))
+        date_choices.append((iso, lbl))
+
+    markdown_rows, _, _ = load_vsin_markdown_stream(limit=800)
+    prop_md_rows = [r for r in markdown_rows if r.get("is_prop")]
+    md_mids = [r.get("mid") for r in prop_md_rows if r.get("mid")]
+
+    cutoff_35d = timezone.now() - timedelta(days=35)
+    db_rows = []
+    db_warning = ""
+    try:
+        qs = VsinPick.objects.filter(
+            Q(prop=True)
+            | Q(mid__in=md_mids)
+            | Q(expert_name__in=["DrChao", "DK Differential", "VSiN BOLT", "VSiN JOLT"])
+        ).filter(Q(created_at__gte=cutoff_35d) | Q(created_at__isnull=True)).order_by("-created_at", "-mid")[:2000]
+        db_rows = list(qs)
+    except DatabaseError as exc:
+        db_warning = f"Prop table query warning: {exc}"
+
+    all_sd_ids = {p.sports_data_id for p in db_rows if p.sports_data_id and p.sports_data_id > 0}
+    for mr in prop_md_rows:
+        if mr.get("sports_data_id"):
+            all_sd_ids.add(mr["sports_data_id"])
+
+    games_map = {}
+    if all_sd_ids:
+        score_cols = [
+            "id", "home_team", "away_team", "sport", "date",
+            "away_score", "home_score", "away_reg_score", "home_reg_score",
+            "status", "is_final", "close", "close_t", "close_ml", "total",
+            "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+            "close_spread_pk", "close_total_pk", "close_ml_pk",
+            "cover", "cover_t", "cover_ml",
+        ]
+        try:
+            with connection.cursor() as cur:
+                cur.execute(f"SELECT {', '.join(score_cols)} FROM sports.data WHERE id = ANY(%s);", (list(all_sd_ids),))
+                cols = [desc[0] for desc in cur.description]
+                for r in cur.fetchall():
+                    rd = dict(zip(cols, r))
+                    games_map[rd["id"]] = rd
+        except Exception:
+            pass
+
+    merged = merge_vsin_picks(prop_md_rows, db_rows, games_map=games_map)
+    ALLOWED_PROP_SOURCES = {"vsin", "jd", "chao", "dk_diff", "pikkit_fade"}
+    curated_props = [
+        r for r in merged
+        if r.get("is_prop") and not r.get("is_future") and (r.get("prop_source") or "vsin") in ALLOWED_PROP_SOURCES
+    ]
+
+    # Decorate rows with display badges & OpenAI/Claude labels
+    for r in curated_props:
+        src = r.get("prop_source") or "vsin"
+        if src == "chao":
+            r["source_badge_label"] = "🩺 Dr. Chao"
+            r["source_badge_class"] = "src-chao"
+        elif src in ("dk_diff", "pikkit_fade"):
+            r["source_badge_label"] = "💎 DK High-Diff"
+            r["source_badge_class"] = "src-dk"
+        elif src == "jd":
+            r["source_badge_label"] = "🏒 VSiN (J.D.)"
+            r["source_badge_class"] = "src-vsin"
+        else:
+            r["source_badge_label"] = "⚡ VSiN Capper"
+            r["source_badge_class"] = "src-vsin"
+
+        r["openai_label"] = score_label(r.get("score_openai"))
+        r["claude_label"] = score_label(r.get("score_claude"))
+        r["score_50_50_label"] = score_label(r.get("score_50_50"))
+        s50 = r.get("score_50_50")
+        p_dir = (r.get("prop_direction") or "").upper()
+        c_delta = r.get("pk_crowd_delta")
+        r["is_goldmine_sniper"] = bool(
+            s50 is not None
+            and float(s50) >= 7.0
+            and (p_dir == "UNDER" or (c_delta is not None and float(c_delta) >= 20.0) or (r.get("dk_edge_pct") or 0) >= 5.0)
+        )
+
+    # Compute 30-day KPI metrics across curated_props
+    active_all = [r for r in curated_props if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
+    settled_all = [r for r in curated_props if (r.get("result_label") or "").upper() in {"WIN", "LOSS"}]
+
+    def _wl_stats(subset):
+        w = sum(1 for x in subset if (x.get("result_label") or "").upper() == "WIN")
+        l = sum(1 for x in subset if (x.get("result_label") or "").upper() == "LOSS")
+        tot = w + l
+        pct = f"{(100.0 * w / tot):.1f}%" if tot > 0 else "—"
+        units = round(w * 0.909 - l * 1.0, 2)
+        return {"w": w, "l": l, "total": tot, "record": f"{w}-{l}", "win_pct": pct, "units": f"{units:+.2f}u"}
+
+    settled_5050_high = [r for r in settled_all if r.get("score_50_50") is not None and float(r["score_50_50"]) >= 7.0]
+    settled_5050_unders = [
+        r for r in settled_5050_high if (r.get("prop_direction") or "").upper() == "UNDER"
+    ]
+    settled_oai_high = [r for r in settled_all if r.get("score_openai") is not None and float(r["score_openai"]) >= 7.0]
+    settled_cld_high = [r for r in settled_all if r.get("score_claude") is not None and float(r["score_claude"]) >= 7.0]
+
+    kpi = {
+        "active_total": len(active_all),
+        "active_chao": sum(1 for r in active_all if r.get("prop_source") == "chao"),
+        "active_dk": sum(1 for r in active_all if r.get("prop_source") in ("dk_diff", "pikkit_fade")),
+        "active_vsin": sum(1 for r in active_all if r.get("prop_source") in ("vsin", "jd")),
+        "active_snipers": sum(1 for r in active_all if r.get("is_goldmine_sniper")),
+        "s50_all": _wl_stats(settled_5050_high),
+        "s50_unders": _wl_stats(settled_5050_unders),
+        "oai_high": _wl_stats(settled_oai_high),
+        "cld_high": _wl_stats(settled_cld_high),
+    }
+
+    available_sports = sorted(list({(r.get("sport") or "").upper() for r in curated_props if r.get("sport")}))
+    sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+
+    # Filter curated_props for display
+    rows = list(curated_props)
+    if game_id_int is not None:
+        rows = [r for r in rows if r.get("sports_data_id") == game_id_int]
+    if selected_source != "ALL":
+        if selected_source == "dk_diff":
+            rows = [r for r in rows if r.get("prop_source") in ("dk_diff", "pikkit_fade")]
+        elif selected_source == "vsin":
+            rows = [r for r in rows if r.get("prop_source") in ("vsin", "jd")]
+        else:
+            rows = [r for r in rows if r.get("prop_source") == selected_source]
+    if selected_sport != "ALL":
+        rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
+    if selected_direction in ("OVER", "UNDER"):
+        rows = [r for r in rows if (r.get("prop_direction") or "").upper() == selected_direction]
+    if selected_date != "ALL":
+        rows = [r for r in rows if r.get("event_date") == selected_date]
+
+    if selected_tab == "active":
+        rows = [r for r in rows if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
+    elif selected_tab == "completed":
+        rows = [r for r in rows if (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}]
+
+    if selected_sort == "openai_desc":
+        rows.sort(key=lambda r: (r.get("score_openai") if r.get("score_openai") is not None else -1, r.get("score_50_50") or -1), reverse=True)
+    elif selected_sort == "claude_desc":
+        rows.sort(key=lambda r: (r.get("score_claude") if r.get("score_claude") is not None else -1, r.get("score_50_50") or -1), reverse=True)
+    elif selected_sort == "dk_edge_desc":
+        rows.sort(key=lambda r: (r.get("dk_edge_pct") if r.get("dk_edge_pct") is not None else -99, r.get("dk_line_diff") or -99), reverse=True)
+    elif selected_sort == "crowd_delta_desc":
+        rows.sort(key=lambda r: (r.get("pk_crowd_delta") if r.get("pk_crowd_delta") is not None else -999, r.get("pk_total_picks") or 0), reverse=True)
+    elif selected_sort == "match_time_asc":
+        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, -(r.get("score_50_50") or -1)))
+    elif selected_sort == "date_desc":
+        rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0), reverse=True)
+    else:  # score_50_50_desc default
+        rows.sort(
+            key=lambda r: (
+                r.get("score_50_50") if r.get("score_50_50") is not None else -1,
+                r.get("dk_edge_pct") if r.get("dk_edge_pct") is not None else -99,
+                r.get("pk_crowd_delta") if r.get("pk_crowd_delta") is not None else -999,
+                r.get("mid") or 0,
+            ),
+            reverse=True,
+        )
+
+    # Raw Pikkit & DK Prop Markets explorer rows when selected_tab == 'pikkit_markets'
+    pikkit_market_rows = []
+    if selected_tab == "pikkit_markets":
+        try:
+            with connection.cursor() as cur:
+                where_clauses = ["COALESCE(game_date, created_at::timestamp) >= CURRENT_DATE - INTERVAL '7 days'"]
+                params = []
+                if game_id_int is not None:
+                    where_clauses.append("sports_data_id = %s")
+                    params.append(game_id_int)
+                if selected_sport != "ALL":
+                    where_clauses.append("UPPER(sport) = %s")
+                    params.append(selected_sport)
+                if selected_date != "ALL":
+                    where_clauses.append("game_date::date = %s::date")
+                    params.append(selected_date)
+                params.append(limit)
+                cur.execute(
+                    f"""
+                    SELECT id, sport, game_date, away_team, home_team, player_name,
+                           stat_type, line_value, over_picks, under_picks,
+                           COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) AS slips,
+                           over_pick_pct, over_odds_am, under_odds_am,
+                           dk_line, dk_over_odds_am, dk_under_odds_am, fd_line,
+                           dk_line_diff, dk_edge_pct, actual_stat, over_outcome,
+                           linked_mid, score_openai, score_claude, score_50_50, is_pregame
+                    FROM sports.pikkit_prop_markets
+                    WHERE {' AND '.join(where_clauses)}
+                    ORDER BY COALESCE(dk_edge_pct, -99) DESC,
+                             ABS(COALESCE(over_pick_pct, 50) - 50) DESC,
+                             COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) DESC
+                    LIMIT %s
+                    """,
+                    params,
+                )
+                for pm in cur.fetchall():
+                    o_pct = float(pm[11]) if pm[11] is not None else None
+                    u_pct = round(100.0 - o_pct, 1) if o_pct is not None else None
+                    pikkit_market_rows.append({
+                        "id": pm[0],
+                        "sport": pm[1] or "",
+                        "game_date": pm[2],
+                        "matchup": f"{pm[3]} @ {pm[4]}" if (pm[3] and pm[4]) else "",
+                        "player_name": pm[5] or "",
+                        "stat_type": (pm[6] or "").replace("_", " ").title(),
+                        "line_value": pm[7],
+                        "over_picks": pm[8],
+                        "under_picks": pm[9],
+                        "slips": pm[10] or 0,
+                        "over_pct": round(o_pct, 1) if o_pct is not None else None,
+                        "under_pct": u_pct,
+                        "over_odds_am": pm[12],
+                        "under_odds_am": pm[13],
+                        "dk_line": pm[14],
+                        "dk_over_am": pm[15],
+                        "dk_under_am": pm[16],
+                        "fd_line": pm[17],
+                        "dk_line_diff": pm[18],
+                        "dk_edge_pct": pm[19],
+                        "actual_stat": pm[20],
+                        "over_outcome": pm[21],
+                        "linked_mid": pm[22],
+                        "score_openai_label": score_label(pm[23]),
+                        "score_claude_label": score_label(pm[24]),
+                        "score_50_50_label": score_label(pm[25]),
+                        "score_50_50": pm[25],
+                        "is_pregame": pm[26],
+                    })
+        except Exception as pm_exc:
+            db_warning = f"Pikkit prop markets query warning: {pm_exc}"
+
+    sort_choices = [
+        ("score_50_50_desc", "⭐ 50/50 OpenAI+Claude (High → Low)"),
+        ("openai_desc", "🟢 OpenAI Score (High → Low)"),
+        ("claude_desc", "🟣 Claude Score (High → Low)"),
+        ("dk_edge_desc", "💎 DK Differential Edge % (High → Low)"),
+        ("crowd_delta_desc", "🔥 Contrarian Pikkit Crowd Delta (High → Low)"),
+        ("match_time_asc", "🕒 Match Time (Earliest First)"),
+        ("date_desc", "🆕 Recently Added"),
+    ]
+    source_choices = [
+        ("ALL", "All Curated Sources (VSiN + Chao + DK Diff)"),
+        ("chao", "🩺 Dr. Chao Injury Props"),
+        ("dk_diff", "💎 DK High-Differential Props"),
+        ("vsin", "⚡ VSiN & J.D. Capper Props"),
+    ]
+
+    filtered_game_label = ""
+    if game_id_int and game_id_int in games_map:
+        gm = games_map[game_id_int]
+        filtered_game_label = f"{gm.get('away_team')} @ {gm.get('home_team')}"
+
+    context = {
+        "rows": rows[:limit],
+        "pikkit_market_rows": pikkit_market_rows,
+        "kpi": kpi,
+        "selected_tab": selected_tab,
+        "selected_source": selected_source,
+        "source_choices": source_choices,
+        "selected_sport": selected_sport,
+        "sport_choices": sport_choices,
+        "selected_direction": selected_direction,
+        "selected_date": selected_date,
+        "date_choices": date_choices,
+        "selected_sort": selected_sort,
+        "sort_choices": sort_choices,
+        "selected_game_id": selected_game_id,
+        "filtered_game_label": filtered_game_label,
+        "limit": limit,
+        "limit_options": [50, 150, 300, 500],
+        "db_warning": db_warning,
+    }
+    return render(request, "sports/props_board.html", context)
 
 
 @login_required
@@ -2486,7 +2848,18 @@ def vsin_prop_analysis_detail(request, mid):
     avg_score = pick.average_score
     avg_score_label = score_label(avg_score)
     avg_score_class = score_class(avg_score)
-    is_sub_4_fade = bool(avg_score is not None and float(avg_score) < 4.0)
+    score_50_50_val = getattr(pick, "score_50_50", None)
+    if score_50_50_val is None and (getattr(pick, "score_openai", None) is not None or getattr(pick, "score_claude", None) is not None):
+        try:
+            from pikkit_props_store import compute_50_50_prop_score
+            score_50_50_val = compute_50_50_prop_score(getattr(pick, "score_openai", None), getattr(pick, "score_claude", None))
+        except Exception:
+            score_50_50_val = None
+    score_50_50_label = score_label(score_50_50_val)
+    score_openai_label = score_label(getattr(pick, "score_openai", None))
+    score_claude_label = score_label(getattr(pick, "score_claude", None))
+    effective_eval_score = score_50_50_val if (pick.prop and score_50_50_val is not None) else avg_score
+    is_sub_4_fade = bool(effective_eval_score is not None and float(effective_eval_score) < 4.0)
 
     other_vsin_picks = fetch_other_vsin_picks_for_game(
         pick.sports_data_id,
@@ -2511,6 +2884,10 @@ def vsin_prop_analysis_detail(request, mid):
         "average_score": avg_score,
         "average_score_label": avg_score_label,
         "average_score_class": avg_score_class,
+        "score_50_50": score_50_50_val,
+        "score_50_50_label": score_50_50_label,
+        "score_openai_label": score_openai_label,
+        "score_claude_label": score_claude_label,
         "is_sub_4_fade": is_sub_4_fade,
         "result_label": result_label,
         "result_class": result_class,
