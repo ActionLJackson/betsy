@@ -126,32 +126,124 @@ def is_6am_window(now_est: dt.datetime = None) -> bool:
 def has_run_today(today_str: str) -> bool:
     if today_str in ALREADY_COMPLETED_DATES:
         return True
-    if os.path.isfile(MARKER_FILE):
-        try:
-            with open(MARKER_FILE, "r", encoding="utf-8") as f:
-                if f.read().strip() == today_str:
-                    return True
-        except Exception:
-            pass
+    for path in (MARKER_FILE, FALLBACK_MARKER_FILE, "/tmp/betsy_daily_6am_upgrade_last_date.txt"):
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    if f.read().strip() == today_str:
+                        return True
+            except Exception:
+                pass
     return False
 
 
 def mark_ran_today(today_str: str, dry_run: bool = False):
     if dry_run:
         return
+    for path in (MARKER_FILE, FALLBACK_MARKER_FILE):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(today_str + "\n")
+        except Exception as exc:
+            log(f"Warning writing marker file {path}: {exc}")
+
+
+def _get_ancestor_pids() -> set:
+    """Returns all ancestor PIDs of the current process so we never kill our own parent chain."""
+    ancestors = {os.getpid(), os.getppid()}
     try:
-        with open(MARKER_FILE, "w", encoding="utf-8") as f:
-            f.write(today_str + "\n")
+        res = subprocess.run(
+            ["ps", "-eo", "pid,ppid"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        parent_map = {}
+        for line in res.stdout.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                parent_map[int(parts[0])] = int(parts[1])
+        cur = os.getpid()
+        while cur in parent_map and parent_map[cur] > 1 and parent_map[cur] not in ancestors:
+            cur = parent_map[cur]
+            ancestors.add(cur)
+    except Exception:
+        pass
+    return ancestors
+
+
+def kick_off_ssh_sessions(dry_run: bool = False):
+    """
+    Terminates all active client SSH sessions (`sshd` child processes where ppid != 1)
+    while preserving the root `sshd` listener daemon (ppid == 1) and any ancestor of this script.
+    """
+    ancestors = _get_ancestor_pids()
+    ssh_pids = []
+    try:
+        res = subprocess.run(
+            ["ps", "-eo", "pid,ppid,user,comm,args"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        for line in res.stdout.splitlines()[1:]:
+            parts = line.strip().split(None, 4)
+            if len(parts) < 5:
+                continue
+            try:
+                pid = int(parts[0])
+                ppid = int(parts[1])
+            except ValueError:
+                continue
+            comm = parts[3]
+            args = parts[4]
+            if pid in ancestors or ppid == 1:
+                continue
+            # Match active client sshd worker processes (e.g. `sshd: ubuntu [priv]`, `sshd: ubuntu@pts/0`, `sshd: ubuntu@notty`)
+            if comm == "sshd" or args.startswith("sshd:"):
+                ssh_pids.append((pid, args[:80]))
     except Exception as exc:
-        log(f"Warning writing marker file {MARKER_FILE}: {exc}")
+        log(f"Warning scanning SSH sessions: {exc}")
+
+    if not ssh_pids:
+        log("No active client SSH sessions to kick off.")
+        return
+
+    log(f"Kicking off {len(ssh_pids)} active SSH session process(es): {[p[0] for p in ssh_pids]}")
+    if dry_run:
+        return
+
+    for pid, _ in ssh_pids:
+        subprocess.run(
+            ["sudo", "-n", "kill", "-TERM", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    time.sleep(1.5)
+    for pid, _ in ssh_pids:
+        subprocess.run(
+            ["sudo", "-n", "kill", "-KILL", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
 
 
 def shutdown_chrome_and_background_apps(dry_run: bool = False):
     """
-    Stops background Betsy services, kills all Chrome/Chromedriver processes
-    (including port 9222), and terminates any lingering background scraper jobs.
+    Kicks off active SSH sessions, stops background Betsy services, kills all
+    Chrome/Chromedriver processes (including port 9222), and terminates any
+    lingering background scraper jobs.
     """
-    log("Stopping background services and Chrome before system upgrade...")
+    log("Kicking off SSH sessions and stopping background services & Chrome before system upgrade...")
+
+    # 0. Kick off active SSH client sessions first
+    kick_off_ssh_sessions(dry_run=dry_run)
 
     # 1. Stop managed services (betsy-web, betsy-slack-listener, betsy-beta)
     if shutil.which("systemctl"):
@@ -277,18 +369,52 @@ def restore_apt_sources_if_aborted(dry_run: bool = False):
     return restored
 
 
-def run_apt_and_release_upgrade(dry_run: bool = False):
+def check_if_reboot_required(upgrade_outputs: list) -> tuple[bool, str]:
+    """
+    Returns (True, reason) if Ubuntu or the upgrade output indicates a reboot is required.
+    Checks `/var/run/reboot-required` (and `/run/reboot-required`) as well as upgrade stdout/stderr.
+    """
+    for req_path in ("/var/run/reboot-required", "/run/reboot-required"):
+        if os.path.isfile(req_path):
+            pkgs_path = req_path + ".pkgs"
+            pkgs = ""
+            if os.path.isfile(pkgs_path):
+                try:
+                    with open(pkgs_path, "r", encoding="utf-8") as f:
+                        pkg_list = [line.strip() for line in f if line.strip()]
+                        if pkg_list:
+                            pkgs = f" (packages: {', '.join(pkg_list[:8])})"
+                except Exception:
+                    pass
+            return True, f"{req_path} present{pkgs}"
+
+    combined_text = "\n".join(upgrade_outputs or []).lower()
+    reboot_phrases = (
+        "system restart required",
+        "reboot required",
+        "to finish the upgrade, a restart is required",
+        "system needs to be restarted",
+    )
+    for phrase in reboot_phrases:
+        if phrase in combined_text:
+            return True, f"upgrade output matched '{phrase}'"
+
+    return False, ""
+
+
+def run_apt_and_release_upgrade(dry_run: bool = False) -> tuple[list, bool, str]:
     """
     Executes:
       sudo apt-get update -y
       sudo apt-get upgrade -y
       sudo do-release-upgrade -f DistUpgradeViewNonInteractive
-    Returns a list of error strings that require human attention in #betsy-knn.
+    Returns (errors, reboot_required, reboot_reason).
     """
     errors = []
+    upgrade_outputs = []
     if not sys.platform.startswith("linux"):
         log("Non-Linux platform detected; skipping apt-get and do-release-upgrade.")
-        return errors
+        return errors, False, ""
 
     env = os.environ.copy()
     env["DEBIAN_FRONTEND"] = "noninteractive"
@@ -323,7 +449,8 @@ def run_apt_and_release_upgrade(dry_run: bool = False):
         log(f"[DRY-RUN] Would run: {' '.join(apt_update_cmd)}")
         log(f"[DRY-RUN] Would run: {' '.join(apt_upgrade_cmd)}")
         log(f"[DRY-RUN] Would run: {' '.join(release_upgrade_cmd)}")
-        return errors
+        reboot_req, reason = check_if_reboot_required([])
+        return errors, reboot_req, reason
 
     # 1. Clean up any stale .migrate/.distUpgrade files before starting
     restore_apt_sources_if_aborted(dry_run=False)
@@ -358,6 +485,7 @@ def run_apt_and_release_upgrade(dry_run: bool = False):
             check=False,
         )
         combined_upg = ((res_upg.stdout or "") + "\n" + (res_upg.stderr or "")).strip()
+        upgrade_outputs.append(combined_upg)
         if res_upg.returncode != 0:
             tail = "\n".join(combined_upg.splitlines()[-20:])
             errors.append(f"`sudo apt-get upgrade -y` failed (exit {res_upg.returncode}):\n```{tail}```")
@@ -378,6 +506,7 @@ def run_apt_and_release_upgrade(dry_run: bool = False):
             check=False,
         )
         rel_out = ((res_rel.stdout or "") + "\n" + (res_rel.stderr or "")).strip()
+        upgrade_outputs.append(rel_out)
         restored_files = restore_apt_sources_if_aborted(dry_run=False)
         no_new_release = (
             "No new release found" in rel_out
@@ -402,7 +531,8 @@ def run_apt_and_release_upgrade(dry_run: bool = False):
         restore_apt_sources_if_aborted(dry_run=False)
         errors.append(f"`sudo do-release-upgrade` exception: `{exc}`")
 
-    return errors
+    reboot_req, reboot_reason = check_if_reboot_required(upgrade_outputs)
+    return errors, reboot_req, reboot_reason
 
 
 def restart_services_and_chrome(dry_run: bool = False):
@@ -450,6 +580,16 @@ def restart_services_and_chrome(dry_run: bool = False):
     return errors
 
 
+def _release_lock(lock_fd):
+    try:
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+        lock_fd.close()
+        if os.path.exists(LOCK_FILE):
+            os.unlink(LOCK_FILE)
+    except Exception:
+        pass
+
+
 def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run: bool = False) -> int:
     now_est = dt.datetime.now(EASTERN_TZ)
     today_str = now_est.strftime("%Y-%m-%d")
@@ -474,25 +614,22 @@ def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run
         return 0
 
     all_errors = []
+    reboot_required = False
+    reboot_reason = ""
     try:
         log(f"=== Starting 6:00 AM EST Nightly System Upgrade & Service Restart ({today_str}) ===")
         mark_ran_today(today_str, dry_run=dry_run)
 
         shutdown_chrome_and_background_apps(dry_run=dry_run)
-        upgrade_errors = run_apt_and_release_upgrade(dry_run=dry_run)
+        upgrade_errors, reboot_required, reboot_reason = run_apt_and_release_upgrade(dry_run=dry_run)
         all_errors.extend(upgrade_errors)
     except Exception as exc:
         all_errors.append(f"Unhandled exception during nightly upgrade: `{exc}`")
     finally:
-        restart_errors = restart_services_and_chrome(dry_run=dry_run)
-        all_errors.extend(restart_errors)
-        try:
-            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
-            lock_fd.close()
-            if os.path.exists(LOCK_FILE):
-                os.unlink(LOCK_FILE)
-        except Exception:
-            pass
+        if not reboot_required:
+            restart_errors = restart_services_and_chrome(dry_run=dry_run)
+            all_errors.extend(restart_errors)
+        _release_lock(lock_fd)
 
     if all_errors:
         msg_lines = [
@@ -501,6 +638,36 @@ def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run
         for err in all_errors:
             msg_lines.append(f"• {err}")
         post_slack_alert("\n".join(msg_lines), dry_run=dry_run)
+
+    if reboot_required:
+        log(f"Upgrade indicated reboot is required ({reboot_reason}). Executing `sudo reboot`...")
+        kick_off_ssh_sessions(dry_run=dry_run)
+        if dry_run:
+            log("[DRY-RUN] Would run: sudo -n reboot")
+        else:
+            try:
+                os.sync()
+            except Exception:
+                pass
+            res_reb = subprocess.run(
+                ["sudo", "-n", "reboot"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            if res_reb.returncode != 0:
+                err_txt = (res_reb.stderr or res_reb.stdout or "").strip()
+                post_slack_alert(
+                    f"🚨 *Betsy 6:00 AM Reboot Failed ({today_str})*\n"
+                    f"• `sudo reboot` failed (exit {res_reb.returncode}): `{err_txt}`",
+                    dry_run=dry_run,
+                )
+                restart_services_and_chrome(dry_run=dry_run)
+                return 1
+        return 0 if not all_errors else 1
+
+    if all_errors:
         log(f"=== Completed with {len(all_errors)} error(s) reported to #{SLACK_CHANNEL} ===")
         return 1
 
