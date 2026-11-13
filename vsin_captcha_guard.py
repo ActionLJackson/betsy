@@ -265,44 +265,49 @@ def inspect_open_vsin_tabs_passively(driver, caller: str) -> bool:
 def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1", port: int = 9222, caller: str = "") -> bool:
     """
     Return True if the VSiN CAPTCHA tripwire is active.
-    When probe_chrome=True and the tripwire file exists, passively checks Chrome's
-    open tabs (without navigating/reloading) to see if the user already solved it in VNC.
+    When probe_chrome=True, passively checks Chrome's CDP /json endpoint
+    (without navigating, reloading, or detaching WebDriver) to:
+      1) Trip the guard if any open vsin.com tab has a challenge title.
+      2) Auto-clear the guard if all open vsin.com tabs now have clean VSiN titles.
     """
     state = get_tripwire_state()
-    if not state:
-        return False
 
     if probe_chrome:
         try:
-            # First do a fast passive check of CDP /json tab titles before attaching WebDriver
             with urllib.request.urlopen(f"http://{host}:{port}/json", timeout=3) as resp:
                 tabs = json.loads(resp.read().decode("utf-8"))
             vsin_tabs = [
                 t for t in tabs
                 if t.get("type") == "page" and "vsin.com" in str(t.get("url") or "").lower()
             ]
-            if vsin_tabs and all(
-                not any(tm in str(t.get("title") or "").lower() for tm in _TITLE_MARKERS)
+            for t in vsin_tabs:
+                t_title = str(t.get("title") or "")
+                t_url = str(t.get("url") or "")
+                t_title_l = t_title.lower()
+                for tm in _TITLE_MARKERS:
+                    if tm in t_title_l:
+                        trip_vsin_captcha_guard(
+                            caller=caller or "vsin_captcha_guard",
+                            url=t_url,
+                            reason=f"Open Chrome tab title matched challenge marker {tm!r} (title={t_title!r})",
+                            title=t_title,
+                        )
+                        return True
+
+            if state and vsin_tabs and all(
+                "vsin" in str(t.get("title") or "").lower()
+                and not any(tm in str(t.get("title") or "").lower() for tm in _TITLE_MARKERS)
                 for t in vsin_tabs
             ):
-                from selenium import webdriver
-                from selenium.webdriver.chrome.options import Options
-
-                opts = Options()
-                opts.add_experimental_option("debuggerAddress", f"{host}:{port}")
-                drv = webdriver.Chrome(options=opts)
-                try:
-                    still_tripped = inspect_open_vsin_tabs_passively(drv, caller=caller or "vsin_captcha_guard")
-                    return still_tripped
-                finally:
-                    try:
-                        drv.quit()
-                    except Exception:
-                        pass
+                clear_vsin_captcha_guard(
+                    reason=f"All {len(vsin_tabs)} open VSiN tab(s) in Chrome now show clean VSiN titles (verified via {caller or 'cdp_json'})",
+                    notify_slack=True,
+                )
+                return False
         except Exception:
             pass
 
-    return True
+    return bool(state)
 
 
 def main() -> int:
