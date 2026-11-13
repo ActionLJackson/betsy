@@ -27,7 +27,7 @@ load_env_file() {
     value="${value#\'}"
 
     case "$key" in
-      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
+      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN|AGY_BIN|AGY_MODEL|AGY_EFFORT|AGY_BACKUP_MODEL|AGY_SECOND_BACKUP_MODEL)
         if [ -z "${!key:-}" ]; then
           export "$key=$value"
         fi
@@ -101,20 +101,54 @@ fi
 
 if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   echo "Using Antigravity CLI (agy) for JD Gemini analysis..."
-  AGY_MODEL="${AGY_MODEL:-gemini-4-argon}"
-  AGY_EFFORT="${AGY_EFFORT:-medium}"
-  AGY_BACKUP_MODEL="${AGY_BACKUP_MODEL:-gemini-3.8-flash-high}"
+  normalize_agy_model() {
+    case "$1" in
+      gemini-argon-4-high) echo "gemini-4-argon-high" ;;
+      gemini-argon-4-medium) echo "gemini-4-argon-medium" ;;
+      gemini-argon-4-low) echo "gemini-4-argon-low" ;;
+      gemini-argon-4) echo "gemini-4-argon" ;;
+      gemini-carbon-4-high) echo "gemini-4-carbon-high" ;;
+      gemini-carbon-4-medium) echo "gemini-4-carbon-medium" ;;
+      gemini-carbon-4-low) echo "gemini-4-carbon-low" ;;
+      gemini-carbon-4) echo "gemini-4-carbon" ;;
+      *) echo "$1" ;;
+    esac
+  }
+
+  run_with_timeout() {
+    local secs="$1"
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+      timeout "$secs" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then
+      gtimeout "$secs" "$@"
+    else
+      "$@"
+    fi
+  }
+
+  AGY_MODEL="$(normalize_agy_model "${AGY_MODEL:-gemini-4-carbon-high}")"
+  AGY_EFFORT="${AGY_EFFORT:-high}"
+  AGY_BACKUP_MODEL="$(normalize_agy_model "${AGY_BACKUP_MODEL:-gemini-4-argon-high}")"
+  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-3.8-flash-high}")"
   AGY_PRIMARY_TIMEOUT="${AGY_PRIMARY_TIMEOUT:-420}"
   AGY_BACKUP_TIMEOUT="${AGY_BACKUP_TIMEOUT:-360}"
   USED_MODEL="$AGY_MODEL"
 
-  timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
   python_exit=$?
   if [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; then
-    echo "Primary model '${AGY_MODEL}' timed out or failed (exit code: ${python_exit}). Falling back to '${AGY_BACKUP_MODEL}'..."
-    USED_MODEL="$AGY_BACKUP_MODEL"
-    timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$AGY_BACKUP_MODEL" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
-    python_exit=$?
+    for BACKUP_CANDIDATE in "$AGY_BACKUP_MODEL" "$AGY_SECOND_BACKUP_MODEL"; do
+      [ -n "$BACKUP_CANDIDATE" ] || continue
+      [ "$BACKUP_CANDIDATE" != "$AGY_MODEL" ] || continue
+      echo "Primary/prior model failed (exit code: ${python_exit}). Falling back to '${BACKUP_CANDIDATE}'..."
+      USED_MODEL="$BACKUP_CANDIDATE"
+      run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$FULL_PROMPT" --model="$BACKUP_CANDIDATE" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+      python_exit=$?
+      if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
+        break
+      fi
+    done
   fi
   MODEL_LABEL="agy (${USED_MODEL})"
 elif [ -n "$GEMINI_API_KEY" ]; then

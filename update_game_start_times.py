@@ -760,11 +760,11 @@ def find_codex_binary():
 
 
 def search_codex_web_fallback(home, away, sport, target_date, conn=None, translations=None):
-    # Disabled: using agy CLI with gemini-4-argon (low effort) exclusively
+    # Disabled: using agy CLI with gemini-4-carbon (low effort) exclusively
     return None
 
 
-def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-argon", effort="low"):
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-carbon", effort="low"):
     """
     Fallback using agy CLI to search the web ONLY for the match association and exact start time.
     Strictly forbidden from determining live scores. Runs ONE TIME per unassociated match.
@@ -793,10 +793,20 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
         return None
 
     try:
+        cmd_primary = [agy_path, "--print", prompt, f"--model={model}", "--dangerously-skip-permissions"]
+        if not any(s in (model or "").lower() for s in ("-high", "-medium", "-low", "-xhigh")):
+            cmd_primary.insert(-1, f"--effort={effort}")
         res = subprocess.run(
-            [agy_path, "--print", prompt, f"--model={model}", f"--effort={effort}", "--dangerously-skip-permissions"],
+            cmd_primary,
             capture_output=True, text=True, timeout=45
         )
+        if res.returncode != 0 or not (res.stdout or "").strip():
+            backup_model = "gemini-4-argon-high"
+            if (model or "").strip().lower() != backup_model:
+                res = subprocess.run(
+                    [agy_path, "--print", prompt, f"--model={backup_model}", "--dangerously-skip-permissions"],
+                    capture_output=True, text=True, timeout=45
+                )
         if res.returncode != 0:
             _AGY_CONSECUTIVE_FAILURES += 1
             if _AGY_CONSECUTIVE_FAILURES >= 5:
@@ -1219,7 +1229,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback")
-    parser.add_argument("--agy-model", type=str, default="gemini-4-argon", help="Model for agy CLI fallback (default: gemini-4-argon)")
+    parser.add_argument("--agy-model", type=str, default="gemini-4-carbon", help="Model for agy CLI fallback (default: gemini-4-carbon)")
     parser.add_argument("--agy-effort", type=str, default="low", help="Reasoning effort for agy CLI fallback (default: low)")
     args = parser.parse_args()
 

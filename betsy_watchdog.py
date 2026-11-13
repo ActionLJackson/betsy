@@ -1098,17 +1098,6 @@ def run_watchdog(cron_mode=True, dry_run=False):
     # Check Chrome remote debugging session and auto-restore if down
     chrome_status = check_and_restore_chrome(port=9222, auto_restore=True, dry_run=dry_run)
 
-    # Ensure Tailscale daemon + SSH over tailscale0 are installed and ready on Linux
-    tailscale_status = None
-    if sys.platform.startswith("linux"):
-        try:
-            if REPO_DIR not in sys.path:
-                sys.path.insert(0, REPO_DIR)
-            import setup_tailscale
-            tailscale_status = setup_tailscale.ensure_tailscale(dry_run=dry_run, verbose=False)
-        except Exception as exc:
-            tailscale_status = {"installed": False, "error": str(exc)}
-
     system = get_system_metrics()
     pg = get_postgres_metrics()
     cron_logs = get_cron_and_log_metrics()
@@ -1133,7 +1122,6 @@ def run_watchdog(cron_mode=True, dry_run=False):
         "cron_and_logs": cron_logs,
         "endpoints": endpoints,
         "chrome_status": chrome_status,
-        "tailscale_status": tailscale_status,
         "active_warnings": warnings,
         "dispatched_alerts": [w["key"] for w in dispatched],
         "tennis_placeholders_archived": tennis_archived,

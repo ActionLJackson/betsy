@@ -118,20 +118,25 @@ def gemini_match_game(*args, **kwargs):
     txt = None
     llm_source = None
 
-    # 1) agy CLI method
+    # 1) agy CLI method (gemini-4-carbon low effort, gemini-4-argon-high 1st backup)
     agy_path = shutil.which("agy") or "/Users/joe/.local/bin/agy"
     if os.path.exists(agy_path):
-        try:
-            res = subprocess.run(
-                [agy_path, "--print", prompt, "--model=gemini-4-argon", "--dangerously-skip-permissions", "--effort=low"],
-                capture_output=True, text=True, timeout=25
-            )
-            text = res.stdout or ""
-            if text:
-                txt = text
-                llm_source = "agy CLI"
-        except Exception as e:
-            print(f"   [agy CLI Error] {e}")
+        for model_args in (
+            ["--model=gemini-4-carbon", "--effort=low"],
+            ["--model=gemini-4-argon-high"],
+        ):
+            try:
+                res = subprocess.run(
+                    [agy_path, "--print", prompt, *model_args, "--dangerously-skip-permissions"],
+                    capture_output=True, text=True, timeout=25
+                )
+                text = (res.stdout or "").strip()
+                if res.returncode == 0 and text:
+                    txt = text
+                    llm_source = "agy CLI"
+                    break
+            except Exception as e:
+                print(f"   [agy CLI Error] {e}")
 
     # 2) Gemini 2.5 Flash fallback if agy CLI not available or returns empty
     if not txt:

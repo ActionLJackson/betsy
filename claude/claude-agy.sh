@@ -27,7 +27,7 @@ load_env_file() {
     value="${value#\'}"
 
     case "$key" in
-      CLAUDE_MODEL|CLAUDE_EFFORT|AGY_BIN)
+      CLAUDE_MODEL|CLAUDE_EFFORT|CLAUDE_FALLBACK_MODEL|CLAUDE_SECOND_FALLBACK_MODEL|CLAUDE_THIRD_FALLBACK_MODEL|AGY_BIN)
         if [ -z "${!key:-}" ]; then
           export "$key=$value"
         fi
@@ -123,13 +123,39 @@ if ! command -v "$AGY_BIN" >/dev/null 2>&1; then
   fi
 fi
 
-PRIMARY_MODEL="${CLAUDE_MODEL:-claude-opus-5-5-medium}"
-FALLBACK_MODEL="${CLAUDE_FALLBACK_MODEL:-claude-sonnet-5-5-medium}"
+normalize_agy_model() {
+  case "$1" in
+    gemini-argon-4-high) echo "gemini-4-argon-high" ;;
+    gemini-argon-4-medium) echo "gemini-4-argon-medium" ;;
+    gemini-argon-4-low) echo "gemini-4-argon-low" ;;
+    gemini-argon-4) echo "gemini-4-argon" ;;
+    gemini-carbon-4-high) echo "gemini-4-carbon-high" ;;
+    gemini-carbon-4-medium) echo "gemini-4-carbon-medium" ;;
+    gemini-carbon-4-low) echo "gemini-4-carbon-low" ;;
+    gemini-carbon-4) echo "gemini-4-carbon" ;;
+    *) echo "$1" ;;
+  esac
+}
 
-CANDIDATES=("$PRIMARY_MODEL")
-if [ "$PRIMARY_MODEL" != "$FALLBACK_MODEL" ]; then
-  CANDIDATES+=("$FALLBACK_MODEL")
-fi
+PRIMARY_MODEL="$(normalize_agy_model "${CLAUDE_MODEL:-claude-opus-5-5-medium}")"
+FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_FALLBACK_MODEL:-gemini-4-argon-high}")"
+SECOND_FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_SECOND_FALLBACK_MODEL:-claude-sonnet-5-5-medium}")"
+THIRD_FALLBACK_MODEL="$(normalize_agy_model "${CLAUDE_THIRD_FALLBACK_MODEL:-gemini-3.8-flash-high}")"
+
+CANDIDATES=()
+for m in "$PRIMARY_MODEL" "$FALLBACK_MODEL" "$SECOND_FALLBACK_MODEL" "$THIRD_FALLBACK_MODEL"; do
+  [ -n "$m" ] || continue
+  already_added=0
+  for existing in "${CANDIDATES[@]}"; do
+    if [ "$existing" = "$m" ]; then
+      already_added=1
+      break
+    fi
+  done
+  if [ "$already_added" -eq 0 ]; then
+    CANDIDATES+=("$m")
+  fi
+done
 
 COMBINED_PROMPT="$FULL_PROMPT"$'\n\n'"Target Selection: $GAME"$'\n\n'"Here is the context data:"
 for f in "${LOCAL_FILES[@]}"; do
@@ -164,6 +190,8 @@ if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approv
   DISPLAY_MODEL="Claude Opus 5.5"
   if [[ "$MODEL_USED" == *"sonnet"* ]]; then
     DISPLAY_MODEL="Claude Sonnet 5.5"
+  elif [[ "$MODEL_USED" != *"claude"* ]]; then
+    DISPLAY_MODEL="Claude Opus 5.5 (Backup: ${MODEL_USED})"
   fi
   perl -i -pe "print \"*== ${DISPLAY_MODEL}: $GAME ===*\n\" if $. == 1" approval.md
   # Archive raw response (plain text)

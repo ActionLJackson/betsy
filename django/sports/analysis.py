@@ -2156,7 +2156,7 @@ def continue_handicap_conversation(
     )
 
     model_labels = {
-        "gemini": "Gemini 4 Argon",
+        "gemini": "Gemini 4 Carbon",
         "openai": "OpenAI GPT-5.4",
         "claude": "Claude Opus",
         "gpt_oss": "GPT-OSS 120B",

@@ -23,6 +23,22 @@ import subprocess
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGY_BIN = os.environ.get("AGY_BIN") or shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
 
+_AGY_MODEL_ALIASES = {
+    "gemini-argon-4-high": "gemini-4-argon-high",
+    "gemini-argon-4-medium": "gemini-4-argon-medium",
+    "gemini-argon-4-low": "gemini-4-argon-low",
+    "gemini-argon-4": "gemini-4-argon",
+    "gemini-carbon-4-high": "gemini-4-carbon-high",
+    "gemini-carbon-4-medium": "gemini-4-carbon-medium",
+    "gemini-carbon-4-low": "gemini-4-carbon-low",
+    "gemini-carbon-4": "gemini-4-carbon",
+}
+
+
+def _normalize_agy_model(model_name):
+    raw = (model_name or "").strip()
+    return _AGY_MODEL_ALIASES.get(raw.lower(), raw)
+
 SYSTEM_PROMPT = """You are Betsy AI Chief Sports Analyst. You are given the handicap analyses from multiple AI models (OpenAI, Gemini, Claude, Grok, Kimi, etc.) for a specific sports betting pick.
 
 Your task is to summarize all the AI texts into a concise executive takeaway:
@@ -87,33 +103,40 @@ Synthesize these model analyses according to your instructions. Output only clea
 
     combined_input = f"{SYSTEM_PROMPT}\n\n{user_prompt}"
 
-    # 1. Try agy CLI first
+    # 1. Try agy CLI first (Carbon primary, Argon High 1st backup)
     if os.path.exists(AGY_BIN):
-        try:
-            model_candidate = os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-4-argon")
-            cmd = [
-                AGY_BIN,
-                "--print",
-                combined_input,
-                f"--model={model_candidate}",
-                "--effort=low",
-                "--print-timeout",
-                "2m0s",
-                "--dangerously-skip-permissions",
-            ]
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=120,
-                check=False,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                clean = clean_summary_output(result.stdout.strip())
-                if clean:
-                    return clean
-        except Exception as e:
-            print(f"[gemini_summary] Warning: agy CLI call failed: {e}", file=sys.stderr)
+        primary_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_MODEL", "gemini-4-carbon"))
+        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_SUMMARY_BACKUP_MODEL", "gemini-4-argon-high"))
+        seen_candidates = []
+        for c in (primary_candidate, backup_candidate):
+            if c and c not in seen_candidates:
+                seen_candidates.append(c)
+        for idx, candidate in enumerate(seen_candidates):
+            try:
+                cmd = [
+                    AGY_BIN,
+                    "--print",
+                    combined_input,
+                    f"--model={candidate}",
+                    "--print-timeout",
+                    "2m0s",
+                    "--dangerously-skip-permissions",
+                ]
+                if not any(s in candidate.lower() for s in ("-high", "-medium", "-low", "-xhigh")):
+                    cmd.append("--effort=low")
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    clean = clean_summary_output(result.stdout.strip())
+                    if clean:
+                        return clean
+            except Exception as e:
+                print(f"[gemini_summary] Warning: agy CLI call ({candidate}) failed: {e}", file=sys.stderr)
 
     # 2. Fallback: Vertex AI or direct GenerativeModel
     try:
@@ -233,9 +256,14 @@ Synthesize all 5 models into a comprehensive 3-5 bullet point executive summary:
 Output ONLY bullet points starting with '• '. Do not include introductory or concluding remarks."""
 
     if os.path.exists(AGY_BIN):
-        model_candidate = os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-argon")
-        backup_candidate = os.environ.get("GEMINI_FULL_SUMMARY_BACKUP_MODEL", "gemini-3.8-flash-high")
-        for idx, candidate in enumerate((model_candidate, backup_candidate)):
+        model_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_MODEL", "gemini-4-carbon"))
+        backup_candidate = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_BACKUP_MODEL", "gemini-4-argon-high"))
+        second_backup = _normalize_agy_model(os.environ.get("GEMINI_FULL_SUMMARY_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high"))
+        candidates = []
+        for c in (model_candidate, backup_candidate, second_backup):
+            if c and c not in candidates:
+                candidates.append(c)
+        for idx, candidate in enumerate(candidates):
             try:
                 cmd = [
                     AGY_BIN,

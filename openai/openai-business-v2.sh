@@ -187,6 +187,49 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   echo "Model $MODEL failed; trying the next candidate."
 done
 
+if [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; then
+  AGY_BIN="${AGY_BIN:-agy}"
+  if ! command -v "$AGY_BIN" >/dev/null 2>&1 && [ -x "$HOME/.local/bin/agy" ]; then
+    AGY_BIN="$HOME/.local/bin/agy"
+  fi
+  OPENAI_BACKUP_MODEL="${OPENAI_BACKUP_MODEL:-gemini-4-argon-high}"
+  if [ "$OPENAI_BACKUP_MODEL" = "gemini-argon-4-high" ]; then
+    OPENAI_BACKUP_MODEL="gemini-4-argon-high"
+  fi
+  if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
+    echo "All OpenAI Codex candidates failed; falling back to agy backup '${OPENAI_BACKUP_MODEL}'..."
+    rm -f answer_approval.html
+    AGY_BIN="$AGY_BIN" OPENAI_BACKUP_MODEL="$OPENAI_BACKUP_MODEL" COMBINED_PROMPT="$COMBINED_PROMPT" REPO_DIR="$REPO_DIR" python3 -c '
+import fcntl, os, subprocess, sys
+from pathlib import Path
+lock_path = Path(os.environ["REPO_DIR"]) / ".agy_cli.lock"
+lock_path.parent.mkdir(parents=True, exist_ok=True)
+with lock_path.open("a+", encoding="utf-8") as lf:
+    fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+    try:
+        res = subprocess.run(
+            [
+                os.environ["AGY_BIN"],
+                "--print",
+                os.environ["COMBINED_PROMPT"],
+                f"--model={os.environ[\"OPENAI_BACKUP_MODEL\"]}",
+                "--print-timeout=5m0s",
+                "--dangerously-skip-permissions",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=315,
+        )
+        if res.returncode == 0 and (res.stdout or "").strip():
+            Path("answer_approval.html").write_text(res.stdout, encoding="utf-8")
+            sys.exit(0)
+        sys.exit(res.returncode or 1)
+    finally:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+' && [ -s answer_approval.html ] && MODEL_USED="Backup: ${OPENAI_BACKUP_MODEL}"
+  fi
+fi
+
 if [ -n "$MODEL_USED" ] && [ -s answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)

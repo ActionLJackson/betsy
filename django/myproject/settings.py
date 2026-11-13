@@ -46,7 +46,6 @@ CSRF_TRUSTED_ORIGINS = [
     'https://betsy.gpt-bet.com',
     'https://*.gpt-bet.com',
     'https://*.trycloudflare.com',
-    'http://100.68.47.60:8001',
     'http://betsy:8001',
 ]
 
@@ -54,7 +53,6 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = True
 USE_X_FORWARDED_PORT = True
 
-ALLOWED_CIDR_NETS = ['100.64.0.0/10', 'fd7a:115c:a1e0::/48']
 SESSION_COOKIE_DOMAIN = os.environ.get('SESSION_COOKIE_DOMAIN', None)
 CSRF_COOKIE_DOMAIN = os.environ.get('CSRF_COOKIE_DOMAIN', None)
 
@@ -72,8 +70,6 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    'sports.middleware.TailscaleOnlyMiddleware',
-    'allow_cidr.middleware.AllowCIDRMiddleware',
     'sports.middleware.HttpsRedirectMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',

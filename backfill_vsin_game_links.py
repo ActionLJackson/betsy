@@ -551,13 +551,16 @@ def match_picks(use_llm=True, days=1):
     llm_matched_count = 0
     today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-argon, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-carbon, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
-        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-argon")
+        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-carbon")
+        llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-argon-high")
+        if llm_backup_model.lower() == "gemini-argon-4-high":
+            llm_backup_model = "gemini-4-argon-high"
 
         for pick in remaining_unlinked[:5]:  # limit batch size
             mid, vsingameid, sport, expert, pick_text, created_at, _ = pick
@@ -595,25 +598,32 @@ def match_picks(use_llm=True, days=1):
             llm_source = None
             mgid = None
 
-            # agy CLI method (low effort on gemini-4-argon)
+            # agy CLI method (low effort on gemini-4-carbon, with gemini-4-argon-high 1st backup)
             if os.path.exists(agy_path):
-                try:
-                    res = subprocess.run(
-                        [agy_path, "--print", prompt, f"--model={llm_model}", "--effort=low", "--dangerously-skip-permissions"],
-                        stdin=subprocess.DEVNULL,
-                        capture_output=True,
-                        text=True,
-                        timeout=25,
-                        env=proc_env,
-                    )
-                    if res.returncode == 0 and res.stdout.strip():
-                        txt = res.stdout.strip()
-                        m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
-                        if m_id:
-                            mgid = int(m_id.group(1))
-                            llm_source = f"agy ({llm_model})"
-                except Exception as exc:
-                    print(f"   [agy Exception] {exc}")
+                for candidate_model in (llm_model, llm_backup_model):
+                    if not candidate_model:
+                        continue
+                    try:
+                        cmd_args = [agy_path, "--print", prompt, f"--model={candidate_model}", "--dangerously-skip-permissions"]
+                        if not any(s in candidate_model.lower() for s in ("-high", "-medium", "-low", "-xhigh")):
+                            cmd_args.append("--effort=low")
+                        res = subprocess.run(
+                            cmd_args,
+                            stdin=subprocess.DEVNULL,
+                            capture_output=True,
+                            text=True,
+                            timeout=25,
+                            env=proc_env,
+                        )
+                        if res.returncode == 0 and res.stdout.strip():
+                            txt = res.stdout.strip()
+                            m_id = re.search(r'["\']?matched_game_id["\']?\s*:\s*(\d+)', txt)
+                            if m_id:
+                                mgid = int(m_id.group(1))
+                                llm_source = f"agy ({candidate_model})"
+                            break
+                    except Exception as exc:
+                        print(f"   [agy Exception ({candidate_model})] {exc}")
 
             if mgid:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (mgid, mid))

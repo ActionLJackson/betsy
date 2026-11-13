@@ -575,28 +575,31 @@ def summarize_with_agy(analysis_text, matchup):
         "• Key Risk: [Primary game script risk or dependency]\n"
         "Preserve exact lines and confidence ratings. Return only the bullets.\n\n" + analysis_text
     )
-    try:
-        result = subprocess.run(
-            [
-                agy,
-                "--print",
-                prompt,
-                "--model=gemini-4-argon",
-                "--mode=plan",
-                "--sandbox",
-                "--effort=low",
-                "--print-timeout=1m",
-            ],
-            cwd=REPO_DIR,
-            capture_output=True,
-            text=True,
-            timeout=70,
-        )
-        summary = (result.stdout or "").strip()
-        if result.returncode == 0 and summary:
-            return summary[:1800]
-    except Exception as exc:
-        print(f"[2h-deep-think] agy summary fallback: {type(exc).__name__}: {exc}")
+    for model_args in (
+        ["--model=gemini-4-carbon", "--effort=low"],
+        ["--model=gemini-4-argon-high"],
+    ):
+        try:
+            result = subprocess.run(
+                [
+                    agy,
+                    "--print",
+                    prompt,
+                    *model_args,
+                    "--mode=plan",
+                    "--sandbox",
+                    "--print-timeout=1m",
+                ],
+                cwd=REPO_DIR,
+                capture_output=True,
+                text=True,
+                timeout=70,
+            )
+            summary = (result.stdout or "").strip()
+            if result.returncode == 0 and summary:
+                return summary[:1800]
+        except Exception as exc:
+            print(f"[2h-deep-think] agy summary fallback ({model_args[0]}): {type(exc).__name__}: {exc}")
     return fallback_summary(analysis_text)
 
 

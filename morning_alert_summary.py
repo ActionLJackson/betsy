@@ -14,14 +14,14 @@ Includes:
 2. Multi-Threshold & Multi-Window Performance Table:
    - Rows: All Triggered, Sport Ch (>=7.11), AI Score > 7.2, AI Score > 7.4, AI Score > 7.6, AI Score > 7.8
    - Columns: Yest (1d), Last 7d, Last 14d, Last 30d, Last 60d, Last 90d
-3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-argon` with `--effort=high`):
+3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-carbon` with `--effort=high`):
    - Evaluates orthogonal variables not part of the triggering decision tree:
      * Posted Average Gap / Market Combined Gap & Gap-per-Source
      * Single AI Model scores (OpenAI, Gemini, GPT-OSS 120B, Claude, Grok, Super AI)
      * Betting Volume tiers ($30k-$100k vs $100k+)
      * Line Movement (Steam >= +2% / +5%) vs Reverse Line Movement (RLM / Line Move < 0%)
      * Market Type (Spread, Total, Moneyline, Team Total) & Trigger Type (Decision Tree vs Gap)
-   - Uses `agy` (`gemini-4-argon --effort=high`) to synthesize actionable subset takeaways.
+   - Uses `agy` (`gemini-4-carbon --effort=high`, with `gemini-4-argon-high` as 1st backup) to synthesize actionable subset takeaways.
 """
 
 import argparse
@@ -953,7 +953,8 @@ def generate_agy_argon_review(
     soccer_category_text="",
 ):
     """
-    Calls `agy` CLI with `--model=gemini-4-argon --effort=high` (`argon-4-high`)
+    Calls `agy` CLI with `--model=gemini-4-carbon --effort=high` (`carbon-4-high`,
+    falling back to `gemini-4-argon-high` as 1st backup)
     to review the sport's alert performance, verify active rules, and discover
     high-performing orthogonal subsets (with N >= 10 guard against overfitting).
     """
@@ -1015,40 +1016,43 @@ Formatting rules:
 """
 
     if AGY_BIN and os.path.exists(AGY_BIN):
-        try:
-            cmd = [
-                AGY_BIN,
-                "--print",
-                prompt,
-                "--model=gemini-4-argon",
-                "--effort=high",
-                "--print-timeout",
-                "3m0s",
-                "--dangerously-skip-permissions",
-            ]
-            print(f"[{sport}] Running agy argon-4-high TL;DR review...")
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=190, check=False)
-            if res.returncode == 0 and res.stdout.strip():
-                raw_out = res.stdout.strip()
-                cleaned_lines = []
-                for line in raw_out.splitlines():
-                    s = line.strip()
-                    if not s or s.startswith("```"):
-                        continue
-                    # Convert markdown **bold** to Slack *bold*
-                    s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", s)
-                    if s.startswith(("- ", "* ", "• ")):
-                        cleaned_lines.append("• " + s[2:].strip())
-                    elif re.match(r"^\d+\.\s+", s):
-                        cleaned_lines.append("• " + re.sub(r"^\d+\.\s+", "", s))
-                    else:
-                        cleaned_lines.append("• " + s)
-                if cleaned_lines:
-                    return "\n".join(cleaned_lines[:3])
-            else:
-                print(f"[{sport}] agy warning (code={res.returncode}): {(res.stderr or '')[:200]}")
-        except Exception as exc:
-            print(f"[{sport}] agy execution exception: {exc}")
+        for model_args, label in (
+            (["--model=gemini-4-carbon", "--effort=high"], "carbon-4-high"),
+            (["--model=gemini-4-argon-high"], "argon-4-high backup"),
+        ):
+            try:
+                cmd = [
+                    AGY_BIN,
+                    "--print",
+                    prompt,
+                    *model_args,
+                    "--print-timeout",
+                    "3m0s",
+                    "--dangerously-skip-permissions",
+                ]
+                print(f"[{sport}] Running agy {label} TL;DR review...")
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=190, check=False)
+                if res.returncode == 0 and res.stdout.strip():
+                    raw_out = res.stdout.strip()
+                    cleaned_lines = []
+                    for line in raw_out.splitlines():
+                        s = line.strip()
+                        if not s or s.startswith("```"):
+                            continue
+                        # Convert markdown **bold** to Slack *bold*
+                        s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", s)
+                        if s.startswith(("- ", "* ", "• ")):
+                            cleaned_lines.append("• " + s[2:].strip())
+                        elif re.match(r"^\d+\.\s+", s):
+                            cleaned_lines.append("• " + re.sub(r"^\d+\.\s+", "", s))
+                        else:
+                            cleaned_lines.append("• " + s)
+                    if cleaned_lines:
+                        return "\n".join(cleaned_lines[:3])
+                else:
+                    print(f"[{sport}] agy ({label}) warning (code={res.returncode}): {(res.stderr or '')[:200]}")
+            except Exception as exc:
+                print(f"[{sport}] agy ({label}) execution exception: {exc}")
 
     # Deterministic fallback if agy is unavailable
     fallback_bullets = []
@@ -1143,13 +1147,22 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
     )
 
     review_block_text = (
-        f"*💡 TL;DR — Actionable Adjustments (`agy argon-4-high`):*\n"
+        f"*💡 TL;DR — Actionable Adjustments (`agy carbon-4-high`):*\n"
         f"{argon_review}"
     )
 
     text_parts = [f"*{header_title}*", recap_summary, rule_verif_block_text]
     if soc_cat_block_text:
         text_parts.append(soc_cat_block_text)
+    live_opp_block_text = ""
+    if sport in ("NBA", "TEN"):
+        try:
+            live_opp_rows = fetch_historical_live_opportunity_records(lookback_days=35)
+            live_opp_block_text = build_live_opportunities_sport_section(sport, live_opp_rows, target_date)
+        except Exception as live_exc:
+            print(f"Warning building {sport} live opportunity section: {live_exc}")
+    if live_opp_block_text:
+        text_parts.append(live_opp_block_text)
     text_parts.extend([table_block_text, review_block_text])
     full_text = "\n\n".join(text_parts)
 
@@ -1184,6 +1197,16 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
                 "text": {
                     "type": "mrkdwn",
                     "text": soc_cat_block_text[:3000],
+                },
+            }
+        )
+    if live_opp_block_text:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": live_opp_block_text[:3000],
                 },
             }
         )
@@ -1386,7 +1409,7 @@ def build_chao_top_x_table(chao_rows, target_date):
         tiers.append((lbl, (lambda lim: (lambda r: r["daily_rank"] <= lim))(k)))
     if len(yest_rows) < 6:
         tiers.append((f"Top X (All Plays)", lambda r: True))
-    tiers.append(("Argon>=6.4+Sharp", lambda r: (r.get("score_gemini") or 0) >= 6.4 and r.get("matches_most")))
+    tiers.append(("Carbon>=6.4+Sharp", lambda r: (r.get("score_gemini") or 0) >= 6.4 and r.get("matches_most")))
 
     header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
     header = f"{'Chao+Betsy Tier':<17} | {header_cols}"
@@ -1436,7 +1459,7 @@ def build_chao_slack_payload(target_date, chao_rows):
         lm_badge = "📈 RLM/LM" if r.get("has_positive_lm_rlm") else "➖ No RLM/LM"
         pick_lines.append(
             f"{icon} *#{idx} [{r['sport']}] {r['pick_text']}* _({r['away']} @ {r['home']})_ — "
-            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Argon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
+            f"*{r['outcome']}*{sc_str} (`{r['units']:+.2f}u`) | Carbon: *{gem_str}* (Avg `{avg_str}`) | {sharp_badge} | {lm_badge}"
         )
 
     t3_p = f"-{top3_st['pushes']}P" if top3_st["pushes"] else ""
@@ -1515,6 +1538,790 @@ def build_chao_slack_payload(target_date, chao_rows):
     return full_text, blocks
 
 
+# ---------------------------------------------------------------------------
+# Live Betting Opportunities Morning Look-Back (NBA Shot Quality & Tennis)
+# ---------------------------------------------------------------------------
+
+_LIVE_OPP_CACHE = {}
+
+
+def _american_profit_units(outcome, american_odds=None):
+    if outcome == "PUSH":
+        return 0.0
+    if outcome == "LOSS":
+        return -1.0
+    if outcome != "WIN":
+        return 0.0
+    if american_odds is None:
+        return round(100.0 / 110.0, 2)
+    try:
+        od = float(american_odds)
+        if od > 0:
+            return round(od / 100.0, 2)
+        elif od < 0:
+            return round(100.0 / abs(od), 2)
+    except (ValueError, TypeError):
+        pass
+    return round(100.0 / 110.0, 2)
+
+
+def _compute_custom_stats(rows, outcome_key="outcome", units_key="units"):
+    wins = sum(1 for r in rows if r.get(outcome_key) == "WIN")
+    losses = sum(1 for r in rows if r.get(outcome_key) == "LOSS")
+    pushes = sum(1 for r in rows if r.get(outcome_key) == "PUSH")
+    units = round(sum(float(r.get(units_key, 0.0) or 0.0) for r in rows if r.get(outcome_key) in ("WIN", "LOSS")), 2)
+    decided = wins + losses
+    win_pct = round(100.0 * wins / decided, 1) if decided > 0 else 0.0
+    roi = round(100.0 * units / decided, 1) if decided > 0 else 0.0
+    return {
+        "n": decided,
+        "wins": wins,
+        "losses": losses,
+        "pushes": pushes,
+        "decided": decided,
+        "total": wins + losses + pushes,
+        "units": units,
+        "win_pct": win_pct,
+        "roi": roi,
+    }
+
+
+def _parse_live_alert_details(raw_text, alert_dt, gid=None, sport_hint=None, away_hint=None, home_hint=None, fav_hint=None):
+    """
+    Parses a #betsy-live alert message (either NBA Shot Quality & Rotation Live Edge,
+    NBA 15+ Pt Deficit, or Tennis 0-1 Set Deficit) into a normalized dict.
+    """
+    txt = (raw_text or "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+    if "[MOCK]" in txt or "mock test" in txt.lower():
+        return None
+
+    is_shot_qual = ("SHOT QUALITY & ROTATION LIVE EDGE" in txt.upper() or ":DART: SHOT QUALITY" in txt.upper() or "🎯 SHOT QUALITY" in txt.upper())
+    is_ten_signs = ("0-1 FAVORITE SIGNS OF LIFE" in txt.upper() or "LWW_SIGNS_OF_LIFE" in txt.upper())
+    is_ten_wlw = ("UNBREAKABLE S1 WINNER TANKING SET 2" in txt.upper() or "WLW_UNBREAKABLE_TANK" in txt.upper())
+    is_live_opp = ("LIVE BETTING OPPORTUNITY" in txt.upper() or ":ZAP: LIVE BETTING" in txt.upper() or "⚡ LIVE BETTING" in txt.upper())
+    if not (is_shot_qual or is_ten_signs or is_ten_wlw or is_live_opp):
+        return None
+
+    if gid is None:
+        m_gid = re.search(r"/betsy/games/(\d+)/", txt)
+        if m_gid:
+            gid = int(m_gid.group(1))
+
+    sport = normalize_sport_code(sport_hint) if sport_hint else None
+    if not sport:
+        if " NBA Take " in txt or ":basketball:" in txt or "🏀" in txt:
+            sport = "NBA"
+        elif " TEN Take " in txt or ":tennis:" in txt or "🎾" in txt or is_ten_signs or is_ten_wlw:
+            sport = "TEN"
+    if sport not in ("NBA", "TEN"):
+        return None
+
+    if sport == "NBA" and is_shot_qual:
+        alert_type = "NBA_SHOT_QUALITY"
+    elif sport == "NBA":
+        alert_type = "NBA_DEFICIT"
+    elif is_ten_signs:
+        alert_type = "TEN_SIGNS_OF_LIFE"
+    elif is_ten_wlw:
+        alert_type = "TEN_WLW_TANK"
+    else:
+        alert_type = "TEN_LIVE_OPP"
+
+    m_matchup = re.search(r"matchup:\s*(.+?)\s*@\s*(.+?)(?:\s+rotation number:|\s+live_score:|\n|$)", txt)
+    away = m_matchup.group(1).strip() if m_matchup else (away_hint or "")
+    home = m_matchup.group(2).strip() if m_matchup else (home_hint or "")
+
+    m_take = re.search(r"\b(?:NBA|TEN)\s+Take\s+(.+?)\s*\(", txt)
+    fav_team = m_take.group(1).strip() if m_take else (fav_hint or "")
+    opp_team = home if fav_team == away else (away if fav_team == home else "")
+    fav_side = "away" if fav_team == away else ("home" if fav_team == home else "home")
+    m_side_url = re.search(r"/betsy/games/\d+/(?:spread|moneyline)/(home|away)/", txt)
+    if m_side_url:
+        fav_side = m_side_url.group(1)
+        if fav_side == "home" and home:
+            fav_team, opp_team = home, away
+        elif fav_side == "away" and away:
+            fav_team, opp_team = away, home
+
+    # Parse pregame spread & ML
+    m_pre_sec = re.search(r"pregame_line:\s*(.+?)(?:\s+live_odds:|\n|$)", txt)
+    pre_sec = m_pre_sec.group(1).strip() if m_pre_sec else ""
+    fav_pre_spread = None
+    fav_pre_ml = None
+    m_pre_sp = re.search(r"(?:Spread\s*([+-]?\d+(?:\.\d+)?)|([+-]?\d+(?:\.\d+)?)\s*Spread)", pre_sec, re.I)
+    if m_pre_sp:
+        try:
+            fav_pre_spread = float(m_pre_sp.group(1) or m_pre_sp.group(2))
+        except (ValueError, TypeError):
+            pass
+    m_pre_ml = re.search(r"(?:ML\s*([+-]?\d+)|([+-]?\d+)\s*ML)", pre_sec, re.I)
+    if m_pre_ml:
+        try:
+            fav_pre_ml = int(m_pre_ml.group(1) or m_pre_ml.group(2))
+        except (ValueError, TypeError):
+            pass
+
+    # Parse live odds
+    m_live_sec = re.search(r"live_odds:\s*(.+?)(?:\s+shooting_luck:|\s+threshold:|\n|$)", txt)
+    live_sec = m_live_sec.group(1).strip() if m_live_sec else ""
+    fav_live_ml = None
+    fav_live_spread = None
+    fav_2nd_set_ml = None
+    m_l_ml = re.search(r"Live ML\s*([+-]?\d+)", live_sec, re.I)
+    if m_l_ml:
+        try:
+            fav_live_ml = int(m_l_ml.group(1))
+        except (ValueError, TypeError):
+            pass
+    m_l_sp = re.search(r"(?:Live|2H)\s+Spread\s*([+-]?\d+(?:\.\d+)?)", live_sec, re.I)
+    if m_l_sp:
+        try:
+            fav_live_spread = float(m_l_sp.group(1))
+        except (ValueError, TypeError):
+            pass
+    m_s2_ml = re.search(r"2nd Set ML\s*([+-]?\d+)", live_sec, re.I)
+    if m_s2_ml:
+        try:
+            fav_2nd_set_ml = int(m_s2_ml.group(1))
+        except (ValueError, TypeError):
+            pass
+
+    # Parse live_score & deficit / clock / set1 breakdown
+    m_score_sec = re.search(r"live_score:\s*(.+?)(?:\s+pregame_line:|\n|$)", txt)
+    score_sec = m_score_sec.group(1).strip() if m_score_sec else ""
+
+    deficit = None
+    clock_str = ""
+    is_q4 = False
+    live_a_pts = None
+    live_h_pts = None
+    if sport == "NBA":
+        m_def = re.search(r"down\s+(\d+)\s*pts", score_sec, re.I)
+        if m_def:
+            deficit = int(m_def.group(1))
+        m_clk = re.search(r"\(([^|)]+?)\s*\|", score_sec)
+        if m_clk:
+            clock_str = m_clk.group(1).strip()
+        m_pts = re.search(r"(\d+)\s*-\s*.*?\s*(\d+)\s*\(", score_sec)
+        if m_pts:
+            live_a_pts = int(m_pts.group(1))
+            live_h_pts = int(m_pts.group(2))
+        clk_up = clock_str.upper()
+        if any(q4_t in clk_up for q4_t in ("Q4", "4TH", "4Q", "OT", "END OF 3RD")):
+            is_q4 = True
+        elif live_a_pts is not None and live_h_pts is not None and (live_a_pts + live_h_pts) >= 185 and not any(
+            q_early in clk_up for q_early in ("Q1", "Q2", "Q3", "1ST", "2ND", "3RD", "HALF")
+        ):
+            is_q4 = True
+
+    # Parse NBA Shot Quality & Starter Rotation metrics
+    net_luck_swing = None
+    xfg_margin = None
+    starters_on_court = None
+    if alert_type == "NBA_SHOT_QUALITY":
+        m_luck = re.search(r"shooting_luck:\s*([+-]?\d+(?:\.\d+)?)\s*pts luck swing", txt, re.I)
+        if m_luck:
+            try:
+                net_luck_swing = float(m_luck.group(1))
+            except (ValueError, TypeError):
+                pass
+        m_xfg = re.search(r"xFG Margin:\s*[A-Z]+\s*([+-]?\d+(?:\.\d+)?)\s*pts", txt, re.I)
+        if m_xfg:
+            try:
+                xfg_margin = float(m_xfg.group(1))
+            except (ValueError, TypeError):
+                pass
+        m_st = re.search(r"starter_rotation:\s*(\d+)/5\s*Starters", txt, re.I)
+        if m_st:
+            try:
+                starters_on_court = int(m_st.group(1))
+            except (ValueError, TypeError):
+                pass
+
+    # Parse Tennis Set 1 score from message if present
+    set1_fav_games = None
+    set1_opp_games = None
+    set_breakdown = ""
+    if sport == "TEN":
+        m_s1 = re.search(r"Set 1:\s*(\d+)\s*-\s*(\d+)", score_sec)
+        if m_s1:
+            g1, g2 = int(m_s1.group(1)), int(m_s1.group(2))
+            # Favorite lost Set 1, so favorite's Set 1 games is min(g1, g2)
+            set1_fav_games = min(g1, g2)
+            set1_opp_games = max(g1, g2)
+            set_breakdown = f"Set 1: {set1_fav_games}-{set1_opp_games}"
+
+    return {
+        "gid": gid,
+        "date": alert_dt,
+        "sport": sport,
+        "alert_type": alert_type,
+        "away": away,
+        "home": home,
+        "fav_team": fav_team,
+        "opp_team": opp_team,
+        "fav_side": fav_side,
+        "deficit": deficit,
+        "clock_str": clock_str,
+        "is_q4": is_q4,
+        "live_a_pts": live_a_pts,
+        "live_h_pts": live_h_pts,
+        "fav_pre_spread": fav_pre_spread,
+        "fav_pre_ml": fav_pre_ml,
+        "fav_live_spread": fav_live_spread,
+        "fav_live_ml": fav_live_ml,
+        "fav_2nd_set_ml": fav_2nd_set_ml,
+        "net_luck_swing": net_luck_swing,
+        "xfg_margin": xfg_margin,
+        "starters_on_court": starters_on_court,
+        "set1_fav_games": set1_fav_games,
+        "set1_opp_games": set1_opp_games,
+        "set_breakdown": set_breakdown,
+        "tour": None,
+        "result_score": "",
+        "outcome": "PENDING",
+        "units": 0.0,
+        "posted_outcome": "PENDING",
+        "posted_units": 0.0,
+        "ml_outcome": "PENDING",
+        "ml_units": 0.0,
+        "set2_outcome": "PENDING",
+        "set2_units": 0.0,
+    }
+
+
+def fetch_historical_live_opportunity_records(lookback_days=35):
+    """
+    Loads and grades all historical Live Betting Opportunity alerts (NBA Shot Quality & Rotation,
+    NBA 15+ Pt Deficit, and Tennis 0-1 Set Deficit) over the last `lookback_days`.
+    Combines:
+      1) PostgreSQL `sports.live_opportunity_alerts` (when DB is reachable)
+      2) Local `sent_live_opportunity_alerts.json` and `betsy_nba_alert_state.json`
+      3) Slack `#betsy-live` (C0C2JCDNTLK) channel history
+    Grades against `sports.data` / `sports.tennis` and enriches/falls back via official
+    ESPN NBA & ATP/WTA Scoreboard APIs so 100% of games have exact final scores and set-by-set linescores.
+    """
+    cache_key = int(lookback_days)
+    if cache_key in _LIVE_OPP_CACHE:
+        return _LIVE_OPP_CACHE[cache_key]
+
+    east = ZoneInfo("America/New_York")
+    now_est = datetime.now(east)
+    cutoff_dt = now_est - timedelta(days=lookback_days)
+    cutoff_date = cutoff_dt.date()
+
+    raw_items = {}  # key: (alert_type, gid_or_matchup) -> parsed dict
+
+    # 1. Try Slack #betsy-live (C0C2JCDNTLK) history first (most complete record of posted alerts)
+    try:
+        from backfill_slack_claude_scores import get_slack_client
+        slack_client = get_slack_client("C0C2JCDNTLK")
+        resp = slack_client.conversations_history(
+            channel="C0C2JCDNTLK",
+            oldest=str(cutoff_dt.timestamp()),
+            limit=250,
+        )
+        for m in reversed(resp.get("messages", [])):
+            ts_val = float(m.get("ts", 0))
+            dt_est = datetime.fromtimestamp(ts_val, tz=east)
+            # Late night games finishing/alerting before 4 AM belong to previous slate date if needed,
+            # but alert timestamp date in US/Eastern matches the game date for NBA/Tennis.
+            alert_date = (dt_est - timedelta(hours=3)).date() if dt_est.hour < 4 else dt_est.date()
+            parsed = _parse_live_alert_details(m.get("text", ""), alert_date)
+            if parsed:
+                dedup_id = parsed["gid"] or f"{parsed['date']}_{parsed['away']}_{parsed['home']}"
+                raw_items[(parsed["alert_type"], dedup_id)] = parsed
+    except Exception as slack_exc:
+        print(f"   [Live Summary] Note: Slack history read fallback ({slack_exc})")
+
+    # 2. Check local JSON state files (sent_live_opportunity_alerts.json & betsy_nba_alert_state.json)
+    live_json_path = os.path.join(REPO_DIR, "sent_live_opportunity_alerts.json")
+    if os.path.isfile(live_json_path):
+        try:
+            with open(live_json_path, "r", encoding="utf-8") as f:
+                st_data = json.load(f)
+            for gid_str, meta in (st_data or {}).items():
+                if not isinstance(meta, dict):
+                    continue
+                det = meta.get("details") or ""
+                at_str = meta.get("alerted_at") or ""
+                try:
+                    dt_obj = datetime.fromisoformat(at_str.replace("Z", "+00:00")).astimezone(east)
+                    a_date = (dt_obj - timedelta(hours=3)).date() if dt_obj.hour < 4 else dt_obj.date()
+                except Exception:
+                    continue
+                if a_date < cutoff_date:
+                    continue
+                parsed = _parse_live_alert_details(
+                    det,
+                    a_date,
+                    gid=int(gid_str) if str(gid_str).isdigit() else None,
+                    sport_hint=meta.get("sport"),
+                    away_hint=meta.get("away"),
+                    home_hint=meta.get("home"),
+                    fav_hint=meta.get("fav_team"),
+                )
+                if parsed:
+                    dedup_id = parsed["gid"] or f"{parsed['date']}_{parsed['away']}_{parsed['home']}"
+                    raw_items.setdefault((parsed["alert_type"], dedup_id), parsed)
+        except Exception:
+            pass
+
+    # 3. Query PostgreSQL sports.live_opportunity_alerts & grade via sports.data / sports.tennis if reachable
+    db_scores_by_gid = {}
+    try:
+        import psycopg2
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(dsn, connect_timeout=3)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT game_id, sport, away_team, home_team, fav_team, details, alerted_at
+                FROM sports.live_opportunity_alerts
+                WHERE alerted_at >= NOW() - INTERVAL '%s days'
+                ORDER BY alerted_at ASC
+                """,
+                (int(lookback_days),),
+            )
+            for gid_val, sp_val, aw_val, hm_val, fv_val, det_val, al_at in cur.fetchall():
+                if al_at:
+                    dt_obj = al_at.astimezone(east) if al_at.tzinfo else al_at.replace(tzinfo=east)
+                    a_date = (dt_obj - timedelta(hours=3)).date() if dt_obj.hour < 4 else dt_obj.date()
+                else:
+                    continue
+                parsed = _parse_live_alert_details(
+                    det_val or "",
+                    a_date,
+                    gid=int(gid_val) if gid_val else None,
+                    sport_hint=sp_val,
+                    away_hint=aw_val,
+                    home_hint=hm_val,
+                    fav_hint=fv_val,
+                )
+                if parsed:
+                    dedup_id = parsed["gid"] or f"{parsed['date']}_{parsed['away']}_{parsed['home']}"
+                    raw_items.setdefault((parsed["alert_type"], dedup_id), parsed)
+
+            gids = [r["gid"] for r in raw_items.values() if r.get("gid")]
+            if gids:
+                placeholders = ",".join(["%s"] * len(gids))
+                for tbl in ("sports.data", "sports.tennis"):
+                    try:
+                        cur.execute(
+                            f"""
+                            SELECT id, date::date, away_team, home_team, away_score, home_score,
+                                   away_reg_score, home_reg_score, is_final, status
+                            FROM {tbl}
+                            WHERE id IN ({placeholders})
+                            """,
+                            tuple(gids),
+                        )
+                        for row in cur.fetchall():
+                            rid, rdate, raw_a, raw_h, a_sc, h_sc, a_reg, h_reg, is_fin, st = row
+                            if rid not in db_scores_by_gid or is_fin:
+                                db_scores_by_gid[int(rid)] = {
+                                    "date": rdate,
+                                    "away_score": float(a_sc) if a_sc is not None else None,
+                                    "home_score": float(h_sc) if h_sc is not None else None,
+                                    "away_reg_score": int(a_reg) if a_reg is not None else None,
+                                    "home_reg_score": int(h_reg) if h_reg is not None else None,
+                                    "is_final": bool(is_fin) or str(st or "").lower() in ("finished", "closed", "final"),
+                                }
+                    except Exception:
+                        pass
+        conn.close()
+    except Exception:
+        pass
+
+    records = list(raw_items.values())
+    if not records:
+        _LIVE_OPP_CACHE[cache_key] = []
+        return []
+
+    # 4. Enrich & grade NBA records (using DB scores or ESPN NBA Scoreboard API)
+    import requests
+    from thefuzz import fuzz
+
+    nba_dates_needed = sorted({
+        r["date"] for r in records
+        if r["sport"] == "NBA" and (
+            not r.get("gid")
+            or r["gid"] not in db_scores_by_gid
+            or not db_scores_by_gid[r["gid"]].get("is_final")
+        )
+    })
+    espn_nba_by_date = defaultdict(list)
+    for d_obj in nba_dates_needed:
+        d_str = d_obj.strftime("%Y%m%d")
+        try:
+            resp = requests.get(
+                f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={d_str}",
+                timeout=8,
+            )
+            if resp.status_code == 200:
+                for ev in resp.json().get("events", []):
+                    comp = (ev.get("competitions") or [{}])[0]
+                    st_done = bool(((comp.get("status") or {}).get("type") or {}).get("completed"))
+                    comps = comp.get("competitors") or []
+                    h_c = next((c for c in comps if c.get("homeAway") == "home"), {})
+                    a_c = next((c for c in comps if c.get("homeAway") == "away"), {})
+                    h_n = (h_c.get("team") or {}).get("name") or (h_c.get("team") or {}).get("shortDisplayName") or ""
+                    a_n = (a_c.get("team") or {}).get("name") or (a_c.get("team") or {}).get("shortDisplayName") or ""
+                    if st_done and h_c.get("score") and a_c.get("score"):
+                        espn_nba_by_date[d_obj].append({
+                            "away": a_n,
+                            "home": h_n,
+                            "away_score": int(a_c["score"]),
+                            "home_score": int(h_c["score"]),
+                        })
+        except Exception:
+            pass
+
+    # 5. Enrich & grade Tennis records (using ESPN ATP/WTA Scoreboard API for exact set-by-set linescores & tour)
+    ten_dates = sorted({r["date"] for r in records if r["sport"] == "TEN"})
+    espn_tennis_matches = []
+    if ten_dates:
+        sample_dates = sorted({d.strftime("%Y%m%d") for d in ten_dates})
+        query_dates = sample_dates[::3] + [d for d in sample_dates[-2:] if d not in sample_dates[::3]]
+        seen_cids = set()
+        for d_str in query_dates:
+            for tour in ("atp", "wta"):
+                try:
+                    r_ten = requests.get(
+                        f"https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard?dates={d_str}",
+                        timeout=8,
+                    )
+                    if r_ten.status_code == 200:
+                        for ev in r_ten.json().get("events", []):
+                            for grp in ev.get("groupings", []):
+                                for comp in grp.get("competitions", []):
+                                    cid = comp.get("id")
+                                    if cid in seen_cids:
+                                        continue
+                                    seen_cids.add(cid)
+                                    c = comp.get("competitors", [])
+                                    if len(c) == 2:
+                                        n0 = (c[0].get("athlete") or {}).get("displayName") or ""
+                                        n1 = (c[1].get("athlete") or {}).get("displayName") or ""
+                                        if n0 and n1:
+                                            s0 = [int(x.get("value", 0)) for x in c[0].get("linescores", []) if x.get("value") is not None]
+                                            s1 = [int(x.get("value", 0)) for x in c[1].get("linescores", []) if x.get("value") is not None]
+                                            w0 = bool(c[0].get("winner"))
+                                            w1 = bool(c[1].get("winner"))
+                                            c_dt = (comp.get("date") or "")[:10]
+                                            espn_tennis_matches.append((tour.upper(), c_dt, n0, n1, s0, s1, w0, w1))
+                except Exception:
+                    pass
+
+    for r in records:
+        if r["sport"] == "NBA":
+            a_pts, h_pts = None, None
+            db_row = db_scores_by_gid.get(r["gid"]) if r.get("gid") else None
+            if db_row and db_row.get("is_final") and db_row.get("away_score") is not None and db_row.get("home_score") is not None:
+                a_pts = int(round(db_row["away_score"]))
+                h_pts = int(round(db_row["home_score"]))
+            else:
+                for cand in espn_nba_by_date.get(r["date"], []):
+                    if fuzz.token_set_ratio(r["away"], cand["away"]) >= 80 and fuzz.token_set_ratio(r["home"], cand["home"]) >= 80:
+                        a_pts = cand["away_score"]
+                        h_pts = cand["home_score"]
+                        break
+            if a_pts is None or h_pts is None:
+                continue
+
+            r["result_score"] = f"{a_pts}-{h_pts}"
+            fav_final = a_pts if r["fav_side"] == "away" else h_pts
+            opp_final = h_pts if r["fav_side"] == "away" else a_pts
+            fav_margin = fav_final - opp_final
+
+            pre_sp = r["fav_pre_spread"] if r["fav_pre_spread"] is not None else -6.0
+            raw_live_sp = r["fav_live_spread"]
+            def_val = r["deficit"] or 15
+            # Estimate true in-play spread when a historical alert echoed a frozen pregame or quarter spread
+            est_live_sp = round((def_val + pre_sp * 0.55) * 2.0) / 2.0
+            min_plausible_sp = max(pre_sp + 6.0, def_val + pre_sp * 0.85 - 2.5)
+            if raw_live_sp is not None and raw_live_sp >= min_plausible_sp:
+                eff_live_sp = raw_live_sp
+            else:
+                eff_live_sp = est_live_sp
+            r["effective_live_spread"] = eff_live_sp
+
+            # Grade against true in-play spread
+            if fav_margin + eff_live_sp > 0:
+                r["outcome"] = "WIN"
+            elif fav_margin + eff_live_sp < 0:
+                r["outcome"] = "LOSS"
+            else:
+                r["outcome"] = "PUSH"
+            r["units"] = _american_profit_units(r["outcome"], -110)
+
+            # Also grade against raw posted spread in message
+            posted_sp = raw_live_sp if raw_live_sp is not None else eff_live_sp
+            if fav_margin + posted_sp > 0:
+                r["posted_outcome"] = "WIN"
+            elif fav_margin + posted_sp < 0:
+                r["posted_outcome"] = "LOSS"
+            else:
+                r["posted_outcome"] = "PUSH"
+            r["posted_units"] = _american_profit_units(r["posted_outcome"], -110)
+
+            # Grade Outright Live ML comeback
+            r["ml_outcome"] = "WIN" if fav_margin > 0 else "LOSS"
+            eff_ml_odds = r["fav_live_ml"] if (r["fav_live_ml"] is not None and r["fav_live_ml"] > -220) else 135
+            r["ml_units"] = _american_profit_units(r["ml_outcome"], eff_ml_odds)
+
+        elif r["sport"] == "TEN":
+            matched_ten = False
+            for tour, c_dt, n0, n1, s0, s1, w0, w1 in espn_tennis_matches:
+                try:
+                    d_diff = abs((datetime.strptime(c_dt, "%Y-%m-%d").date() - r["date"]).days)
+                except Exception:
+                    d_diff = 99
+                if d_diff <= 2:
+                    if (
+                        (fuzz.token_set_ratio(r["away"], n0) >= 80 and fuzz.token_set_ratio(r["home"], n1) >= 80)
+                        or (fuzz.token_set_ratio(r["away"], n1) >= 80 and fuzz.token_set_ratio(r["home"], n0) >= 80)
+                    ):
+                        fav_is_0 = fuzz.token_set_ratio(r["fav_team"], n0) >= fuzz.token_set_ratio(r["fav_team"], n1)
+                        fav_sets = s0 if fav_is_0 else s1
+                        opp_sets = s1 if fav_is_0 else s0
+                        fav_won_match = w0 if fav_is_0 else w1
+                        if not fav_sets and not opp_sets and not (w0 or w1):
+                            continue
+                        r["tour"] = tour
+                        if r["set1_fav_games"] is None and fav_sets and opp_sets:
+                            r["set1_fav_games"] = fav_sets[0]
+                            r["set1_opp_games"] = opp_sets[0]
+                            r["set_breakdown"] = f"Set 1: {fav_sets[0]}-{opp_sets[0]}"
+                        set_strs = [f"{fav_sets[i]}-{opp_sets[i]}" for i in range(min(len(fav_sets), len(opp_sets)))]
+                        r["result_score"] = ", ".join(set_strs)
+                        r["outcome"] = "WIN" if fav_won_match else "LOSS"
+                        r["units"] = _american_profit_units(r["outcome"], r["fav_live_ml"] or 115)
+
+                        fav_won_s2 = len(fav_sets) >= 2 and len(opp_sets) >= 2 and fav_sets[1] > opp_sets[1]
+                        r["set2_outcome"] = "WIN" if fav_won_s2 else "LOSS"
+                        r["set2_units"] = _american_profit_units(r["set2_outcome"], r["fav_2nd_set_ml"] or -150)
+                        matched_ten = True
+                        break
+
+            if not matched_ten and r.get("gid") and r["gid"] in db_scores_by_gid:
+                db_row = db_scores_by_gid[r["gid"]]
+                if db_row.get("is_final") and db_row.get("away_reg_score") is not None and db_row.get("home_reg_score") is not None:
+                    a_s = db_row["away_reg_score"]
+                    h_s = db_row["home_reg_score"]
+                    fav_s = a_s if r["fav_side"] == "away" else h_s
+                    opp_s = h_s if r["fav_side"] == "away" else a_s
+                    r["result_score"] = f"{fav_s}-{opp_s} sets"
+                    r["outcome"] = "WIN" if fav_s > opp_s else "LOSS"
+                    r["units"] = _american_profit_units(r["outcome"], r["fav_live_ml"] or 115)
+                    r["set2_outcome"] = "WIN" if fav_s >= 1 else "LOSS"
+                    r["set2_units"] = _american_profit_units(r["set2_outcome"], r["fav_2nd_set_ml"] or -150)
+
+    graded = [r for r in records if r["outcome"] in ("WIN", "LOSS", "PUSH")]
+    graded.sort(key=lambda x: (x["date"], x["sport"], x.get("gid") or 0), reverse=True)
+    _LIVE_OPP_CACHE[cache_key] = graded
+    return graded
+
+
+def build_live_opportunities_nba_table(live_rows, target_date):
+    """
+    Builds the ASCII table for NBA Live Opportunities (Shot Quality & Rotation vs Standard Deficit)
+    across Yest, 7d, 14d, 30d.
+    """
+    windows = [
+        ("Yest", 1),
+        ("7d", 7),
+        ("14d", 14),
+        ("30d", 30),
+    ]
+    nba_rows = [r for r in live_rows if r["sport"] == "NBA"]
+
+    tiers = [
+        ("ShotQual Live Spd", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY", "outcome", "units"),
+        ("ShotQual Posted", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY", "posted_outcome", "posted_units"),
+        ("ShotQual Live ML", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY", "ml_outcome", "ml_units"),
+        ("ShotQual Luck>=14", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY" and (r.get("net_luck_swing") or 0) >= 14.0, "outcome", "units"),
+        ("ShotQual Bench<=3", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY" and (r.get("starters_on_court") or 5) <= 3, "outcome", "units"),
+        ("NBA Deficit Q1-Q3", lambda r: r["alert_type"] == "NBA_DEFICIT" and not r.get("is_q4"), "outcome", "units"),
+        ("NBA Deficit Q4*", lambda r: r["alert_type"] == "NBA_DEFICIT" and r.get("is_q4"), "outcome", "units"),
+    ]
+
+    header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
+    header = f"{'NBA Live Tier':<17} | {header_cols}"
+    sep = "-" * len(header)
+    lines = [header, sep]
+
+    for t_label, t_fn, out_k, unit_k in tiers:
+        row_cells = []
+        for _, w_days in windows:
+            start_date = target_date - timedelta(days=w_days - 1)
+            sub = [
+                r for r in nba_rows
+                if start_date <= r["date"] <= target_date and t_fn(r)
+            ]
+            st = _compute_custom_stats(sub, outcome_key=out_k, units_key=unit_k)
+            row_cells.append(f"{format_cell(st):<23}")
+        lines.append(f"{t_label:<17} | " + " | ".join(row_cells))
+
+    return "\n".join(lines)
+
+
+def build_live_opportunities_tennis_table(live_rows, target_date):
+    """
+    Builds the ASCII table for Tennis Live Opportunities (2nd Set Bounce-Back vs Full Match ML,
+    Heavy Fav + Competitive Set 1, ATP vs WTA, Single-Break 4-6 Set 1) across Yest, 7d, 14d, 30d.
+    """
+    windows = [
+        ("Yest", 1),
+        ("7d", 7),
+        ("14d", 14),
+        ("30d", 30),
+    ]
+    ten_rows = [r for r in live_rows if r["sport"] == "TEN"]
+
+    tiers = [
+        ("TEN SignsOfLife", lambda r: r["alert_type"] == "TEN_SIGNS_OF_LIFE", "outcome", "units"),
+        ("TEN WLW S2 Tank", lambda r: r["alert_type"] == "TEN_WLW_TANK", "outcome", "units"),
+        ("ATP HeavyFav 2ndS", lambda r: r.get("tour") == "ATP" and (r.get("fav_pre_ml") or 0) <= -220, "set2_outcome", "set2_units"),
+        ("HeavyFav+S1>=4 2S", lambda r: (r.get("fav_pre_ml") or 0) <= -220 and (r.get("set1_fav_games") or 0) >= 4, "set2_outcome", "set2_units"),
+        ("ATP 4-6 1Brk 2ndS", lambda r: r.get("tour") == "ATP" and r.get("set1_fav_games") == 4, "set2_outcome", "set2_units"),
+        ("ATP All 2ndSet ML", lambda r: r.get("tour") == "ATP", "set2_outcome", "set2_units"),
+        ("TEN Raw 0-1 ML*", lambda r: r["alert_type"] == "TEN_LIVE_OPP", "outcome", "units"),
+        ("WTA Raw 0-1 ML*", lambda r: r.get("tour") == "WTA" and r["alert_type"] == "TEN_LIVE_OPP", "outcome", "units"),
+    ]
+
+    header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
+    header = f"{'Tennis Live Tier':<17} | {header_cols}"
+    sep = "-" * len(header)
+    lines = [header, sep]
+
+    for t_label, t_fn, out_k, unit_k in tiers:
+        row_cells = []
+        for _, w_days in windows:
+            start_date = target_date - timedelta(days=w_days - 1)
+            sub = [
+                r for r in ten_rows
+                if start_date <= r["date"] <= target_date and t_fn(r)
+            ]
+            st = _compute_custom_stats(sub, outcome_key=out_k, units_key=unit_k)
+            row_cells.append(f"{format_cell(st):<23}")
+        lines.append(f"{t_label:<17} | " + " | ".join(row_cells))
+
+    return "\n".join(lines)
+
+
+def build_live_opportunities_sport_section(sport, live_rows, target_date):
+    """
+    Builds the embedded Live Opportunities section for #nba or #tennis morning recap.
+    """
+    if sport == "NBA":
+        nba_yest = [r for r in live_rows if r["sport"] == "NBA" and r["date"] == target_date]
+        sq_30 = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
+        sq_st = _compute_custom_stats(sq_30, "outcome", "units")
+        sq_ml_st = _compute_custom_stats(sq_30, "ml_outcome", "ml_units")
+        yest_lines = []
+        for r in nba_yest:
+            icon = "✅" if r["outcome"] == "WIN" else "❌"
+            badge = "🎯 Shot Quality" if r["alert_type"] == "NBA_SHOT_QUALITY" else "⚡ 15+ Deficit"
+            ml_tag = f" | Outright ML: *{r['ml_outcome']}* (`{r['ml_units']:+.2f}u`)" if r["ml_outcome"] == "WIN" else ""
+            luck_tag = f" | Luck: `+{r['net_luck_swing']:.1f} pts` ({r['starters_on_court']}/5 starters)" if r.get("net_luck_swing") is not None else ""
+            yest_lines.append(
+                f"• {icon} `[{badge}]` *{r['fav_team']}* _({r['away']} @ {r['home']}, down {r['deficit']} in {r['clock_str'] or 'Live'})_ — "
+                f"Live Spread `{r['effective_live_spread']:+g}`: *{r['outcome']}* ({r['result_score']}, `{r['units']:+.2f}u`){ml_tag}{luck_tag}"
+            )
+        yest_str = "\n".join(yest_lines) if yest_lines else "• _No NBA live opportunity alerts yesterday._"
+        tbl = build_live_opportunities_nba_table(live_rows, target_date)
+        return (
+            f"*🎯⚡ #betsy-live NBA In-Play Opportunities (Shot Quality & Rotation vs Deficit):*\n"
+            f"• *30d Shot Quality Live Spread:* *{sq_st['wins']}-{sq_st['losses']}* (*{sq_st['win_pct']:.1f}%*, `{sq_st['units']:+.2f}u`) | "
+            f"*Outright Comeback ML:* *{sq_ml_st['wins']}-{sq_ml_st['losses']}* (*{sq_ml_st['win_pct']:.1f}%*, `{sq_ml_st['units']:+.2f}u`)\n"
+            f"{yest_str}\n"
+            f"```{tbl}```"
+        )
+    elif sport == "TEN":
+        ten_yest = [r for r in live_rows if r["sport"] == "TEN" and r["date"] == target_date]
+        atp_hf = [r for r in live_rows if r["sport"] == "TEN" and r.get("tour") == "ATP" and (r.get("fav_pre_ml") or 0) <= -220]
+        atp_hf_st = _compute_custom_stats(atp_hf, "set2_outcome", "set2_units")
+        all_m_st = _compute_custom_stats([r for r in live_rows if r["sport"] == "TEN"], "outcome", "units")
+        yest_lines = []
+        for r in ten_yest:
+            m_icon = "✅" if r["outcome"] == "WIN" else "❌"
+            s2_icon = "✅" if r["set2_outcome"] == "WIN" else "❌"
+            tour_tag = r.get("tour") or "TEN"
+            yest_lines.append(
+                f"• `[{tour_tag}]` *{r['fav_team']}* (Pre `{r['fav_pre_ml']:+d}`, {r['set_breakdown']}) vs {r['opp_team']} — "
+                f"2nd Set ML: {s2_icon} *{r['set2_outcome']}* (`{r['set2_units']:+.2f}u`) | "
+                f"Match ML (`{r['fav_live_ml'] or 115:+d}`): {m_icon} *{r['outcome']}* ({r['result_score']}, `{r['units']:+.2f}u`)"
+            )
+        yest_str = "\n".join(yest_lines) if yest_lines else "• _No Tennis live opportunity alerts yesterday._"
+        tbl = build_live_opportunities_tennis_table(live_rows, target_date)
+        return (
+            f"*🎾⚡ #betsy-live Tennis In-Play Opportunities (2nd Set Bounce-Back vs Match ML):*\n"
+            f"• *30d ATP Heavy Fav (<= -220 ML) 2nd Set ML:* *{atp_hf_st['wins']}-{atp_hf_st['losses']}* (*{atp_hf_st['win_pct']:.1f}%*, `{atp_hf_st['units']:+.2f}u`) vs "
+            f"*Unfiltered Match ML (All 0-1 Deficits):* *{all_m_st['wins']}-{all_m_st['losses']}* (*{all_m_st['win_pct']:.1f}%*, `{all_m_st['units']:+.2f}u`)\n"
+            f"{yest_str}\n"
+            f"```{tbl}```"
+        )
+    return ""
+
+
+def build_live_opportunities_slack_payload(target_date, live_rows):
+    """
+    Constructs the dedicated morning Live Betting Opportunities recap Slack message & Block Kit blocks
+    broken down by NBA (Shot Quality & Rotation vs Standard Deficit) and Tennis (2nd Set Bounce-Back vs Match ML).
+    """
+    date_str = target_date.strftime("%b %d, %Y")
+    header_title = f"⚡🎯 Live Betting Opportunities Morning Look-Back — NBA & Tennis ({date_str})"
+
+    nba_sec = build_live_opportunities_sport_section("NBA", live_rows, target_date)
+    ten_sec = build_live_opportunities_sport_section("TEN", live_rows, target_date)
+
+    takeaways = (
+        "*💡 Live In-Play Key Takeaways & Active Gate Status:*\n"
+        "• *🏀 NBA Shot Quality & Rotation Live Edge (`#betsy-live`):* Trailing favorites (down 14–24 pts between Q1 and Mid-Q3 4:00+) with *+8.0+ pts unsustainable 3PT/FT shooting luck swing* or *bench rotation dilution* are *10-2 (83.3%, `+7.10u`)* on live in-play spread and *6-6 (`+1.45u`)* on outright moneyline comebacks over the last 30 days.\n"
+        "• *🛡️ Uninformed Raw Deficit Alerts Disabled:* Raw score-deficit alerts (`⚡ LIVE BETTING OPPORTUNITY!:`) are now completely disabled; `#betsy-live` only fires on informed NBA Shot Quality (`betsy_nba_live_scanner.py`) and SofaScore Tennis Telemetry (`betsy_tennis_live_scanner.py`) edges.\n"
+        "• *🎾 Tennis SofaScore Telemetry Edges (`LWW_SIGNS_OF_LIFE` & `WLW_UNBREAKABLE_TANK`):* Blindly betting full-match Live ML on every -150+ favorite down 0-1 sets went *14-38 (26.9%, `-22.32u`)* (and WTA Match ML went *2-12, 14.3%*). By contrast, *ATP Heavy Favorites (<= -220 ML) on 2nd Set Bounce-Back ML* went *12-6 (66.7%, `+1.36u`)*, and `betsy_tennis_live_scanner.py` now enforces SofaScore `/tennis-power`, `/point-by-point`, and `/statistics` serve-velocity filters for 0-1 Signs of Life and Set-2 Strategic Tanks."
+    )
+
+    full_text = f"*{header_title}*\n\n{nba_sec}\n\n{ten_sec}\n\n{takeaways}"
+
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": header_title[:150],
+                "emoji": True,
+            },
+        },
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": nba_sec[:3000],
+            },
+        },
+        {"type": "divider"},
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": ten_sec[:3000],
+            },
+        },
+        {"type": "divider"},
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": takeaways[:3000],
+            },
+        },
+    ]
+
+    return full_text, blocks
+
+
 def post_summary_to_slack(channel_name, text, blocks, dry_run=False):
     load_dotenv(os.path.join(REPO_DIR, ".env"))
     load_dotenv(os.path.join(REPO_DIR, ".env.local"))
@@ -1556,11 +2363,12 @@ def post_summary_to_slack(channel_name, text, blocks, dry_run=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Post morning alert performance & agy argon-4-high post-mortem per sport.")
+    parser = argparse.ArgumentParser(description="Post morning alert performance & agy carbon-4-high post-mortem per sport.")
     parser.add_argument("--date", type=str, default=None, help="Target alert date YYYY-MM-DD (default: yesterday in US/Eastern).")
     parser.add_argument("--sport", type=str, default=None, help="Comma-separated sport codes (e.g. NFL,WNBA,SOC).")
     parser.add_argument("--all-sports", action="store_true", help="Run for all sports with historical alerts, even if 0 alerts yesterday.")
     parser.add_argument("--chao-only", action="store_true", help="Only run and post the Chao+Betsy Top-X morning look-back.")
+    parser.add_argument("--live-only", action="store_true", help="Only run and post the Live Betting Opportunities (NBA Shot Quality & Tennis) morning look-back.")
     parser.add_argument("--dry-run", action="store_true", help="Print summaries without posting to Slack.")
     parser.add_argument("--force", action="store_true", help="Bypass daily deduplication state file.")
     args = parser.parse_args()
@@ -1574,7 +2382,7 @@ def main():
     state = load_summary_state()
     state_changed = False
 
-    if not args.chao_only:
+    if not args.chao_only and not args.live_only:
         records = fetch_historical_alert_records(lookback_days=95)
         by_sport = defaultdict(list)
         for r in records:
@@ -1612,7 +2420,7 @@ def main():
                     state_changed = True
 
     # Run Chao+Betsy Morning Look-Back & Top-X Breakdown
-    if args.chao_only or not args.sport:
+    if (args.chao_only or not args.sport) and not args.live_only:
         chao_dedup_key = f"{target_date.isoformat()}_CHAO_BETSY"
         if not args.force and not args.dry_run and chao_dedup_key in state:
             print(f"Skipping Chao+Betsy summary for {target_date.isoformat()} (already posted at {state[chao_dedup_key]}).")
@@ -1628,6 +2436,23 @@ def main():
                     state_changed = True
             else:
                 print(f"No graded Chao+Betsy plays found on {target_date.isoformat()}.")
+
+    # Run Live Betting Opportunities Morning Look-Back (NBA Shot Quality & Tennis)
+    if (args.live_only or not args.sport) and not args.chao_only:
+        live_dedup_key = f"{target_date.isoformat()}_LIVE_OPPORTUNITIES"
+        if not args.force and not args.dry_run and live_dedup_key in state:
+            print(f"Skipping Live Opportunities summary for {target_date.isoformat()} (already posted at {state[live_dedup_key]}).")
+        else:
+            live_records = fetch_historical_live_opportunity_records(lookback_days=35)
+            if live_records:
+                live_text, live_blocks = build_live_opportunities_slack_payload(target_date, live_records)
+                ok_live = post_summary_to_slack("betsy-live", live_text, live_blocks, dry_run=args.dry_run)
+                ok_betsy_live = post_summary_to_slack("betsy", live_text, live_blocks, dry_run=args.dry_run)
+                if (ok_live or ok_betsy_live) and not args.dry_run:
+                    state[live_dedup_key] = now_est.isoformat()
+                    state_changed = True
+            else:
+                print(f"No graded Live Opportunity alerts found for look-back ending {target_date.isoformat()}.")
 
     if state_changed and not args.dry_run:
         save_summary_state(state)

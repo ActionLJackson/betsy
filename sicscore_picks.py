@@ -573,27 +573,31 @@ def extract_picks_with_agy(post: dict) -> list[dict]:
         print(f"[sicscore] Warning: agy CLI not found at {agy_path}. Using deterministic fallback.")
         return extract_picks_fallback(post)
 
-    try:
-        res = subprocess.run(
-            [agy_path, "--print", prompt, "--model", "gemini-4-argon", "--effort=low", "--dangerously-skip-permissions"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            raw_out = res.stdout.strip()
-            # Strip markdown code blocks if present
-            if "```" in raw_out:
-                m = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", raw_out, re.DOTALL)
-                if m:
-                    raw_out = m.group(1)
-            picks = json.loads(raw_out)
-            if isinstance(picks, list) and picks:
-                print(f"[sicscore] Extracted {len(picks)} individual pick(s) via AGY low effort.")
-                return picks
-    except Exception as exc:
-        print(f"[sicscore] AGY extraction exception: {exc}")
+    for model_args, label in (
+        (["--model", "gemini-4-carbon", "--effort=low"], "carbon low"),
+        (["--model", "gemini-4-argon-high"], "argon-4-high backup"),
+    ):
+        try:
+            res = subprocess.run(
+                [agy_path, "--print", prompt, *model_args, "--dangerously-skip-permissions"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                raw_out = res.stdout.strip()
+                # Strip markdown code blocks if present
+                if "```" in raw_out:
+                    m = re.search(r"```(?:json)?\s*(\[.*?\])\s*```", raw_out, re.DOTALL)
+                    if m:
+                        raw_out = m.group(1)
+                picks = json.loads(raw_out)
+                if isinstance(picks, list) and picks:
+                    print(f"[sicscore] Extracted {len(picks)} individual pick(s) via AGY ({label}).")
+                    return picks
+        except Exception as exc:
+            print(f"[sicscore] AGY extraction exception ({label}): {exc}")
 
     return extract_picks_fallback(post)
 

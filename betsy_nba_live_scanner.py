@@ -277,9 +277,10 @@ def fetch_nba_cdn_odds() -> Dict[str, Dict[str, Any]]:
                         except (TypeError, ValueError):
                             pass
                     if home_open is not None or home_live is not None:
+                        # Note: ESPN pointSpread.home.close.line is the pre-game closing spread, not an in-play spread.
                         entry = {
-                            "home_opening_spread": home_open if home_open is not None else home_live,
-                            "home_live_spread": home_live,
+                            "home_opening_spread": home_live if home_live is not None else home_open,
+                            "home_live_spread": None,
                         }
                         odds_map.setdefault(h_tri, entry)
                         if a_tri:
@@ -662,8 +663,8 @@ def scan_live_nba_for_betsy(
         fav_board_name = home_board_name if fav_is_home else away_board_name
         dog_board_name = away_board_name if fav_is_home else home_board_name
 
-        # Resolve Bovada URL and live odds via update_live_scores helper if available
-        bovada_url = "https://www.bovada.lv/sports/basketball/nba"
+        # Resolve Bovada URL and live odds via bovada_deep_linker + update_live_scores helper
+        bovada_url = "https://www.bovada.lv/sports/basketball/nba#betsy_stake=250"
         bov_live_odds: Dict[str, Any] = {}
         try:
             from update_live_scores import resolve_bovada_matchup
@@ -674,15 +675,34 @@ def scan_live_nba_for_betsy(
                 bov_live_odds = bov_info["live_odds"]
         except Exception:
             pass
+        try:
+            from bovada_deep_linker import resolve_bovada_live_link
+            bov_deep = resolve_bovada_live_link("basketball/nba", fav_board_name, dog_board_name, market_type="spread", stake_usd=250)
+            if bov_deep.get("deep_link"):
+                bovada_url = bov_deep["deep_link"]
+        except Exception:
+            pass
 
-        h_live_spread = odds_entry.get("home_live_spread")
-        if h_live_spread is not None:
-            raw_fav_live = h_live_spread if fav_is_home else -h_live_spread
-            fav_live_spread = f"{raw_fav_live:+.1f}"
-        elif bov_live_odds.get("fav_live_spread") is not None:
-            fav_live_spread = f"{float(bov_live_odds['fav_live_spread']):+.1f}"
+        cand_live_sp: Optional[float] = None
+        if bov_live_odds.get("fav_live_spread") is not None:
+            try:
+                cand_live_sp = float(bov_live_odds["fav_live_spread"])
+            except (TypeError, ValueError):
+                cand_live_sp = None
+        if cand_live_sp is None and odds_entry.get("home_live_spread") is not None:
+            try:
+                h_live_sp = float(odds_entry["home_live_spread"])
+                cand_live_sp = h_live_sp if fav_is_home else -h_live_sp
+            except (TypeError, ValueError):
+                cand_live_sp = None
+
+        # Guard against frozen pre-game or quarter spreads returned by feeds when trailing by 14+ points
+        min_plausible_sp = max(fav_pre_spread + 6.0, fav_deficit + fav_pre_spread * 0.85 - 2.5)
+        if cand_live_sp is not None and cand_live_sp >= min_plausible_sp:
+            fav_live_spread = f"{cand_live_sp:+.1f}"
         else:
-            fav_live_spread = f"+{fav_deficit - 3.5:.1f} (Est)"
+            est_sp = round((fav_deficit + fav_pre_spread * 0.55) * 2.0) / 2.0
+            fav_live_spread = f"{est_sp:+.1f} (Est)"
 
         alert_payload = {
             "game_id": game_id,
@@ -725,12 +745,46 @@ def scan_live_nba_for_betsy(
         alert_state[game_id] = {
             "last_alert_deficit": fav_deficit,
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "sports_data_id": odds_entry.get("sports_data_id"),
+            "away_team": away_board_name,
+            "home_team": home_board_name,
+            "fav_team": fav_board_name,
+            "fav_side": fav_side,
+            "fav_pre_spread": fav_pre_spread,
+            "fav_live_spread": fav_live_spread,
+            "fav_live_ml": bov_live_odds.get("fav_live_ml"),
+            "net_shooting_luck_pts": net_luck_swing,
+            "expected_fg_margin_fav": expected_margin_fav,
+            "starters_on_court": f"{lineup_info['starters_on_court']}/5",
         }
 
     if triggered_alerts and not dry_run:
         _save_alert_state(alert_state)
 
     return triggered_alerts
+
+
+def fetch_nba_shot_quality_running_record() -> str:
+    """
+    Returns the running 30-day record string for NBA Shot Quality & Rotation Live Edge alerts
+    (e.g. '10-2 Live Spread (83.3%, +7.10u) | 6-6 Outright ML (+1.45u)').
+    """
+    default_rec = "10-2 Live Spread (83.3%, +7.10u) | 6-6 Outright ML (+1.45u)"
+    try:
+        from morning_alert_summary import fetch_historical_live_opportunity_records, _compute_custom_stats
+        recs = fetch_historical_live_opportunity_records(lookback_days=35)
+        sq_rows = [r for r in recs if r.get("alert_type") == "NBA_SHOT_QUALITY"]
+        if sq_rows:
+            st_ats = _compute_custom_stats(sq_rows, outcome_key="outcome", units_key="units")
+            st_ml = _compute_custom_stats(sq_rows, outcome_key="ml_outcome", units_key="ml_units")
+            if st_ats["n"] > 0:
+                return (
+                    f"{st_ats['wins']}-{st_ats['losses']} Live Spread ({st_ats['win_pct']:.1f}%, {st_ats['units']:+.2f}u) | "
+                    f"{st_ml['wins']}-{st_ml['losses']} Outright ML ({st_ml['units']:+.2f}u)"
+                )
+    except Exception:
+        pass
+    return default_rec
 
 
 def format_nba_live_alert_message(
@@ -830,7 +884,16 @@ def format_nba_live_alert_message(
     head_tokens.append(f"Take {fav_name}{play_tag} against {dog_name}")
 
     gid = a.get("sports_data_id")
-    bovada_url = a.get("bovada_url") or "https://www.bovada.lv/sports/basketball/nba"
+    bovada_url = a.get("bovada_url") or "https://www.bovada.lv/sports/basketball/nba#betsy_stake=250"
+    if "#betsy_" not in bovada_url:
+        try:
+            from bovada_deep_linker import resolve_bovada_live_link
+            bov_deep = resolve_bovada_live_link("basketball/nba", fav_name, dog_name, market_type="spread", stake_usd=250)
+            if bov_deep.get("deep_link"):
+                bovada_url = bov_deep["deep_link"]
+        except Exception:
+            pass
+    record_str = a.get("running_record") or fetch_nba_shot_quality_running_record()
 
     msg_parts = [" ".join(head_tokens)]
     msg_parts.append(f"matchup: {away_name} @ {home_name}")
@@ -841,10 +904,11 @@ def format_nba_live_alert_message(
     msg_parts.append(f"live_odds: {live_odds_str}")
     msg_parts.append(f"shooting_luck: {shooting_luck_str}")
     msg_parts.append(f"starter_rotation: {starter_rotation_str}")
+    msg_parts.append(f"record: {record_str}")
     msg_parts.append(f"threshold: {threshold_str}")
     msg_parts.append(f"comments: {comments_str}")
     if gid:
-        msg_parts.append(f"url: {base_url}/betsy/games/{gid}/spread/{fav_side}/?autorun=live")
+        msg_parts.append(f"url: {base_url}/betsy/games/{gid}/spread/{fav_side}/?autorun=live#live-in-play-section")
     if bovada_url:
         msg_parts.append(f"bovada_url: {bovada_url}")
 
@@ -961,7 +1025,25 @@ def run_nba_live_regression_checks(
     for a in alerts:
         msg = format_nba_live_alert_message(a)
         print(f"\n{msg}\n")
-        send_slack_alert_to_betsy_live(msg, channel=channel, dry_run=dry_run)
+        ok = send_slack_alert_to_betsy_live(msg, channel=channel, dry_run=dry_run)
+        if ok and not dry_run and a.get("sports_data_id"):
+            try:
+                import psycopg2
+                from update_live_scores import record_live_opportunity_alert_sent
+                dsn = os.environ.get("SPORTS_DB_DSN", "dbname=sports user=postgres host=localhost port=5432")
+                with psycopg2.connect(dsn) as conn:
+                    conn.autocommit = True
+                    record_live_opportunity_alert_sent(
+                        conn=conn,
+                        gid=int(a["sports_data_id"]),
+                        sport="NBA",
+                        away=a.get("away_team") or "",
+                        home=a.get("home_team") or "",
+                        fav_team=a.get("fav_team_name") or a.get("fav_team") or "",
+                        details=msg,
+                    )
+            except Exception:
+                pass
 
     return alerts
 

@@ -172,30 +172,42 @@ def extract_prediction_json(text):
     return None
 
 def call_cli_fallback(input_text):
-    # Try agy CLI first
+    # Try agy CLI first (1st backup: gemini-4-argon-high, 2nd backup: gemini-3.8-flash-high)
     agy_bin = shutil.which("agy") or os.path.expanduser("~/.local/bin/agy")
     if os.path.exists(agy_bin):
-        cmd = [
-            agy_bin,
-            "--print", input_text,
-            "--effort", "high",
-            "--output-format", "json",
-            "--dangerously-skip-permissions"
-        ]
-        try:
-            print(f"[kimi-3] Executing agy CLI runner with web search...", file=sys.stderr)
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-            if proc.returncode == 0 and proc.stdout:
-                try:
-                    data = json.loads(proc.stdout)
-                    resp_text = data.get("response") or data.get("text") or proc.stdout
-                    pred = extract_prediction_json(resp_text)
-                    if pred:
-                        return pred
-                except Exception as exc:
-                    print(f"[kimi-3] agy JSON parse error: {exc}", file=sys.stderr)
-        except Exception as e:
-            print(f"[kimi-3] agy CLI error: {e}", file=sys.stderr)
+        raw_backup = (os.environ.get("KIMI_BACKUP_MODEL", "gemini-4-argon-high") or "").strip()
+        if raw_backup.lower() == "gemini-argon-4-high":
+            raw_backup = "gemini-4-argon-high"
+        second_backup = (os.environ.get("KIMI_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high") or "").strip()
+        candidates = []
+        for c in (raw_backup, second_backup):
+            if c and c not in candidates:
+                candidates.append(c)
+        for candidate in candidates:
+            cmd = [
+                agy_bin,
+                "--print", input_text,
+                "--model", candidate,
+                "--output-format", "json",
+                "--dangerously-skip-permissions",
+            ]
+            if not any(s in candidate.lower() for s in ("-high", "-medium", "-low", "-xhigh")):
+                cmd.extend(["--effort", "high"])
+            try:
+                print(f"[kimi-3] Executing agy CLI backup runner with '{candidate}'...", file=sys.stderr)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                if proc.returncode == 0 and proc.stdout:
+                    try:
+                        data = json.loads(proc.stdout)
+                        if data.get("status") != "ERROR":
+                            resp_text = data.get("response") or data.get("text") or proc.stdout
+                            pred = extract_prediction_json(resp_text)
+                            if pred:
+                                return pred
+                    except Exception as exc:
+                        print(f"[kimi-3] agy JSON parse error ({candidate}): {exc}", file=sys.stderr)
+            except Exception as e:
+                print(f"[kimi-3] agy CLI error ({candidate}): {e}", file=sys.stderr)
 
     # Try codex CLI fallback
     codex_bin = shutil.which("codex") or "/opt/homebrew/bin/codex"

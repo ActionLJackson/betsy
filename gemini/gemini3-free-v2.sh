@@ -27,7 +27,7 @@ load_env_file() {
     value="${value#\'}"
 
     case "$key" in
-      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN)
+      GEMINI_API_KEY|GEMINI_API_KEY2|GEMINI_MODEL|GEMINI_MODEL_CANDIDATES|ANTIGRAVITY_MODEL|AGENTAPI_BIN|AGY_BIN|AGY_MODEL|AGY_EFFORT|AGY_BACKUP_MODEL|AGY_SECOND_BACKUP_MODEL)
         if [ -z "${!key:-}" ]; then
           export "$key=$value"
         fi
@@ -46,7 +46,7 @@ GAME_ID=$2
 MESSAGE_ID=$3
 SPORT_MD=${4:-"MAJOR.md"}
 PIKKIT_FILE=${5:-}
-export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-4-argon}"
+export GEMINI_MODEL_CANDIDATES="${GEMINI_MODEL_CANDIDATES:-gemini-4-carbon}"
 
 LOCAL_SPLITS_DIR="../todays_splits"
 LOCAL_FILES=()
@@ -148,33 +148,64 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
     done
   fi
 
-  AGY_MODEL="${AGY_MODEL:-gemini-4-argon}"
+  normalize_agy_model() {
+    case "$1" in
+      gemini-argon-4-high) echo "gemini-4-argon-high" ;;
+      gemini-argon-4-medium) echo "gemini-4-argon-medium" ;;
+      gemini-argon-4-low) echo "gemini-4-argon-low" ;;
+      gemini-argon-4) echo "gemini-4-argon" ;;
+      gemini-carbon-4-high) echo "gemini-4-carbon-high" ;;
+      gemini-carbon-4-medium) echo "gemini-4-carbon-medium" ;;
+      gemini-carbon-4-low) echo "gemini-4-carbon-low" ;;
+      gemini-carbon-4) echo "gemini-4-carbon" ;;
+      *) echo "$1" ;;
+    esac
+  }
+
+  run_with_timeout() {
+    local secs="$1"
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+      timeout "$secs" "$@"
+    elif command -v gtimeout >/dev/null 2>&1; then
+      gtimeout "$secs" "$@"
+    else
+      "$@"
+    fi
+  }
+
+  AGY_MODEL="$(normalize_agy_model "${AGY_MODEL:-gemini-4-carbon}")"
   AGY_EFFORT="${AGY_EFFORT:-medium}"
-  AGY_BACKUP_MODEL="${AGY_BACKUP_MODEL:-gemini-3.8-flash-high}"
+  AGY_BACKUP_MODEL="$(normalize_agy_model "${AGY_BACKUP_MODEL:-gemini-4-argon-high}")"
+  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-3.8-flash-high}")"
   AGY_PRIMARY_TIMEOUT="${AGY_PRIMARY_TIMEOUT:-420}"
   AGY_BACKUP_TIMEOUT="${AGY_BACKUP_TIMEOUT:-360}"
   USED_MODEL="$AGY_MODEL"
 
   echo "Executing agy CLI runner with primary model '${AGY_MODEL}' (effort=${AGY_EFFORT}, timeout=${AGY_PRIMARY_TIMEOUT}s)..."
-  timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+  run_with_timeout $((AGY_PRIMARY_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_MODEL" --effort="$AGY_EFFORT" --print-timeout="${AGY_PRIMARY_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
   python_exit=$?
 
   if [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; then
-    echo "Primary model '${AGY_MODEL}' timed out or failed (exit code: ${python_exit}). Falling back to backup model '${AGY_BACKUP_MODEL}'..."
-    USED_MODEL="$AGY_BACKUP_MODEL"
-    BACKUP_RETRIES=2
-    for ((attempt=1; attempt<=BACKUP_RETRIES; attempt++)); do
-      echo "Executing agy CLI runner with backup model '${AGY_BACKUP_MODEL}' (attempt ${attempt}/${BACKUP_RETRIES}, timeout=${AGY_BACKUP_TIMEOUT}s)..."
-      timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$AGY_BACKUP_MODEL" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
-      python_exit=$?
-      if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
-        break
-      fi
-      if [ $attempt -lt $BACKUP_RETRIES ]; then
-        sleep_sec=$(( 5 * (2 ** (attempt - 1)) ))
-        echo "Backup agy model failed (exit code: $python_exit). Backing off for ${sleep_sec}s before retry..."
-        sleep "$sleep_sec"
-      fi
+    for BACKUP_CANDIDATE in "$AGY_BACKUP_MODEL" "$AGY_SECOND_BACKUP_MODEL"; do
+      [ -n "$BACKUP_CANDIDATE" ] || continue
+      [ "$BACKUP_CANDIDATE" != "$AGY_MODEL" ] || continue
+      echo "Primary/prior model failed (exit code: ${python_exit}). Falling back to backup model '${BACKUP_CANDIDATE}'..."
+      USED_MODEL="$BACKUP_CANDIDATE"
+      BACKUP_RETRIES=2
+      for ((attempt=1; attempt<=BACKUP_RETRIES; attempt++)); do
+        echo "Executing agy CLI runner with backup model '${BACKUP_CANDIDATE}' (attempt ${attempt}/${BACKUP_RETRIES}, timeout=${AGY_BACKUP_TIMEOUT}s)..."
+        run_with_timeout $((AGY_BACKUP_TIMEOUT + 15)) "$AGY_BIN" --print "$COMBINED_PROMPT" --model="$BACKUP_CANDIDATE" --print-timeout="${AGY_BACKUP_TIMEOUT}s" --dangerously-skip-permissions > answer_approval.html
+        python_exit=$?
+        if [ $python_exit -eq 0 ] && [ -s answer_approval.html ]; then
+          break 2
+        fi
+        if [ $attempt -lt $BACKUP_RETRIES ]; then
+          sleep_sec=$(( 5 * (2 ** (attempt - 1)) ))
+          echo "Backup agy model '${BACKUP_CANDIDATE}' failed (exit code: $python_exit). Backing off for ${sleep_sec}s before retry..."
+          sleep "$sleep_sec"
+        fi
+      done
     done
   fi
   echo "$USED_MODEL" > last_model_used.txt

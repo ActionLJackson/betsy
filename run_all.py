@@ -242,11 +242,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
 
-        # Morning Alert Recap & agy argon-4-high Post-Mortem per Sport Channel
+        # Morning Alert Recap & agy carbon-4-high Post-Mortem per Sport Channel
         morning_summary_script = os.path.join(repo_dir, "morning_alert_summary.py")
         if os.path.isfile(morning_summary_script):
             summary_log = os.path.join(repo_dir, "morning_alert_summary.log")
-            print("📊 Running morning alert recap & agy argon-4-high post-mortem summary...")
+            print("📊 Running morning alert recap & agy carbon-4-high post-mortem summary...")
             summary_cmd = [sys.executable, "-u", morning_summary_script]
             if dry_run:
                 summary_cmd.append("--dry-run")
@@ -447,6 +447,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "name": "NBA Shot Quality Luck & Rotation Live Edge Scanner",
             "cmd": nba_scanner_cmd,
             "log": "betsy_nba_live_scanner.log",
+        })
+
+    tennis_live_scanner_script = os.path.join(repo_dir, "betsy_tennis_live_scanner.py")
+    if os.path.exists(tennis_live_scanner_script):
+        tennis_scanner_cmd = [sys.executable, "-u", tennis_live_scanner_script]
+        if dry_run:
+            tennis_scanner_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "Tennis SofaScore Telemetry Live Edge Scanner (LWW & WLW)",
+            "cmd": tennis_scanner_cmd,
+            "log": "betsy_tennis_live_scanner.log",
         })
 
     print("\nRunning primary monitor tasks in parallel:")

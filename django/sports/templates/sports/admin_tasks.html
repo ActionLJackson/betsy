@@ -282,24 +282,6 @@
         </div>
     </div>
 
-    <!-- Task 5: Tailscale Mesh & SSH -->
-    <div class="task-card">
-        <div>
-            <div class="task-card-header">
-                <span style="font-size: 1.4rem;">🔐</span>
-                <span class="task-card-title">Tailscale Mesh & SSH</span>
-            </div>
-            <p class="task-card-desc">
-                Installs/verifies Tailscale on Lightsail, opens SSH over tailscale0, and prints any device authorization link (also sent to #betsy-knn).
-            </p>
-        </div>
-        <div class="task-card-controls">
-            <button class="primary-button" onclick="runTailscaleSetup()" style="width: 100%; justify-content: center; background: #0d9488;">
-                ▶ Install / Check Tailscale
-            </button>
-        </div>
-    </div>
-
     <!-- Task 5: Betsy's Picks Page Visibility Toggle -->
     <div class="task-card">
         <div>
@@ -497,11 +479,6 @@ function runCodexDiagnostics() {
 
 function runVsinRefresh() {
     const streamUrl = `{% url 'admin_tasks_stream' %}?task=vsin_refresh`;
-    startStream(streamUrl);
-}
-
-function runTailscaleSetup() {
-    const streamUrl = `{% url 'admin_tasks_stream' %}?task=tailscale_setup`;
     startStream(streamUrl);
 }
 </script>

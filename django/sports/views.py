@@ -2882,6 +2882,8 @@ def bovada_bet_prep(request, sports_data_id):
 
     bovada_url = (request.GET.get("bovada_url") or "").strip()
     bov_odds = {}
+    target_team = home if pick in ("home", "over") else away
+    opp_team = away if pick in ("home", "over") else home
     if not bovada_url or "bovada.lv" not in bovada_url:
         try:
             from update_live_scores import resolve_bovada_matchup
@@ -2891,9 +2893,19 @@ def bovada_bet_prep(request, sports_data_id):
             bov_odds = (info or {}).get("live_odds") or {}
         except Exception:
             bovada_url = "https://www.bovada.lv/sports"
+        try:
+            from bovada_deep_linker import resolve_bovada_live_link
+            deep = resolve_bovada_live_link(sport, target_team, opp_team, market_type=market, stake_usd=stake_num)
+            if deep.get("deep_link"):
+                bovada_url = deep["deep_link"]
+        except Exception:
+            pass
 
-    sep = "&" if "?" in bovada_url else "?"
-    target_bovada_url = f"{bovada_url}{sep}stake={stake_num}&market={escape(market)}&pick={escape(pick)}"
+    if "#betsy_" in bovada_url:
+        target_bovada_url = bovada_url
+    else:
+        base_bov = bovada_url.split("#", 1)[0]
+        target_bovada_url = f"{base_bov}#betsy_target={escape(target_team.lower())}&betsy_market={escape(market)}&betsy_stake={stake_num}"
 
     odds_summary = ""
     if bov_odds:
@@ -4970,11 +4982,6 @@ def admin_tasks_stream(request):
         ]
         task_title = "Refresh VSiN Expert Picks"
 
-    elif task == "tailscale_setup":
-        ts_script = repo_dir / "setup_tailscale.py"
-        cmd = [python_bin, str(ts_script)]
-        task_title = "Tailscale Mesh & SSH Setup / Status"
-
     else:
         return HttpResponseForbidden(f"Unknown task: {task}")
 
@@ -5337,7 +5344,7 @@ def underdog_bet_prep_game(request, sports_data_id):
 @require_POST
 def continue_vsin_pick_conversation(request, mid):
     """
-    Interactive endpoint to continue talking to Gemini 4 Argon about a specific VSiN/JD/Chao pick.
+    Interactive endpoint to continue talking to Gemini 4 Carbon about a specific VSiN/JD/Chao pick.
     """
 def _run_followup_model_reply(
     provider_key: str,
@@ -5476,7 +5483,7 @@ def continue_vsin_pick_conversation(request, mid):
             pass
 
     model_catalog = {
-        "gemini": ("Gemini 4 Argon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
+        "gemini": ("Gemini 4 Carbon", pick.score_gemini, pick.prediction_gemini_text or pick.ai_summary),
         "openai": ("OpenAI GPT-5.4", pick.score_openai, pick.prediction_openai_text or pick.ai_summary),
         "claude": ("Claude Opus", pick.score_claude, pick.prediction_claude_text or pick.ai_summary),
         "gpt_oss": ("GPT-OSS 120B", getattr(pick, "score_gpt_oss", None), getattr(pick, "prediction_gpt_oss_text", None) or pick.ai_summary),

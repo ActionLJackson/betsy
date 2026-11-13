@@ -391,6 +391,14 @@ def parse_alert_line(line):
         "🏒 JD OFFICIAL PLAY:",
         "JD OFFICIAL PLAY!:",
         "JD OFFICIAL PLAY:",
+        "🎯 TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE!:",
+        "🎯 TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE:",
+        "TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE!:",
+        "TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE:",
+        "🎯 TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2!:",
+        "🎯 TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2:",
+        "TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2!:",
+        "TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE!:",
         "🎯 SHOT QUALITY & ROTATION LIVE EDGE:",
         "⚡ SHOT QUALITY & ROTATION LIVE EDGE!:",
@@ -411,7 +419,7 @@ def parse_alert_line(line):
 
     # Strip any dynamic emoji/word combination prefix ending in ALERT!:, ALERT:, WARNING:, REPORT:, or ANALYSIS:
     cleaned = re.sub(
-        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|NBA\s+(?:PRESEASON\s+)?ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS|LIVE\s+BETTING\s+OPPORTUNITY(?:\s+ALERT)?|SHOT\s+QUALITY(?:\s+LUCK)?\s*(?:&|AND)?\s*(?:STARTER\s+)?ROTATION\s+LIVE(?:\s+BETTING)?\s+EDGE)!?\s*:\s*",
+        r"^(?:(?:🌳|🌲|🏥|🎾|🎯|🏀|⚽|⚡|📢|📣|🚨|:\w+:)\s*)*(?:[A-Z0-9_\s-]+?\s+)?(?:DECISION\s+TREE\s+ALERT|NBA\s+(?:PRESEASON\s+)?ALERT|SOCCER\s+(?:ML|SPREAD|TOTAL)\s+ALERT|MANUAL\s+ANALYSIS|LIVE\s+IN-?PLAY\s+ALERT|LIVE\s+IN-?PLAY\s+ANALYSIS|LIVE\s+BETTING\s+OPPORTUNITY(?:\s+ALERT)?|SHOT\s+QUALITY(?:\s+LUCK)?\s*(?:&|AND)?\s*(?:STARTER\s+)?ROTATION\s+LIVE(?:\s+BETTING)?\s+EDGE|TENNIS\s+LIVE\s+EDGE\s*:\s*[^:]+)!?\s*:\s*",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -430,6 +438,8 @@ def parse_alert_line(line):
         "live_odds": "",
         "shooting_luck": "",
         "starter_rotation": "",
+        "telemetry": "",
+        "record": "",
         "bovada_url": "",
         "original_url": "",
         "underdog_url": "",
@@ -466,21 +476,21 @@ def parse_alert_line(line):
     rest = line_match.group("rest")
 
     DELIMITER_LOOKAHEAD = (
-        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|original_url:|underdog_url:|volume:|spread cash:|total cash:|cash:|"
+        r"(?=\s+(?:rotation number:|threshold:|comments:|comment:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|telemetry:|record:|bovada_url:|original_url:|underdog_url:|volume:|spread cash:|total cash:|cash:|"
         r"pk_move:|avg_cash:|avg_tickets:|avg_cash_side:|avg_tickets_side:|avg_cash_total:|avg_tickets_total:|"
         r"ai_score:|ai_summary:|url:|vsin:|pg%:|dk%:|\*?-?\d+(?:\.\d+)?%?\*?\s*(?:pg_gap|dk_gap|circa_gap|pg_gap_ml|dk_gap_ml|circa_gap_ml)|"
         r"open:|close:|ratio:|max bet:|average bet:)|$)"
     )
 
     side_match = re.match(
-        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?P<take_team>[^:\n]+?)\s+against\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|telemetry:|record:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<vs_team>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
         re.IGNORECASE | re.DOTALL,
     )
     total_match = re.match(
-        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
+        r"(?P<instruction>Take\s+(?:OVER|UNDER)\s+[^:\n]+?\s+in\s+(?!(?:threshold:|comments:|comment:|rotation|volume:|matchup:|live_score:|pregame_line:|live_odds:|shooting_luck:|starter_rotation:|telemetry:|record:|bovada_url:|avg_cash|ai_score|url|vsin))(?P<matchup>[^:\n]+?))"
         + DELIMITER_LOOKAHEAD
         + r"\s*(?P<body>.*)$",
         rest,
@@ -526,6 +536,8 @@ def parse_alert_line(line):
         "live_odds": r"\blive_odds:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "shooting_luck": r"\bshooting_luck:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "starter_rotation": r"\bstarter_rotation:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "telemetry": r"\btelemetry:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
+        "record": r"\brecord:\s*(?P<value>.+?)" + DELIMITER_LOOKAHEAD,
         "cash": r"(?<!spread )(?<!total )\bcash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "spread_cash": r"\bspread cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
         "total_cash": r"\btotal cash:\s+(?P<value>\*?[-\d,.a-zA-Z]+\*?)",
@@ -644,6 +656,10 @@ def format_alert_card_text(pick):
         lines.append(f"*Shot Quality & Luck:* {slack_escape(pick['shooting_luck'])}")
     if pick.get("starter_rotation"):
         lines.append(f"*Starter Rotation:* {slack_escape(pick['starter_rotation'])}")
+    if pick.get("telemetry"):
+        lines.append(f"*SofaScore Telemetry:* {slack_escape(pick['telemetry'])}")
+    if pick.get("record"):
+        lines.append(f"*Running Record (30D):* {slack_escape(pick['record'])}")
     if pick.get("threshold"):
         th_val = format_threshold_link(pick["threshold"])
         lines.append(f"*Threshold:* {slack_escape(th_val)}")
@@ -866,6 +882,14 @@ def split_alert_message(message):
     body = message.strip()
 
     prefixes = [
+        ("🎯 TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE!:", "🎯 🎾 Tennis Live Edge: 0-1 Favorite Signs of Life"),
+        ("🎯 TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE:", "🎯 🎾 Tennis Live Edge: 0-1 Favorite Signs of Life"),
+        ("TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE!:", "🎯 🎾 Tennis Live Edge: 0-1 Favorite Signs of Life"),
+        ("TENNIS LIVE EDGE: 0-1 FAVORITE SIGNS OF LIFE:", "🎯 🎾 Tennis Live Edge: 0-1 Favorite Signs of Life"),
+        ("🎯 TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2!:", "🎯 🎾 Tennis Live Edge: Unbreakable S1 Winner Tanking Set 2"),
+        ("🎯 TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2:", "🎯 🎾 Tennis Live Edge: Unbreakable S1 Winner Tanking Set 2"),
+        ("TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2!:", "🎯 🎾 Tennis Live Edge: Unbreakable S1 Winner Tanking Set 2"),
+        ("TENNIS LIVE EDGE: UNBREAKABLE S1 WINNER TANKING SET 2:", "🎯 🎾 Tennis Live Edge: Unbreakable S1 Winner Tanking Set 2"),
         ("🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
         ("🎯 SHOT QUALITY & ROTATION LIVE EDGE:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
         ("⚡ SHOT QUALITY & ROTATION LIVE EDGE!:", "🎯 🏀 NBA Shot Quality Luck & Rotation Live Edge"),
@@ -1094,18 +1118,31 @@ def get_underdog_sport_fallback_url(sport):
 def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False, is_live_in_play=False):
     mid = stable_alert_mid(pick, line)
     elements = []
-    bovada_url = pick.get("bovada_url") or get_bovada_sport_fallback_url(pick.get("sport"))
-    raw_pick_url = pick.get("url") or ""
-    if not pick.get("bovada_url") and raw_pick_url:
-        m_game = re.search(r"/games/(\d+)/analysis/([^/#?]+)/([^/#?]+)", raw_pick_url)
+    bovada_url = (pick.get("bovada_url") or "").strip()
+    raw_pick_url = (pick.get("url") or "").strip()
+    if not bovada_url and raw_pick_url:
+        m_game = re.search(r"/games/(\d+)/(?:analysis/)?([^/#?]+)/([^/#?]+)", raw_pick_url)
         if m_game:
             bovada_url = (
                 f"https://betsy.gpt-bet.com/betsy/bovada-bet/{m_game.group(1)}/"
                 f"?stake=250&market={m_game.group(2)}&pick={m_game.group(3)}"
             )
-    if "stake=" not in bovada_url:
-        bov_sep = "&" if "?" in bovada_url else "?"
-        bovada_url = f"{bovada_url}{bov_sep}stake=250"
+    if not bovada_url:
+        bovada_url = get_bovada_sport_fallback_url(pick.get("sport"))
+
+    # Preserve #betsy_outcome=...&betsy_stake=250 hash fragments for Tampermonkey auto-cart;
+    # never append ?stake=250 after a '#' hash fragment.
+    if "betsy_stake=" not in bovada_url and "stake=" not in bovada_url:
+        if "bovada.lv" in bovada_url:
+            bov_hash_sep = "&" if "#" in bovada_url else "#"
+            bovada_url = f"{bovada_url}{bov_hash_sep}betsy_stake=250"
+        elif "#" in bovada_url:
+            base_bov, hash_bov = bovada_url.split("#", 1)
+            bov_sep = "&" if "?" in base_bov else "?"
+            bovada_url = f"{base_bov}{bov_sep}stake=250#{hash_bov}"
+        else:
+            bov_sep = "&" if "?" in bovada_url else "?"
+            bovada_url = f"{bovada_url}{bov_sep}stake=250"
 
     norm_chan = (channel_name or "").strip().lstrip("#").lower()
     is_in_betsy_live = norm_chan in ("betsy-live", "c09p9r5n2s1", "c0c2jcdntlk")
@@ -1134,7 +1171,7 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
 
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
+            "text": {"type": "plain_text", "text": "💬 Open Model Analysis", "emoji": True},
             "url": argon_url,
             "action_id": f"view_analysis_argon_{mid}",
             "style": "primary",
@@ -1153,14 +1190,11 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         })
     elif is_live_in_play or is_live_betting_opportunity or is_in_betsy_live or pick.get("original_url"):
         raw_url = pick.get("url") or "https://betsy.gpt-bet.com/betsy/"
-        base_no_hash = raw_url.split("#", 1)[0]
         live_url = raw_url if "#" in raw_url else f"{raw_url}#live-in-play-section"
-        sep = "&" if "?" in base_no_hash else "?"
-        orig_url = pick.get("original_url") or f"{base_no_hash}{sep}view=original-first#model-analysis-heading"
 
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
+            "text": {"type": "plain_text", "text": "💬 Open Live Analysis", "emoji": True},
             "url": live_url,
             "action_id": f"view_live_analysis_{mid}",
             "style": "primary",
@@ -1171,17 +1205,20 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             "url": bovada_url,
             "action_id": f"open_bovada_{mid}",
         })
-        elements.append({
-            "type": "button",
-            "text": {"type": "plain_text", "text": "📖 Read Original Handicap First", "emoji": True},
-            "url": orig_url,
-            "action_id": f"read_original_{mid}",
-        })
+        if pick.get("original_url"):
+            orig_clean = re.sub(r"([?&])autorun=live(&?)", lambda m: m.group(1) if m.group(2) else "", pick["original_url"])
+            orig_clean = orig_clean.replace("?&", "?").rstrip("?&")
+            elements.append({
+                "type": "button",
+                "text": {"type": "plain_text", "text": "📖 Pregame Handicap", "emoji": True},
+                "url": orig_clean,
+                "action_id": f"read_original_{mid}",
+            })
     else:
         if pick.get("url"):
             elements.append({
                 "type": "button",
-                "text": {"type": "plain_text", "text": "💬 Read Analysis & Continue Talking to Models", "emoji": True},
+                "text": {"type": "plain_text", "text": "💬 Open Model Analysis", "emoji": True},
                 "url": pick["url"],
                 "action_id": f"view_analysis_{mid}",
                 "style": "primary",
@@ -1267,8 +1304,17 @@ def build_alert_blocks(message, channel_name=None):
     is_shot_quality_live_edge = bool(
         re.search(r"\b(?:shot\s*quality(?:\s*luck)?\s*(?:&|and)?\s*(?:starter\s+)?rotation\s*live(?:\s*betting)?\s*edge)\b", message, re.IGNORECASE)
     )
+    is_tennis_signs_of_life = bool(
+        re.search(r"tennis\s+live\s+edge\s*:\s*0-1\s+favorite\s+signs\s+of\s+life", message, re.IGNORECASE)
+    )
+    is_tennis_wlw_tank = bool(
+        re.search(r"tennis\s+live\s+edge\s*:\s*unbreakable\s+s1\s+winner\s+tanking\s+set\s+2", message, re.IGNORECASE)
+    )
     is_live_betting_opportunity = bool(
-        is_shot_quality_live_edge or re.search(r"\b(?:live\s*betting\s*opportunity)\b", message, re.IGNORECASE)
+        is_shot_quality_live_edge
+        or is_tennis_signs_of_life
+        or is_tennis_wlw_tank
+        or re.search(r"\b(?:live\s*betting\s*opportunity)\b", message, re.IGNORECASE)
     )
     is_live_in_play = bool(
         re.search(r"\b(?:live\s*in-?play)\b|⚡", message, re.IGNORECASE)
@@ -1312,6 +1358,24 @@ def build_alert_blocks(message, channel_name=None):
             "text": {
                 "type": "plain_text",
                 "text": "🎯 🏀 NBA Shot Quality Luck & Starter Rotation Edge",
+                "emoji": True,
+            },
+        })
+    elif is_tennis_signs_of_life:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🎯 🎾 Tennis Live Edge: 0-1 Favorite Signs of Life",
+                "emoji": True,
+            },
+        })
+    elif is_tennis_wlw_tank:
+        blocks.append({
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": "🎯 🎾 Tennis Live Edge: Unbreakable S1 Winner Tanking Set 2",
                 "emoji": True,
             },
         })

@@ -9,8 +9,26 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 REPO_DIR = BASE_DIR.parent
-DEFAULT_MODEL = os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)")
-BACKUP_MODEL = os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-3.8-flash-medium")
+_AGY_MODEL_ALIASES = {
+    "gemini-argon-4-high": "gemini-4-argon-high",
+    "gemini-argon-4-medium": "gemini-4-argon-medium",
+    "gemini-argon-4-low": "gemini-4-argon-low",
+    "gemini-argon-4": "gemini-4-argon",
+    "gemini-carbon-4-high": "gemini-4-carbon-high",
+    "gemini-carbon-4-medium": "gemini-4-carbon-medium",
+    "gemini-carbon-4-low": "gemini-4-carbon-low",
+    "gemini-carbon-4": "gemini-4-carbon",
+}
+
+
+def normalize_agy_model(model_name):
+    raw = (model_name or "").strip()
+    return _AGY_MODEL_ALIASES.get(raw.lower(), raw)
+
+
+DEFAULT_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_MODEL", "GPT-OSS 120B (Medium)"))
+BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_BACKUP_MODEL", "gemini-4-argon-high"))
+SECOND_BACKUP_MODEL = normalize_agy_model(os.environ.get("GPT_OSS_SECOND_BACKUP_MODEL", "gemini-3.8-flash-high"))
 
 PREDICTION_SCHEMA = {
     "type": "object",
@@ -251,12 +269,21 @@ def run_single_model_agy(input_text, model, max_retries=3):
 
     return None, is_fallback_error(last_err), last_err
 
-def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL):
+def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL, second_backup_model=SECOND_BACKUP_MODEL):
+    model = normalize_agy_model(model)
+    backup_model = normalize_agy_model(backup_model)
+    second_backup_model = normalize_agy_model(second_backup_model)
+
     pred, should_fallback, err_msg = run_single_model_agy(input_text, model=model, max_retries=3)
     if pred:
         return pred, model
 
-    if (should_fallback or not pred) and backup_model and backup_model != model:
+    backups = []
+    for candidate in (backup_model, second_backup_model):
+        if candidate and candidate != model and candidate not in backups:
+            backups.append(candidate)
+
+    for candidate in backups:
         if is_quota_error(err_msg):
             reason_msg = f"quota reached: {err_msg}"
         elif is_503_error(err_msg):
@@ -265,14 +292,15 @@ def run_gpt_oss_agy(input_text, model=DEFAULT_MODEL, backup_model=BACKUP_MODEL):
             reason_msg = f"{err_msg}"
         print(
             f"[gpt-oss-120b] ⚠️ Model '{model}' error ({reason_msg}). "
-            f"Switching to backup model '{backup_model}'...",
+            f"Switching to backup model '{candidate}'...",
             file=sys.stderr,
         )
-        backup_pred, _, backup_err = run_single_model_agy(input_text, model=backup_model, max_retries=3)
+        backup_pred, _, backup_err = run_single_model_agy(input_text, model=candidate, max_retries=3)
         if backup_pred:
-            print(f"[gpt-oss-120b] Successfully received analysis from backup model '{backup_model}'!", file=sys.stderr)
-            return backup_pred, backup_model
-        print(f"[gpt-oss-120b] ERROR: Backup model '{backup_model}' also failed: {backup_err}", file=sys.stderr)
+            print(f"[gpt-oss-120b] Successfully received analysis from backup model '{candidate}'!", file=sys.stderr)
+            return backup_pred, candidate
+        print(f"[gpt-oss-120b] ERROR: Backup model '{candidate}' failed: {backup_err}", file=sys.stderr)
+        err_msg = backup_err
 
     return None, model
 
@@ -357,9 +385,15 @@ def generate():
             context_blocks.append(block)
 
     input_text = build_input_text(prompt, context_blocks)
-    model = os.environ.get("GPT_OSS_MODEL", DEFAULT_MODEL)
-    backup_model = os.environ.get("GPT_OSS_BACKUP_MODEL", BACKUP_MODEL)
-    prediction, used_model = run_gpt_oss_agy(input_text, model=model, backup_model=backup_model)
+    model = normalize_agy_model(os.environ.get("GPT_OSS_MODEL", DEFAULT_MODEL))
+    backup_model = normalize_agy_model(os.environ.get("GPT_OSS_BACKUP_MODEL", BACKUP_MODEL))
+    second_backup_model = normalize_agy_model(os.environ.get("GPT_OSS_SECOND_BACKUP_MODEL", SECOND_BACKUP_MODEL))
+    prediction, used_model = run_gpt_oss_agy(
+        input_text,
+        model=model,
+        backup_model=backup_model,
+        second_backup_model=second_backup_model,
+    )
 
     if not prediction:
         print(f"[gpt-oss-120b] ERROR: Handicapping analysis failed (primary: {model}, backup: {backup_model}).", file=sys.stderr)

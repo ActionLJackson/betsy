@@ -1301,7 +1301,15 @@ def record_live_opportunity_alert_sent(conn, gid, sport, away, home, fav_team, d
                 cur.execute("""
                     INSERT INTO sports.live_opportunity_alerts (game_id, sport, away_team, home_team, fav_team, details, alerted_at)
                     VALUES (%s, %s, %s, %s, %s, %s, NOW())
-                    ON CONFLICT (game_id) DO NOTHING;
+                    ON CONFLICT (game_id) DO UPDATE
+                    SET details = CASE
+                            WHEN EXCLUDED.details ILIKE '%%SHOT QUALITY%%' THEN EXCLUDED.details
+                            ELSE sports.live_opportunity_alerts.details
+                        END,
+                        alerted_at = CASE
+                            WHEN EXCLUDED.details ILIKE '%%SHOT QUALITY%%' THEN NOW()
+                            ELSE sports.live_opportunity_alerts.alerted_at
+                        END;
                 """, (int(gid), str(sport or ""), str(away or ""), str(home or ""), str(fav_team or ""), str(details or "")))
                 if not getattr(conn, "autocommit", False):
                     conn.commit()
@@ -1433,6 +1441,13 @@ def evaluate_live_betting_opportunity(
             h_pts = int(round(float(home_score)))
             a_pts = int(round(float(away_score)))
         except (ValueError, TypeError):
+            return None
+
+        # Avoid 4th quarter / OT white-flag benchings (or late game when combined points >= 180 and quarter unknown)
+        det_up = (detailed_state or "").upper()
+        if any(q4_tok in det_up for q4_tok in ("4TH", "Q4", "4Q", "OT", "END OF 3RD")):
+            return None
+        if (h_pts + a_pts) >= 180 and not any(early_tok in det_up for early_tok in ("1ST", "2ND", "Q1", "Q2", "HALF")):
             return None
 
         # Check Home as trailing favorite, then Away as trailing favorite
@@ -2593,6 +2608,9 @@ def post_live_opportunity_to_slack(message, channel="betsy-live", dry_run=False)
     return {"ok": True, "channel": channel, "output": res.stdout}
 
 
+_INFORMED_SCANNER_LAST_RUN = {"NBA": 0.0, "TEN": 0.0}
+
+
 def check_and_send_live_betting_opportunity_alert(
     conn,
     gid,
@@ -2606,9 +2624,12 @@ def check_and_send_live_betting_opportunity_alert(
     channel="betsy-live",
 ):
     """
-    Checks if a freshly updated NBA or Tennis live score qualifies for a
-    Live Betting Opportunity alert in #betsy-live, enriches with live odds from
-    SharpAPI, and dispatches the alert once per game.
+    Dispatches ONLY informed, telemetry-backed Live Edge alerts to #betsy-live:
+      - NBA: Delegates to `betsy_nba_live_scanner.run_nba_live_regression_checks`
+             (Shot Quality xFG Luck + Starter Rotation verification).
+      - Tennis: Delegates to `betsy_tennis_live_scanner.run_tennis_live_scanner_checks`
+             (SofaScore `LWW_SIGNS_OF_LIFE` and `WLW_UNBREAKABLE_TANK` telemetry verification).
+    Uninformed raw score-deficit alerts (`⚡ LIVE BETTING OPPORTUNITY!:`) are disabled.
     """
     if not result or not gid:
         return False
@@ -2622,165 +2643,29 @@ def check_and_send_live_betting_opportunity_alert(
     if is_final or status_type not in ("inprogress", "halftime", "live", "in_progress"):
         return False
 
-    h_score = result.get("home_score")
-    a_score = result.get("away_score")
-    h_reg = result.get("home_reg_score")
-    a_reg = result.get("away_reg_score")
-
-    # Fast pre-filter before any DB query or deduplication check
+    now_ts = time.time()
     if sport_up == "NBA":
-        if h_score is None or a_score is None:
+        if (now_ts - _INFORMED_SCANNER_LAST_RUN["NBA"]) < 45.0:
             return False
+        _INFORMED_SCANNER_LAST_RUN["NBA"] = now_ts
         try:
-            if abs(float(h_score) - float(a_score)) < 15:
-                return False
-        except (ValueError, TypeError):
+            from betsy_nba_live_scanner import run_nba_live_regression_checks
+            triggered = run_nba_live_regression_checks(channel=channel, dry_run=dry_run)
+            return bool(triggered)
+        except Exception as exc:
+            print(f"   ⚠️ [NBA Informed Live Scanner] Warning: {exc}", flush=True)
             return False
     else:
-        if h_reg is None or a_reg is None:
+        if (now_ts - _INFORMED_SCANNER_LAST_RUN["TEN"]) < 45.0:
             return False
+        _INFORMED_SCANNER_LAST_RUN["TEN"] = now_ts
         try:
-            if sorted([int(round(float(h_reg))), int(round(float(a_reg)))]) != [0, 1]:
-                return False
-        except (ValueError, TypeError):
+            from betsy_tennis_live_scanner import run_tennis_live_scanner_checks
+            triggered = run_tennis_live_scanner_checks(channel=channel, dry_run=dry_run)
+            return bool(triggered)
+        except Exception as exc:
+            print(f"   ⚠️ [Tennis Informed Live Scanner] Warning: {exc}", flush=True)
             return False
-
-    state = load_live_opportunity_state()
-    if has_live_opportunity_alert_sent(conn, gid, state=state):
-        return False
-
-    # Query pregame lines and stored live odds from sports.data
-    pregame_lines = {
-        "home_ml_explicit": result.get("home_ml_explicit"),
-        "away_ml_explicit": result.get("away_ml_explicit"),
-    }
-    rot = None
-    sharpapi_id = None
-    dk_id = None
-    db_live_row = {}
-
-    if not _is_mock_conn(conn):
-        try:
-            with conn.cursor() as cur:
-                cur.execute("""
-                    SELECT rot, close_spread_pk, line_spread_dk, line_spread_mgm, close,
-                           close_ml_pk, line_moneyline_dk, line_moneyline_mgm, close_ml,
-                           live_spread, live_spread_juice, live_total, live_total_juice,
-                           live_moneyline, live_odds_book, sharpapi_id, dk_id
-                    FROM sports.data
-                    WHERE id = %s;
-                """, (int(gid),))
-                row = cur.fetchone()
-                if row:
-                    rot = row[0]
-                    pregame_lines.update({
-                        "close_spread_pk": row[1],
-                        "line_spread_dk": row[2],
-                        "line_spread_mgm": row[3],
-                        "close": row[4],
-                        "close_ml_pk": row[5],
-                        "line_moneyline_dk": row[6],
-                        "line_moneyline_mgm": row[7],
-                        "close_ml": row[8],
-                    })
-                    db_live_row = {
-                        "live_spread": row[9],
-                        "live_spread_juice": row[10],
-                        "live_total": row[11],
-                        "live_total_juice": row[12],
-                        "live_moneyline": row[13],
-                        "live_odds_book": row[14],
-                    }
-                    sharpapi_id = row[15]
-                    dk_id = row[16]
-        except Exception as db_exc:
-            print(f"   ⚠️ [Live Opportunity] Could not query pregame lines for #{gid}: {db_exc}")
-
-    opp = evaluate_live_betting_opportunity(
-        sport=sport_up,
-        home_team=home,
-        away_team=away,
-        status_type=status_type,
-        is_final=is_final,
-        home_score=h_score,
-        away_score=a_score,
-        home_reg_score=h_reg,
-        away_reg_score=a_reg,
-        home_set_scores=result.get("home_set_scores"),
-        away_set_scores=result.get("away_set_scores"),
-        detailed_state=result.get("detailed_state"),
-        pregame_lines=pregame_lines,
-    )
-    if not opp:
-        return False
-
-    live_odds = fetch_live_odds_for_opportunity(
-        sport=sport_up,
-        home=home,
-        away=away,
-        target_date=game_date.date() if hasattr(game_date, "date") else game_date,
-        conn=conn,
-        gid=gid,
-        sharpapi_id=sharpapi_id,
-        dk_id=dk_id,
-        fav_side=opp["fav_side"],
-        db_live_row=db_live_row,
-        translations=translations,
-        dry_run=dry_run,
-    )
-
-    if opp.get("sport") == "TEN" and isinstance(live_odds, dict):
-        hurt_reasons = list(opp.get("hurt_factors") or [])
-        fav_live_ml = live_odds.get("fav_live_ml")
-        fav_s2_ml = live_odds.get("fav_2nd_set_ml")
-        if fav_live_ml is not None:
-            try:
-                if float(fav_live_ml) >= 185:
-                    hurt_reasons.append(f"live ML collapsed to {int(float(fav_live_ml)):+d}")
-                elif float(fav_live_ml) >= 140 and hurt_reasons:
-                    hurt_reasons.append(f"live ML drifted to {int(float(fav_live_ml)):+d}")
-            except (ValueError, TypeError):
-                pass
-        if fav_s2_ml is not None:
-            try:
-                if float(fav_s2_ml) >= 135:
-                    hurt_reasons.append(f"2nd Set ML is underdog ({int(float(fav_s2_ml)):+d})")
-            except (ValueError, TypeError):
-                pass
-        if len(hurt_reasons) >= 2 or (fav_live_ml is not None and float(fav_live_ml) >= 210):
-            print(
-                f"   ⚠️ [Tennis Hurt-Favorite Guard] Skipping live alert on {opp['fav_team']} (#{gid}) — "
-                f"favorite may be playing hurt ({'; '.join(hurt_reasons)}).",
-                flush=True,
-            )
-            return False
-
-    msg = build_live_opportunity_slack_message(
-        opp=opp,
-        live_odds=live_odds,
-        gid=gid,
-        rot=rot,
-        game_date=game_date,
-    )
-
-    print(f"   ⚡ [LIVE BETTING OPPORTUNITY] Qualifying {opp['sport']} comeback spot for {opp['fav_team']} (#{gid})! Sending to #{channel}...", flush=True)
-    try:
-        post_live_opportunity_to_slack(msg, channel=channel, dry_run=dry_run)
-        if not dry_run:
-            record_live_opportunity_alert_sent(
-                conn=conn,
-                gid=gid,
-                sport=opp["sport"],
-                away=away,
-                home=home,
-                fav_team=opp["fav_team"],
-                details=msg,
-                state=state,
-            )
-        return True
-    except Exception as slack_exc:
-        print(f"   ⚠️ [Live Opportunity] Slack alert failed for #{gid}: {slack_exc}", flush=True)
-        return False
 
 
 def update_live_scores(
@@ -2794,7 +2679,7 @@ def update_live_scores(
     sync_all=False,
     no_agy=False,
     include_tomorrow=False,
-    agy_model="gemini-4-argon",
+    agy_model="gemini-4-carbon",
     agy_effort="low",
     check_yesterday=True,
 ):
@@ -3547,7 +3432,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback.")
-    parser.add_argument("--agy-model", default="gemini-4-argon", help="Model for agy CLI fallback (default: gemini-4-argon).")
+    parser.add_argument("--agy-model", default="gemini-4-carbon", help="Model for agy CLI fallback (default: gemini-4-carbon).")
     parser.add_argument("--agy-effort", default="low", help="Effort for agy CLI fallback (default: low).")
     args = parser.parse_args()
 
