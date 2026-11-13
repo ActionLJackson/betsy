@@ -496,9 +496,9 @@ def main():
         _run_league_main(args)
     else:
         try:
-            with pikkit_lock(blocking=False, caller="pikkit_get_league"):
+            with pikkit_lock(blocking=True, timeout=600.0, caller="pikkit_get_league"):
                 _run_league_main(args)
-        except PikkitLockBusy:
+        except (PikkitLockBusy, PikkitLockTimeout):
             print("[pikkit_get_league] Another Pikkit job is currently active. Skipping to prevent 429/403.")
             sys.exit(0)
 
