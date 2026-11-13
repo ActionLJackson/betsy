@@ -33,6 +33,7 @@ from kickoff_cutoff import freeze_split_col_sql, kicked_off_sql
 from vsin_captcha_guard import (
     VsinCaptchaDetectedError,
     check_driver_for_vsin_captcha,
+    enforce_vsin_rate_limit,
     inspect_open_vsin_tabs_passively,
     is_vsin_captcha_html,
     is_vsin_captcha_tripped,
@@ -594,7 +595,12 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
     """
     Fetches https://data.vsin.com/betting-splits/splits_history.php?gamecode=...&source=...
     using same-origin XHR inside the open VSiN Chrome tab (matching VSiN's own modal button JS).
+    Enforces a system-wide >= 10.0s rate limit before each XHR.
     """
+    enforce_vsin_rate_limit(
+        min_interval=round(random.uniform(10.0, 12.0), 2),
+        caller=f"splits_history.php {source} {gamecode}",
+    )
     rel_url = f"/betting-splits/splits_history.php?gamecode={urllib.parse.quote(str(gamecode))}&source={urllib.parse.quote(str(source))}"
     try:
         driver.set_script_timeout(20)
@@ -723,8 +729,6 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                 sources_to_poll.append(("CIRCA", c_code, circa_gz))
 
         for source, code, gz_path in sources_to_poll:
-            if req_count > 0:
-                time.sleep(round(random.uniform(1.5, 3.0), 2))
             req_count += 1
 
             try:
@@ -822,7 +826,7 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
     return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=False, force=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=10.0, sleep_max=12.0, dry_run=False, quiet=False, force=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
@@ -927,10 +931,13 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             vsin_tab_handle = handle
 
         if reload_tabs:
-            if tabs_processed > 0 and sleep_max > 0:
-                jitter = round(random.uniform(sleep_min, sleep_max), 2)
-                print(f"  ⏳ Pausing {jitter}s before refreshing Tab {idx+1}...")
-                time.sleep(jitter)
+            eff_min = max(10.0, float(sleep_min or 10.0))
+            eff_max = max(eff_min, float(sleep_max or 12.0))
+            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
+            enforce_vsin_rate_limit(
+                min_interval=target_interval,
+                caller=f"update_dk_circa_browser Tab {idx+1}",
+            )
 
             print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
             try:
@@ -1133,7 +1140,7 @@ def main():
         action="store_false",
         help="Do not refresh tabs before reading DOM."
     )
-    parser.add_argument("--sleep-min", type=float, default=8.0, help="Minimum random sleep between tab refreshes in seconds (default: 8.0).")
+    parser.add_argument("--sleep-min", type=float, default=10.0, help="Minimum random sleep between tab refreshes in seconds (default: 10.0, floor: 10.0).")
     parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between tab refreshes in seconds (default: 12.0).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
     parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")

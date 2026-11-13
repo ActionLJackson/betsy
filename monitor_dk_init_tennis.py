@@ -29,18 +29,20 @@ from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
-# Paced request queue configuration (random 8-12s pacing between requests)
+from vsin_captcha_guard import enforce_vsin_rate_limit
+
+# Paced request queue configuration (random 10-12s pacing between requests)
 _LAST_VSIN_REQUEST_TIME = 0.0
-VSIN_MIN_DELAY = 8.0
+VSIN_MIN_DELAY = 10.0
 VSIN_MAX_DELAY = 12.0
 
 
 def pace_vsin_request(min_delay=VSIN_MIN_DELAY, max_delay=VSIN_MAX_DELAY):
     global _LAST_VSIN_REQUEST_TIME
-    if _LAST_VSIN_REQUEST_TIME > 0.0:
-        sleep_dur = round(random.uniform(min_delay, max_delay), 2)
-        print(f"[vsin-tennis] ⏳ Pausing {sleep_dur}s (random {min_delay}-{max_delay}s) before next request...", flush=True)
-        time.sleep(sleep_dur)
+    eff_min = max(10.0, float(min_delay or 10.0))
+    eff_max = max(eff_min, float(max_delay or 12.0))
+    sleep_dur = round(random.uniform(eff_min, eff_max), 2)
+    enforce_vsin_rate_limit(min_interval=sleep_dur, caller="monitor_dk_init_tennis.py")
     _LAST_VSIN_REQUEST_TIME = time.time()
 
 

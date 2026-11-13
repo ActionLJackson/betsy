@@ -10,11 +10,14 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 import subprocess
 
+from vsin_captcha_guard import enforce_vsin_rate_limit
+
 # --- CONFIGURATION ---
 TARGET_URL = "https://vsin.com/horse-racing/"
 
 def get_latest_blog_url(driver):
     """Finds the URL of the most recent horse racing picks/best bets blog post by Mike Somich."""
+    enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_somich.py (horse-racing)")
     driver.get(TARGET_URL)
     try:
         # Wait for the main content wrap to load
@@ -154,6 +157,7 @@ def main():
 
     current_url = get_latest_blog_url(driver)
     if current_url and current_url != last_url:
+        enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_somich.py (article)")
         print(f"New blog detected: {current_url}")
         driver.get(current_url)
         

@@ -194,7 +194,7 @@ def main():
     parser = argparse.ArgumentParser(description="Download and analyze betting splits line history pages from VSiN.")
     parser.add_argument("--days", type=int, default=7, help="Query games from the last N days (default: 7).")
     parser.add_argument("--port", type=str, default="9222", help="Chrome remote debugging port (default: 9222).")
-    parser.add_argument("--sleep_time", type=int, default=5, help="Time to sleep between downloads (default: 5).")
+    parser.add_argument("--sleep_time", type=int, default=10, help="Time to sleep between downloads (default: 10).")
     parser.add_argument("--dry-run", action="store_true", help="Print what would be downloaded without actually downloading.")
     parser.add_argument("--limit", type=int, default=None, help="Limit the number of games to download/process.")
     parser.add_argument("--dk-only", action="store_true", help="Only download/process DraftKings (DK) splits history.")

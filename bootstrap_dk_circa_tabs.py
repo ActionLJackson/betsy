@@ -55,6 +55,7 @@ from update_dk_circa_browser import (
 from vsin_captcha_guard import (
     VsinCaptchaDetectedError,
     check_driver_for_vsin_captcha,
+    enforce_vsin_rate_limit,
     inspect_open_vsin_tabs_passively,
     is_vsin_captcha_tripped,
 )
@@ -168,12 +169,10 @@ def extract_other_leagues_from_picker(soup: BeautifulSoup, default_source: str =
 
 
 def pace_sleep(sleep_min: float, sleep_max: float, label: str = ""):
-    if sleep_max <= 0:
-        return
-    jitter = round(random.uniform(sleep_min, sleep_max), 2)
-    prefix = f" ({label})" if label else ""
-    print(f"  ⏳ Pausing {jitter}s{prefix}...", flush=True)
-    time.sleep(jitter)
+    eff_min = max(10.0, float(sleep_min or 10.0))
+    eff_max = max(eff_min, float(sleep_max or 12.0))
+    jitter = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
+    enforce_vsin_rate_limit(min_interval=jitter, caller=label or "bootstrap_dk_circa_tabs")
 
 
 def wait_for_vsin_dom(driver, timeout: int = 15):
@@ -247,7 +246,7 @@ def bootstrap_tabs(
     host: str = "127.0.0.1",
     port: int = 9222,
     output_dir: str = "selenium",
-    sleep_min: float = 8.0,
+    sleep_min: float = 10.0,
     sleep_max: float = 12.0,
     dk_min_games: int = 999,
     circa_min_games: int = 999,
@@ -410,8 +409,7 @@ def bootstrap_tabs(
                 if dry_run:
                     print(f"\n[DRY-RUN] Permanent {source} main tab is missing; would open {default_main_url}", flush=True)
                     continue
-                if request_count > 0:
-                    pace_sleep(sleep_min, sleep_max, f"opening missing permanent {source} main tab")
+                pace_sleep(sleep_min, sleep_max, f"opening missing permanent {source} main tab")
                 print(f"\n🆕 [Step 1] Opening missing permanent {source} main tab: {default_main_url}", flush=True)
                 driver.switch_to.new_window("tab")
                 handle = driver.current_window_handle
@@ -437,6 +435,7 @@ def bootstrap_tabs(
                                     })
                                 except Exception:
                                     pass
+                        pace_sleep(sleep_min, sleep_max, f"reloading permanent {source} main tab after cookie injection")
                         driver.refresh()
                         wait_for_vsin_dom(driver)
                 except Exception as c_exc:
@@ -447,8 +446,7 @@ def bootstrap_tabs(
             else:
                 driver.switch_to.window(handle)
                 url = driver.current_url or default_main_url
-                if request_count > 0:
-                    pace_sleep(sleep_min, sleep_max, f"refreshing permanent {source} main tab")
+                pace_sleep(sleep_min, sleep_max, f"refreshing permanent {source} main tab")
                 print(f"\n🔄 [Step 1] Refreshing permanent {source} main tab (always kept open): {url}", flush=True)
                 driver.refresh()
                 wait_for_vsin_dom(driver)
@@ -511,8 +509,7 @@ def bootstrap_tabs(
         src_prefix = source.lower()
         picker_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.other")
 
-        if request_count > 0:
-            pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
+        pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
 
         print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
         picker_html = ""
@@ -688,7 +685,7 @@ def main():
     parser.add_argument("--port", type=int, default=int(os.environ.get("CHROME_DEBUG_PORT", 9222)), help="Chrome remote debugging port (default: 9222).")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Chrome remote debugging host (default: 127.0.0.1).")
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
-    parser.add_argument("--sleep-min", type=float, default=8.0, help="Minimum random sleep between page loads in seconds (default: 8.0).")
+    parser.add_argument("--sleep-min", type=float, default=10.0, help="Minimum random sleep between page loads in seconds (default: 10.0, floor: 10.0).")
     parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between page loads in seconds (default: 12.0).")
     parser.add_argument("--dk-min-games", type=int, default=999, help="Minimum games scheduled today to keep a DK league tab open (default: 999 = always close after seeding).")
     parser.add_argument("--circa-min-games", type=int, default=999, help="Minimum games scheduled today to keep a CIRCA league tab open (default: 999 = always close after seeding).")

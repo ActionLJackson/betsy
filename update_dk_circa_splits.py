@@ -215,18 +215,19 @@ def load_vsin_cookies(cookie_file="vsin_cookies.pkl"):
 
 
 import random
+from vsin_captcha_guard import enforce_vsin_rate_limit
 
 _LAST_VSIN_REQUEST_TIME = 0.0
-VSIN_MIN_DELAY = 8.0
+VSIN_MIN_DELAY = 10.0
 VSIN_MAX_DELAY = 12.0
 
 
 def pace_vsin_request(min_delay=VSIN_MIN_DELAY, max_delay=VSIN_MAX_DELAY):
     global _LAST_VSIN_REQUEST_TIME
-    if _LAST_VSIN_REQUEST_TIME > 0.0:
-        sleep_dur = round(random.uniform(min_delay, max_delay), 2)
-        print(f"[vsin] ⏳ Pausing {sleep_dur}s (random {min_delay}-{max_delay}s) before next request...", flush=True)
-        time.sleep(sleep_dur)
+    eff_min = max(10.0, float(min_delay or 10.0))
+    eff_max = max(eff_min, float(max_delay or 12.0))
+    sleep_dur = round(random.uniform(eff_min, eff_max), 2)
+    enforce_vsin_rate_limit(min_interval=sleep_dur, caller="update_dk_circa_splits.py")
     _LAST_VSIN_REQUEST_TIME = time.time()
 
 

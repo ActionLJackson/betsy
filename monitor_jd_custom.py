@@ -14,6 +14,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
+from vsin_captcha_guard import enforce_vsin_rate_limit
+
 REPO_DIR = Path(__file__).resolve().parent
 TARGET_URL = "https://vsin.com/nhl"
 
@@ -116,6 +118,7 @@ def get_latest_blog_url(driver):
     current_url = getattr(driver, "current_url", "") or ""
     if "betting-splits" in current_url:
         get_or_open_jd_tab(driver)
+    enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd_custom.py (vsin.com/nhl)")
     driver.get(TARGET_URL)
     try:
         # Wait for the main content wrap to load
@@ -260,6 +263,7 @@ def main():
         jd_handle = get_or_open_jd_tab(driver)
         current_url = get_latest_blog_url(driver)
         if current_url and current_url != last_url:
+            enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd_custom.py (article)")
             print(f"New blog detected: {current_url}")
             driver.get(current_url)
 

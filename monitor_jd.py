@@ -283,6 +283,7 @@ def get_latest_blog_url(driver):
     from selenium.webdriver.support import expected_conditions as EC
     from vsin_captcha_guard import (
         check_driver_for_vsin_captcha,
+        enforce_vsin_rate_limit,
         inspect_open_vsin_tabs_passively,
         is_vsin_captcha_tripped,
     )
@@ -294,6 +295,7 @@ def get_latest_blog_url(driver):
     current_url = getattr(driver, "current_url", "") or ""
     if "betting-splits" in current_url:
         get_or_open_jd_tab(driver)
+    enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (vsin.com/nhl)")
     driver.get(TARGET_URL)
     if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=TARGET_URL):
         return None
@@ -2847,10 +2849,15 @@ def main():
         jd_handle = get_or_open_jd_tab(driver)
         current_url = get_latest_blog_url(driver)
         if current_url and (current_url != last_url or args.force):
-            from vsin_captcha_guard import check_driver_for_vsin_captcha, is_vsin_captcha_tripped
+            from vsin_captcha_guard import (
+                check_driver_for_vsin_captcha,
+                enforce_vsin_rate_limit,
+                is_vsin_captcha_tripped,
+            )
             if is_vsin_captcha_tripped():
                 print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; aborting article load.")
                 return
+            enforce_vsin_rate_limit(min_interval=10.0, caller="monitor_jd.py (article)")
             print(f"New blog detected: {current_url}")
             driver.get(current_url)
             if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=current_url):

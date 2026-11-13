@@ -1727,12 +1727,20 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         captcha_tripped_in_chrome = False
         try:
             try:
-                from vsin_captcha_guard import check_driver_for_vsin_captcha, inspect_open_vsin_tabs_passively
+                from vsin_captcha_guard import (
+                    check_driver_for_vsin_captcha,
+                    enforce_vsin_rate_limit,
+                    inspect_open_vsin_tabs_passively,
+                )
                 if inspect_open_vsin_tabs_passively(driver, caller="django/sports/vsin.py"):
                     print("[vsin] 🛑 Active VSiN CAPTCHA detected on open Chrome tab; skipping propicks fetch.", flush=True)
                     return {"status": "paused_captcha", "picks_imported": 0}
             except Exception:
                 check_driver_for_vsin_captcha = None
+                enforce_vsin_rate_limit = None
+
+            if enforce_vsin_rate_limit:
+                enforce_vsin_rate_limit(min_interval=10.0, caller="django/sports/vsin.py (propicks)")
 
             print(f"[vsin] Opening isolated tab in Chrome debugger window (port {port}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")

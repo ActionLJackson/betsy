@@ -29,6 +29,8 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
 
+from vsin_captcha_guard import enforce_vsin_rate_limit
+
 REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
@@ -184,6 +186,7 @@ def attempt_login(driver, email: str, password: str):
 
 def save_and_verify_cookies(driver):
     # Navigate to active propicks to ensure all domain cookies are set
+    enforce_vsin_rate_limit(min_interval=10.0, caller="login_vsin.py (selenium)")
     print("[vsin-login] Navigating to https://data.vsin.com/propicks/active/?...")
     driver.get("https://data.vsin.com/propicks/active/?")
     time.sleep(4)
@@ -222,6 +225,7 @@ def save_and_verify_cookies(driver):
         "Cache-Control": "max-age=0",
         "Priority": "u=0, i",
     }
+    enforce_vsin_rate_limit(min_interval=10.0, caller="login_vsin.py (requests)")
     print("[vsin-login] Testing HTTP requests fast path with saved cookies...")
     res = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookie_dict, headers=headers, timeout=15)
     print(f"[vsin-login] HTTP Response Status: {res.status_code} ({len(res.content):,} bytes)")

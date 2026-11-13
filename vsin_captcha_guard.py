@@ -15,20 +15,90 @@ Rules enforced:
 
 import argparse
 from datetime import datetime
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
 TRIPWIRE_FILE = Path(os.environ.get("VSIN_CAPTCHA_TRIPWIRE_FILE", "/tmp/betsy_vsin_captcha_tripwire.json"))
+VSIN_RATE_LIMIT_LOCK_FILE = Path(tempfile.gettempdir()) / "betsy_vsin_rate_limit.lock"
+VSIN_LAST_CALL_TS_FILE = Path(tempfile.gettempdir()) / "betsy_vsin_last_call.ts"
+DEFAULT_VSIN_MIN_INTERVAL = 10.0
 ALERT_COOLDOWN_SECONDS = 3600  # Re-alert at most once per hour while tripped
 REPO_DIR = Path(__file__).resolve().parent
+
+
+def enforce_vsin_rate_limit(
+    min_interval: float = DEFAULT_VSIN_MIN_INTERVAL,
+    caller: str = "",
+    ts_file: Path = VSIN_LAST_CALL_TS_FILE,
+) -> float:
+    """
+    System-wide VSiN rate limiter (modeled after pikkit_lock.enforce_pikkit_rate_limit).
+    Guarantees at least `min_interval` seconds (minimum 10.0s floor) between any two
+    VSiN page loads, tab refreshes, splits_history.php XHRs, or HTTP requests across
+    all scripts and processes using an exclusive flock on VSIN_RATE_LIMIT_LOCK_FILE.
+    Returns the number of seconds slept.
+    """
+    min_interval = max(float(min_interval or 0), DEFAULT_VSIN_MIN_INTERVAL)
+    if min_interval <= 0:
+        return 0.0
+
+    slept = 0.0
+    lock_fd = None
+    try:
+        lock_fd = open(VSIN_RATE_LIMIT_LOCK_FILE, "a+", encoding="utf-8")
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX)
+
+        now = time.time()
+        last_ts = 0.0
+        try:
+            if ts_file.exists():
+                raw = ts_file.read_text(encoding="utf-8").strip()
+                if raw:
+                    last_ts = float(raw)
+        except Exception:
+            last_ts = 0.0
+
+        if last_ts > 0:
+            elapsed = now - last_ts
+            if 0 <= elapsed < min_interval:
+                wait_s = min_interval - elapsed
+                suffix = f" ({caller})" if caller else ""
+                print(
+                    f"  ⏳ [VSiN Rate Limit] Pausing {wait_s:.2f}s before VSiN fetch{suffix} "
+                    f"(min_interval={min_interval:.1f}s)...",
+                    flush=True,
+                )
+                time.sleep(wait_s)
+                slept = wait_s
+
+        try:
+            ts_file.write_text(f"{time.time():.6f}", encoding="utf-8")
+        except Exception:
+            pass
+    except Exception:
+        pass
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+            try:
+                lock_fd.close()
+            except Exception:
+                pass
+
+    return slept
 
 
 class VsinCaptchaDetectedError(RuntimeError):

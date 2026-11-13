@@ -15,6 +15,8 @@ import sys
 import time
 import requests
 
+from vsin_captcha_guard import enforce_vsin_rate_limit
+
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
 COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
@@ -123,6 +125,7 @@ def try_requests_fast_path(url: str, output_path: str) -> bool:
     headers = get_chrome_headers()
 
     try:
+        enforce_vsin_rate_limit(min_interval=10.0, caller="test_dk_gz_cookie (requests)")
         resp = requests.get(url, cookies=cookies, headers=headers, timeout=15)
         if resp.status_code == 200 and len(resp.content) > 100:
             text_lower = resp.text.lower()
@@ -195,6 +198,7 @@ print("[vsin-cookie] Opening a new tab for isolation...")
 driver.switch_to.new_window("tab")
 
 try:
+    enforce_vsin_rate_limit(min_interval=10.0, caller="test_dk_gz_cookie (selenium)")
     print(f"[vsin-cookie] Connecting and navigating to: {target_url}")
     driver.get(target_url)
     time.sleep(4)
@@ -210,6 +214,7 @@ try:
                         driver.add_cookie(cookie)
                     except Exception:
                         pass
+                enforce_vsin_rate_limit(min_interval=10.0, caller="test_dk_gz_cookie (cookie refresh)")
                 print("[vsin-cookie] Cookies loaded and injected. Refreshing page...")
                 driver.refresh()
                 time.sleep(4)
