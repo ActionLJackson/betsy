@@ -3,13 +3,16 @@
 nightly_system_upgrade.py
 
 Runs Betsy's daily 6:00 AM EST maintenance, OS package upgrade, and service restart:
-1. Shuts down Google Chrome (including port 9222), background scraper jobs, and
-   background Betsy services (betsy-web, betsy-slack-listener, betsy-beta) to free RAM.
+1. Kicks off active client SSH sessions, shuts down Google Chrome (including port 9222),
+   background scraper jobs, and background Betsy services (betsy-web, betsy-slack-listener,
+   betsy-beta) to free RAM and clear stale sessions.
 2. Runs `sudo apt-get update && sudo apt-get upgrade -y && sudo do-release-upgrade`.
 3. Cleans up any interrupted `.migrate` / `.distUpgrade` apt source files if a release
    upgrade aborts midway.
-4. Restarts Betsy services and restores Chrome on port 9222.
-5. Posts any errors or manual-attention notices to Slack `#betsy-knn`.
+4. Posts any errors or manual-attention notices to Slack `#betsy-knn`.
+5. If the upgrade indicates a reboot is required (`/var/run/reboot-required` or upgrade
+   output), executes `sudo reboot`; otherwise restarts Betsy services and restores Chrome
+   on port 9222.
 """
 
 import argparse
@@ -30,7 +33,9 @@ SLACK_CHANNEL = "betsy-knn"
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 LOCK_FILE = "/tmp/betsy_nightly_upgrade.lock"
-MARKER_FILE = "/tmp/betsy_daily_6am_upgrade_last_date.txt"
+# Stored in /var/tmp (and mirrored in REPO_DIR) so the daily marker survives `sudo reboot`
+MARKER_FILE = "/var/tmp/betsy_daily_6am_upgrade_last_date.txt"
+FALLBACK_MARKER_FILE = os.path.join(REPO_DIR, ".betsy_daily_6am_upgrade_last_date")
 LOG_FILE = os.path.join(REPO_DIR, "nightly_system_upgrade.log")
 
 # Dates already completed manually (prevents re-running on 2026-11-13 unless --force is passed)
