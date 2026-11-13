@@ -206,7 +206,12 @@ def fetch_event_list(session_id: str, date_str: str, sport: str, utc_hour_offset
     headers = get_pikkit_headers(session_id)
     
     sport_lower = (sport or "").lower().strip()
-    api_league = "ncaafb" if sport_lower in ("cfb", "ncaaf", "ncaafb", "college_football") else sport
+    if sport_lower in ("cfb", "ncaaf", "ncaafb", "college_football"):
+        api_league = "ncaafb"
+    elif sport_lower in ("cbb", "ncaab", "ncaam", "college_basketball"):
+        api_league = "ncaam"
+    else:
+        api_league = sport
     api_date_param = date_str
 
     # When querying football (ncaafb/nfl), Pikkit uses numerical week numbers ('1', '2', '3'...)
@@ -288,8 +293,9 @@ def extract_events_from_daily_cache(daily_file: str, sport: str):
         "cfb": ["cfb", "ncaaf", "ncaafb", "college_football", "college football", "american football"],
         "nfl": ["nfl"],
         "nba": ["nba"],
-        "ncaab": ["ncaab", "cbb", "college_basketball", "college basketball"],
-        "cbb": ["ncaab", "cbb", "college_basketball", "college basketball"],
+        "ncaab": ["ncaam", "ncaab", "cbb", "college_basketball", "college basketball"],
+        "ncaam": ["ncaam", "ncaab", "cbb", "college_basketball", "college basketball"],
+        "cbb": ["ncaam", "ncaab", "cbb", "college_basketball", "college basketball"],
         "mlb": ["mlb", "baseball"],
         "nhl": ["nhl", "hockey"],
         "wnba": ["wnba"],
@@ -616,7 +622,12 @@ def _run_league_main(args):
                 import psycopg2
                 conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
                 with conn.cursor() as cur:
-                    sport_filter = 'CFB' if args.sport.lower() in ('cfb', 'ncaafb') else args.sport
+                    if args.sport.lower() in ('cfb', 'ncaaf', 'ncaafb'):
+                        sport_filter = 'CFB'
+                    elif args.sport.lower() in ('cbb', 'ncaab', 'ncaam'):
+                        sport_filter = 'CBB'
+                    else:
+                        sport_filter = args.sport
                     cur.execute("""
                         SELECT pk_id FROM sports.data 
                         WHERE pk_id IS NOT NULL 

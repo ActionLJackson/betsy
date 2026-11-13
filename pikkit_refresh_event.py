@@ -213,7 +213,7 @@ def extract_scores_and_status(event_data, sport_code=""):
     sport_upper = (sport_code or "").upper()
     if sport_upper in ("MLB",):
         reg_periods = 9
-    elif sport_upper in ("NBA", "WNBA", "NFL", "NCAAF", "NCAAB", "CFB", "CBB"):
+    elif sport_upper in ("NBA", "WNBA", "NFL", "NCAAF", "NCAAB", "NCAAM", "NCAAW", "CFB", "CBB"):
         reg_periods = 4
     elif sport_upper in ("NHL",):
         reg_periods = 3
@@ -374,8 +374,25 @@ def extract_event_values(event_data, sport_code="", set_time=False):
     return values
 
 
+def _invert_refresh_values(values):
+    """Invert home/away directional fields on extract_event_values dict when DK home/away is reversed."""
+    if not isinstance(values, dict) or values.get("_inverted_match"):
+        return
+    values["_inverted_match"] = True
+    for k in ("tickets_spread", "cash_spread", "tickets_moneyline", "cash_moneyline"):
+        if values.get(k) is not None:
+            values[k] = 100 - int(values[k])
+    for k in ("line_spread", "movement_spread", "movement_moneyline"):
+        if values.get(k) is not None:
+            values[k] = -float(values[k])
+    values["line_moneyline"] = None
+    values["home_score"], values["away_score"] = values.get("away_score"), values.get("home_score")
+    values["home_reg_score"], values["away_reg_score"] = values.get("away_reg_score"), values.get("home_reg_score")
+
+
 def validate_matchup(row, values, translations=None):
-    sport = (row.get("sport") or "")[:3].upper()
+    from pikkit_probe_event_range import normalize_pikkit_sport, team_match_score, resolve_team_alias
+    sport = normalize_pikkit_sport(row.get("sport") or "")[:3].upper()
     if sport == "MLB":
         try:
             from mlb_team_map import normalize_mlb_team
@@ -394,11 +411,26 @@ def validate_matchup(row, values, translations=None):
     
     if away_match == row["away_team"] and home_match == row["home_team"]:
         return True
+    if away_match == row["home_team"] and home_match == row["away_team"]:
+        _invert_refresh_values(values)
+        return True
+
+    # Token-level school/team matcher (handles UConn/Connecticut, SMU/Southern Methodist, Saint Mary's/ST Marys, etc.)
+    db_a_res = resolve_team_alias(row.get("away_team"), sport, translations)
+    db_h_res = resolve_team_alias(row.get("home_team"), sport, translations)
+    pk_a_res = resolve_team_alias(values.get("away_name"), sport, translations)
+    pk_h_res = resolve_team_alias(values.get("home_name"), sport, translations)
+    if team_match_score(db_a_res, pk_a_res) > 0 and team_match_score(db_h_res, pk_h_res) > 0:
+        return True
+    if team_match_score(db_a_res, pk_h_res) > 0 and team_match_score(db_h_res, pk_a_res) > 0:
+        _invert_refresh_values(values)
+        return True
 
     # Check reversed / inverted matchup
     away_match_inv = match_team(values["away_name"], [row["home_team"]], sport, translations=translations)
     home_match_inv = match_team(values["home_name"], [row["away_team"]], sport, translations=translations)
     if away_match_inv == row["home_team"] and home_match_inv == row["away_team"]:
+        _invert_refresh_values(values)
         return True
 
     # Direct translation matching

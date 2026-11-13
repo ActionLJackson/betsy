@@ -54,8 +54,39 @@ WHERE id = %(target_id)s;
 """
 
 
+def normalize_pikkit_sport(sport):
+    sp = str(sport or '').strip().upper()
+    if sp in ('CBB', 'NCAAM', 'NCAAB', 'NCAAW', 'WCBB', 'COLLEGE-BASKETBALL', 'COLLEGE_BASKETBALL', 'COLLEGE BASKETBALL'):
+        return 'CBB'
+    if sp in ('CFB', 'NCAAF', 'NCAAFB', 'COLLEGE-FOOTBALL', 'COLLEGE_FOOTBALL', 'COLLEGE FOOTBALL'):
+        return 'CFB'
+    if sp in ('TEN', 'TENNIS'):
+        return 'TEN'
+    if sp in ('SOC', 'SOCCER', 'MLS', 'EPL', 'UCL', 'LALIGA', 'SERIEA', 'BUNDESLIGA', 'LIGUE1', 'WSOC'):
+        return 'SOC'
+    return sp
+
+
 def clean_team_tokens(s):
-    s = str(s).lower().replace('-', ' ').replace('.', ' ') + ' '
+    s = str(s).lower().replace("'", "").replace("’", "").replace('-', ' ').replace('.', ' ') + ' '
+    # First normalize Saint schools before 'st ' -> 'state ' runs
+    saint_replacements = {
+        'mt st marys': 'mount saint marys ',
+        'mount st marys': 'mount saint marys ',
+        'st marys': 'saint marys ',
+        'st johns': 'saint johns ',
+        'st josephs': 'saint josephs ',
+        'st peters': 'saint peters ',
+        'st bonaventure': 'saint bonaventure ',
+        'st thomas': 'saint thomas ',
+        'st francis': 'saint francis ',
+        'st louis': 'saint louis ',
+        'st cloud': 'saint cloud ',
+        'st leo': 'saint leo ',
+    }
+    for k, v in saint_replacements.items():
+        s = re.sub(r'\b' + re.escape(k), v, s)
+
     replacements = {
         'texas san antonio': 'utsa',
         'texas-san antonio': 'utsa',
@@ -70,6 +101,38 @@ def clean_team_tokens(s):
         'louisiana monroe': 'la monroe',
         'ul lafayette': 'la lafayette',
         'louisiana lafayette': 'la lafayette',
+        'uconn': 'connecticut ',
+        'smu': 'southern methodist ',
+        'uic': 'illinois chicago ',
+        'byu': 'brigham young ',
+        'lsu': 'louisiana state ',
+        'usc': 'southern california ',
+        'ucf': 'central florida ',
+        'vcu': 'virginia commonwealth ',
+        'tcu': 'texas christian ',
+        'uab': 'alabama birmingham ',
+        'fiu': 'florida international ',
+        'florida intl': 'florida international ',
+        'fgcu': 'florida gulf coast ',
+        'fl gulf coast': 'florida gulf coast ',
+        'liu': 'long island ',
+        'umkc': 'missouri kansas city ',
+        'unlv': 'nevada las vegas ',
+        'ipfw': 'purdue fort wayne ',
+        'pfw': 'purdue fort wayne ',
+        'fort wayne': 'purdue fort wayne ',
+        'siue': 'southern illinois edwardsville ',
+        'siu edwardsville': 'southern illinois edwardsville ',
+        'utrgv': 'texas rio grande valley ',
+        'njit': 'new jersey tech ',
+        'umbc': 'maryland baltimore county ',
+        'umass': 'massachusetts ',
+        'upenn': 'pennsylvania ',
+        'cal baptist': 'california baptist ',
+        'cbu': 'california baptist ',
+        'cal poly slo': 'cal poly ',
+        'nebraska omaha': 'omaha ',
+        'trailblazers': 'trail blazers ',
         'c ': 'central ', 'central ': 'central ',
         'e ': 'east ', 'eastern ': 'east ',
         'w ': 'west ', 'western ': 'west ',
@@ -160,7 +223,15 @@ def load_team_translations_map(db_cur):
         db_cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
         translations = {}
         for sp, raw_n, trans_n in db_cur.fetchall():
-            translations[(sp, raw_n.lower().strip())] = trans_n.strip()
+            norm_sp = normalize_pikkit_sport(sp)
+            r_low = raw_n.lower().strip()
+            t_str = trans_n.strip()
+            translations[(sp, r_low)] = t_str
+            translations[(norm_sp, r_low)] = t_str
+            if norm_sp in ('CBB', 'CFB'):
+                # Share college school translations between CBB/NCAAM and CFB
+                for c_sp in ('CBB', 'NCAAM', 'NCAAB', 'CFB', 'NCAAF', 'NCAAFB'):
+                    translations.setdefault((c_sp, r_low), t_str)
         return translations
     except Exception:
         return {}
@@ -170,7 +241,7 @@ def resolve_team_alias(name, sport='', translations=None):
     if not name:
         return ''
     s_name = str(name).strip()
-    sp = (sport or '').upper()
+    sp = normalize_pikkit_sport(sport)
     if sp == 'MLB':
         try:
             from mlb_team_map import normalize_mlb_team
@@ -180,13 +251,11 @@ def resolve_team_alias(name, sport='', translations=None):
     if s_name.upper() in MLB_MAP:
         return MLB_MAP[s_name.upper()]
     if translations:
-        key = (sp, s_name.lower())
-        if key in translations:
-            return translations[key]
-        key_any = ('', s_name.lower())
-        if key_any in translations:
-            return translations[key_any]
-    if sp in ('CFB', 'NCAAF', 'NCAAFB', 'NCA'):
+        for check_sp in (sp, (sport or '').upper(), 'CBB' if sp == 'CFB' else ('CFB' if sp == 'CBB' else ''), ''):
+            key = (check_sp, s_name.lower())
+            if key in translations:
+                return translations[key]
+    if sp in ('CFB', 'CBB', 'NCAAF', 'NCAAFB', 'NCAAM', 'NCAAB', 'NCA'):
         try:
             from cfb_team_map import CFB_CUSTOM_MAP
             s_upper = s_name.upper()
@@ -198,12 +267,34 @@ def resolve_team_alias(name, sport='', translations=None):
     return s_name
 
 
+def _invert_parsed_pikkit_orientation(parsed):
+    """Invert home/away directional fields on a parsed Pikkit dict when DK has reversed home/away."""
+    if not isinstance(parsed, dict) or parsed.get('_inverted_match'):
+        return
+    parsed['_inverted_match'] = True
+    for k in ('tickets_pk', 'cash_pk', 'tickets_pk_ml', 'cash_pk_ml'):
+        if parsed.get(k) is not None:
+            parsed[k] = 100 - int(parsed[k])
+    for k in ('close_spread_pk', 'lm_spread_change_pk', 'lm_ml_change_pk'):
+        if parsed.get(k) is not None:
+            parsed[k] = -float(parsed[k])
+    parsed['close_ml_pk'] = None
+    parsed['home_score'], parsed['away_score'] = parsed.get('away_score'), parsed.get('home_score')
+    parsed['home_reg_score'], parsed['away_reg_score'] = parsed.get('away_reg_score'), parsed.get('home_reg_score')
+
+
 def find_matching_dk_game(db_cur, parsed, translations=None):
     pk_id = parsed.get('pk_id')
     game_date = parsed.get('game_date')
     away_team = parsed.get('away_team') or ''
     home_team = parsed.get('home_team') or ''
-    sport = (parsed.get('sport') or '').upper()
+    sport = normalize_pikkit_sport(parsed.get('sport'))
+
+    if translations is None:
+        translations = load_team_translations_map(db_cur)
+
+    norm_parsed_away = resolve_team_alias(away_team, sport, translations)
+    norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
     # 1. Match by existing pk_id if already linked to an active row with dk_id
     if pk_id:
@@ -216,16 +307,16 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
         """, (pk_id,))
         row = db_cur.fetchone()
         if row and (row[3] is not None or row[0] is not None):
+            cand_away = resolve_team_alias(row[1], sport, translations)
+            cand_home = resolve_team_alias(row[2], sport, translations)
+            s_norm = team_match_score(cand_away, norm_parsed_away) + team_match_score(cand_home, norm_parsed_home)
+            s_inv = team_match_score(cand_away, norm_parsed_home) + team_match_score(cand_home, norm_parsed_away)
+            if s_inv > s_norm and team_match_score(cand_away, norm_parsed_home) > 0 and team_match_score(cand_home, norm_parsed_away) > 0:
+                _invert_parsed_pikkit_orientation(parsed)
             return row[0], row[1], row[2]
 
     if not game_date:
         return None, None, None
-
-    if translations is None:
-        translations = load_team_translations_map(db_cur)
-
-    norm_parsed_away = resolve_team_alias(away_team, sport, translations)
-    norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
     # 2. Candidate search around game_date (+/- 1 day) for games with DK, PK, Circa, SBD, or PP data
     # Order candidates: exact date first, active dk_id first, unclaimed pk_id first, closest time
@@ -252,13 +343,16 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
 
     best_cand = None
     best_score = 0
+    best_inverted = False
 
     for cand in candidates:
-        cid, c_away, c_home, c_date, c_sport, c_pk = cand[:6]
+        cid, c_away, c_home, c_date, c_sport_raw, c_pk = cand[:6]
+        c_sport = normalize_pikkit_sport(c_sport_raw)
         if sport and c_sport and sport != c_sport:
             continue
         cand_away = resolve_team_alias(c_away, c_sport or sport, translations)
         cand_home = resolve_team_alias(c_home, c_sport or sport, translations)
+
         s_away = team_match_score(cand_away, norm_parsed_away)
         s_home = team_match_score(cand_home, norm_parsed_home)
         if s_away > 0 and s_home > 0:
@@ -266,8 +360,21 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
             if total_score > best_score:
                 best_score = total_score
                 best_cand = (cid, c_away, c_home)
+                best_inverted = False
+
+        # Also check inverted home/away orientation (neutral-site CBB/CFB games)
+        s_away_inv = team_match_score(cand_away, norm_parsed_home)
+        s_home_inv = team_match_score(cand_home, norm_parsed_away)
+        if s_away_inv > 0 and s_home_inv > 0:
+            total_score_inv = s_away_inv + s_home_inv - 1
+            if total_score_inv > best_score:
+                best_score = total_score_inv
+                best_cand = (cid, c_away, c_home)
+                best_inverted = True
 
     if best_cand:
+        if best_inverted:
+            _invert_parsed_pikkit_orientation(parsed)
         return best_cand
 
     return None, None, None

@@ -176,18 +176,38 @@ def gemini_match_game(*args, **kwargs):
     return None
 
 
+def _normalize_sport_code(sport):
+    sp = (sport or '').upper().strip()
+    if sp in ('CBB', 'NCAAM', 'NCAAB', 'NCAAW', 'WCBB', 'COLLEGE_BASKETBALL', 'COLLEGE-BASKETBALL', 'COLLEGE BASKETBALL'):
+        return 'CBB'
+    if sp in ('CFB', 'NCAAF', 'NCAAFB', 'COLLEGE_FOOTBALL', 'COLLEGE-FOOTBALL', 'COLLEGE FOOTBALL'):
+        return 'CFB'
+    return sp
+
+
 def load_team_translations_map(conn):
     cur = conn.cursor()
     try:
         cur.execute("SELECT UPPER(sport), raw_name, translated_name FROM sports.team_translations;")
         translations = {}
         for sp, raw_n, trans_n in cur.fetchall():
-            translations[(sp, raw_n.lower().strip())] = trans_n.strip()
-            translations[('', raw_n.lower().strip())] = trans_n.strip()
-            if (sp, trans_n.lower().strip()) not in translations:
-                translations[(sp, trans_n.lower().strip())] = raw_n.strip()
-            if ('', trans_n.lower().strip()) not in translations:
-                translations[('', trans_n.lower().strip())] = raw_n.strip()
+            norm_sp = _normalize_sport_code(sp)
+            r_low = raw_n.lower().strip()
+            t_str = trans_n.strip()
+            t_low = t_str.lower()
+            translations[(sp, r_low)] = t_str
+            translations[(norm_sp, r_low)] = t_str
+            translations[('', r_low)] = t_str
+            if (sp, t_low) not in translations:
+                translations[(sp, t_low)] = raw_n.strip()
+            if (norm_sp, t_low) not in translations:
+                translations[(norm_sp, t_low)] = raw_n.strip()
+            if ('', t_low) not in translations:
+                translations[('', t_low)] = raw_n.strip()
+            if norm_sp in ('CBB', 'CFB'):
+                for c_sp in ('CBB', 'NCAAM', 'NCAAB', 'CFB', 'NCAAF', 'NCAAFB'):
+                    translations.setdefault((c_sp, r_low), t_str)
+                    translations.setdefault((c_sp, t_low), raw_n.strip())
         return translations
     except Exception as e:
         print(f"[load_team_translations_map] Warning: {e}")
@@ -217,7 +237,7 @@ def save_team_translation(conn, sport, raw_name, translated_name, source='agy', 
     raw_clean = raw_name.strip()
     if raw_clean in ('-', '+', '+1.5', '-1.5') or re.match(r'^[0-9.+-]+$', raw_clean):
         return
-    sp_upper = (sport or '').upper().strip()
+    sp_upper = _normalize_sport_code(sport)
     cur = conn.cursor()
     try:
         cur.execute("""
@@ -448,6 +468,14 @@ TEAM_MAPPINGS["NCAAF"] = CFB_TEAM_MAPPINGS
 TEAM_MAPPINGS["NCAAFB"] = CFB_TEAM_MAPPINGS
 TEAM_MAPPINGS["NCA"] = CFB_TEAM_MAPPINGS
 TEAM_MAPPINGS["COLLEGE FOOTBALL"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["CBB"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCAAM"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCAAB"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["NCAAW"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["WCBB"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["COLLEGE BASKETBALL"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["COLLEGE_BASKETBALL"] = CFB_TEAM_MAPPINGS
+TEAM_MAPPINGS["COLLEGE-BASKETBALL"] = CFB_TEAM_MAPPINGS
 
 
 def match_team(raw_name, candidate_teams, sport, translations=None):
@@ -461,7 +489,7 @@ def match_team(raw_name, candidate_teams, sport, translations=None):
             raw_name = f"{parts[1]} {parts[0]}"
 
     raw_name_lower = raw_name.lower().strip()
-    sp_u = (sport or '').upper()
+    sp_u = _normalize_sport_code(sport)
 
     # 0. Check team translations mapping
     if translations:

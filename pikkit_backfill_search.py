@@ -89,13 +89,21 @@ def expand_common_abbreviations(name: str) -> list[str]:
 
     variants.append(cleaned)
 
+    # Saint schools (e.g. "ST Marys", "St. Thomas", "St. Cloud State")
+    saint_expanded = re.sub(
+        r"\b(?:ST|St\.?)\s+(Marys?|Johns?|Josephs?|Peters?|Thomas|Bonaventure|Francis|Louis|Cloud|Leo)\b",
+        r"Saint \1",
+        cleaned,
+    )
+    if saint_expanded != cleaned and saint_expanded not in variants:
+        variants.append(saint_expanded)
+
     # State expansions / removals
     # e.g. "Youngstown ST" -> "Youngstown State", "Youngstown"
     # e.g. "S Dakota ST" -> "South Dakota State", "South Dakota"
     patterns = [
-        (r"\bST\b", "State"),
-        (r"\bSt\b", "State"),
-        (r"\bSt\.\b", "State"),
+        (r"\bST\b(?!\s+(?:Mary|John|Joseph|Peter|Thomas|Bonaventure|Francis|Louis|Cloud|Leo))", "State"),
+        (r"\bSt\.?\b(?!\s+(?:Mary|John|Joseph|Peter|Thomas|Bonaventure|Francis|Louis|Cloud|Leo))", "State"),
         (r"\bUniv\b", "University"),
         (r"\bE\b", "Eastern"),
         (r"\bW\b", "Western"),
@@ -132,8 +140,10 @@ def generate_search_queries(away_team: str, home_team: str, sport: str = "", tra
     1. Road team base, variants, and translations.
     2. Home team base, variants, and translations.
     """
+    from pikkit_probe_event_range import normalize_pikkit_sport, resolve_team_alias
     queries = []
     seen = set()
+    sport_norm = normalize_pikkit_sport(sport)
 
     def add_query(q: str):
         if not q:
@@ -147,36 +157,42 @@ def generate_search_queries(away_team: str, home_team: str, sport: str = "", tra
     # --- 1. Road Team Candidates ---
     for var in expand_common_abbreviations(away_team):
         add_query(var)
+    add_query(resolve_team_alias(away_team, sport_norm, translations))
 
     # Translations for road team
     if translations:
-        sport_key = (sport or "")[:3].upper()
+        sport_key = sport_norm[:3].upper()
         away_clean = clean_team_name(away_team).lower()
-        for key in ((sport_key, away_clean), ("", away_clean)):
+        for key in ((sport_norm, away_clean), (sport_key, away_clean), ("CBB", away_clean), ("CFB", away_clean), ("", away_clean)):
             if key in translations:
                 add_query(translations[key])
 
-    if (sport or "").upper() in ("CFB", "NCAAF", "NCAAFB") and CFB_CUSTOM_MAP:
-        clean_away = clean_team_name(away_team).lower()
-        if clean_away in CFB_CUSTOM_MAP:
-            add_query(CFB_CUSTOM_MAP[clean_away])
+    if sport_norm in ("CFB", "CBB") and CFB_CUSTOM_MAP:
+        clean_away = clean_team_name(away_team).upper()
+        for code, aliases in CFB_CUSTOM_MAP.items():
+            if clean_away == code or clean_away in aliases:
+                for a in aliases[:2]:
+                    add_query(a)
 
     # --- 2. Home Team Candidates ---
     for var in expand_common_abbreviations(home_team):
         add_query(var)
+    add_query(resolve_team_alias(home_team, sport_norm, translations))
 
     # Translations for home team
     if translations:
-        sport_key = (sport or "")[:3].upper()
+        sport_key = sport_norm[:3].upper()
         home_clean = clean_team_name(home_team).lower()
-        for key in ((sport_key, home_clean), ("", home_clean)):
+        for key in ((sport_norm, home_clean), (sport_key, home_clean), ("CBB", home_clean), ("CFB", home_clean), ("", home_clean)):
             if key in translations:
                 add_query(translations[key])
 
-    if (sport or "").upper() in ("CFB", "NCAAF", "NCAAFB") and CFB_CUSTOM_MAP:
-        clean_home = clean_team_name(home_team).lower()
-        if clean_home in CFB_CUSTOM_MAP:
-            add_query(CFB_CUSTOM_MAP[clean_home])
+    if sport_norm in ("CFB", "CBB") and CFB_CUSTOM_MAP:
+        clean_home = clean_team_name(home_team).upper()
+        for code, aliases in CFB_CUSTOM_MAP.items():
+            if clean_home == code or clean_home in aliases:
+                for a in aliases[:2]:
+                    add_query(a)
 
     return queries
 
@@ -236,9 +252,10 @@ def is_candidate_event_match(ev: dict, row: dict, translations: dict = None) -> 
     if not ev_home or not ev_away:
         return False
 
+    from pikkit_probe_event_range import normalize_pikkit_sport, team_match_score, resolve_team_alias
     db_away = clean_team_name(row["away_team"]).lower()
     db_home = clean_team_name(row["home_team"]).lower()
-    sport = (row.get("sport") or "")[:3].upper()
+    sport = normalize_pikkit_sport(row.get("sport") or "")[:3].upper()
 
     # Exact or translated match
     away_score = fuzz.token_set_ratio(ev_away.lower(), db_away)
@@ -253,11 +270,23 @@ def is_candidate_event_match(ev: dict, row: dict, translations: dict = None) -> 
     if away_score_inv >= 60 and home_score_inv >= 60:
         return True
 
+    # Token-level school/team matcher
+    db_a_res = resolve_team_alias(row["away_team"], sport, translations)
+    db_h_res = resolve_team_alias(row["home_team"], sport, translations)
+    ev_a_res = resolve_team_alias(ev_away, sport, translations)
+    ev_h_res = resolve_team_alias(ev_home, sport, translations)
+    if team_match_score(db_a_res, ev_a_res) > 0 and team_match_score(db_h_res, ev_h_res) > 0:
+        return True
+    if team_match_score(db_a_res, ev_h_res) > 0 and team_match_score(db_h_res, ev_a_res) > 0:
+        return True
+
     # Candidate matching via match_team
     candidates = [row["away_team"], row["home_team"]]
     matched_away = match_team(ev_away, candidates, sport, translations=translations)
     matched_home = match_team(ev_home, candidates, sport, translations=translations)
-    if matched_away == row["away_team"] and matched_home == row["home_team"]:
+    if (matched_away == row["away_team"] and matched_home == row["home_team"]) or (
+        matched_away == row["home_team"] and matched_home == row["away_team"]
+    ):
         return True
 
     return False

@@ -21,7 +21,7 @@ import psycopg2
 from pikkit_alert_helper import send_pikkit_403_slack_alert
 from importers.import_pikkit_raw_json import parse_single_pikkit_dict, DB_DSN
 from pikkit_probe_event_range import find_matching_dk_game, UPDATE_TARGET_GAME_SQL, load_team_translations_map
-from pikkit_get_league import get_pikkit_headers
+from pikkit_get_league import get_pikkit_headers, fetch_event_list
 from pikkit_lock import pikkit_lock, PikkitLockBusy, PikkitLockTimeout, enforce_pikkit_rate_limit
 from pikkit_cache import find_cached_response, save_cached_response
 
@@ -517,11 +517,55 @@ def _run_today_main(args):
         print(f"Warning: Could not connect to DB: {e}", file=sys.stderr)
 
     events_file = os.path.join(repo_dir, f"pikkit_splits/pikkit_events_{date_str}.json.gz")
+    use_list_cache = not (args.no_cache or getattr(args, "refresh_list", False))
+    allow_list_fetch = not (args.dry_run and not args.fill_online)
     all_data = load_or_fetch_event_pages(
         session_id, date_str, events_file,
-        use_cache=not (args.no_cache or getattr(args, "refresh_list", False)),
-        allow_fetch=not (args.dry_run and not args.fill_online),
+        use_cache=use_list_cache,
+        allow_fetch=allow_list_fetch,
     )
+
+    # Pikkit's /events/all endpoint frequently omits NCAAM (College Basketball) or caps it to featured games.
+    # Supplement all_data with the dedicated /league/events?league=ncaam feed during CBB season (Oct-Apr).
+    try:
+        target_month = int(date_str.split("-")[1])
+    except Exception:
+        target_month = 11
+    if target_month in (10, 11, 12, 1, 2, 3, 4) and not ({"ncaam", "ncaab", "cbb"} & ignore_sports):
+        ncaam_file = os.path.join(repo_dir, f"pikkit_splits/pikkit_events_ncaam_{date_str}.json.gz")
+        ncaam_events = None
+        if use_list_cache and os.path.exists(ncaam_file):
+            try:
+                with gzip.open(ncaam_file, "rt", encoding="utf-8") as nf:
+                    ncaam_events = json.load(nf)
+            except Exception:
+                ncaam_events = None
+        if not ncaam_events and allow_list_fetch:
+            ncaam_events = fetch_event_list(session_id, date_str, "ncaam")
+            if ncaam_events:
+                try:
+                    with gzip.open(ncaam_file, "wt", encoding="utf-8") as nf:
+                        json.dump(ncaam_events, nf)
+                except Exception:
+                    pass
+        if ncaam_events and isinstance(ncaam_events, list):
+            existing_eids = {
+                it.get("value", {}).get("_id")
+                for d in all_data if isinstance(d, dict)
+                for lg in d.get("leagues", []) if isinstance(lg, list)
+                for it in lg if isinstance(it, dict) and it.get("type") == "event"
+            }
+            extra_ncaam = [
+                it for it in ncaam_events
+                if isinstance(it, dict) and it.get("type") == "event"
+                and it.get("value", {}).get("_id") not in existing_eids
+            ]
+            if extra_ncaam:
+                all_data.append({
+                    "leagues": [
+                        [{"type": "header", "value": "NCAAM"}, *extra_ncaam]
+                    ]
+                })
 
     processed_count = 0
     enriched_count = 0
