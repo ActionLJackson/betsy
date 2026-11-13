@@ -1206,6 +1206,7 @@ def main() -> int:
         max_deficit=args.max_deficit,
         min_net_luck_swing=args.min_luck,
         dry_run=args.dry_run,
+        force_post_all=args.force_post_all,
     )
     print(f"[Betsy NBA Scanner] Scan complete. Triggered {len(alerts)} alert(s).")
     return 0

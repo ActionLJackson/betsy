@@ -460,6 +460,14 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "betsy_tennis_live_scanner.log",
         })
 
+    covers_refs_script = os.path.join(repo_dir, "update_covers_referees.py")
+    if os.path.exists(covers_refs_script):
+        primary_tasks.append({
+            "name": "Covers NBA/NFL Referee Stats & Crew Assignments Sync",
+            "cmd": [sys.executable, "-u", covers_refs_script],
+            "log": "update_covers_referees.log",
+        })
+
     print("\nRunning primary monitor tasks in parallel:")
     run_tasks_in_parallel(primary_tasks, repo_dir, env)
     print("All parallel primary monitor tasks completed.")
@@ -475,6 +483,21 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
+
+    # Parallel #ref-ai-totals & #goldmine-props alert scanners
+    for extra_script, extra_label in (
+        ("check_ref_ai_totals.py", "Parallel Covers Referee + Market/AI Totals (#ref-ai-totals)"),
+        ("check_goldmine_props.py", "50/50 AI + Pikkit Crowd Splits Prop Goldmine (#goldmine-props)"),
+    ):
+        extra_path = os.path.join(repo_dir, extra_script)
+        if os.path.exists(extra_path):
+            extra_cmd = [sys.executable, "-u", extra_path]
+            if dry_run:
+                extra_cmd.append("--dry-run")
+            try:
+                subprocess.run(extra_cmd, cwd=repo_dir, env=env, check=False)
+            except Exception as e:
+                print(f"Warning running {extra_label}: {e}")
 
     # Synchronize Splits Lake & Warm Features for games starting or finished (only if SharpAPI enabled)
     if enable_sharpapi:

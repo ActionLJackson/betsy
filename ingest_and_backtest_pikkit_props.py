@@ -526,7 +526,15 @@ def grade_pikkit_props_via_espn(conn) -> int:
             summ = f.result() or {}
             stats_by_espn[key] = parse_boxscore_player_stats(key[0], summ)
 
-    # 4. Grade all ungraded rows for matched events
+    # 4. Grade all ungraded rows for matched events (reconnect if idle connection closed during HTTP fetches)
+    if conn.closed:
+        conn = psycopg2.connect(DB_DSN)
+    else:
+        try:
+            with conn.cursor() as _chk:
+                _chk.execute("SELECT 1")
+        except Exception:
+            conn = psycopg2.connect(DB_DSN)
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
             """
@@ -920,6 +928,14 @@ def main():
             print(f"[ingest] Completed: {ing_stats}")
         if not args.skip_grade:
             grade_pikkit_props_via_espn(conn)
+        if conn.closed:
+            conn = psycopg2.connect(DB_DSN)
+        else:
+            try:
+                with conn.cursor() as _chk:
+                    _chk.execute("SELECT 1")
+            except Exception:
+                conn = psycopg2.connect(DB_DSN)
         run_goldmine_backtest(conn)
     finally:
         conn.close()

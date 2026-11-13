@@ -36,6 +36,8 @@ venv
 answer.txt
 test.txt
 *.json
+!pyrightconfig.json
+!.vscode/settings.json
 *.csv
 .last_*
 *.lock

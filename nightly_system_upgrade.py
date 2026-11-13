@@ -575,6 +575,29 @@ def verify_and_repair_venv_python(dry_run: bool = False) -> Optional[str]:
                 except Exception as exc:
                     return f"Failed repairing venv symlink `{venv_py}` -> `{sys_bin}`: `{exc}`"
             return None
+
+    # Fallback when do-release-upgrade removed the old Python minor binary entirely (e.g. 3.12 -> 3.14)
+    if os.path.isfile("/usr/bin/python3"):
+        log("Old Python minor binary removed by OS upgrade; rebuilding .venv with /usr/bin/python3 + requirements.txt...")
+        if not dry_run:
+            try:
+                for p in glob.glob(os.path.join(venv_dir, "bin", "python*")):
+                    try:
+                        if os.path.islink(p) or os.path.exists(p):
+                            os.unlink(p)
+                    except Exception:
+                        pass
+                subprocess.run(["/usr/bin/python3", "-m", "venv", venv_dir], check=True, timeout=60)
+                req_file = os.path.join(REPO_DIR, "requirements.txt")
+                pip_bin = os.path.join(venv_dir, "bin", "pip")
+                if os.path.isfile(req_file):
+                    subprocess.run([pip_bin, "install", "--upgrade", "pip"], check=False, timeout=120)
+                    subprocess.run([pip_bin, "install", "-r", req_file], check=True, timeout=600)
+                log("Successfully rebuilt .venv against new system /usr/bin/python3.")
+                return None
+            except Exception as exc:
+                return f"Failed rebuilding `.venv` after Python minor upgrade: `{exc}`"
+        return None
     return f"`.venv/bin/python3` cannot import `psycopg2` after OS upgrade; check `{venv_dir}/lib/`."
 
 

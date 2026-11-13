@@ -429,6 +429,217 @@ def fetch_prematch_favorite(
     return None, None, None
 
 
+def check_pregame_liked_tennis(
+    sports_data_id: Optional[int],
+    fav_player: str,
+    fav_side: str,
+) -> Tuple[bool, str]:
+    """
+    Checks whether Betsy liked `fav_player` pre-game (so `#betsy-live` only alerts Slack
+    when we liked the favorite beforehand and a live deficit + reasonable price exists).
+    """
+    if not sports_data_id:
+        return False, "unlinked_sports_data"
+    try:
+        import psycopg2
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname=sports user=postgres host=localhost port=5432")
+        fav_last = (_norm_player_tokens(fav_player) or [fav_player.lower()])[-1]
+        with psycopg2.connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT expert_name, pick_text, COALESCE(score, average_score, score_ai, 0)
+                    FROM temp.picks
+                    WHERE sports_data_id = %s
+                      AND prop IS NOT TRUE
+                      AND COALESCE(score, average_score, score_ai, 0) >= 6.8
+                    ORDER BY COALESCE(score, average_score, score_ai, 0) DESC
+                    """,
+                    (int(sports_data_id),),
+                )
+                for exp, ptxt, sc in cur.fetchall():
+                    if fav_last and fav_last in (ptxt or "").lower():
+                        return True, f"VSiN/AI Pre-Game Pick ({exp}: {ptxt}, Score {float(sc):.1f})"
+
+                cur.execute(
+                    """
+                    SELECT cash_circa_ml, cash_dk_ml, tickets_dk_ml
+                    FROM sports.data
+                    WHERE id = %s
+                    """,
+                    (int(sports_data_id),),
+                )
+                row = cur.fetchone()
+                if row:
+                    c_circa, c_dk, t_dk = row
+                    fav_circa = (float(c_circa) if fav_side == "home" else (100.0 - float(c_circa))) if c_circa is not None else None
+                    fav_dk_c = (float(c_dk) if fav_side == "home" else (100.0 - float(c_dk))) if c_dk is not None else None
+                    fav_dk_t = (float(t_dk) if fav_side == "home" else (100.0 - float(t_dk))) if t_dk is not None else None
+                    if fav_circa is not None and fav_circa >= 65.0:
+                        return True, f"Circa Pre-Game Sharp ML ({fav_circa:.0f}% Cash)"
+                    if fav_dk_c is not None and fav_dk_t is not None and fav_dk_c >= 65.0 and (fav_dk_c - fav_dk_t) >= 15.0:
+                        return True, f"DK Pre-Game Sharp ML Gap ({fav_dk_c:.0f}% Cash vs {fav_dk_t:.0f}% Tix)"
+    except Exception:
+        pass
+    return False, "no_pregame_like"
+
+
+def record_tennis_set_telemetry(
+    event_id: int,
+    sports_data_id: Optional[int],
+    tourney_name: str,
+    fav_name: str,
+    dog_name: str,
+    fav_pre_dec: Optional[float],
+    fav_s1: int,
+    dog_s1: int,
+    fav_s2: int,
+    dog_s2: int,
+    fav_s3: int,
+    dog_s3: int,
+    serve_stats: Dict[str, Dict[str, Any]],
+    power_pbp: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Persists longitudinal serve-speed and momentum telemetry in `sports.tennis_set_telemetry`:
+      - Tracks `s1_early_1st_speed_kmh` (captured during games 1..6 of Set 1) vs `s1_final_1st_speed_kmh`
+        to compute `s1_end_speed_decline_kmh` (severe drop <= -6 km/h at end of Set 1 flags fatigue/injury).
+      - Tracks `s2_1st_speed_kmh` vs `s1_final_1st_speed_kmh` (`s2_speed_decline_kmh`) during a Set 2 tank:
+        only a minor decline (-4.5..+4.0 km/h) during a lopsided Set 2 loss indicates Favorite is healthy
+        and conserving energy (`ready_to_fire_set3 = TRUE`).
+    """
+    summary = {
+        "s1_end_speed_decline_kmh": None,
+        "s2_speed_decline_kmh": None,
+        "s1_fatigue_flag": False,
+        "ready_to_fire_set3": False,
+    }
+    s1_serve = serve_stats.get("1ST") or serve_stats.get("ALL") or {}
+    s2_serve = serve_stats.get("2ND") or {}
+    s1_speed = s1_serve.get("first_serve_speed_kmh")
+    s2_speed = s2_serve.get("first_serve_speed_kmh")
+    s1_2nd_speed = s1_serve.get("second_serve_speed_kmh")
+    s2_2nd_speed = s2_serve.get("second_serve_speed_kmh")
+    s1_1st_won = float(s1_serve.get("first_serve_won_pct") or 0.0)
+    s2_1st_won = float(s2_serve.get("first_serve_won_pct") or 0.0)
+    late_s1_power = float(power_pbp.get("late_s1_power") or 0.0)
+    late_s2_power = float(power_pbp.get("late_s2_power") or 0.0)
+    late_s2_pts = float(power_pbp.get("late_s2_pts_per_game") or 6.0)
+
+    is_early_s1 = (fav_s1 + dog_s1) <= 6 and (fav_s2 + dog_s2) == 0
+    is_s1_done_or_late = (fav_s1 + dog_s1) >= 8 or (fav_s2 + dog_s2) > 0
+    won_s1_convincingly = fav_s1 >= 6 and (fav_s1 - dog_s1) >= 2
+    in_s2_tank = won_s1_convincingly and dog_s2 >= 4 and (dog_s2 - fav_s2) >= 3
+
+    try:
+        import psycopg2
+        dsn = os.environ.get("SPORTS_DB_DSN", "dbname=sports user=postgres host=localhost port=5432")
+        with psycopg2.connect(dsn) as conn:
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sports.tennis_set_telemetry (
+                        sofascore_event_id BIGINT PRIMARY KEY,
+                        sports_data_id INTEGER,
+                        tournament TEXT,
+                        fav_player TEXT,
+                        dog_player TEXT,
+                        fav_pre_odds_dec DOUBLE PRECISION,
+                        score_snapshot TEXT,
+                        s1_early_1st_speed_kmh DOUBLE PRECISION,
+                        s1_final_1st_speed_kmh DOUBLE PRECISION,
+                        s1_end_speed_decline_kmh DOUBLE PRECISION,
+                        s2_1st_speed_kmh DOUBLE PRECISION,
+                        s2_speed_decline_kmh DOUBLE PRECISION,
+                        s1_2nd_speed_kmh DOUBLE PRECISION,
+                        s2_2nd_speed_kmh DOUBLE PRECISION,
+                        s1_1st_won_pct DOUBLE PRECISION,
+                        s2_1st_won_pct DOUBLE PRECISION,
+                        late_s1_power DOUBLE PRECISION,
+                        late_s2_power DOUBLE PRECISION,
+                        late_s2_pts_per_game DOUBLE PRECISION,
+                        s1_fatigue_flag BOOLEAN DEFAULT FALSE,
+                        ready_to_fire_set3 BOOLEAN DEFAULT FALSE,
+                        updated_at TIMESTAMPTZ DEFAULT NOW()
+                    )
+                    """
+                )
+                cur.execute(
+                    "SELECT s1_early_1st_speed_kmh FROM sports.tennis_set_telemetry WHERE sofascore_event_id = %s",
+                    (int(event_id),),
+                )
+                prev = cur.fetchone()
+                early_speed = prev[0] if (prev and prev[0] is not None) else (s1_speed if is_early_s1 else None)
+                final_s1_speed = s1_speed if is_s1_done_or_late else None
+
+                s1_decline = None
+                if early_speed is not None and final_s1_speed is not None:
+                    s1_decline = round(float(final_s1_speed) - float(early_speed), 1)
+                s2_decline = None
+                if s1_speed is not None and s2_speed is not None:
+                    s2_decline = round(float(s2_speed) - float(s1_speed), 1)
+
+                s1_fatigue = bool(s1_decline is not None and s1_decline <= -6.0)
+                ready_set3 = bool(
+                    in_s2_tank
+                    and not s1_fatigue
+                    and (s2_decline is None or s2_decline >= -4.5)
+                    and (s1_1st_won >= 70.0)
+                    and (late_s2_pts <= 5.5)
+                )
+
+                summary["s1_end_speed_decline_kmh"] = s1_decline
+                summary["s2_speed_decline_kmh"] = s2_decline
+                summary["s1_fatigue_flag"] = s1_fatigue
+                summary["ready_to_fire_set3"] = ready_set3
+
+                score_snap = f"{fav_s1}-{dog_s1}, {fav_s2}-{dog_s2}, {fav_s3}-{dog_s3}"
+                cur.execute(
+                    """
+                    INSERT INTO sports.tennis_set_telemetry (
+                        sofascore_event_id, sports_data_id, tournament, fav_player, dog_player,
+                        fav_pre_odds_dec, score_snapshot,
+                        s1_early_1st_speed_kmh, s1_final_1st_speed_kmh, s1_end_speed_decline_kmh,
+                        s2_1st_speed_kmh, s2_speed_decline_kmh, s1_2nd_speed_kmh, s2_2nd_speed_kmh,
+                        s1_1st_won_pct, s2_1st_won_pct, late_s1_power, late_s2_power, late_s2_pts_per_game,
+                        s1_fatigue_flag, ready_to_fire_set3, updated_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()
+                    )
+                    ON CONFLICT (sofascore_event_id) DO UPDATE SET
+                        sports_data_id = COALESCE(EXCLUDED.sports_data_id, sports.tennis_set_telemetry.sports_data_id),
+                        score_snapshot = EXCLUDED.score_snapshot,
+                        s1_early_1st_speed_kmh = COALESCE(sports.tennis_set_telemetry.s1_early_1st_speed_kmh, EXCLUDED.s1_early_1st_speed_kmh),
+                        s1_final_1st_speed_kmh = COALESCE(EXCLUDED.s1_final_1st_speed_kmh, sports.tennis_set_telemetry.s1_final_1st_speed_kmh),
+                        s1_end_speed_decline_kmh = COALESCE(EXCLUDED.s1_end_speed_decline_kmh, sports.tennis_set_telemetry.s1_end_speed_decline_kmh),
+                        s2_1st_speed_kmh = COALESCE(EXCLUDED.s2_1st_speed_kmh, sports.tennis_set_telemetry.s2_1st_speed_kmh),
+                        s2_speed_decline_kmh = COALESCE(EXCLUDED.s2_speed_decline_kmh, sports.tennis_set_telemetry.s2_speed_decline_kmh),
+                        s1_2nd_speed_kmh = COALESCE(EXCLUDED.s1_2nd_speed_kmh, sports.tennis_set_telemetry.s1_2nd_speed_kmh),
+                        s2_2nd_speed_kmh = COALESCE(EXCLUDED.s2_2nd_speed_kmh, sports.tennis_set_telemetry.s2_2nd_speed_kmh),
+                        s1_1st_won_pct = GREATEST(COALESCE(sports.tennis_set_telemetry.s1_1st_won_pct, 0), COALESCE(EXCLUDED.s1_1st_won_pct, 0)),
+                        s2_1st_won_pct = EXCLUDED.s2_1st_won_pct,
+                        late_s1_power = EXCLUDED.late_s1_power,
+                        late_s2_power = EXCLUDED.late_s2_power,
+                        late_s2_pts_per_game = EXCLUDED.late_s2_pts_per_game,
+                        s1_fatigue_flag = EXCLUDED.s1_fatigue_flag,
+                        ready_to_fire_set3 = EXCLUDED.ready_to_fire_set3,
+                        updated_at = NOW()
+                    """,
+                    (
+                        int(event_id), sports_data_id, tourney_name, fav_name, dog_name,
+                        fav_pre_dec, score_snap,
+                        early_speed, final_s1_speed, s1_decline,
+                        s2_speed, s2_decline, s1_2nd_speed, s2_2nd_speed,
+                        s1_1st_won, s2_1st_won, late_s1_power, late_s2_power, late_s2_pts,
+                        s1_fatigue, ready_set3,
+                    ),
+                )
+    except Exception:
+        pass
+    return summary
+
+
 def scan_live_tennis_for_betsy(
     max_fav_pre_odds: float = 1.68,  # ~ -150 American or better
     dry_run: bool = False,
@@ -485,6 +696,29 @@ def scan_live_tennis_for_betsy(
         board_home = db_row["home_team"] if db_row else h_name
         board_away = db_row["away_team"] if db_row else a_name
         fav_side = ("away" if is_inverted else "home") if fav_is_home else ("home" if is_inverted else "away")
+        sports_data_id = db_row["sports_data_id"] if db_row else None
+        pregame_liked, pregame_reason = check_pregame_liked_tennis(sports_data_id, fav_name, fav_side)
+
+        # Always sample live serve-speed & momentum telemetry so we capture early-Set-1 vs end-of-Set-1
+        # serve speed declines and Set-2 minor-decline tank resets in `sports.tennis_set_telemetry`.
+        power_pbp = fetch_tennis_power_and_pbp(event_id, fav_is_home)
+        serve_stats = fetch_period_serve_telemetry(event_id, fav_is_home)
+        telem_db = record_tennis_set_telemetry(
+            event_id=int(event_id),
+            sports_data_id=sports_data_id,
+            tourney_name=tourney_name,
+            fav_name=fav_name,
+            dog_name=dog_name,
+            fav_pre_dec=fav_pre_dec,
+            fav_s1=fav_s1,
+            dog_s1=dog_s1,
+            fav_s2=fav_s2,
+            dog_s2=dog_s2,
+            fav_s3=fav_s3,
+            dog_s3=dog_s3,
+            serve_stats=serve_stats,
+            power_pbp=power_pbp,
+        )
 
         # =====================================================================
         # SIGNAL 1: 0-1 FAVORITE "SIGNS OF LIFE" (Set 1 -> Set 2 Break / Early Set 2)
@@ -495,9 +729,7 @@ def scan_live_tennis_for_betsy(
             and (fav_s2 + dog_s2) <= 2
             and (fav_s3 + dog_s3) == 0
         )
-        if is_down_0_1_break and f"{event_id}_LWW" not in state:
-            power_pbp = fetch_tennis_power_and_pbp(event_id, fav_is_home)
-            serve_stats = fetch_period_serve_telemetry(event_id, fav_is_home)
+        if is_down_0_1_break and f"{event_id}_LWW" not in state and not telem_db.get("s1_fatigue_flag"):
             s1_serve = serve_stats.get("1ST") or serve_stats.get("ALL") or {}
             s2_serve = serve_stats.get("2ND") or {}
 
@@ -509,6 +741,7 @@ def scan_live_tennis_for_betsy(
             s1_1st_in = float(s1_serve.get("first_serve_in_pct") or 0.0)
             s1_speed = s1_serve.get("first_serve_speed_kmh")
             s2_speed = s2_serve.get("first_serve_speed_kmh")
+            s1_decline = telem_db.get("s1_end_speed_decline_kmh")
 
             # Gate A: Late-Set-1 Momentum Surge or Extended Deuce Pressure
             has_signs_of_life = (
@@ -516,25 +749,30 @@ def scan_live_tennis_for_betsy(
                 or (late_s1_power - early_s1_power) >= 18.0
                 or late_s1_pts >= 7.5
             )
-            # Gate B: Serve Velocity & Hold Health Intact
+            # Gate B: Serve Velocity & Hold Health Intact (reject if late-S1 serve speed dropped >= 6 km/h)
             serve_intact = (s1_1st_won >= 66.0) or (s1_1st_won == 0.0 and s1_1st_in >= 58.0)
             speed_healthy = True
             if s1_speed is not None and s2_speed is not None:
                 speed_healthy = (s2_speed - s1_speed) >= -5.0
+            if s1_decline is not None and s1_decline <= -6.0:
+                speed_healthy = False
 
             if has_signs_of_life and serve_intact and speed_healthy:
                 bov = resolve_bovada_live_link("tennis", fav_name, dog_name, market_type="moneyline", stake_usd=250)
-                speed_str = f" | 1st Serve Speed: {s1_speed:.0f} km/h" if s1_speed else ""
+                s1_dec_tag = f" (End-S1 Δ {s1_decline:+.1f} km/h)" if s1_decline is not None else ""
+                speed_str = f" | 1st Serve Speed: {s1_speed:.0f} km/h{s1_dec_tag}" if s1_speed else ""
                 telemetry_str = (
                     f"Late-S1 Power: {late_s1_power:+.1f} (Early S1: {early_s1_power:+.1f}, Surge: {late_s1_power - early_s1_power:+.1f}) | "
                     f"Late-S1 Pressure: {late_s1_pts:.1f} pts/game | "
                     f"S1 1st-Serve Won: {s1_1st_won:.1f}%{speed_str}"
                 )
+                live_am = bov.get("live_american_odds")
+                reasonable_price = (live_am is None) or (-220 <= float(live_am) <= 260)
                 alert_obj = {
                     "type": "LWW_SIGNS_OF_LIFE",
                     "alert_code": "TEN_SIGNS_OF_LIFE",
                     "event_id": event_id,
-                    "sports_data_id": db_row["sports_data_id"] if db_row else None,
+                    "sports_data_id": sports_data_id,
                     "rot": db_row["rot"] if db_row else None,
                     "game_date": db_row["game_date"] if db_row else None,
                     "tournament": tourney_name,
@@ -548,8 +786,11 @@ def scan_live_tennis_for_betsy(
                     "fav_pre_ml": fav_pre_am,
                     "score": f"{fav_name} trailing {fav_s1}-{dog_s1}, {fav_s2}-{dog_s2} ({status_desc or 'Set 2'})",
                     "telemetry": telemetry_str,
-                    "bovada_live_odds": bov.get("live_american_odds"),
+                    "bovada_live_odds": live_am,
                     "bovada_url": bov["deep_link"],
+                    "pregame_liked": pregame_liked,
+                    "pregame_reason": pregame_reason,
+                    "reasonable_live_price": reasonable_price,
                     "recommendation": f"BET {fav_name} LIVE ML ($250 Auto-Cart)",
                 }
                 alerts.append(alert_obj)
@@ -565,9 +806,7 @@ def scan_live_tennis_for_betsy(
             and (fav_s3 + dog_s3) <= 1
         )
 
-        if won_s1_convincingly and in_s2_tank_window and f"{event_id}_WLW" not in state:
-            power_pbp = fetch_tennis_power_and_pbp(event_id, fav_is_home)
-            serve_stats = fetch_period_serve_telemetry(event_id, fav_is_home)
+        if won_s1_convincingly and in_s2_tank_window and f"{event_id}_WLW" not in state and not telem_db.get("s1_fatigue_flag"):
             s1_serve = serve_stats.get("1ST") or {}
             s2_serve = serve_stats.get("2ND") or {}
 
@@ -584,21 +823,21 @@ def scan_live_tennis_for_betsy(
             # 1. Dominant Set 1 server
             dominant_s1_server = (s1_1st_won >= 72.0) or (s1_aces >= 4)
 
-            # 2. Swing Speed & Effort Bifurcation (True Tank vs. Injury)
+            # 2. Swing Speed & Effort Bifurcation (Minor S2 speed decline during tanked set = Ready to Fire Set 3!)
             speed_healthy = True
             speed_delta_str = "Radar N/A (Hold/PBP Verified)"
             second_serve_bomb_tag = ""
             if s1_speed is not None and s2_speed is not None:
                 speed_delta = s2_speed - s1_speed
-                speed_healthy = speed_delta >= -5.0  # Reject if 1st serve dropped > 5 km/h (injury)
-                speed_delta_str = f"{s2_speed:.0f} km/h vs S1 {s1_speed:.0f} km/h ({speed_delta:+.1f} km/h)"
+                speed_healthy = speed_delta >= -4.5  # Minor decline only; reject >= 5 km/h drop (injury/exhaustion)
+                speed_delta_str = f"{s2_speed:.0f} km/h vs S1 {s1_speed:.0f} km/h ({speed_delta:+.1f} km/h — Ready for S3)"
             if s1_2nd_speed is not None and s2_2nd_speed is not None and (s2_2nd_speed - s1_2nd_speed) >= 6.0:
                 second_serve_bomb_tag = f" | 2nd-Serve Bomb: +{s2_2nd_speed - s1_2nd_speed:.0f} km/h"
 
             # 3. Quick Set 2 tank games (<= 5.3 pts/game) + negative power bars
             is_strategic_tank = (late_s2_pts <= 5.3) and (late_s2_power <= -25.0)
 
-            # Check if Set 2 score locks Favorite to serve first in Set 3 (e.g. 1-5 or 2-5 or total games in S2 odd before final hold)
+            # Check if Set 2 score locks Favorite to serve first in Set 3
             serve_order_lock = (fav_s2, dog_s2) in ((1, 4), (1, 5), (2, 5), (1, 6), (2, 6))
             lock_tag = " | S3 Serve-First Lock (+3.9% Edge)" if serve_order_lock else ""
 
@@ -609,11 +848,13 @@ def scan_live_tennis_for_betsy(
                     f"1st-Serve Speed: {speed_delta_str}{second_serve_bomb_tag} | "
                     f"Late-S2 Pace: {late_s2_pts:.1f} pts/game (Power: {late_s2_power:+.1f}){lock_tag}"
                 )
+                live_am = bov.get("live_american_odds")
+                reasonable_price = (live_am is None) or (-220 <= float(live_am) <= 260)
                 alert_obj = {
                     "type": "WLW_UNBREAKABLE_TANK",
                     "alert_code": "TEN_WLW_TANK",
                     "event_id": event_id,
-                    "sports_data_id": db_row["sports_data_id"] if db_row else None,
+                    "sports_data_id": sports_data_id,
                     "rot": db_row["rot"] if db_row else None,
                     "game_date": db_row["game_date"] if db_row else None,
                     "tournament": tourney_name,
@@ -627,8 +868,11 @@ def scan_live_tennis_for_betsy(
                     "fav_pre_ml": fav_pre_am,
                     "score": f"{fav_name} won S1 {fav_s1}-{dog_s1}, trailing S2 {fav_s2}-{dog_s2} ({status_desc or 'Set 2'})",
                     "telemetry": telemetry_str,
-                    "bovada_live_odds": bov.get("live_american_odds"),
+                    "bovada_live_odds": live_am,
                     "bovada_url": bov["deep_link"],
+                    "pregame_liked": pregame_liked,
+                    "pregame_reason": pregame_reason,
+                    "reasonable_live_price": reasonable_price,
                     "recommendation": f"BET {fav_name} LIVE ML FOR SET 3 RESET ($250 Auto-Cart)",
                 }
                 alerts.append(alert_obj)
@@ -836,17 +1080,29 @@ def run_tennis_live_scanner_checks(
     channel: str = "betsy-live",
     max_fav_pre_odds: float = 1.68,
     dry_run: bool = False,
+    force_post_all: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Runs during the `run_all.py` / `update_live_scores.py` cycle and posts any qualifying
-    SofaScore-verified Tennis Live Edge alerts to `#betsy-live`.
+    Runs during the `run_all.py` / `update_live_scores.py` cycle.
+    Per active #betsy-live gate: logs all triggered telemetry alerts for informational/DB tracking,
+    and posts to `#betsy-live` ONLY when we liked the favorite pre-game and live pricing is reasonable
+    (or `force_post_all=True`).
     """
     alerts = scan_live_tennis_for_betsy(max_fav_pre_odds=max_fav_pre_odds, dry_run=dry_run)
     for a in alerts:
         msg = format_tennis_live_alert_message(a)
-        print(f"\n{msg}\n")
-        ok = send_tennis_slack_alert(msg, channel=channel, dry_run=dry_run)
-        if ok and not dry_run and a.get("sports_data_id"):
+        should_post = force_post_all or (bool(a.get("pregame_liked")) and bool(a.get("reasonable_live_price", True)))
+        ok = False
+        if should_post:
+            print(f"\n[POSTING TENNIS LIVE EDGE — {a.get('pregame_reason')}]\n{msg}\n")
+            ok = send_tennis_slack_alert(msg, channel=channel, dry_run=dry_run)
+        else:
+            print(
+                f"[Betsy Tennis Scanner] Logged informational edge for {a.get('matchup')} "
+                f"(Slack paused: pregame_liked={a.get('pregame_liked')} [{a.get('pregame_reason')}], "
+                f"reasonable_price={a.get('reasonable_live_price')})."
+            )
+        if not dry_run and a.get("sports_data_id"):
             try:
                 import psycopg2
                 from update_live_scores import record_live_opportunity_alert_sent
@@ -860,7 +1116,7 @@ def run_tennis_live_scanner_checks(
                         away=a.get("away_team") or "",
                         home=a.get("home_team") or "",
                         fav_team=a.get("fav_player") or "",
-                        details=msg,
+                        details=msg if ok else f"[INFO ONLY] {msg}",
                     )
             except Exception:
                 pass
@@ -873,6 +1129,7 @@ def main() -> int:
     )
     parser.add_argument("--channel", default="betsy-live", help="Slack channel for alerts (default: betsy-live).")
     parser.add_argument("--max-fav-odds", type=float, default=1.68, help="Max pre-match decimal odds for favorite (default: 1.68 / -150 ML).")
+    parser.add_argument("--force-post-all", action="store_true", help="Post all triggered edges to Slack even if not pregame-liked.")
     parser.add_argument("--dry-run", action="store_true", help="Run without saving state or sending live Slack alerts.")
     parser.add_argument("--send-mock", action="store_true", help="Format and test both LWW and WLW Tennis Live Edge alerts.")
     parser.add_argument("--audit-event-id", type=int, default=None, help="Audit a specific SofaScore Tennis event_id.")
@@ -899,6 +1156,7 @@ def main() -> int:
         channel=args.channel,
         max_fav_pre_odds=args.max_fav_odds,
         dry_run=args.dry_run,
+        force_post_all=args.force_post_all,
     )
     print(f"[Betsy Tennis Scanner] Scan complete. Triggered {len(alerts)} alert(s).")
     return 0
