@@ -954,17 +954,19 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             print(f"  [LINK Circa] #{db_id} ({db_sport}) {db_away} @ {db_home} (sharpapi_id: {eid})")
 
         elif book == "betmgm":
-            query = """
+            from kickoff_cutoff import kicked_off_sql
+            _mgm_ko = kicked_off_sql(alias="sports.data")
+            query = f"""
                 UPDATE sports.data
-                SET tickets_mgm = COALESCE(%s, tickets_mgm),
-                    cash_mgm = COALESCE(%s, cash_mgm),
-                    tickets_mgm_ml = COALESCE(%s, tickets_mgm_ml),
-                    cash_mgm_ml = COALESCE(%s, cash_mgm_ml),
-                    tickets_mgm_t = COALESCE(%s, tickets_mgm_t),
-                    cash_mgm_t = COALESCE(%s, cash_mgm_t),
-                    line_spread_mgm = COALESCE(%s, line_spread_mgm),
-                    line_moneyline_mgm = COALESCE(%s, line_moneyline_mgm),
-                    line_total_mgm = COALESCE(%s, line_total_mgm),
+                SET tickets_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm) ELSE tickets_mgm END,
+                    cash_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm) ELSE cash_mgm END,
+                    tickets_mgm_ml = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm_ml) ELSE tickets_mgm_ml END,
+                    cash_mgm_ml = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm_ml) ELSE cash_mgm_ml END,
+                    tickets_mgm_t = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm_t) ELSE tickets_mgm_t END,
+                    cash_mgm_t = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm_t) ELSE cash_mgm_t END,
+                    line_spread_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_spread_mgm) ELSE line_spread_mgm END,
+                    line_moneyline_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_moneyline_mgm) ELSE line_moneyline_mgm END,
+                    line_total_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_total_mgm) ELSE line_total_mgm END,
                     sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;

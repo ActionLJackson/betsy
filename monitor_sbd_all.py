@@ -53,7 +53,15 @@ TEAM_CODE_MAPPING = {
     "WSH": "WAS",
 }
 
-UPDATE_GAME_SQL = """
+from kickoff_cutoff import PREGAME_STATUSES, freeze_split_col_sql, is_kicked_off_py
+
+_SBD_SP_TIX_EXPR = "CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END"
+_SBD_SP_CASH_EXPR = "CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END"
+_SBD_ML_TIX_EXPR = "CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END"
+_SBD_ML_CASH_EXPR = "CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END"
+_SBD_ARCHIVE_COND = "%(from_saved_file)s IS TRUE AND %(is_pregame)s IS TRUE"
+
+UPDATE_GAME_SQL = f"""
 WITH candidate AS (
     SELECT id,
            CASE WHEN (UPPER(away_team) = ANY(%(home_team_aliases)s) OR UPPER(away_team) = %(home_team)s)
@@ -86,30 +94,12 @@ WITH candidate AS (
     )
 )
 UPDATE sports.data AS target
-SET tickets_sbd = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd, CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END)
-        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_spread)s IS NOT NULL THEN (100.0 - %(tickets_spread)s) ELSE %(tickets_spread)s END, target.tickets_sbd)
-    END,
-    cash_sbd = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd, CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END)
-        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(cash_spread)s IS NOT NULL THEN (100.0 - %(cash_spread)s) ELSE %(cash_spread)s END, target.cash_sbd)
-    END,
-    tickets_sbd_t = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd_t, %(tickets_total)s)
-        ELSE COALESCE(%(tickets_total)s, target.tickets_sbd_t)
-    END,
-    cash_sbd_t = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd_t, %(cash_total)s)
-        ELSE COALESCE(%(cash_total)s, target.cash_sbd_t)
-    END,
-    tickets_sbd_ml = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.tickets_sbd_ml, CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END)
-        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(tickets_moneyline)s IS NOT NULL THEN (100.0 - %(tickets_moneyline)s) ELSE %(tickets_moneyline)s END, target.tickets_sbd_ml)
-    END,
-    cash_sbd_ml = CASE
-        WHEN target.is_final IS TRUE THEN COALESCE(target.cash_sbd_ml, CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END)
-        ELSE COALESCE(CASE WHEN candidate.is_inverted AND %(cash_moneyline)s IS NOT NULL THEN (100.0 - %(cash_moneyline)s) ELSE %(cash_moneyline)s END, target.cash_sbd_ml)
-    END,
+SET tickets_sbd = {freeze_split_col_sql("tickets_sbd", _SBD_SP_TIX_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+    cash_sbd = {freeze_split_col_sql("cash_sbd", _SBD_SP_CASH_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+    tickets_sbd_t = {freeze_split_col_sql("tickets_sbd_t", "%(tickets_total)s", alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+    cash_sbd_t = {freeze_split_col_sql("cash_sbd_t", "%(cash_total)s", alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+    tickets_sbd_ml = {freeze_split_col_sql("tickets_sbd_ml", _SBD_ML_TIX_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
+    cash_sbd_ml = {freeze_split_col_sql("cash_sbd_ml", _SBD_ML_CASH_EXPR, alias="target", new_date_expr="%(game_time)s", pregame_cond="%(is_pregame)s IS TRUE", archive_backfill_cond=_SBD_ARCHIVE_COND)},
     sbd_id = COALESCE(%(sbd_id)s, target.sbd_id),
     date = CASE
         WHEN (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
@@ -473,6 +463,12 @@ def event_values(match, within_minutes=300, sport="", translations=None, ignore_
     ):
         return None
 
+    sbd_status = str(match.get("status") or "").strip().lower()
+    is_pregame = bool(
+        sbd_status in PREGAME_STATUSES
+        and not is_kicked_off_py(game_time, status=sbd_status)
+    )
+
     return {
         "sbd_id": str(sbd_id) if sbd_id else None,
         "away_team": away_code,
@@ -492,6 +488,7 @@ def event_values(match, within_minutes=300, sport="", translations=None, ignore_
         "lookback_days": lookback_days,
         "ignore_time_window": ignore_time_window,
         "from_saved_file": False,
+        "is_pregame": is_pregame,
     }
 
 
@@ -508,6 +505,9 @@ def fetch_matches(url, timeout):
 def save_response_gz(values):
     raw_match = values.get("raw_match")
     if not raw_match:
+        return
+    # Never overwrite an existing pre-game SBD snapshot once a game has kicked off
+    if not values.get("is_pregame", True):
         return
     sbd_id = values.get("sbd_id") or ""
     clean_id = sbd_id.replace("sr:match:", "").replace(":", "_")
@@ -581,6 +581,16 @@ def load_saved_sbd_matches(
             if vals:
                 vals["within_minutes"] = within_minutes
                 vals["from_saved_file"] = True
+                saved_status = str(raw_match.get("status") or "").strip().lower()
+                try:
+                    file_mtime_et = datetime.fromtimestamp(os.path.getmtime(path), tz=EASTERN).replace(tzinfo=None)
+                    saved_before_kickoff = (
+                        vals["game_time"].time() == datetime.min.time()
+                        or file_mtime_et <= vals["game_time"]
+                    )
+                except Exception:
+                    saved_before_kickoff = False
+                vals["is_pregame"] = bool(saved_status in PREGAME_STATUSES and saved_before_kickoff)
                 restored.append(vals)
         except Exception:
             continue

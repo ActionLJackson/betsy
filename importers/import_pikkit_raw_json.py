@@ -273,13 +273,16 @@ def parse_single_pikkit_dict(d):
     is_final = status in ('closed', 'finished', 'final', 'completed')
     is_pregame_status = status in ('open', 'scheduled', 'notstarted', 'not_started', 'pre_match', '')
     pregame_snap = d.get('_pregame_snapshot') if isinstance(d.get('_pregame_snapshot'), dict) else None
-    is_pregame_splits = bool(is_pregame_status or pregame_snap)
+    has_pregame_snapshot = bool(pregame_snap and isinstance(pregame_snap.get('community'), dict))
+    from kickoff_cutoff import is_kicked_off_py
+    kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final)
+    is_pregame_splits = bool((is_pregame_status and not kicked_off_now) or has_pregame_snapshot)
 
     # Community splits — freeze at kickoff (never use live/final in-play handle unless preserved in _pregame_snapshot)
-    if is_pregame_status:
+    if is_pregame_status and not kicked_off_now:
         comm = d.get('community') if isinstance(d.get('community'), dict) else {}
         lm_source_dict = d
-    elif pregame_snap and isinstance(pregame_snap.get('community'), dict):
+    elif has_pregame_snapshot:
         comm = pregame_snap['community']
         lm_source_dict = {
             'info': info,
@@ -409,6 +412,7 @@ def parse_single_pikkit_dict(d):
         'lm_total_change_pk': lm_tot,
         'lm_ml_change_pk': lm_ml,
         'is_pregame_splits': is_pregame_splits,
+        'has_pregame_snapshot': has_pregame_snapshot,
     }
 
 

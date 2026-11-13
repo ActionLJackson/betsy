@@ -52,6 +52,12 @@ from update_dk_circa_browser import (
     is_vsin_paused,
     parse_tab_splits,
 )
+from vsin_captcha_guard import (
+    VsinCaptchaDetectedError,
+    check_driver_for_vsin_captcha,
+    inspect_open_vsin_tabs_passively,
+    is_vsin_captcha_tripped,
+)
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
@@ -184,6 +190,8 @@ def wait_for_vsin_dom(driver, timeout: int = 15):
     except Exception:
         pass
     time.sleep(1.5)
+    if check_driver_for_vsin_captcha(driver, caller="bootstrap_dk_circa_tabs.py"):
+        raise VsinCaptchaDetectedError("VSiN CAPTCHA challenge detected during tab bootstrap")
 
 
 def save_html_snapshots(html: str, gz_path: str, html_path: str = None, todays_path: Path = None, dry_run: bool = False):
@@ -326,6 +334,18 @@ def bootstrap_tabs(
 
     print(f"🔍 [tab-bootstrap] Inspecting {len(initial_handles)} currently open Chrome tab(s)...", flush=True)
 
+    if inspect_open_vsin_tabs_passively(driver, caller="bootstrap_dk_circa_tabs.py"):
+        print("🛑 [tab-bootstrap] Open VSiN tab has active CAPTCHA challenge. Aborting immediately before visiting any VSiN pages.")
+        try:
+            driver.quit()
+        except Exception:
+            pass
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+        return 0
+
     for idx, handle in enumerate(initial_handles):
         try:
             driver.switch_to.window(handle)
@@ -380,6 +400,9 @@ def bootstrap_tabs(
     # Always keep the two main tabs open regardless of game count!
     # -------------------------------------------------------------------------
     for source in ("DK", "CIRCA"):
+        if is_vsin_captcha_tripped():
+            print("🛑 [tab-bootstrap] VSiN CAPTCHA tripwire tripped; stopping Step 1 immediately.")
+            break
         handle = main_tabs_by_source.get(source)
         default_main_url = f"https://data.vsin.com/betting-splits/?source={source}"
         try:
@@ -494,6 +517,9 @@ def bootstrap_tabs(
         print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
         picker_html = ""
         worker_tab_opened = False
+        if is_vsin_captcha_tripped():
+            print(f"🛑 [tab-bootstrap] VSiN CAPTCHA tripwire tripped; skipping {source} other leagues.")
+            break
         try:
             driver.switch_to.new_window("tab")
             worker_tab_opened = True
@@ -523,6 +549,9 @@ def bootstrap_tabs(
             )
 
             for idx, lg in enumerate(leagues, 1):
+                if is_vsin_captcha_tripped():
+                    print("    🛑 [tab-bootstrap] VSiN CAPTCHA tripwire active; halting league seeding loop immediately.")
+                    break
                 sport_code = lg["sport"]
                 league_id = lg["league"]
                 target_url = lg["url"]
@@ -558,6 +587,9 @@ def bootstrap_tabs(
                     wait_for_vsin_dom(driver)
                     request_count += 1
                     tab_html = driver.page_source or ""
+                except VsinCaptchaDetectedError:
+                    print(f"    🛑 CAPTCHA detected on {target_url}; stopping all further VSiN requests immediately!", flush=True)
+                    break
                 except Exception as exc:
                     print(f"    ⚠️ Error loading {target_url}: {exc}", flush=True)
                     continue
@@ -629,8 +661,8 @@ def bootstrap_tabs(
         except Exception as exc:
             print(f"  ⚠️ Warning running mdconvert.py: {exc}")
 
-    # Record completion marker for today
-    if not dry_run:
+    # Record completion marker for today (only if not aborted by CAPTCHA tripwire)
+    if not dry_run and not is_vsin_captcha_tripped():
         try:
             Path(marker_file).write_text(today_str, encoding="utf-8")
         except Exception as exc:

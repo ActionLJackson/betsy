@@ -29,13 +29,28 @@ if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines, parse_line
+from kickoff_cutoff import freeze_split_col_sql, kicked_off_sql
+from vsin_captcha_guard import (
+    VsinCaptchaDetectedError,
+    check_driver_for_vsin_captcha,
+    inspect_open_vsin_tabs_passively,
+    is_vsin_captcha_html,
+    is_vsin_captcha_tripped,
+    trip_vsin_captcha_guard,
+)
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
 
 def is_vsin_paused():
-    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
-    if val in ("1", "true", "yes"):
+    val = (
+        os.getenv("VSIN_PAUSED")
+        or os.getenv("VSIN_SPLITS_PAUSED")
+        or os.getenv("SKIP_DK_CIRCA_SCRAPING")
+    )
+    if str(val or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_vsin_captcha_tripped(probe_chrome=True, caller="update_dk_circa_browser.py"):
         return True
     return False
 
@@ -182,14 +197,15 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
     games_by_date = {}
     games_by_sport = {}
 
-    circa_query = """
+    _circa_ko = kicked_off_sql(alias="sports.data")
+    circa_query = f"""
         UPDATE sports.data
-        SET tickets_circa = %(tickets_circa)s,
-            tickets_circa_t = %(tickets_circa_t)s,
-            tickets_circa_ml = %(tickets_circa_ml)s,
-            cash_circa = %(cash_circa)s,
-            cash_circa_t = %(cash_circa_t)s,
-            cash_circa_ml = %(cash_circa_ml)s,
+        SET tickets_circa = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa)s, tickets_circa) ELSE tickets_circa END,
+            tickets_circa_t = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa_t)s, tickets_circa_t) ELSE tickets_circa_t END,
+            tickets_circa_ml = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(tickets_circa_ml)s, tickets_circa_ml) ELSE tickets_circa_ml END,
+            cash_circa = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa)s, cash_circa) ELSE cash_circa END,
+            cash_circa_t = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa_t)s, cash_circa_t) ELSE cash_circa_t END,
+            cash_circa_ml = CASE WHEN NOT {_circa_ko} THEN COALESCE(%(cash_circa_ml)s, cash_circa_ml) ELSE cash_circa_ml END,
             circa_id = COALESCE(NULLIF(%(circa_id)s, 'n/a'), circa_id),
             modified_at = CURRENT_TIMESTAMP
         WHERE id = (
@@ -582,19 +598,31 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
     rel_url = f"/betting-splits/splits_history.php?gamecode={urllib.parse.quote(str(gamecode))}&source={urllib.parse.quote(str(source))}"
     try:
         driver.set_script_timeout(20)
-        html = driver.execute_async_script(
+        res = driver.execute_async_script(
             """
             const url = arguments[0];
             const done = arguments[arguments.length - 1];
             fetch(url, { credentials: 'same-origin', cache: 'no-store' })
-              .then(r => r.ok ? r.text() : '')
-              .then(t => done(t || ''))
-              .catch(() => done(''));
+              .then(async r => ({ status: r.status, ok: r.ok, text: await r.text() }))
+              .then(obj => done(obj))
+              .catch(() => done({ status: 0, ok: false, text: '' }));
             """,
             rel_url,
         )
+        status_code = int((res or {}).get("status") or 0) if isinstance(res, dict) else 0
+        html = ((res or {}).get("text") or "") if isinstance(res, dict) else (res or "")
+        is_cap, reason = is_vsin_captcha_html(html, url=f"https://data.vsin.com{rel_url}")
+        if is_cap or status_code in (403, 429, 503):
+            trip_vsin_captcha_guard(
+                caller="update_dk_circa_browser.py (splits_history XHR)",
+                url=f"https://data.vsin.com{rel_url}",
+                reason=reason or f"HTTP {status_code} on splits_history.php",
+            )
+            raise VsinCaptchaDetectedError(reason or f"HTTP {status_code}")
         if html and "sp-hist-table" in html:
             return html
+    except VsinCaptchaDetectedError:
+        raise
     except Exception as exc:
         print(f"    ⚠️ Warning fetching splits_history via XHR ({source} {gamecode}): {exc}")
     return ""
@@ -699,7 +727,11 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                 time.sleep(round(random.uniform(1.5, 3.0), 2))
             req_count += 1
 
-            html = fetch_splits_history_via_chrome(driver, code, source)
+            try:
+                html = fetch_splits_history_via_chrome(driver, code, source)
+            except VsinCaptchaDetectedError:
+                print("  🛑 [line-history] Aborting remaining splits_history requests due to VSiN CAPTCHA.")
+                return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
             if not html:
                 continue
 
@@ -708,19 +740,20 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                 continue
 
             if not dry_run:
+                _hist_ko = kicked_off_sql(alias="sports.data")
                 if source == "DK":
                     cur.execute(
-                        """
+                        f"""
                         UPDATE sports.data
-                        SET cash_dk = COALESCE(%s, cash_dk),
-                            cash_dk_ml = COALESCE(%s, cash_dk_ml),
-                            cash_dk_t = COALESCE(%s, cash_dk_t),
-                            tickets_dk = COALESCE(%s, tickets_dk),
-                            tickets_dk_ml = COALESCE(%s, tickets_dk_ml),
-                            tickets_dk_t = COALESCE(%s, tickets_dk_t),
-                            line_spread_dk = COALESCE(%s, line_spread_dk),
-                            line_moneyline_dk = COALESCE(%s, line_moneyline_dk),
-                            line_total_dk = COALESCE(%s, line_total_dk),
+                        SET cash_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk) ELSE cash_dk END,
+                            cash_dk_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk_ml) ELSE cash_dk_ml END,
+                            cash_dk_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_dk_t) ELSE cash_dk_t END,
+                            tickets_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk) ELSE tickets_dk END,
+                            tickets_dk_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk_ml) ELSE tickets_dk_ml END,
+                            tickets_dk_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_dk_t) ELSE tickets_dk_t END,
+                            line_spread_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_spread_dk) ELSE line_spread_dk END,
+                            line_moneyline_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_moneyline_dk) ELSE line_moneyline_dk END,
+                            line_total_dk = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, line_total_dk) ELSE line_total_dk END,
                             close_spread_pk = COALESCE(close_spread_pk, %s),
                             close_ml_pk = COALESCE(close_ml_pk, %s),
                             close_total_pk = COALESCE(close_total_pk, %s),
@@ -746,14 +779,14 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                     dk_updated += 1
                 else:
                     cur.execute(
-                        """
+                        f"""
                         UPDATE sports.data
-                        SET cash_circa = COALESCE(%s, cash_circa),
-                            cash_circa_ml = COALESCE(%s, cash_circa_ml),
-                            cash_circa_t = COALESCE(%s, cash_circa_t),
-                            tickets_circa = COALESCE(%s, tickets_circa),
-                            tickets_circa_ml = COALESCE(%s, tickets_circa_ml),
-                            tickets_circa_t = COALESCE(%s, tickets_circa_t),
+                        SET cash_circa = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa) ELSE cash_circa END,
+                            cash_circa_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa_ml) ELSE cash_circa_ml END,
+                            cash_circa_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, cash_circa_t) ELSE cash_circa_t END,
+                            tickets_circa = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa) ELSE tickets_circa END,
+                            tickets_circa_ml = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa_ml) ELSE tickets_circa_ml END,
+                            tickets_circa_t = CASE WHEN NOT {_hist_ko} THEN COALESCE(%s, tickets_circa_t) ELSE tickets_circa_t END,
                             modified_at = CURRENT_TIMESTAMP
                         WHERE id = %s
                         """,
@@ -769,9 +802,9 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                     )
                     circa_updated += 1
 
-            is_final_update = parsed["has_score"] or db_has_score or (minutes_since_start >= 15.0)
+            is_final_update = parsed["has_score"] or db_has_score or (minutes_since_start >= 0.0)
             if is_final_update:
-                reason = "score detected" if (parsed["has_score"] or db_has_score) else f"{minutes_since_start:.0f}m post-start"
+                reason = "score detected" if (parsed["has_score"] or db_has_score) else f"kickoff reached ({minutes_since_start:+.0f}m)"
                 if not dry_run:
                     with gzip.open(gz_path, "wb") as f_gz:
                         f_gz.write(html.encode("utf-8"))
@@ -860,6 +893,20 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     tabs_processed = 0
     all_dates_seen = set()
     vsin_tab_handle = None
+    captcha_aborted = False
+
+    # Passively inspect open VSiN tabs BEFORE refreshing any tab
+    if inspect_open_vsin_tabs_passively(driver, caller="update_dk_circa_browser.py"):
+        print("🛑 [browser-splits] Open VSiN tab has active CAPTCHA challenge. Aborting before any tab refresh.")
+        try:
+            driver.quit()
+        except Exception:
+            pass
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
+        return 0
 
     for idx, handle in enumerate(handles):
         try:
@@ -871,6 +918,10 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
         if not url.startswith("http") or "betting-splits" not in url:
             continue
+
+        if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
+            captcha_aborted = True
+            break
 
         if vsin_tab_handle is None:
             vsin_tab_handle = handle
@@ -894,6 +945,10 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             except Exception as ref_exc:
                 print(f"     ⚠️ Error refreshing tab: {ref_exc}")
 
+            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
+                captcha_aborted = True
+                break
+
         try:
             html = driver.page_source or ""
         except Exception as exc:
@@ -901,6 +956,9 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             continue
 
         if "sp-table-wrap" not in html and "<table" not in html.lower():
+            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
+                captcha_aborted = True
+                break
             print(f"  [Tab {idx+1}] Skipping {url}: No betting splits tables found in DOM.")
             continue
 
@@ -977,18 +1035,19 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                 print(f"   ⚠️ Warning closing extra league tab: {close_exc}")
 
     # Poll per-game line history (splits_history.php) for upcoming/just-started "Other" games
-    try:
-        if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
-            driver.switch_to.window(vsin_tab_handle)
-        elif driver.window_handles:
-            driver.switch_to.window(driver.window_handles[0])
-        hist_stats = poll_upcoming_game_line_histories(
-            driver, cur, output_dir=output_dir, now_ny=now_ny, dry_run=dry_run, quiet=quiet
-        )
-        total_updated_dk += hist_stats.get("dk_updated", 0)
-        total_updated_circa += hist_stats.get("circa_updated", 0)
-    except Exception as hist_exc:
-        print(f"  ⚠️ Warning polling per-game line histories: {hist_exc}")
+    if not captcha_aborted and not is_vsin_captcha_tripped():
+        try:
+            if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
+                driver.switch_to.window(vsin_tab_handle)
+            elif driver.window_handles:
+                driver.switch_to.window(driver.window_handles[0])
+            hist_stats = poll_upcoming_game_line_histories(
+                driver, cur, output_dir=output_dir, now_ny=now_ny, dry_run=dry_run, quiet=quiet
+            )
+            total_updated_dk += hist_stats.get("dk_updated", 0)
+            total_updated_circa += hist_stats.get("circa_updated", 0)
+        except Exception as hist_exc:
+            print(f"  ⚠️ Warning polling per-game line histories: {hist_exc}")
 
     # Disconnect driver cleanly without closing Chrome or any tabs
     try:

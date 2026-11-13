@@ -21,7 +21,11 @@ PIKKIT_AES_PASSPHRASE = b"Darh6ZoeVhyLcfi8jAraxoLPouW8DTzoa4UMqFcexVMv8wbgtMyTbK
 
 import re
 
-UPDATE_TARGET_GAME_SQL = """
+from kickoff_cutoff import freeze_split_col_sql
+
+_PK_PROBE_PREGAME = "%(is_pregame_splits)s IS TRUE"
+
+UPDATE_TARGET_GAME_SQL = f"""
 UPDATE sports.data
 SET pk_id = %(pk_id)s,
     date = CASE 
@@ -32,53 +36,20 @@ SET pk_id = %(pk_id)s,
         WHEN %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' 
         THEN TRUE ELSE start_time_confirmed END,
     -- STRICT T-0 FREEZE: Pre-game Pikkit handle/tickets/LM freeze once kickoff passes
-    tickets_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk)s, tickets_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk, %(tickets_pk)s)
-        ELSE tickets_pk END,
-    cash_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk)s, cash_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk, %(cash_pk)s)
-        ELSE cash_pk END,
-    tickets_pk_t = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk_t)s, tickets_pk_t)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_t, %(tickets_pk_t)s)
-        ELSE tickets_pk_t END,
-    cash_pk_t = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk_t)s, cash_pk_t)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_t, %(cash_pk_t)s)
-        ELSE cash_pk_t END,
-    tickets_pk_ml = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(tickets_pk_ml)s, tickets_pk_ml)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(tickets_pk_ml, %(tickets_pk_ml)s)
-        ELSE tickets_pk_ml END,
-    cash_pk_ml = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(cash_pk_ml)s, cash_pk_ml)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(cash_pk_ml, %(cash_pk_ml)s)
-        ELSE cash_pk_ml END,
-    total_wagered_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(total_wagered_pk)s, total_wagered_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(total_wagered_pk, %(total_wagered_pk)s)
-        ELSE total_wagered_pk END,
-    num_bets_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(num_bets_pk)s, num_bets_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(num_bets_pk, %(num_bets_pk)s)
-        ELSE num_bets_pk END,
+    tickets_pk = {freeze_split_col_sql("tickets_pk", "%(tickets_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    cash_pk = {freeze_split_col_sql("cash_pk", "%(cash_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    tickets_pk_t = {freeze_split_col_sql("tickets_pk_t", "%(tickets_pk_t)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    cash_pk_t = {freeze_split_col_sql("cash_pk_t", "%(cash_pk_t)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    tickets_pk_ml = {freeze_split_col_sql("tickets_pk_ml", "%(tickets_pk_ml)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    cash_pk_ml = {freeze_split_col_sql("cash_pk_ml", "%(cash_pk_ml)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    total_wagered_pk = {freeze_split_col_sql("total_wagered_pk", "%(total_wagered_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    num_bets_pk = {freeze_split_col_sql("num_bets_pk", "%(num_bets_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
     close_spread_pk = COALESCE(%(close_spread_pk)s, close_spread_pk),
     close_total_pk = COALESCE(%(close_total_pk)s, close_total_pk),
     close_ml_pk = COALESCE(NULLIF(%(close_ml_pk)s, 0), close_ml_pk),
-    lm_spread_change_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_spread_change_pk)s, lm_spread_change_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_spread_change_pk, %(lm_spread_change_pk)s)
-        ELSE lm_spread_change_pk END,
-    lm_total_change_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_total_change_pk)s, lm_total_change_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_total_change_pk, %(lm_total_change_pk)s)
-        ELSE lm_total_change_pk END,
-    lm_ml_change_pk = CASE
-        WHEN %(is_pregame_splits)s IS TRUE AND NOT (date::time != '00:00:00' AND start_time_confirmed IS TRUE AND date <= NOW()) THEN COALESCE(%(lm_ml_change_pk)s, lm_ml_change_pk)
-        WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE(lm_ml_change_pk, %(lm_ml_change_pk)s)
-        ELSE lm_ml_change_pk END
+    lm_spread_change_pk = {freeze_split_col_sql("lm_spread_change_pk", "%(lm_spread_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    lm_total_change_pk = {freeze_split_col_sql("lm_total_change_pk", "%(lm_total_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    lm_ml_change_pk = {freeze_split_col_sql("lm_ml_change_pk", "%(lm_ml_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)}
 WHERE id = %(target_id)s;
 """
 
@@ -256,12 +227,20 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     norm_parsed_away = resolve_team_alias(away_team, sport, translations)
     norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
-    # 2. Candidate search around game_date (+/- 1 day) for games with DK, PK or Circa data
+    # 2. Candidate search around game_date (+/- 1 day) for games with DK, PK, Circa, SBD, or PP data
     # Order candidates: exact date first, active dk_id first, unclaimed pk_id first, closest time
     db_cur.execute("""
         SELECT id, away_team, home_team, date, UPPER(sport), pk_id, dk_id 
         FROM sports.data 
-        WHERE (dk_id IS NOT NULL OR pk_id IS NOT NULL OR cash_circa IS NOT NULL OR tickets_circa IS NOT NULL)
+        WHERE (
+            dk_id IS NOT NULL
+            OR pk_id IS NOT NULL
+            OR cash_circa IS NOT NULL
+            OR tickets_circa IS NOT NULL
+            OR tickets_sbd IS NOT NULL
+            OR cash_pp IS NOT NULL
+            OR start_time_confirmed IS TRUE
+        )
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1
         ORDER BY
           CASE WHEN date::date = %s::date THEN 0 ELSE 1 END,

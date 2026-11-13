@@ -217,9 +217,13 @@ def fetch_event_foryou(event_id: str, session_id: str, delay: float = 10.0):
         return None
 
 
-INSERT_PIKKIT_UPSERT_SQL = """
+from kickoff_cutoff import freeze_split_col_sql
+
+_PK_UPSERT_PREGAME = "%(is_pregame_splits)s IS TRUE"
+
+INSERT_PIKKIT_UPSERT_SQL = f"""
 INSERT INTO sports.data (
-    pk_id, sport, date, home_team, away_team,
+    pk_id, sport, date, start_time_confirmed, home_team, away_team,
     close, total, close_ml,
     close_spread_pk, close_total_pk, close_ml_pk,
     tickets_pk, cash_pk, tickets_pk_t, cash_pk_t, tickets_pk_ml, cash_pk_ml,
@@ -227,33 +231,44 @@ INSERT INTO sports.data (
     lm_spread_change_pk, lm_total_change_pk, lm_ml_change_pk,
     home_score, away_score, home_reg_score, away_reg_score, is_final, is_overtime
 ) VALUES (
-    %(pk_id)s, %(sport)s, %(game_date)s, %(home_team)s, %(away_team)s,
+    %(pk_id)s, %(sport)s, %(game_date)s,
+    CASE WHEN %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' THEN TRUE ELSE FALSE END,
+    %(home_team)s, %(away_team)s,
     %(close_spread_pk)s, %(close_total_pk)s, %(close_ml_pk)s,
     %(close_spread_pk)s, %(close_total_pk)s, %(close_ml_pk)s,
-    %(tickets_pk)s, %(cash_pk)s, %(tickets_pk_t)s, %(cash_pk_t)s, %(tickets_pk_ml)s, %(cash_pk_ml)s,
-    %(total_wagered_pk)s, %(num_bets_pk)s,
-    %(lm_spread_change_pk)s, %(lm_total_change_pk)s, %(lm_ml_change_pk)s,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(tickets_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(cash_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(tickets_pk_t)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(cash_pk_t)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(tickets_pk_ml)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(cash_pk_ml)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(total_wagered_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(num_bets_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(lm_spread_change_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(lm_total_change_pk)s ELSE NULL END,
+    CASE WHEN %(is_pregame_splits)s IS TRUE THEN %(lm_ml_change_pk)s ELSE NULL END,
     %(home_score)s, %(away_score)s, %(home_reg_score)s, %(away_reg_score)s, %(is_final)s, %(is_overtime)s
 )
 ON CONFLICT (home_team, away_team, date) DO UPDATE SET
     pk_id = COALESCE(EXCLUDED.pk_id, sports.data.pk_id),
+    start_time_confirmed = CASE WHEN EXCLUDED.start_time_confirmed IS TRUE THEN TRUE ELSE sports.data.start_time_confirmed END,
     close = COALESCE(sports.data.close, EXCLUDED.close),
     total = COALESCE(sports.data.total, EXCLUDED.total),
     close_ml = COALESCE(sports.data.close_ml, EXCLUDED.close_ml),
     close_spread_pk = COALESCE(EXCLUDED.close_spread_pk, sports.data.close_spread_pk),
     close_total_pk = COALESCE(EXCLUDED.close_total_pk, sports.data.close_total_pk),
     close_ml_pk = COALESCE(EXCLUDED.close_ml_pk, sports.data.close_ml_pk),
-    tickets_pk = COALESCE(EXCLUDED.tickets_pk, sports.data.tickets_pk),
-    cash_pk = COALESCE(EXCLUDED.cash_pk, sports.data.cash_pk),
-    tickets_pk_t = COALESCE(EXCLUDED.tickets_pk_t, sports.data.tickets_pk_t),
-    cash_pk_t = COALESCE(EXCLUDED.cash_pk_t, sports.data.cash_pk_t),
-    tickets_pk_ml = COALESCE(EXCLUDED.tickets_pk_ml, sports.data.tickets_pk_ml),
-    cash_pk_ml = COALESCE(EXCLUDED.cash_pk_ml, sports.data.cash_pk_ml),
-    total_wagered_pk = COALESCE(EXCLUDED.total_wagered_pk, sports.data.total_wagered_pk),
-    num_bets_pk = COALESCE(EXCLUDED.num_bets_pk, sports.data.num_bets_pk),
-    lm_spread_change_pk = COALESCE(EXCLUDED.lm_spread_change_pk, sports.data.lm_spread_change_pk),
-    lm_total_change_pk = COALESCE(EXCLUDED.lm_total_change_pk, sports.data.lm_total_change_pk),
-    lm_ml_change_pk = COALESCE(EXCLUDED.lm_ml_change_pk, sports.data.lm_ml_change_pk),
+    tickets_pk = {freeze_split_col_sql("tickets_pk", "EXCLUDED.tickets_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    cash_pk = {freeze_split_col_sql("cash_pk", "EXCLUDED.cash_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    tickets_pk_t = {freeze_split_col_sql("tickets_pk_t", "EXCLUDED.tickets_pk_t", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    cash_pk_t = {freeze_split_col_sql("cash_pk_t", "EXCLUDED.cash_pk_t", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    tickets_pk_ml = {freeze_split_col_sql("tickets_pk_ml", "EXCLUDED.tickets_pk_ml", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    cash_pk_ml = {freeze_split_col_sql("cash_pk_ml", "EXCLUDED.cash_pk_ml", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    total_wagered_pk = {freeze_split_col_sql("total_wagered_pk", "EXCLUDED.total_wagered_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    num_bets_pk = {freeze_split_col_sql("num_bets_pk", "EXCLUDED.num_bets_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    lm_spread_change_pk = {freeze_split_col_sql("lm_spread_change_pk", "EXCLUDED.lm_spread_change_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    lm_total_change_pk = {freeze_split_col_sql("lm_total_change_pk", "EXCLUDED.lm_total_change_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
+    lm_ml_change_pk = {freeze_split_col_sql("lm_ml_change_pk", "EXCLUDED.lm_ml_change_pk", alias="sports.data", pregame_cond=_PK_UPSERT_PREGAME, archive_backfill_cond=_PK_UPSERT_PREGAME)},
     home_score = COALESCE(EXCLUDED.home_score, sports.data.home_score),
     away_score = COALESCE(EXCLUDED.away_score, sports.data.away_score),
     home_reg_score = COALESCE(EXCLUDED.home_reg_score, sports.data.home_reg_score),
@@ -285,11 +300,24 @@ def is_nba_preseason(parsed: dict) -> bool:
 
 
 def apply_board_team_nicknames(parsed: dict, event_data: dict) -> None:
-    """Board NBA rows use team nicknames (e.g. 'Celtics', '76ers'); use Pikkit's nickname field."""
+    """Board NBA/NFL/WNBA rows use team nicknames (e.g. 'Celtics', '76ers', 'Patriots'); NHL uses location/city."""
     ev = ((event_data or {}).get("info") or {}).get("event_info") or {}
+    sport_up = (parsed.get("sport") or "").upper()
     for side in ("home", "away"):
-        nick = ((ev.get(side) or {}).get("nickname") or "").strip()
-        if nick:
+        side_obj = ev.get(side) or {}
+        full = (side_obj.get("full") or "").strip()
+        nick = (side_obj.get("nickname") or "").strip()
+        loc = (side_obj.get("location") or "").strip()
+        if sport_up == "NHL":
+            if "New York Rangers" in full:
+                parsed[f"{side}_team"] = "NY Rangers"
+            elif "New York Islanders" in full:
+                parsed[f"{side}_team"] = "NY Islanders"
+            elif loc:
+                parsed[f"{side}_team"] = loc
+        elif nick:
+            if nick.lower() == "trail blazers":
+                nick = "Trailblazers"
             parsed[f"{side}_team"] = nick
 
 
@@ -419,7 +447,7 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
             return True
         elif upsert or is_nba_preseason(parsed):
             nba_pre = is_nba_preseason(parsed)
-            if nba_pre:
+            if nba_pre or (parsed.get("sport") or "").upper() in ("NBA", "NFL", "WNBA", "NHL"):
                 apply_board_team_nicknames(parsed, event_data)
             tag = "DB NBA PRESEASON INSERT" if (nba_pre and not upsert) else "DB UPSERT"
             if not parsed.get("game_date"):
@@ -491,7 +519,7 @@ def _run_today_main(args):
     events_file = os.path.join(repo_dir, f"pikkit_splits/pikkit_events_{date_str}.json.gz")
     all_data = load_or_fetch_event_pages(
         session_id, date_str, events_file,
-        use_cache=not args.no_cache,
+        use_cache=not (args.no_cache or getattr(args, "refresh_list", False)),
         allow_fetch=not (args.dry_run and not args.fill_online),
     )
 
@@ -572,6 +600,7 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", "--dry_run", dest="dry_run", action="store_true", help="Only use cache, do not pull new events from API")
     parser.add_argument("--db-dry-run", "--db_dry_run", dest="db_dry_run", action="store_true", help="Simulate DB updates/upserts without modifying PostgreSQL")
     parser.add_argument("--upsert", action="store_true", help="Upsert (insert new rows) for games not already found in DB")
+    parser.add_argument("--refresh-list", "--refresh_list", dest="refresh_list", action="store_true", help="Refresh daily /events/all list online while reusing cached individual event responses")
     parser.add_argument("--fill_online", "--fill_online", dest="fill_online", action="store_true", help="If cache misses, pull from online")
     parser.add_argument("--no-cache", "--no_cache", dest="no_cache", action="store_true", help="Force fetching data online even if cache file exists")
     parser.add_argument("--delay", type=float, default=10.0, help="Delay in seconds between API requests (default: 10.0s)")

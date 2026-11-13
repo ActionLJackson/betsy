@@ -281,15 +281,28 @@ def get_latest_blog_url(driver):
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support.ui import WebDriverWait
     from selenium.webdriver.support import expected_conditions as EC
+    from vsin_captcha_guard import (
+        check_driver_for_vsin_captcha,
+        inspect_open_vsin_tabs_passively,
+        is_vsin_captcha_tripped,
+    )
+
+    if is_vsin_captcha_tripped() or inspect_open_vsin_tabs_passively(driver, caller="monitor_jd.py"):
+        print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; skipping vsin.com/nhl navigation.")
+        return None
 
     current_url = getattr(driver, "current_url", "") or ""
     if "betting-splits" in current_url:
         get_or_open_jd_tab(driver)
     driver.get(TARGET_URL)
+    if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=TARGET_URL):
+        return None
     try:
         WebDriverWait(driver, 30).until(
             EC.presence_of_element_located((By.CLASS_NAME, "td-main-content-wrap"))
         )
+        if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=TARGET_URL):
+            return None
         h3_elements = driver.find_elements(
             By.XPATH,
             "//h3[contains(@class, 'entry-title') or contains(@class, 'td-module-title')]/a",
@@ -2834,8 +2847,14 @@ def main():
         jd_handle = get_or_open_jd_tab(driver)
         current_url = get_latest_blog_url(driver)
         if current_url and (current_url != last_url or args.force):
+            from vsin_captcha_guard import check_driver_for_vsin_captcha, is_vsin_captcha_tripped
+            if is_vsin_captcha_tripped():
+                print("🛑 [monitor_jd] VSiN CAPTCHA tripwire is active; aborting article load.")
+                return
             print(f"New blog detected: {current_url}")
             driver.get(current_url)
+            if check_driver_for_vsin_captcha(driver, caller="monitor_jd.py", context_url=current_url):
+                return
             picks_data = extract_picks(driver, args.commentary)
             if picks_data:
                 todays_jd_path = REPO_DIR / "todays_splits" / "jd_picks.md"

@@ -662,6 +662,12 @@ def is_vsin_paused():
     val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
     if val in ("1", "true", "yes"):
         return True
+    try:
+        from vsin_captcha_guard import is_vsin_captcha_tripped
+        if is_vsin_captcha_tripped(probe_chrome=True, caller="django/sports/vsin.py"):
+            return True
+    except Exception:
+        pass
     return False
 
 
@@ -1718,7 +1724,16 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
         driver = webdriver.Chrome(options=chrome_options)
         original_window = driver.current_window_handle
+        captcha_tripped_in_chrome = False
         try:
+            try:
+                from vsin_captcha_guard import check_driver_for_vsin_captcha, inspect_open_vsin_tabs_passively
+                if inspect_open_vsin_tabs_passively(driver, caller="django/sports/vsin.py"):
+                    print("[vsin] 🛑 Active VSiN CAPTCHA detected on open Chrome tab; skipping propicks fetch.", flush=True)
+                    return {"status": "paused_captcha", "picks_imported": 0}
+            except Exception:
+                check_driver_for_vsin_captcha = None
+
             print(f"[vsin] Opening isolated tab in Chrome debugger window (port {port}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")
             driver.get("https://data.vsin.com/propicks/active/?")
@@ -1728,6 +1743,14 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 )
             except Exception:
                 time.sleep(3)
+
+            if check_driver_for_vsin_captcha and check_driver_for_vsin_captcha(
+                driver,
+                caller="django/sports/vsin.py (propicks)",
+                context_url="https://data.vsin.com/propicks/active/?",
+            ):
+                captcha_tripped_in_chrome = True
+                return {"status": "paused_captcha", "picks_imported": 0}
 
             page_src = driver.page_source
             if page_src and ("<table" in page_src.lower() or "vsinexpertid=" in page_src.lower() or "sp-table" in page_src.lower()):

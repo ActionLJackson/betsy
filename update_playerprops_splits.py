@@ -585,6 +585,16 @@ def match_and_prepare_updates(
         if board_sport in ("TEN", "SOC") or matched_row["sport_upper"].startswith(("TEN", "SOC")):
             splits = None
 
+        # STRICT T-0 KICKOFF CUTOFF: Do not overwrite or populate live PlayerProps splits once kickoff has passed
+        from kickoff_cutoff import is_kicked_off_py
+        effective_dt = new_date or matched_row["date"]
+        if splits is not None and is_kicked_off_py(
+            effective_dt,
+            status=matched_row.get("status"),
+            is_final=bool(matched_row.get("is_final")),
+        ):
+            splits = None
+
         # Orient splits to match sports.data convention (Away team % for spread/ML, Over % for total)
         if splits is not None:
             if is_inverted:
@@ -657,7 +667,7 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
     for tbl in ("data", "tennis"):
         cursor.execute(
             f"""
-            SELECT id, sport, date, away_team, home_team, dk_id, start_time_confirmed
+            SELECT id, sport, date, away_team, home_team, dk_id, start_time_confirmed, status, is_final
             FROM sports.{tbl}
             WHERE (date >= %s AND date < %s)
                OR (date >= CURRENT_DATE - INTERVAL '1 day'
@@ -667,7 +677,7 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
             """,
             (q_start, q_end + timedelta(days=1)),
         )
-        for gid, sport, dt_val, away_t, home_t, dk_id, st_conf in cursor.fetchall():
+        for gid, sport, dt_val, away_t, home_t, dk_id, st_conf, status_val, is_fin in cursor.fetchall():
             if not dt_val:
                 continue
             gdate = dt_val.date() if isinstance(dt_val, datetime) else dt_val
@@ -679,6 +689,8 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
                 "date": dt_val if isinstance(dt_val, datetime) else datetime.combine(gdate, dtime(0, 0)),
                 "game_date": gdate,
                 "start_time_confirmed": bool(st_conf),
+                "status": status_val or "",
+                "is_final": bool(is_fin),
                 "away_team": away_t or "",
                 "home_team": home_t or "",
                 "away_alnum": norm_alnum(away_t or ""),
@@ -697,14 +709,21 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
 def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> tuple[int, int]:
     if not updates:
         return 0, 0
+    from kickoff_cutoff import freeze_split_col_sql
+    _pp_cash = freeze_split_col_sql("cash_pp", "v.cash_pp", alias="target", new_date_expr="v.new_date")
+    _pp_tix = freeze_split_col_sql("tickets_pp", "v.tickets_pp", alias="target", new_date_expr="v.new_date")
+    _pp_cash_t = freeze_split_col_sql("cash_pp_t", "v.cash_pp_t", alias="target", new_date_expr="v.new_date")
+    _pp_tix_t = freeze_split_col_sql("tickets_pp_t", "v.tickets_pp_t", alias="target", new_date_expr="v.new_date")
+    _pp_cash_ml = freeze_split_col_sql("cash_pp_ml", "v.cash_pp_ml", alias="target", new_date_expr="v.new_date")
+    _pp_tix_ml = freeze_split_col_sql("tickets_pp_ml", "v.tickets_pp_ml", alias="target", new_date_expr="v.new_date")
     sql = f"""
         UPDATE sports.{table_name} AS target
-        SET cash_pp = COALESCE(v.cash_pp, target.cash_pp),
-            tickets_pp = COALESCE(v.tickets_pp, target.tickets_pp),
-            cash_pp_t = COALESCE(v.cash_pp_t, target.cash_pp_t),
-            tickets_pp_t = COALESCE(v.tickets_pp_t, target.tickets_pp_t),
-            cash_pp_ml = COALESCE(v.cash_pp_ml, target.cash_pp_ml),
-            tickets_pp_ml = COALESCE(v.tickets_pp_ml, target.tickets_pp_ml),
+        SET cash_pp = {_pp_cash},
+            tickets_pp = {_pp_tix},
+            cash_pp_t = {_pp_cash_t},
+            tickets_pp_t = {_pp_tix_t},
+            cash_pp_ml = {_pp_cash_ml},
+            tickets_pp_ml = {_pp_tix_ml},
             date = CASE
                 WHEN v.new_date IS NOT NULL
                      AND (target.date::time = '00:00:00' OR target.start_time_confirmed IS NOT TRUE)
@@ -736,14 +755,20 @@ def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> tuple[
     except Exception as exc:
         cursor.connection.rollback()
         print(f"Warning: batch update failed for sports.{table_name} ({exc}); falling back to row-by-row...", file=sys.stderr)
+        _s_cash = freeze_split_col_sql("cash_pp", "%s", alias="")
+        _s_tix = freeze_split_col_sql("tickets_pp", "%s", alias="")
+        _s_cash_t = freeze_split_col_sql("cash_pp_t", "%s", alias="")
+        _s_tix_t = freeze_split_col_sql("tickets_pp_t", "%s", alias="")
+        _s_cash_ml = freeze_split_col_sql("cash_pp_ml", "%s", alias="")
+        _s_tix_ml = freeze_split_col_sql("tickets_pp_ml", "%s", alias="")
         single_sql = f"""
             UPDATE sports.{table_name}
-            SET cash_pp = COALESCE(%s, cash_pp),
-                tickets_pp = COALESCE(%s, tickets_pp),
-                cash_pp_t = COALESCE(%s, cash_pp_t),
-                tickets_pp_t = COALESCE(%s, tickets_pp_t),
-                cash_pp_ml = COALESCE(%s, cash_pp_ml),
-                tickets_pp_ml = COALESCE(%s, tickets_pp_ml),
+            SET cash_pp = {_s_cash},
+                tickets_pp = {_s_tix},
+                cash_pp_t = {_s_cash_t},
+                tickets_pp_t = {_s_tix_t},
+                cash_pp_ml = {_s_cash_ml},
+                tickets_pp_ml = {_s_tix_ml},
                 date = CASE
                     WHEN %s::timestamp IS NOT NULL
                          AND (date::time = '00:00:00' OR start_time_confirmed IS NOT TRUE)
@@ -761,12 +786,12 @@ def apply_batch_updates(cursor, table_name: str, updates: list[tuple]) -> tuple[
         """
         fallback_sql_no_date = f"""
             UPDATE sports.{table_name}
-            SET cash_pp = COALESCE(%s, cash_pp),
-                tickets_pp = COALESCE(%s, tickets_pp),
-                cash_pp_t = COALESCE(%s, cash_pp_t),
-                tickets_pp_t = COALESCE(%s, tickets_pp_t),
-                cash_pp_ml = COALESCE(%s, cash_pp_ml),
-                tickets_pp_ml = COALESCE(%s, tickets_pp_ml),
+            SET cash_pp = {_s_cash},
+                tickets_pp = {_s_tix},
+                cash_pp_t = {_s_cash_t},
+                tickets_pp_t = {_s_tix_t},
+                cash_pp_ml = {_s_cash_ml},
+                tickets_pp_ml = {_s_tix_ml},
                 modified_at = CURRENT_TIMESTAMP
             WHERE id = %s;
         """

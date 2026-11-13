@@ -37,11 +37,19 @@ import time
 from zoneinfo import ZoneInfo
 
 from pikkit_lock import is_pikkit_busy
+from pikkit_probe_event_range import load_dotenv
+from vsin_captcha_guard import is_vsin_captcha_tripped
 
 
 def is_vsin_paused():
-    val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_SPLITS_PAUSED")
-    if val in ("1", "true", "yes"):
+    val = (
+        os.getenv("VSIN_PAUSED")
+        or os.getenv("VSIN_SPLITS_PAUSED")
+        or os.getenv("SKIP_DK_CIRCA_SCRAPING")
+    )
+    if str(val or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_vsin_captcha_tripped(probe_chrome=True, caller="run_all.py"):
         return True
     return False
 
@@ -140,13 +148,15 @@ def start_background_task(task, repo_dir, env):
 
 def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False, skip_rxforum=False):
     in_morning_window = is_morning_seeding_window()
+    vsin_paused = is_vsin_paused()
+    dk_circa_skipped = bool(skip_browser_splits or vsin_paused)
 
     if in_morning_window or force_morning:
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
         startup_tasks = []
         if not skip_browser_splits:
-            if is_vsin_paused():
-                print("⏸️ [VSiN Pause] DraftKings & Circa Browser Tab Bootstrap & Seeding is PAUSED (throttled). Skipping.")
+            if vsin_paused:
+                print("⏸️ [VSiN Pause / CAPTCHA Guard] DraftKings & Circa Browser Tab Bootstrap & Seeding is PAUSED. Skipping.")
             else:
                 bootstrap_tabs_script = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.py")
                 if os.path.exists(bootstrap_tabs_script):
@@ -162,9 +172,12 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                         "cmd": bt_cmd,
                         "log": "bootstrap_dk_circa_tabs.log",
                     })
+        pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
+        if dk_circa_skipped:
+            pk_today_cmd.extend(["--upsert", "--refresh-list"])
         startup_tasks.append({
             "name": "Pikkit Import Today",
-            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")],
+            "cmd": pk_today_cmd,
             "log": "pikkit_get_today.log",
         })
         run_tasks_in_parallel(startup_tasks, repo_dir, env)
@@ -263,6 +276,44 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 print(f"✅ Morning alert summary finished (logged to {os.path.basename(summary_log)}).\n")
             except Exception as e:
                 print(f"⚠️ Warning: Morning alert summary failed to execute: {e}\n")
+    elif dk_circa_skipped:
+        # When DraftKings & Circa browser scraping is skipped or paused (e.g. VSiN CAPTCHA guard
+        # or SKIP_DK_CIRCA_SCRAPING=1), run pikkit_get_today.py --upsert --refresh-list periodically
+        # (at most once per hour) so today's games stay seeded and linked for SBD, PlayerProps, and Pikkit.
+        upsert_marker = "/tmp/betsy_pikkit_today_upsert_ts.txt"
+        should_run_pk_upsert = True
+        try:
+            if os.path.exists(upsert_marker):
+                with open(upsert_marker, "r", encoding="utf-8") as mf:
+                    last_ts = float(mf.read().strip() or "0")
+                if (time.time() - last_ts) < 3600:
+                    should_run_pk_upsert = False
+        except Exception:
+            should_run_pk_upsert = True
+
+        pk_today_script = os.path.join(repo_dir, "pikkit_get_today.py")
+        if should_run_pk_upsert and os.path.isfile(pk_today_script):
+            pk_today_log = os.path.join(repo_dir, "pikkit_get_today.log")
+            print("🔄 [DK/Circa Skipped Fallback] Running periodic Pikkit Today import & upsert (--upsert --refresh-list)...")
+            pk_today_cmd = [sys.executable, "-u", pk_today_script, "--upsert", "--refresh-list"]
+            if dry_run:
+                pk_today_cmd.append("--dry-run")
+            try:
+                with open(pk_today_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        pk_today_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=180,
+                    )
+                with open(upsert_marker, "w", encoding="utf-8") as mf:
+                    mf.write(str(time.time()))
+                print(f"✅ Periodic Pikkit Today upsert finished (logged to {os.path.basename(pk_today_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Periodic Pikkit Today upsert failed: {e}\n")
 
     # Targeted Pre-Kickoff Pikkit Backfill:
     # If any upcoming major sports games in the next 4 hours lack pk_id (e.g. FCS college football,
@@ -404,7 +455,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         },
     ])
 
-    if not skip_browser_splits:
+    if not dk_circa_skipped:
         browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
         if os.path.exists(browser_splits_script):
             bs_cmd = [sys.executable, "-u", browser_splits_script]
@@ -417,9 +468,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 "cmd": bs_cmd,
                 "log": "update_dk_circa_browser.log",
             })
+    else:
+        print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
 
     jd_script = os.path.join(repo_dir, "monitor_jd.py")
-    if os.path.exists(jd_script) and not skip_jd:
+    if os.path.exists(jd_script) and not skip_jd and not is_vsin_captcha_tripped():
         primary_tasks.append({
             "name": "VSiN NHL Picks Monitor (J.D.)",
             "cmd": [sys.executable, "-u", jd_script],
@@ -556,7 +609,7 @@ def main():
     parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
     parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping.")
     parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
-    parser.add_argument("--skip-browser-splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
+    parser.add_argument("--skip-browser-splits", "--skip-dk-circa", dest="skip_browser_splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
     parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
     parser.add_argument("--skip-jd", action="store_true", help="Skip VSiN NHL J.D. picks monitor.")
     parser.add_argument("--skip-rxforum", action="store_true", help="Skip TheRx forum service plays monitor.")
@@ -564,6 +617,7 @@ def main():
     parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
     args = parser.parse_args()
 
+    load_dotenv()
     repo_dir = os.path.dirname(os.path.realpath(__file__))
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
