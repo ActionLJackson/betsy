@@ -394,6 +394,28 @@ def inject_account_cookies_into_chrome(
             flush=True,
         )
 
+        # Clean up any leftover tab from a previous IP/account session that had a stale challenge page
+        # or leftover propicks tab so the new rotated VPN IP + account starts with clean tabs.
+        try:
+            for h in list(driver.window_handles):
+                try:
+                    driver.switch_to.window(h)
+                    u = (driver.current_url or "").lower()
+                    t = (driver.title or "").lower()
+                    is_stale_challenge = any(m in t for m in ("just a moment", "attention required", "access denied"))
+                    is_ephemeral_vsin = "vsin.com" in u and (
+                        "propicks" in u or "view=all" in u or "splits_history" in u
+                    )
+                    if is_stale_challenge or is_ephemeral_vsin:
+                        if len(driver.window_handles) > 1:
+                            driver.close()
+                        else:
+                            driver.get("about:blank")
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
         if ensure_main_tabs:
             from vsin_captcha_guard import enforce_vsin_rate_limit
             handles = list(driver.window_handles)
@@ -474,7 +496,8 @@ def start_chrome_and_load_julian_cookies(
             flush=True,
         )
         clear_vsin_captcha_guard(
-            note=f"Cleared automatically on rotation to account={chosen_account} + new random Proton VPN IP"
+            reason=f"Cleared automatically on rotation to account={chosen_account} + new random Proton VPN IP",
+            notify_slack=False,
         )
 
     now_est = datetime.now(EASTERN)
