@@ -202,7 +202,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=True):
             SELECT id
             FROM sports.data
             WHERE (
-                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1)
                 OR (
                     (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
@@ -243,7 +243,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=True):
             SELECT id
             FROM sports.tennis
             WHERE (
-                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1)
                 OR (
                     (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1)
                     AND (

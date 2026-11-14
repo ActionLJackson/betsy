@@ -324,7 +324,7 @@ candidate AS (
             AND (
                 d.date::date = ir.game_date
                 OR (
-                    ABS(d.date::date - ir.game_date) <= 1
+                    d.date::date BETWEEN ir.game_date - 1 AND ir.game_date + 1
                     AND (
                         (
                             regexp_replace(LOWER(BTRIM(d.away_team)), '[^a-z0-9]+', '', 'g') = ir.away_norm
@@ -350,7 +350,7 @@ candidate AS (
                 d.date::date = ir.game_date
                 OR (
                     UPPER(ir.sport) NOT IN ('MLB', 'NBA', 'NHL')
-                    AND ABS(d.date::date - ir.game_date) <= 1
+                    AND d.date::date BETWEEN ir.game_date - 1 AND ir.game_date + 1
                 )
                 OR (
                     UPPER(ir.sport) IN ('MLB', 'NBA', 'NHL')
@@ -519,8 +519,17 @@ def extract_dk_home_lines(away_cells, home_cells):
 
 
 def ensure_dk_line_columns(cur):
-    for statement in DK_LINE_SCHEMA_STATEMENTS:
-        cur.execute(statement)
+    cur.execute(
+        """
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema = 'sports' AND table_name = 'data'
+          AND column_name IN ('line_spread_dk', 'line_total_dk', 'line_moneyline_dk')
+        """
+    )
+    row = cur.fetchone()
+    if not row or row[0] < 3:
+        for statement in DK_LINE_SCHEMA_STATEMENTS:
+            cur.execute(statement)
 
 
 def parse_vsin_section_date(header_cell, now=None):
@@ -669,7 +678,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=True):
             SELECT id
             FROM sports.data
             WHERE (
-                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1)
                 OR (
                     (date::date = %(g_date)s::date OR (UPPER(%(sport_id)s) IN ('MMA', 'UFC') AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1))
                     AND (
@@ -710,7 +719,7 @@ def parse_tab_splits(soup, source, cur, dry_run=False, quiet=True):
             SELECT id
             FROM sports.tennis
             WHERE (
-                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1))
+                (%(circa_id)s IS NOT NULL AND %(circa_id)s != 'n/a' AND (circa_id = %(circa_id)s OR dk_id = %(circa_id)s) AND date::date BETWEEN %(g_date)s::date - 1 AND %(g_date)s::date + 1)
                 OR (
                     (date::date = %(g_date)s::date OR abs(date::date - %(g_date)s::date) <= 1)
                     AND (

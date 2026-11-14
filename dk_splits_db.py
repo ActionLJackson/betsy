@@ -70,8 +70,8 @@ WITH candidate AS (
         AND existing.dk_id = %(dk_id)s
         AND (
             existing.date::date = %(game_date)s::date
-            OR abs(existing.date::date - %(game_date)s::date) <= 1
-            OR (UPPER(COALESCE(%(sport)s, existing.sport, '')) IN ('UFC', 'MMA') AND abs(existing.date::date - %(game_date)s::date) <= 2)
+            OR existing.date::date BETWEEN %(game_date)s::date - 1 AND %(game_date)s::date + 1
+            OR (UPPER(COALESCE(%(sport)s, existing.sport, '')) IN ('UFC', 'MMA') AND existing.date::date BETWEEN %(game_date)s::date - 2 AND %(game_date)s::date + 2)
         )
     )
        OR (
