@@ -454,7 +454,7 @@ def parse_boxscore_player_stats(sport: str, summary_json: dict) -> Dict[str, Dic
     return out
 
 
-def grade_pikkit_props_via_espn(conn) -> int:
+def grade_pikkit_props_via_espn(conn, lookback_days: int = 7) -> int:
     """Grades completed games in sports.pikkit_prop_markets using cached/concurrent ESPN boxscores."""
     with conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
@@ -469,7 +469,9 @@ def grade_pikkit_props_via_espn(conn) -> int:
             WHERE pm.over_outcome IS NULL
               AND UPPER(pm.sport) IN ('NBA', 'WNBA', 'NHL', 'NFL', 'CFB', 'MLB')
               AND COALESCE(d.date, pm.game_date) < (NOW() - INTERVAL '4 hours')
-            """
+              AND COALESCE(d.date, pm.game_date) >= (NOW() - (%s || ' days')::interval)
+            """,
+            (str(lookback_days),),
         )
         events = [dict(r) for r in cur.fetchall()]
 

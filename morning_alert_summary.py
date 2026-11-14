@@ -2384,9 +2384,10 @@ def build_goldmine_props_morning_payload(target_date):
     + stateless blind evaluation for `#goldmine-props`.
     """
     try:
-        from ingest_and_backtest_pikkit_props import grade_props_against_espn
-        with connection.cursor() as _cur:
-            grade_props_against_espn(connection, max_events=60)
+        import psycopg2
+        from ingest_and_backtest_pikkit_props import DB_DSN, grade_pikkit_props_via_espn
+        with psycopg2.connect(DB_DSN) as pg_conn:
+            grade_pikkit_props_via_espn(pg_conn)
     except Exception as exc:
         print(f"[morning_alert_summary] Note grading pikkit props: {exc}")
 
@@ -2487,6 +2488,7 @@ def build_goldmine_props_morning_payload(target_date):
     date_str = target_date.strftime("%b %d, %Y")
     text = (
         f"🌅⛏️ *`#goldmine-props` Morning Recap & Stateless Blind Rule Check ({date_str})*\n"
+        f"• *Transparency Note:* Earlier on Nov 13, the initial v1 loose rules (>=85% Over / unguarded +110..+190 alt lines, 2-hour window, no per-game consolidation) fired 164 noisy alerts. Due to that error, those v1 alerts were purged from *both Slack and the database* and replaced below with what genuinely qualified under the tightened V2 criteria (balanced across Mainline Unders and Contrarian Overs).\n"
         f"• *Yesterday's Graded Slate ({date_str}):* *{yw}W-{yl}L ({ypct:.1f}%, `{yu:+.2f}u`)*\n"
         f"• *Cumulative V2 Tracked Record:* *{tw}W-{tl}L ({tpct:.1f}%, `{tu:+.2f}u`)* "
         f"[Unders: *{uw}-{ul} ({upct:.1f}%, `{uu:+.2f}u`)* | Contrarian Overs: *{ow}-{ol} ({opct:.1f}%, `{ou:+.2f}u`)*]\n\n"

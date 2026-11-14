@@ -568,6 +568,7 @@ def post_backtest_evidence_and_replay(
 ) -> None:
     evidence_msg = (
         "⛏️📊 *`#GOLDMINE-PROPS` V2 — PURE MATHEMATICAL LOO SWEETSPOT SYSTEM (UNCAPPED PER GAME)*\n"
+        "• *Transparency Note*: Earlier on Nov 13, the initial v1 loose rules (>=85% Over / unguarded +110..+190 alt lines, 2-hour window, no per-game consolidation) fired 164 noisy alerts. Due to that error, those noisy v1 alerts were purged from *both Slack and the database* and replaced below with what genuinely qualified under the tightened V2 criteria (balanced across Mainline Unders and Contrarian Overs).\n\n"
         "*Cadence & Mathematical Threshold Rules*:\n"
         "• ⏱️ *Fires Once Per Game (`GAME_<id>`) at T-20m to T-30m Pre-Game*: Evaluated in the `10–35m` pre-tipoff window. Every prop in the matchup that clears the mathematical LOO threshold is included (naturally ~`1.2–1.6` plays/game, with no arbitrary 1-play cap).\n"
         "• 🛡️ *Zero Alt-Line / Stale-Line Noise*: Requires `line_value > 0.5`, true mainline juice, and a **Stale Lower-Line Guard** so we never fade an old line that the market already steamed past.\n"
