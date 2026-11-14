@@ -686,6 +686,16 @@ def scan_live_propawinnabaego(
                     continue
 
                 qualifying.sort(key=lambda c: c["consensus_score"], reverse=True)
+                # Deduplicate to at most 1 prop per player in a game
+                dedup_qual: List[Dict[str, Any]] = []
+                seen_p: Set[str] = set()
+                for q in qualifying:
+                    p_norm = re.sub(r"[^a-z0-9]+", "", (q.get("player_name") or q["pick_text"]).lower())
+                    if p_norm in seen_p:
+                        continue
+                    seen_p.add(p_norm)
+                    dedup_qual.append(q)
+                qualifying = dedup_qual
                 msg_lines = [
                     f"🚌🎯 *#PROPAWINNABAEGO 3-FACTOR CONSENSUS ({sp}) — {away_t} @ {home_t} ({gdate.strftime('%I:%M %p EST').lstrip('0')})*",
                     f"• *Full-Game Macro & Stat Physics*: `{macro_summary}`",

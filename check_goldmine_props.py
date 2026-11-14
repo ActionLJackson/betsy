@@ -455,6 +455,16 @@ def scan_live_goldmine_props(
                 if not cands or gid in already_alerted_gids:
                     continue
                 cands.sort(key=lambda c: c["rank_score"], reverse=True)
+                # Deduplicate to at most 1 prop per player in a game (highest rank_score wins)
+                dedup_cands: List[Dict[str, Any]] = []
+                seen_players: Set[str] = set()
+                for c in cands:
+                    p_norm = re.sub(r"[^a-z0-9]+", "", (c.get("player_name") or c["pick_text"]).lower())
+                    if p_norm in seen_players:
+                        continue
+                    seen_players.add(p_norm)
+                    dedup_cands.append(c)
+                cands = dedup_cands
 
                 meta = game_meta[gid]
                 sp = meta["sport"]
