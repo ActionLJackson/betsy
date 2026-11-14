@@ -28,22 +28,8 @@ REPO_DIR = Path(__file__).resolve().parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from chrome_hourly_lifecycle import (
-    ensure_vsin_auth_cookies_via_cdp,
-    failover_vsin_cookie_and_8proxy,
-    is_vsin_paused_by_hourly_schedule,
-)
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines, parse_line
 from kickoff_cutoff import freeze_split_col_sql, kicked_off_sql
-from vsin_captcha_guard import (
-    VsinCaptchaDetectedError,
-    check_driver_for_vsin_captcha,
-    enforce_vsin_rate_limit,
-    inspect_open_vsin_tabs_passively,
-    is_vsin_captcha_html,
-    is_vsin_captcha_tripped,
-    trip_vsin_captcha_guard,
-)
 
 DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
 
@@ -55,10 +41,6 @@ def is_vsin_paused():
         or os.getenv("SKIP_DK_CIRCA_SCRAPING")
     )
     if str(val or "").strip().lower() in ("1", "true", "yes"):
-        return True
-    if is_vsin_paused_by_hourly_schedule():
-        return True
-    if is_vsin_captcha_tripped(probe_chrome=True, caller="update_dk_circa_browser.py"):
         return True
     return False
 
@@ -193,7 +175,7 @@ def standardize_team_name(team_name, sport_id):
         return translate_team_name(team_name, TEAM_NAME_MAPPING)
 
 
-def parse_tab_splits(soup, source, cur, dry_run=False, quiet=False):
+def parse_tab_splits(soup, source, cur, dry_run=False, quiet=True):
     """
     Parses all betting split tables in the DOM soup for DK or CIRCA and updates sports.data.
     """
@@ -602,12 +584,7 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
     """
     Fetches https://data.vsin.com/betting-splits/splits_history.php?gamecode=...&source=...
     using same-origin XHR inside the open VSiN Chrome tab (matching VSiN's own modal button JS).
-    Enforces a system-wide >= 10.0s rate limit before each XHR.
     """
-    enforce_vsin_rate_limit(
-        min_interval=round(random.uniform(10.0, 12.0), 2),
-        caller=f"splits_history.php {source} {gamecode}",
-    )
     rel_url = f"/betting-splits/splits_history.php?gamecode={urllib.parse.quote(str(gamecode))}&source={urllib.parse.quote(str(source))}"
     try:
         driver.set_script_timeout(20)
@@ -622,26 +599,15 @@ def fetch_splits_history_via_chrome(driver, gamecode: str, source: str) -> str:
             """,
             rel_url,
         )
-        status_code = int((res or {}).get("status") or 0) if isinstance(res, dict) else 0
         html = ((res or {}).get("text") or "") if isinstance(res, dict) else (res or "")
-        is_cap, reason = is_vsin_captcha_html(html, url=f"https://data.vsin.com{rel_url}")
-        if is_cap or status_code in (403, 429, 503):
-            trip_vsin_captcha_guard(
-                caller="update_dk_circa_browser.py (splits_history XHR)",
-                url=f"https://data.vsin.com{rel_url}",
-                reason=reason or f"HTTP {status_code} on splits_history.php",
-            )
-            raise VsinCaptchaDetectedError(reason or f"HTTP {status_code}")
         if html and "sp-hist-table" in html:
             return html
-    except VsinCaptchaDetectedError:
-        raise
     except Exception as exc:
         print(f"    ⚠️ Warning fetching splits_history via XHR ({source} {gamecode}): {exc}")
     return ""
 
 
-def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = False):
+def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.datetime, dry_run: bool = False, quiet: bool = True):
     """
     Polls single-game line history (splits_history.php) for "Other" games (and any game with
     dk_id / circa_id not on the main overview tabs) starting ~1h before gametime up to ~15-20m
@@ -745,11 +711,7 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                 break
             req_count += 1
 
-            try:
-                html = fetch_splits_history_via_chrome(driver, code, source)
-            except VsinCaptchaDetectedError:
-                print("  🛑 [line-history] Aborting remaining splits_history requests due to VSiN CAPTCHA.")
-                return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
+            html = fetch_splits_history_via_chrome(driver, code, source)
             if not html:
                 continue
 
@@ -840,7 +802,7 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
     return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=10.0, sleep_max=12.0, dry_run=False, quiet=False, force=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=True, force=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
@@ -912,16 +874,6 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     all_dates_seen = set()
     vsin_tab_handle = None
     dk_main_html = None
-    captcha_aborted = False
-
-    # Passively inspect open VSiN tabs BEFORE refreshing any tab; if a block/tripwire is present,
-    # automatically switch to the other cookie and rotate the proxy via 8PROXY.
-    if is_vsin_captcha_tripped(probe_chrome=False) or inspect_open_vsin_tabs_passively(driver, caller="update_dk_circa_browser.py"):
-        print("🔄 [browser-splits] VSiN issue/tripwire detected before refresh; switching cookie and rotating proxy via 8PROXY...")
-        failover_vsin_cookie_and_8proxy(
-            port=int(port),
-            reason="pre-flight tripwire/block in update_dk_circa_browser.py",
-        )
 
     # Ensure permanent DK and CIRCA main tabs are open. Any tab opened right now is already fresh
     # and should NOT be reloaded a second time in the loop below.
@@ -945,16 +897,8 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         ("CIRCA", has_circa_tab, "https://data.vsin.com/betting-splits/?source=CIRCA"),
     ):
         if not missing_flag:
-            eff_min = max(10.0, float(sleep_min or 10.0))
-            eff_max = max(eff_min, float(sleep_max or 12.0))
-            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
-            enforce_vsin_rate_limit(
-                min_interval=target_interval,
-                caller=f"update_dk_circa_browser open {missing_source}",
-            )
             print(f"  🌐 [browser-splits] Opening missing {missing_source} main tab: {target_url}")
             try:
-                # Reuse a blank tab if available, otherwise open a new window tab
                 reused_blank = False
                 for h in list(driver.window_handles):
                     try:
@@ -967,7 +911,6 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                         continue
                 if not reused_blank:
                     driver.switch_to.new_window("tab")
-                ensure_vsin_auth_cookies_via_cdp(port=int(port))
                 driver.get(target_url)
                 try:
                     WebDriverWait(driver, 15).until(
@@ -977,36 +920,11 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                     print(f"     ⚠️ Timeout waiting for {missing_source} betting splits table: {wait_exc}")
                 time.sleep(1.5)
                 newly_opened_handles.add(driver.current_window_handle)
-                page_html_check = driver.page_source or ""
-                if (
-                    check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url)
-                    or "more games on today's board" in page_html_check.lower()
-                ):
-                    print(f"     🚨 Issue on {missing_source} tab; failing over cookie + 8PROXY and retrying once...")
-                    failover_vsin_cookie_and_8proxy(
-                        port=int(port),
-                        reason=f"issue opening {missing_source} tab in update_dk_circa_browser.py",
-                    )
-                    ensure_vsin_auth_cookies_via_cdp(port=int(port))
-                    enforce_vsin_rate_limit(10.0, caller=f"update_dk_circa_browser retry {missing_source}")
-                    driver.get(target_url)
-                    try:
-                        WebDriverWait(driver, 15).until(
-                            EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
-                        )
-                    except Exception:
-                        pass
-                    time.sleep(1.5)
-                    if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url):
-                        captcha_aborted = True
-                        break
             except Exception as open_exc:
                 print(f"     ⚠️ Error opening {missing_source} main tab: {open_exc}")
 
     handles = list(driver.window_handles)
     for idx, handle in enumerate(handles):
-        if captcha_aborted:
-            break
         try:
             driver.switch_to.window(handle)
             url = driver.current_url or ""
@@ -1017,27 +935,18 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         if not url.startswith("http") or "betting-splits" not in url:
             continue
 
-        if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
-            failover_vsin_cookie_and_8proxy(
-                port=int(port),
-                reason=f"block detected on existing Tab {idx+1} ({url})",
-            )
-
         if vsin_tab_handle is None:
             vsin_tab_handle = handle
 
         if reload_tabs and handle not in newly_opened_handles:
-            eff_min = max(10.0, float(sleep_min or 10.0))
-            eff_max = max(eff_min, float(sleep_max or 12.0))
-            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
-            enforce_vsin_rate_limit(
-                min_interval=target_interval,
-                caller=f"update_dk_circa_browser Tab {idx+1}",
-            )
+            if tabs_processed > 0 and sleep_max > 0:
+                jitter = round(random.uniform(sleep_min, sleep_max), 2)
+                if not quiet:
+                    print(f"  ⏳ Pausing {jitter}s before refreshing Tab {idx+1}...")
+                time.sleep(jitter)
 
             print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
             try:
-                ensure_vsin_auth_cookies_via_cdp(port=int(port))
                 driver.get(url)
                 try:
                     WebDriverWait(driver, 15).until(
@@ -1049,33 +958,6 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             except Exception as ref_exc:
                 print(f"     ⚠️ Error refreshing tab: {ref_exc}")
 
-            page_html_check = driver.page_source or ""
-            if (
-                check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url)
-                or "more games on today's board" in page_html_check.lower()
-            ):
-                print(f"     🚨 Issue reloading Tab {idx+1} ({url}); failing over cookie + 8PROXY and retrying once...")
-                failover_vsin_cookie_and_8proxy(
-                    port=int(port),
-                    reason=f"issue reloading {url} in update_dk_circa_browser.py",
-                )
-                ensure_vsin_auth_cookies_via_cdp(port=int(port))
-                enforce_vsin_rate_limit(10.0, caller=f"update_dk_circa_browser retry Tab {idx+1}")
-                try:
-                    driver.get(url)
-                    try:
-                        WebDriverWait(driver, 15).until(
-                            EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
-                        )
-                    except Exception:
-                        pass
-                    time.sleep(1.5)
-                except Exception:
-                    pass
-                if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
-                    captcha_aborted = True
-                    break
-
         try:
             html = driver.page_source or ""
         except Exception as exc:
@@ -1083,9 +965,6 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             continue
 
         if "sp-table-wrap" not in html and "<table" not in html.lower():
-            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
-                captcha_aborted = True
-                break
             print(f"  [Tab {idx+1}] Skipping {url}: No betting splits tables found in DOM.")
             continue
 
@@ -1166,7 +1045,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
     # Optionally fetch at most 1-2 featured single-page extra leagues (Saturday UFC, EuroBasket,
     # MLS, or a big single-page Tennis tournament with 8-32 matches) using an ephemeral tab.
-    if reload_tabs and dk_main_html and not captcha_aborted and not is_vsin_captcha_tripped():
+    if reload_tabs and dk_main_html:
         try:
             from bootstrap_dk_circa_tabs import (
                 BOOTSTRAPPED_TS_FILE,
@@ -1206,16 +1085,9 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                         driver.switch_to.new_window("tab")
                         work_handle = driver.current_window_handle
                         for lg in featured_extra:
-                            if is_vsin_captcha_tripped():
-                                break
                             dk_url = f"{lg['base_url']}&source=DK"
-                            eff_min = max(10.0, float(sleep_min or 10.0))
-                            eff_max = max(eff_min, float(sleep_max or 12.0))
-                            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
-                            enforce_vsin_rate_limit(
-                                min_interval=target_interval,
-                                caller=f"update_dk_circa_browser featured {lg['tag']}",
-                            )
+                            if sleep_max > 0:
+                                time.sleep(round(random.uniform(sleep_min, sleep_max), 2))
                             print(f"  🌐 [Featured Extra] Loading DK ({lg['label']}): {dk_url}")
                             driver.get(dk_url)
                             try:
@@ -1225,9 +1097,6 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                             except Exception:
                                 pass
                             time.sleep(1.5)
-                            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=dk_url):
-                                captcha_aborted = True
-                                break
                             feat_html = driver.page_source or ""
                             if "sp-table-wrap" in feat_html or "<table" in feat_html.lower():
                                 feat_soup = BeautifulSoup(feat_html, "html.parser")
@@ -1246,7 +1115,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             print(f"  ⚠️ Warning checking featured extra leagues: {feat_exc}")
 
     # Poll per-game line history (splits_history.php) only if explicitly enabled via VSIN_POLL_LINE_HISTORIES=1
-    if os.environ.get("VSIN_POLL_LINE_HISTORIES", "0").strip() == "1" and not captcha_aborted and not is_vsin_captcha_tripped():
+    if os.environ.get("VSIN_POLL_LINE_HISTORIES", "0").strip() == "1":
         try:
             if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
                 driver.switch_to.window(vsin_tab_handle)
@@ -1344,10 +1213,11 @@ def main():
         action="store_false",
         help="Do not refresh tabs before reading DOM."
     )
-    parser.add_argument("--sleep-min", type=float, default=10.0, help="Minimum random sleep between tab refreshes in seconds (default: 10.0, floor: 10.0).")
+    parser.add_argument("--sleep-min", type=float, default=8.0, help="Minimum random sleep between tab refreshes in seconds (default: 8.0).")
     parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between tab refreshes in seconds (default: 12.0).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or writing files.")
-    parser.add_argument("--quiet", action="store_true", help="Suppress individual matchup printouts.")
+    parser.add_argument("--quiet", action="store_true", default=True, help="Suppress individual matchup printouts (default: True).")
+    parser.add_argument("--verbose", dest="quiet", action="store_false", help="Print individual matchup updates.")
     parser.add_argument("--force", action="store_true", help="Bypass the 2:00 AM - 7:00 AM EST overnight break.")
     args = parser.parse_args()
 
