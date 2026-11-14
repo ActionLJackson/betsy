@@ -821,7 +821,22 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
     debugger_address = f"{host}:{port}"
     chrome_options = Options()
+    chrome_options.page_load_strategy = "none"
     chrome_options.add_experimental_option("debuggerAddress", debugger_address)
+
+    # Query /json/list first so we know which target IDs are real 'page' tabs
+    # and never switch ChromeDriver onto Chrome 157's internal 'browser_ui' targets
+    # (such as chrome://omnibox-popup.top-chrome/ which hangs ChromeDriver).
+    page_target_urls = {}
+    try:
+        import json as _json
+        import urllib.request as _ureq
+        with _ureq.urlopen(f"http://{debugger_address}/json/list", timeout=5) as _resp:
+            for _t in _json.loads(_resp.read().decode("utf-8", errors="replace")):
+                if _t.get("type") == "page" and _t.get("id"):
+                    page_target_urls[_t["id"]] = _t.get("url") or ""
+    except Exception:
+        pass
 
     print(f"🌐 [browser-splits] Connecting to Chrome debugger at {debugger_address}...")
     try:
@@ -832,7 +847,14 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         return 0
 
     try:
-        handles = driver.window_handles
+        raw_handles = driver.window_handles
+        if page_target_urls:
+            handles = [
+                h for h in raw_handles
+                if h.replace("CDwindow-", "") in page_target_urls
+            ]
+        else:
+            handles = list(raw_handles)
     except Exception as exc:
         print(f"⚠️ [browser-splits] Error querying window handles: {exc}")
         try:
@@ -841,7 +863,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             pass
         return 0
 
-    print(f"✅ [browser-splits] Attached to Chrome. Found {len(handles)} window handles/tabs (reload={reload_tabs}).")
+    print(f"✅ [browser-splits] Attached to Chrome. Found {len(handles)} page tabs (reload={reload_tabs}).")
 
     conn = None
     cur = None
@@ -875,16 +897,18 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     vsin_tab_handle = None
     dk_main_html = None
 
-    # Ensure permanent DK and CIRCA main tabs are open. Any tab opened right now is already fresh
-    # and should NOT be reloaded a second time in the loop below.
+    # Ensure permanent DK and CIRCA main tabs are open when reload_tabs=True.
     newly_opened_handles = set()
     has_dk_tab = False
     has_circa_tab = False
-    for h in list(driver.window_handles):
+    for h in list(handles):
         try:
-            driver.switch_to.window(h)
-            u = (driver.current_url or "").lower()
-            if "betting-splits" in u and "view=" not in u:
+            tid = h.replace("CDwindow-", "")
+            u = (page_target_urls.get(tid) or "").lower()
+            if not u:
+                driver.switch_to.window(h)
+                u = (driver.current_url or "").lower()
+            if "betting-splits" in u and ("view=" not in u or "view=updated" in u):
                 if "source=circa" in u:
                     has_circa_tab = True
                 else:
@@ -892,38 +916,42 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         except Exception:
             continue
 
-    for missing_source, missing_flag, target_url in (
-        ("DK", has_dk_tab, "https://data.vsin.com/betting-splits/?source=DK"),
-        ("CIRCA", has_circa_tab, "https://data.vsin.com/betting-splits/?source=CIRCA"),
-    ):
-        if not missing_flag:
-            print(f"  🌐 [browser-splits] Opening missing {missing_source} main tab: {target_url}")
-            try:
-                reused_blank = False
-                for h in list(driver.window_handles):
-                    try:
-                        driver.switch_to.window(h)
-                        cur_u = (driver.current_url or "").strip().lower()
-                        if cur_u in ("", "about:blank", "chrome://newtab/", "data:,"):
-                            reused_blank = True
-                            break
-                    except Exception:
-                        continue
-                if not reused_blank:
-                    driver.switch_to.new_window("tab")
-                driver.get(target_url)
+    if reload_tabs:
+        for missing_source, missing_flag, target_url in (
+            ("DK", has_dk_tab, "https://data.vsin.com/betting-splits/?source=DK"),
+            ("CIRCA", has_circa_tab, "https://data.vsin.com/betting-splits/?source=CIRCA"),
+        ):
+            if not missing_flag:
+                print(f"  🌐 [browser-splits] Opening missing {missing_source} main tab: {target_url}")
                 try:
-                    WebDriverWait(driver, 15).until(
-                        EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
-                    )
-                except Exception as wait_exc:
-                    print(f"     ⚠️ Timeout waiting for {missing_source} betting splits table: {wait_exc}")
-                time.sleep(1.5)
-                newly_opened_handles.add(driver.current_window_handle)
-            except Exception as open_exc:
-                print(f"     ⚠️ Error opening {missing_source} main tab: {open_exc}")
+                    reused_blank = False
+                    for h in list(handles):
+                        try:
+                            tid = h.replace("CDwindow-", "")
+                            cur_u = (page_target_urls.get(tid) or "").strip().lower()
+                            if cur_u in ("", "about:blank", "chrome://newtab/", "data:,"):
+                                driver.switch_to.window(h)
+                                reused_blank = True
+                                break
+                        except Exception:
+                            continue
+                    if not reused_blank:
+                        driver.switch_to.new_window("tab")
+                    driver.get(target_url)
+                    try:
+                        WebDriverWait(driver, 15).until(
+                            EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                        )
+                    except Exception as wait_exc:
+                        print(f"     ⚠️ Timeout waiting for {missing_source} betting splits table: {wait_exc}")
+                    time.sleep(1.5)
+                    new_h = driver.current_window_handle
+                    newly_opened_handles.add(new_h)
+                    if new_h not in handles:
+                        handles.append(new_h)
+                except Exception as open_exc:
+                    print(f"     ⚠️ Error opening {missing_source} main tab: {open_exc}")
 
-    handles = list(driver.window_handles)
     for idx, handle in enumerate(handles):
         try:
             driver.switch_to.window(handle)

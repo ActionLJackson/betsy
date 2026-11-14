@@ -10,13 +10,18 @@ Standalone, zero-local-import copy of update_dk_circa_browser.py that ONLY:
 """
 
 import argparse
+import base64
 import datetime as dt
 import gzip
+import json
 import os
 import re
+import socket
+import struct
 import sys
 import unicodedata
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -921,25 +926,136 @@ def upsert_from_files(file_paths, explicit_source="", dry_run=False, quiet=True)
     return 0
 
 
+def fetch_outer_html_via_cdp(ws_url: str, timeout: float = 10.0) -> str:
+    """
+    Fetches document outerHTML directly from Chrome's C++ DOM tree via DevTools
+    DOM.getDocument + DOM.getOuterHTML without ChromeDriver and without executing any JS.
+    """
+    try:
+        import websocket  # websocket-client
+        ws = websocket.create_connection(ws_url, timeout=timeout)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "DOM.getDocument", "params": {"depth": 0}}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 1:
+                    node_id = msg["result"]["root"]["nodeId"]
+                    break
+            ws.send(json.dumps({"id": 2, "method": "DOM.getOuterHTML", "params": {"nodeId": node_id}}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 2:
+                    return msg["result"]["outerHTML"]
+        finally:
+            ws.close()
+    except ImportError:
+        pass
+
+    # Pure Python stdlib WebSocket fallback (zero external dependencies)
+    parsed = urllib.parse.urlparse(ws_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or 9222
+    path = parsed.path or "/"
+    key = base64.b64encode(os.urandom(16)).decode("ascii")
+
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host}:{port}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        sock.sendall(req.encode("ascii"))
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("WebSocket handshake closed unexpectedly")
+            buf += chunk
+        _, leftover = buf.split(b"\r\n\r\n", 1)
+
+        def ws_send(payload_str: str):
+            data = payload_str.encode("utf-8")
+            mask = os.urandom(4)
+            header = bytearray([0x81])
+            n = len(data)
+            if n < 126:
+                header.append(0x80 | n)
+            elif n < 65536:
+                header.append(0x80 | 126)
+                header.extend(struct.pack("!H", n))
+            else:
+                header.append(0x80 | 127)
+                header.extend(struct.pack("!Q", n))
+            header.extend(mask)
+            masked = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            sock.sendall(bytes(header) + masked)
+
+        rx_buf = bytearray(leftover)
+
+        def read_exact(num_bytes: int) -> bytes:
+            while len(rx_buf) < num_bytes:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    raise RuntimeError("WebSocket closed during read")
+                rx_buf.extend(chunk)
+            out = bytes(rx_buf[:num_bytes])
+            del rx_buf[:num_bytes]
+            return out
+
+        def ws_recv() -> str:
+            while True:
+                b1, b2 = read_exact(2)
+                opcode = b1 & 0x0F
+                masked = bool(b2 & 0x80)
+                length = b2 & 0x7F
+                if length == 126:
+                    length = struct.unpack("!H", read_exact(2))[0]
+                elif length == 127:
+                    length = struct.unpack("!Q", read_exact(8))[0]
+                mask_key = read_exact(4) if masked else b""
+                payload = read_exact(length)
+                if masked:
+                    payload = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+                if opcode == 0x1:
+                    return payload.decode("utf-8", errors="replace")
+
+        ws_send(json.dumps({"id": 1, "method": "DOM.getDocument", "params": {"depth": 0}}))
+        while True:
+            msg = json.loads(ws_recv())
+            if msg.get("id") == 1:
+                node_id = msg["result"]["root"]["nodeId"]
+                break
+        ws_send(json.dumps({"id": 2, "method": "DOM.getOuterHTML", "params": {"nodeId": node_id}}))
+        while True:
+            msg = json.loads(ws_recv())
+            if msg.get("id") == 2:
+                return msg["result"]["outerHTML"]
+
+
 def poll_browser_splits_simple(host="127.0.0.1", port=9222, output_dir="selenium", save_gzip=True, dry_run=False, quiet=True):
     """
-    Attaches to Chrome on host:port, reads already-loaded DOM from open betting-splits tabs
-    with NO reloading, NO tab manipulation, and NO JavaScript execution, saves .html.gz,
-    parses with BeautifulSoup, and upserts to PostgreSQL.
+    Reads already-loaded DOM directly from open betting-splits tabs on host:port
+    with NO ChromeDriver, NO reloading, NO tab manipulation, and NO JavaScript execution,
+    saves .html.gz snapshots, parses with BeautifulSoup, and upserts to PostgreSQL.
     """
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
-
-    debugger_address = f"{host}:{port}"
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", debugger_address)
-
+    list_url = f"http://{host}:{port}/json/list"
     try:
-        driver = webdriver.Chrome(options=chrome_options)
-        handles = list(driver.window_handles)
+        with urllib.request.urlopen(list_url, timeout=5) as resp:
+            targets = json.loads(resp.read().decode("utf-8", errors="replace"))
     except Exception as exc:
-        print(f"⚠️ Unable to connect to Chrome on {debugger_address}: {exc}")
+        print(f"⚠️ Unable to query Chrome targets on {list_url}: {exc}")
         return 1
+
+    page_targets = [
+        t for t in targets
+        if t.get("type") == "page"
+        and (t.get("url") or "").startswith("http")
+        and "betting-splits" in (t.get("url") or "")
+        and t.get("webSocketDebuggerUrl")
+    ]
 
     conn = None
     cur = None
@@ -951,10 +1067,6 @@ def poll_browser_splits_simple(host="127.0.0.1", port=9222, output_dir="selenium
             ensure_dk_line_columns(cur)
         except Exception as exc:
             print(f"❌ Database connection error: {exc}", file=sys.stderr)
-            try:
-                driver.quit()
-            except Exception:
-                pass
             return 1
 
     if save_gzip and not dry_run:
@@ -969,19 +1081,13 @@ def poll_browser_splits_simple(host="127.0.0.1", port=9222, output_dir="selenium
     total_updated_circa = 0
     tabs_processed = 0
 
-    for idx, handle in enumerate(handles):
+    for idx, target in enumerate(page_targets):
+        url = target.get("url") or ""
+        ws_url = target.get("webSocketDebuggerUrl") or ""
         try:
-            driver.switch_to.window(handle)
-            url = driver.current_url or ""
-        except Exception:
-            continue
-
-        if not url.startswith("http") or "betting-splits" not in url:
-            continue
-
-        try:
-            html = driver.page_source or ""
-        except Exception:
+            html = fetch_outer_html_via_cdp(ws_url, timeout=10.0)
+        except Exception as exc:
+            print(f"  ⚠️ [Tab {idx+1}] Failed reading DOM from {url}: {exc}")
             continue
 
         if "sp-table-wrap" not in html and "<table" not in html.lower():
@@ -1029,13 +1135,8 @@ def poll_browser_splits_simple(host="127.0.0.1", port=9222, output_dir="selenium
         tabs_processed += 1
         print(
             f"📂 [Tab {idx+1}] {source} ({sport_tag.upper()}): "
-            f"DK Inserted={stats['inserted_dk']}, DK Updated={stats['updated_dk']}, CIRCA Updated={stats['updated_circa']}"
+            f"DK Inserted={stats['inserted_dk']}, DK Updated={stats['updated_dk']}, CIRCA Updated={stats['updated_circa']} | {url}"
         )
-
-    try:
-        driver.quit()
-    except Exception:
-        pass
 
     if cur:
         cur.close()
