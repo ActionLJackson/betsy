@@ -243,10 +243,10 @@ def ingest_all_cached_pikkit_props(conn) -> Dict[str, int]:
     }
 
 
-def _fetch_json_cached(cache_rel: str, url: str, params: Optional[dict] = None) -> dict:
+def _fetch_json_cached(cache_rel: str, url: str, params: Optional[dict] = None, force_refresh: bool = False) -> dict:
     os.makedirs(BOX_CACHE_DIR, exist_ok=True)
     cpath = os.path.join(BOX_CACHE_DIR, cache_rel + ".json.gz")
-    if os.path.isfile(cpath) and os.path.getsize(cpath) > 20:
+    if not force_refresh and os.path.isfile(cpath) and os.path.getsize(cpath) > 20:
         try:
             with gzip.open(cpath, "rt", encoding="utf-8") as f:
                 return json.load(f)
@@ -274,8 +274,15 @@ def get_espn_scoreboard(sport: str, yyyymmdd: str) -> List[dict]:
     params = {"dates": yyyymmdd, "limit": 200}
     if sport.upper() == "CFB":
         params["groups"] = "80"
-    data = _fetch_json_cached(f"sb_{sport.upper()}_{yyyymmdd}", url, params=params)
-    return data.get("events") or []
+    cache_key = f"sb_{sport.upper()}_{yyyymmdd}"
+    data = _fetch_json_cached(cache_key, url, params=params)
+    events = data.get("events") or []
+    # If a cached scoreboard snapshot was saved mid-slate while games were still in progress
+    # (completed == False), refresh it from ESPN so late games can be graded once finished.
+    if events and any(not ((ev.get("status") or {}).get("type") or {}).get("completed") for ev in events):
+        data = _fetch_json_cached(cache_key, url, params=params, force_refresh=True)
+        events = data.get("events") or []
+    return events
 
 
 def get_espn_summary(sport: str, espn_event_id: str) -> dict:
