@@ -1626,12 +1626,16 @@ def props_board(request):
         r["claude_label"] = score_label(r.get("score_claude"))
         r["score_50_50_label"] = score_label(r.get("score_50_50"))
         s50 = r.get("score_50_50")
+        s_oai = r.get("score_openai")
         p_dir = (r.get("prop_direction") or "").upper()
         c_delta = r.get("pk_crowd_delta")
         r["is_goldmine_sniper"] = bool(
             s50 is not None
-            and float(s50) >= 7.0
-            and (p_dir == "UNDER" or (c_delta is not None and float(c_delta) >= 20.0) or (r.get("dk_edge_pct") or 0) >= 5.0)
+            and (
+                (p_dir == "UNDER" and (float(s50) >= 7.4 or (float(s50) >= 7.0 and c_delta is not None and float(c_delta) >= 44.0)))
+                or (p_dir == "OVER" and s_oai is not None and float(s_oai) >= 7.5 and float(s50) >= 7.2 and c_delta is not None and float(c_delta) >= 10.0)
+                or (float(s50) >= 7.2 and (r.get("dk_edge_pct") or 0) >= 6.0)
+            )
         )
 
     # Compute 30-day KPI metrics across curated_props
