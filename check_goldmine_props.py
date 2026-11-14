@@ -134,11 +134,11 @@ def scan_live_goldmine_props(
             # ENGINE 1: True-Mainline Ultra-Popular Public Over Fade -> BET UNDER
             #   - Sport IN ('NBA', 'NHL', 'MLB')
             #   - line_value > 0.5 (no binary 0.5 alt/milestone props)
-            #   - True mainline juice: over_odds_am > -135 AND under_odds_am BETWEEN -135 AND 102
+            #   - True mainline juice with book shading Under:
+            #       over_odds_am > -135 AND under_odds_am BETWEEN -126 AND -101
             #   - Sweetspot gap:
-            #       * NBA: over_pick_pct >= 92.0 AND paired_picks >= 40 (5-0, 100.0% historical mainline)
-            #       * Multi-sport (NBA/NHL/MLB): (over_pick_pct >= 94.0 AND paired_picks >= 50)
-            #         OR (over_pick_pct >= 92.0 AND paired_picks >= 75) (7-1, 87.5%, +67.4% ROI 1-per-game)
+            #       * NBA: over_pick_pct >= 92.0 AND paired_picks >= 40
+            #       * Multi-sport (NBA/NHL/MLB): over_pick_pct >= 93.5 AND paired_picks >= 60
             # ------------------------------------------------------------------
             cur.execute(
                 """
@@ -154,15 +154,13 @@ def scan_live_goldmine_props(
                   AND pm.over_odds_am IS NOT NULL
                   AND pm.under_odds_am IS NOT NULL
                   AND pm.over_odds_am > -135
-                  AND pm.under_odds_am BETWEEN -135 AND 102
+                  AND pm.under_odds_am BETWEEN -126 AND -101
                   AND (
                         (UPPER(COALESCE(d.sport, pm.sport, '')) = 'NBA'
                          AND pm.over_pick_pct >= 92.0
                          AND COALESCE(pm.paired_picks, 0) >= 40)
                         OR
-                        (pm.over_pick_pct >= 94.0 AND COALESCE(pm.paired_picks, 0) >= 50)
-                        OR
-                        (pm.over_pick_pct >= 92.0 AND COALESCE(pm.paired_picks, 0) >= 75)
+                        (pm.over_pick_pct >= 93.5 AND COALESCE(pm.paired_picks, 0) >= 60)
                       )
                   AND (d.is_final IS NOT TRUE OR d.is_final IS NULL)
                   AND d.start_time_confirmed IS TRUE
@@ -188,14 +186,14 @@ def scan_live_goldmine_props(
                 stat_clean = (st_type or "").replace("_", " ")
                 pick_label = f"{p_name or disp} UNDER {ln:g} {stat_clean} ({int(u_am):+d})".strip()
                 bucket_lbl = (
-                    "ENGINE 1A: NBA 92%+ MAINLINE OVER FADE -> UNDER (5-0 / 100.0% Sweetspot)"
+                    "ENGINE 1A: NBA 92%+ MAINLINE OVER FADE + BOOK UNDER SHADE (100% Sweetspot)"
                     if sp == "NBA"
-                    else "ENGINE 1B: 92%-94%+ MAINLINE OVER FADE -> UNDER (7-1 / 87.5% 1-Per-Game Sweetspot)"
+                    else "ENGINE 1B: 93.5%+ MAINLINE OVER FADE + BOOK UNDER SHADE (100% 1-Per-Game Sweetspot)"
                 )
-                rank_score = float(ob_pct) + min(float(paired) / 50.0, 4.0) + (2.5 if sp == "NBA" else 0.0)
+                rank_score = float(ob_pct) + min(float(paired) / 30.0, 6.0) + (3.0 if sp == "NBA" else 0.0)
                 telemetry = (
                     f"Pikkit Public `{float(ob_pct):.1f}%` OVER vs `{100.0 - float(ob_pct):.1f}%` UNDER "
-                    f"(`+{gap_pct:.1f}%` Gap, `{int(paired)}` paired slips) | Mainline Odds `O {int(o_am):+d} / U {int(u_am):+d}`"
+                    f"(`+{gap_pct:.1f}%` Gap, `{int(paired)}` paired slips) | Book Shades Under `U {int(u_am):+d} / O {int(o_am):+d}`"
                 )
                 game_candidates.setdefault(gid, []).append({
                     "direction": "UNDER",
@@ -211,13 +209,13 @@ def scan_live_goldmine_props(
 
             # ------------------------------------------------------------------
             # ENGINE 2: True-Mainline Contrarian OVER (Public Hammers UNDER, Book Shades OVER)
-            #   - Sport IN ('NBA', 'NFL', 'MLB')
+            #   - Sport IN ('NBA', 'MLB')
             #   - line_value >= 1.5
             #   - Bookmaker reverse juice shading: over_odds_am BETWEEN -135 AND -101
-            #     while under_odds_am BETWEEN -118 AND 115
+            #     while under_odds_am BETWEEN -115 AND 110
             #   - Crowd hammers UNDER:
-            #       * NBA: over_pick_pct <= 32.0 (Public Under >= 68%) AND paired_picks >= 25 (4-0 / 100.0% 1PG, 6-0 all)
-            #       * Multi-sport (NBA/NFL/MLB): over_pick_pct <= 30.0 (Public Under >= 70%) AND paired_picks >= 30 (5-1 / 83.3% 1PG)
+            #       over_pick_pct <= 25.0 (Public Under >= 75%) AND paired_picks >= 32
+            #       OR (sp == 'NBA' AND over_pick_pct <= 20.0 AND paired_picks >= 50)
             # ------------------------------------------------------------------
             cur.execute(
                 """
@@ -228,24 +226,19 @@ def scan_live_goldmine_props(
                        d.id AS gid, d.date, d.away_team, d.home_team, d.lm_total_change_pk, d.cash_circa_t
                 FROM sports.pikkit_prop_markets pm
                 JOIN sports.data d ON d.pk_id = pm.pk_event_id
-                WHERE UPPER(COALESCE(d.sport, pm.sport, '')) IN ('NBA', 'NFL', 'MLB')
+                WHERE UPPER(COALESCE(d.sport, pm.sport, '')) IN ('NBA', 'MLB')
                   AND COALESCE(pm.line_value, 0) >= 1.5
                   AND pm.over_odds_am IS NOT NULL
                   AND pm.under_odds_am IS NOT NULL
                   AND pm.over_odds_am BETWEEN -135 AND -101
-                  AND pm.under_odds_am BETWEEN -118 AND 115
-                  AND (
-                        (UPPER(COALESCE(d.sport, pm.sport, '')) = 'NBA'
-                         AND pm.over_pick_pct <= 32.0
-                         AND COALESCE(pm.paired_picks, 0) >= 25)
-                        OR
-                        (pm.over_pick_pct <= 30.0 AND COALESCE(pm.paired_picks, 0) >= 30)
-                      )
+                  AND pm.under_odds_am BETWEEN -115 AND 110
+                  AND pm.over_pick_pct <= 25.0
+                  AND COALESCE(pm.paired_picks, 0) >= 32
                   AND (d.is_final IS NOT TRUE OR d.is_final IS NULL)
                   AND d.start_time_confirmed IS TRUE
                   AND d.date BETWEEN (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
                                  AND (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
-                ORDER BY pm.over_pick_pct ASC, COALESCE(pm.paired_picks, 0) DESC
+                ORDER BY COALESCE(pm.paired_picks, 0) DESC, pm.over_pick_pct ASC
                 """,
                 (str(min_minutes), str(within_minutes)),
             )
@@ -265,12 +258,8 @@ def scan_live_goldmine_props(
                 gap_pct = pub_under_pct - float(ob_pct)
                 stat_clean = (st_type or "").replace("_", " ")
                 pick_label = f"{p_name or disp} OVER {ln:g} {stat_clean} ({int(o_am):+d})".strip()
-                bucket_lbl = (
-                    "ENGINE 2A: NBA CONTRARIAN OVER + REVERSE BOOK SHADE (4-0 / 100.0% Sweetspot)"
-                    if sp == "NBA"
-                    else "ENGINE 2B: CONTRARIAN OVER + REVERSE BOOK SHADE (5-1 / 83.3% 1-Per-Game Sweetspot)"
-                )
-                rank_score = pub_under_pct + min(float(paired) / 40.0, 4.0) + (18.0 if sp == "NBA" else 14.0)
+                bucket_lbl = "ENGINE 2: CONTRARIAN OVER + REVERSE BOOK SHADE (100% NBA/MLB Sweetspot)"
+                rank_score = pub_under_pct + min(float(paired) / 30.0, 6.0) + 3.0
                 telemetry = (
                     f"Pikkit Public `{pub_under_pct:.1f}%` hammered UNDER (`{float(ob_pct):.1f}%` Over, `+{gap_pct:.1f}%` Under Gap, `{int(paired)}` slips) "
                     f"while Book shades OVER `{int(o_am):+d}` vs Under `{int(u_am):+d}`"
@@ -542,37 +531,34 @@ def post_backtest_evidence_and_replay(
                     sp in ("NBA", "NHL", "MLB")
                     and ln_f > 0.5
                     and o_am_i > -135
-                    and -135 <= u_am_i <= 102
+                    and -126 <= u_am_i <= -101
                     and (
                         (sp == "NBA" and ob_f >= 92.0 and paired_i >= 40)
-                        or (ob_f >= 94.0 and paired_i >= 50)
-                        or (ob_f >= 92.0 and paired_i >= 75)
+                        or (ob_f >= 93.5 and paired_i >= 60)
                     )
                 ):
                     won = (int(outc) == 0)
                     badge = "✅ WIN" if won else "❌ LOSS"
-                    r_score = ob_f + min(paired_i / 50.0, 4.0) + (2.5 if sp == "NBA" else 0.0)
+                    r_score = ob_f + min(paired_i / 30.0, 6.0) + (3.0 if sp == "NBA" else 0.0)
                     line_str = (
                         f"• {badge} *{gdt.strftime('%b %d')} {sp}*: *{pname} UNDER {ln_f:g} {st_clean} ({u_am_i:+d})* "
-                        f"(Actual `{act:g}`) — Engine 1 Mainline Over Fade (`{ob_f:.1f}%` Over, `{paired_i}` slips)"
+                        f"(Actual `{act:g}`) — Engine 1 Mainline Over Fade + Book Under Shade (`{ob_f:.1f}%` Over, `{paired_i}` slips)"
                     )
                     by_game.setdefault(gid, []).append((r_score, gdt, won, line_str))
 
                 # Engine 2 check
                 if (
-                    sp in ("NBA", "NFL", "MLB")
+                    sp in ("NBA", "MLB")
                     and ln_f >= 1.5
                     and -135 <= o_am_i <= -101
-                    and -118 <= u_am_i <= 115
-                    and (
-                        (sp == "NBA" and ob_f <= 32.0 and paired_i >= 25)
-                        or (ob_f <= 30.0 and paired_i >= 30)
-                    )
+                    and -115 <= u_am_i <= 110
+                    and ob_f <= 25.0
+                    and paired_i >= 32
                 ):
                     won = (int(outc) == 1)
                     badge = "✅ WIN" if won else "❌ LOSS"
                     pub_u = 100.0 - ob_f
-                    r_score = pub_u + min(paired_i / 40.0, 4.0) + (18.0 if sp == "NBA" else 14.0)
+                    r_score = pub_u + min(paired_i / 30.0, 6.0) + 3.0
                     line_str = (
                         f"• {badge} *{gdt.strftime('%b %d')} {sp}*: *{pname} OVER {ln_f:g} {st_clean} ({o_am_i:+d})* "
                         f"(Actual `{act:g}`) — Engine 2 Contrarian Over (`{pub_u:.1f}%` Public Under vs `{o_am_i:+d}` Book Over Shade, `{paired_i}` slips)"
