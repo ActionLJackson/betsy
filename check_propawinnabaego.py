@@ -1,0 +1,791 @@
+#!/usr/bin/env python3
+"""
+check_propawinnabaego.py
+------------------------
+Dispatches Betsy's `#propawinnabaego` 3-Factor Consensus Prop System once per game in the
+T-20m to T-30m pre-game window (`--min-minutes 10 --within-minutes 35`), naturally yielding
+~1–2 plays per game (up to 2–3 Unders or Overs when multiple props clear the mathematical
+consensus threshold, with no arbitrary 1-per-game hard cap).
+
+The 3 Factors (each scored 0.0 to 10.0):
+  1. **Factor 1 — Quantitative Pikkit + Book Juice + Full-Game Stat-Physics (`quant_score`)**:
+     - Evaluates true two-way mainline props (`line_value > 0.5`, no stale lower lines, standard juice)
+       for both extreme Public Over fades (BET UNDER) and Contrarian Overs with reverse book shading (BET OVER).
+     - **Full-Game Macro Stat-Physics Tie-Breaker**:
+       * When Sharps (Circa Cash) + LM/RLM push the **Full-Game OVER**, Player Points / Scoring / NHL SOG
+         **UNDERs** are penalized while Points / Assists / **NHL SOG OVERs** and **NBA Rebounds** ("more
+         field-goal attempts & bricks to go around") are boosted.
+       * When Sharps + LM/RLM push the **Full-Game UNDER**, Player Points / NHL SOG **UNDERs** get a tailwind boost.
+  2. **Factor 2 — Human Handicapper & Writeup Signal (`human_score`)**:
+     - Incorporates VSiN cappers, Jonathan Davis (`JD`) NHL writeups/picks, and Dr. Chao (`DrChao`) injury
+       angles (both direct prop picks and full-game total/side picks + revenge/situational writeup notes).
+  3. **Factor 3 — OpenAI Medium-Effort Ranker (`ai_score`)**:
+     - Runs a single batched OpenAI `reasoning_effort="medium"` query (`codex exec` with live web search)
+       per upcoming game to score the top candidate props on:
+       * **Motivational & Human Angles**: First return to former team's arena after a trade (teammates
+         feeding the player for outlier SOG / shots), milestone chases, and beat-reporter lineup notes.
+       * **Expected Matchup & Pace/Differential Dynamics**: Positional DvP, rim/perimeter defense injuries,
+         and unexpectedly faster/slower pace (e.g., NBA Cup point-differential incentives, blowout risk).
+
+Gold Bar Overlap Rule (`🥇🟨 GOLD BAR`):
+  - `#goldmine-props` remains 100% pure to its standalone mathematical LOO sweetspot formula.
+  - Whenever a play in `#propawinnabaego` ALSO qualifies in `#goldmine-props`, `#propawinnabaego` marks it
+    with a **`🥇🟨 [GOLD BAR — ALSO IN #GOLDMINE-PROPS]`** badge!
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+import psycopg2
+
+from check_goldmine_props import (
+    compute_full_game_total_pressure,
+    ensure_goldmine_sent_table,
+    evaluate_goldmine_candidates_for_window,
+    make_goldmine_prop_key,
+    post_to_slack,
+)
+
+REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+DSN = os.environ.get("SPORTS_DB_DSN", "dbname=sports user=postgres host=localhost port=5432")
+DEFAULT_CHANNEL = os.environ.get("PROPAWINNABAEGO_CHANNEL", "propawinnabaego")
+
+
+def ensure_propawinnabaego_table(conn) -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sports.propawinnabaego_alerts (
+                alert_key TEXT PRIMARY KEY,
+                sports_data_id INTEGER,
+                sport TEXT,
+                pick_text TEXT,
+                direction TEXT,
+                consensus_score DOUBLE PRECISION,
+                quant_score DOUBLE PRECISION,
+                human_score DOUBLE PRECISION,
+                ai_score DOUBLE PRECISION,
+                is_gold_bar BOOLEAN DEFAULT FALSE,
+                ai_rationale TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW()
+            )
+            """
+        )
+    conn.commit()
+
+
+def _find_codex_bin() -> Optional[str]:
+    env_bin = os.environ.get("CODEX_BIN")
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+    which_bin = shutil.which("codex")
+    if which_bin and Path(which_bin).is_file():
+        return which_bin
+    for candidate in (
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+        str(Path.home() / ".local/bin/codex"),
+    ):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def _norm_tokens(text: str) -> List[str]:
+    clean = re.sub(r"[^a-zA-Z\s]", " ", text or "").strip().lower()
+    stop = {
+        "over", "under", "pts", "reb", "ast", "yds", "sog", "points", "rebounds",
+        "assists", "shots", "player", "total", "take", "in", "vs",
+    }
+    return [t for t in clean.split() if len(t) > 1 and t not in stop]
+
+
+def _prop_direction(pick_text: str) -> str:
+    low = (pick_text or "").lower()
+    if "under" in low or re.search(r"\bu\s*\d", low):
+        return "UNDER"
+    if "over" in low or re.search(r"\bo\s*\d", low):
+        return "OVER"
+    return "YES"
+
+
+def compute_stat_physics_adjustment(
+    sport: str,
+    stat_type: str,
+    direction: str,
+    lm_tot: Optional[float],
+    c_circa_t: Optional[float],
+    close_tot: Optional[float],
+    close_sp: Optional[float],
+) -> Tuple[float, str]:
+    """
+    Computes the Full-Game Macro Stat-Physics adjustment (-1.0 to +1.0 points on quant_score)
+    and a human-readable explanation based on how full-game totals/spreads interact with the specific stat.
+    """
+    st = (stat_type or "").lower()
+    sp = (sport or "").upper()
+    tot_pressure = compute_full_game_total_pressure(lm_tot, c_circa_t)
+    adj = 0.0
+    notes: List[str] = []
+
+    is_rebounds = "rebound" in st and "pts" not in st
+    is_sog = "shot" in st or "sog" in st
+    is_scoring = any(k in st for k in ("point", "pts", "three", "assist", "ast", "hits_runs_rbi", "passing", "rushing", "receiving"))
+
+    if is_rebounds:
+        # More pace / higher total -> more FG attempts ("more bricks to go around")
+        if tot_pressure >= 1.5 or (close_tot is not None and sp == "NBA" and float(close_tot) >= 230.0):
+            if direction == "OVER":
+                adj += 0.60
+                notes.append(f"Full-Game Pace/Total Over (`{tot_pressure:+.1f}`) -> more FG attempts/bricks for Rebounds OVER (`+0.60`)")
+            else:
+                adj += 0.15
+                notes.append("Rebounds Under insulated from high shooting efficiency (`+0.15`)")
+        elif tot_pressure <= -1.5:
+            if direction == "UNDER":
+                adj += 0.30
+                notes.append(f"Slow Full-Game Total Under pressure (`{tot_pressure:+.1f}`) (`+0.30`)")
+    elif is_sog and sp == "NHL":
+        # Hockey: expected high-scoring / high-event games produce more SOG
+        if tot_pressure >= 1.5 or (c_circa_t is not None and float(c_circa_t) >= 60.0):
+            if direction == "OVER":
+                adj += 0.75
+                notes.append(f"NHL Full-Game Over Sharp/LM Pressure (`{tot_pressure:+.1f}`) -> high-event pace boosts SOG OVER (`+0.75`)")
+            else:
+                adj -= 0.70
+                notes.append(f"NHL Full-Game Over Pressure (`{tot_pressure:+.1f}`) penalizes SOG UNDER (`-0.70`)")
+        elif tot_pressure <= -1.5 or (c_circa_t is not None and float(c_circa_t) <= 40.0):
+            if direction == "UNDER":
+                adj += 0.65
+                notes.append(f"NHL Full-Game Under Sharp/LM Pressure (`{tot_pressure:+.1f}`) boosts SOG UNDER (`+0.65`)")
+            else:
+                adj -= 0.55
+                notes.append(f"NHL Full-Game Under Pressure (`{tot_pressure:+.1f}`) penalizes SOG OVER (`-0.55`)")
+    elif is_scoring:
+        # Player Points / PRA / Assists: Game Total Over pressure makes Points Under less appealing
+        if tot_pressure >= 1.5:
+            if direction == "UNDER":
+                pen = min(0.85, 0.25 * tot_pressure)
+                adj -= pen
+                notes.append(f"Full-Game Total Over Pressure (`{tot_pressure:+.1f}`) tempers Points/Scoring UNDER (`-{pen:.2f}`)")
+            else:
+                bst = min(0.80, 0.25 * tot_pressure)
+                adj += bst
+                notes.append(f"Full-Game Total Over Pressure (`{tot_pressure:+.1f}`) boosts Scoring OVER (`+{bst:.2f}`)")
+        elif tot_pressure <= -1.5:
+            if direction == "UNDER":
+                bst = min(0.80, 0.25 * abs(tot_pressure))
+                adj += bst
+                notes.append(f"Full-Game Total Under Pressure (`{tot_pressure:+.1f}`) boosts Scoring UNDER (`+{bst:.2f}`)")
+            else:
+                pen = min(0.80, 0.25 * abs(tot_pressure))
+                adj -= pen
+                notes.append(f"Full-Game Total Under Pressure (`{tot_pressure:+.1f}`) tempers Scoring OVER (`-{pen:.2f}`)")
+
+    # Blowout spread check for NBA starter minutes
+    if sp == "NBA" and close_sp is not None and abs(float(close_sp)) >= 12.5:
+        if direction == "UNDER":
+            adj += 0.25
+            notes.append(f"Wide Spread (`{float(close_sp):+g}`) 4Q blowout rotation risk favors UNDER (`+0.25`)")
+        else:
+            adj -= 0.25
+            notes.append(f"Wide Spread (`{float(close_sp):+g}`) 4Q blowout risk (`-0.25`)")
+
+    return round(adj, 2), (" | ".join(notes) if notes else "Neutral full-game macro environment")
+
+
+def load_jd_and_vsin_notes_for_teams(away_team: str, home_team: str) -> str:
+    """
+    Scans recent JD / VSiN markdown files in `todays_splits/` for any situational writeup
+    mentioning the matchup teams or players (e.g., trade revenge return, pace, injuries).
+    """
+    splits_dir = Path(REPO_DIR) / "todays_splits"
+    if not splits_dir.is_dir():
+        return ""
+    snippets: List[str] = []
+    a_tok = (away_team or "").split()[-1].lower() if away_team else ""
+    h_tok = (home_team or "").split()[-1].lower() if home_team else ""
+    for fname in ("jd_picks.md", "pikkit_nhl.md"):
+        fpath = splits_dir / fname
+        if fpath.is_file():
+            try:
+                txt = fpath.read_text(encoding="utf-8", errors="replace")
+                for line in txt.splitlines():
+                    low = line.lower()
+                    if (a_tok and a_tok in low) or (h_tok and h_tok in low):
+                        snippets.append(line.strip()[:220])
+                        if len(snippets) >= 6:
+                            break
+            except Exception:
+                pass
+    return "\n".join(snippets[:6])
+
+
+def query_openai_medium_prop_ranker(
+    sport: str,
+    away_team: str,
+    home_team: str,
+    gdate_str: str,
+    macro_summary: str,
+    capper_notes: str,
+    candidates: List[Dict[str, Any]],
+    use_live_ai: bool = True,
+) -> Dict[str, Tuple[float, str]]:
+    """
+    Runs ONE batched OpenAI `reasoning_effort="medium"` query for the game's top candidate props,
+    evaluating:
+      1. Motivational / Human Angles (first return to former arena after trade -> teammates feeding
+         outlier SOG/shots, revenge narratives, milestone chases, beat-reporter lineup/usage notes).
+      2. Matchup & Pace/Differential Incentives (positional DvP, rim/perimeter injuries, NBA Cup
+         knockout/point-differential pace incentives, back-to-backs).
+    Returns `{candidate_id: (ai_score_0_to_10, one_sentence_rationale)}`.
+    """
+    results: Dict[str, Tuple[float, str]] = {}
+    if not candidates:
+        return results
+
+    # Fallback deterministic + existing DB AI score if live AI is disabled or Codex binary is absent
+    codex_bin = _find_codex_bin() if use_live_ai else None
+    if not codex_bin:
+        for c in candidates:
+            cid = c["cand_id"]
+            base_ai = c.get("db_ai_50_50")
+            if base_ai is None:
+                # Calibrated fallback from quant + stat physics
+                base_ai = min(8.8, max(5.5, round(c["quant_score"] * 0.92 + 0.5, 2)))
+            results[cid] = (
+                float(base_ai),
+                c.get("db_ai_summary") or f"Matchup & full-game pace alignment ({c['physics_note']}).",
+            )
+        return results
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "ranked_props": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "cand_id": {"type": "string"},
+                        "ai_ev_score": {
+                            "type": "number",
+                            "description": "0.0 to 10.0 EV & situational conviction rating (7.5+ = strong +EV play).",
+                        },
+                        "rationale": {
+                            "type": "string",
+                            "description": "Concise 1-2 sentence synthesis covering matchup, pace/differential incentives, and any revenge/former-team/motivational angle.",
+                        },
+                    },
+                    "required": ["cand_id", "ai_ev_score", "rationale"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["ranked_props"],
+        "additionalProperties": False,
+    }
+
+    cand_lines = []
+    for c in candidates:
+        cand_lines.append(
+            f"- cand_id={c['cand_id']}: {c['pick_text']} | Pikkit Over%={c['crowd_over_pct']:.1f}% ({c['crowd_picks']} slips) | "
+            f"Odds: O {c['over_odds_am']:+d} / U {c['under_odds_am']:+d} | QuantScore={c['quant_score']:.2f}/10 | "
+            f"StatPhysics: {c['physics_note']} | HumanCapper: {c['human_note']}"
+        )
+
+    prompt = (
+        f"You are Betsy's #propawinnabaego Quantitative & Situational Player Prop Ranker.\n"
+        f"Game: {sport} — {away_team} @ {home_team} ({gdate_str})\n"
+        f"Full-Game Market & Sharp Telemetry: {macro_summary}\n"
+        f"Human Handicapper (VSiN / JD / Dr. Chao) Notes:\n{capper_notes or 'None recorded'}\n\n"
+        f"Candidate Props to Rank:\n" + "\n".join(cand_lines) + "\n\n"
+        f"Evaluate and score each candidate prop on a 0.0 to 10.0 scale (where 7.6+ is a high-conviction +EV play) using:\n"
+        f"1. MOTIVATIONAL & HUMAN ANGLES: Check if any player is returning to their former team's arena after a trade "
+        f"(where teammates actively set them up for outlier Shots on Goal in NHL or usage in NBA), revenge spots, "
+        f"contract/statistical milestones, or beat-reporter injury/lineup promotions.\n"
+        f"2. MATCHUP & PACE / SCORE-DIFFERENTIAL DYNAMICS: Evaluate positional defensive matchup (DvP, rim protection, "
+        f"perimeter defender injuries) and whether part or all of the game will run at an unexpectedly faster or slower pace "
+        f"(e.g. NBA Cup group/knockout games where teams run up score differential late, hockey high-event pace driving SOG, "
+        f"or 4Q blowout risk).\n"
+        f"3. FULL-GAME STAT PHYSICS: Respect how Full-Game Total Sharp/RLM movement interacts with the specific stat "
+        f"(e.g. Game Over pressure helps Points/SOG Overs and creates more missed shots/'bricks' for Rebounds, while hurting Points Unders)."
+    )
+
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as sf:
+            json.dump(schema, sf)
+            schema_path = sf.name
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as of:
+            out_path = of.name
+
+        model = os.environ.get("PROPAWINNABAEGO_OPENAI_MODEL", "gpt-6-astra")
+        cmd = [
+            codex_bin,
+            "exec",
+            "-m",
+            model,
+            "-c",
+            "model_reasoning_effort=medium",
+            "-c",
+            'web_search="live"',
+            "--ephemeral",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--output-schema",
+            schema_path,
+            "-o",
+            out_path,
+        ]
+        subprocess.run(
+            cmd,
+            input=prompt,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=55,
+            check=False,
+        )
+        if Path(out_path).is_file():
+            raw = Path(out_path).read_text(encoding="utf-8", errors="replace").strip()
+            if raw:
+                data = json.loads(raw)
+                for item in data.get("ranked_props") or []:
+                    cid = str(item.get("cand_id") or "")
+                    sc = float(item.get("ai_ev_score") or 6.5)
+                    rat = str(item.get("rationale") or "").strip()
+                    if cid:
+                        results[cid] = (min(10.0, max(0.0, round(sc, 2))), rat)
+    except Exception as exc:
+        print(f"[propawinnabaego] OpenAI medium ranker note: {exc}")
+    finally:
+        for p in (locals().get("schema_path"), locals().get("out_path")):
+            if p and os.path.exists(p):
+                try:
+                    os.unlink(p)
+                except Exception:
+                    pass
+
+    # Fill any missing candidates with calibrated fallback
+    for c in candidates:
+        cid = c["cand_id"]
+        if cid not in results:
+            base_ai = c.get("db_ai_50_50")
+            if base_ai is None:
+                base_ai = min(8.8, max(5.5, round(c["quant_score"] * 0.92 + 0.5, 2)))
+            results[cid] = (
+                float(base_ai),
+                c.get("db_ai_summary") or f"Matchup & full-game stat physics alignment ({c['physics_note']}).",
+            )
+    return results
+
+
+def scan_live_propawinnabaego(
+    min_minutes: int = 10,
+    within_minutes: int = 35,
+    consensus_threshold: float = 7.55,
+    channel: str = DEFAULT_CHANNEL,
+    use_live_ai: bool = True,
+    dry_run: bool = False,
+) -> int:
+    """
+    Scans games in the T-20m to T-30m pre-game window (`[min_minutes, within_minutes]`),
+    evaluates the 3-Factor Consensus Score (`Quant + Stat Physics` + `Human Cappers` + `OpenAI Medium`),
+    checks for `#goldmine-props` overlap (`🥇🟨 GOLD BAR`), and posts once per game to `#propawinnabaego`.
+    """
+    posted = 0
+    with psycopg2.connect(DSN) as conn:
+        ensure_goldmine_sent_table(conn)
+        ensure_propawinnabaego_table(conn)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT DISTINCT sports_data_id
+                FROM sports.propawinnabaego_alerts
+                WHERE sports_data_id IS NOT NULL
+                  AND alert_key LIKE 'PW_GAME_%%'
+                """
+            )
+            already_alerted_gids = {int(r[0]) for r in cur.fetchall() if r[0] is not None}
+
+            # Load all Goldmine Prop keys (both already-inserted DB keys and live mathematical LOO matches)
+            cur.execute(
+                """
+                SELECT alert_key
+                FROM sports.goldmine_props_alerts
+                WHERE alert_key LIKE 'PROP_%%'
+                """
+            )
+            goldmine_prop_keys: Set[str] = {str(r[0]) for r in cur.fetchall() if r[0]}
+            _, live_gm_cands_by_gid = evaluate_goldmine_candidates_for_window(
+                cur, min_minutes=min_minutes, within_minutes=within_minutes
+            )
+            for gm_gid, gm_list in live_gm_cands_by_gid.items():
+                for gm_c in gm_list:
+                    goldmine_prop_keys.add(
+                        make_goldmine_prop_key(
+                            gm_gid,
+                            gm_c.get("player_name") or gm_c["pick_text"],
+                            gm_c.get("stat_type") or "",
+                            gm_c["direction"],
+                        )
+                    )
+
+            # Fetch all pre-game Pikkit prop markets for games starting in [min_minutes, within_minutes]
+            cur.execute(
+                """
+                SELECT pm.id, pm.pk_event_id, UPPER(COALESCE(d.sport, pm.sport, '')) AS sp,
+                       pm.player_name, pm.stat_type, pm.line_value, pm.market_display,
+                       COALESCE(pm.paired_picks, 0) AS paired,
+                       pm.over_pick_pct, pm.over_odds_am, pm.under_odds_am,
+                       pm.dk_edge_pct, pm.score_openai, pm.score_claude, pm.score_50_50,
+                       d.id AS gid, d.date, d.away_team, d.home_team,
+                       d.lm_total_change_pk, d.cash_circa_t, d.close_total_pk, d.close_spread_pk
+                FROM sports.pikkit_prop_markets pm
+                JOIN sports.data d ON d.pk_id = pm.pk_event_id
+                WHERE (d.is_final IS NOT TRUE OR d.is_final IS NULL)
+                  AND d.start_time_confirmed IS TRUE
+                  AND d.date BETWEEN (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
+                                 AND (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
+                ORDER BY COALESCE(pm.paired_picks, 0) DESC
+                """,
+                (str(min_minutes), str(within_minutes)),
+            )
+            pm_rows = cur.fetchall()
+
+            # Group by game and compute active line bounds (Stale Lower-Line Guard)
+            active_lines: Dict[Tuple[int, str, str], List[float]] = defaultdict(list)
+            for r in pm_rows:
+                gid = int(r[15])
+                pname = (r[3] or "").lower().strip()
+                stype = (r[4] or "").lower().strip()
+                ln = r[5]
+                paired = int(r[7] or 0)
+                if ln is not None and paired >= 30:
+                    active_lines[(gid, pname, stype)].append(float(ln))
+
+            # Load human capper picks (VSiN, JD, DrChao) for games in window
+            cur.execute(
+                """
+                SELECT p.sports_data_id, p.expert_name, p.pick_text, p.prop,
+                       p.score_openai, p.score_claude, p.average_score, p.ai_summary
+                FROM temp.picks p
+                JOIN sports.data d ON d.id = p.sports_data_id
+                WHERE d.date BETWEEN (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
+                                 AND (NOW() AT TIME ZONE 'America/New_York') + (%s || ' minutes')::interval
+                """,
+                (str(min_minutes), str(within_minutes)),
+            )
+            cappers_by_gid: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+            for sd_id, exp, ptxt, is_p, s_oai, s_cld, s_avg, ai_sum in cur.fetchall():
+                if sd_id is not None:
+                    cappers_by_gid[int(sd_id)].append({
+                        "expert": exp or "VSiN",
+                        "pick_text": ptxt or "",
+                        "is_prop": bool(is_p),
+                        "direction": _prop_direction(ptxt or ""),
+                        "tokens": _norm_tokens(ptxt or ""),
+                        "score_openai": float(s_oai) if s_oai is not None else None,
+                        "score_claude": float(s_cld) if s_cld is not None else None,
+                        "ai_summary": ai_sum,
+                    })
+
+            games_meta: Dict[int, Dict[str, Any]] = {}
+            prelim_by_gid: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+            seen_ps: Set[Tuple[int, str, str]] = set()
+
+            for r in pm_rows:
+                (
+                    pm_id, pk_id, sp, p_name, st_type, ln, disp,
+                    paired, ob_pct, o_am, u_am,
+                    dk_edge, pm_oai, pm_cld, pm_s50,
+                    gid, gdate, away_t, home_t,
+                    lm_tot, c_circa_t, close_tot, close_sp,
+                ) = r
+                if gid in already_alerted_gids:
+                    continue
+                if ob_pct is None or o_am is None or u_am is None or ln is None:
+                    continue
+
+                ln_f = float(ln)
+                if ln_f <= 0.5:
+                    continue
+                o_am_i = int(o_am)
+                u_am_i = int(u_am)
+                # True mainline filter: neither side worse than -138 or +112
+                if o_am_i < -138 or u_am_i < -138 or o_am_i > 112 or u_am_i > 112:
+                    continue
+
+                paired_i = int(paired or 0)
+                if paired_i < 25:
+                    continue
+
+                ob_f = float(ob_pct)
+                p_clean = (p_name or "").lower().strip()
+                st_clean = (st_type or "").lower().strip()
+                p_key = (gid, p_clean, st_clean)
+                lines_for_ps = active_lines.get(p_key, [ln_f])
+                max_active_ln = max(lines_for_ps) if lines_for_ps else ln_f
+                min_active_ln = min(lines_for_ps) if lines_for_ps else ln_f
+
+                # Determine candidate direction (UNDER fade vs Contrarian OVER)
+                cand_dir = None
+                base_quant = 0.0
+                if sp in ("NBA", "NHL", "MLB") and ob_f >= 86.0 and u_am_i <= -101 and (ln_f >= max_active_ln or ob_f >= 98.0):
+                    cand_dir = "UNDER"
+                    # Scale 86%..99% Over -> 6.8..9.1 base quant score
+                    base_quant = 6.8 + (ob_f - 86.0) * 0.17 + min(paired_i / 100.0, 0.7)
+                    if u_am_i <= -108 and o_am_i >= -115:
+                        base_quant += 0.35  # Book shading Under against crowd Over
+                elif sp in ("NBA", "MLB", "NFL") and st_clean != "threes" and ln_f >= 1.5 and ob_f <= 34.0 and o_am_i <= -101 and (ln_f <= min_active_ln or ob_f <= 15.0):
+                    cand_dir = "OVER"
+                    pub_u = 100.0 - ob_f
+                    # Scale 66%..95% Public Under -> 6.8..9.0 base quant score
+                    base_quant = 6.8 + (pub_u - 66.0) * 0.08 + min(paired_i / 80.0, 0.7)
+                    if o_am_i < u_am_i:
+                        base_quant += 0.40  # Reverse bookmaker juice shading on Over
+
+                if not cand_dir or p_key in seen_ps:
+                    continue
+
+                # Apply Factor 1 Full-Game Macro Stat-Physics Adjustment
+                phys_adj, phys_note = compute_stat_physics_adjustment(
+                    sp, st_clean, cand_dir, lm_tot, c_circa_t, close_tot, close_sp
+                )
+                quant_score = min(9.8, max(3.0, round(base_quant + phys_adj, 2)))
+                if quant_score < 6.8:
+                    continue
+
+                # Factor 2: Human Handicapper Score (VSiN / JD / DrChao)
+                human_score = 6.3
+                human_notes: List[str] = []
+                db_ai_50 = float(pm_s50) if pm_s50 is not None else None
+                db_ai_sum = None
+                p_toks = set(_norm_tokens(p_name or ""))
+
+                for cp in cappers_by_gid.get(gid, []):
+                    cp_toks = set(cp["tokens"])
+                    if cp["is_prop"] and p_toks and len(p_toks.intersection(cp_toks)) >= 1:
+                        if cp["direction"] == cand_dir:
+                            human_score = 9.1
+                            human_notes.append(f"Capper `{cp['expert']}` ON `{cp['pick_text']}` (`+2.8`)")
+                            if cp["score_openai"] and cp["score_claude"]:
+                                db_ai_50 = round(0.5 * cp["score_openai"] + 0.5 * cp["score_claude"], 2)
+                            db_ai_sum = cp.get("ai_summary")
+                        else:
+                            human_score = 2.5
+                            human_notes.append(f"Capper `{cp['expert']}` on OPPOSITE side (`{cp['pick_text']}`)")
+                    elif not cp["is_prop"]:
+                        # Full-game total/side alignment with prop stat physics
+                        if cp["direction"] == cand_dir and ("rebound" not in st_clean):
+                            human_score = max(human_score, 7.2)
+                            human_notes.append(f"`{cp['expert']}` on Full-Game `{cp['direction']}`")
+
+                seen_ps.add(p_key)
+                games_meta[gid] = {
+                    "sport": sp, "gdate": gdate, "away_team": away_t, "home_team": home_t,
+                    "lm_tot": lm_tot, "c_circa_t": c_circa_t, "close_tot": close_tot, "close_sp": close_sp,
+                }
+                stat_disp = (st_type or "").replace("_", " ")
+                active_odds = u_am_i if cand_dir == "UNDER" else o_am_i
+                pick_label = f"{p_name or disp} {cand_dir} {ln_f:g} {stat_disp} ({active_odds:+d})".strip()
+                prop_key = make_goldmine_prop_key(gid, p_name or disp or "", st_type or "", cand_dir)
+
+                prelim_by_gid[gid].append({
+                    "cand_id": f"PM_{pm_id}",
+                    "prop_key": prop_key,
+                    "is_gold_bar": (prop_key in goldmine_prop_keys),
+                    "direction": cand_dir,
+                    "player_name": p_name or disp or "",
+                    "stat_type": st_type or "",
+                    "line_value": ln_f,
+                    "over_odds_am": o_am_i,
+                    "under_odds_am": u_am_i,
+                    "pick_text": pick_label,
+                    "crowd_over_pct": ob_f,
+                    "crowd_picks": paired_i,
+                    "quant_score": quant_score,
+                    "physics_adj": phys_adj,
+                    "physics_note": phys_note,
+                    "human_score": round(human_score, 2),
+                    "human_note": (" | ".join(human_notes) if human_notes else "No direct VSiN/JD capper conflict (6.3 neutral)"),
+                    "db_ai_50_50": db_ai_50,
+                    "db_ai_summary": db_ai_sum,
+                    "prelim_rank": 0.65 * quant_score + 0.35 * human_score,
+                })
+
+            # Process each game: run OpenAI Medium-Effort Ranker on top 6 candidates & filter by Consensus Threshold
+            for gid, cands in sorted(prelim_by_gid.items(), key=lambda kv: games_meta[kv[0]]["gdate"]):
+                if not cands or gid in already_alerted_gids:
+                    continue
+                cands.sort(key=lambda c: c["prelim_rank"], reverse=True)
+                top_cands = cands[:6]
+
+                meta = games_meta[gid]
+                sp = meta["sport"]
+                gdate = meta["gdate"]
+                away_t = meta["away_team"]
+                home_t = meta["home_team"]
+                lm_tot = meta["lm_tot"]
+                c_circa_t = meta["c_circa_t"]
+                close_tot = meta["close_tot"]
+                close_sp = meta["close_sp"]
+
+                macro_summary = (
+                    f"Total={close_tot or 'N/A'}, Spread={close_sp or 'N/A'}, "
+                    f"Total LM={f'{float(lm_tot):+.1f}%' if lm_tot is not None else '0.0%'}, "
+                    f"Circa Total Cash={f'{float(c_circa_t):.0f}% Over' if c_circa_t is not None else 'N/A'}"
+                )
+                capper_ctx_lines = [
+                    f"- {cp['expert']}: {cp['pick_text']}" for cp in cappers_by_gid.get(gid, [])
+                ]
+                jd_extra = load_jd_and_vsin_notes_for_teams(away_t, home_t)
+                if jd_extra:
+                    capper_ctx_lines.append(jd_extra)
+
+                ai_map = query_openai_medium_prop_ranker(
+                    sport=sp,
+                    away_team=away_t,
+                    home_team=home_t,
+                    gdate_str=gdate.strftime("%Y-%m-%d %I:%M %p EST"),
+                    macro_summary=macro_summary,
+                    capper_notes="\n".join(capper_ctx_lines),
+                    candidates=top_cands,
+                    use_live_ai=use_live_ai,
+                )
+
+                qualifying: List[Dict[str, Any]] = []
+                for c in top_cands:
+                    ai_sc, ai_rat = ai_map.get(c["cand_id"], (6.8, c["physics_note"]))
+                    c["ai_score"] = round(float(ai_sc), 2)
+                    c["ai_rationale"] = ai_rat
+
+                    # 3-Factor Consensus Formula:
+                    # 45% Quant+StatPhysics + 35% OpenAI Medium Matchup/Motivation + 20% Human Capper
+                    synergy = 0.35 if (c["quant_score"] >= 7.5 and c["ai_score"] >= 7.3 and c["human_score"] >= 6.3) else 0.0
+                    consensus = round(
+                        0.45 * c["quant_score"] + 0.35 * c["ai_score"] + 0.20 * c["human_score"] + synergy,
+                        2,
+                    )
+                    c["consensus_score"] = consensus
+                    if consensus >= consensus_threshold:
+                        qualifying.append(c)
+
+                if not qualifying:
+                    continue
+
+                qualifying.sort(key=lambda c: c["consensus_score"], reverse=True)
+                msg_lines = [
+                    f"🚌🎯 *#PROPAWINNABAEGO 3-FACTOR CONSENSUS ({sp}) — {away_t} @ {home_t} ({gdate.strftime('%I:%M %p EST').lstrip('0')})*",
+                    f"• *Full-Game Macro & Stat Physics*: `{macro_summary}`",
+                ]
+
+                for idx, q in enumerate(qualifying, start=1):
+                    gold_bar = "🥇🟨 *[GOLD BAR — ALSO IN `#GOLDMINE-PROPS`]* " if q["is_gold_bar"] else ""
+                    dir_icon = "🪤" if q["direction"] == "UNDER" else "🚀"
+                    pub_str = (
+                        f"`{q['crowd_over_pct']:.1f}%` Public Over (`{q['crowd_picks']}` slips)"
+                        if q["direction"] == "UNDER"
+                        else f"`{100.0 - q['crowd_over_pct']:.1f}%` Public Under (`{q['crowd_picks']}` slips)"
+                    )
+                    msg_lines.append(
+                        f"*{idx}. {gold_bar}{dir_icon} {q['pick_text']}* — *3-Factor Consensus: `{q['consensus_score']:.2f}/10`*\n"
+                        f"   • *3-Factor Breakdown*: Quant+Physics `{q['quant_score']:.2f}` | OpenAI Medium `{q['ai_score']:.2f}` | Human/VSiN `{q['human_score']:.2f}`\n"
+                        f"   • *Pikkit & Book Juice*: {pub_str} | Odds `O {q['over_odds_am']:+d} / U {q['under_odds_am']:+d}` | {q['physics_note']}\n"
+                        f"   • *Matchup / Pace / Motivation*: {q['ai_rationale']}"
+                    )
+
+                msg_lines.append(f"• *Board Link*: https://betsy.gpt-bet.com/betsy/games/{gid}/")
+                msg = "\n".join(msg_lines)
+                print(msg)
+
+                game_key = f"PW_GAME_{gid}"
+                if post_to_slack(msg, channel=channel, dry_run=dry_run) and not dry_run:
+                    top_q = qualifying[0]
+                    cur.execute(
+                        """
+                        INSERT INTO sports.propawinnabaego_alerts (
+                            alert_key, sports_data_id, sport, pick_text, direction,
+                            consensus_score, quant_score, human_score, ai_score, is_gold_bar, ai_rationale
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON CONFLICT (alert_key) DO NOTHING
+                        """,
+                        (
+                            game_key,
+                            gid,
+                            sp,
+                            " | ".join(x["pick_text"] for x in qualifying)[:480],
+                            top_q["direction"],
+                            top_q["consensus_score"],
+                            top_q["quant_score"],
+                            top_q["human_score"],
+                            top_q["ai_score"],
+                            any(x["is_gold_bar"] for x in qualifying),
+                            top_q["ai_rationale"],
+                        ),
+                    )
+                    for q in qualifying:
+                        cur.execute(
+                            """
+                            INSERT INTO sports.propawinnabaego_alerts (
+                                alert_key, sports_data_id, sport, pick_text, direction,
+                                consensus_score, quant_score, human_score, ai_score, is_gold_bar, ai_rationale
+                            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (alert_key) DO NOTHING
+                            """,
+                            (
+                                f"PW_{q['prop_key']}",
+                                gid,
+                                sp,
+                                q["pick_text"],
+                                q["direction"],
+                                q["consensus_score"],
+                                q["quant_score"],
+                                q["human_score"],
+                                q["ai_score"],
+                                q["is_gold_bar"],
+                                q["ai_rationale"],
+                            ),
+                        )
+                    conn.commit()
+                    already_alerted_gids.add(gid)
+                    posted += 1
+
+    return posted
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Scan and post #propawinnabaego 3-Factor Consensus prop alerts.")
+    parser.add_argument("--min-minutes", type=int, default=10, help="Minimum minutes before game start (default: 10)")
+    parser.add_argument("--within-minutes", type=int, default=35, help="Maximum minutes before game start (default: 35)")
+    parser.add_argument("--threshold", type=float, default=7.55, help="3-Factor Consensus threshold (default: 7.55)")
+    parser.add_argument("--channel", default=DEFAULT_CHANNEL)
+    parser.add_argument("--no-live-ai", action="store_true", help="Skip live Codex medium call and use DB/deterministic AI score")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    n = scan_live_propawinnabaego(
+        min_minutes=args.min_minutes,
+        within_minutes=args.within_minutes,
+        consensus_threshold=args.threshold,
+        channel=args.channel,
+        use_live_ai=not args.no_live_ai,
+        dry_run=args.dry_run,
+    )
+    print(f"[propawinnabaego] Posted {n} consolidated 3-factor game alert(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

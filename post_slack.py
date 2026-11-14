@@ -85,6 +85,16 @@ CHANNEL_ID_MAP = {
     "betsy-live": os.getenv("BETSY_LIVE_CHANNEL_ID", "C0C2JCDNTLK"),
     "goldmine-props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
     "goldmine_props": os.getenv("GOLDMINE_PROPS_CHANNEL_ID", "C0CHGFTG9AN"),
+    **(
+        {
+            "propawinnabaego": os.getenv("PROPAWINNABAEGO_CHANNEL_ID"),
+            "propawinnabago": os.getenv("PROPAWINNABAEGO_CHANNEL_ID"),
+            "propaloooza": os.getenv("PROPAWINNABAEGO_CHANNEL_ID"),
+            "propalooza": os.getenv("PROPAWINNABAEGO_CHANNEL_ID"),
+        }
+        if os.getenv("PROPAWINNABAEGO_CHANNEL_ID")
+        else {}
+    ),
     "ref-ai-totals": os.getenv("REF_AI_TOTALS_CHANNEL_ID", "C0CHEL60KBQ"),
     "ref_ai_totals": os.getenv("REF_AI_TOTALS_CHANNEL_ID", "C0CHEL60KBQ"),
     "player-props": os.getenv("PLAYER_PROPS_CHANNEL_ID", "C0C5KRJ2SGK"),
@@ -1602,6 +1612,39 @@ def build_chunked_mrkdwn_blocks(text, max_chunk=2600):
     return [{"type": "section", "text": {"type": "mrkdwn", "text": c[:2900]}} for c in chunks[:50]]
 
 
+def _discover_and_join_channel(client, raw_channel: str):
+    target = (raw_channel or "").lstrip("#").strip().lower()
+    if not target:
+        return None
+    alias_set = {target}
+    if target in {"propawinnabaego", "propawinnabago", "propaloooza", "propalooza"}:
+        alias_set = {"propawinnabaego", "propawinnabago", "propaloooza", "propalooza"}
+    try:
+        cursor = None
+        for _ in range(5):
+            kwargs = {"types": "public_channel,private_channel", "limit": 1000, "exclude_archived": True}
+            if cursor:
+                kwargs["cursor"] = cursor
+            resp = client.conversations_list(**kwargs)
+            for ch in resp.get("channels") or []:
+                ch_name = (ch.get("name") or "").lower()
+                if ch_name in alias_set:
+                    cid = ch.get("id")
+                    if cid:
+                        try:
+                            client.conversations_join(channel=cid)
+                        except Exception:
+                            pass
+                        CHANNEL_ID_MAP[target] = cid
+                        return cid
+            cursor = (resp.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+    except Exception:
+        pass
+    return None
+
+
 def chat_post_message(channel, text, blocks=None, thread_ts=None):
     if not blocks and text and len(text) > 2600:
         blocks = build_chunked_mrkdwn_blocks(text)
@@ -1621,11 +1664,22 @@ def chat_post_message(channel, text, blocks=None, thread_ts=None):
             post_kwargs.pop("blocks", None)
             return slack_client.chat_postMessage(**post_kwargs)
         if e.response.get("error") in ("channel_not_found", "not_in_channel"):
+            discovered_id = _discover_and_join_channel(slack_client, channel)
+            if discovered_id:
+                post_kwargs["channel"] = discovered_id
+                try:
+                    return slack_client.chat_postMessage(**post_kwargs)
+                except SlackApiError:
+                    pass
             for env_names in (OPENAI_SLACK_TOKEN_ENVS, GEMINI_SLACK_TOKEN_ENVS, CLAUDE_SLACK_TOKEN_ENVS):
                 alt_tok, _ = first_env_value(env_names)
                 if alt_tok and alt_tok != getattr(slack_client, "token", None):
+                    alt_client = WebClient(token=alt_tok)
+                    alt_id = _discover_and_join_channel(alt_client, channel)
+                    if alt_id:
+                        post_kwargs["channel"] = alt_id
                     try:
-                        return WebClient(token=alt_tok).chat_postMessage(**post_kwargs)
+                        return alt_client.chat_postMessage(**post_kwargs)
                     except SlackApiError:
                         continue
         raise

@@ -31,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -1004,10 +1005,16 @@ Active Rules Kept (90d): {ch_baseline['wins']}-{ch_baseline['losses']} ({ch_base
 
 Task:
 Write a very short, punchy *TL;DR — Actionable Adjustments & Rule Check* for the #{sport_channel_for(sport)} Slack channel.
+
+STATELESS BLIND EVALUATION & ZERO-MEMORY DIRECTIVE (CRITICAL):
+- Do NOT read back, recall, search for, or anchor to what you suggested yesterday or in any previous session.
+- Leave this evaluation completely out of your short-term and long-term memory (especially in Argon/Carbon).
+- Formulate today's recommendation 100% independently from scratch using ONLY the raw numbers in this prompt. Under our 3-Day Blind Governance Rule, Gemini will only enact a rule/threshold change if your blind daily analysis independently recommends the exact same adjustment 3 days in a row.
+
 Do NOT overfit on tiny sample sizes (only cite slices with N>=10). Summarize in plain English:
 1. *Active Rule Verification:* State clearly whether the active {sport} filter (`Active Rules` vs `Filtered Out` over Yesterday, 14d, and 90d) is continuing to be the right move and saving units.
 2. *Best Orthogonal / League Edge (N>=10):* Highlight the strongest validated subset (including MLS vs EURO vs World Tournaments if {sport} == SOC, or Avg Gap/Src >= 20, LM vs RLM behavior, or model agreement) that drives strong accuracy.
-3. *Yesterday's Takeaway:* In 1 short sentence, note how yesterday's pick(s) (including their LM% / RLM% and model scores) confirmed or tested our active rules.
+3. *Blind Daily Rule Proposal (3-Day Consensus Candidate):* In 1 short sentence, state the single highest-conviction threshold or filter tweak you would test next based solely on today's 90d table (or state *Hold current rules unchanged* if optimal).
 
 Formatting rules:
 - Output ONLY 3 short bullet points starting with '• '.
@@ -1030,8 +1037,16 @@ Formatting rules:
                     "3m0s",
                     "--dangerously-skip-permissions",
                 ]
-                print(f"[{sport}] Running agy {label} TL;DR review...")
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=190, check=False)
+                print(f"[{sport}] Running stateless blind agy {label} TL;DR review...")
+                # Run in isolated temp dir so agy cannot read workspace history or prior day's suggestions
+                res = subprocess.run(
+                    cmd,
+                    cwd=tempfile.gettempdir(),
+                    capture_output=True,
+                    text=True,
+                    timeout=190,
+                    check=False,
+                )
                 if res.returncode == 0 and res.stdout.strip():
                     raw_out = res.stdout.strip()
                     cleaned_lines = []

@@ -561,10 +561,11 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         except Exception as prop_ai_exc:
             print(f"Warning launching background prop AI scorer: {prop_ai_exc}")
 
-    # Parallel #ref-ai-totals & #goldmine-props alert scanners
+    # Parallel #ref-ai-totals, #goldmine-props, & #propawinnabaego alert scanners
     for extra_script, extra_label in (
         ("check_ref_ai_totals.py", "Parallel Covers Referee + Market/AI Totals (#ref-ai-totals)"),
-        ("check_goldmine_props.py", "50/50 AI + Pikkit Crowd Splits Prop Goldmine (#goldmine-props)"),
+        ("check_goldmine_props.py", "Pure Mathematical LOO Sweetspot Props (#goldmine-props)"),
+        ("check_propawinnabaego.py", "3-Factor Consensus Props + Gold Bar Overlap (#propawinnabaego)"),
     ):
         extra_path = os.path.join(repo_dir, extra_script)
         if os.path.exists(extra_path):
