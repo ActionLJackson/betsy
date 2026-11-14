@@ -1014,7 +1014,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
             print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
             try:
-                driver.refresh()
+                driver.get(url)
                 try:
                     WebDriverWait(driver, 15).until(
                         EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
