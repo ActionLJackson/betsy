@@ -488,7 +488,14 @@ def rotate_8proxy_in_chrome(port: int = 9222, driver=None) -> dict:
                 if msg.get("id") == rid:
                     return (msg.get("result") or {}).get("result", {}).get("value") or {}
 
-        state = _eval_sw("getStateSnapshot()")
+        state_res = _eval_sw(
+            "typeof getStateSnapshot === 'function' "
+            "? getStateSnapshot().then(s => ({ok: true, state: s})) "
+            ": new Promise(r => chrome.runtime.sendMessage({type: 'getState'}, r))"
+        )
+        state = state_res.get("state") if isinstance(state_res, dict) and "state" in state_res else state_res
+        if not isinstance(state, dict):
+            state = {}
         proxies = state.get("proxies") or []
         session = state.get("session") or {}
         active_id = session.get("activeProxyId") or session.get("lastSelectedProxyId")
@@ -501,7 +508,11 @@ def rotate_8proxy_in_chrome(port: int = 9222, driver=None) -> dict:
         # Check if active proxy supports in-place IP rotation URL
         active_proxy = next((p for p in proxies if p.get("id") == active_id), None)
         if active_proxy and (active_proxy.get("type") == "mobile" or active_proxy.get("url_ip_rotation")):
-            rot_res = _eval_sw("rotateActiveProxy('auto_failover')")
+            rot_res = _eval_sw(
+                "typeof rotateActiveProxy === 'function' "
+                "? rotateActiveProxy('auto_failover') "
+                ": new Promise(r => chrome.runtime.sendMessage({type: 'rotateProxy'}, r))"
+            )
             if rot_res.get("ok"):
                 new_sess = (rot_res.get("state") or {}).get("session") or {}
                 new_ip = new_sess.get("externalIp") or ""
@@ -535,7 +546,12 @@ def rotate_8proxy_in_chrome(port: int = 9222, driver=None) -> dict:
                 f"{cid} ({cand.get('host')}:{cand.get('port')}, country={cand.get('countryCode')})...",
                 flush=True,
             )
-            conn_res = _eval_sw(f"connectProxy({json.dumps(cid)})")
+            cid_json = json.dumps(cid)
+            conn_res = _eval_sw(
+                f"typeof connectProxy === 'function' "
+                f"? connectProxy({cid_json}) "
+                f": new Promise(r => chrome.runtime.sendMessage({{type: 'connectProxy', proxyId: {cid_json}}}, r))"
+            )
             if conn_res.get("ok"):
                 new_sess = (conn_res.get("state") or {}).get("session") or {}
                 new_ip = new_sess.get("externalIp") or cand.get("lastExternalIp") or ""

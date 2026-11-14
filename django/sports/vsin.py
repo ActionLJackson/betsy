@@ -836,17 +836,24 @@ def start_background_vsin_scheduler():
                     except Exception as exc:
                         print(f"[vsin-cron] 7:00 AM run_all task error: {exc}", flush=True)
 
-                # VSiN Picks & SICScore Official Plays Refresh
+                # VSiN Picks (throttled: every 2.5h pre-slate, every 1h when bulk of games are on; never posted to #ai-service-plays)
                 try:
                     now_est = datetime.now(ZoneInfo("America/New_York"))
                     if is_vsin_paused():
-                        print("[vsin-cron] VSiN requests currently PAUSED (Chrome shut down between hourly slots). Skipping picks refresh.", flush=True)
+                        print("[vsin-cron] VSiN requests currently PAUSED. Skipping picks refresh.", flush=True)
                     elif not is_vsin_picks_active_hours(now_est):
                         print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
                     else:
-                        use_jitter = not hourly_mode
-                        print(f"[vsin-cron] Running scheduled VSiN picks + SICScore plays refresh (random_sleep={use_jitter})...", flush=True)
-                        refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=use_jitter, force=hourly_chrome_started)
+                        vsin_res = refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, force=False)
+                        if isinstance(vsin_res, dict) and vsin_res.get("status") == "throttled":
+                            try:
+                                if str(repo_dir) not in sys.path:
+                                    sys.path.insert(0, str(repo_dir))
+                                from sicscore_picks import run_sicscore_picks_monitor
+                                sic_channel = os.getenv("SICSCORE_SLACK_CHANNEL", "sicsports")
+                                run_sicscore_picks_monitor(channel=sic_channel, dry_run=False)
+                            except Exception as sic_exc:
+                                print(f"[vsin-cron] SICScore picks monitor warning: {sic_exc}", flush=True)
                 except Exception as exc:
                     print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
 
@@ -1731,16 +1738,124 @@ def get_vsin_chrome_headers():
     }
 
 
-def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sleep=60, max_sleep=300, force=False):
+def get_vsin_propicks_poll_interval(repo_dir: Path, now_est=None) -> tuple[int, str, float]:
+    """
+    Determines the polling interval for VSiN ProPicks (`https://data.vsin.com/propicks/active/?`):
+    - Until the bulk of the day's games are on: once every 2.5 hours (9000s / 150m).
+    - Once the bulk of the day's games are on: once every 1 hour (3600s / 60m).
+    Also returns the unix timestamp of the most recent ProPicks fetch from disk.
+    """
+    import time
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import psycopg2
+
+    now_est = now_est or datetime.now(ZoneInfo("America/New_York"))
+    interval_secs = 9000  # Default: 2.5 hours (between 2 and 3 hours)
+    reason = "pre-slate / off-peak (2.5h interval)"
+
+    try:
+        db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+        conn = psycopg2.connect(db_dsn)
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT
+                COUNT(*) AS total_games,
+                COUNT(*) FILTER (
+                    WHERE date <= (%s::timestamp + interval '45 minutes')
+                      AND date >= (%s::timestamp - interval '4 hours')
+                      AND COALESCE(is_final, FALSE) = FALSE
+                ) AS active_or_soon,
+                COUNT(*) FILTER (
+                    WHERE date <= (%s::timestamp + interval '30 minutes')
+                ) AS started_or_imminent
+            FROM sports.data
+            WHERE date::date = %s::date
+              AND date::time != '00:00:00'
+            """,
+            (
+                now_est.replace(tzinfo=None),
+                now_est.replace(tzinfo=None),
+                now_est.replace(tzinfo=None),
+                now_est.date(),
+            ),
+        )
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        if row:
+            total_games = int(row[0] or 0)
+            active_or_soon = int(row[1] or 0)
+            started_or_imminent = int(row[2] or 0)
+            frac_started = (started_or_imminent / total_games) if total_games > 0 else 0.0
+            if total_games > 0 and (
+                active_or_soon >= max(6, int(total_games * 0.25))
+                or (0.30 <= frac_started <= 0.90 and active_or_soon >= 4)
+            ):
+                interval_secs = 3600
+                reason = f"bulk of slate active ({active_or_soon}/{total_games} live/starting, 1h interval)"
+            else:
+                interval_secs = 9000
+                reason = f"pre-bulk/off-peak ({active_or_soon}/{total_games} live/starting, 2.5h interval)"
+    except Exception:
+        pass
+
+    last_ts = 0.0
+    marker_file = repo_dir / "todays_splits" / "vsin_propicks_last_refreshed.json"
+    if marker_file.is_file():
+        try:
+            data = json.loads(marker_file.read_text(encoding="utf-8"))
+            last_ts = max(last_ts, float(data.get("timestamp") or 0.0))
+        except Exception:
+            pass
+    for candidate in (
+        repo_dir / "todays_splits" / "vsin.picks.html.gz",
+        repo_dir / "todays_splits" / "vsin.picks.html",
+    ):
+        if candidate.is_file():
+            try:
+                last_ts = max(last_ts, candidate.stat().st_mtime)
+            except Exception:
+                pass
+
+    return interval_secs, reason, last_ts
+
+
+def record_vsin_propicks_refreshed(repo_dir: Path) -> None:
+    import time
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    marker_file = repo_dir / "todays_splits" / "vsin_propicks_last_refreshed.json"
+    try:
+        marker_file.parent.mkdir(parents=True, exist_ok=True)
+        marker_file.write_text(
+            json.dumps(
+                {
+                    "timestamp": time.time(),
+                    "refreshed_at": datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_sleep=60, max_sleep=300, force=False):
     """
     Refreshes VSiN picks by downloading latest active picks, converting to markdown,
-    storing/updating picks in temp.picks database table, and optionally posting new picks
-    to #ai-service-plays while tracking prop outcomes from the VSiN site.
-
-    If random_sleep is True (or VSIN_RANDOM_SLEEP env is set), sleeps a random duration
-    between min_sleep and max_sleep (1-5m / 60-300s) before issuing the request,
-    preventing predictable requests on exact 0/15/30/45 slot boundaries.
+    and storing/updating picks in temp.picks database table.
+    - Never posts VSiN picks to #ai-service-plays unless VSIN_POST_TO_AI_SERVICE_PLAYS=1.
+    - Throttled to once every 2.5 hours before the bulk of the day's games are on,
+      and once every 1 hour when the bulk of the games are on (unless force=True).
     """
+    # Never post VSiN expert picks to #ai-service-plays unless explicitly enabled via env
+    if os.environ.get("VSIN_POST_TO_AI_SERVICE_PLAYS", "0").strip().lower() not in ("1", "true", "yes"):
+        post_to_slack = False
+
     if is_vsin_paused():
         print("[vsin] Requests temporarily PAUSED until 4:28 AM EDT (throttled). Aborting pick refresh.", flush=True)
         return {"status": "paused", "message": "VSiN requests temporarily paused until 4:28 AM EDT"}
@@ -1756,6 +1871,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     import sys
     import time
     from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
     import psycopg2
 
     repo_dir = Path(settings.BASE_DIR).resolve().parent
@@ -1763,6 +1879,24 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     picks_filename = f"selenium/vsin.picks"
     os.makedirs(repo_dir / "selenium", exist_ok=True)
     os.makedirs(repo_dir / "todays_splits", exist_ok=True)
+
+    if not force:
+        now_est = datetime.now(ZoneInfo("America/New_York"))
+        interval_secs, interval_reason, last_fetch_ts = get_vsin_propicks_poll_interval(repo_dir, now_est=now_est)
+        elapsed = time.time() - last_fetch_ts if last_fetch_ts > 0 else float("inf")
+        if elapsed < interval_secs:
+            rem_mins = (interval_secs - elapsed) / 60.0
+            print(
+                f"[vsin] ⏳ Skipping VSiN ProPicks fetch (last fetched {elapsed / 60.0:.1f}m ago; "
+                f"next check in {rem_mins:.1f}m — {interval_reason}).",
+                flush=True,
+            )
+            return {
+                "status": "throttled",
+                "elapsed_seconds": round(elapsed, 1),
+                "interval_seconds": interval_secs,
+                "reason": interval_reason,
+            }
 
     # Random jitter sleep from 1-5 minutes (60-300 seconds) before issuing the request
     # so requests do not strictly land on the 0/15/30/45 minute mark
@@ -1868,6 +2002,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                     gz_f.write(page_bytes)
 
                 fetched_via_chrome = True
+                record_vsin_propicks_refreshed(repo_dir)
                 print(f"[vsin] Fetched active picks via Chrome debugger tab ({len(page_bytes):,} bytes).", flush=True)
         finally:
             try:
