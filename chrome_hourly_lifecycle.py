@@ -761,10 +761,14 @@ def failover_vsin_cookie_and_8proxy(
             if any(m in title_low for m in ("attention required", "just a moment", "access denied", "cloudflare")):
                 ws_u = t.get("webSocketDebuggerUrl")
                 if ws_u and "betting-splits" in url_str:
-                    ws = websocket.create_connection(ws_u, timeout=5)
-                    ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": url_str}}))
+                    ws = websocket.create_connection(ws_u, timeout=10)
+                    # Clear the stale challenge title immediately via about:blank before reloading on the new proxy
+                    ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": "about:blank"}}))
+                    time.sleep(0.4)
+                    ws.send(json.dumps({"id": 2, "method": "Page.navigate", "params": {"url": url_str}}))
                     ws.close()
                     print(f"  🔄 [chrome-lifecycle] Reloaded blocked main tab on new proxy: {url_str}", flush=True)
+                    time.sleep(3.5)
                 elif t.get("id"):
                     _cdp_browser_call("Target.closeTarget", {"targetId": t["id"]}, port=port)
     except Exception:
