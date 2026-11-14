@@ -802,7 +802,7 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
     return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
 
 
-def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=True, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=True, force=False):
+def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", reload_tabs=False, sleep_min=8.0, sleep_max=12.0, dry_run=False, quiet=True, force=False):
     """
     Connects to Chrome on host:port, iterates through all tabs, archives DOM snapshots,
     and enriches the database.
