@@ -28,7 +28,11 @@ REPO_DIR = Path(__file__).resolve().parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
-from chrome_hourly_lifecycle import is_vsin_paused_by_hourly_schedule
+from chrome_hourly_lifecycle import (
+    ensure_vsin_auth_cookies_via_cdp,
+    failover_vsin_cookie_and_8proxy,
+    is_vsin_paused_by_hourly_schedule,
+)
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines, parse_line
 from kickoff_cutoff import freeze_split_col_sql, kicked_off_sql
 from vsin_captcha_guard import (
@@ -910,18 +914,14 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     dk_main_html = None
     captcha_aborted = False
 
-    # Passively inspect open VSiN tabs BEFORE refreshing any tab
-    if inspect_open_vsin_tabs_passively(driver, caller="update_dk_circa_browser.py"):
-        print("🛑 [browser-splits] Open VSiN tab has active CAPTCHA challenge. Aborting before any tab refresh.")
-        try:
-            driver.quit()
-        except Exception:
-            pass
-        if cur:
-            cur.close()
-        if conn:
-            conn.close()
-        return 0
+    # Passively inspect open VSiN tabs BEFORE refreshing any tab; if a block/tripwire is present,
+    # automatically switch to the other cookie and rotate the proxy via 8PROXY.
+    if is_vsin_captcha_tripped(probe_chrome=False) or inspect_open_vsin_tabs_passively(driver, caller="update_dk_circa_browser.py"):
+        print("🔄 [browser-splits] VSiN issue/tripwire detected before refresh; switching cookie and rotating proxy via 8PROXY...")
+        failover_vsin_cookie_and_8proxy(
+            port=int(port),
+            reason="pre-flight tripwire/block in update_dk_circa_browser.py",
+        )
 
     # Ensure permanent DK and CIRCA main tabs are open. Any tab opened right now is already fresh
     # and should NOT be reloaded a second time in the loop below.
@@ -967,6 +967,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                         continue
                 if not reused_blank:
                     driver.switch_to.new_window("tab")
+                ensure_vsin_auth_cookies_via_cdp(port=int(port))
                 driver.get(target_url)
                 try:
                     WebDriverWait(driver, 15).until(
@@ -976,9 +977,29 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
                     print(f"     ⚠️ Timeout waiting for {missing_source} betting splits table: {wait_exc}")
                 time.sleep(1.5)
                 newly_opened_handles.add(driver.current_window_handle)
-                if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url):
-                    captcha_aborted = True
-                    break
+                page_html_check = driver.page_source or ""
+                if (
+                    check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url)
+                    or "more games on today's board" in page_html_check.lower()
+                ):
+                    print(f"     🚨 Issue on {missing_source} tab; failing over cookie + 8PROXY and retrying once...")
+                    failover_vsin_cookie_and_8proxy(
+                        port=int(port),
+                        reason=f"issue opening {missing_source} tab in update_dk_circa_browser.py",
+                    )
+                    ensure_vsin_auth_cookies_via_cdp(port=int(port))
+                    enforce_vsin_rate_limit(10.0, caller=f"update_dk_circa_browser retry {missing_source}")
+                    driver.get(target_url)
+                    try:
+                        WebDriverWait(driver, 15).until(
+                            EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                        )
+                    except Exception:
+                        pass
+                    time.sleep(1.5)
+                    if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url):
+                        captcha_aborted = True
+                        break
             except Exception as open_exc:
                 print(f"     ⚠️ Error opening {missing_source} main tab: {open_exc}")
 
@@ -997,8 +1018,10 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             continue
 
         if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
-            captcha_aborted = True
-            break
+            failover_vsin_cookie_and_8proxy(
+                port=int(port),
+                reason=f"block detected on existing Tab {idx+1} ({url})",
+            )
 
         if vsin_tab_handle is None:
             vsin_tab_handle = handle
@@ -1014,6 +1037,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
 
             print(f"  🔄 [Tab {idx+1}] Reloading page: {url}...")
             try:
+                ensure_vsin_auth_cookies_via_cdp(port=int(port))
                 driver.get(url)
                 try:
                     WebDriverWait(driver, 15).until(
@@ -1025,9 +1049,32 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             except Exception as ref_exc:
                 print(f"     ⚠️ Error refreshing tab: {ref_exc}")
 
-            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
-                captcha_aborted = True
-                break
+            page_html_check = driver.page_source or ""
+            if (
+                check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url)
+                or "more games on today's board" in page_html_check.lower()
+            ):
+                print(f"     🚨 Issue reloading Tab {idx+1} ({url}); failing over cookie + 8PROXY and retrying once...")
+                failover_vsin_cookie_and_8proxy(
+                    port=int(port),
+                    reason=f"issue reloading {url} in update_dk_circa_browser.py",
+                )
+                ensure_vsin_auth_cookies_via_cdp(port=int(port))
+                enforce_vsin_rate_limit(10.0, caller=f"update_dk_circa_browser retry Tab {idx+1}")
+                try:
+                    driver.get(url)
+                    try:
+                        WebDriverWait(driver, 15).until(
+                            EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                        )
+                    except Exception:
+                        pass
+                    time.sleep(1.5)
+                except Exception:
+                    pass
+                if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=url):
+                    captcha_aborted = True
+                    break
 
         try:
             html = driver.page_source or ""

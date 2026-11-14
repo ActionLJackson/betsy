@@ -2,23 +2,24 @@
 """
 chrome_hourly_lifecycle.py
 
-Manages the 15-minute VSiN Account Rotation (`julian` <-> `pickalerts`) + Proton VPN Random IP
-lifecycle in the `wallstsports@gmail.com` Chrome profile (`/tmp/chrome-profile`):
+Manages the VSiN Chrome session (`/tmp/chrome-profile`), VSiN cookie accounts
+(`julian` <-> `pickalerts`), and the **8PROXY** extension (`hodjlgogbombnpogfcadogikpnmegopk`):
 
 1. Keeps VSiN scraping paused and Chrome shut down during the overnight break (2:00 AM - 7:00 AM EST).
-2. On every 15-minute slot during active hours (7:00 AM - 2:00 AM EST):
-   - Starts Chrome via `source open_chrome_linux.sh` (using `/tmp/chrome-profile`, which is logged into
-     `wallstsports@gmail.com` and has the Proton VPN extension `jplgfhpmjnbigmhklmmbgecoobifkmpa`).
-   - Switches Proton VPN to a **Random** server (`data-pick="random"`) and ensures split-tunneling
-     does NOT exclude `vsin.com` so all VSiN traffic exits through a fresh random VPN IP.
-   - Alternates VSiN accounts every cycle between:
-       * `julian` (`julian_cookies.pkl` / `julian_cookies.json`)
-       * `pickalerts` (`pickalerts_cookies.pkl` / `pickalerts_cookies.json`)
-   - Clears old `.vsin.com` cookies in Chrome, injects the selected account's cookies via CDP
-     `Network.setCookies`, and syncs `vsin_cookies.pkl` / `vsin_cookies.json`.
+2. During active hours (7:00 AM - 2:00 AM EST):
+   - **Business as normal**: When Chrome is already up on port 9222 and no VSiN block/issue is detected,
+     keeps the existing Chrome browser, active 8PROXY connection, and active account untouched, while
+     quietly ensuring `__utp` + `vsin_auth=premium` remain present in Chrome's cookie jar via CDP
+     `Storage.setCookies` (since Piano's client-side JS can clear `__utp` after page load).
+   - **Failover on issue**: Whenever a VSiN CAPTCHA/block or issue occurs, automatically:
+       * Switches to the other VSiN cookie account (`julian_cookies.pkl` <-> `pickalerts_cookies.pkl`)
+       * Uses the **8PROXY** Chrome extension (`hodjlgogbombnpogfcadogikpnmegopk`) to switch/rotate
+         to the next live proxy in the list
+       * Clears stale Cloudflare challenge state and tripwire so scraping resumes cleanly.
 """
 
 import argparse
+import base64
 from datetime import datetime
 import json
 import os
@@ -29,6 +30,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
@@ -38,7 +40,12 @@ REPO_DIR = Path(__file__).resolve().parent
 CHROME_ACTIVE_FLAG_FILE = Path("/tmp/betsy_chrome_hourly_active.flag")
 CHROME_LAST_HOUR_MARKER_FILE = Path("/tmp/betsy_chrome_hourly_last_slot.txt")
 ACCOUNT_ROTATION_STATE_FILE = Path("/tmp/betsy_vsin_account_rotation.json")
+LAST_FAILOVER_STATE_FILE = Path("/tmp/betsy_vsin_last_failover.json")
 MAX_ACTIVE_WINDOW_SECONDS = 2700  # 45 minutes safety cap
+FAILOVER_COOLDOWN_SECONDS = 45    # Prevent duplicate failovers within the same cycle
+
+EIGHT_PROXY_EXTENSION_ID = "hodjlgogbombnpogfcadogikpnmegopk"
+EIGHT_PROXY_POPUP_URL = f"chrome-extension://{EIGHT_PROXY_EXTENSION_ID}/popup.html"
 
 PROTON_VPN_EXTENSION_ID = "jplgfhpmjnbigmhklmmbgecoobifkmpa"
 PROTON_VPN_POPUP_URL = f"chrome-extension://{PROTON_VPN_EXTENSION_ID}/popup.html"
@@ -55,9 +62,11 @@ ACCOUNT_FILES = {
     "pickalerts": (PICKALERTS_COOKIES_PKL, PICKALERTS_COOKIES_JSON),
 }
 
+CRITICAL_AUTH_COOKIE_NAMES = ("__utp", "vsin_auth", "N1owYIiApu__ut", "_pctx", "_pcid")
+
 
 def is_vsin_hourly_mode_enabled() -> bool:
-    """Returns True when managed Chrome/VPN/account rotation lifecycle mode is active (default: enabled)."""
+    """Returns True when managed Chrome/proxy/account lifecycle mode is active (default: enabled)."""
     val = os.environ.get("VSIN_HOURLY_CHROME_MODE", "1").strip().lower()
     return val not in ("0", "false", "no", "off")
 
@@ -69,9 +78,7 @@ def is_active_vsin_window(now_est: datetime | None = None) -> bool:
 
 
 def is_chrome_hourly_session_active() -> bool:
-    """
-    Returns True while a 15-minute Chrome session is active (with a 45-minute safety cap).
-    """
+    """Returns True while a 15-minute Chrome session is active (with a 45-minute safety cap)."""
     if not CHROME_ACTIVE_FLAG_FILE.is_file():
         return False
     try:
@@ -110,17 +117,12 @@ get_current_hour_slot_key = get_current_slot_key
 
 def should_trigger_hourly_chrome_slot(now_est: datetime | None = None) -> bool:
     """
-    Returns True on every 15-minute cycle during active hours (7:00 AM - 2:00 AM EST)
-    so we hit DK, Circa, and ProPicks every 15 minutes while alternating accounts and randomizing VPN IPs.
+    Returns True on every 15-minute cycle during active hours (7:00 AM - 2:00 AM EST).
     """
     if not is_vsin_hourly_mode_enabled():
         return False
-
     now_est = now_est or datetime.now(EASTERN)
-    if not is_active_vsin_window(now_est):
-        return False
-
-    return True
+    return is_active_vsin_window(now_est)
 
 
 def is_chrome_debugger_up(port: int = 9222, timeout: float = 2.0) -> bool:
@@ -131,38 +133,27 @@ def is_chrome_debugger_up(port: int = 9222, timeout: float = 2.0) -> bool:
         return False
 
 
-def choose_next_vsin_account(forced_account: str | None = None) -> str:
-    """
-    Uses 'julian' (julian_cookies.pkl) by default since pickalerts cookies are dead.
-    Can re-enable alternation if VSIN_ALTERNATE_ACCOUNTS=1 is set and pickalerts cookies are refreshed.
-    """
-    if forced_account and forced_account.lower() in ACCOUNT_FILES:
-        chosen = forced_account.lower()
-    elif os.environ.get("VSIN_ALTERNATE_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes"):
-        last_account = None
-        if ACCOUNT_ROTATION_STATE_FILE.is_file():
-            try:
-                state = json.loads(ACCOUNT_ROTATION_STATE_FILE.read_text(encoding="utf-8"))
-                last_account = state.get("account")
-            except Exception:
-                pass
-        chosen = "pickalerts" if last_account == "julian" else "julian"
-    else:
-        chosen = "julian"
+def get_current_vsin_account(default: str = "julian") -> str:
+    """Returns the currently recorded VSiN cookie account ('julian' or 'pickalerts')."""
+    if ACCOUNT_ROTATION_STATE_FILE.is_file():
+        try:
+            state = json.loads(ACCOUNT_ROTATION_STATE_FILE.read_text(encoding="utf-8"))
+            acct = str(state.get("account") or "").lower()
+            if acct in ACCOUNT_FILES:
+                return acct
+        except Exception:
+            pass
+    return default
 
-    # Verify chosen account cookie file exists; fallback if needed
-    pkl_path, json_path = ACCOUNT_FILES[chosen]
-    if not pkl_path.is_file() and not json_path.is_file():
-        other = "julian" if chosen == "pickalerts" else "pickalerts"
-        o_pkl, o_json = ACCOUNT_FILES[other]
-        if o_pkl.is_file() or o_json.is_file():
-            chosen = other
 
+def set_current_vsin_account(account: str, reason: str = "") -> str:
+    chosen = account.lower() if account and account.lower() in ACCOUNT_FILES else "julian"
     try:
         ACCOUNT_ROTATION_STATE_FILE.write_text(
             json.dumps(
                 {
                     "account": chosen,
+                    "reason": reason,
                     "updated_at": datetime.now(EASTERN).isoformat(),
                 },
                 indent=2,
@@ -172,6 +163,30 @@ def choose_next_vsin_account(forced_account: str | None = None) -> str:
     except Exception:
         pass
     return chosen
+
+
+def choose_next_vsin_account(forced_account: str | None = None, switch_to_other: bool = False) -> str:
+    """
+    Returns the active VSiN cookie account ('julian' by default).
+    When `switch_to_other=True` (e.g. on issue/failover) or `VSIN_ALTERNATE_ACCOUNTS=1`,
+    switches to the alternate account ('julian' <-> 'pickalerts').
+    """
+    current = get_current_vsin_account(default="julian")
+    if forced_account and forced_account.lower() in ACCOUNT_FILES:
+        chosen = forced_account.lower()
+    elif switch_to_other or os.environ.get("VSIN_ALTERNATE_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes"):
+        chosen = "pickalerts" if current == "julian" else "julian"
+    else:
+        chosen = current
+
+    pkl_path, json_path = ACCOUNT_FILES[chosen]
+    if not pkl_path.is_file() and not json_path.is_file():
+        other = "julian" if chosen == "pickalerts" else "pickalerts"
+        o_pkl, o_json = ACCOUNT_FILES[other]
+        if o_pkl.is_file() or o_json.is_file():
+            chosen = other
+
+    return set_current_vsin_account(chosen, reason="switch_to_other" if switch_to_other else "normal")
 
 
 def _load_account_cookie_list(account: str = "julian") -> list[dict]:
@@ -205,7 +220,7 @@ def _load_account_cookie_list(account: str = "julian") -> list[dict]:
 
 
 def sync_account_cookies_to_vsin_files(account: str = "julian") -> int:
-    """Ensures vsin_cookies.pkl and vsin_cookies.json match the active rotated account."""
+    """Ensures vsin_cookies.pkl and vsin_cookies.json match the active account."""
     pkl_path, json_path = ACCOUNT_FILES.get(account, (JULIAN_COOKIES_PKL, JULIAN_COOKIES_JSON))
     try:
         if pkl_path.is_file():
@@ -248,108 +263,333 @@ def _sanitize_cookie_for_cdp(c: dict) -> dict | None:
     return entry
 
 
-def rotate_proton_vpn_to_random(driver) -> dict:
-    """
-    Opens the Proton VPN extension popup in the `wallstsports@gmail.com` Chrome profile,
-    disables any split-tunneling exclusion of `vsin.com`, and triggers a connection to
-    a RANDOM VPN server (`data-pick="random"`).
-    """
-    from selenium.webdriver.common.by import By
-    from selenium.webdriver.support.ui import WebDriverWait
-    from selenium.webdriver.support import expected_conditions as EC
+def _decode_piano_jwt_payload(cookie_val: str) -> dict:
+    """Decodes the JSON payload of a Piano JWT (__utp or N1owYIiApu__ut) if valid."""
+    val = urllib.parse.unquote(str(cookie_val or ""))
+    for part in val.split("."):
+        if len(part) > 20:
+            try:
+                pad = part + "=" * ((4 - len(part) % 4) % 4)
+                dec = base64.urlsafe_b64decode(pad).decode("utf-8", errors="ignore")
+                if dec.startswith("{") and "iss" in dec:
+                    return json.loads(dec)
+            except Exception:
+                continue
+    return {}
 
-    info = {"rotated": False, "server_summary": ""}
-    orig_handles = list(driver.window_handles)
-    orig_handle = orig_handles[0] if orig_handles else None
-    vpn_tab = None
+
+def _cdp_browser_call(method: str, params: dict | None = None, port: int = 9222, timeout: float = 5.0) -> dict:
+    """Executes a single CDP command against the browser-level WebSocket without touching any tabs."""
+    import websocket
+
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=timeout) as resp:
+        ver = json.loads(resp.read())
+    ws_url = ver["webSocketDebuggerUrl"]
+    ws = websocket.create_connection(ws_url, timeout=timeout)
+    try:
+        ws.send(json.dumps({"id": 1, "method": method, "params": params or {}}))
+        while True:
+            msg = json.loads(ws.recv())
+            if msg.get("id") == 1:
+                return msg.get("result") or {}
+    finally:
+        ws.close()
+
+
+def ensure_vsin_auth_cookies_via_cdp(account: str | None = None, port: int = 9222) -> bool:
+    """
+    Non-intrusively ensures the active VSiN account's critical auth cookies
+    (`__utp`, `vsin_auth`, `N1owYIiApu__ut`, `_pctx`, `_pcid`) are present in Chrome's
+    cookie jar via browser-level CDP `Storage.getCookies` / `Storage.setCookies`.
+
+    - Never opens or switches tabs.
+    - If the user is actively on `vsin.com/login` or `vsin.com/my-account` and has logged in
+      with a newer token (`iat`), saves those fresh cookies to the corresponding account file!
+    - If Piano's client-side JS cleared `__utp` after a previous page load, re-asserts `__utp`
+      and `vsin_auth=premium` so `data.vsin.com` PHP renders all games instead of the 1-game teaser.
+    """
+    if not is_chrome_debugger_up(port=port):
+        return False
+
+    target_account = account or get_current_vsin_account(default="julian")
+    try:
+        res = _cdp_browser_call("Storage.getCookies", {}, port=port)
+        live_cookies = res.get("cookies", [])
+    except Exception as exc:
+        print(f"[chrome-lifecycle] Warning reading cookies via CDP: {exc}", flush=True)
+        return False
+
+    # Check if a live __utp or N1owYIiApu__ut is already present in Chrome
+    live_by_name = {c.get("name"): c for c in live_cookies if isinstance(c, dict)}
+    live_utp = live_by_name.get("__utp") or live_by_name.get("N1owYIiApu__ut")
+    if live_utp:
+        payload = _decode_piano_jwt_payload(live_utp.get("value", ""))
+        email = str(payload.get("email") or payload.get("sub") or "").lower()
+        live_iat = int(payload.get("iat") or 0)
+        detected_acct = None
+        if "julian" in email:
+            detected_acct = "julian"
+        elif "pickalerts" in email or "7ce065d3" in email:
+            detected_acct = "pickalerts"
+
+        if detected_acct:
+            saved_list = _load_account_cookie_list(detected_acct)
+            saved_iat = 0
+            for sc in saved_list:
+                if sc.get("name") in ("__utp", "N1owYIiApu__ut"):
+                    sp = _decode_piano_jwt_payload(sc.get("value", ""))
+                    saved_iat = max(saved_iat, int(sp.get("iat") or 0))
+            if live_iat > saved_iat:
+                # User logged in fresh in the browser! Save to that account's files.
+                pkl_path, json_path = ACCOUNT_FILES[detected_acct]
+                try:
+                    with open(pkl_path, "wb") as f:
+                        pickle.dump(live_cookies, f)
+                    json_path.write_text(json.dumps(live_cookies, indent=2), encoding="utf-8")
+                    sync_account_cookies_to_vsin_files(detected_acct)
+                    set_current_vsin_account(detected_acct, reason="saved_fresh_browser_login")
+                    print(
+                        f"💾 [chrome-lifecycle] Saved fresh browser login cookies for '{detected_acct}' "
+                        f"(iat={live_iat}) to {pkl_path.name}.",
+                        flush=True,
+                    )
+                except Exception as save_exc:
+                    print(f"[chrome-lifecycle] Warning saving fresh browser login: {save_exc}", flush=True)
+
+    # Check if `__utp` and `vsin_auth=premium` are both present right now
+    has_utp = "__utp" in live_by_name and bool(live_by_name["__utp"].get("value"))
+    has_vsin_auth = (
+        "vsin_auth" in live_by_name
+        and str(live_by_name["vsin_auth"].get("value") or "").lower() in ("premium", "pro")
+    )
+    if has_utp and has_vsin_auth and account is None:
+        return True
+
+    # Load saved cookies for target_account and re-assert the critical VSiN/Piano auth cookies
+    saved_cookies = _load_account_cookie_list(target_account)
+    if not saved_cookies:
+        return False
+
+    to_set = []
+    for c in saved_cookies:
+        if not isinstance(c, dict):
+            continue
+        cname = str(c.get("name") or "")
+        dom = str(c.get("domain") or "").lower()
+        if cname == "cf_clearance":
+            # Never overwrite live cf_clearance during normal auth cookie re-assertion
+            continue
+        if cname in CRITICAL_AUTH_COOKIE_NAMES or "vsin" in dom or "piano.io" in dom:
+            sc = _sanitize_cookie_for_cdp(c)
+            if sc is not None:
+                to_set.append(sc)
+
+    if not to_set:
+        return False
 
     try:
-        driver.switch_to.new_window("tab")
-        vpn_tab = driver.current_window_handle
-        driver.get(PROTON_VPN_POPUP_URL)
-
-        # Wait up to 8s for popup buttons to render
-        try:
-            WebDriverWait(driver, 8).until(
-                EC.presence_of_element_located((By.CSS_SELECTOR, "button.connect-option"))
-            )
-        except Exception:
-            time.sleep(2.5)
-
-        # 1. Ensure Split Tunneling does NOT exclude vsin.com, and Secure Core is off for speed/randomness
-        driver.execute_async_script(
-            """
-            const cb = arguments[arguments.length - 1];
-            try {
-                chrome.storage.local.set({
-                    "bex-split-tunneling": {
-                        "enabled": false,
-                        "mode": "exclude",
-                        "time": Date.now(),
-                        "value": []
-                    },
-                    "bex-secure-core": {
-                        "value": false
-                    }
-                }, () => cb(true));
-            } catch (e) {
-                cb(false);
-            }
-            """
-        )
-
-        # 2. Click a connect-option button configured with data-pick="random"
-        clicked = driver.execute_script(
-            """
-            const btn = document.querySelector("button.connect-option");
-            if (!btn) return false;
-            btn.setAttribute("data-pick", "random");
-            btn.removeAttribute("data-exitCountry");
-            btn.removeAttribute("data-entryCountry");
-            btn.removeAttribute("data-subGroup");
-            btn.removeAttribute("data-id");
-            btn.click();
-            return true;
-            """
-        )
-        if clicked:
-            time.sleep(3.5)
-            body_text = (driver.find_element(By.TAG_NAME, "body").text or "").strip()
-            lines = [ln.strip() for ln in body_text.splitlines() if ln.strip()]
-            summary = " / ".join(lines[:4]) if lines else "Connected (random)"
-            info["rotated"] = True
-            info["server_summary"] = summary
-            print(f"🌍 [proton-vpn] Switched Proton VPN to RANDOM server: {summary}", flush=True)
-        else:
-            print("⚠️ [proton-vpn] Could not find button.connect-option in Proton VPN popup.", flush=True)
+        _cdp_browser_call("Storage.setCookies", {"cookies": to_set}, port=port)
+        return True
     except Exception as exc:
-        print(f"⚠️ [proton-vpn] Warning rotating Proton VPN to random server: {exc}", flush=True)
-    finally:
-        if vpn_tab:
+        print(f"[chrome-lifecycle] Warning re-asserting VSiN auth cookies via CDP: {exc}", flush=True)
+        return False
+
+
+def rotate_8proxy_in_chrome(port: int = 9222, driver=None) -> dict:
+    """
+    Uses the **8PROXY · Free Mobile Proxy & IP Rotation** extension
+    (`hodjlgogbombnpogfcadogikpnmegopk`) in Chrome to rotate/change the active proxy:
+    1. Connects directly to the 8PROXY service worker via CDP WebSocket (or opens `popup.html`
+       briefly if the service worker is asleep).
+    2. Reads `getStateSnapshot()`.
+    3. If the active proxy supports IP rotation (`type == "mobile"` or `url_ip_rotation`),
+       triggers `rotateActiveProxy()`.
+    4. Otherwise, cycles through the `proxies` list in 8PROXY after `session.activeProxyId`
+       and calls `connectProxy(nextProxy.id)` until a live proxy connects cleanly.
+    """
+    import websocket
+
+    info = {
+        "rotated": False,
+        "extension": "8proxy",
+        "proxy_id": None,
+        "port": None,
+        "country": None,
+        "external_ip": None,
+        "server_summary": "",
+    }
+
+    def _find_8proxy_sw_ws() -> str | None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=3.0) as resp:
+                targets = json.loads(resp.read())
+            for t in targets:
+                u = str(t.get("url") or "")
+                if EIGHT_PROXY_EXTENSION_ID in u and t.get("type") == "service_worker":
+                    return t.get("webSocketDebuggerUrl")
+            for t in targets:
+                u = str(t.get("url") or "")
+                if EIGHT_PROXY_EXTENSION_ID in u and t.get("webSocketDebuggerUrl"):
+                    return t.get("webSocketDebuggerUrl")
+        except Exception:
+            pass
+        return None
+
+    ws_url = _find_8proxy_sw_ws()
+    temp_target_id = None
+
+    # If the service worker was asleep, wake it by opening popup.html as a background target via CDP
+    if not ws_url:
+        try:
+            res = _cdp_browser_call(
+                "Target.createTarget",
+                {"url": EIGHT_PROXY_POPUP_URL, "background": True},
+                port=port,
+            )
+            temp_target_id = res.get("targetId")
+            time.sleep(1.5)
+            ws_url = _find_8proxy_sw_ws()
+        except Exception:
+            pass
+
+    if not ws_url:
+        print("⚠️ [8proxy] Could not find 8PROXY extension target in Chrome.", flush=True)
+        if temp_target_id:
             try:
-                if len(driver.window_handles) > 1 and vpn_tab in driver.window_handles:
-                    driver.switch_to.window(vpn_tab)
-                    driver.close()
-                if orig_handle and orig_handle in driver.window_handles:
-                    driver.switch_to.window(orig_handle)
-                elif driver.window_handles:
-                    driver.switch_to.window(driver.window_handles[0])
+                _cdp_browser_call("Target.closeTarget", {"targetId": temp_target_id}, port=port)
             except Exception:
                 pass
+        return info
+
+    ws = None
+    try:
+        ws = websocket.create_connection(ws_url, timeout=30)
+        req_counter = 0
+
+        def _eval_sw(expr: str) -> dict:
+            nonlocal req_counter
+            req_counter += 1
+            rid = req_counter
+            ws.send(
+                json.dumps(
+                    {
+                        "id": rid,
+                        "method": "Runtime.evaluate",
+                        "params": {
+                            "expression": expr,
+                            "awaitPromise": True,
+                            "returnByValue": True,
+                        },
+                    }
+                )
+            )
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == rid:
+                    return (msg.get("result") or {}).get("result", {}).get("value") or {}
+
+        state = _eval_sw("getStateSnapshot()")
+        proxies = state.get("proxies") or []
+        session = state.get("session") or {}
+        active_id = session.get("activeProxyId") or session.get("lastSelectedProxyId")
+        old_ip = session.get("externalIp") or ""
+
+        if not proxies:
+            print("⚠️ [8proxy] No proxies configured in 8PROXY extension.", flush=True)
+            return info
+
+        # Check if active proxy supports in-place IP rotation URL
+        active_proxy = next((p for p in proxies if p.get("id") == active_id), None)
+        if active_proxy and (active_proxy.get("type") == "mobile" or active_proxy.get("url_ip_rotation")):
+            rot_res = _eval_sw("rotateActiveProxy('auto_failover')")
+            if rot_res.get("ok"):
+                new_sess = (rot_res.get("state") or {}).get("session") or {}
+                new_ip = new_sess.get("externalIp") or ""
+                info.update(
+                    {
+                        "rotated": True,
+                        "proxy_id": active_proxy.get("id"),
+                        "port": active_proxy.get("port"),
+                        "country": active_proxy.get("countryCode"),
+                        "external_ip": new_ip,
+                        "server_summary": f"{active_proxy.get('host')}:{active_proxy.get('port')} ({active_proxy.get('countryCode')}) IP={new_ip}",
+                    }
+                )
+                print(
+                    f"🌍 [8proxy] Rotated active mobile proxy IP: {old_ip} -> {new_ip} "
+                    f"({info['server_summary']})",
+                    flush=True,
+                )
+                return info
+
+        # Cycle through the proxies list starting after active_id
+        start_idx = next((i for i, p in enumerate(proxies) if p.get("id") == active_id), -1)
+        n_proxies = len(proxies)
+        for offset in range(1, n_proxies + 1):
+            cand = proxies[(start_idx + offset) % n_proxies]
+            cid = cand.get("id")
+            if not cid:
+                continue
+            print(
+                f"🔄 [8proxy] Switching proxy from {active_id} ({old_ip}) -> "
+                f"{cid} ({cand.get('host')}:{cand.get('port')}, country={cand.get('countryCode')})...",
+                flush=True,
+            )
+            conn_res = _eval_sw(f"connectProxy({json.dumps(cid)})")
+            if conn_res.get("ok"):
+                new_sess = (conn_res.get("state") or {}).get("session") or {}
+                new_ip = new_sess.get("externalIp") or cand.get("lastExternalIp") or ""
+                summary = f"{cand.get('host')}:{cand.get('port')} ({cand.get('countryCode') or '?'}) IP={new_ip}"
+                info.update(
+                    {
+                        "rotated": True,
+                        "proxy_id": cid,
+                        "port": cand.get("port"),
+                        "country": cand.get("countryCode"),
+                        "external_ip": new_ip,
+                        "server_summary": summary,
+                    }
+                )
+                print(f"🌍 [8proxy] Connected to new proxy in 8PROXY: {summary}", flush=True)
+                return info
+            else:
+                err = conn_res.get("error") or "connect failed"
+                print(f"⚠️ [8proxy] Proxy {cid} (port {cand.get('port')}) failed ({err}); trying next...", flush=True)
+
+    except Exception as exc:
+        print(f"⚠️ [8proxy] Warning switching proxy via 8PROXY extension: {exc}", flush=True)
+    finally:
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        if temp_target_id:
+            try:
+                _cdp_browser_call("Target.closeTarget", {"targetId": temp_target_id}, port=port)
+            except Exception:
+                pass
+
     return info
+
+
+# Keep backward-compatible alias so any caller referencing rotate_proton_vpn_to_random uses 8PROXY
+def rotate_proton_vpn_to_random(driver=None, port: int = 9222) -> dict:
+    return rotate_8proxy_in_chrome(port=port, driver=driver)
 
 
 def inject_account_cookies_into_chrome(
     account: str = "julian",
     port: int = 9222,
-    rotate_vpn: bool = True,
+    rotate_vpn: bool = False,
     ensure_main_tabs: bool = False,
+    clear_cf_clearance: bool = False,
 ) -> bool:
     """
-    Connects to Chrome on 127.0.0.1:port:
-    1. Rotates Proton VPN to a Random server (if rotate_vpn=True).
-    2. Clears existing VSiN cookies in Chrome so the two accounts never mix.
-    3. Injects all cookies for `account` ('julian' or 'pickalerts') via CDP Network.setCookies.
+    Injects `account` ('julian' or 'pickalerts') cookies into Chrome on 127.0.0.1:port:
+    1. Optionally rotates/switches the proxy in 8PROXY (when `rotate_vpn=True`).
+    2. Clears old VSiN/Piano cookies (and `cf_clearance` if switching proxy IP on failover).
+    3. Sets all cookies for `account` via browser-level CDP `Storage.setCookies`.
     """
     cookies = _load_account_cookie_list(account)
     if not cookies:
@@ -357,127 +597,192 @@ def inject_account_cookies_into_chrome(
         return False
 
     sync_account_cookies_to_vsin_files(account)
+    set_current_vsin_account(account, reason="inject_account_cookies")
+
+    if rotate_vpn:
+        rotate_8proxy_in_chrome(port=port)
+        clear_cf_clearance = True
+
     cdp_cookies = [sc for sc in (_sanitize_cookie_for_cdp(c) for c in cookies) if sc is not None]
 
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
-
-    opts = Options()
-    opts.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-    driver = None
     try:
-        driver = webdriver.Chrome(options=opts)
+        existing = _cdp_browser_call("Storage.getCookies", {}, port=port).get("cookies", [])
+        keep_non_vsin = []
+        live_cf_cookies = []
+        for c in existing:
+            if not isinstance(c, dict):
+                continue
+            dom = str(c.get("domain") or "").lower()
+            cname = str(c.get("name") or "")
+            is_vsin_related = any(k in dom for k in ("vsin", "piano.io", "tinypass"))
+            if cname in ("cf_clearance", "__cf_bm", "_cfuvid") and "vsin" in dom:
+                if not clear_cf_clearance:
+                    sc = _sanitize_cookie_for_cdp(c)
+                    if sc:
+                        live_cf_cookies.append(sc)
+                continue
+            if not is_vsin_related:
+                sc = _sanitize_cookie_for_cdp(c)
+                if sc:
+                    keep_non_vsin.append(sc)
 
-        if rotate_vpn:
-            rotate_proton_vpn_to_random(driver)
+        # Strip stale cf_clearance from saved pickle so it never conflicts with a new proxy IP
+        filtered_account_cookies = [
+            c for c in cdp_cookies if c.get("name") not in ("cf_clearance", "__cf_bm", "_cfuvid")
+        ]
 
-        # Clear dead Piano/VSiN auth cookies from pickalerts while preserving any live Cloudflare clearance
-        live_cf_names = set()
-        try:
-            existing = driver.execute_cdp_cmd("Network.getAllCookies", {}).get("cookies", [])
-            for c in existing:
-                dom = str(c.get("domain") or "")
-                cname = str(c.get("name") or "")
-                if cname in ("cf_clearance", "__cf_bm", "_cfuvid"):
-                    live_cf_names.add(cname)
-                    continue
-                if "vsin" in dom.lower() or "piano.io" in dom.lower():
-                    try:
-                        driver.execute_cdp_cmd(
-                            "Network.deleteCookies",
-                            {
-                                "name": cname,
-                                "domain": dom,
-                                "path": c.get("path") or "/",
-                            },
-                        )
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-
-        if live_cf_names:
-            cdp_cookies = [c for c in cdp_cookies if c.get("name") not in live_cf_names]
-
-        driver.execute_cdp_cmd("Network.setCookies", {"cookies": cdp_cookies})
+        _cdp_browser_call("Storage.clearCookies", {}, port=port)
+        merged = keep_non_vsin + filtered_account_cookies + live_cf_cookies
+        _cdp_browser_call("Storage.setCookies", {"cookies": merged}, port=port)
         print(
-            f"🍪 [chrome-lifecycle] Injected {len(cdp_cookies)} cookies for account '{account}' "
-            f"({account}_cookies.pkl) into Chrome (port {port}).",
+            f"🍪 [chrome-lifecycle] Injected {len(filtered_account_cookies)} VSiN/Piano cookies for account '{account}' "
+            f"({account}_cookies.pkl) via CDP Storage.setCookies (port {port}).",
             flush=True,
         )
+    except Exception as exc:
+        print(f"⚠️ [chrome-lifecycle] Error injecting {account}_cookies via CDP: {exc}", flush=True)
+        return False
 
-        # Clean up any leftover tab from a previous IP/account session that had a stale challenge page
-        # or leftover propicks tab so the new rotated VPN IP + account starts with clean tabs.
+    if ensure_main_tabs:
         try:
-            for h in list(driver.window_handles):
-                try:
-                    driver.switch_to.window(h)
-                    u = (driver.current_url or "").lower()
-                    t = (driver.title or "").lower()
-                    is_stale_challenge = any(m in t for m in ("just a moment", "attention required", "access denied"))
-                    is_ephemeral_vsin = "vsin.com" in u and (
-                        "propicks" in u or "view=all" in u or "splits_history" in u
-                    )
-                    if is_stale_challenge or is_ephemeral_vsin:
-                        if len(driver.window_handles) > 1:
-                            driver.close()
-                        else:
-                            driver.get("about:blank")
-                except Exception:
-                    continue
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=3.0) as resp:
+                targets = json.loads(resp.read())
+            has_dk = any(
+                t.get("type") == "page"
+                and "betting-splits" in str(t.get("url") or "").lower()
+                and "source=circa" not in str(t.get("url") or "").lower()
+                for t in targets
+            )
+            has_circa = any(
+                t.get("type") == "page"
+                and "betting-splits" in str(t.get("url") or "").lower()
+                and "source=circa" in str(t.get("url") or "").lower()
+                for t in targets
+            )
+            if not has_dk:
+                _cdp_browser_call(
+                    "Target.createTarget",
+                    {"url": "https://data.vsin.com/betting-splits/?source=DK"},
+                    port=port,
+                )
+                print("  🆕 [chrome-lifecycle] Opened permanent DK main tab in Chrome.", flush=True)
+                time.sleep(2.0)
+            if not has_circa:
+                _cdp_browser_call(
+                    "Target.createTarget",
+                    {"url": "https://data.vsin.com/betting-splits/?source=CIRCA"},
+                    port=port,
+                )
+                print("  🆕 [chrome-lifecycle] Opened permanent CIRCA main tab in Chrome.", flush=True)
+                time.sleep(2.0)
+        except Exception as tab_exc:
+            print(f"[chrome-lifecycle] Warning ensuring main tabs: {tab_exc}", flush=True)
+
+    return True
+
+
+def failover_vsin_cookie_and_8proxy(
+    port: int = 9222,
+    reason: str = "VSiN issue/block detected",
+    forced_account: str | None = None,
+    ensure_main_tabs: bool = False,
+) -> dict:
+    """
+    Failover handler when a VSiN issue (Cloudflare challenge/block or dead session) is detected:
+    1. Respects a short cooldown so multiple callers in the same cycle don't double-rotate.
+    2. Switches to the OTHER cookie set (`julian` <-> `pickalerts`).
+    3. Rotates/changes the proxy in the **8PROXY** extension (`hodjlgogbombnpogfcadogikpnmegopk`).
+    4. Injects the new account's cookies and clears stale `cf_clearance` from the old IP.
+    5. Clears any open tab stuck on a Cloudflare block page (`Attention Required!`, `Just a moment...`)
+       and clears the VSiN CAPTCHA tripwire so scraping can continue.
+    """
+    from vsin_captcha_guard import clear_vsin_captcha_guard
+
+    now_ts = time.time()
+    if LAST_FAILOVER_STATE_FILE.is_file() and forced_account is None:
+        try:
+            prev = json.loads(LAST_FAILOVER_STATE_FILE.read_text(encoding="utf-8"))
+            elapsed = now_ts - float(prev.get("timestamp") or 0)
+            if elapsed < FAILOVER_COOLDOWN_SECONDS:
+                print(
+                    f"⏳ [chrome-lifecycle] Failover already ran {elapsed:.1f}s ago "
+                    f"(account={prev.get('account')}, proxy={prev.get('proxy_summary')}); skipping duplicate.",
+                    flush=True,
+                )
+                return prev
         except Exception:
             pass
 
-        if ensure_main_tabs:
-            from vsin_captcha_guard import enforce_vsin_rate_limit
-            handles = list(driver.window_handles)
-            has_dk = False
-            has_circa = False
-            for h in handles:
-                try:
-                    driver.switch_to.window(h)
-                    u = (driver.current_url or "").lower()
-                    if "betting-splits" in u:
-                        if "source=circa" in u:
-                            has_circa = True
-                        else:
-                            has_dk = True
-                except Exception:
-                    continue
+    prev_account = get_current_vsin_account(default="julian")
+    next_account = choose_next_vsin_account(forced_account=forced_account, switch_to_other=(forced_account is None))
 
-            if not has_dk:
-                enforce_vsin_rate_limit(10.0, caller="chrome_hourly_lifecycle (open DK main tab)")
-                driver.switch_to.new_window("tab")
-                driver.get("https://data.vsin.com/betting-splits/?source=DK")
-                time.sleep(3)
-                print("  🆕 [chrome-lifecycle] Opened permanent DK main tab in Chrome.", flush=True)
+    print(
+        f"🚨 [chrome-lifecycle] VSiN issue detected ({reason}). "
+        f"Switching cookie '{prev_account}' -> '{next_account}' and rotating proxy via 8PROXY...",
+        flush=True,
+    )
 
-            if not has_circa:
-                enforce_vsin_rate_limit(10.0, caller="chrome_hourly_lifecycle (open CIRCA main tab)")
-                driver.switch_to.new_window("tab")
-                driver.get("https://data.vsin.com/betting-splits/?source=CIRCA")
-                time.sleep(3)
-                print("  🆕 [chrome-lifecycle] Opened permanent CIRCA main tab in Chrome.", flush=True)
+    proxy_info = rotate_8proxy_in_chrome(port=port)
+    inject_account_cookies_into_chrome(
+        account=next_account,
+        port=port,
+        rotate_vpn=False,
+        ensure_main_tabs=ensure_main_tabs,
+        clear_cf_clearance=True,
+    )
 
-        return True
-    except Exception as exc:
-        print(f"⚠️ [chrome-lifecycle] Error injecting {account}_cookies into Chrome: {exc}", flush=True)
-        return False
-    finally:
-        if driver is not None:
-            try:
-                driver.quit()
-            except Exception:
-                pass
+    # Reset any open page tab stuck on a Cloudflare block/challenge title
+    try:
+        import websocket
+
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=3.0) as resp:
+            targets = json.loads(resp.read())
+        for t in targets:
+            if t.get("type") != "page":
+                continue
+            title_low = str(t.get("title") or "").lower()
+            url_str = str(t.get("url") or "")
+            if any(m in title_low for m in ("attention required", "just a moment", "access denied", "cloudflare")):
+                ws_u = t.get("webSocketDebuggerUrl")
+                if ws_u and "betting-splits" in url_str:
+                    ws = websocket.create_connection(ws_u, timeout=5)
+                    ws.send(json.dumps({"id": 1, "method": "Page.navigate", "params": {"url": url_str}}))
+                    ws.close()
+                    print(f"  🔄 [chrome-lifecycle] Reloaded blocked main tab on new proxy: {url_str}", flush=True)
+                elif t.get("id"):
+                    _cdp_browser_call("Target.closeTarget", {"targetId": t["id"]}, port=port)
+    except Exception:
+        pass
+
+    clear_vsin_captcha_guard(
+        reason=f"Auto-failover to cookie='{next_account}' + 8PROXY={proxy_info.get('server_summary') or 'rotated'} ({reason})",
+        notify_slack=False,
+    )
+
+    result = {
+        "failed_over": True,
+        "previous_account": prev_account,
+        "account": next_account,
+        "proxy_summary": proxy_info.get("server_summary") or "",
+        "proxy_info": proxy_info,
+        "reason": reason,
+        "timestamp": now_ts,
+        "updated_at": datetime.now(EASTERN).isoformat(),
+    }
+    try:
+        LAST_FAILOVER_STATE_FILE.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return result
 
 
 # Backward-compatible alias
 def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool = False) -> bool:
-    account = choose_next_vsin_account()
+    account = get_current_vsin_account(default="julian")
     return inject_account_cookies_into_chrome(
         account=account,
         port=port,
-        rotate_vpn=True,
+        rotate_vpn=False,
         ensure_main_tabs=ensure_main_tabs,
     )
 
@@ -487,40 +792,33 @@ def start_chrome_and_load_julian_cookies(
     port: int = 9222,
     ensure_main_tabs: bool = False,
     account: str | None = None,
-    rotate_vpn: bool = True,
+    rotate_vpn: bool = False,
 ) -> bool:
     """
-    1. Clears any stale CAPTCHA tripwire from a prior IP/account session so the newly rotated
-       VPN IP + rotated VSiN account ('julian' <-> 'pickalerts') can run cleanly.
-    2. Marks the Chrome session active (/tmp/betsy_chrome_hourly_active.flag).
-    3. Starts Chrome via `source open_chrome_linux.sh` (using `/tmp/chrome-profile` with
-       `wallstsports@gmail.com` and Proton VPN).
-    4. Switches Proton VPN to a Random server and injects the rotated account's cookies.
+    1. Marks the Chrome session active (/tmp/betsy_chrome_hourly_active.flag).
+    2. If Chrome is NOT running on `port`, starts Chrome via `source open_chrome_linux.sh`
+       and injects the active account's cookies.
+    3. If Chrome IS already running on `port`:
+       - **If a VSiN issue/CAPTCHA tripwire is active** (or `rotate_vpn=True` / `account` forced):
+         triggers `failover_vsin_cookie_and_8proxy()` to switch to the other cookie (`julian` <-> `pickalerts`)
+         and change the proxy using the **8PROXY** extension.
+       - **Otherwise ("business as normal")**: leaves the active proxy, active cookie account, and
+         open tabs undisturbed, and quietly ensures `__utp` + `vsin_auth=premium` are present in
+         Chrome's cookie jar via CDP `Storage.setCookies`.
     """
-    from vsin_captcha_guard import clear_vsin_captcha_guard, is_vsin_captcha_tripped
-
-    chosen_account = choose_next_vsin_account(forced_account=account)
-
-    if is_vsin_captcha_tripped(probe_chrome=False):
-        print(
-            f"🔄 [chrome-lifecycle] Clearing previous VSiN tripwire before starting fresh rotated session "
-            f"(account={chosen_account}, random Proton VPN IP)...",
-            flush=True,
-        )
-        clear_vsin_captcha_guard(
-            reason=f"Cleared automatically on rotation to account={chosen_account} + new random Proton VPN IP",
-            notify_slack=False,
-        )
+    from vsin_captcha_guard import is_vsin_captcha_tripped
 
     now_est = datetime.now(EASTERN)
     slot_key = get_current_slot_key(now_est)
+    current_account = account or get_current_vsin_account(default="julian")
+
     try:
         CHROME_ACTIVE_FLAG_FILE.write_text(
             json.dumps(
                 {
                     "active": True,
                     "caller": caller,
-                    "account": chosen_account,
+                    "account": current_account,
                     "slot": slot_key,
                     "started_at": now_est.isoformat(),
                 },
@@ -531,7 +829,8 @@ def start_chrome_and_load_julian_cookies(
     except Exception as exc:
         print(f"[chrome-lifecycle] Warning writing {CHROME_ACTIVE_FLAG_FILE}: {exc}", flush=True)
 
-    if not is_chrome_debugger_up(port=port):
+    chrome_was_running = is_chrome_debugger_up(port=port)
+    if not chrome_was_running:
         script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
         script_path = REPO_DIR / script_name
         if not script_path.is_file():
@@ -547,7 +846,7 @@ def start_chrome_and_load_julian_cookies(
 
         print(
             f"🚀 [chrome-lifecycle] Starting Chrome (`wallstsports` profile) via `source {script_path.name}` "
-            f"(caller={caller}, account={chosen_account}, slot={slot_key})...",
+            f"(caller={caller}, account={current_account}, slot={slot_key})...",
             flush=True,
         )
         try:
@@ -573,15 +872,31 @@ def start_chrome_and_load_julian_cookies(
         print(f"❌ [chrome-lifecycle] Chrome did not respond on port {port} within 15s.", flush=True)
         return False
 
+    # Check if a tripwire/issue occurred that requires switching cookie + rotating 8PROXY
+    if is_vsin_captcha_tripped(probe_chrome=True) or rotate_vpn:
+        failover_vsin_cookie_and_8proxy(
+            port=port,
+            reason=f"tripwire/rotate triggered on {caller}",
+            forced_account=account,
+            ensure_main_tabs=ensure_main_tabs,
+        )
+        return True
+
+    if not chrome_was_running or account is not None:
+        inject_account_cookies_into_chrome(
+            account=current_account,
+            port=port,
+            rotate_vpn=False,
+            ensure_main_tabs=ensure_main_tabs,
+        )
+        return True
+
+    # Healthy normal cycle ("business as normal"): keep proxy & account as-is, just ensure __utp is intact
+    ensure_vsin_auth_cookies_via_cdp(account=current_account, port=port)
     print(
-        f"✅ [chrome-lifecycle] Chrome is up on port {port}. Rotating Proton VPN to RANDOM & loading {chosen_account}_cookies.pkl...",
+        f"✅ [chrome-lifecycle] Business as normal ({caller}, slot={slot_key}): "
+        f"Chrome is healthy on port {port} with account='{current_account}' and active 8PROXY tunnel.",
         flush=True,
-    )
-    inject_account_cookies_into_chrome(
-        account=chosen_account,
-        port=port,
-        rotate_vpn=rotate_vpn,
-        ensure_main_tabs=ensure_main_tabs,
     )
     return True
 
@@ -648,9 +963,10 @@ def shutdown_chrome_after_hourly_run(caller: str = "hourly_cron", mark_hour_done
             flush=True,
         )
     else:
+        acct = get_current_vsin_account(default="julian")
         print(
             f"✅ [chrome-lifecycle] Completed VSiN cycle ({caller}, slot={slot_key}). "
-            f"Keeping existing Chrome browser open with julian_cookies.pkl.",
+            f"Keeping existing Chrome browser open (active account='{acct}').",
             flush=True,
         )
 
@@ -674,22 +990,36 @@ def ensure_chrome_shutdown_when_inactive() -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Manage 15-minute Chrome + Account Rotation + Proton VPN Random lifecycle.")
-    parser.add_argument("--start", action="store_true", help="Start Chrome, rotate Proton VPN to Random, and inject rotated account cookies.")
-    parser.add_argument("--account", choices=["julian", "pickalerts"], default=None, help="Force a specific VSiN cookie account instead of alternating.")
-    parser.add_argument("--no-vpn-rotate", action="store_true", help="Skip rotating Proton VPN server on start.")
-    parser.add_argument("--ensure-main-tabs", action="store_true", help="Ensure DK & CIRCA main tabs are open when starting.")
+    parser = argparse.ArgumentParser(description="Manage Chrome + VSiN Account Failover + 8PROXY rotation.")
+    parser.add_argument("--start", action="store_true", help="Ensure Chrome is running and cookies are loaded.")
+    parser.add_argument("--failover", action="store_true", help="Switch to the other VSiN cookie account and rotate proxy via 8PROXY.")
+    parser.add_argument("--rotate-proxy", action="store_true", help="Rotate/switch proxy in 8PROXY extension.")
+    parser.add_argument("--account", choices=["julian", "pickalerts"], default=None, help="Force a specific VSiN cookie account.")
+    parser.add_argument("--no-vpn-rotate", action="store_true", help="Do not rotate proxy on --start.")
+    parser.add_argument("--ensure-main-tabs", action="store_true", help="Ensure DK & CIRCA main tabs are open.")
     parser.add_argument("--stop", "--shutdown", dest="stop", action="store_true", help="Shut down Chrome and clear active flag.")
     parser.add_argument("--no-mark-slot", action="store_true", help="When stopping, do not mark the current slot as already run.")
     parser.add_argument("--status", action="store_true", help="Print current lifecycle status.")
     args = parser.parse_args()
+
+    if args.failover:
+        res = failover_vsin_cookie_and_8proxy(
+            reason="manual CLI --failover",
+            forced_account=args.account,
+            ensure_main_tabs=args.ensure_main_tabs,
+        )
+        return 0 if res.get("failed_over") else 1
+
+    if args.rotate_proxy:
+        res = rotate_8proxy_in_chrome()
+        return 0 if res.get("rotated") else 1
 
     if args.start:
         ok = start_chrome_and_load_julian_cookies(
             caller="cli",
             ensure_main_tabs=args.ensure_main_tabs,
             account=args.account,
-            rotate_vpn=not args.no_vpn_rotate,
+            rotate_vpn=args.rotate_proxy,
         )
         return 0 if ok else 1
 
@@ -698,17 +1028,12 @@ def main() -> int:
         return 0
 
     now_est = datetime.now(EASTERN)
-    last_acct = None
-    if ACCOUNT_ROTATION_STATE_FILE.is_file():
-        try:
-            last_acct = json.loads(ACCOUNT_ROTATION_STATE_FILE.read_text(encoding="utf-8")).get("account")
-        except Exception:
-            pass
+    last_acct = get_current_vsin_account()
     print(f"Current Eastern Time: {now_est.strftime('%Y-%m-%d %I:%M:%S %p %Z')}")
     print(f"Lifecycle Enabled:    {is_vsin_hourly_mode_enabled()}")
     print(f"Session Active Now:   {is_chrome_hourly_session_active()}")
     print(f"VSiN Paused Now:      {is_vsin_paused_by_hourly_schedule()}")
-    print(f"Last Rotated Account: {last_acct}")
+    print(f"Active VSiN Account:  {last_acct}")
     print(f"Chrome Port 9222 Up:  {is_chrome_debugger_up()}")
     if CHROME_LAST_HOUR_MARKER_FILE.is_file():
         print(f"Last Completed Slot:  {CHROME_LAST_HOUR_MARKER_FILE.read_text(encoding='utf-8').strip()}")

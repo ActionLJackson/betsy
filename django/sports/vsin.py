@@ -785,7 +785,7 @@ def start_background_vsin_scheduler():
                         slot_tag = f"{now_est.hour:02d}{(now_est.minute // 15) * 15:02d}"
                         print(
                             f"[vsin-cron] ⏰ 15-Minute VSiN/Chrome slot ({now_est.strftime('%I:%M %p %Z')}): "
-                            f"Starting Chrome (wallstsports profile), rotating Proton VPN to Random, and alternating VSiN cookies (julian <-> pickalerts)...",
+                            f"Checking Chrome health (business as normal; auto-failover via 8PROXY + alternate cookie only on issue)...",
                             flush=True,
                         )
                         hourly_chrome_started = start_chrome_and_load_julian_cookies(
@@ -1797,18 +1797,26 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                     enforce_vsin_rate_limit,
                     inspect_open_vsin_tabs_passively,
                 )
+                from chrome_hourly_lifecycle import (
+                    ensure_vsin_auth_cookies_via_cdp,
+                    failover_vsin_cookie_and_8proxy,
+                )
                 if inspect_open_vsin_tabs_passively(driver, caller="django/sports/vsin.py"):
-                    print("[vsin] 🛑 Active VSiN CAPTCHA detected on open Chrome tab; skipping propicks fetch.", flush=True)
-                    return {"status": "paused_captcha", "picks_imported": 0}
+                    print("[vsin] 🔄 Active VSiN block detected on open Chrome tab; switching cookie and rotating proxy via 8PROXY...", flush=True)
+                    failover_vsin_cookie_and_8proxy(port=port, reason="open tab block before propicks fetch")
             except Exception:
                 check_driver_for_vsin_captcha = None
                 enforce_vsin_rate_limit = None
+                ensure_vsin_auth_cookies_via_cdp = None
+                failover_vsin_cookie_and_8proxy = None
 
             if enforce_vsin_rate_limit:
                 enforce_vsin_rate_limit(min_interval=10.0, caller="django/sports/vsin.py (propicks)")
 
             print(f"[vsin] Opening isolated tab in Chrome debugger window (port {port}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")
+            if ensure_vsin_auth_cookies_via_cdp:
+                ensure_vsin_auth_cookies_via_cdp(port=port)
             driver.get("https://data.vsin.com/propicks/active/?")
             try:
                 WebDriverWait(driver, 10).until(
@@ -1822,8 +1830,27 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 caller="django/sports/vsin.py (propicks)",
                 context_url="https://data.vsin.com/propicks/active/?",
             ):
-                captcha_tripped_in_chrome = True
-                return {"status": "paused_captcha", "picks_imported": 0}
+                if failover_vsin_cookie_and_8proxy:
+                    print("[vsin] 🚨 Issue on propicks fetch; failing over cookie + 8PROXY and retrying once...", flush=True)
+                    failover_vsin_cookie_and_8proxy(port=port, reason="propicks fetch challenge/block")
+                    if ensure_vsin_auth_cookies_via_cdp:
+                        ensure_vsin_auth_cookies_via_cdp(port=port)
+                    if enforce_vsin_rate_limit:
+                        enforce_vsin_rate_limit(min_interval=10.0, caller="django/sports/vsin.py (propicks retry)")
+                    driver.get("https://data.vsin.com/propicks/active/?")
+                    try:
+                        WebDriverWait(driver, 10).until(
+                            EC.presence_of_element_located((By.CSS_SELECTOR, "table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']"))
+                        )
+                    except Exception:
+                        time.sleep(3)
+                if check_driver_for_vsin_captcha(
+                    driver,
+                    caller="django/sports/vsin.py (propicks)",
+                    context_url="https://data.vsin.com/propicks/active/?",
+                ):
+                    captcha_tripped_in_chrome = True
+                    return {"status": "paused_captcha", "picks_imported": 0}
 
             page_src = driver.page_source
             if page_src and ("<table" in page_src.lower() or "vsinexpertid=" in page_src.lower() or "sp-table" in page_src.lower()):
@@ -1839,14 +1866,6 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 html_src.write_bytes(page_bytes)
                 with gzip.open(gz_src, "wb") as gz_f:
                     gz_f.write(page_bytes)
-
-                # Update cookies cache
-                try:
-                    import pickle
-                    with open(repo_dir / "vsin_cookies.pkl", "wb") as f:
-                        pickle.dump(driver.get_cookies(), f)
-                except Exception as c_exc:
-                    print(f"[vsin] Warning saving cookies: {c_exc}", flush=True)
 
                 fetched_via_chrome = True
                 print(f"[vsin] Fetched active picks via Chrome debugger tab ({len(page_bytes):,} bytes).", flush=True)
