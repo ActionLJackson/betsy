@@ -28,6 +28,7 @@ REPO_DIR = Path(__file__).resolve().parent
 if str(REPO_DIR) not in sys.path:
     sys.path.insert(0, str(REPO_DIR))
 
+from chrome_hourly_lifecycle import is_vsin_paused_by_hourly_schedule
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines, parse_line
 from kickoff_cutoff import freeze_split_col_sql, kicked_off_sql
 from vsin_captcha_guard import (
@@ -50,6 +51,8 @@ def is_vsin_paused():
         or os.getenv("SKIP_DK_CIRCA_SCRAPING")
     )
     if str(val or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_vsin_paused_by_hourly_schedule():
         return True
     if is_vsin_captcha_tripped(probe_chrome=True, caller="update_dk_circa_browser.py"):
         return True

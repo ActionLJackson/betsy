@@ -224,8 +224,27 @@ def check_and_restore_chrome(port=9222, auto_restore=True, dry_run=False):
     """
     Checks whether the Chrome remote debugging session is running on `port` (default 9222).
     If unresponsive or crashed, kills any hung zombie process on that port, removes stale locks,
-    and restores it via `source open_chrome_linux.sh`.
+    and restores it via `source open_chrome_linux.sh` (unless intentionally shut down by
+    chrome_hourly_lifecycle between hourly VSiN runs).
     """
+    try:
+        from chrome_hourly_lifecycle import (
+            ensure_chrome_shutdown_when_inactive,
+            is_vsin_paused_by_hourly_schedule,
+        )
+        if is_vsin_paused_by_hourly_schedule():
+            ensure_chrome_shutdown_when_inactive()
+            return {
+                "running": False,
+                "port": port,
+                "browser": None,
+                "restored": False,
+                "intentionally_paused": True,
+                "error": "Intentionally shut down between hourly VSiN runs (next load on the hour >= 7:00 AM EST)",
+            }
+    except Exception:
+        pass
+
     responsive, browser = is_chrome_debugger_responsive(port=port)
     if responsive:
         return {
@@ -861,7 +880,9 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
 
     # 7. Chrome remote debugger warnings
     if chrome_status:
-        if not chrome_status.get("running"):
+        if chrome_status.get("intentionally_paused"):
+            pass
+        elif not chrome_status.get("running"):
             warnings.append({
                 "key": "chrome:debugger_down",
                 "level": "critical",
@@ -1244,6 +1265,8 @@ def format_executive_summary(summary):
         if chrome_s.get("running"):
             restored_tag = " *(🔄 auto-restored this cycle)*" if chrome_s.get("restored") else ""
             lines.append(f"- **Chrome Debugger (Port {chrome_s.get('port', 9222)}):** 🟢 Active ({chrome_s.get('browser', 'Google Chrome')}){restored_tag}")
+        elif chrome_s.get("intentionally_paused"):
+            lines.append(f"- **Chrome Debugger (Port {chrome_s.get('port', 9222)}):** ⏸️ Intentionally Shut Down ({chrome_s.get('error')})")
         else:
             lines.append(f"- **Chrome Debugger (Port {chrome_s.get('port', 9222)}):** 🔴 DOWN ({chrome_s.get('error', 'Unresponsive')})")
 

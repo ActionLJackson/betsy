@@ -36,6 +36,13 @@ import subprocess
 import time
 from zoneinfo import ZoneInfo
 
+from chrome_hourly_lifecycle import (
+    is_chrome_hourly_session_active,
+    is_vsin_paused_by_hourly_schedule,
+    should_trigger_hourly_chrome_slot,
+    shutdown_chrome_after_hourly_run,
+    start_chrome_and_load_julian_cookies,
+)
 from pikkit_lock import is_pikkit_busy
 from pikkit_probe_event_range import load_dotenv
 from vsin_captcha_guard import is_vsin_captcha_tripped
@@ -48,6 +55,8 @@ def is_vsin_paused():
         or os.getenv("SKIP_DK_CIRCA_SCRAPING")
     )
     if str(val or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_vsin_paused_by_hourly_schedule():
         return True
     if is_vsin_captcha_tripped(probe_chrome=True, caller="run_all.py"):
         return True
@@ -148,6 +157,13 @@ def start_background_task(task, repo_dir, env):
 
 def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False, skip_rxforum=False):
     in_morning_window = is_morning_seeding_window()
+    self_started_hourly_chrome = False
+    if not skip_browser_splits and not is_chrome_hourly_session_active() and should_trigger_hourly_chrome_slot():
+        self_started_hourly_chrome = start_chrome_and_load_julian_cookies(
+            caller="run_all.py",
+            ensure_main_tabs=not (in_morning_window or force_morning),
+        )
+
     vsin_paused = is_vsin_paused()
     dk_circa_skipped = bool(skip_browser_splits or vsin_paused)
 
@@ -376,8 +392,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         pikkit_bg = entry
 
     # TheRx Forum Service Plays Monitor runs asynchronously in background, respecting quiet hours (2:00 AM - 7:00 AM EST)
+    # and skipping when Chrome is intentionally shut down between hourly runs.
     rxforum_script = os.path.join(repo_dir, "get_rxforum.py")
-    if os.path.exists(rxforum_script) and not skip_rxforum:
+    if os.path.exists(rxforum_script) and not skip_rxforum and not vsin_paused:
         now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
         is_quiet = datetime.time(2, 0) <= now_est.time() < datetime.time(7, 0)
         if is_quiet:
@@ -472,7 +489,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
 
     jd_script = os.path.join(repo_dir, "monitor_jd.py")
-    if os.path.exists(jd_script) and not skip_jd and not is_vsin_captcha_tripped():
+    if os.path.exists(jd_script) and not skip_jd and not vsin_paused and not is_vsin_captcha_tripped():
         primary_tasks.append({
             "name": "VSiN NHL Picks Monitor (J.D.)",
             "cmd": [sys.executable, "-u", jd_script],
@@ -597,6 +614,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception:
                 pass
             print(f"Pikkit refresh completed (Exit Code: {pikkit_bg['proc'].returncode}).")
+
+    if self_started_hourly_chrome:
+        shutdown_chrome_after_hourly_run(caller="run_all.py", mark_hour_done=True)
 
     print("All cycle steps completed.")
 

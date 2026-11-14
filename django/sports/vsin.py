@@ -663,6 +663,12 @@ def is_vsin_paused():
     if val in ("1", "true", "yes"):
         return True
     try:
+        from chrome_hourly_lifecycle import is_vsin_paused_by_hourly_schedule
+        if is_vsin_paused_by_hourly_schedule():
+            return True
+    except Exception:
+        pass
+    try:
         from vsin_captcha_guard import is_vsin_captcha_tripped
         if is_vsin_captcha_tripped(probe_chrome=True, caller="django/sports/vsin.py"):
             return True
@@ -753,93 +759,151 @@ def start_background_vsin_scheduler():
             cycle_start = time.time()
             slot_boundary = (math.floor(cycle_start / 900.0) + 1) * 900.0
 
-            try:
-                now_est = datetime.now(ZoneInfo("America/New_York"))
-                if is_vsin_paused():
-                    print("[vsin-cron] VSiN requests temporarily PAUSED until 4:28 AM EDT (throttled). Skipping picks refresh.", flush=True)
-                elif not is_vsin_picks_active_hours(now_est):
-                    print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
-                else:
-                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
-                    refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
-            except Exception as exc:
-                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
+            if str(repo_dir) not in sys.path:
+                sys.path.insert(0, str(repo_dir))
 
+            now_est = datetime.now(ZoneInfo("America/New_York"))
+            hourly_chrome_started = False
             try:
-                backfill_script = repo_dir / "backfill_slack_claude_scores.py"
-                if backfill_script.exists():
-                    print("[vsin-cron] Running scheduled Slack Claude/AI score backfill...", flush=True)
-                    subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
-            except Exception as exc:
-                print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
-
-            # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
-            try:
-                now_est = datetime.now(ZoneInfo("America/New_York"))
-                if now_est.hour == 7 and last_morning_sweep_date != now_est.date():
-                    yesterday = now_est.date() - timedelta(days=1)
-                    print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
-                    if str(repo_dir) not in sys.path:
-                        sys.path.insert(0, str(repo_dir))
-                    try:
-                        import archive_unlinked_tennis as aut
-                        aut.archive_unlinked_tennis(verbose=True)
-                    except Exception as aut_err:
-                        print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
-
-                    import update_live_scores as uls
-                    uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
-                    uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
-                    if uls.has_unconfirmed_start_times(target_date=now_est.date()):
-                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Syncing unconfirmed start times for today ({now_est.date()})...", flush=True)
-                        uls.update_live_scores(sport="ALL", target_date=now_est.date(), sync_all=True, no_agy=True)
-                    last_morning_sweep_date = now_est.date()
-                    print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
-            except Exception as exc:
-                print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
+                from chrome_hourly_lifecycle import (
+                    ensure_chrome_shutdown_when_inactive,
+                    is_vsin_hourly_mode_enabled,
+                    should_trigger_hourly_chrome_slot,
+                    shutdown_chrome_after_hourly_run,
+                    start_chrome_and_load_julian_cookies,
+                )
+                hourly_mode = is_vsin_hourly_mode_enabled()
+                trigger_hourly = should_trigger_hourly_chrome_slot(now_est)
+            except Exception as hl_exc:
+                print(f"[vsin-cron] Warning loading chrome_hourly_lifecycle: {hl_exc}", flush=True)
+                hourly_mode = False
+                trigger_hourly = False
 
             try:
-                if str(repo_dir) not in sys.path:
-                    sys.path.insert(0, str(repo_dir))
-                import update_live_scores as uls
-                now_est = datetime.now(ZoneInfo("America/New_York"))
-                today_date = now_est.date()
-                uls_script = repo_dir / "update_live_scores.py"
-
-                # Check SQL for unconfirmed game start times (00:00:00 or start_time_confirmed != True)
-                if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
-                    print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
-                    subprocess.run(
-                        [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
-                        cwd=str(repo_dir),
-                        timeout=180,
-                        check=False,
-                    )
-
-                # When should_run_all is enabled, run_all.py already runs update_live_scores.py --only-started in a subprocess.
-                if not should_run_all:
-                    if uls.has_active_started_games():
-                        print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
-                        subprocess.run(
-                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
-                            cwd=str(repo_dir),
-                            timeout=300,
-                            check=False,
+                if hourly_mode:
+                    if trigger_hourly:
+                        print(
+                            f"[vsin-cron] ⏰ Top-of-hour VSiN/Chrome window ({now_est.strftime('%I:%M %p %Z')}): "
+                            f"Starting Chrome via open_chrome_linux.sh and loading julian_cookies.pkl...",
+                            flush=True,
+                        )
+                        hourly_chrome_started = start_chrome_and_load_julian_cookies(
+                            caller=f"vsin_cron_{now_est.hour:02d}00",
+                            ensure_main_tabs=(now_est.hour >= 8),
                         )
                     else:
-                        print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
-            except Exception as exc:
-                print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
+                        ensure_chrome_shutdown_when_inactive()
+                        print(
+                            f"[vsin-cron] ⏸️ Hourly Chrome window inactive at {now_est.strftime('%I:%M %p %Z')} "
+                            f"(Chrome remains shut down until next top-of-hour >= 7:00 AM EST).",
+                            flush=True,
+                        )
 
-            if should_run_all and run_all_script.exists():
+                # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
                 try:
-                    print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
-                    from .tasks import run_all_monitors_task
-                    task_res = run_all_monitors_task.enqueue()
-                    res_val = getattr(task_res, "result", None)
-                    print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
+                    now_est = datetime.now(ZoneInfo("America/New_York"))
+                    if now_est.hour == 7 and last_morning_sweep_date != now_est.date():
+                        yesterday = now_est.date() - timedelta(days=1)
+                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
+                        try:
+                            import archive_unlinked_tennis as aut
+                            aut.archive_unlinked_tennis(verbose=True)
+                        except Exception as aut_err:
+                            print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
+
+                        import update_live_scores as uls
+                        uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
+                        uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
+                        if uls.has_unconfirmed_start_times(target_date=now_est.date()):
+                            print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Syncing unconfirmed start times for today ({now_est.date()})...", flush=True)
+                            uls.update_live_scores(sport="ALL", target_date=now_est.date(), sync_all=True, no_agy=True)
+                        last_morning_sweep_date = now_est.date()
+                        print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
                 except Exception as exc:
-                    print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
+                    print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
+
+                # At 7:00 AM EST, run the morning run_all.py data load FIRST right after starting Chrome & loading julian_cookies
+                ran_run_all_this_cycle = False
+                if should_run_all and run_all_script.exists() and hourly_chrome_started and now_est.hour == 7:
+                    try:
+                        print("[vsin-cron] 🌅 Running 7:00 AM morning run_all_monitors_task (force_morning=True)...", flush=True)
+                        from .tasks import run_all_monitors_task
+                        task_res = run_all_monitors_task.enqueue(force_morning=True)
+                        res_val = getattr(task_res, "result", None)
+                        ran_run_all_this_cycle = True
+                        print(f"[vsin-cron] 🌅 7:00 AM run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
+                    except Exception as exc:
+                        print(f"[vsin-cron] 7:00 AM run_all task error: {exc}", flush=True)
+
+                # VSiN Picks & SICScore Official Plays Refresh
+                try:
+                    now_est = datetime.now(ZoneInfo("America/New_York"))
+                    if is_vsin_paused():
+                        print("[vsin-cron] VSiN requests currently PAUSED (Chrome shut down between hourly slots). Skipping picks refresh.", flush=True)
+                    elif not is_vsin_picks_active_hours(now_est):
+                        print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
+                    else:
+                        use_jitter = not hourly_mode
+                        print(f"[vsin-cron] Running scheduled VSiN picks + SICScore plays refresh (random_sleep={use_jitter})...", flush=True)
+                        refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=use_jitter, force=hourly_chrome_started)
+                except Exception as exc:
+                    print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
+
+                try:
+                    backfill_script = repo_dir / "backfill_slack_claude_scores.py"
+                    if backfill_script.exists():
+                        print("[vsin-cron] Running scheduled Slack Claude/AI score backfill...", flush=True)
+                        subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
+                except Exception as exc:
+                    print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
+
+                try:
+                    import update_live_scores as uls
+                    now_est = datetime.now(ZoneInfo("America/New_York"))
+                    today_date = now_est.date()
+                    uls_script = repo_dir / "update_live_scores.py"
+
+                    if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
+                        print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
+                        subprocess.run(
+                            [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
+                            cwd=str(repo_dir),
+                            timeout=180,
+                            check=False,
+                        )
+
+                    if not should_run_all:
+                        if uls.has_active_started_games():
+                            print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
+                            subprocess.run(
+                                [sys.executable, str(uls_script), "--only-started", "--no-agy"],
+                                cwd=str(repo_dir),
+                                timeout=300,
+                                check=False,
+                            )
+                        else:
+                            print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
+                except Exception as exc:
+                    print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
+
+                if should_run_all and run_all_script.exists() and not ran_run_all_this_cycle:
+                    try:
+                        print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
+                        from .tasks import run_all_monitors_task
+                        task_res = run_all_monitors_task.enqueue()
+                        res_val = getattr(task_res, "result", None)
+                        print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
+                    except Exception as exc:
+                        print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
+            finally:
+                if hourly_chrome_started:
+                    try:
+                        shutdown_chrome_after_hourly_run(
+                            caller=f"vsin_cron_{now_est.hour:02d}00",
+                            mark_hour_done=True,
+                        )
+                    except Exception as sd_exc:
+                        print(f"[vsin-cron] Warning shutting down Chrome after hourly run: {sd_exc}", flush=True)
 
             cycle_end = time.time()
             cycle_duration = cycle_end - cycle_start
