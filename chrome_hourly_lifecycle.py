@@ -85,13 +85,16 @@ def is_chrome_hourly_session_active() -> bool:
 
 def is_vsin_paused_by_hourly_schedule() -> bool:
     """
-    Returns True during the 2:00 AM - 7:00 AM EST overnight break, or when no active cycle flag is set.
+    Returns True during the 2:00 AM - 7:00 AM EST overnight break.
+    During active hours (7:00 AM - 2:00 AM EST), the existing Chrome browser stays open.
     """
     if not is_vsin_hourly_mode_enabled():
         return False
     if not is_active_vsin_window():
         return True
-    return not is_chrome_hourly_session_active()
+    if os.environ.get("VSIN_SHUTDOWN_BETWEEN_SLOTS", "0").strip().lower() in ("1", "true", "yes"):
+        return not is_chrome_hourly_session_active()
+    return False
 
 
 def get_current_slot_key(now_est: datetime | None = None) -> str:
@@ -130,11 +133,12 @@ def is_chrome_debugger_up(port: int = 9222, timeout: float = 2.0) -> bool:
 
 def choose_next_vsin_account(forced_account: str | None = None) -> str:
     """
-    Alternates strictly between 'pickalerts' and 'julian' on each cycle.
+    Uses 'julian' (julian_cookies.pkl) by default since pickalerts cookies are dead.
+    Can re-enable alternation if VSIN_ALTERNATE_ACCOUNTS=1 is set and pickalerts cookies are refreshed.
     """
     if forced_account and forced_account.lower() in ACCOUNT_FILES:
         chosen = forced_account.lower()
-    else:
+    elif os.environ.get("VSIN_ALTERNATE_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes"):
         last_account = None
         if ACCOUNT_ROTATION_STATE_FILE.is_file():
             try:
@@ -142,9 +146,9 @@ def choose_next_vsin_account(forced_account: str | None = None) -> str:
                 last_account = state.get("account")
             except Exception:
                 pass
-        # Alternate: if last was julian -> pickalerts; otherwise -> julian
-        # (Start with pickalerts first if julian was used previously)
         chosen = "pickalerts" if last_account == "julian" else "julian"
+    else:
+        chosen = "julian"
 
     # Verify chosen account cookie file exists; fallback if needed
     pkl_path, json_path = ACCOUNT_FILES[chosen]
@@ -367,17 +371,22 @@ def inject_account_cookies_into_chrome(
         if rotate_vpn:
             rotate_proton_vpn_to_random(driver)
 
-        # Clear old VSiN cookies before injecting the rotated account's cookies
+        # Clear dead Piano/VSiN auth cookies from pickalerts while preserving any live Cloudflare clearance
+        live_cf_names = set()
         try:
             existing = driver.execute_cdp_cmd("Network.getAllCookies", {}).get("cookies", [])
             for c in existing:
                 dom = str(c.get("domain") or "")
+                cname = str(c.get("name") or "")
+                if cname in ("cf_clearance", "__cf_bm", "_cfuvid"):
+                    live_cf_names.add(cname)
+                    continue
                 if "vsin" in dom.lower() or "piano.io" in dom.lower():
                     try:
                         driver.execute_cdp_cmd(
                             "Network.deleteCookies",
                             {
-                                "name": c.get("name"),
+                                "name": cname,
                                 "domain": dom,
                                 "path": c.get("path") or "/",
                             },
@@ -386,6 +395,9 @@ def inject_account_cookies_into_chrome(
                         pass
         except Exception:
             pass
+
+        if live_cf_names:
+            cdp_cookies = [c for c in cdp_cookies if c.get("name") not in live_cf_names]
 
         driver.execute_cdp_cmd("Network.setCookies", {"cookies": cdp_cookies})
         print(
@@ -612,8 +624,8 @@ def shutdown_chrome_processes() -> int:
 
 def shutdown_chrome_after_hourly_run(caller: str = "hourly_cron", mark_hour_done: bool = True) -> None:
     """
-    Marks the current 15-minute slot completed, clears the active flag, and shuts down Chrome
-    until the next 15-minute slot.
+    Marks the current 15-minute slot completed. Keeps the existing Chrome browser open during
+    active hours (7:00 AM - 2:00 AM EST) unless VSIN_SHUTDOWN_BETWEEN_SLOTS=1 is set.
     """
     now_est = datetime.now(EASTERN)
     slot_key = get_current_slot_key(now_est)
@@ -623,31 +635,39 @@ def shutdown_chrome_after_hourly_run(caller: str = "hourly_cron", mark_hour_done
         except Exception as exc:
             print(f"[chrome-lifecycle] Warning writing {CHROME_LAST_HOUR_MARKER_FILE}: {exc}", flush=True)
 
-    if CHROME_ACTIVE_FLAG_FILE.is_file():
-        try:
-            CHROME_ACTIVE_FLAG_FILE.unlink()
-        except Exception:
-            pass
-
-    killed = shutdown_chrome_processes()
-    print(
-        f"🛑 [chrome-lifecycle] Completed VSiN cycle ({caller}, slot={slot_key}). "
-        f"Shut down Chrome ({killed} process(es) stopped) until next 15m slot.",
-        flush=True,
-    )
+    if os.environ.get("VSIN_SHUTDOWN_BETWEEN_SLOTS", "0").strip().lower() in ("1", "true", "yes") or not is_active_vsin_window(now_est):
+        if CHROME_ACTIVE_FLAG_FILE.is_file():
+            try:
+                CHROME_ACTIVE_FLAG_FILE.unlink()
+            except Exception:
+                pass
+        killed = shutdown_chrome_processes()
+        print(
+            f"🛑 [chrome-lifecycle] Completed VSiN cycle ({caller}, slot={slot_key}). "
+            f"Shut down Chrome ({killed} process(es) stopped).",
+            flush=True,
+        )
+    else:
+        print(
+            f"✅ [chrome-lifecycle] Completed VSiN cycle ({caller}, slot={slot_key}). "
+            f"Keeping existing Chrome browser open with julian_cookies.pkl.",
+            flush=True,
+        )
 
 
 def ensure_chrome_shutdown_when_inactive() -> bool:
     """
-    If lifecycle mode is enabled and no Chrome session is currently active,
-    ensures Chrome is shut down.
+    During the 2:00 AM - 7:00 AM EST overnight break (or if VSIN_SHUTDOWN_BETWEEN_SLOTS=1),
+    ensures Chrome is shut down. During active hours, keeps the existing Chrome browser open.
     """
     if not is_vsin_hourly_mode_enabled():
+        return False
+    if is_active_vsin_window() and os.environ.get("VSIN_SHUTDOWN_BETWEEN_SLOTS", "0").strip().lower() not in ("1", "true", "yes"):
         return False
     if is_chrome_hourly_session_active():
         return False
     if is_chrome_debugger_up(port=9222, timeout=1.0):
-        print("🔒 [chrome-lifecycle] Chrome was running outside active cycle; shutting it down now.", flush=True)
+        print("🔒 [chrome-lifecycle] Chrome was running during overnight break; shutting it down now.", flush=True)
         shutdown_chrome_processes()
         return True
     return False
