@@ -161,7 +161,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     if not skip_browser_splits and not is_chrome_hourly_session_active() and should_trigger_hourly_chrome_slot():
         self_started_hourly_chrome = start_chrome_and_load_julian_cookies(
             caller="run_all.py",
-            ensure_main_tabs=not (in_morning_window or force_morning),
+            ensure_main_tabs=False,
         )
 
     vsin_paused = is_vsin_paused()
@@ -472,24 +472,47 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         },
     ])
 
+    # Check if bootstrap_dk_circa_tabs.py already refreshed DK & CIRCA in this cycle (< 600s ago)
+    just_bootstrapped_dk_circa = False
+    bootstrapped_ts_file = "/tmp/betsy_dk_circa_bootstrapped_ts.txt"
+    if os.path.exists(bootstrapped_ts_file):
+        try:
+            with open(bootstrapped_ts_file, "r", encoding="utf-8") as bf:
+                if (time.time() - float(bf.read().strip() or "0")) < 600:
+                    just_bootstrapped_dk_circa = True
+        except Exception:
+            pass
+
     if not dk_circa_skipped:
-        browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
-        if os.path.exists(browser_splits_script):
-            bs_cmd = [sys.executable, "-u", browser_splits_script]
-            if no_browser_reload:
-                bs_cmd.append("--no-reload")
-            if dry_run:
-                bs_cmd.append("--dry-run")
-            primary_tasks.append({
-                "name": "DraftKings & Circa Browser Splits Monitor",
-                "cmd": bs_cmd,
-                "log": "update_dk_circa_browser.log",
-            })
+        if just_bootstrapped_dk_circa:
+            print("⏭️ [Dedup] bootstrap_dk_circa_tabs.py just refreshed DK & Circa in this cycle; skipping redundant update_dk_circa_browser.py reload.")
+        else:
+            browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
+            if os.path.exists(browser_splits_script):
+                bs_cmd = [sys.executable, "-u", browser_splits_script]
+                if no_browser_reload:
+                    bs_cmd.append("--no-reload")
+                if dry_run:
+                    bs_cmd.append("--dry-run")
+                primary_tasks.append({
+                    "name": "DraftKings & Circa Browser Splits Monitor",
+                    "cmd": bs_cmd,
+                    "log": "update_dk_circa_browser.log",
+                })
     else:
         print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
 
+    run_posterity_soc_ten = False
+    if not dk_circa_skipped and not (in_morning_window or force_morning):
+        try:
+            from bootstrap_dk_circa_tabs import should_run_posterity_soccer_tennis_now
+            run_posterity_soc_ten = should_run_posterity_soccer_tennis_now()
+        except Exception as pst_exc:
+            print(f"⚠️ Warning checking posterity soccer/tennis window: {pst_exc}")
+
     jd_script = os.path.join(repo_dir, "monitor_jd.py")
-    if os.path.exists(jd_script) and not skip_jd and not vsin_paused and not is_vsin_captcha_tripped():
+    jd_enabled = os.environ.get("VSIN_ENABLE_JD", "0").strip().lower() in ("1", "true", "yes") or run_posterity_soc_ten
+    if os.path.exists(jd_script) and not skip_jd and jd_enabled and not vsin_paused and not is_vsin_captcha_tripped():
         primary_tasks.append({
             "name": "VSiN NHL Picks Monitor (J.D.)",
             "cmd": [sys.executable, "-u", jd_script],
@@ -564,6 +587,26 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
         print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
     except Exception as e:
         print(f"Failed to execute check_starting_soon_alerts.py: {e}")
+
+    # If this 15-minute slot is the daily quietest window (fewest games in the next 30-90m window),
+    # run the once-daily posterity snapshot of Soccer & Tennis after check_starting_soon_alerts.py.
+    if run_posterity_soc_ten and not is_vsin_captcha_tripped():
+        bootstrap_tabs_script = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.py")
+        if os.path.exists(bootstrap_tabs_script):
+            print("\n🌿 [Posterity Window] Fetching once-daily Soccer & Tennis snapshot during lowest 30-90m game-density window...")
+            pst_cmd = [sys.executable, "-u", bootstrap_tabs_script, "--posterity-soccer-tennis"]
+            if dry_run:
+                pst_cmd.append("--dry-run")
+            pst_log = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.log")
+            try:
+                with open(pst_log, "a", encoding="utf-8") as pf:
+                    subprocess.run(pst_cmd, stdout=pf, stderr=subprocess.STDOUT, cwd=repo_dir, env=env, check=False, timeout=420)
+                archive_tennis_script = os.path.join(repo_dir, "archive_unlinked_tennis.py")
+                if os.path.isfile(archive_tennis_script):
+                    subprocess.run([sys.executable, "-u", archive_tennis_script], cwd=repo_dir, env=env, check=False, timeout=60)
+                print("✅ [Posterity Window] Completed once-daily Soccer & Tennis posterity snapshot.")
+            except Exception as pst_err:
+                print(f"⚠️ Warning running posterity Soccer/Tennis snapshot: {pst_err}")
 
     # Launch non-blocking OpenAI + Claude prop AI scorer for upcoming curated props (VSiN, DrChao, DK Differential)
     if os.path.exists(dk_props_script) and not dry_run:

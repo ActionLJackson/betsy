@@ -782,20 +782,21 @@ def start_background_vsin_scheduler():
             try:
                 if hourly_mode:
                     if trigger_hourly:
+                        slot_tag = f"{now_est.hour:02d}{(now_est.minute // 15) * 15:02d}"
                         print(
-                            f"[vsin-cron] ⏰ Top-of-hour VSiN/Chrome window ({now_est.strftime('%I:%M %p %Z')}): "
-                            f"Starting Chrome via open_chrome_linux.sh and loading julian_cookies.pkl...",
+                            f"[vsin-cron] ⏰ 15-Minute VSiN/Chrome slot ({now_est.strftime('%I:%M %p %Z')}): "
+                            f"Starting Chrome (wallstsports profile), rotating Proton VPN to Random, and alternating VSiN cookies (julian <-> pickalerts)...",
                             flush=True,
                         )
                         hourly_chrome_started = start_chrome_and_load_julian_cookies(
-                            caller=f"vsin_cron_{now_est.hour:02d}00",
-                            ensure_main_tabs=(now_est.hour >= 8),
+                            caller=f"vsin_cron_{slot_tag}",
+                            ensure_main_tabs=False,
                         )
                     else:
                         ensure_chrome_shutdown_when_inactive()
                         print(
-                            f"[vsin-cron] ⏸️ Hourly Chrome window inactive at {now_est.strftime('%I:%M %p %Z')} "
-                            f"(Chrome remains shut down until next top-of-hour >= 7:00 AM EST).",
+                            f"[vsin-cron] ⏸️ VSiN Chrome window inactive at {now_est.strftime('%I:%M %p %Z')} "
+                            f"(overnight break 2:00 AM - 7:00 AM EST).",
                             flush=True,
                         )
 

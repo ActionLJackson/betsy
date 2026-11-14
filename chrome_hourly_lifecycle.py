@@ -2,18 +2,20 @@
 """
 chrome_hourly_lifecycle.py
 
-Manages the hourly Chrome + Julian VSiN Cookies lifecycle on betsy:
-1. Keeps VSiN scraping paused and Chrome completely shut down overnight until 7:00 AM EST,
-   and between hourly runs (:15, :30, :45).
-2. At the top of each hour starting at 7:00 AM EST (7am, 8am, 9am, 10am, 11am, ...):
-   - Starts Chrome via `source open_chrome_linux.sh`.
-   - Injects `julian_cookies.pkl` / `julian_cookies.json` into Chrome via CDP `Network.setCookies`
-     and syncs `vsin_cookies.pkl` / `vsin_cookies.json`.
-   - Marks the hourly Chrome window active so the 7:00 AM `run_all.py` morning load (or the
-     8am/9am/10am/11am VSiN picks + `update_dk_circa_browser.py` + `sicscore_picks` + `run_all.py`
-     cycle) executes normally.
-3. Immediately after that top-of-the-hour cron cycle finishes:
-   - Shuts down Chrome completely and keeps it off until the next hour.
+Manages the 15-minute VSiN Account Rotation (`julian` <-> `pickalerts`) + Proton VPN Random IP
+lifecycle in the `wallstsports@gmail.com` Chrome profile (`/tmp/chrome-profile`):
+
+1. Keeps VSiN scraping paused and Chrome shut down during the overnight break (2:00 AM - 7:00 AM EST).
+2. On every 15-minute slot during active hours (7:00 AM - 2:00 AM EST):
+   - Starts Chrome via `source open_chrome_linux.sh` (using `/tmp/chrome-profile`, which is logged into
+     `wallstsports@gmail.com` and has the Proton VPN extension `jplgfhpmjnbigmhklmmbgecoobifkmpa`).
+   - Switches Proton VPN to a **Random** server (`data-pick="random"`) and ensures split-tunneling
+     does NOT exclude `vsin.com` so all VSiN traffic exits through a fresh random VPN IP.
+   - Alternates VSiN accounts every cycle between:
+       * `julian` (`julian_cookies.pkl` / `julian_cookies.json`)
+       * `pickalerts` (`pickalerts_cookies.pkl` / `pickalerts_cookies.json`)
+   - Clears old `.vsin.com` cookies in Chrome, injects the selected account's cookies via CDP
+     `Network.setCookies`, and syncs `vsin_cookies.pkl` / `vsin_cookies.json`.
 """
 
 import argparse
@@ -35,24 +37,40 @@ REPO_DIR = Path(__file__).resolve().parent
 
 CHROME_ACTIVE_FLAG_FILE = Path("/tmp/betsy_chrome_hourly_active.flag")
 CHROME_LAST_HOUR_MARKER_FILE = Path("/tmp/betsy_chrome_hourly_last_slot.txt")
+ACCOUNT_ROTATION_STATE_FILE = Path("/tmp/betsy_vsin_account_rotation.json")
 MAX_ACTIVE_WINDOW_SECONDS = 2700  # 45 minutes safety cap
+
+PROTON_VPN_EXTENSION_ID = "jplgfhpmjnbigmhklmmbgecoobifkmpa"
+PROTON_VPN_POPUP_URL = f"chrome-extension://{PROTON_VPN_EXTENSION_ID}/popup.html"
 
 JULIAN_COOKIES_PKL = REPO_DIR / "julian_cookies.pkl"
 JULIAN_COOKIES_JSON = REPO_DIR / "julian_cookies.json"
+PICKALERTS_COOKIES_PKL = REPO_DIR / "pickalerts_cookies.pkl"
+PICKALERTS_COOKIES_JSON = REPO_DIR / "pickalerts_cookies.json"
 VSIN_COOKIES_PKL = REPO_DIR / "vsin_cookies.pkl"
 VSIN_COOKIES_JSON = REPO_DIR / "vsin_cookies.json"
 
+ACCOUNT_FILES = {
+    "julian": (JULIAN_COOKIES_PKL, JULIAN_COOKIES_JSON),
+    "pickalerts": (PICKALERTS_COOKIES_PKL, PICKALERTS_COOKIES_JSON),
+}
+
 
 def is_vsin_hourly_mode_enabled() -> bool:
-    """Returns True when hourly Chrome lifecycle mode is active (default: enabled)."""
+    """Returns True when managed Chrome/VPN/account rotation lifecycle mode is active (default: enabled)."""
     val = os.environ.get("VSIN_HOURLY_CHROME_MODE", "1").strip().lower()
     return val not in ("0", "false", "no", "off")
 
 
+def is_active_vsin_window(now_est: datetime | None = None) -> bool:
+    """Active from 7:00 AM EST through 1:59 AM EST (paused 2:00 AM - 6:59 AM EST)."""
+    now_est = now_est or datetime.now(EASTERN)
+    return not (2 <= now_est.hour < 7)
+
+
 def is_chrome_hourly_session_active() -> bool:
     """
-    Returns True ONLY while an hourly Chrome session has been explicitly started
-    and has not yet been shut down (with a 45-minute safety expiration).
+    Returns True while a 15-minute Chrome session is active (with a 45-minute safety cap).
     """
     if not CHROME_ACTIVE_FLAG_FILE.is_file():
         return False
@@ -67,46 +85,37 @@ def is_chrome_hourly_session_active() -> bool:
 
 def is_vsin_paused_by_hourly_schedule() -> bool:
     """
-    When hourly Chrome mode is enabled, VSiN is paused at all times EXCEPT
-    during the active top-of-the-hour Chrome window (7am, 8am, 9am, 10am, 11am...).
+    Returns True during the 2:00 AM - 7:00 AM EST overnight break, or when no active cycle flag is set.
     """
     if not is_vsin_hourly_mode_enabled():
         return False
+    if not is_active_vsin_window():
+        return True
     return not is_chrome_hourly_session_active()
 
 
-def get_current_hour_slot_key(now_est: datetime | None = None) -> str:
+def get_current_slot_key(now_est: datetime | None = None) -> str:
+    """Returns the current 15-minute slot key YYYY-MM-DD-HH-MM (where MM is 00, 15, 30, 45)."""
     now_est = now_est or datetime.now(EASTERN)
-    return now_est.strftime("%Y-%m-%d-%H")
+    q_min = (now_est.minute // 15) * 15
+    return f"{now_est.strftime('%Y-%m-%d-%H')}-{q_min:02d}"
+
+
+# Keep backward-compatible alias
+get_current_hour_slot_key = get_current_slot_key
 
 
 def should_trigger_hourly_chrome_slot(now_est: datetime | None = None) -> bool:
     """
-    Returns True if:
-    1. Current time in US/Eastern is >= 7:00 AM (7am, 8am, 9am, 10am, 11am, ...)
-       — strictly paused before 7:00 AM EST (hours 0..6).
-    2. We are in the top-of-the-hour 15-minute slot (0 <= minute < 15).
-    3. We have not already completed the hourly Chrome run for this YYYY-MM-DD-HH slot.
+    Returns True on every 15-minute cycle during active hours (7:00 AM - 2:00 AM EST)
+    so we hit DK, Circa, and ProPicks every 15 minutes while alternating accounts and randomizing VPN IPs.
     """
     if not is_vsin_hourly_mode_enabled():
         return False
 
     now_est = now_est or datetime.now(EASTERN)
-    # Pause completely until 7:00 AM EST (hours 0, 1, 2, 3, 4, 5, 6 are off)
-    if now_est.hour < 7:
+    if not is_active_vsin_window(now_est):
         return False
-
-    if not (0 <= now_est.minute < 15):
-        return False
-
-    slot_key = get_current_hour_slot_key(now_est)
-    if CHROME_LAST_HOUR_MARKER_FILE.is_file():
-        try:
-            last_slot = CHROME_LAST_HOUR_MARKER_FILE.read_text(encoding="utf-8").strip()
-            if last_slot == slot_key:
-                return False
-        except Exception:
-            pass
 
     return True
 
@@ -119,23 +128,66 @@ def is_chrome_debugger_up(port: int = 9222, timeout: float = 2.0) -> bool:
         return False
 
 
-def _load_julian_cookie_list() -> list[dict]:
-    if JULIAN_COOKIES_PKL.is_file():
+def choose_next_vsin_account(forced_account: str | None = None) -> str:
+    """
+    Alternates strictly between 'pickalerts' and 'julian' on each cycle.
+    """
+    if forced_account and forced_account.lower() in ACCOUNT_FILES:
+        chosen = forced_account.lower()
+    else:
+        last_account = None
+        if ACCOUNT_ROTATION_STATE_FILE.is_file():
+            try:
+                state = json.loads(ACCOUNT_ROTATION_STATE_FILE.read_text(encoding="utf-8"))
+                last_account = state.get("account")
+            except Exception:
+                pass
+        # Alternate: if last was julian -> pickalerts; otherwise -> julian
+        # (Start with pickalerts first if julian was used previously)
+        chosen = "pickalerts" if last_account == "julian" else "julian"
+
+    # Verify chosen account cookie file exists; fallback if needed
+    pkl_path, json_path = ACCOUNT_FILES[chosen]
+    if not pkl_path.is_file() and not json_path.is_file():
+        other = "julian" if chosen == "pickalerts" else "pickalerts"
+        o_pkl, o_json = ACCOUNT_FILES[other]
+        if o_pkl.is_file() or o_json.is_file():
+            chosen = other
+
+    try:
+        ACCOUNT_ROTATION_STATE_FILE.write_text(
+            json.dumps(
+                {
+                    "account": chosen,
+                    "updated_at": datetime.now(EASTERN).isoformat(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+    return chosen
+
+
+def _load_account_cookie_list(account: str = "julian") -> list[dict]:
+    pkl_path, json_path = ACCOUNT_FILES.get(account, (JULIAN_COOKIES_PKL, JULIAN_COOKIES_JSON))
+    if pkl_path.is_file():
         try:
-            with open(JULIAN_COOKIES_PKL, "rb") as f:
+            with open(pkl_path, "rb") as f:
                 data = pickle.load(f)
             if isinstance(data, list) and data:
                 return data
         except Exception as exc:
-            print(f"[chrome-hourly] Warning reading {JULIAN_COOKIES_PKL}: {exc}", flush=True)
+            print(f"[chrome-lifecycle] Warning reading {pkl_path}: {exc}", flush=True)
 
-    if JULIAN_COOKIES_JSON.is_file():
+    if json_path.is_file():
         try:
-            data = json.loads(JULIAN_COOKIES_JSON.read_text(encoding="utf-8"))
+            data = json.loads(json_path.read_text(encoding="utf-8"))
             if isinstance(data, list) and data:
                 return data
         except Exception as exc:
-            print(f"[chrome-hourly] Warning reading {JULIAN_COOKIES_JSON}: {exc}", flush=True)
+            print(f"[chrome-lifecycle] Warning reading {json_path}: {exc}", flush=True)
 
     if VSIN_COOKIES_PKL.is_file():
         try:
@@ -148,17 +200,23 @@ def _load_julian_cookie_list() -> list[dict]:
     return []
 
 
-def sync_julian_cookies_to_vsin_files() -> int:
-    """Ensures vsin_cookies.pkl and vsin_cookies.json match julian_cookies."""
+def sync_account_cookies_to_vsin_files(account: str = "julian") -> int:
+    """Ensures vsin_cookies.pkl and vsin_cookies.json match the active rotated account."""
+    pkl_path, json_path = ACCOUNT_FILES.get(account, (JULIAN_COOKIES_PKL, JULIAN_COOKIES_JSON))
     try:
-        if JULIAN_COOKIES_PKL.is_file():
-            shutil.copy2(JULIAN_COOKIES_PKL, VSIN_COOKIES_PKL)
-        if JULIAN_COOKIES_JSON.is_file():
-            shutil.copy2(JULIAN_COOKIES_JSON, VSIN_COOKIES_JSON)
+        if pkl_path.is_file():
+            shutil.copy2(pkl_path, VSIN_COOKIES_PKL)
+        if json_path.is_file():
+            shutil.copy2(json_path, VSIN_COOKIES_JSON)
     except Exception as exc:
-        print(f"[chrome-hourly] Warning syncing julian_cookies -> vsin_cookies: {exc}", flush=True)
-    cookies = _load_julian_cookie_list()
+        print(f"[chrome-lifecycle] Warning syncing {account}_cookies -> vsin_cookies: {exc}", flush=True)
+    cookies = _load_account_cookie_list(account)
     return len(cookies)
+
+
+# Backward-compatible helper
+def sync_julian_cookies_to_vsin_files() -> int:
+    return sync_account_cookies_to_vsin_files("julian")
 
 
 def _sanitize_cookie_for_cdp(c: dict) -> dict | None:
@@ -186,17 +244,115 @@ def _sanitize_cookie_for_cdp(c: dict) -> dict | None:
     return entry
 
 
-def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool = False) -> bool:
+def rotate_proton_vpn_to_random(driver) -> dict:
     """
-    Connects to Chrome on 127.0.0.1:port, injects all cookies from julian_cookies.pkl
-    via CDP Network.setCookies, and optionally ensures the DK & CIRCA main tabs are open.
+    Opens the Proton VPN extension popup in the `wallstsports@gmail.com` Chrome profile,
+    disables any split-tunneling exclusion of `vsin.com`, and triggers a connection to
+    a RANDOM VPN server (`data-pick="random"`).
     """
-    cookies = _load_julian_cookie_list()
+    from selenium.webdriver.common.by import By
+    from selenium.webdriver.support.ui import WebDriverWait
+    from selenium.webdriver.support import expected_conditions as EC
+
+    info = {"rotated": False, "server_summary": ""}
+    orig_handles = list(driver.window_handles)
+    orig_handle = orig_handles[0] if orig_handles else None
+    vpn_tab = None
+
+    try:
+        driver.switch_to.new_window("tab")
+        vpn_tab = driver.current_window_handle
+        driver.get(PROTON_VPN_POPUP_URL)
+
+        # Wait up to 8s for popup buttons to render
+        try:
+            WebDriverWait(driver, 8).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, "button.connect-option"))
+            )
+        except Exception:
+            time.sleep(2.5)
+
+        # 1. Ensure Split Tunneling does NOT exclude vsin.com, and Secure Core is off for speed/randomness
+        driver.execute_async_script(
+            """
+            const cb = arguments[arguments.length - 1];
+            try {
+                chrome.storage.local.set({
+                    "bex-split-tunneling": {
+                        "enabled": false,
+                        "mode": "exclude",
+                        "time": Date.now(),
+                        "value": []
+                    },
+                    "bex-secure-core": {
+                        "value": false
+                    }
+                }, () => cb(true));
+            } catch (e) {
+                cb(false);
+            }
+            """
+        )
+
+        # 2. Click a connect-option button configured with data-pick="random"
+        clicked = driver.execute_script(
+            """
+            const btn = document.querySelector("button.connect-option");
+            if (!btn) return false;
+            btn.setAttribute("data-pick", "random");
+            btn.removeAttribute("data-exitCountry");
+            btn.removeAttribute("data-entryCountry");
+            btn.removeAttribute("data-subGroup");
+            btn.removeAttribute("data-id");
+            btn.click();
+            return true;
+            """
+        )
+        if clicked:
+            time.sleep(3.5)
+            body_text = (driver.find_element(By.TAG_NAME, "body").text or "").strip()
+            lines = [ln.strip() for ln in body_text.splitlines() if ln.strip()]
+            summary = " / ".join(lines[:4]) if lines else "Connected (random)"
+            info["rotated"] = True
+            info["server_summary"] = summary
+            print(f"🌍 [proton-vpn] Switched Proton VPN to RANDOM server: {summary}", flush=True)
+        else:
+            print("⚠️ [proton-vpn] Could not find button.connect-option in Proton VPN popup.", flush=True)
+    except Exception as exc:
+        print(f"⚠️ [proton-vpn] Warning rotating Proton VPN to random server: {exc}", flush=True)
+    finally:
+        if vpn_tab:
+            try:
+                if len(driver.window_handles) > 1 and vpn_tab in driver.window_handles:
+                    driver.switch_to.window(vpn_tab)
+                    driver.close()
+                if orig_handle and orig_handle in driver.window_handles:
+                    driver.switch_to.window(orig_handle)
+                elif driver.window_handles:
+                    driver.switch_to.window(driver.window_handles[0])
+            except Exception:
+                pass
+    return info
+
+
+def inject_account_cookies_into_chrome(
+    account: str = "julian",
+    port: int = 9222,
+    rotate_vpn: bool = True,
+    ensure_main_tabs: bool = False,
+) -> bool:
+    """
+    Connects to Chrome on 127.0.0.1:port:
+    1. Rotates Proton VPN to a Random server (if rotate_vpn=True).
+    2. Clears existing VSiN cookies in Chrome so the two accounts never mix.
+    3. Injects all cookies for `account` ('julian' or 'pickalerts') via CDP Network.setCookies.
+    """
+    cookies = _load_account_cookie_list(account)
     if not cookies:
-        print("[chrome-hourly] Warning: No cookies found in julian_cookies.pkl / julian_cookies.json!", flush=True)
+        print(f"[chrome-lifecycle] Warning: No cookies found for account '{account}'!", flush=True)
         return False
 
-    sync_julian_cookies_to_vsin_files()
+    sync_account_cookies_to_vsin_files(account)
     cdp_cookies = [sc for sc in (_sanitize_cookie_for_cdp(c) for c in cookies) if sc is not None]
 
     from selenium import webdriver
@@ -207,9 +363,34 @@ def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool =
     driver = None
     try:
         driver = webdriver.Chrome(options=opts)
+
+        if rotate_vpn:
+            rotate_proton_vpn_to_random(driver)
+
+        # Clear old VSiN cookies before injecting the rotated account's cookies
+        try:
+            existing = driver.execute_cdp_cmd("Network.getAllCookies", {}).get("cookies", [])
+            for c in existing:
+                dom = str(c.get("domain") or "")
+                if "vsin" in dom.lower() or "piano.io" in dom.lower():
+                    try:
+                        driver.execute_cdp_cmd(
+                            "Network.deleteCookies",
+                            {
+                                "name": c.get("name"),
+                                "domain": dom,
+                                "path": c.get("path") or "/",
+                            },
+                        )
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
         driver.execute_cdp_cmd("Network.setCookies", {"cookies": cdp_cookies})
         print(
-            f"🍪 [chrome-hourly] Injected {len(cdp_cookies)} cookies from julian_cookies.pkl into Chrome (port {port}).",
+            f"🍪 [chrome-lifecycle] Injected {len(cdp_cookies)} cookies for account '{account}' "
+            f"({account}_cookies.pkl) into Chrome (port {port}).",
             flush=True,
         )
 
@@ -235,18 +416,18 @@ def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool =
                 driver.switch_to.new_window("tab")
                 driver.get("https://data.vsin.com/betting-splits/?source=DK")
                 time.sleep(3)
-                print("  🆕 [chrome-hourly] Opened permanent DK main tab in Chrome.", flush=True)
+                print("  🆕 [chrome-lifecycle] Opened permanent DK main tab in Chrome.", flush=True)
 
             if not has_circa:
                 enforce_vsin_rate_limit(10.0, caller="chrome_hourly_lifecycle (open CIRCA main tab)")
                 driver.switch_to.new_window("tab")
                 driver.get("https://data.vsin.com/betting-splits/?source=CIRCA")
                 time.sleep(3)
-                print("  🆕 [chrome-hourly] Opened permanent CIRCA main tab in Chrome.", flush=True)
+                print("  🆕 [chrome-lifecycle] Opened permanent CIRCA main tab in Chrome.", flush=True)
 
         return True
     except Exception as exc:
-        print(f"⚠️ [chrome-hourly] Error injecting julian_cookies into Chrome: {exc}", flush=True)
+        print(f"⚠️ [chrome-lifecycle] Error injecting {account}_cookies into Chrome: {exc}", flush=True)
         return False
     finally:
         if driver is not None:
@@ -256,31 +437,55 @@ def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool =
                 pass
 
 
+# Backward-compatible alias
+def inject_julian_cookies_into_chrome(port: int = 9222, ensure_main_tabs: bool = False) -> bool:
+    account = choose_next_vsin_account()
+    return inject_account_cookies_into_chrome(
+        account=account,
+        port=port,
+        rotate_vpn=True,
+        ensure_main_tabs=ensure_main_tabs,
+    )
+
+
 def start_chrome_and_load_julian_cookies(
     caller: str = "hourly_cron",
     port: int = 9222,
     ensure_main_tabs: bool = False,
+    account: str | None = None,
+    rotate_vpn: bool = True,
 ) -> bool:
     """
-    1. Marks the hourly Chrome window active (/tmp/betsy_chrome_hourly_active.flag).
-    2. Starts Chrome by running `source open_chrome_linux.sh` if not already up.
-    3. Waits for Chrome remote debugging port 9222.
-    4. Loads `julian_cookies.pkl` into Chrome via CDP `Network.setCookies`.
+    1. Clears any stale CAPTCHA tripwire from a prior IP/account session so the newly rotated
+       VPN IP + rotated VSiN account ('julian' <-> 'pickalerts') can run cleanly.
+    2. Marks the Chrome session active (/tmp/betsy_chrome_hourly_active.flag).
+    3. Starts Chrome via `source open_chrome_linux.sh` (using `/tmp/chrome-profile` with
+       `wallstsports@gmail.com` and Proton VPN).
+    4. Switches Proton VPN to a Random server and injects the rotated account's cookies.
     """
-    from vsin_captcha_guard import is_vsin_captcha_tripped
+    from vsin_captcha_guard import clear_vsin_captcha_guard, is_vsin_captcha_tripped
+
+    chosen_account = choose_next_vsin_account(forced_account=account)
 
     if is_vsin_captcha_tripped(probe_chrome=False):
-        print("🛑 [chrome-hourly] VSiN CAPTCHA tripwire is active; refusing to start Chrome for VSiN.", flush=True)
-        return False
+        print(
+            f"🔄 [chrome-lifecycle] Clearing previous VSiN tripwire before starting fresh rotated session "
+            f"(account={chosen_account}, random Proton VPN IP)...",
+            flush=True,
+        )
+        clear_vsin_captcha_guard(
+            note=f"Cleared automatically on rotation to account={chosen_account} + new random Proton VPN IP"
+        )
 
     now_est = datetime.now(EASTERN)
-    slot_key = get_current_hour_slot_key(now_est)
+    slot_key = get_current_slot_key(now_est)
     try:
         CHROME_ACTIVE_FLAG_FILE.write_text(
             json.dumps(
                 {
                     "active": True,
                     "caller": caller,
+                    "account": chosen_account,
                     "slot": slot_key,
                     "started_at": now_est.isoformat(),
                 },
@@ -289,7 +494,7 @@ def start_chrome_and_load_julian_cookies(
             encoding="utf-8",
         )
     except Exception as exc:
-        print(f"[chrome-hourly] Warning writing {CHROME_ACTIVE_FLAG_FILE}: {exc}", flush=True)
+        print(f"[chrome-lifecycle] Warning writing {CHROME_ACTIVE_FLAG_FILE}: {exc}", flush=True)
 
     if not is_chrome_debugger_up(port=port):
         script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
@@ -305,7 +510,11 @@ def start_chrome_and_load_julian_cookies(
             if xauth.is_file():
                 env["XAUTHORITY"] = str(xauth)
 
-        print(f"🚀 [chrome-hourly] Starting Chrome via `source {script_path.name}` (caller={caller}, slot={slot_key})...", flush=True)
+        print(
+            f"🚀 [chrome-lifecycle] Starting Chrome (`wallstsports` profile) via `source {script_path.name}` "
+            f"(caller={caller}, account={chosen_account}, slot={slot_key})...",
+            flush=True,
+        )
         try:
             with open("/tmp/chrome_launch.log", "a", encoding="utf-8") as log_f:
                 subprocess.Popen(
@@ -317,7 +526,7 @@ def start_chrome_and_load_julian_cookies(
                     start_new_session=True,
                 )
         except Exception as exc:
-            print(f"❌ [chrome-hourly] Failed launching {script_path}: {exc}", flush=True)
+            print(f"❌ [chrome-lifecycle] Failed launching {script_path}: {exc}", flush=True)
             return False
 
         for _ in range(30):
@@ -326,11 +535,19 @@ def start_chrome_and_load_julian_cookies(
                 break
 
     if not is_chrome_debugger_up(port=port):
-        print(f"❌ [chrome-hourly] Chrome did not respond on port {port} within 15s.", flush=True)
+        print(f"❌ [chrome-lifecycle] Chrome did not respond on port {port} within 15s.", flush=True)
         return False
 
-    print(f"✅ [chrome-hourly] Chrome is up on port {port}. Loading julian_cookies.pkl...", flush=True)
-    inject_julian_cookies_into_chrome(port=port, ensure_main_tabs=ensure_main_tabs)
+    print(
+        f"✅ [chrome-lifecycle] Chrome is up on port {port}. Rotating Proton VPN to RANDOM & loading {chosen_account}_cookies.pkl...",
+        flush=True,
+    )
+    inject_account_cookies_into_chrome(
+        account=chosen_account,
+        port=port,
+        rotate_vpn=rotate_vpn,
+        ensure_main_tabs=ensure_main_tabs,
+    )
     return True
 
 
@@ -366,22 +583,22 @@ def shutdown_chrome_processes() -> int:
                 except Exception:
                     pass
     except Exception as exc:
-        print(f"[chrome-hourly] Warning terminating Chrome processes: {exc}", flush=True)
+        print(f"[chrome-lifecycle] Warning terminating Chrome processes: {exc}", flush=True)
     return terminated
 
 
 def shutdown_chrome_after_hourly_run(caller: str = "hourly_cron", mark_hour_done: bool = True) -> None:
     """
-    Marks the current hour slot completed, clears the active flag, and shuts down Chrome
-    until the next top-of-the-hour slot.
+    Marks the current 15-minute slot completed, clears the active flag, and shuts down Chrome
+    until the next 15-minute slot.
     """
     now_est = datetime.now(EASTERN)
-    slot_key = get_current_hour_slot_key(now_est)
+    slot_key = get_current_slot_key(now_est)
     if mark_hour_done:
         try:
             CHROME_LAST_HOUR_MARKER_FILE.write_text(slot_key, encoding="utf-8")
         except Exception as exc:
-            print(f"[chrome-hourly] Warning writing {CHROME_LAST_HOUR_MARKER_FILE}: {exc}", flush=True)
+            print(f"[chrome-lifecycle] Warning writing {CHROME_LAST_HOUR_MARKER_FILE}: {exc}", flush=True)
 
     if CHROME_ACTIVE_FLAG_FILE.is_file():
         try:
@@ -390,17 +607,16 @@ def shutdown_chrome_after_hourly_run(caller: str = "hourly_cron", mark_hour_done
             pass
 
     killed = shutdown_chrome_processes()
-    next_hour = (now_est.hour + 1) % 24
     print(
-        f"🛑 [chrome-hourly] Completed hourly Chrome run ({caller}, slot={slot_key}). "
-        f"Shut down Chrome ({killed} process(es) stopped) until {next_hour:02d}:00 EST.",
+        f"🛑 [chrome-lifecycle] Completed VSiN cycle ({caller}, slot={slot_key}). "
+        f"Shut down Chrome ({killed} process(es) stopped) until next 15m slot.",
         flush=True,
     )
 
 
 def ensure_chrome_shutdown_when_inactive() -> bool:
     """
-    If hourly mode is enabled and no hourly Chrome session is currently active,
+    If lifecycle mode is enabled and no Chrome session is currently active,
     ensures Chrome is shut down.
     """
     if not is_vsin_hourly_mode_enabled():
@@ -408,23 +624,30 @@ def ensure_chrome_shutdown_when_inactive() -> bool:
     if is_chrome_hourly_session_active():
         return False
     if is_chrome_debugger_up(port=9222, timeout=1.0):
-        print("🔒 [chrome-hourly] Chrome was running outside active hourly slot; shutting it down now.", flush=True)
+        print("🔒 [chrome-lifecycle] Chrome was running outside active cycle; shutting it down now.", flush=True)
         shutdown_chrome_processes()
         return True
     return False
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Manage hourly Chrome + Julian cookies lifecycle.")
-    parser.add_argument("--start", action="store_true", help="Start Chrome via open_chrome_linux.sh and load julian_cookies.pkl.")
+    parser = argparse.ArgumentParser(description="Manage 15-minute Chrome + Account Rotation + Proton VPN Random lifecycle.")
+    parser.add_argument("--start", action="store_true", help="Start Chrome, rotate Proton VPN to Random, and inject rotated account cookies.")
+    parser.add_argument("--account", choices=["julian", "pickalerts"], default=None, help="Force a specific VSiN cookie account instead of alternating.")
+    parser.add_argument("--no-vpn-rotate", action="store_true", help="Skip rotating Proton VPN server on start.")
     parser.add_argument("--ensure-main-tabs", action="store_true", help="Ensure DK & CIRCA main tabs are open when starting.")
     parser.add_argument("--stop", "--shutdown", dest="stop", action="store_true", help="Shut down Chrome and clear active flag.")
-    parser.add_argument("--no-mark-slot", action="store_true", help="When stopping, do not mark the current hour slot as already run.")
-    parser.add_argument("--status", action="store_true", help="Print current hourly lifecycle status.")
+    parser.add_argument("--no-mark-slot", action="store_true", help="When stopping, do not mark the current slot as already run.")
+    parser.add_argument("--status", action="store_true", help="Print current lifecycle status.")
     args = parser.parse_args()
 
     if args.start:
-        ok = start_chrome_and_load_julian_cookies(caller="cli", ensure_main_tabs=args.ensure_main_tabs)
+        ok = start_chrome_and_load_julian_cookies(
+            caller="cli",
+            ensure_main_tabs=args.ensure_main_tabs,
+            account=args.account,
+            rotate_vpn=not args.no_vpn_rotate,
+        )
         return 0 if ok else 1
 
     if args.stop:
@@ -432,11 +655,17 @@ def main() -> int:
         return 0
 
     now_est = datetime.now(EASTERN)
+    last_acct = None
+    if ACCOUNT_ROTATION_STATE_FILE.is_file():
+        try:
+            last_acct = json.loads(ACCOUNT_ROTATION_STATE_FILE.read_text(encoding="utf-8")).get("account")
+        except Exception:
+            pass
     print(f"Current Eastern Time: {now_est.strftime('%Y-%m-%d %I:%M:%S %p %Z')}")
-    print(f"Hourly Mode Enabled:  {is_vsin_hourly_mode_enabled()}")
+    print(f"Lifecycle Enabled:    {is_vsin_hourly_mode_enabled()}")
     print(f"Session Active Now:   {is_chrome_hourly_session_active()}")
     print(f"VSiN Paused Now:      {is_vsin_paused_by_hourly_schedule()}")
-    print(f"Should Trigger Slot:  {should_trigger_hourly_chrome_slot(now_est)}")
+    print(f"Last Rotated Account: {last_acct}")
     print(f"Chrome Port 9222 Up:  {is_chrome_debugger_up()}")
     if CHROME_LAST_HOUR_MARKER_FILE.is_file():
         print(f"Last Completed Slot:  {CHROME_LAST_HOUR_MARKER_FILE.read_text(encoding='utf-8').strip()}")

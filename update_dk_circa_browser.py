@@ -671,18 +671,20 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
               (dk_id IS NOT NULL AND dk_id != '' AND dk_id != 'n/a')
               OR (circa_id IS NOT NULL AND circa_id != '' AND circa_id != 'n/a')
           )
-          AND UPPER(COALESCE(sport, '')) NOT IN ('BOX', 'BOXING', 'CBASE')
+          AND UPPER(COALESCE(sport, '')) NOT IN ('BOX', 'BOXING', 'CBASE', 'SOC', 'SOCCER', 'TEN', 'TENNIS')
         ORDER BY date ASC, id ASC
         """,
         (window_start, window_end),
     )
     rows = cur.fetchall()
 
-    # Filter to "other" section games (or any game whose dk_id does not start with a 202x main rotation prefix)
+    # Filter to "other" section games (e.g. UFC on Saturdays, EuroBasket), capped at max 2 requests per cycle
     candidates = []
     for row in rows:
         gid, sport, g_date, dk_id, circa_id, away_team, home_team, is_final, status, h_score, a_score = row
         sport_up = (sport or "").upper().strip()
+        if sport_up in ("SOC", "SOCCER", "TEN", "TENNIS"):
+            continue
         is_other_sport = sport_up not in MAIN_OVERVIEW_SPORTS or (dk_id and not str(dk_id).startswith("202"))
         if is_other_sport:
             candidates.append(row)
@@ -690,13 +692,16 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
     if not candidates:
         return {"dk_updated": 0, "circa_updated": 0, "files_saved": 0}
 
-    print(f"\n🎯 [line-history] Checking {len(candidates)} 'Other' game(s) in [-20m, +60m] window for per-game line history...")
+    max_line_history_reqs = int(os.environ.get("VSIN_MAX_LINE_HISTORY_REQS", "2"))
+    print(f"\n🎯 [line-history] Checking {len(candidates)} featured 'Other' game(s) in [-20m, +60m] window (max {max_line_history_reqs} reqs)...")
     dk_updated = 0
     circa_updated = 0
     files_saved = 0
     req_count = 0
 
     for gid, sport, g_date, dk_id, circa_id, away_team, home_team, is_final, status, h_score, a_score in candidates:
+        if req_count >= max_line_history_reqs:
+            break
         minutes_since_start = (now_naive - g_date).total_seconds() / 60.0
         db_has_score = bool(
             is_final
@@ -732,6 +737,8 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
                 sources_to_poll.append(("CIRCA", c_code, circa_gz))
 
         for source, code, gz_path in sources_to_poll:
+            if req_count >= max_line_history_reqs:
+                break
             req_count += 1
 
             try:
@@ -900,6 +907,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
     tabs_processed = 0
     all_dates_seen = set()
     vsin_tab_handle = None
+    dk_main_html = None
     captcha_aborted = False
 
     # Passively inspect open VSiN tabs BEFORE refreshing any tab
@@ -915,7 +923,69 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             conn.close()
         return 0
 
+    # Ensure permanent DK and CIRCA main tabs are open. Any tab opened right now is already fresh
+    # and should NOT be reloaded a second time in the loop below.
+    newly_opened_handles = set()
+    has_dk_tab = False
+    has_circa_tab = False
+    for h in list(driver.window_handles):
+        try:
+            driver.switch_to.window(h)
+            u = (driver.current_url or "").lower()
+            if "betting-splits" in u and "view=" not in u:
+                if "source=circa" in u:
+                    has_circa_tab = True
+                else:
+                    has_dk_tab = True
+        except Exception:
+            continue
+
+    for missing_source, missing_flag, target_url in (
+        ("DK", has_dk_tab, "https://data.vsin.com/betting-splits/?source=DK"),
+        ("CIRCA", has_circa_tab, "https://data.vsin.com/betting-splits/?source=CIRCA"),
+    ):
+        if not missing_flag:
+            eff_min = max(10.0, float(sleep_min or 10.0))
+            eff_max = max(eff_min, float(sleep_max or 12.0))
+            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
+            enforce_vsin_rate_limit(
+                min_interval=target_interval,
+                caller=f"update_dk_circa_browser open {missing_source}",
+            )
+            print(f"  🌐 [browser-splits] Opening missing {missing_source} main tab: {target_url}")
+            try:
+                # Reuse a blank tab if available, otherwise open a new window tab
+                reused_blank = False
+                for h in list(driver.window_handles):
+                    try:
+                        driver.switch_to.window(h)
+                        cur_u = (driver.current_url or "").strip().lower()
+                        if cur_u in ("", "about:blank", "chrome://newtab/", "data:,"):
+                            reused_blank = True
+                            break
+                    except Exception:
+                        continue
+                if not reused_blank:
+                    driver.switch_to.new_window("tab")
+                driver.get(target_url)
+                try:
+                    WebDriverWait(driver, 15).until(
+                        EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                    )
+                except Exception as wait_exc:
+                    print(f"     ⚠️ Timeout waiting for {missing_source} betting splits table: {wait_exc}")
+                time.sleep(1.5)
+                newly_opened_handles.add(driver.current_window_handle)
+                if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=target_url):
+                    captcha_aborted = True
+                    break
+            except Exception as open_exc:
+                print(f"     ⚠️ Error opening {missing_source} main tab: {open_exc}")
+
+    handles = list(driver.window_handles)
     for idx, handle in enumerate(handles):
+        if captcha_aborted:
+            break
         try:
             driver.switch_to.window(handle)
             url = driver.current_url or ""
@@ -933,7 +1003,7 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         if vsin_tab_handle is None:
             vsin_tab_handle = handle
 
-        if reload_tabs:
+        if reload_tabs and handle not in newly_opened_handles:
             eff_min = max(10.0, float(sleep_min or 10.0))
             eff_max = max(eff_min, float(sleep_max or 12.0))
             target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
@@ -1028,6 +1098,9 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
         print(f"\n📂 [Tab {idx+1}] Processed {source} ({sport_tag.upper()}): {url}")
         print(f"   💾 Archived snapshot: {archive_path}")
 
+        if source == "DK" and sport_tag == "all":
+            dk_main_html = html
+
         soup = BeautifulSoup(html, "html.parser")
         stats = parse_tab_splits(soup, source, cur, dry_run=dry_run, quiet=quiet)
         total_inserted_dk += stats["inserted_dk"]
@@ -1044,8 +1117,89 @@ def poll_browser_splits(host="127.0.0.1", port=9222, output_dir="selenium", relo
             except Exception as close_exc:
                 print(f"   ⚠️ Warning closing extra league tab: {close_exc}")
 
-    # Poll per-game line history (splits_history.php) for upcoming/just-started "Other" games
-    if not captcha_aborted and not is_vsin_captcha_tripped():
+    # Optionally fetch at most 1-2 featured single-page extra leagues (Saturday UFC, EuroBasket,
+    # MLS, or a big single-page Tennis tournament with 8-32 matches) using an ephemeral tab.
+    if reload_tabs and dk_main_html and not captcha_aborted and not is_vsin_captcha_tripped():
+        try:
+            from bootstrap_dk_circa_tabs import (
+                BOOTSTRAPPED_TS_FILE,
+                discover_extra_leagues_from_dom,
+                is_featured_extra_league,
+            )
+            just_bootstrapped = False
+            if os.path.exists(BOOTSTRAPPED_TS_FILE):
+                try:
+                    with open(BOOTSTRAPPED_TS_FILE, "r", encoding="utf-8") as bf:
+                        if (time.time() - float(bf.read().strip() or "0")) < 600:
+                            just_bootstrapped = True
+                except Exception:
+                    pass
+
+            if not just_bootstrapped:
+                raw_extra = discover_extra_leagues_from_dom(dk_main_html)
+                featured_extra = []
+                tennis_added = 0
+                for lg in raw_extra:
+                    if is_featured_extra_league(lg, now_ny):
+                        if lg["sport_param"].upper() == "TENNIS":
+                            if tennis_added >= 1:
+                                continue
+                            tennis_added += 1
+                        featured_extra.append(lg)
+                        if len(featured_extra) >= 2:
+                            break
+
+                if featured_extra:
+                    print(
+                        f"\n🌟 [browser-splits] Polling {len(featured_extra)} featured single-page league(s): "
+                        + ", ".join(f"{x['label']} ({x.get('count', 0)})" for x in featured_extra)
+                    )
+                    work_handle = None
+                    try:
+                        driver.switch_to.new_window("tab")
+                        work_handle = driver.current_window_handle
+                        for lg in featured_extra:
+                            if is_vsin_captcha_tripped():
+                                break
+                            dk_url = f"{lg['base_url']}&source=DK"
+                            eff_min = max(10.0, float(sleep_min or 10.0))
+                            eff_max = max(eff_min, float(sleep_max or 12.0))
+                            target_interval = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
+                            enforce_vsin_rate_limit(
+                                min_interval=target_interval,
+                                caller=f"update_dk_circa_browser featured {lg['tag']}",
+                            )
+                            print(f"  🌐 [Featured Extra] Loading DK ({lg['label']}): {dk_url}")
+                            driver.get(dk_url)
+                            try:
+                                WebDriverWait(driver, 15).until(
+                                    EC.presence_of_element_located((By.CSS_SELECTOR, "div.sp-table-wrap, table.sp-table"))
+                                )
+                            except Exception:
+                                pass
+                            time.sleep(1.5)
+                            if check_driver_for_vsin_captcha(driver, caller="update_dk_circa_browser.py", context_url=dk_url):
+                                captcha_aborted = True
+                                break
+                            feat_html = driver.page_source or ""
+                            if "sp-table-wrap" in feat_html or "<table" in feat_html.lower():
+                                feat_soup = BeautifulSoup(feat_html, "html.parser")
+                                feat_stats = parse_tab_splits(feat_soup, "DK", cur, dry_run=dry_run, quiet=quiet)
+                                total_inserted_dk += feat_stats["inserted_dk"]
+                                total_updated_dk += feat_stats["updated_dk"]
+                                tabs_processed += 1
+                    finally:
+                        if work_handle and work_handle in driver.window_handles and len(driver.window_handles) > 2:
+                            try:
+                                driver.switch_to.window(work_handle)
+                                driver.close()
+                            except Exception:
+                                pass
+        except Exception as feat_exc:
+            print(f"  ⚠️ Warning checking featured extra leagues: {feat_exc}")
+
+    # Poll per-game line history (splits_history.php) only if explicitly enabled via VSIN_POLL_LINE_HISTORIES=1
+    if os.environ.get("VSIN_POLL_LINE_HISTORIES", "0").strip() == "1" and not captcha_aborted and not is_vsin_captcha_tripped():
         try:
             if vsin_tab_handle and vsin_tab_handle in driver.window_handles:
                 driver.switch_to.window(vsin_tab_handle)
