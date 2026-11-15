@@ -1556,7 +1556,7 @@ def props_board(request):
                         """,
                         (new_mid, f"USER_{new_mid}", sub_sd_id, sub_sport, expert_tag, sub_pick_text),
                     )
-                messages.success(request, f"Added '{sub_pick_text}' to Column 6 (User / AI Write-Up Check). Click '⚡ Run OAI+Claude' on the card to grade it!")
+                messages.success(request, f"Added '{sub_pick_text}' to Column 7 (User / AI Write-Up Check). Click '⚡ Run OAI+Claude' on the card to grade it!")
             except Exception as post_exc:
                 messages.error(request, f"Could not save submission: {post_exc}")
         return redirect("props_board")
@@ -2065,7 +2065,7 @@ def props_board(request):
     except Exception:
         pass
 
-    # Column 5: NHL Niche Props (J.D., Jake Han) & Situational Inter-Period Bets
+    # Column 5: NHL Niche Props from VSiN Cappers (J.D., Jake Han, & NHL Player Props)
     col_nhl_niche = [
         r for r in pa_base_rows
         if r.get("prop_source") == "jd"
@@ -2073,6 +2073,9 @@ def props_board(request):
         or "jake han" in (r.get("expert_name") or "").lower()
         or "jonathan davis" in (r.get("expert_name") or "").lower()
     ]
+
+    # Column 6: NHL Situational Inter-Period Bets (Research Systems + A Priori Factors)
+    col_nhl_interperiod = []
     try:
         with connection.cursor() as cur:
             cur.execute(
@@ -2127,7 +2130,7 @@ def props_board(request):
                         f"{matchup_lbl} (Total {tot_dk})"
                         + " — Monitor 1st & 2nd Intermissions for P1 Dominant Trailing Fav (Spot 1★) & 2nd INT Tied Reg Draw (Spot 2★)."
                     )
-                col_nhl_niche.append({
+                col_nhl_interperiod.append({
                     "sport": "NHL",
                     "event_date": d_iso,
                     "event_time": t_lbl,
@@ -2145,10 +2148,10 @@ def props_board(request):
     except Exception:
         pass
 
-    # Column 6: User Submitted & AI Write-Up Check
+    # Column 7: User Submitted & AI Write-Up Check
     col_user_ai = [r for r in pa_base_rows if r.get("prop_source") == "user_ai"]
 
-    # Fetch today's / tomorrow's board games for the Column 6 submission dropdown
+    # Fetch today's / tomorrow's board games for the Column 7 submission dropdown
     today_games_list = []
     try:
         with connection.cursor() as cur:
@@ -2212,16 +2215,25 @@ def props_board(request):
         {
             "key": "nhl_niche",
             "num": 5,
-            "title": "5. NHL Niche & Inter-Period",
-            "subtitle": "J.D. · Jake Han · 7 Situational Inter-Period Systems",
+            "title": "5. NHL Niche Cappers",
+            "subtitle": "VSiN NHL Props & Derivatives (J.D. & Jake Han)",
             "accent": "#60a5fa",
             "items": col_nhl_niche,
             "count": len(col_nhl_niche),
         },
         {
-            "key": "user_ai",
+            "key": "nhl_interperiod",
             "num": 6,
-            "title": "6. User / AI Write-Up Check",
+            "title": "6. NHL Inter-Period Bets",
+            "subtitle": "7 Situational Inter-Period Systems + A Priori Factors",
+            "accent": "#818cf8",
+            "items": col_nhl_interperiod,
+            "count": len(col_nhl_interperiod),
+        },
+        {
+            "key": "user_ai",
+            "num": 7,
+            "title": "7. User / AI Write-Up Check",
             "subtitle": "User Submitted & AI Write-Up Plays to Verify",
             "accent": "#f472b6",
             "items": col_user_ai,

@@ -1,6 +1,6 @@
 {% extends "sports/base.html" %}
 
-{% block title %}P &amp; A (Props &amp; Alts) | 6-Column Intelligence Hub | Betsy{% endblock %}
+{% block title %}P &amp; A (Props &amp; Alts) | 7-Column Intelligence Hub | Betsy{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -41,18 +41,23 @@
 }
 .pa-six-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(255px, 1fr));
+    grid-template-columns: repeat(7, minmax(245px, 1fr));
     gap: 12px;
     overflow-x: auto;
     padding-bottom: 12px;
     align-items: start;
 }
-@media (max-width: 1650px) {
+@media (max-width: 1850px) {
     .pa-six-grid {
-        grid-template-columns: repeat(3, minmax(280px, 1fr));
+        grid-template-columns: repeat(4, minmax(260px, 1fr));
     }
 }
-@media (max-width: 980px) {
+@media (max-width: 1200px) {
+    .pa-six-grid {
+        grid-template-columns: repeat(2, minmax(280px, 1fr));
+    }
+}
+@media (max-width: 720px) {
     .pa-six-grid {
         grid-template-columns: 1fr;
     }
@@ -315,10 +320,10 @@
 <section class="hero" style="margin-bottom: 16px;">
     <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; width: 100%;">
         <div>
-            <p class="eyebrow" style="color: #d8b4fe;">6-Column Props, Alts &amp; Situational Live Intelligence</p>
+            <p class="eyebrow" style="color: #d8b4fe;">7-Column Props, Alts &amp; Situational Live Intelligence</p>
             <h1 style="margin-bottom: 6px;">🎯 P &amp; A (Props &amp; Alts)</h1>
             <p class="hero-copy" style="max-width: 920px;">
-                Organized into <strong>6 specialized columns</strong>: <strong>(1) Dr. Chao</strong>, <strong>(2) VSiN Props &amp; Alts</strong>, <strong>(3) Golden Props (Fading Pikkit Public)</strong>, <strong>(4) NBA Live Bets (Spread Only · 14-2 Record)</strong>, <strong>(5) NHL Niche (J.D., Jake Han &amp; Situational Inter-Period Systems)</strong>, and <strong>(6) User Submitted / AI Write-Up Check</strong> — each linked directly to <code>sports.data</code> game context.
+                Organized into <strong>7 specialized columns</strong>: <strong>(1) Dr. Chao</strong>, <strong>(2) VSiN Props &amp; Alts</strong>, <strong>(3) Golden Props (Fading Pikkit Public)</strong>, <strong>(4) NBA Live Bets (Spread Only · 14-2 Record)</strong>, <strong>(5) NHL Niche Cappers (J.D. &amp; Jake Han)</strong>, <strong>(6) NHL Situational Inter-Period Bets</strong>, and <strong>(7) User Submitted / AI Write-Up Check</strong> — each linked directly to <code>sports.data</code> game context.
             </p>
         </div>
         <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
@@ -387,7 +392,7 @@
     <div class="browser-tabs" style="display: flex; gap: 4px; flex-wrap: wrap;">
         <a href="?tab=columns&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
            style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'columns' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'columns' %}#d8b4fe{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           🏛️ 6-Column P &amp; A Board
+           🏛️ 7-Column P &amp; A Board
         </a>
         <a href="?tab=active&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
            style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
@@ -493,7 +498,11 @@
                 </div>
             {% elif col.key == 'nhl_niche' %}
                 <div style="margin-top: 6px; padding: 4px 8px; border-radius: 6px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.4); color: #93c5fd; font-size: 11px; font-weight: 700;">
-                    🏒 VSiN (J.D. &amp; Jake Han) + 7 Inter-Period Systems
+                    🏒 VSiN NHL Cappers: J.D. &amp; Jake Han
+                </div>
+            {% elif col.key == 'nhl_interperiod' %}
+                <div style="margin-top: 6px; padding: 4px 8px; border-radius: 6px; background: rgba(129, 140, 248, 0.16); border: 1px solid rgba(129, 140, 248, 0.45); color: #c7d2fe; font-size: 11px; font-weight: 700;">
+                    🔬 7 Situational Inter-Period Systems + A Priori
                 </div>
             {% endif %}
         </div>
@@ -529,7 +538,7 @@
                 </select>
                 <input type="text" name="pick_text" required placeholder="e.g. Nikola Jokic UNDER 24.5 Pts (-115)" style="width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 5px; background: #0f172a; color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.35); font-size: 12px; margin-bottom: 6px;" />
                 <button type="submit" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: rgba(244, 114, 182, 0.25); color: #fbcfe8; border: 1px solid rgba(244, 114, 182, 0.55); font-weight: 800; font-size: 11.5px; cursor: pointer;">
-                    🚀 Add to Column 6 &amp; Check
+                    🚀 Add to Column 7 &amp; Check
                 </button>
             </form>
             {% endif %}
