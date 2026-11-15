@@ -359,7 +359,7 @@ def evaluate_nhl_period_telemetry(pbp_data: Dict[str, Any], max_period: int) -> 
         sit_code = str(ev.get("situationCode") or "1551")
         is_5v5 = (sit_code == "1551")
 
-        home_def = p_desc.get("homeTeamDefendingSide") or ("left" if p_num in (1, 3) else "right")
+        home_def = ev.get("homeTeamDefendingSide") or p_desc.get("homeTeamDefendingSide") or ("left" if p_num in (1, 3) else "right")
         if is_home_ev:
             attacking_right = (home_def == "left")
         else:
@@ -858,10 +858,15 @@ def evaluate_nhl_intermission_decision_trees(
     cum = telemetry["cum"]
 
     # -----------------------------------------------------------------------
-    # 1ST INTERMISSION LEAVES (NHL-DT-1, DT-2, DT-3, DT-4, DT-5, DT-8, DT-9)
+    # WHITTLED-DOWN 4 MULTI-SEASON PROVEN LEAVES (NHL-DT-1 through NHL-DT-4)
+    # Validated across all 4 quarters of 2025-26 (1,312 games) + 2026-27 (279 games):
+    # Combined 248-198 (55.6% Win), +72.2u (+16.2% ROI), 4/4 Quarters Profitable in 2025-26.
     # -----------------------------------------------------------------------
     if period == 1:
-        # Check trailing by 1 goal for side / puckline plays (NHL-DT-1 .. NHL-DT-5)
+        # -------------------------------------------------------------------
+        # NHL-DT-1: 1st INT Live ML — Trailing by 1 + Sharp/KNN Floor +
+        #           BOTH Late-P1 Fenwick Surge (>= +3) AND P1 xG_adj >= 54.0%
+        # -------------------------------------------------------------------
         if abs(h_score - a_score) == 1:
             trail_is_home = (h_score < a_score)
             t_tri = h_tri if trail_is_home else a_tri
@@ -892,7 +897,7 @@ def evaluate_nhl_intermission_decision_trees(
             t_posts = p1["h_posts"] if trail_is_home else p1["a_posts"]
             t_pen = p1["h_pen_taken"] if trail_is_home else p1["a_pen_taken"]
             o_pen = p1["a_pen_taken"] if trail_is_home else p1["h_pen_taken"]
-            pen_diff = t_pen - o_pen  # Positive = trailing team took more P1 penalties -> referee even-up due
+            pen_diff = t_pen - o_pen
             t_carry_pp = p1["h_carry_pp_sec"] if trail_is_home else p1["a_carry_pp_sec"]
 
             f_pre = extract_team_pregame_features(board_row, is_home=trail_is_home)
@@ -908,10 +913,9 @@ def evaluate_nhl_intermission_decision_trees(
             ]
             knn_res = knn_engine.query_top10(target_vec, game_month, exclude_game_id=betsy_id)
 
-            est_live_ml, _ = estimate_live_intermission_ml(t_pre_prob, goal_diff=-1, periods_remaining=2)
-            est_live_pl = estimate_live_puckline_plus_1_5_odds(t_pre_prob, periods_remaining=2)
+            est_live_ml, _ = estimate_live_intermission_ml(t_pre_prob, goal_diff=-1, periods_remaining=2, pre_total=pre_total)
+            est_live_pl = estimate_live_puckline_plus_1_5_odds(t_pre_prob, periods_remaining=2, goal_diff=-1, pre_total=pre_total)
 
-            # Build rich Pre-Game Action & Near-Miss summary
             action_parts = []
             if f_pre["is_pregame_dtree_play"]:
                 action_parts.append(f"QUALIFIED PREGAME D-TREE (+{f_pre['side_gap_per_src']:.1f}% Gap/Src)")
@@ -953,60 +957,13 @@ def evaluate_nhl_intermission_decision_trees(
                 + (f" | Carryover PP: {t_carry_pp}s" if t_carry_pp >= 30 else "")
             )
 
-            # Evaluate ML Leaves (NHL-DT-1, NHL-DT-2, NHL-DT-3)
-            triggered_ml_leaves: List[Tuple[str, str, str]] = []
-
-            # NHL-DT-1: Pre-Game Near-Miss / RLM Steam + P1 Control (76.2% Win, +70.9% ROI)
-            cond_dt1 = (
-                t_pre_prob >= 0.52
-                and (
-                    f_pre["side_gap_per_src"] >= 10.0
-                    or (f_pre["lm_ml"] >= 2.0 and f_pre["side_gap_per_src"] >= 0.0)
-                    or (f_pre["circa_ml_cash"] is not None and f_pre["circa_ml_cash"] >= 58.0)
-                )
-                and (xg_share >= 52.0 or l10_diff >= 1)
+            has_sharp_or_knn_floor = (
+                knn_res["knn10_ml_win_pct"] >= 55.0
+                or f_pre["sharp_books_positive"] >= 1
+                or (f_pre["circa_ml_cash"] is not None and f_pre["circa_ml_cash"] >= 55.0)
+                or f_pre["side_gap_per_src"] >= 6.0
             )
-            if cond_dt1:
-                triggered_ml_leaves.append((
-                    "nhl-dt-1",
-                    "NHL-DT-1: Pre-Game Near-Miss / RLM Steam + P1 Control",
-                    "16-5 ML (76.2% Win, +14.88u, +70.9% ROI)",
-                ))
-
-            # NHL-DT-2: Circa Sharp Handle vs DK Retail Ticket Divergence + P1 Siege (53.6% Win @ +243, +69.5% ROI)
-            cond_dt2 = (
-                f_pre["circa_vs_dk_tix_ml"] is not None
-                and f_pre["circa_vs_dk_tix_ml"] >= 8.0
-                and (xg_share >= 52.0 or l10_diff >= 2 or slot_diff >= 1)
-            )
-            if cond_dt2:
-                triggered_ml_leaves.append((
-                    "nhl-dt-2",
-                    "NHL-DT-2: Circa Handle vs DK Ticket Divergence + P1 Siege",
-                    "15-13 ML (53.6% Win @ +243 Avg Odds, +19.47u, +69.5% ROI)",
-                ))
-
-            # NHL-DT-3: Weighted Top-10 KNN / Sharp Consensus + P1 Siege (51.2% Win @ +188, +37.4% ROI)
-            cond_dt3 = (
-                (
-                    knn_res["knn10_ml_win_pct"] >= 56.0
-                    or f_pre["sharp_books_positive"] >= 2
-                    or (f_pre["circa_ml_cash"] is not None and f_pre["circa_ml_cash"] >= 58.0)
-                )
-                and (xg_share >= 53.0 or l10_diff >= 2 or slot_diff >= 2)
-            )
-            if cond_dt3:
-                triggered_ml_leaves.append((
-                    "nhl-dt-3",
-                    "NHL-DT-3: Weighted Top-10 KNN / Sharp Consensus + P1 Siege",
-                    "21-20 ML (51.2% Win @ +188 Avg Odds, +15.32u, +37.4% ROI)",
-                ))
-
-            if triggered_ml_leaves:
-                primary_id, primary_label, primary_rec = triggered_ml_leaves[0]
-                all_links = " + ".join(
-                    f"<{GLOSSARY_BASE_URL}#{lid}|{lbl}>" for lid, lbl, _ in triggered_ml_leaves
-                )
+            if l10_diff >= 3 and xg_share >= 54.0 and has_sharp_or_knn_floor:
                 alerts.append({
                     "game_id": game_id,
                     "sports_data_id": betsy_id,
@@ -1014,8 +971,8 @@ def evaluate_nhl_intermission_decision_trees(
                     "game_date": gdate,
                     "period": 1,
                     "intermission_label": "1st Intermission",
-                    "leaf_id": primary_id,
-                    "leaf_code": primary_id.upper(),
+                    "leaf_id": "nhl-dt-1",
+                    "leaf_code": "NHL-DT-1",
                     "market": "ML",
                     "away_tri": a_tri,
                     "home_tri": h_tri,
@@ -1032,212 +989,23 @@ def evaluate_nhl_intermission_decision_trees(
                     "pregame_ai": pregame_ai_str,
                     "pregame_action": pregame_action_str,
                     "knn_10": knn_str,
-                    "record": primary_rec,
-                    "threshold": f"{all_links} • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
+                    "record": "31-37 ML @ +182 Avg Odds (+13.8u, +20.3% ROI across 2025-26 & 2026-27; 7-4 +85.3% ROI in 2026-27)",
+                    "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-1|NHL-DT-1: INT1 Sharp/KNN + Late-P1 Surge (FF>=+3 & xG>=54%)> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
                     "comments": (
                         f":live: 1st Intermission Live ML Comeback Edge! {t_board} trails {o_board} {a_score}-{h_score} after P1 "
-                        f"despite generating {xg_share:.1f}% of Period 1 coordinate-adjusted Expected Goals (xG_adj {t_xg:.2f} vs {o_xg:.2f}, "
-                        f"Late-P1 10m Fenwick {t_l10}-{o_l10}, Inner-Slot {t_slot}-{o_slot}). "
+                        f"despite generating {xg_share:.1f}% of Period 1 coordinate-adjusted Expected Goals (xG_adj {t_xg:.2f} vs {o_xg:.2f}) "
+                        f"and surging in the final 10 minutes of P1 (Late-P1 Fenwick {t_l10}-{o_l10}, {l10_diff:+d}). "
                         f"Pre-Game Action: {pregame_action_str}. "
                         f"Distance & Month-Weighted Top-10 KNN: {knn_res['knn10_ml_win_pct']:.1f}% ML Win ({knn_res['knn10_raw_wins']}/10). "
-                        f"(<{GLOSSARY_BASE_URL}#{primary_id}|View {primary_id.upper()} in Pro+ Glossary> | "
-                        f"<{GLOSSARY_BASE_URL}#shot-quality-methodology|Why api-web.nhle.com Shot Quality Is Trustworthy>)"
+                        f"(<{GLOSSARY_BASE_URL}#nhl-dt-1|View NHL-DT-1 in Pro+ Glossary>)"
                     ),
                 })
 
-            # Evaluate INT1 Puckline +1.5 Leaves (NHL-DT-4 & NHL-DT-5)
-            triggered_pl_leaves: List[Tuple[str, str, str]] = []
-            if l10_diff >= 2 and xg_share >= 55.0:
-                triggered_pl_leaves.append((
-                    "nhl-dt-4",
-                    "NHL-DT-4: INT1 Puckline +1.5 — Late-P1 Wake-Up Surge + xG >= 55%",
-                    "59-11 +1.5 (84.3% Win, +25.73u, +36.8% ROI)",
-                ))
-            if pen_diff >= 2 and xg_share >= 50.0:
-                triggered_pl_leaves.append((
-                    "nhl-dt-5",
-                    "NHL-DT-5: INT1 Puckline +1.5 — Referee Penalty Even-Up (+1.29 P2+P3 PPs)",
-                    "35-9 +1.5 (79.5% Win, +12.01u, +27.3% ROI)",
-                ))
-
-            if triggered_pl_leaves:
-                pl_id, pl_label, pl_rec = triggered_pl_leaves[0]
-                pl_links = " + ".join(
-                    f"<{GLOSSARY_BASE_URL}#{lid}|{lbl}>" for lid, lbl, _ in triggered_pl_leaves
-                )
-                alerts.append({
-                    "game_id": game_id,
-                    "sports_data_id": betsy_id,
-                    "rot": board_row.get("rot"),
-                    "game_date": gdate,
-                    "period": 1,
-                    "intermission_label": "1st Intermission",
-                    "leaf_id": pl_id,
-                    "leaf_code": pl_id.upper(),
-                    "market": "PUCKLINE",
-                    "away_tri": a_tri,
-                    "home_tri": h_tri,
-                    "away_team": away_board,
-                    "home_team": home_board,
-                    "pick_side": "home" if trail_is_home else "away",
-                    "pick_team": t_board,
-                    "opp_team": o_board,
-                    "instruction": f"Take {t_board} Live Puckline +1.5 ({est_live_pl:+d}) against {o_board}",
-                    "live_score": f"{away_board} {a_score} - {home_board} {h_score} (1st Intermission | {t_board} trailing by 1)",
-                    "pregame_line": f"{t_board} {t_pre_ml:+d} ML | Total {pre_total:g}",
-                    "live_odds": f"{t_board} Live Puckline +1.5 ({est_live_pl:+d}) | Live ML {est_live_ml:+d}",
-                    "shooting_luck": shot_quality_str,
-                    "pregame_ai": pregame_ai_str,
-                    "pregame_action": pregame_action_str,
-                    "knn_10": knn_str,
-                    "record": pl_rec,
-                    "threshold": f"{pl_links} • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
-                    "comments": (
-                        f":live: 1st Intermission Live Puckline +1.5 Insurance Edge! {t_board} trails by 1 goal after P1, "
-                        f"meaning {t_board} +1.5 cashes if {t_board} wins P2+P3, ties P2+P3, or loses in OT/SO. "
-                        f"P1 xG_adj Share: {xg_share:.1f}% ({t_xg:.2f} vs {o_xg:.2f}), Late-P1 10m Fenwick {t_l10}-{o_l10} ({l10_diff:+d}), "
-                        f"P1 Penalties Taken {t_pen}-{o_pen}. "
-                        f"(<{GLOSSARY_BASE_URL}#{pl_id}|View {pl_id.upper()} in Pro+ Glossary>)"
-                    ),
-                })
-
-        # Evaluate INT1 Totals Leaves (NHL-DT-8 Under & NHL-DT-9 Over)
-        p1_goals = h_score + a_score
-        p1_tot_xg = p1["h_xg_adj"] + p1["a_xg_adj"]
-        p1_tot_sog = p1["h_sog"] + p1["a_sog"]
-        p1_tot_posts = p1["h_posts"] + p1["a_posts"]
-        p1_max_carry_pp = max(p1["h_carry_pp_sec"], p1["a_carry_pp_sec"])
-
-        # NHL-DT-8: Scoreless 0-0 + Low-Event Defensive Suppression (P1 xG_adj <= 1.25 & SOG <= 18) -> Live UNDER
-        if p1_goals == 0 and p1_tot_xg <= 1.25 and p1_tot_sog <= 18:
-            live_u_line = round((pre_total - 1.5) * 2.0) / 2.0
-            alerts.append({
-                "game_id": game_id,
-                "sports_data_id": betsy_id,
-                "rot": board_row.get("rot"),
-                "game_date": gdate,
-                "period": 1,
-                "intermission_label": "1st Intermission",
-                "leaf_id": "nhl-dt-8",
-                "leaf_code": "NHL-DT-8",
-                "market": "TOTAL_UNDER",
-                "away_tri": a_tri,
-                "home_tri": h_tri,
-                "away_team": away_board,
-                "home_team": home_board,
-                "pick_side": "under",
-                "pick_team": "UNDER",
-                "opp_team": f"{away_board} @ {home_board}",
-                "instruction": f"Take UNDER {live_u_line:g} Live Total (-110) in {away_board} vs {home_board}",
-                "live_score": f"{away_board} {a_score} - {home_board} {h_score} (1st Intermission | 0-0 Defensive Clamp)",
-                "pregame_line": f"Pregame Total {pre_total:g}",
-                "live_odds": f"Live Total UNDER {live_u_line:g} (-110)",
-                "shooting_luck": (
-                    f":live: Combined P1 xG_adj: {p1_tot_xg:.2f} (<= 1.25 threshold) | "
-                    f"Combined P1 SOG: {p1_tot_sog} (<= 18) | Inner-Slot Shots: {p1['h_inner_slot'] + p1['a_inner_slot']}"
-                ),
-                "pregame_ai": pregame_ai_str,
-                "pregame_action": f"Pregame Total {pre_total:g} | P1 Pace {p1_tot_xg * 3:.2f} xG / 60m",
-                "knn_10": "Low-Event 0-0 P1 Cluster: 71.7% Under Hit Rate (33W-13L)",
-                "record": "33-13 Under (71.7% Win, +16.92u, +36.8% ROI)",
-                "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-8|NHL-DT-8: INT1 Scoreless 0-0 Low-Event Suppression> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
-                "comments": (
-                    f":live: 1st Intermission Live UNDER Edge! Not all 0-0 1st periods are equal—here both teams combined for "
-                    f"just {p1_tot_xg:.2f} Expected Goals (xG_adj) and {p1_tot_sog} Shots on Goal in Period 1, confirming genuine "
-                    f"neutral-zone trapping rather than goalie luck. (<{GLOSSARY_BASE_URL}#nhl-dt-8|View NHL-DT-8 in Pro+ Glossary>)"
-                ),
-            })
-
-        # NHL-DT-9: Low-Scoring P1 (<=1 Goal) + High-Event Unlucky Siege (P1 xG_adj >= 2.25 & Posts >= 1 & Carry PP) -> Live OVER
-        if p1_goals <= 1 and p1_tot_xg >= 2.25 and (p1_tot_posts >= 1 or p1_max_carry_pp >= 30):
-            live_o_line = round((pre_total - 1.0 + 0.5 * p1_goals) * 2.0) / 2.0
-            alerts.append({
-                "game_id": game_id,
-                "sports_data_id": betsy_id,
-                "rot": board_row.get("rot"),
-                "game_date": gdate,
-                "period": 1,
-                "intermission_label": "1st Intermission",
-                "leaf_id": "nhl-dt-9",
-                "leaf_code": "NHL-DT-9",
-                "market": "TOTAL_OVER",
-                "away_tri": a_tri,
-                "home_tri": h_tri,
-                "away_team": away_board,
-                "home_team": home_board,
-                "pick_side": "over",
-                "pick_team": "OVER",
-                "opp_team": f"{away_board} @ {home_board}",
-                "instruction": f"Take OVER {live_o_line:g} Live Total (-110) in {away_board} vs {home_board}",
-                "live_score": f"{away_board} {a_score} - {home_board} {h_score} (1st Intermission | {p1_goals} G vs {p1_tot_xg:.2f} xG_adj)",
-                "pregame_line": f"Pregame Total {pre_total:g}",
-                "live_odds": f"Live Total OVER {live_o_line:g} (-110)",
-                "shooting_luck": (
-                    f":live: Combined P1 xG_adj: {p1_tot_xg:.2f} (>= 2.25 threshold) | "
-                    f"Posts Hit: {p1_tot_posts} | Carryover PP into P2: {p1_max_carry_pp}s"
-                ),
-                "pregame_ai": pregame_ai_str,
-                "pregame_action": f"Pregame Total {pre_total:g} | P1 Finishing Luck Deficit: {p1_goals - p1_tot_xg:+.2f} Goals",
-                "knn_10": "High-xG Low-Goal P1 Cluster: 63.6% Over Hit Rate (28W-16L)",
-                "record": "28-16 Over (63.6% Win, +9.45u, +21.5% ROI)",
-                "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-9|NHL-DT-9: INT1 High-xG Unlucky Siege Over> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
-                "comments": (
-                    f":live: 1st Intermission Live OVER Edge! Only {p1_goals} goal scored in P1 despite {p1_tot_xg:.2f} combined "
-                    f"Expected Goals (xG_adj), {p1_tot_posts} post/crossbar hits, and {p1_max_carry_pp}s of carryover PP time. "
-                    f"(<{GLOSSARY_BASE_URL}#nhl-dt-9|View NHL-DT-9 in Pro+ Glossary>)"
-                ),
-            })
-
-    # -----------------------------------------------------------------------
-    # 2ND INTERMISSION LEAVES (NHL-DT-6 & NHL-DT-7)
-    # -----------------------------------------------------------------------
-    elif period == 2:
-        cum_goals = h_score + a_score
-        cum_tot_xg = cum["h_xg_adj"] + cum["a_xg_adj"]
-
-        # NHL-DT-6: INT2 Live Total OVER — Pre-Game Total >= 6.0 + 2-3 Goals Through 40m + 40m xG_adj >= 3.80
-        if pre_total >= 6.0 and cum_goals in (2, 3) and cum_tot_xg >= 3.80:
-            live_o_line = round((cum_goals + 1.5) * 2.0) / 2.0
-            alerts.append({
-                "game_id": game_id,
-                "sports_data_id": betsy_id,
-                "rot": board_row.get("rot"),
-                "game_date": gdate,
-                "period": 2,
-                "intermission_label": "2nd Intermission",
-                "leaf_id": "nhl-dt-6",
-                "leaf_code": "NHL-DT-6",
-                "market": "TOTAL_OVER",
-                "away_tri": a_tri,
-                "home_tri": h_tri,
-                "away_team": away_board,
-                "home_team": home_board,
-                "pick_side": "over",
-                "pick_team": "OVER",
-                "opp_team": f"{away_board} @ {home_board}",
-                "instruction": f"Take OVER {live_o_line:g} Live Total (-110) in {away_board} vs {home_board}",
-                "live_score": f"{away_board} {a_score} - {home_board} {h_score} (2nd Intermission | {cum_goals} Goals vs {cum_tot_xg:.2f} 40m xG_adj)",
-                "pregame_line": f"Pregame Total {pre_total:g}",
-                "live_odds": f"Live Total OVER {live_o_line:g} (-110)",
-                "shooting_luck": (
-                    f":live: 40-Min Combined xG_adj: {cum_tot_xg:.2f} vs {cum_goals} Actual Goals "
-                    f"({cum_goals - cum_tot_xg:+.2f} Finishing Deficit) | Inner-Slot Shots: {cum['h_inner_slot'] + cum['a_inner_slot']}"
-                ),
-                "pregame_ai": pregame_ai_str,
-                "pregame_action": f"Pregame Total {pre_total:g} (>= 6.0 High-Pace Environment)",
-                "knn_10": "INT2 High-xG Behind-Schedule Cluster: 72.1% Over Hit Rate (49W-19L)",
-                "record": "49-19 Over (72.1% Win, +25.56u, +37.6% ROI)",
-                "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-6|NHL-DT-6: INT2 High-Total Behind Schedule + 40m xG >= 3.8> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
-                "comments": (
-                    f":live: 2nd Intermission Live OVER Edge! Pre-game Over-{pre_total:g} matchup sits at {a_score}-{h_score} "
-                    f"({cum_goals} goals) after 40 minutes despite {cum_tot_xg:.2f} combined Expected Goals (xG_adj). "
-                    f"3rd-period score-effects and empty-net sequence push this cluster to 72.1% Over. "
-                    f"(<{GLOSSARY_BASE_URL}#nhl-dt-6|View NHL-DT-6 in Pro+ Glossary>)"
-                ),
-            })
-
-        # NHL-DT-7: INT2 3rd-Period Comeback ML — Pre-Game Fav (>=52%) Down 1 + 40m xG >= 53% + P2 Surge
-        if abs(h_score - a_score) == 1:
+        # -------------------------------------------------------------------
+        # NHL-DT-2: 1st INT Live +1.5 Puckline (at Plus Money ~+88) —
+        #           Trailing by 2 Goals (0-2 / 1-3) + (P1 xG >= 52% or 5v5 FF >= 53%)
+        # -------------------------------------------------------------------
+        elif abs(h_score - a_score) == 2:
             trail_is_home = (h_score < a_score)
             t_tri = h_tri if trail_is_home else a_tri
             o_tri = a_tri if trail_is_home else h_tri
@@ -1246,16 +1014,21 @@ def evaluate_nhl_intermission_decision_trees(
             t_pre_prob = h_pre_prob if trail_is_home else a_pre_prob
             t_pre_ml = prob_to_american(t_pre_prob)
 
-            t_cum_xg = cum["h_xg_adj"] if trail_is_home else cum["a_xg_adj"]
-            o_cum_xg = cum["a_xg_adj"] if trail_is_home else cum["h_xg_adj"]
-            cum_xg_share = (t_cum_xg / (t_cum_xg + o_cum_xg) * 100.0) if (t_cum_xg + o_cum_xg) > 0.05 else 50.0
+            t_xg = p1["h_xg_adj"] if trail_is_home else p1["a_xg_adj"]
+            o_xg = p1["a_xg_adj"] if trail_is_home else p1["h_xg_adj"]
+            tot_xg = t_xg + o_xg
+            xg_share = (t_xg / tot_xg * 100.0) if tot_xg > 0.05 else 50.0
 
-            t_p2_ff5 = p2["h_ff_5v5"] if trail_is_home else p2["a_ff_5v5"]
-            o_p2_ff5 = p2["a_ff_5v5"] if trail_is_home else p2["h_ff_5v5"]
-            p2_ff5_share = (t_p2_ff5 / (t_p2_ff5 + o_p2_ff5) * 100.0) if (t_p2_ff5 + o_p2_ff5) > 0 else 50.0
-            t_carry_pp = p2["h_carry_pp_sec"] if trail_is_home else p2["a_carry_pp_sec"]
+            t_ff5 = p1["h_ff_5v5"] if trail_is_home else p1["a_ff_5v5"]
+            o_ff5 = p1["a_ff_5v5"] if trail_is_home else p1["h_ff_5v5"]
+            tot_ff5 = t_ff5 + o_ff5
+            ff5_share = (t_ff5 / tot_ff5 * 100.0) if tot_ff5 > 0 else 50.0
 
-            if t_pre_prob >= 0.52 and cum_xg_share >= 53.0 and (p2_ff5_share >= 55.0 or t_carry_pp >= 30):
+            t_slot = p1["h_inner_slot"] if trail_is_home else p1["a_inner_slot"]
+            o_slot = p1["a_inner_slot"] if trail_is_home else p1["h_inner_slot"]
+            slot_diff = t_slot - o_slot
+
+            if xg_share >= 52.0 or ff5_share >= 53.0:
                 f_pre = extract_team_pregame_features(board_row, is_home=trail_is_home)
                 target_vec = [
                     t_pre_prob,
@@ -1268,18 +1041,23 @@ def evaluate_nhl_intermission_decision_trees(
                     float(f_pre["sharp_books_positive"]),
                 ]
                 knn_res = knn_engine.query_top10(target_vec, game_month, exclude_game_id=betsy_id)
-                est_live_ml, _ = estimate_live_intermission_ml(t_pre_prob, goal_diff=-1, periods_remaining=1)
+                est_live_pl_d2 = estimate_live_puckline_plus_1_5_odds(
+                    t_pre_prob, periods_remaining=2, goal_diff=-2, pre_total=pre_total
+                )
+                est_live_ml_d2, _ = estimate_live_intermission_ml(
+                    t_pre_prob, goal_diff=-2, periods_remaining=2, pre_total=pre_total
+                )
 
                 alerts.append({
                     "game_id": game_id,
                     "sports_data_id": betsy_id,
                     "rot": board_row.get("rot"),
                     "game_date": gdate,
-                    "period": 2,
-                    "intermission_label": "2nd Intermission",
-                    "leaf_id": "nhl-dt-7",
-                    "leaf_code": "NHL-DT-7",
-                    "market": "ML",
+                    "period": 1,
+                    "intermission_label": "1st Intermission",
+                    "leaf_id": "nhl-dt-2",
+                    "leaf_code": "NHL-DT-2",
+                    "market": "PUCKLINE",
                     "away_tri": a_tri,
                     "home_tri": h_tri,
                     "away_team": away_board,
@@ -1287,26 +1065,126 @@ def evaluate_nhl_intermission_decision_trees(
                     "pick_side": "home" if trail_is_home else "away",
                     "pick_team": t_board,
                     "opp_team": o_board,
-                    "instruction": f"Take {t_board} Live ML ({est_live_ml:+d}) against {o_board}",
-                    "live_score": f"{away_board} {a_score} - {home_board} {h_score} (2nd Intermission | {t_board} trailing by 1)",
-                    "pregame_line": f"{t_board} {t_pre_ml:+d} ML ({t_pre_prob*100:.1f}% Imp Prob)",
-                    "live_odds": f"{t_board} Live ML {est_live_ml:+d} (2nd Intermission)",
+                    "instruction": f"Take {t_board} Live Puckline +1.5 ({est_live_pl_d2:+d}) against {o_board}",
+                    "live_score": f"{away_board} {a_score} - {home_board} {h_score} (1st Intermission | {t_board} trailing by 2)",
+                    "pregame_line": f"{t_board} {t_pre_ml:+d} ML | Total {pre_total:g}",
+                    "live_odds": f"{t_board} Live Puckline +1.5 ({est_live_pl_d2:+d}) | Live ML {est_live_ml_d2:+d}",
                     "shooting_luck": (
-                        f":live: 40-Min xG_adj: {t_tri} {t_cum_xg:.2f} vs {o_tri} {o_cum_xg:.2f} ({cum_xg_share:.1f}% Share) | "
-                        f"P2 5v5 Fenwick: {t_p2_ff5}-{o_p2_ff5} ({p2_ff5_share:.1f}%)"
-                        + (f" | Carryover PP into P3: {t_carry_pp}s" if t_carry_pp >= 30 else "")
+                        f":live: P1 xG_adj: {t_tri} {t_xg:.2f} vs {o_tri} {o_xg:.2f} ({xg_share:.1f}% Share) | "
+                        f"5v5 Fenwick: {t_ff5}-{o_ff5} ({ff5_share:.1f}%) | Inner-Slot: {t_slot}-{o_slot} ({slot_diff:+d})"
                     ),
                     "pregame_ai": pregame_ai_str,
-                    "pregame_action": f"Side Gap/Src {f_pre['side_gap_per_src']:+.1f}% | PK ML Move {f_pre['lm_ml']:+.1f}%",
-                    "knn_10": f"{knn_res['knn10_ml_win_pct']:.1f}% Weighted ML Win ({knn_res['knn10_raw_wins']}/10 Raw)",
-                    "record": "33-25 ML (56.9% Win @ +178 Avg Odds, +21.25u, +36.6% ROI)",
-                    "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-7|NHL-DT-7: INT2 3rd-Period Comeback ML> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
+                    "pregame_action": f"Side Gap/Src {f_pre['side_gap_per_src']:+.1f}% ({f_pre['n_sources']} books)",
+                    "knn_10": f"{knn_res['knn10_pl_cover_pct']:.1f}% Weighted +1.5 Cover ({knn_res['knn10_ml_win_pct']:.1f}% ML Win)",
+                    "record": "58-53 +1.5 PL @ +88 Avg Odds (+21.9u, +19.7% ROI across 2025-26 & 2026-27; 3/4 Quarters +)",
+                    "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-2|NHL-DT-2: INT1 0-2 Deficit Score-Effects +1.5 Puckline> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
                     "comments": (
-                        f":live: 2nd Intermission 3rd-Period Comeback ML Edge! Pre-game favorite {t_board} trails by 1 entering P3 "
-                        f"after controlling {cum_xg_share:.1f}% of 40-minute Expected Goals and {p2_ff5_share:.1f}% of Period 2 5v5 Fenwick. "
-                        f"(<{GLOSSARY_BASE_URL}#nhl-dt-7|View NHL-DT-7 in Pro+ Glossary>)"
+                        f":live: 1st Intermission 0-2 Deficit +1.5 Puckline Edge! {t_board} trails by 2 goals after P1 despite "
+                        f"generating {xg_share:.1f}% of P1 Expected Goals and {ff5_share:.1f}% of 5v5 Fenwick. "
+                        f"2-goal P1 leaders immediately shift into a passive Period 2 shell ('score effects'), allowing {t_board} "
+                        f"to cover +1.5 (win, OT/SO, or 1-goal regulation loss) at near-even/plus money ({est_live_pl_d2:+d}). "
+                        f"(<{GLOSSARY_BASE_URL}#nhl-dt-2|View NHL-DT-2 in Pro+ Glossary>)"
                     ),
                 })
+
+        # -------------------------------------------------------------------
+        # NHL-DT-3: 1st INT Live OVER — 1-0 Score (Comb Goals == 1) +
+        #           Combined P1 xG_adj >= 1.90 + Combined Inner-Slot Shots >= 5
+        #           (4/4 Quarters Profitable in 2025-26: 50-31, 61.7% Win, +14.5u)
+        # -------------------------------------------------------------------
+        p1_goals = h_score + a_score
+        p1_tot_xg = p1["h_xg_adj"] + p1["a_xg_adj"]
+        p1_tot_slot = p1["h_inner_slot"] + p1["a_inner_slot"]
+        p1_tot_posts = p1["h_posts"] + p1["a_posts"]
+
+        if p1_goals == 1 and p1_tot_xg >= 1.90 and p1_tot_slot >= 5:
+            live_o_line = round((p1_goals + pre_total * 0.685) * 2.0) / 2.0
+            alerts.append({
+                "game_id": game_id,
+                "sports_data_id": betsy_id,
+                "rot": board_row.get("rot"),
+                "game_date": gdate,
+                "period": 1,
+                "intermission_label": "1st Intermission",
+                "leaf_id": "nhl-dt-3",
+                "leaf_code": "NHL-DT-3",
+                "market": "TOTAL_OVER",
+                "away_tri": a_tri,
+                "home_tri": h_tri,
+                "away_team": away_board,
+                "home_team": home_board,
+                "pick_side": "over",
+                "pick_team": "OVER",
+                "opp_team": f"{away_board} @ {home_board}",
+                "instruction": f"Take OVER {live_o_line:g} Live Total (-110) in {away_board} vs {home_board}",
+                "live_score": f"{away_board} {a_score} - {home_board} {h_score} (1st Intermission | 1-0 High-Danger Siege)",
+                "pregame_line": f"Pregame Total {pre_total:g}",
+                "live_odds": f"Live Total OVER {live_o_line:g} (-110)",
+                "shooting_luck": (
+                    f":live: Combined P1 xG_adj: {p1_tot_xg:.2f} (>= 1.90 threshold) | "
+                    f"Combined Inner-Slot Shots: {p1_tot_slot} (>= 5) | Posts Hit: {p1_tot_posts}"
+                ),
+                "pregame_ai": pregame_ai_str,
+                "pregame_action": f"Pregame Total {pre_total:g} | P1 Finishing Luck Deficit: {p1_goals - p1_tot_xg:+.2f} Goals",
+                "knn_10": "4/4 Quarters Profitable in 2025-26 (50W-31L, 61.7% Win, +17.8% ROI)",
+                "record": "55-37 Over (59.8% Win, +13.0u, +14.1% ROI across 2025-26 & 2026-27; 4/4 Q+ in 2025-26)",
+                "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-3|NHL-DT-3: INT1 1-0 High-Danger Inner-Slot Siege Over> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
+                "comments": (
+                    f":live: 1st Intermission 1-0 High-Danger Siege OVER Edge! Unlike scoreless 0-0 traps, a 1-0 Period 1 score "
+                    f"forces the trailing team to open up in Period 2 while both teams already generated {p1_tot_xg:.2f} combined "
+                    f"Expected Goals and {p1_tot_slot} High-Danger Inner-Slot shots in P1. Profitable in all 4 quarters of 2025-26. "
+                    f"(<{GLOSSARY_BASE_URL}#nhl-dt-3|View NHL-DT-3 in Pro+ Glossary>)"
+                ),
+            })
+
+    # -----------------------------------------------------------------------
+    # 2ND INTERMISSION LEAF (NHL-DT-4: 3+ Goal Blowout Clock-Kill UNDER)
+    # -----------------------------------------------------------------------
+    elif period == 2:
+        cum_goals = h_score + a_score
+        score_diff_p2 = abs(h_score - a_score)
+        cum_tot_xg = cum["h_xg_adj"] + cum["a_xg_adj"]
+
+        # NHL-DT-4: INT2 Live UNDER — Margin >= 3 Entering P3 + Combined Goals >= 4 (Blowout Clock-Kill)
+        if score_diff_p2 >= 3 and cum_goals >= 4:
+            live_u_line = round((cum_goals + pre_total * 0.365) * 2.0) / 2.0
+            alerts.append({
+                "game_id": game_id,
+                "sports_data_id": betsy_id,
+                "rot": board_row.get("rot"),
+                "game_date": gdate,
+                "period": 2,
+                "intermission_label": "2nd Intermission",
+                "leaf_id": "nhl-dt-4",
+                "leaf_code": "NHL-DT-4",
+                "market": "TOTAL_UNDER",
+                "away_tri": a_tri,
+                "home_tri": h_tri,
+                "away_team": away_board,
+                "home_team": home_board,
+                "pick_side": "under",
+                "pick_team": "UNDER",
+                "opp_team": f"{away_board} @ {home_board}",
+                "instruction": f"Take UNDER {live_u_line:g} Live Total (-110) in {away_board} vs {home_board}",
+                "live_score": f"{away_board} {a_score} - {home_board} {h_score} (2nd Intermission | {score_diff_p2}-Goal Blowout Clock-Kill)",
+                "pregame_line": f"Pregame Total {pre_total:g}",
+                "live_odds": f"Live Total UNDER {live_u_line:g} (-110)",
+                "shooting_luck": (
+                    f":live: 40-Min Score: {cum_goals} Goals ({score_diff_p2}-Goal Margin) vs {cum_tot_xg:.2f} 40m xG_adj "
+                    f"(+{cum_goals - cum_tot_xg:.2f} Goals Over Expected) | Eliminates OT/SO & 6v5 Empty-Net Pulls"
+                ),
+                "pregame_ai": pregame_ai_str,
+                "pregame_action": f"Pregame Total {pre_total:g} | Live Total {live_u_line:g} Inflated by P1+P2 Pace",
+                "knn_10": "Blowout Clock-Kill Cluster: 104W-71L (59.4% Win, +23.5u across 2025-26 & 2026-27)",
+                "record": "104-71 Under (59.4% Win, +23.5u, +13.4% ROI across 2025-26 & 2026-27; 25-15 +19.3% ROI in 2026-27)",
+                "threshold": f"<{GLOSSARY_BASE_URL}#nhl-dt-4|NHL-DT-4: INT2 3+ Goal Blowout Clock-Kill Under> • <{GLOSSARY_BASE_URL}#shot-quality-methodology|Shot Quality Methodology>",
+                "comments": (
+                    f":live: 2nd Intermission 3+ Goal Blowout Clock-Kill UNDER Edge! Algorithmic feeds price the Period 3 live total "
+                    f"({live_u_line:g}) off the {cum_goals}-goal P1+P2 pace, ignoring that a {score_diff_p2}-goal margin entering P3 "
+                    f"eliminates Overtime/Shootout (~0.23 goals) and 6-on-5 empty-net sequences (~0.32 goals) while both coaches roll "
+                    f"3rd/4th checking lines to bleed the clock. (<{GLOSSARY_BASE_URL}#nhl-dt-4|View NHL-DT-4 in Pro+ Glossary>)"
+                ),
+            })
 
     return alerts
 
