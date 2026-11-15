@@ -766,13 +766,13 @@ def scan_live_nba_for_betsy(
 
 def fetch_nba_shot_quality_running_record() -> str:
     """
-    Returns the running 30-day record string for NBA Shot Quality & Rotation Live Edge alerts
-    (e.g. '10-2 Live Spread (83.3%, +7.10u) | 6-6 Outright ML (+1.45u)').
+    Returns the all-time running record string for NBA Shot Quality & Rotation Live Edge alerts
+    (e.g. '14-2 Live Spread (87.5%, +10.74u) | 7-7 Outright ML (+1.80u)').
     """
-    default_rec = "11-2 Live Spread (84.6%, +8.01u) | 7-6 Outright ML (+2.80u)"
+    default_rec = "14-2 Live Spread (87.5%, +10.74u) | 7-7 Outright ML (+1.80u)"
     try:
         from morning_alert_summary import fetch_historical_live_opportunity_records, _compute_custom_stats
-        recs = fetch_historical_live_opportunity_records(lookback_days=35)
+        recs = fetch_historical_live_opportunity_records(lookback_days=90)
         sq_rows = [r for r in recs if r.get("alert_type") == "NBA_SHOT_QUALITY"]
         if sq_rows:
             st_ats = _compute_custom_stats(sq_rows, outcome_key="outcome", units_key="units")

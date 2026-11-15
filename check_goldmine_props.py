@@ -255,7 +255,7 @@ def evaluate_goldmine_candidates_for_window(
         # ENGINE 2: True-Mainline Contrarian OVER + Reverse Book Shade -> BET OVER
         # ------------------------------------------------------------------
         if (
-            sp in ("NBA", "MLB")
+            sp in ("NBA", "NHL", "MLB")
             and st_clean != "threes"
             and ln_f >= 1.5
             and -135 <= o_am_i <= -101

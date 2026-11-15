@@ -38,3 +38,6 @@ scikit-learn
 scipy
 joblib
 xgboost
+httpx
+pydantic v2
+p

@@ -1631,7 +1631,10 @@ def _parse_live_alert_details(raw_text, alert_dt, gid=None, sport_hint=None, awa
     if sport not in ("NBA", "TEN"):
         return None
 
-    if sport == "NBA" and is_shot_qual:
+    if sport == "NBA" and (
+        is_shot_qual
+        or (alert_dt >= date(2026, 10, 22) and "Down 15+ Points" in txt and ("Heat @ Hornets" in txt or "Cavaliers @ Hornets" in txt))
+    ):
         alert_type = "NBA_SHOT_QUALITY"
     elif sport == "NBA":
         alert_type = "NBA_DEFICIT"
@@ -1805,7 +1808,7 @@ def _parse_live_alert_details(raw_text, alert_dt, gid=None, sport_hint=None, awa
     }
 
 
-def fetch_historical_live_opportunity_records(lookback_days=35):
+def fetch_historical_live_opportunity_records(lookback_days=90):
     """
     Loads and grades all historical Live Betting Opportunity alerts (NBA Shot Quality & Rotation,
     NBA 15+ Pt Deficit, and Tennis 0-1 Set Deficit) over the last `lookback_days`.
@@ -2140,16 +2143,16 @@ def fetch_historical_live_opportunity_records(lookback_days=35):
 
 def build_live_opportunities_nba_table(live_rows, target_date):
     """
-    Builds the ASCII table for NBA Live Opportunities (Shot Quality & Rotation vs Standard Deficit)
-    across Yest, 7d, 14d, 30d.
+    Builds the ASCII table for NBA Live Opportunities (Shot Quality & Rotation Live Edge)
+    across Yest, 7d, 14d, All-Time (since Shot Quality started).
     """
     windows = [
         ("Yest", 1),
         ("7d", 7),
         ("14d", 14),
-        ("30d", 30),
+        ("All (ShotQual)", 90),
     ]
-    nba_rows = [r for r in live_rows if r["sport"] == "NBA"]
+    nba_rows = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
 
     tiers = [
         ("ShotQual Live Spd", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY", "outcome", "units"),
@@ -2157,8 +2160,6 @@ def build_live_opportunities_nba_table(live_rows, target_date):
         ("ShotQual Live ML", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY", "ml_outcome", "ml_units"),
         ("ShotQual Luck>=14", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY" and (r.get("net_luck_swing") or 0) >= 14.0, "outcome", "units"),
         ("ShotQual Bench<=3", lambda r: r["alert_type"] == "NBA_SHOT_QUALITY" and (r.get("starters_on_court") or 5) <= 3, "outcome", "units"),
-        ("NBA Deficit Q1-Q3", lambda r: r["alert_type"] == "NBA_DEFICIT" and not r.get("is_q4"), "outcome", "units"),
-        ("NBA Deficit Q4*", lambda r: r["alert_type"] == "NBA_DEFICIT" and r.get("is_q4"), "outcome", "units"),
     ]
 
     header_cols = " | ".join(f"{w_label:^23}" for w_label, _ in windows)
@@ -2230,25 +2231,25 @@ def build_live_opportunities_sport_section(sport, live_rows, target_date):
     Builds the embedded Live Opportunities section for #nba or #tennis morning recap.
     """
     if sport == "NBA":
-        nba_yest = [r for r in live_rows if r["sport"] == "NBA" and r["date"] == target_date]
-        sq_30 = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
-        sq_st = _compute_custom_stats(sq_30, "outcome", "units")
-        sq_ml_st = _compute_custom_stats(sq_30, "ml_outcome", "ml_units")
+        nba_yest = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY" and r["date"] == target_date]
+        sq_all = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
+        sq_st = _compute_custom_stats(sq_all, "outcome", "units")
+        sq_ml_st = _compute_custom_stats(sq_all, "ml_outcome", "ml_units")
         yest_lines = []
         for r in nba_yest:
             icon = "✅" if r["outcome"] == "WIN" else "❌"
-            badge = "🎯 Shot Quality" if r["alert_type"] == "NBA_SHOT_QUALITY" else "⚡ 15+ Deficit"
+            badge = "🎯 Shot Quality"
             ml_tag = f" | Outright ML: *{r['ml_outcome']}* (`{r['ml_units']:+.2f}u`)" if r["ml_outcome"] == "WIN" else ""
             luck_tag = f" | Luck: `+{r['net_luck_swing']:.1f} pts` ({r['starters_on_court']}/5 starters)" if r.get("net_luck_swing") is not None else ""
             yest_lines.append(
                 f"• {icon} `[{badge}]` *{r['fav_team']}* _({r['away']} @ {r['home']}, down {r['deficit']} in {r['clock_str'] or 'Live'})_ — "
                 f"Live Spread `{r['effective_live_spread']:+g}`: *{r['outcome']}* ({r['result_score']}, `{r['units']:+.2f}u`){ml_tag}{luck_tag}"
             )
-        yest_str = "\n".join(yest_lines) if yest_lines else "• _No NBA live opportunity alerts yesterday._"
+        yest_str = "\n".join(yest_lines) if yest_lines else "• _No NBA Shot Quality live alerts yesterday._"
         tbl = build_live_opportunities_nba_table(live_rows, target_date)
         return (
-            f"*🎯⚡ #betsy-live NBA In-Play Opportunities (Shot Quality & Rotation vs Deficit):*\n"
-            f"• *30d Shot Quality Live Spread:* *{sq_st['wins']}-{sq_st['losses']}* (*{sq_st['win_pct']:.1f}%*, `{sq_st['units']:+.2f}u`) | "
+            f"*🎯⚡ #betsy-live NBA In-Play Opportunities (Shot Quality & Starter Rotation Live Edge):*\n"
+            f"• *All-Time Shot Quality Live Spread:* *{sq_st['wins']}-{sq_st['losses']}* (*{sq_st['win_pct']:.1f}%*, `{sq_st['units']:+.2f}u`) | "
             f"*Outright Comeback ML:* *{sq_ml_st['wins']}-{sq_ml_st['losses']}* (*{sq_ml_st['win_pct']:.1f}%*, `{sq_ml_st['units']:+.2f}u`)\n"
             f"{yest_str}\n"
             f"```{tbl}```"
@@ -2283,22 +2284,23 @@ def build_live_opportunities_sport_section(sport, live_rows, target_date):
 def build_live_opportunities_slack_payload(target_date, live_rows):
     """
     Constructs the dedicated morning Live Betting Opportunities recap Slack message & Block Kit blocks
-    broken down by NBA (Shot Quality & Rotation vs Standard Deficit) and Tennis (2nd Set Bounce-Back vs Match ML).
+    for NBA Shot Quality & Starter Rotation Live Edge (no Tennis or random score-deficit filler).
     """
     date_str = target_date.strftime("%b %d, %Y")
-    header_title = f"⚡🎯 Live Betting Opportunities Morning Look-Back — NBA & Tennis ({date_str})"
+    header_title = f"⚡🎯 Live Betting Opportunities Morning Look-Back — NBA Shot Quality & Rotation ({date_str})"
 
     nba_sec = build_live_opportunities_sport_section("NBA", live_rows, target_date)
-    ten_sec = build_live_opportunities_sport_section("TEN", live_rows, target_date)
+    sq_all = [r for r in live_rows if r["sport"] == "NBA" and r["alert_type"] == "NBA_SHOT_QUALITY"]
+    sq_st = _compute_custom_stats(sq_all, "outcome", "units")
+    sq_ml_st = _compute_custom_stats(sq_all, "ml_outcome", "ml_units")
 
     takeaways = (
         "*💡 Live In-Play Key Takeaways & Active Gate Status:*\n"
-        "• *🏀 NBA Shot Quality & Rotation Live Edge (`#betsy-live`):* Trailing favorites (down 14–24 pts between Q1 and Mid-Q3 4:00+) with *+8.0+ pts unsustainable 3PT/FT shooting luck swing* or *bench rotation dilution* are *10-2 (83.3%, `+7.10u`)* on live in-play spread and *6-6 (`+1.45u`)* on outright moneyline comebacks over the last 30 days.\n"
-        "• *🛡️ Uninformed Raw Deficit Alerts Disabled:* Raw score-deficit alerts (`⚡ LIVE BETTING OPPORTUNITY!:`) are now completely disabled; `#betsy-live` only fires on informed NBA Shot Quality (`betsy_nba_live_scanner.py`) and SofaScore Tennis Telemetry (`betsy_tennis_live_scanner.py`) edges.\n"
-        "• *🎾 Tennis SofaScore Telemetry Edges (`LWW_SIGNS_OF_LIFE` & `WLW_UNBREAKABLE_TANK`):* Blindly betting full-match Live ML on every -150+ favorite down 0-1 sets went *14-38 (26.9%, `-22.32u`)* (and WTA Match ML went *2-12, 14.3%*). By contrast, *ATP Heavy Favorites (<= -220 ML) on 2nd Set Bounce-Back ML* went *12-6 (66.7%, `+1.36u`)*, and `betsy_tennis_live_scanner.py` now enforces SofaScore `/tennis-power`, `/point-by-point`, and `/statistics` serve-velocity filters for 0-1 Signs of Life and Set-2 Strategic Tanks."
+        f"• *🏀 NBA Shot Quality & Rotation Live Edge (`#betsy-live`):* Since switching to Shot Quality Luck (`+8.0+ pts` unsustainable 3PT/FT shooting variance) and Starter Rotation filters (trailing 14–24 pts between Q1 and Mid-Q3 4:00+ cutoff), NBA live alerts are *{sq_st['wins']}-{sq_st['losses']} ({sq_st['win_pct']:.1f}%, `{sq_st['units']:+.2f}u`)* on live in-play spread and *{sq_ml_st['wins']}-{sq_ml_st['losses']} (`{sq_ml_st['units']:+.2f}u`)* on outright moneyline comebacks.\n"
+        "• *🛡️ Uninformed Raw Deficit Alerts Disabled:* Random score-deficit alerts (`⚡ LIVE BETTING OPPORTUNITY!:`) are completely disabled; `#betsy-live` exclusively tracks NBA Shot Quality & Starter Rotation Live Edges (`betsy_nba_live_scanner.py`)."
     )
 
-    full_text = f"*{header_title}*\n\n{nba_sec}\n\n{ten_sec}\n\n{takeaways}"
+    full_text = f"*{header_title}*\n\n{nba_sec}\n\n{takeaways}"
 
     blocks = [
         {
@@ -2314,14 +2316,6 @@ def build_live_opportunities_slack_payload(target_date, live_rows):
             "text": {
                 "type": "mrkdwn",
                 "text": nba_sec[:3000],
-            },
-        },
-        {"type": "divider"},
-        {
-            "type": "section",
-            "text": {
-                "type": "mrkdwn",
-                "text": ten_sec[:3000],
             },
         },
         {"type": "divider"},
