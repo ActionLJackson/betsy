@@ -3366,22 +3366,8 @@ def update_live_scores(
                 except Exception as live_sync_err:
                     print(f"   -> Live odds & Gemini 4 sync warning for game {gid}: {live_sync_err}")
 
-            # Check for Live Betting Opportunity in NBA and Tennis -> #betsy-live
-            if g_sport_up in ('NBA', 'TEN', 'TENNIS', 'ATP', 'WTA') and is_final is not True:
-                try:
-                    check_and_send_live_betting_opportunity_alert(
-                        conn=conn,
-                        gid=gid,
-                        sport=g_sport_up,
-                        home=home,
-                        away=away,
-                        game_date=new_date_naive,
-                        result=result,
-                        translations=translations,
-                        dry_run=dry_run,
-                    )
-                except Exception as opp_err:
-                    print(f"   -> Live opportunity check warning for game {gid}: {opp_err}")
+            # Disabled legacy random-deficit NBA & Tennis 0-1 sets alerts in #betsy-live
+            # (NBA Shot Quality live alerts are handled by betsy_nba_live_scanner.py)
         else:
             print(f"   -> No match found.")
 

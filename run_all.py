@@ -542,16 +542,8 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "betsy_nba_live_scanner.log",
         })
 
-    tennis_live_scanner_script = os.path.join(repo_dir, "betsy_tennis_live_scanner.py")
-    if os.path.exists(tennis_live_scanner_script):
-        tennis_scanner_cmd = [sys.executable, "-u", tennis_live_scanner_script]
-        if dry_run:
-            tennis_scanner_cmd.append("--dry-run")
-        primary_tasks.append({
-            "name": "Tennis SofaScore Telemetry Live Edge Scanner (LWW & WLW)",
-            "cmd": tennis_scanner_cmd,
-            "log": "betsy_tennis_live_scanner.log",
-        })
+    # Disabled Tennis Live Scanner posting to #betsy-live per user request
+    # tennis_live_scanner_script = os.path.join(repo_dir, "betsy_tennis_live_scanner.py")
 
     covers_refs_script = os.path.join(repo_dir, "update_covers_referees.py")
     if os.path.exists(covers_refs_script):

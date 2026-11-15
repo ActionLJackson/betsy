@@ -48,6 +48,7 @@ from compute_splits_features import (
     enrich_with_db_volume,
     upsert_splits_features
 )
+from sharpapi_proxy import sharpapi_get
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
 NY_TZ = ZoneInfo("America/New_York")
@@ -55,7 +56,7 @@ DEFAULT_CACHE_DIR = "cache_sharpapi"
 DEFAULT_LAKE_DIR = "data_lake/splits"
 
 
-def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_filter=None, force=False):
+def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_filter=None, force=False, near_kickoff_only=False):
     """
     Main synchronization pipeline.
     Finds games with sharpapi_id, fetches history, builds parquet lake, and upserts warm features.
@@ -76,11 +77,17 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
 
     where_clauses = [
         "d.sharpapi_id IS NOT NULL",
-        "UPPER(d.sport) IN ('MLB', 'CFB', 'NCAAF', 'NFL', 'WNBA', 'NBA', 'NHL', 'UFC')",
+        "UPPER(d.sport) IN ('MLB', 'CFB', 'NCAAF', 'NFL', 'WNBA', 'NBA', 'CBB', 'NCAAB', 'NHL', 'UFC', 'TEN', 'SOC')",
         "(d.tickets_dk IS NOT NULL OR d.cash_dk IS NOT NULL OR d.tickets_circa IS NOT NULL OR d.cash_circa IS NOT NULL OR d.tickets_mgm IS NOT NULL OR d.cash_mgm IS NOT NULL)",
-        "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '120 minutes')"
+        "(d.is_final IS TRUE OR d.status IN ('inprogress', 'halftime', 'finished', 'closed') OR d.date <= CURRENT_TIMESTAMP + INTERVAL '180 minutes')"
     ]
     params = []
+
+    if near_kickoff_only:
+        where_clauses.append(
+            "(d.date BETWEEN CURRENT_TIMESTAMP - INTERVAL '45 minutes' AND CURRENT_TIMESTAMP + INTERVAL '180 minutes' "
+            "OR (d.status IN ('inprogress', 'halftime') AND d.id NOT IN (SELECT game_id FROM sports.splits_features WHERE updated_at >= d.date)))"
+        )
 
     if target_date:
         where_clauses.append("d.date::date = %s::date")
@@ -94,11 +101,14 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
         params.extend([sport_filter.upper(), sport_filter.upper()])
 
     if not force:
-        # Exclude games that already have up-to-date features
+        # Always allow refreshing games within 180 minutes of kickoff (so 2h and 30m velocity features stay fresh!),
+        # and only apply the 12-hour cooldown to already-completed games settled >2 hours ago.
         where_clauses.append("""
             d.id NOT IN (
-                SELECT game_id FROM sports.splits_features
-                WHERE updated_at >= CURRENT_TIMESTAMP - INTERVAL '12 hours'
+                SELECT sf.game_id FROM sports.splits_features sf
+                WHERE sf.updated_at >= CURRENT_TIMESTAMP - INTERVAL '12 hours'
+                  AND sf.updated_at >= d.date
+                  AND NOT (d.date BETWEEN CURRENT_TIMESTAMP - INTERVAL '30 minutes' AND CURRENT_TIMESTAMP + INTERVAL '180 minutes')
             )
         """)
 
@@ -131,7 +141,7 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
             if cur_cursor:
                 q_params["cursor"] = cur_cursor
             try:
-                resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=q_params, timeout=12)
+                resp = sharpapi_get(f"{API_BASE_URL}/splits/history", headers=headers, params=q_params, timeout=12)
                 remaining = resp.headers.get("X-Ratelimit-Remaining")
                 if remaining and int(remaining) < 5:
                     print(f"  ⚠️ Low SharpAPI Rate Limit remaining ({remaining}). Throttling 2s...")
@@ -154,54 +164,85 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
                 break
         return records
 
+    now_est_naive = dt.datetime.now(NY_TZ).replace(tzinfo=None)
+
     for g in games:
         gid, sport, game_date, away, home, eid = g
         date_str = game_date.strftime("%Y-%m-%d %I:%M %p")
         print(f"\n⚡ Processing #{gid} [{sport}] {away} @ {home} ({date_str}) | EID: {eid}...")
 
         safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", str(eid))
+        base_eid = re.sub(r"_b\d+$", "", str(eid))
+        safe_base_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", base_eid)
         cache_file = cache_dir / f"splits_history_{safe_eid}.json.gz"
+        if not cache_file.exists() and (cache_dir / f"splits_history_{safe_base_eid}.json.gz").exists():
+            cache_file = cache_dir / f"splits_history_{safe_base_eid}.json.gz"
 
-        all_records = []
+        # Check if game is near kickoff (within 3h before or 30m after kickoff)
+        mins_to_kickoff = (game_date - now_est_naive).total_seconds() / 60.0 if game_date else 9999.0
+        is_near_kickoff = -30.0 <= mins_to_kickoff <= 180.0
+
+        existing_records = []
         is_negative_cache = False
+        needs_fresh_api_history = True
+
         if cache_file.exists():
             try:
                 with gzip.open(cache_file, "rt", encoding="utf-8") as f:
                     payload = json.load(f)
                     rec_count = payload.get("record_count", 0)
                     cached_at_str = payload.get("cached_at")
+                    existing_records = payload.get("data") or []
 
-                    if rec_count == 0:
-                        # Negative cache entry: check TTL (12 hours)
+                    if rec_count == 0 and not is_near_kickoff:
                         if cached_at_str:
                             try:
                                 cached_at_dt = dt.datetime.fromisoformat(cached_at_str)
-                                if dt.datetime.now(dt.timezone.utc) - cached_at_dt < dt.timedelta(hours=12):
+                                if dt.datetime.now(dt.timezone.utc) - cached_at_dt < dt.timedelta(hours=4):
                                     is_negative_cache = True
                                     print(f"  📂 Negative cache hit (no history in SharpAPI within TTL). Skipping.")
                             except Exception:
                                 pass
-                    else:
-                        all_records = payload.get("data") or []
-                        print(f"  📂 Loaded {len(all_records)} snapshots from existing disk cache.")
+                    elif existing_records and not is_near_kickoff and not force:
+                        # Only reuse disk cache without calling /splits/history if the cache was saved AFTER kickoff
+                        if cached_at_str and game_date:
+                            try:
+                                cached_dt_est = dt.datetime.fromisoformat(cached_at_str).astimezone(NY_TZ).replace(tzinfo=None)
+                                if cached_dt_est >= game_date and len(existing_records) >= 4:
+                                    needs_fresh_api_history = False
+                                    print(f"  📂 Loaded {len(existing_records)} post-kickoff snapshots from disk cache.")
+                            except Exception:
+                                pass
             except Exception:
-                all_records = []
+                existing_records = []
 
         if is_negative_cache:
             continue
 
-        if not all_records:
+        all_records = list(existing_records)
+        if needs_fresh_api_history:
             # Pass 1: Query exact EID
-            all_records = query_eid_history(eid)
+            api_records = query_eid_history(eid)
 
             # Pass 2: If no records, try base EID without bookmaker suffix (_b1, _b2, etc.)
-            base_eid = re.sub(r"_b\d+$", "", str(eid))
-            if not all_records and base_eid != str(eid):
+            if not api_records and base_eid != str(eid):
                 print(f"  🔍 Suffix fallback: querying base event ID '{base_eid}'...")
-                base_records = query_eid_history(base_eid)
-                if base_records:
-                    all_records = base_records
-                    print(f"  ✅ Recovered {len(all_records)} snapshots using base event ID '{base_eid}'!")
+                api_records = query_eid_history(base_eid)
+                if api_records:
+                    print(f"  ✅ Recovered {len(api_records)} snapshots using base event ID '{base_eid}'!")
+
+            if api_records:
+                # Merge existing rolling snapshots + API history snapshots deduplicated by (book, minute-ts)
+                seen_keys = set()
+                merged = []
+                for r in api_records + existing_records:
+                    r_book = (r.get("book") or r.get("sportsbook") or "").lower()
+                    r_ts = str(r.get("ts") or r.get("timestamp") or "")[:16]
+                    k = (r_book, r_ts)
+                    if k not in seen_keys:
+                        seen_keys.add(k)
+                        merged.append(r)
+                all_records = merged
 
             if all_records:
                 payload = {
@@ -210,17 +251,16 @@ def sync_games_to_lake_and_features(target_date=None, lookback_days=7, sport_fil
                     "record_count": len(all_records),
                     "data": all_records
                 }
-                cache_json_gz(str(cache_dir), f"splits_history_{safe_eid}.json.gz", payload)
+                cache_json_gz(str(cache_dir), cache_file.name, payload)
                 print(f"  💾 Cached {len(all_records)} history snapshots to {cache_file.name}.")
             else:
-                # Write negative cache entry to avoid querying SharpAPI on every monitor cycle
                 empty_payload = {
                     "event_id": eid,
                     "cached_at": dt.datetime.now(dt.timezone.utc).isoformat(),
                     "record_count": 0,
                     "data": []
                 }
-                cache_json_gz(str(cache_dir), f"splits_history_{safe_eid}.json.gz", empty_payload)
+                cache_json_gz(str(cache_dir), cache_file.name, empty_payload)
                 print(f"  ⚠️ No splits history available in SharpAPI for {eid}. Cached negative result.")
 
         if not all_records:

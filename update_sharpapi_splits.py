@@ -13,15 +13,22 @@ import os
 import sys
 import re
 import time
+import gzip
+import json
 import argparse
 import datetime as dt
+from pathlib import Path
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 import requests
 import psycopg2
 from dotenv import dotenv_values
 
+from sharpapi_proxy import get_sharpapi_proxy_url, sharpapi_get
+
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
+DEFAULT_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache_sharpapi")
+DEFAULT_LAKE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data_lake", "splits")
 
 try:
     from nhl_team_map import normalize_nhl_team
@@ -50,19 +57,27 @@ LEAGUE_TO_SPORT = {
     "nfl": "NFL",
     "wnba": "WNBA",
     "nba": "NBA",
+    "ncaab": "CBB",
+    "cbb": "CBB",
     "nhl": "NHL",
     "cfl": "CFL",
     "kbo": "KBO",
     "npb": "NPB",
+    "ufc": "UFC",
+    "mma": "UFC",
     "atp": "TEN",
     "wta": "TEN",
     "davis_cup": "TEN",
-    "itf": "TEN"
+    "itf": "TEN",
+    "soccer": "SOC",
+    "mls": "SOC",
+    "epl": "SOC",
+    "ucl": "SOC",
 }
 
 SUPPORTED_LIVE_LEAGUES = {
-    "mlb", "ncaaf", "cfb", "nfl", "wnba", "nba", "nhl", "cfl",
-    "atp", "wta", "davis_cup", "itf"
+    "mlb", "ncaaf", "cfb", "nfl", "wnba", "nba", "ncaab", "cbb", "nhl", "cfl",
+    "ufc", "mma", "atp", "wta", "davis_cup", "itf", "mls", "epl"
 }
 
 EXCLUDED_ODDS_BOOKS = {"polymarket", "kalshi", "manifold", "predictit"}
@@ -370,7 +385,7 @@ def fetch_splits(api_key, sport=None, league=None, sportsbook=None):
         if sportsbook and sportsbook.lower() != "all":
             params["sportsbook"] = sportsbook.lower()
 
-        resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
+        resp = sharpapi_get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
         if resp.status_code != 200:
             print(f"⚠️ SharpAPI /splits returned HTTP {resp.status_code}: {resp.text[:200]}")
             break
@@ -396,7 +411,7 @@ def fetch_odds_for_leagues(api_key, leagues):
     for league in leagues:
         params = {"league": league.lower(), "market": "main", "limit": 100}
         try:
-            resp = requests.get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
+            resp = sharpapi_get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
             if resp.status_code == 200:
                 data = resp.json().get("data") or []
                 for item in data:
@@ -468,7 +483,7 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
     while True:
         try:
             params = {"is_live": "true", "limit": limit, "offset": offset}
-            r = requests.get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
+            r = sharpapi_get(f"{API_BASE_URL}/odds", headers=headers, params=params, timeout=15)
             if r.status_code != 200:
                 break
             payload = r.json()
@@ -502,7 +517,7 @@ def enrich_live_in_play_odds(cur, api_key, target_date=None, dry_run=False):
     def fetch_board_game_live_odds(bg):
         s_id = bg[5]
         try:
-            r = requests.get(f"{API_BASE_URL}/odds?event_id={s_id}&market=main", headers=headers, timeout=10)
+            r = sharpapi_get(f"{API_BASE_URL}/odds?event_id={s_id}&market=main", headers=headers, timeout=10)
             if r.status_code == 200:
                 return s_id, r.json().get("data") or []
         except Exception:
@@ -672,7 +687,7 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
     sports_to_scan = ["baseball", "football", "basketball", "tennis", "hockey"]
     for sp in sports_to_scan:
         try:
-            r = requests.get(f"{API_BASE_URL}/gamestate/{sp}", headers=headers, timeout=10)
+            r = sharpapi_get(f"{API_BASE_URL}/gamestate/{sp}", headers=headers, timeout=10)
             if r.status_code == 200:
                 data = r.json().get("data", {}).get(sp, {})
                 for eid, g in data.items():
@@ -684,13 +699,13 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
         except Exception:
             pass
 
-    target_leagues = ["mlb", "ncaaf", "nfl", "wnba", "nhl", "ufc", "cbb"]
+    target_leagues = ["mlb", "ncaaf", "nfl", "wnba", "nba", "nhl", "ufc", "cbb"]
     for lg in target_leagues:
         offset = 0
         while True:
             params = {"date": effective_date, "league": lg, "limit": 100, "offset": offset}
             try:
-                r = requests.get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=12)
+                r = sharpapi_get(f"{API_BASE_URL}/events", headers=headers, params=params, timeout=12)
                 if r.status_code != 200:
                     break
                 payload = r.json()
@@ -752,7 +767,7 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
     def fetch_game_closing_juice(t):
         db_id, sport, eid, away, home, target_sp, target_tot = t
         try:
-            r = requests.get(f"{API_BASE_URL}/odds/closing?event_id={eid}", headers=headers, timeout=10)
+            r = sharpapi_get(f"{API_BASE_URL}/odds/closing?event_id={eid}", headers=headers, timeout=10)
             if r.status_code != 200:
                 return None
             books = r.json().get("data", {}).get("books", {})
@@ -843,6 +858,62 @@ def enrich_closing_odds_and_juice(cur, api_key, target_date=None, dry_run=False)
     return update_count
 
 
+def append_live_split_to_history_cache(eid, item, book, cache_dir=DEFAULT_CACHE_DIR):
+    """
+    Appends the current polled /splits snapshot into cache_sharpapi/splits_history_{safe_eid}.json.gz
+    so pre-game split trajectories (especially in the final 2h and 30m before kickoff) are always
+    captured for velocity feature engineering.
+    """
+    if not eid or not book:
+        return
+    base_eid = re.sub(r"_b\d+$", "", str(eid))
+    safe_eid = re.sub(r"[^A-Za-z0-9_\-\.]", "_", base_eid)
+    cdir = Path(cache_dir)
+    cdir.mkdir(parents=True, exist_ok=True)
+    cfile = cdir / f"splits_history_{safe_eid}.json.gz"
+
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    ts_str = item.get("fetched_at") or item.get("ts") or now_iso
+    snap = {
+        "ts": ts_str,
+        "book": book,
+        "sportsbook": book,
+        "spread": item.get("spread") or {},
+        "total": item.get("total") or {},
+        "moneyline": item.get("moneyline") or {},
+    }
+
+    existing = []
+    if cfile.exists():
+        try:
+            with gzip.open(cfile, "rt", encoding="utf-8") as f:
+                payload = json.load(f)
+                existing = payload.get("data") or []
+        except Exception:
+            existing = []
+
+    # Deduplicate by (book, minute-bucket timestamp)
+    ts_bucket = str(ts_str)[:16]
+    for r in existing:
+        r_book = (r.get("book") or r.get("sportsbook") or "").lower()
+        r_ts = str(r.get("ts") or r.get("timestamp") or "")[:16]
+        if r_book == book and r_ts == ts_bucket:
+            return
+
+    existing.append(snap)
+    out_payload = {
+        "event_id": base_eid,
+        "cached_at": now_iso,
+        "record_count": len(existing),
+        "data": existing,
+    }
+    try:
+        with gzip.open(cfile, "wt", encoding="utf-8") as f:
+            json.dump(out_payload, f)
+    except Exception:
+        pass
+
+
 def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, target_book=None, include_odds=True):
     """Main execution function to fetch SharpAPI splits/odds and update PostgreSQL."""
     api_key = load_api_key()
@@ -850,7 +921,8 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         print("❌ Error: SHARP_API_KEY could not be loaded from environment or .env.local.")
         sys.exit(1)
 
-    print("🔑 Authenticated with SharpAPI key.")
+    proxy_url = get_sharpapi_proxy_url()
+    print(f"🔑 Authenticated with SharpAPI key. Proxy: {proxy_url or 'DIRECT (ProtonVPN CH not active yet)'}")
     splits = fetch_splits(api_key, sport=target_sport, sportsbook=target_book)
     print(f"📦 Fetched {len(splits)} betting split records from SharpAPI.")
 
@@ -925,23 +997,43 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
         ml_cash = to_percentage_int(ml_handle_away)
         ml_tix = to_percentage_int(ml_bets_away)
 
-        if book == "draftkings":
-            # Per user instruction: Do NOT update DK splits from SharpAPI (VSiN browser feed is canonical).
-            # Only record sharpapi_id for odds/juice linkage.
-            query = """
+        # Save live snapshot to rolling history cache for velocity features
+        if not dry_run and book in ("draftkings", "circa", "betmgm"):
+            append_live_split_to_history_cache(eid, item, book)
+        elif not dry_run and book == "consensus":
+            append_live_split_to_history_cache(eid, item, "draftkings")
+
+        from kickoff_cutoff import kicked_off_sql
+        _ko_expr = kicked_off_sql(alias="sports.data")
+
+        if book in ("draftkings", "consensus"):
+            # Update DraftKings betting splits & lines for all matched games
+            query = f"""
                 UPDATE sports.data
-                SET sharpapi_id = COALESCE(sharpapi_id, %s),
+                SET tickets_dk = CASE WHEN NOT {_ko_expr} OR tickets_dk IS NULL THEN COALESCE(%s, tickets_dk) ELSE tickets_dk END,
+                    cash_dk = CASE WHEN NOT {_ko_expr} OR cash_dk IS NULL THEN COALESCE(%s, cash_dk) ELSE cash_dk END,
+                    tickets_dk_ml = CASE WHEN NOT {_ko_expr} OR tickets_dk_ml IS NULL THEN COALESCE(%s, tickets_dk_ml) ELSE tickets_dk_ml END,
+                    cash_dk_ml = CASE WHEN NOT {_ko_expr} OR cash_dk_ml IS NULL THEN COALESCE(%s, cash_dk_ml) ELSE cash_dk_ml END,
+                    tickets_dk_t = CASE WHEN NOT {_ko_expr} OR tickets_dk_t IS NULL THEN COALESCE(%s, tickets_dk_t) ELSE tickets_dk_t END,
+                    cash_dk_t = CASE WHEN NOT {_ko_expr} OR cash_dk_t IS NULL THEN COALESCE(%s, cash_dk_t) ELSE cash_dk_t END,
+                    line_spread_dk = CASE WHEN NOT {_ko_expr} OR line_spread_dk IS NULL THEN COALESCE(%s, line_spread_dk) ELSE line_spread_dk END,
+                    line_moneyline_dk = CASE WHEN NOT {_ko_expr} OR line_moneyline_dk IS NULL THEN COALESCE(%s, line_moneyline_dk) ELSE line_moneyline_dk END,
+                    line_total_dk = CASE WHEN NOT {_ko_expr} OR line_total_dk IS NULL THEN COALESCE(%s, line_total_dk) ELSE line_total_dk END,
+                    sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
-                WHERE id = %s AND (sharpapi_id IS NULL OR sharpapi_id = '');
+                WHERE id = %s;
             """
+            params = (
+                sp_tix, sp_cash, ml_tix, ml_cash, tot_tix, tot_cash,
+                home_spread_line, home_ml_line, total_line, eid, db_id
+            )
             if not dry_run:
-                cur.execute(query, (eid, db_id))
+                cur.execute(query, params)
             updated_counts["draftkings"] += 1
-            print(f"  [LINK DK] #{db_id} ({db_sport}) {db_away} @ {db_home} (sharpapi_id: {eid})")
+            print(f"  [UPDATE DK] #{db_id} ({db_sport}) {db_away} @ {db_home} | Spread: {sp_tix}%/{sp_cash}% | ML: {ml_tix}%/{ml_cash}% | Total: {tot_tix}%/{tot_cash}%")
 
         elif book == "circa":
-            # Per user instruction: Do NOT update Circa splits from SharpAPI (VSiN browser feed is canonical).
-            # Only record sharpapi_id for odds/juice linkage.
+            # Circa splits come from VSiN browser feed unless missing; always link sharpapi_id
             query = """
                 UPDATE sports.data
                 SET sharpapi_id = COALESCE(sharpapi_id, %s),
@@ -954,19 +1046,18 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
             print(f"  [LINK Circa] #{db_id} ({db_sport}) {db_away} @ {db_home} (sharpapi_id: {eid})")
 
         elif book == "betmgm":
-            from kickoff_cutoff import kicked_off_sql
-            _mgm_ko = kicked_off_sql(alias="sports.data")
+            # Record BetMGM splits in sports.data for decision tree modeling (hidden from website UI)
             query = f"""
                 UPDATE sports.data
-                SET tickets_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm) ELSE tickets_mgm END,
-                    cash_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm) ELSE cash_mgm END,
-                    tickets_mgm_ml = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm_ml) ELSE tickets_mgm_ml END,
-                    cash_mgm_ml = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm_ml) ELSE cash_mgm_ml END,
-                    tickets_mgm_t = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, tickets_mgm_t) ELSE tickets_mgm_t END,
-                    cash_mgm_t = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, cash_mgm_t) ELSE cash_mgm_t END,
-                    line_spread_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_spread_mgm) ELSE line_spread_mgm END,
-                    line_moneyline_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_moneyline_mgm) ELSE line_moneyline_mgm END,
-                    line_total_mgm = CASE WHEN NOT {_mgm_ko} THEN COALESCE(%s, line_total_mgm) ELSE line_total_mgm END,
+                SET tickets_mgm = CASE WHEN NOT {_ko_expr} OR tickets_mgm IS NULL THEN COALESCE(%s, tickets_mgm) ELSE tickets_mgm END,
+                    cash_mgm = CASE WHEN NOT {_ko_expr} OR cash_mgm IS NULL THEN COALESCE(%s, cash_mgm) ELSE cash_mgm END,
+                    tickets_mgm_ml = CASE WHEN NOT {_ko_expr} OR tickets_mgm_ml IS NULL THEN COALESCE(%s, tickets_mgm_ml) ELSE tickets_mgm_ml END,
+                    cash_mgm_ml = CASE WHEN NOT {_ko_expr} OR cash_mgm_ml IS NULL THEN COALESCE(%s, cash_mgm_ml) ELSE cash_mgm_ml END,
+                    tickets_mgm_t = CASE WHEN NOT {_ko_expr} OR tickets_mgm_t IS NULL THEN COALESCE(%s, tickets_mgm_t) ELSE tickets_mgm_t END,
+                    cash_mgm_t = CASE WHEN NOT {_ko_expr} OR cash_mgm_t IS NULL THEN COALESCE(%s, cash_mgm_t) ELSE cash_mgm_t END,
+                    line_spread_mgm = CASE WHEN NOT {_ko_expr} OR line_spread_mgm IS NULL THEN COALESCE(%s, line_spread_mgm) ELSE line_spread_mgm END,
+                    line_moneyline_mgm = CASE WHEN NOT {_ko_expr} OR line_moneyline_mgm IS NULL THEN COALESCE(%s, line_moneyline_mgm) ELSE line_moneyline_mgm END,
+                    line_total_mgm = CASE WHEN NOT {_ko_expr} OR line_total_mgm IS NULL THEN COALESCE(%s, line_total_mgm) ELSE line_total_mgm END,
                     sharpapi_id = COALESCE(sharpapi_id, %s),
                     modified_at = CURRENT_TIMESTAMP
                 WHERE id = %s;
@@ -1146,6 +1237,21 @@ def update_splits_and_odds(dry_run=False, target_date=None, target_sport=None, t
 
     cur.close()
     conn.close()
+
+    # Refresh split histories & compute velocity features (velocity_sp_gap_30m, velocity_sp_gap_2h, accel_sp_gap)
+    # for games approaching kickoff (within 3 hours of game time)
+    if not dry_run:
+        try:
+            from sync_splits_lake_and_features import sync_games_to_lake_and_features
+            print("\n🌊 [Near-Kickoff Split History & Velocity Sync] Refreshing split histories & velocity features...")
+            sync_games_to_lake_and_features(
+                target_date=target_date,
+                lookback_days=2,
+                sport_filter=target_sport,
+                near_kickoff_only=True,
+            )
+        except Exception as vel_err:
+            print(f"⚠️ Warning syncing near-kickoff split histories & velocity features: {vel_err}")
 
     print("\n" + "=" * 55)
     print("SharpAPI Betting Splits & Odds Ingestion Summary:")

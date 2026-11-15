@@ -3,13 +3,13 @@
 morning_alert_summary.py
 
 Generates and posts a daily morning post-mortem summary to each sport's Slack channel
-(#nfl, #nba, #cfb, #hockey, #mlb, #wnba, #cbb, #tennis, #world-cup, #ufc)
+(#nfl, #nba, #cfb, #hockey, #mlb, #wnba, #cbb, #golden-props, #betsy-live #ufc)
 for sports that had at least one alert the previous day/night.
 
 Includes:
 1. Previous Day/Night Alert Recap:
    - Total Wins, Losses, Pushes, Win %, and Net Units (+X.XXu / ROI%) if followed.
-   - Breakdown of both Sport Channel alerts (AI >= 7.11 / bypass) and All Triggered alerts,
+   - Breakdown of both Sport Channel alerts (AI >= 7.11 / bypass) and All Triggered alerts (met a decision tree)
      plus each individual graded alert pick from yesterday.
 2. Multi-Threshold & Multi-Window Performance Table:
    - Rows: All Triggered, Sport Ch (>=7.11), AI Score > 7.2, AI Score > 7.4, AI Score > 7.6, AI Score > 7.8
@@ -17,11 +17,20 @@ Includes:
 3. Post-Facto Orthogonal Subset Review via `agy` (`gemini-4-carbon` with `--effort=high`):
    - Evaluates orthogonal variables not part of the triggering decision tree:
      * Posted Average Gap / Market Combined Gap & Gap-per-Source
-     * Single AI Model scores (OpenAI, Gemini, GPT-OSS 120B, Claude, Grok, Super AI)
+     * Single AI Model scores (OpenAI, Gemini (many flavors now), GPT-OSS 120B, Claude, Grok, DeepSeek AI, etc)
      * Betting Volume tiers ($30k-$100k vs $100k+)
      * Line Movement (Steam >= +2% / +5%) vs Reverse Line Movement (RLM / Line Move < 0%)
      * Market Type (Spread, Total, Moneyline, Team Total) & Trigger Type (Decision Tree vs Gap)
-   - Uses `agy` (`gemini-4-carbon --effort=high`, with `gemini-4-argon-high` as 1st backup) to synthesize actionable subset takeaways.
+   - Uses `agy` (`gemini-4-carbon --effort=high`, with `gemini-4-argon-high` as 1st backup) to synthesize actionabletakeaways. If the same takeaway is repeated for 3 days in a row it shall be highlited and suggested to be put in place.
+   This is very important for the long term betting strategy and should not be ignored.
+   Please make sure that the takeaways are concise and actionable, with at most 100 words.
+   When suggesting lowering a total gap threshold to a small swwet spot, it shoudl be well defined and possibly weighted by its distnace from 50 as mentioend in other docs.
+   The AI should focus on actionable insights that can be implemented in the code to improve the alert system. I think we should however remove the table charts as they create clutter, we shouold include it as a a file attachment maybe instead.
+   The morning summary shouoldnt repeat all the games again we can wee them above, it needs to say the next win/loss and also identify the R cofficient of the AI to weeding out the losers from winners. This is something that can be also looked back on for several weeks and averaged out.
+   If none of the AI's show a positiive enoguh correkation to make the decision tree plays good enough then we should revisit the model type and re-do the Xboosting to make sure hte same variables are showing as important and meanwhile there could be new ones thate we've introduced recently. that are eithter more informoatitve or have a non-linear relationhip with other features to create complex classifiers with potntially RBF SVMs but not to the lvel that its a bkack box and cannot be explained by a model wy it was scored highly. 
+   Ideally we want to minimise the cost function even if tteres a lot of junk in the hyper-plane or feature space, and we still have sufficient sample size of playable picks that cna reach a very high rate of success especially during the sports equinox.
+   We are currently undershooting our win rate due to a number of factors. I'm currently downloading the jucereel database which will add more infomration and purchased a trial of SharpAPI so that we can not worry abotut missing data and backfill when we need.
+   On top of that they have some way of usung exchange orders to detemine market pressure for each play we can get additionak informatio about wheat sharsps are playing because they aolso have pinnacle line move data which could subtitute for circa for now ifwe see a large line move there followed by spread/line/market changes and money velocity change in other markets.
 """
 
 import argparse
@@ -1170,9 +1179,9 @@ def build_sport_slack_payload(sport, target_date, sport_rows):
     if soc_cat_block_text:
         text_parts.append(soc_cat_block_text)
     live_opp_block_text = ""
-    if sport in ("NBA", "TEN"):
+    if sport == "NBA":
         try:
-            live_opp_rows = fetch_historical_live_opportunity_records(lookback_days=35)
+            live_opp_rows = fetch_historical_live_opportunity_records(lookback_days=90)
             live_opp_block_text = build_live_opportunities_sport_section(sport, live_opp_rows, target_date)
         except Exception as live_exc:
             print(f"Warning building {sport} live opportunity section: {live_exc}")
@@ -2573,13 +2582,13 @@ def main():
             else:
                 print(f"No graded Chao+Betsy plays found on {target_date.isoformat()}.")
 
-    # Run Live Betting Opportunities Morning Look-Back (NBA Shot Quality & Tennis)
+    # Run Live Betting Opportunities Morning Look-Back (NBA Shot Quality)
     if (args.live_only or not args.sport) and not args.chao_only:
         live_dedup_key = f"{target_date.isoformat()}_LIVE_OPPORTUNITIES"
         if not args.force and not args.dry_run and live_dedup_key in state:
             print(f"Skipping Live Opportunities summary for {target_date.isoformat()} (already posted at {state[live_dedup_key]}).")
         else:
-            live_records = fetch_historical_live_opportunity_records(lookback_days=35)
+            live_records = fetch_historical_live_opportunity_records(lookback_days=90)
             if live_records:
                 live_text, live_blocks = build_live_opportunities_slack_payload(target_date, live_records)
                 ok_live = post_summary_to_slack("betsy-live", live_text, live_blocks, dry_run=args.dry_run)
