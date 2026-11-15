@@ -851,7 +851,7 @@ def format_nba_live_alert_message(
     luck_swing = float(a.get("net_shooting_luck_pts") or 0.0)
     xfg_margin = float(a.get("expected_fg_margin_fav") or 0.0)
     shooting_luck_str = (
-        f"{luck_swing:+.1f} pts luck swing against {fav_name} "
+        f":live: {luck_swing:+.1f} pts luck swing against {fav_name} "
         f"({fav_tri} 3PT: {a.get('fav_3pt')} vs {dog_tri} 3PT: {a.get('dog_3pt')} | "
         f"xFG Margin: {fav_tri} {xfg_margin:+.1f} pts)"
     )
@@ -863,21 +863,22 @@ def format_nba_live_alert_message(
     starter_rotation_str = f"{a.get('starters_on_court', '5/5')} Starters on Floor (Bench: {benched_str}{foul_str})"
 
     threshold_str = (
-        "NBA Shot Quality Luck (+8.0+ xFG Swing) & Starter Rotation Live Edge "
-        "(Trailing 14-24 pts, Q1 - Mid Q3 4:00+ Cutoff)"
+        "<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#nba-shot-quality-live|NBA Shot Quality & Starter Rotation Model> "
+        "(+8.0+ xFG Swing, Trailing 14-24 pts, Q1 - Mid Q3 4:00+ Cutoff)"
     )
 
     fav_score_val = h_score if fav_side == "home" else a_score
     dog_score_val = a_score if fav_side == "home" else h_score
     score_pair = f" ({fav_score_val}-{dog_score_val})" if (fav_score_val is not None and dog_score_val is not None) else ""
     comments_str = (
-        f"Shot quality luck & starter rotation live betting edge! Pregame favorite {fav_name} ({pregame_line_str}) "
+        f":live: Shot quality luck & starter rotation live betting edge! Pregame favorite {fav_name} ({pregame_line_str}) "
         f"is trailing {dog_name} by {deficit or 15} points{score_pair}, but {luck_swing:+.1f} pts of the scoreboard "
-        f"deficit is unsustainable shooting variance (xFG margin favors {fav_name} by {xfg_margin:+.1f} pts) "
-        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor."
+        f"deficit is unsustainable shooting variance (optical xFG margin from cdn.nba.com favors {fav_name} by {xfg_margin:+.1f} pts) "
+        f"with {a.get('starters_on_court', '2/5')} starters currently on the floor. "
+        f"(<https://betsy.gpt-bet.com/betsy/live-shot-quality/glossary/#shot-quality-methodology|How Shot Quality Is Calculated & Why It's Trustworthy>)"
     )
 
-    head_tokens = ["🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", "🏀"]
+    head_tokens = ["🎯 SHOT QUALITY & ROTATION LIVE EDGE!:", ":live:", "🏀"]
     if time_str:
         head_tokens.append(time_str)
     head_tokens.append("NBA")

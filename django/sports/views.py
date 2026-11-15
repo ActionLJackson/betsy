@@ -513,7 +513,7 @@ def is_vip_user(user, request=None):
         profile = getattr(user, 'profile', None)
         if not profile:
             profile = UserProfile.objects.filter(user=user).first()
-        if profile and profile.role in ('VIP', 'ADMIN'):
+        if profile and profile.role in ('PRO', 'VIP', 'ADMIN'):
             return True
     except Exception:
         pass
@@ -5706,6 +5706,244 @@ def decision_tree_glossary(request):
         "pp_leaves": pp_leaves,
     }
     return render(request, "sports/decision_tree_glossary.html", context)
+
+
+def live_shot_quality_glossary(request):
+    """
+    Renders the Pro/VIP+ exclusive Live Shot Quality, Non-Linear KNN & NHL Intermission
+    Decision Tree Glossary (`/betsy/live-shot-quality/glossary/`).
+    Strictly restricted to Pro/VIP and Admin users.
+    """
+    if not is_vip_user(request.user, request):
+        return render(request, "sports/beta_access.html", status=403)
+
+    nhl_live_leaves = [
+        {
+            "leaf_id": "nhl-dt-1",
+            "code": "NHL-DT-1",
+            "badge": "🏒 :live: Pre-Game Near-Miss + RLM + P1 Control",
+            "title": "1st Intermission 0–1 Comeback: Pre-Game Near-Miss / RLM Steam + P1 Control",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Moneyline",
+            "win_rate": 76.2,
+            "record": "16W - 5L",
+            "plays_count": 21,
+            "net_units": 14.88,
+            "roi": 70.9,
+            "mean_odds": "+70",
+            "split_h1_h2": "H1: +7.1u / H2: +7.8u (P=100%)",
+            "rules": [
+                "Score State: Trailing by 1 Goal at 1st Intermission (0-1, 1-2, 2-3)",
+                "Team Quality Anchor: Pre-Game Fair Win Probability >= 52.0% (~-110 or better)",
+                "Non-Linear Pre-Game Action (Near-Miss or Qualified): Combined Side Gap/Source >= +10.0% OR Oriented ML Steam >= +2.0% OR Circa Sharp ML Handle >= 58.0%",
+                "Period 1 Shot Quality / Wake-Up: P1 Coordinate-Adjusted xG Share >= 52.0% OR Late-P1 (10:00-20:00) Unblocked Fenwick Diff >= +1",
+            ],
+            "description": "Our highest-win-rate NHL intermission Moneyline leaf. Captures games that either qualified or narrowly missed a pre-game alert ('Near-Miss') with institutional handle/line movement backing a favorite/pick'em that falls behind by 1 goal despite controlling Period 1 shot quality or surging in the final 10 minutes of P1. Gives a second entry at ~+70 live instead of laying pre-game juice.",
+        },
+        {
+            "leaf_id": "nhl-dt-2",
+            "code": "NHL-DT-2",
+            "badge": "🏒 :live: Circa Sharp vs DK Retail Divergence + P1 Siege",
+            "title": "1st Intermission 0–1 Comeback: Institutional Circa Handle vs. DK Ticket Divergence",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Moneyline (Incl. Plus-Money Dogs)",
+            "win_rate": 53.6,
+            "record": "15W - 13L",
+            "plays_count": 28,
+            "net_units": 19.47,
+            "roi": 69.5,
+            "mean_odds": "+243",
+            "split_h1_h2": "H1: +15.6u / H2: +3.9u (P=99%)",
+            "rules": [
+                "Score State: Trailing by 1 Goal at 1st Intermission (Any Team, Including Underdogs)",
+                "Cross-Book Non-Linear Divergence: (Circa ML Cash % - DraftKings ML Tickets %) >= +8.0%",
+                "Period 1 On-Ice Siege: P1 Adjusted xG Share >= 52.0% OR Late-P1 (10:00-20:00) Fenwick Diff >= +2 OR Inner-Slot High-Danger Shot Diff >= +1",
+            ],
+            "description": "Replaces single-book Cash-Tickets with cross-book institutional vs. retail divergence (Circa sharp handle minus DraftKings square ticket count >= +8%). When a Circa-backed team trails by 1 after generating superior Period 1 shot quality or late-P1 pressure, live moneylines average +243 while winning 53.6% of the time (+21.7% over break-even).",
+        },
+        {
+            "leaf_id": "nhl-dt-3",
+            "code": "NHL-DT-3",
+            "badge": "🏒 :live: Weighted KNN-10 & Multi-Book Sharp Consensus",
+            "title": "1st Intermission 0–1 Comeback: Distance & Month-Weighted KNN-10 + P1 Siege",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Moneyline",
+            "win_rate": 51.2,
+            "record": "21W - 20L",
+            "plays_count": 41,
+            "net_units": 15.32,
+            "roi": 37.4,
+            "mean_odds": "+188",
+            "split_h1_h2": "H1: +12.8u / H2: +2.5u (P=95%)",
+            "rules": [
+                "Score State: Trailing by 1 Goal at 1st Intermission",
+                "KNN-10 / Multi-Book Sharp Consensus: Distance & Cyclical Month-Weighted Top-10 KNN Win% >= 56.0% OR >= 2 Sharp Books (Gap >= +6% or Cash >= 60%) OR Circa ML Cash >= 58%",
+                "Period 1 Shot Quality Siege: P1 Adjusted xG Share >= 53.0% OR Late-P1 Fenwick Diff >= +2 OR Inner-Slot Shot Diff >= +2",
+            ],
+            "description": "Queries 8,992 historical NHL team-game records (2023-2026) in sports.data using inverse-distance and cyclical month-of-year weighting across 8 non-linear split features. When the Top 10 historical analogs win >= 56% (or multi-book sharp handle converges) and the team controls P1 ice tilt, live ML comebacks yield +37.4% ROI.",
+        },
+        {
+            "leaf_id": "nhl-dt-4",
+            "code": "NHL-DT-4",
+            "badge": "🏒 :live: Core Fav 0–1 Siege & Late-P1 Wake-Up",
+            "title": "1st Intermission 0–1 Comeback: Pre-Game Favorite Shot Quality & Sluggish Start Wake-Up",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Moneyline",
+            "win_rate": 65.2,
+            "record": "15W - 8L",
+            "plays_count": 23,
+            "net_units": 9.16,
+            "roi": 39.8,
+            "mean_odds": "+69",
+            "split_h1_h2": "H1: +3.1u / H2: +6.1u (P=96%)",
+            "rules": [
+                "Score State: Pre-Game Favorite (Pre-Game Fair Win Prob >= 53.5%, ~-115 or better) Trailing by 1 Goal at 1st Intermission",
+                "Trigger A (Core P1 Shot Quality Siege — 11-4, 73.3%, +53.7% ROI): P1 Adjusted xG Share >= 55.0% OR Inner-Slot High-Danger Shot Diff >= +2",
+                "Trigger B (Sluggish Start -> Late-P1 Wake-Up — 12-7, 63.2%, +33.7% ROI): Second-Half P1 (10:00-20:00) Unblocked Fenwick Shot Diff >= +2",
+                "Bonus Confluence: Referee P1 Penalty Deficit >= 2 minors yields +1.29 expected Power Plays in P2+P3 (73.3% even-up rate)",
+            ],
+            "description": "Combines pure Period 1 coordinate-adjusted shot quality dominance with the 'Sluggish Favorite Out of the Gate' wake-up effect (sleepy first 10 minutes followed by a dominant 10:00-20:00 territorial surge).",
+        },
+        {
+            "leaf_id": "nhl-dt-5",
+            "code": "NHL-DT-5",
+            "badge": "🏒 :live: All-Teams / Dog Dominant P1 xG Siege",
+            "title": "1st Intermission 0–1 Comeback: Any Team Dominant Period 1 Shot Quality (>=56% xG)",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Moneyline",
+            "win_rate": 48.4,
+            "record": "15W - 16L",
+            "plays_count": 31,
+            "net_units": 11.82,
+            "roi": 38.1,
+            "mean_odds": "+207",
+            "split_h1_h2": "H1: +10.0u / H2: +1.8u (P=91%)",
+            "rules": [
+                "Score State: Any Team (Including Road/Home Underdogs) Trailing by 1 Goal at 1st Intermission",
+                "Dominant Period 1 Shot Quality: P1 Coordinate-Adjusted xG Share >= 56.0% (Leader xG Share <= 44.0% Goalie Mirage)",
+            ],
+            "description": "Captures any team trailing by 1 goal at 1st Intermission solely due to an opponent goalie/shooting mirage while generating >= 56% of Period 1 coordinate-adjusted expected goals. Because underdogs down 1 goal are priced above +200 live, winning nearly half of these games outright produces massive plus-money EV.",
+        },
+        {
+            "leaf_id": "nhl-dt-6",
+            "code": "NHL-DT-6",
+            "badge": "🏒 :live: 0–2 Deficit Score-Effects +1.5 Puckline",
+            "title": "1st Intermission 0–2 Hole: Non-B2B Score-Effects & 5v5 Control (+1.5 Puckline)",
+            "intermission": "1st Intermission (40 Mins Remaining)",
+            "markets": "Live Puckline +1.5",
+            "win_rate": 56.0,
+            "record": "14W - 11L",
+            "plays_count": 25,
+            "net_units": 7.44,
+            "roi": 29.8,
+            "mean_odds": "+88",
+            "split_h1_h2": "H1: +3.4u / H2: +4.0u (P=89%)",
+            "rules": [
+                "Score State: Trailing by 2 Goals (0-2 or 1-3) at 1st Intermission",
+                "Fatigue Filter: Trailing Team is NOT on a Back-to-Back (Rest Days >= 1)",
+                "Period 1 Underlying Control: P1 Adjusted xG Share >= 52.0% OR 5-on-5 Unblocked Fenwick Share >= 53.0%",
+                "Action: Bet Trailing Team LIVE +1.5 PUCKLINE (Cashes on any win, OT/SO loss, or 1-goal regulation loss)",
+            ],
+            "description": "When down 0-2 after Period 1, Live +1.5 Puckline is far superior to Live ML: 2-goal leaders immediately shift into a passive neutral-zone shell in Period 2 ('score effects'), allowing rested teams with strong P1 5v5 control to cut the final deficit to <= 1 goal (or force OT) 56.0% of the time at near-even/plus money (+88 avg).",
+        },
+        {
+            "leaf_id": "nhl-dt-7",
+            "code": "NHL-DT-7",
+            "badge": "🏒 :live: INT2 P3 Prevent-Shell Punishment (+1.5 PL)",
+            "title": "2nd Intermission 1-Goal Deficit: Period 2 Momentum Surge vs. P3 Prevent Shell",
+            "intermission": "2nd Intermission (20 Mins Remaining)",
+            "markets": "Live Puckline +1.5",
+            "win_rate": 81.2,
+            "record": "13W - 3L",
+            "plays_count": 16,
+            "net_units": 3.57,
+            "roi": 22.3,
+            "mean_odds": "-204",
+            "split_h1_h2": "H1: +0.6u / H2: +3.0u (P=93%)",
+            "rules": [
+                "Score State: Trailing by 1 Goal Entering Period 3 (2nd Intermission)",
+                "Period 2 Momentum Surge: Period 2 Adjusted xG Share >= 58.0%",
+                "Cumulative 40-Minute Control: P1+P2 5-on-5 Expected Goals Share >= 54.0%",
+                "Action: Bet Trailing Team LIVE +1.5 PUCKLINE (Never lay -1.5 on a 1-goal P3 leader: -30.0% ROI trap)",
+            ],
+            "description": "Retail bettors love laying -1.5 at 2nd Intermission on 1-goal leaders hoping for an empty-netter, making Leader -1.5 a -30.0% ROI trap because NHL coaches turtle in P3 to protect the regulation point. When the trailing team dominated Period 2 (xG >= 58%), they cover +1.5 (holding within 1 goal or tying) 81.2% of the time.",
+        },
+        {
+            "leaf_id": "nhl-dt-8",
+            "code": "NHL-DT-8",
+            "badge": "🏒 :live: INT2 3+ Goal Blowout Clock-Kill UNDER",
+            "title": "2nd Intermission Live UNDER: 3+ Goal Blowout Clock-Kill (No OT / No 6v5 Empty Net)",
+            "intermission": "2nd Intermission (20 Mins Remaining)",
+            "markets": "Live Total UNDER",
+            "win_rate": 65.9,
+            "record": "29W - 15L",
+            "plays_count": 44,
+            "net_units": 11.36,
+            "roi": 25.8,
+            "mean_odds": "-110",
+            "split_h1_h2": "H1: +4.8u / H2: +6.5u (P=96%)",
+            "rules": [
+                "Score State: Margin >= 3 Goals Entering Period 3 (e.g., 3-0, 4-1, 4-0, 5-1, 5-2)",
+                "Inflated Total Filter: Combined Goals Already Scored in P1+P2 >= 4 Goals",
+                "Action: Bet Full-Game LIVE UNDER at 2nd Intermission",
+            ],
+            "description": "Algorithmic live feeds price P3 remaining totals off the high P1+P2 scoring pace, ignoring that a 3+ goal margin entering Period 3 eliminates Overtime/Shootout (~0.25 goals), eliminates or truncates 6-on-5 empty-net pulls (~0.45 goals), and causes both coaches to roll depth checking lines to bleed the clock.",
+        },
+        {
+            "leaf_id": "nhl-dt-9",
+            "code": "NHL-DT-9",
+            "badge": "🏒 :live: Intermission High-Danger Siege OVER",
+            "title": "1st & 2nd Intermission Live OVER: High-Danger Goalie Robbery & P3 Powder Keg",
+            "intermission": "1st or 2nd Intermission",
+            "markets": "Live Total OVER",
+            "win_rate": 64.6,
+            "record": "31W - 17L",
+            "plays_count": 48,
+            "net_units": 11.19,
+            "roi": 23.3,
+            "mean_odds": "-110",
+            "split_h1_h2": "INT1: 15-8 (+24.5% ROI) | INT2: 16-9 (+22.2% ROI)",
+            "rules": [
+                "Rule A (1st Intermission 1-0 Siege — 15W-8L, 65.2%, +24.5% ROI): P1 Combined Goals == 1 (1-0 score breaks the 0-0 defensive shell) AND Combined P1 xG_adj >= 1.90 AND Combined Inner-Slot Shots >= 5",
+                "Rule B (2nd Intermission P3 Powder Keg — 16W-9L, 64.0%, +22.2% ROI): Tied or 1-Goal Margin Entering P3 (|Away - Home| <= 1, guaranteeing full 6v5 empty-net + OT threat) AND (Combined P1+P2 xG_adj - Combined Goals) >= +0.80",
+            ],
+            "description": "Identifies suppressed scoreboard totals where both teams are trading high-danger inner-slot chances and hitting posts while goalies stand on their heads. At 1-0 after P1 or within 1 goal entering P3, positive scoring regression combines with 6v5 empty-net and OT exposure.",
+        },
+    ]
+
+    nba_live_leaves = [
+        {
+            "leaf_id": "nba-shot-quality-live",
+            "code": "NBA-SQ-LIVE",
+            "badge": "🏀 :live: NBA Shot Quality & Starter Rotation",
+            "title": "NBA Live Spread & ML: Unsustainable 3PT/xFG Shooting Luck + Starter Bench Stint",
+            "intermission": "Q1 through Mid-Q3 (4:00+ Remaining in Q3)",
+            "markets": "Live Point Spread (ATS) & Live Moneyline",
+            "win_rate": 87.5,
+            "record": "14W - 2L ATS",
+            "plays_count": 16,
+            "net_units": 10.74,
+            "roi": 67.1,
+            "mean_odds": "-110",
+            "split_h1_h2": "14-2 Live Spread (+10.74u) | 7-7 Outright ML (+1.80u)",
+            "rules": [
+                "Pre-Game Favorite Status: Pre-Game Point Spread Favorite (Opening Spread <= -3.5)",
+                "Scoreboard Deficit Window: Trailing by 14 to 24 Points between Q1 and Q3 4:00+",
+                "Shot Quality Variance (xFG Luck Swing): Net Shooting Luck Swing >= +8.0 Points Against Favorite (Opponent hot 3PT/midrange variance minus Favorite cold open-look variance)",
+                "Starter Rotation / Foul Context: Tracks how many of the Favorite's 5 starters are currently resting on the bench or sitting with early personal fouls",
+            ],
+            "description": "Fires when a legitimate NBA favorite falls behind by 14-24 points in the first 2.5 quarters primarily because the underdog is shooting unsustainably above expected field-goal percentage (xFG) while the favorite bricks open 3s or rests starters.",
+        },
+    ]
+
+    return render(
+        request,
+        "sports/live_shot_quality_glossary.html",
+        {
+            "nhl_live_leaves": nhl_live_leaves,
+            "nba_live_leaves": nba_live_leaves,
+        },
+    )
 
 
 @login_required

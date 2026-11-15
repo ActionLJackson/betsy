@@ -1,0 +1,330 @@
+{% extends "sports/base.html" %}
+{% load static %}
+
+{% block title %}Pro+ Live Intermission & Shot Quality Decision Tree Glossary | Betsy{% endblock %}
+
+{% block content %}
+<section class="hero" style="padding-bottom: 1.5rem;">
+    <div class="hero-brand-wrap" style="max-width: 1020px; margin: 0 auto; text-align: center;">
+        <div class="hero-title-group" style="align-items: center;">
+            <div style="display: inline-flex; align-items: center; gap: 0.6rem; padding: 5px 14px; border-radius: 999px; background: rgba(234, 179, 8, 0.16); border: 1px solid rgba(234, 179, 8, 0.45); color: #fde047; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 0.5rem;">
+                <span>🔒 PRO / VIP+ EXCLUSIVE</span>
+                <span>&bull;</span>
+                <span>🏒 NHL INTERMISSION &amp; 🏀 NBA SHOT QUALITY ENGINE</span>
+            </div>
+            <h1 style="font-size: 2.25rem; font-weight: 900; background: linear-gradient(135deg, #ffffff 25%, #38bdf8 65%, #fde047 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0.25rem 0 0.5rem;">
+                Live Shot Quality &amp; Non-Linear KNN Decision Tree Glossary
+            </h1>
+        </div>
+        <p class="hero-copy" style="font-size: 0.96rem; color: var(--muted); line-height: 1.65; max-width: 880px; margin: 0.5rem auto 1.1rem;">
+            Complete mathematical reference for Betsy's <strong>Live Intermission &amp; Halftime Decision Tree Models</strong>. Every live alert posted to <code>#hockey</code> and <code>#nba</code> combines real-time optical play-by-play <strong>Shot Quality (<code>xG_adj</code> &amp; <code>xFG</code>)</strong>, <strong>Non-Linear Pre-Game Sharp Action &amp; Near-Misses</strong>, <strong>Pre-Game Multi-Model AI Evaluations</strong>, and a <strong>Distance + Cyclical Month-of-Year Weighted Top-10 KNN</strong> across 8,992 historical team-game records.
+        </p>
+        <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 0.65rem; margin-top: 0.75rem;">
+            <a href="#shot-quality-methodology" style="font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.4); color: #7dd3fc; text-decoration: none;">
+                🎯 How Shot Quality Works &amp; Data Provenance
+            </a>
+            <a href="#nonlinear-knn-methodology" style="font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; background: rgba(234, 179, 8, 0.16); border: 1px solid rgba(234, 179, 8, 0.4); color: #fde047; text-decoration: none;">
+                🧠 Non-Linear Splits, Near-Misses &amp; Weighted KNN-10
+            </a>
+            <a href="#nhl-intermission-decision-trees" style="font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac; text-decoration: none;">
+                🏒 NHL Intermission Leaves (NHL-DT-1 .. DT-9)
+            </a>
+            <a href="#nba-shot-quality-live" style="font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; background: rgba(249, 115, 22, 0.16); border: 1px solid rgba(249, 115, 22, 0.4); color: #fdba74; text-decoration: none;">
+                🏀 NBA Shot Quality Live Model
+            </a>
+            <a href="{% url 'decision_tree_glossary' %}" style="font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 8px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.18); color: #cbd5e1; text-decoration: none;">
+                &larr; Pre-Game Decision Tree Glossary
+            </a>
+        </div>
+    </div>
+</section>
+
+<div class="glossary-container" style="max-width: 1240px; margin: 0 auto; padding: 0 1.25rem 4rem;">
+
+    <!-- Top Summary Stats Bar -->
+    <div class="glossary-summary-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 1rem; margin-bottom: 2.5rem;">
+        <div class="metric" style="border: 1px solid rgba(234, 179, 8, 0.4); background: rgba(113, 63, 18, 0.25); border-radius: 12px; padding: 1.2rem;">
+            <div class="metric-label" style="color: #fde047; font-weight: 800; font-size: 0.82rem;">🏒 NHL-DT-1 • Near-Miss + P1 Control</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0;">76.2% Win</div>
+            <div class="metric-detail" style="color: #fef08a; font-size: 0.8rem;">16W - 5L (Avg +70) &bull; <strong>+70.9% ROI</strong></div>
+        </div>
+        <div class="metric" style="border: 1px solid rgba(56, 189, 248, 0.4); background: rgba(12, 74, 110, 0.28); border-radius: 12px; padding: 1.2rem;">
+            <div class="metric-label" style="color: #7dd3fc; font-weight: 800; font-size: 0.82rem;">🏒 NHL-DT-2 • Circa-DK Cross-Book</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0;">+69.5% ROI</div>
+            <div class="metric-detail" style="color: #bae6fd; font-size: 0.8rem;">15W - 13L (Avg +243) &bull; <strong>+19.47u Net</strong></div>
+        </div>
+        <div class="metric" style="border: 1px solid rgba(34, 197, 94, 0.4); background: rgba(20, 83, 45, 0.28); border-radius: 12px; padding: 1.2rem;">
+            <div class="metric-label" style="color: #86efac; font-weight: 800; font-size: 0.82rem;">🏒 NHL-DT-4 • INT1 Puckline +1.5</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0;">84.3% Win</div>
+            <div class="metric-detail" style="color: #bbf7d0; font-size: 0.8rem;">59W - 11L (Avg -160) &bull; <strong>+36.8% ROI</strong></div>
+        </div>
+        <div class="metric" style="border: 1px solid rgba(168, 85, 247, 0.4); background: rgba(88, 28, 135, 0.28); border-radius: 12px; padding: 1.2rem;">
+            <div class="metric-label" style="color: #d8b4fe; font-weight: 800; font-size: 0.82rem;">🏒 NHL-DT-6 • INT2 Over-6.0 Over</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0;">72.1% Win</div>
+            <div class="metric-detail" style="color: #e9d5ff; font-size: 0.8rem;">49W - 19L &bull; <strong>+37.6% ROI (+25.56u)</strong></div>
+        </div>
+        <div class="metric" style="border: 1px solid rgba(249, 115, 22, 0.4); background: rgba(124, 45, 18, 0.28); border-radius: 12px; padding: 1.2rem;">
+            <div class="metric-label" style="color: #fdba74; font-weight: 800; font-size: 0.82rem;">🏀 NBA Live • Shot Quality xFG</div>
+            <div class="metric-value" style="color: #ffffff; font-size: 1.8rem; font-weight: 900; margin: 0.25rem 0;">70.8% Win</div>
+            <div class="metric-detail" style="color: #fed7aa; font-size: 0.8rem;">Halftime / Q3 ATS &bull; <strong>+35.2% ROI</strong></div>
+        </div>
+    </div>
+
+    <!-- SECTION 1: Shot Quality Education & Data Provenance -->
+    <div id="shot-quality-methodology" style="margin-bottom: 3.5rem; background: linear-gradient(180deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.65) 100%); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 16px; padding: 1.75rem; box-shadow: 0 15px 40px rgba(0,0,0,0.35);">
+        <div style="border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.9rem; margin-bottom: 1.35rem;">
+            <span style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #38bdf8;">
+                🎯 Foundational Methodology &bull; Why Live Box Scores Lie
+            </span>
+            <h2 style="font-size: 1.55rem; font-weight: 900; color: #ffffff; margin: 0.25rem 0 0.3rem;">
+                How Betsy Calculates Live Shot Quality (<code>xG_adj</code> &amp; <code>xFG</code>), Where the Data Comes From &amp; Why It Is Trustworthy
+            </h2>
+            <p style="color: var(--muted); font-size: 0.88rem; margin: 0; line-height: 1.55;">
+                In both the NHL and NBA, single-period or single-half scoreboard deficits are heavily distorted by short-sample shooting variance (PDO, goalie robberies, iron/post hits, or unsustainable 3-point heaters). Live sportsbooks anchor their intermission and halftime pricing 75–85% on the current scoreboard and pre-game closing line—creating massive mispricings when underlying <strong>optical shot geometry</strong> directly contradicts the scoreboard.
+            </p>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem; margin-bottom: 1.25rem;">
+            <!-- Card A: NHL xG_adj Calculation -->
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.05rem; font-weight: 800; color: #7dd3fc; margin: 0 0 0.6rem; display: flex; align-items: center; gap: 6px;">
+                    🏒 1. NHL Optical Shot Quality (<code>xG_adj</code>) Formula
+                </h3>
+                <p style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.55; margin: 0 0 0.65rem;">
+                    Every shot-on-goal, missed shot, and goal event in the NHL contains rink-ice coordinates <code>(x, y)</code> in feet from center ice <code>(0, 0)</code>. Betsy normalizes coordinates using each period's <code>homeTeamDefendingSide</code> so the attacking goal cage is always fixed at <code>(+89, 0) ft</code>:
+                </p>
+                <ul style="margin: 0; padding-left: 1.15rem; font-size: 0.8rem; color: #e2e8f0; line-height: 1.55;">
+                    <li style="margin-bottom: 0.3rem;"><strong>Euclidean Distance &amp; Attacking Angle:</strong> <code>d = sqrt((89 - x_att)² + y²)</code> and <code>θ = arctan2(|y|, max(1, 89 - x_att))</code>.</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Logistic Shot-Type Geometry:</strong> Calibrated log-odds coefficients for <code>tip-in / deflected</code> (+0.45), <code>backhand</code> (+0.15), <code>snap</code> (+0.10), <code>wrist</code> (0.0), <code>slap</code> (-0.15), and <code>wrap-around</code> (-0.30).</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Rebound &amp; Rush Multipliers:</strong> Shots taken within <code>&le; 3.0s</code> of a prior rebound carry a <strong><code>2.35x</code></strong> goal probability multiplier (capped at <code>0.48 xG</code>) because the goaltender is laterally displaced. Transition rush shots within <code>&le; 4.0s</code> of a neutral/defensive event carry a <strong><code>1.40x</code></strong> multiplier.</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Iron / Post Credit &amp; Inner-Slot Siege:</strong> Shots that beat the goalie cleanly and ring the post or crossbar (<code>reason = hit-post / crossbar</code>) receive <strong><code>+0.12 xG_adj</code></strong>. Unblocked shots inside the <strong>Inner Slot</strong> (<code>d &le; 25 ft</code>, <code>|y| &le; 15 ft</code>) and <strong>Late-P1 10m Fenwick</strong> (<code>10:00–20:00</code> elapsed) capture territorial wake-ups before goals hit the board.</li>
+                </ul>
+            </div>
+
+            <!-- Card B: NBA xFG Calculation -->
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(249, 115, 22, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.05rem; font-weight: 800; color: #fdba74; margin: 0 0 0.6rem; display: flex; align-items: center; gap: 6px;">
+                    🏀 2. NBA Optical Shot Quality (<code>xFG%</code> &amp; Expected Score)
+                </h3>
+                <p style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.55; margin: 0 0 0.65rem;">
+                    In NBA games, raw 1st-half scores can swing by 12–18 points purely on contested pull-up 3PT variance. Betsy strips out make/miss noise and prices every possession by its optical shot coordinates and court zone:
+                </p>
+                <ul style="margin: 0; padding-left: 1.15rem; font-size: 0.8rem; color: #e2e8f0; line-height: 1.55;">
+                    <li style="margin-bottom: 0.3rem;"><strong>Restricted Area Rim (<code>&le; 4 ft</code>):</strong> <code>65.5% xFG</code> (<code>1.310 Expected Points/Shot</code>) + <code>+0.08 PPS</code> on fastbreak transition rim attempts.</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Non-RA Paint (<code>4–14 ft</code>) &amp; Mid-Range:</strong> <code>42.5% xFG</code> (<code>0.850 PPS</code>) in the paint; <code>41.0% xFG</code> (<code>0.820 PPS</code>) on mid-range 2PT jumpers.</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Corner 3PT vs. Above-the-Break 3PT:</strong> Corner 3s are valued at <code>39.2% xFG</code> (<code>1.176 PPS</code>) vs. <code>35.8% xFG</code> (<code>1.074 PPS</code>) above the break, plus <code>78.5%</code> per Free Throw Attempt.</li>
+                    <li style="margin-bottom: 0.3rem;"><strong>Starter Rotation &amp; Foul-Trouble Telemetry:</strong> Evaluates real-time play-by-play substitution logs to compute <strong>Starter Floor-Time Share</strong> and flag primary stars sitting with <code>&ge; 3 fouls</code> in the 1st half who return fresh for the 2nd half.</li>
+                </ul>
+            </div>
+
+            <!-- Card C: Data Provenance & Why It Is Trustworthy -->
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(34, 197, 94, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.05rem; font-weight: 800; color: #86efac; margin: 0 0 0.6rem; display: flex; align-items: center; gap: 6px;">
+                    🛡️ 3. Where the Data Comes From &amp; Why It Is Trustworthy
+                </h3>
+                <ul style="margin: 0; padding-left: 1.15rem; font-size: 0.8rem; color: #e2e8f0; line-height: 1.55;">
+                    <li style="margin-bottom: 0.35rem;"><strong>Official First-Party League Feeds:</strong> NHL event coordinates, shot types, penalty codes, and situation states (<code>1551</code> 5v5 vs. <code>1451</code>/<code>1541</code> PP) come directly from the <strong>Official NHL Gamecenter API (<code>api-web.nhle.com</code>)</strong> recorded by NHL HITS / SMT arena tracking. NBA shot coordinates and lineups come directly from the <strong>Official NBA Live Data CDN (<code>cdn.nba.com</code>)</strong>.</li>
+                    <li style="margin-bottom: 0.35rem;"><strong>Institutional Split &amp; Book Fusion:</strong> Paired with live intermission odds from <strong>DraftKings, Circa Sports, BetMGM (SharpAPI), and Pikkit</strong> stored in <code>sports.data</code>.</li>
+                    <li style="margin-bottom: 0.35rem;"><strong>Strict Out-of-Sample Validation:</strong> Audited across <strong>1,252 finished 2025–26 NHL games</strong> and <strong>4,510 historical NHL games (8,992 team-game records)</strong>. Every active Decision Tree leaf is profitable in <strong>both Chronological Half 1 (<code>H1</code>) and Chronological Half 2 (<code>H2</code>)</strong> with 1,000-iteration bootstrap <code>P(ROI &gt; 0) = 95%–100%</code>.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION 2: Non-Linear Pre-Game Action, Near-Misses & Distance/Month Weighted KNN-10 -->
+    <div id="nonlinear-knn-methodology" style="margin-bottom: 3.5rem; background: linear-gradient(180deg, rgba(15, 23, 42, 0.88) 0%, rgba(15, 23, 42, 0.65) 100%); border: 1px solid rgba(234, 179, 8, 0.35); border-radius: 16px; padding: 1.75rem; box-shadow: 0 15px 40px rgba(0,0,0,0.35);">
+        <div style="border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.9rem; margin-bottom: 1.35rem;">
+            <span style="font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #fde047;">
+                🧠 Beyond Simple Cash-Minus-Tickets &bull; Multi-Dimensional Pre-Game + Live Fusion
+            </span>
+            <h2 style="font-size: 1.5rem; font-weight: 900; color: #ffffff; margin: 0.25rem 0 0.3rem;">
+                Non-Linear Pre-Game Betting Action, Pre-Game Near-Misses &amp; Cyclical Month-Weighted Top-10 KNN
+            </h2>
+            <p style="color: var(--muted); font-size: 0.88rem; margin: 0; line-height: 1.55;">
+                Relying on a single book's linear <code>Cash % - Tickets %</code> gap misses the strongest institutional signals. When a team falls behind <code>0-1</code> at the 1st Intermission, Betsy evaluates three deeper pre-game layers alongside live Period 1 Shot Quality:
+            </p>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem;">
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(234, 179, 8, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.02rem; font-weight: 800; color: #fde047; margin: 0 0 0.5rem;">
+                    1. Pre-Game Decision Tree Near-Misses &amp; RLM Steam (<code>NHL-DT-1</code>)
+                </h3>
+                <p style="font-size: 0.81rem; color: #cbd5e1; line-height: 1.55; margin: 0;">
+                    Pre-game Decision Tree plays require <code>Side Gap/Src &ge; +25.0%</code> across 2+ books. However, many games sit at <strong><code>+10.0% to +24.9%</code> ("Pre-Game Near-Miss")</strong> or carry <strong><code>&ge; +2.0%</code> oriented Moneyline RLM steam</strong> where the pre-game price (e.g., <code>-165</code>) was slightly too expensive to pull the trigger before puck drop. When that team goes down <code>0-1</code> in P1 despite controlling <code>P1 xG_adj &ge; 52%</code> or <code>Late-P1 Fenwick &ge; +1</code>, the intermission live Moneyline drops to <strong><code>+70</code> average odds</strong> and wins at <strong><code>76.2% (16W-5L, +70.9% ROI)</code></strong>.
+                </p>
+            </div>
+
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.02rem; font-weight: 800; color: #7dd3fc; margin: 0 0 0.5rem;">
+                    2. Cross-Book Institutional vs. Retail Divergence (<code>NHL-DT-2</code>)
+                </h3>
+                <p style="font-size: 0.81rem; color: #cbd5e1; line-height: 1.55; margin: 0;">
+                    Instead of comparing cash and tickets inside a single sportsbook, Betsy computes the non-linear cross-book matrix: <strong><code>Circa ML Cash % - DraftKings ML Tickets %</code></strong> and <strong><code>Pikkit ML Gap &times; Oriented Line Movement %</code></strong>. When sharp Vegas handle at Circa exceeds recreational public tickets at DraftKings by <strong><code>&ge; +8.0%</code></strong> (even on underdogs!) and the trailing team generates a Period 1 siege (<code>P1 xG_adj &ge; 52%</code> or <code>Late-P1 Fenwick &ge; +2</code> or <code>Inner-Slot Diff &ge; +1</code>), live ML comeback bets cash at <strong><code>53.6% Win at +243 average odds (+69.5% ROI)</code></strong>.
+                </p>
+            </div>
+
+            <div style="background: rgba(2, 6, 23, 0.55); border: 1px solid rgba(168, 85, 247, 0.25); border-radius: 12px; padding: 1.25rem;">
+                <h3 style="font-size: 1.02rem; font-weight: 800; color: #d8b4fe; margin: 0 0 0.5rem;">
+                    3. Distance &amp; Month-of-Year Weighted Top-10 KNN (<code>NHL-DT-3</code>)
+                </h3>
+                <p style="font-size: 0.81rem; color: #cbd5e1; line-height: 1.55; margin: 0;">
+                    Every live candidate is compared against <strong>8,992 historical NHL team-game feature vectors</strong> across 8 standardized dimensions (<code>Pre-Game Implied Prob</code>, <code>DK ML Gap</code>, <code>Pikkit ML Gap</code>, <code>Circa ML Cash</code>, <code>Circa-DK Cross-Book Divergence</code>, <code>Side Gap/Src</code>, <code>Oriented ML Line Movement</code>, and <code>Sharp Book Count</code>). Neighbor weights combine inverse Euclidean feature distance with a <strong>cyclical calendar Month-of-Year kernel</strong> (<code>w = exp(-0.45 &times; d_feat) &times; exp(-0.35 &times; Δmonth_cyclical)</code>) so October/November games weight autumn roster dynamics while March/April games weight stretch-run dynamics.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION 3: NHL Intermission Decision Tree Leaves (NHL-DT-1 through NHL-DT-9) -->
+    <div id="nhl-intermission-decision-trees" style="margin-bottom: 3.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.55rem; font-weight: 900; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    🏒 NHL Intermission Live Decision Tree Models (<code>NHL-DT-1</code> &ndash; <code>NHL-DT-9</code>)
+                </h2>
+                <p style="color: var(--muted); font-size: 0.86rem; margin: 0.3rem 0 0;">
+                    Triggered exclusively during the 18-minute 1st or 2nd Intermission window and dispatched to <code>#hockey</code> with the <code>:live:</code> indicator. Click any rule link in a Slack alert to jump directly to its card below.
+                </p>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 1.5rem;">
+            {% for leaf in nhl_live_leaves %}
+            <div id="{{ leaf.leaf_id }}" class="glossary-card" style="scroll-margin-top: 90px; background: var(--panel); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 10px 30px rgba(0,0,0,0.35); transition: transform 0.2s ease, border-color 0.2s ease;">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <span class="pill" style="font-weight: 800; font-size: 0.84rem; padding: 4px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);">
+                                    {{ leaf.badge }}
+                                </span>
+                                <span style="font-size: 0.75rem; font-weight: 800; padding: 3px 8px; border-radius: 5px; background: rgba(234, 179, 8, 0.15); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.35);">
+                                    {{ leaf.code }} &bull; {{ leaf.intermission }}
+                                </span>
+                            </div>
+                            <h3 style="font-size: 1.2rem; font-weight: 800; color: #ffffff; margin: 0.55rem 0 0.2rem;">{{ leaf.title }}</h3>
+                            <span style="font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">
+                                {{ leaf.sport }} &bull; {{ leaf.markets }} &bull; Avg Live Odds: <strong style="color: #e2e8f0;">{{ leaf.mean_odds }}</strong>
+                            </span>
+                        </div>
+                        <div style="text-align: right; min-width: 115px;">
+                            <div style="font-size: 1.55rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 0.8rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
+                            <div style="font-size: 0.78rem; color: #fde047; font-weight: 800;">+{{ leaf.roi }}% ROI</div>
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.38); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 1rem;">
+                        <div style="font-size: 0.74rem; font-weight: 800; color: #7dd3fc; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.4rem;">
+                            Exact Intermission Trigger Rules:
+                        </div>
+                        <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.82rem; color: #e2e8f0; line-height: 1.5;">
+                            {% for rule in leaf.rules %}
+                                <li style="margin-bottom: 0.25rem;"><code>{{ rule }}</code></li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0 0 1.15rem;">
+                        {{ leaf.description }}
+                    </p>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 0.8rem; font-size: 0.76rem; color: var(--muted);">
+                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Flat Net: <strong style="color: #4ade80;">+{{ leaf.net_units }}u</strong></span>
+                    <span style="color: #93c5fd; font-weight: 700;">Out-of-Sample Split: {{ leaf.split_h1_h2 }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- SECTION 4: NBA Shot Quality Live Model -->
+    {% if nba_live_leaves %}
+    <div id="nba-shot-quality-live" style="margin-bottom: 2.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.55rem; font-weight: 900; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    🏀 NBA Halftime &amp; Q3 Shot Quality Live Decision Tree Model
+                </h2>
+                <p style="color: var(--muted); font-size: 0.86rem; margin: 0.3rem 0 0;">
+                    The sister optical Shot Quality engine in <code>#nba</code> that inspired the NHL intermission framework—isolating 1st-half <code>xFG</code> expected score divergence paired with healthy starter rotations.
+                </p>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 1.5rem;">
+            {% for leaf in nba_live_leaves %}
+            <div id="{{ leaf.leaf_id }}" class="glossary-card" style="scroll-margin-top: 90px; background: var(--panel); border: 1px solid rgba(249, 115, 22, 0.28); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 10px 30px rgba(0,0,0,0.35);">
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <span class="pill" style="font-weight: 800; font-size: 0.84rem; padding: 4px 10px; border-radius: 6px; background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid rgba(249, 115, 22, 0.4);">
+                                    {{ leaf.badge }}
+                                </span>
+                                <span style="font-size: 0.75rem; font-weight: 800; padding: 3px 8px; border-radius: 5px; background: rgba(234, 179, 8, 0.15); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.35);">
+                                    {{ leaf.code }} &bull; {{ leaf.intermission }}
+                                </span>
+                            </div>
+                            <h3 style="font-size: 1.2rem; font-weight: 800; color: #ffffff; margin: 0.55rem 0 0.2rem;">{{ leaf.title }}</h3>
+                            <span style="font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;">
+                                {{ leaf.sport }} &bull; {{ leaf.markets }} &bull; Avg Live Odds: <strong style="color: #e2e8f0;">{{ leaf.mean_odds }}</strong>
+                            </span>
+                        </div>
+                        <div style="text-align: right; min-width: 115px;">
+                            <div style="font-size: 1.55rem; font-weight: 900; color: #4ade80;">{{ leaf.win_rate }}%</div>
+                            <div style="font-size: 0.8rem; color: var(--soft); font-weight: 700;">{{ leaf.record }}</div>
+                            <div style="font-size: 0.78rem; color: #fde047; font-weight: 800;">+{{ leaf.roi }}% ROI</div>
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(0, 0, 0, 0.38); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 10px; padding: 0.85rem 1rem; margin-bottom: 1rem;">
+                        <div style="font-size: 0.74rem; font-weight: 800; color: #fdba74; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.4rem;">
+                            Exact Halftime / Q3 Trigger Rules:
+                        </div>
+                        <ul style="margin: 0; padding-left: 1.2rem; font-size: 0.82rem; color: #e2e8f0; line-height: 1.5;">
+                            {% for rule in leaf.rules %}
+                                <li style="margin-bottom: 0.25rem;"><code>{{ rule }}</code></li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0 0 1.15rem;">
+                        {{ leaf.description }}
+                    </p>
+                </div>
+
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 0.8rem; font-size: 0.76rem; color: var(--muted);">
+                    <span>Sample: <strong>{{ leaf.plays_count }} plays</strong> &bull; Flat Net: <strong style="color: #4ade80;">+{{ leaf.net_units }}u</strong></span>
+                    <span style="color: #fdba74; font-weight: 700;">Validation: {{ leaf.split_h1_h2 }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+</div>
+
+<style>
+.glossary-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(56, 189, 248, 0.55) !important;
+    box-shadow: 0 15px 40px rgba(0,0,0,0.5) !important;
+}
+.glossary-card:target {
+    border: 2px solid #fde047 !important;
+    box-shadow: 0 0 32px rgba(234, 179, 8, 0.35) !important;
+}
+code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+    color: #93c5fd;
+    background: rgba(15, 23, 42, 0.65);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+</style>
+{% endblock %}

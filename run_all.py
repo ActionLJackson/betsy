@@ -573,6 +573,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             "log": "betsy_nba_live_scanner.log",
         })
 
+    nhl_live_scanner_script = os.path.join(repo_dir, "betsy_nhl_live_scanner.py")
+    if os.path.exists(nhl_live_scanner_script):
+        nhl_scanner_cmd = [sys.executable, "-u", nhl_live_scanner_script]
+        if dry_run:
+            nhl_scanner_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "NHL Intermission Shot Quality & KNN Live Edge Scanner",
+            "cmd": nhl_scanner_cmd,
+            "log": "betsy_nhl_live_scanner.log",
+        })
+
     # Disabled Tennis Live Scanner posting to #betsy-live per user request
     # tennis_live_scanner_script = os.path.join(repo_dir, "betsy_tennis_live_scanner.py")
 
