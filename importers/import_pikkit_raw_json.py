@@ -273,26 +273,40 @@ def parse_single_pikkit_dict(d):
     is_final = status in ('closed', 'finished', 'final', 'completed')
     is_pregame_status = status in ('open', 'scheduled', 'notstarted', 'not_started', 'pre_match', '')
     pregame_snap = d.get('_pregame_snapshot') if isinstance(d.get('_pregame_snapshot'), dict) else None
-    has_pregame_snapshot = bool(pregame_snap and isinstance(pregame_snap.get('community'), dict))
+    snap_comm = pregame_snap.get('community') if (pregame_snap and isinstance(pregame_snap.get('community'), dict)) else None
+    live_comm = d.get('community') if isinstance(d.get('community'), dict) else {}
+    snap_vol = float((snap_comm or {}).get('total_wagered') or 0)
+    live_vol = float(live_comm.get('total_wagered') or 0)
+    # A preserved _pregame_snapshot is only valid if it captured a substantial portion (>=35%)
+    # of current volume; if an early-day poll only had ~$2k while the game now has ~$200k+,
+    # the pre-kickoff rush was missed and we fall back to the latest community data.
+    has_pregame_snapshot = bool(snap_comm and snap_vol > 0 and (live_vol <= 0 or snap_vol >= 0.35 * live_vol))
     from kickoff_cutoff import is_kicked_off_py
     kicked_off_now = is_kicked_off_py(game_date, status=status, is_final=is_final)
-    is_pregame_splits = bool((is_pregame_status and not kicked_off_now) or has_pregame_snapshot)
 
-    # Community splits — freeze at kickoff (never use live/final in-play handle unless preserved in _pregame_snapshot)
+    # Community splits — use pre-game snapshot when valid; if pre-kickoff was missed completely,
+    # fall back to the latest community splits in the JSON.
     if is_pregame_status and not kicked_off_now:
-        comm = d.get('community') if isinstance(d.get('community'), dict) else {}
+        comm = live_comm
         lm_source_dict = d
+        is_pregame_splits = True
     elif has_pregame_snapshot:
-        comm = pregame_snap['community']
+        comm = snap_comm
         lm_source_dict = {
             'info': info,
             'closing_line': d.get('closing_line') or pregame_snap.get('odds'),
             'odds': pregame_snap.get('odds') or d.get('odds'),
             'line_movement': pregame_snap.get('line_movement') or d.get('line_movement'),
         }
+        is_pregame_splits = True
+    elif live_comm:
+        comm = live_comm
+        lm_source_dict = d
+        is_pregame_splits = True
     else:
         comm = {}
         lm_source_dict = None
+        is_pregame_splits = False
 
     total_wagered = comm.get('total_wagered')
     num_picks = comm.get('num_picks')
@@ -520,20 +534,20 @@ WITH candidate AS (
 )
 UPDATE sports.data AS target
 SET pk_id = COALESCE(target.pk_id, %(pk_id)s),
-    tickets_pk = COALESCE(target.tickets_pk, %(tickets_pk)s),
-    cash_pk = COALESCE(target.cash_pk, %(cash_pk)s),
-    tickets_pk_t = COALESCE(target.tickets_pk_t, %(tickets_pk_t)s),
-    cash_pk_t = COALESCE(target.cash_pk_t, %(cash_pk_t)s),
-    tickets_pk_ml = COALESCE(target.tickets_pk_ml, %(tickets_pk_ml)s),
-    cash_pk_ml = COALESCE(target.cash_pk_ml, %(cash_pk_ml)s),
-    total_wagered_pk = COALESCE(target.total_wagered_pk, %(total_wagered_pk)s),
-    num_bets_pk = COALESCE(target.num_bets_pk, %(num_bets_pk)s),
+    tickets_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(tickets_pk)s, target.tickets_pk) ELSE COALESCE(target.tickets_pk, %(tickets_pk)s) END,
+    cash_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(cash_pk)s, target.cash_pk) ELSE COALESCE(target.cash_pk, %(cash_pk)s) END,
+    tickets_pk_t = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(tickets_pk_t)s, target.tickets_pk_t) ELSE COALESCE(target.tickets_pk_t, %(tickets_pk_t)s) END,
+    cash_pk_t = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(cash_pk_t)s, target.cash_pk_t) ELSE COALESCE(target.cash_pk_t, %(cash_pk_t)s) END,
+    tickets_pk_ml = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(tickets_pk_ml)s, target.tickets_pk_ml) ELSE COALESCE(target.tickets_pk_ml, %(tickets_pk_ml)s) END,
+    cash_pk_ml = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(cash_pk_ml)s, target.cash_pk_ml) ELSE COALESCE(target.cash_pk_ml, %(cash_pk_ml)s) END,
+    total_wagered_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(total_wagered_pk)s, target.total_wagered_pk) ELSE COALESCE(target.total_wagered_pk, %(total_wagered_pk)s) END,
+    num_bets_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(num_bets_pk)s, target.num_bets_pk) ELSE COALESCE(target.num_bets_pk, %(num_bets_pk)s) END,
     close_spread_pk = COALESCE(target.close_spread_pk, %(close_spread_pk)s),
     close_total_pk = COALESCE(target.close_total_pk, %(close_total_pk)s),
     close_ml_pk = COALESCE(target.close_ml_pk, %(close_ml_pk)s),
-    lm_spread_change_pk = COALESCE(target.lm_spread_change_pk, %(lm_spread_change_pk)s),
-    lm_total_change_pk = COALESCE(target.lm_total_change_pk, %(lm_total_change_pk)s),
-    lm_ml_change_pk = COALESCE(target.lm_ml_change_pk, %(lm_ml_change_pk)s),
+    lm_spread_change_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(lm_spread_change_pk)s, target.lm_spread_change_pk) ELSE COALESCE(target.lm_spread_change_pk, %(lm_spread_change_pk)s) END,
+    lm_total_change_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(lm_total_change_pk)s, target.lm_total_change_pk) ELSE COALESCE(target.lm_total_change_pk, %(lm_total_change_pk)s) END,
+    lm_ml_change_pk = CASE WHEN COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(target.total_wagered_pk, 0) THEN COALESCE(%(lm_ml_change_pk)s, target.lm_ml_change_pk) ELSE COALESCE(target.lm_ml_change_pk, %(lm_ml_change_pk)s) END,
     home_score = COALESCE(%(home_score)s, target.home_score),
     away_score = COALESCE(%(away_score)s, target.away_score),
     home_reg_score = COALESCE(%(home_reg_score)s, target.home_reg_score),

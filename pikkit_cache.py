@@ -226,12 +226,18 @@ def _preserve_pregame_fields(new_data: dict, existing_data: Optional[dict]) -> d
         merged["popular_prop_markets"] = existing_data["popular_prop_markets"]
 
     # 2. If incoming data is live/final, preserve the pre-game snapshot intact
+    #    (unless the old pre-game snapshot was an early-day stub with <35% of current volume)
     if not new_is_pregame:
         if old_is_pregame:
+            old_comm = existing_data.get("community") if isinstance(existing_data.get("community"), dict) else {}
+            new_comm = merged.get("community") if isinstance(merged.get("community"), dict) else {}
+            old_vol = float(old_comm.get("total_wagered") or 0)
+            new_vol = float(new_comm.get("total_wagered") or 0)
+            keep_old_comm = bool(old_comm and old_vol > 0 and (new_vol <= 0 or old_vol >= 0.35 * new_vol))
             merged["_pregame_snapshot"] = {
                 "status": old_status or "not_started",
-                "community": existing_data.get("community"),
-                "line_movement": existing_data.get("line_movement"),
+                "community": existing_data.get("community") if keep_old_comm else None,
+                "line_movement": existing_data.get("line_movement") if keep_old_comm else merged.get("line_movement"),
                 "odds": existing_data.get("odds"),
                 "popular_prop_markets": existing_data.get("popular_prop_markets"),
                 "popular_picks": existing_data.get("popular_picks"),

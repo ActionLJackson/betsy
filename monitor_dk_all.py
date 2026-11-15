@@ -10,6 +10,7 @@ import os
 import gzip
 
 from dk_splits_db import ensure_dk_line_columns, parse_vsin_section_date, upsert_dk_game, extract_dk_home_lines
+from nhl_team_map import normalize_nhl_team
 
 try:
    conn = psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'")
@@ -222,8 +223,8 @@ for container in all_sports_containers:
                     away_team = translate_team_name_to_code(away_team)
                     home_team = translate_team_name_to_code(home_team)
                 elif sport_id == "NHL":
-                    away_team = away_team.split()[0]
-                    home_team = home_team.split()[0]
+                    away_team = normalize_nhl_team(away_team)
+                    home_team = normalize_nhl_team(home_team)
                 else:
                     away_team = translate_team_name(away_team, TEAM_NAME_MAPPING)
                     home_team = translate_team_name(home_team, TEAM_NAME_MAPPING)

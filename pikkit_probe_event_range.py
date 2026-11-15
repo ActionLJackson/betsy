@@ -25,6 +25,20 @@ from kickoff_cutoff import freeze_split_col_sql
 
 _PK_PROBE_PREGAME = "%(is_pregame_splits)s IS TRUE"
 
+
+def _pk_split_col_sql(col_name: str, param_expr: str) -> str:
+    return (
+        f"CASE "
+        f"WHEN %(is_pregame_splits)s IS TRUE AND ("
+        f"  {col_name} IS NULL "
+        f"  OR total_wagered_pk IS NULL "
+        f"  OR COALESCE(%(total_wagered_pk)s, 0) >= COALESCE(total_wagered_pk, 0)"
+        f") THEN COALESCE({param_expr}, {col_name}) "
+        f"WHEN %(is_pregame_splits)s IS TRUE THEN COALESCE({col_name}, {param_expr}) "
+        f"ELSE {col_name} END"
+    )
+
+
 UPDATE_TARGET_GAME_SQL = f"""
 UPDATE sports.data
 SET pk_id = %(pk_id)s,
@@ -35,21 +49,20 @@ SET pk_id = %(pk_id)s,
     start_time_confirmed = CASE 
         WHEN %(game_date)s IS NOT NULL AND %(game_date)s::time != '00:00:00' 
         THEN TRUE ELSE start_time_confirmed END,
-    -- STRICT T-0 FREEZE: Pre-game Pikkit handle/tickets/LM freeze once kickoff passes
-    tickets_pk = {freeze_split_col_sql("tickets_pk", "%(tickets_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    cash_pk = {freeze_split_col_sql("cash_pk", "%(cash_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    tickets_pk_t = {freeze_split_col_sql("tickets_pk_t", "%(tickets_pk_t)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    cash_pk_t = {freeze_split_col_sql("cash_pk_t", "%(cash_pk_t)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    tickets_pk_ml = {freeze_split_col_sql("tickets_pk_ml", "%(tickets_pk_ml)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    cash_pk_ml = {freeze_split_col_sql("cash_pk_ml", "%(cash_pk_ml)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    total_wagered_pk = {freeze_split_col_sql("total_wagered_pk", "%(total_wagered_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    num_bets_pk = {freeze_split_col_sql("num_bets_pk", "%(num_bets_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
+    tickets_pk = {_pk_split_col_sql("tickets_pk", "%(tickets_pk)s")},
+    cash_pk = {_pk_split_col_sql("cash_pk", "%(cash_pk)s")},
+    tickets_pk_t = {_pk_split_col_sql("tickets_pk_t", "%(tickets_pk_t)s")},
+    cash_pk_t = {_pk_split_col_sql("cash_pk_t", "%(cash_pk_t)s")},
+    tickets_pk_ml = {_pk_split_col_sql("tickets_pk_ml", "%(tickets_pk_ml)s")},
+    cash_pk_ml = {_pk_split_col_sql("cash_pk_ml", "%(cash_pk_ml)s")},
+    total_wagered_pk = {_pk_split_col_sql("total_wagered_pk", "%(total_wagered_pk)s")},
+    num_bets_pk = {_pk_split_col_sql("num_bets_pk", "%(num_bets_pk)s")},
     close_spread_pk = COALESCE(%(close_spread_pk)s, close_spread_pk),
     close_total_pk = COALESCE(%(close_total_pk)s, close_total_pk),
     close_ml_pk = COALESCE(NULLIF(%(close_ml_pk)s, 0), close_ml_pk),
-    lm_spread_change_pk = {freeze_split_col_sql("lm_spread_change_pk", "%(lm_spread_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    lm_total_change_pk = {freeze_split_col_sql("lm_total_change_pk", "%(lm_total_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)},
-    lm_ml_change_pk = {freeze_split_col_sql("lm_ml_change_pk", "%(lm_ml_change_pk)s", alias="", new_date_expr="%(game_date)s", pregame_cond=_PK_PROBE_PREGAME, archive_backfill_cond=_PK_PROBE_PREGAME)}
+    lm_spread_change_pk = {_pk_split_col_sql("lm_spread_change_pk", "%(lm_spread_change_pk)s")},
+    lm_total_change_pk = {_pk_split_col_sql("lm_total_change_pk", "%(lm_total_change_pk)s")},
+    lm_ml_change_pk = {_pk_split_col_sql("lm_ml_change_pk", "%(lm_ml_change_pk)s")}
 WHERE id = %(target_id)s;
 """
 

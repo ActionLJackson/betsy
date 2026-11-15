@@ -41,7 +41,8 @@ TEAM_NAME_MAPPING = {
     'Southern Miss': 'Southern Mississippi', 'UConn': 'Connecticut', 'UMass': 'Massachusetts',
     'UTSA': 'UT San Antonio', 'LIU': 'Long Island University', 'SE Louisiana': 'Southeastern Louisiana',
     'UTEP': 'UT El Paso', 'LSU': 'Louisiana State', 'USC': 'Southern California',
-    'SMU': 'Southern Methodist', 'BYU': 'Brigham Young', 'Albany NY': 'Albany', 'Ole Miss': 'Mississippi'
+    'SMU': 'Southern Methodist', 'BYU': 'Brigham Young', 'Albany NY': 'Albany', 'Ole Miss': 'Mississippi',
+    'BIA MESQUITA': 'Beatriz Mesquita', 'ALATENGHEILI': 'Heili Alateng', 'CHARLES RADTKE': 'Charlie Radtke'
 }
 
 def translate_team_name(name, mapping):
