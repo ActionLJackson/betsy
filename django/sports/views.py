@@ -1529,9 +1529,41 @@ def props_board(request):
     except Exception:
         pass
 
-    selected_tab = (request.GET.get("tab") or "active").lower().strip()
-    if selected_tab not in ("active", "completed", "pikkit_markets"):
-        selected_tab = "active"
+    # Handle Column 6 User Submitted / AI Write-Up Check POST submission
+    if request.method == "POST" and request.POST.get("action") == "submit_user_pa":
+        sub_pick_text = (request.POST.get("pick_text") or "").strip()
+        sub_sport = (request.POST.get("sport") or "NBA").strip().upper()
+        sub_type = (request.POST.get("sub_type") or "User Submitted").strip()
+        sub_game_id_raw = (request.POST.get("sports_data_id") or "").strip()
+        sub_sd_id = int(sub_game_id_raw) if sub_game_id_raw.isdigit() else None
+        if sub_pick_text:
+            try:
+                from .vsin import pick_mid
+                expert_tag = "AI Write-Up Check" if "ai" in sub_type.lower() or "write" in sub_type.lower() else f"User ({request.user.username})"
+                new_mid = pick_mid(str(sub_sd_id or "user_pa"), expert_tag, sub_pick_text)
+                with connection.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO temp.picks (mid, vsingameid, sports_data_id, sport, expert_name, pick_text, prop, prop_source, created_at, modified_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, TRUE, 'user_ai', NOW(), NOW())
+                        ON CONFLICT (mid) DO UPDATE SET
+                            pick_text = EXCLUDED.pick_text,
+                            sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
+                            sport = EXCLUDED.sport,
+                            prop = TRUE,
+                            prop_source = 'user_ai',
+                            modified_at = NOW();
+                        """,
+                        (new_mid, f"USER_{new_mid}", sub_sd_id, sub_sport, expert_tag, sub_pick_text),
+                    )
+                messages.success(request, f"Added '{sub_pick_text}' to Column 6 (User / AI Write-Up Check). Click '⚡ Run OAI+Claude' on the card to grade it!")
+            except Exception as post_exc:
+                messages.error(request, f"Could not save submission: {post_exc}")
+        return redirect("props_board")
+
+    selected_tab = (request.GET.get("tab") or "columns").lower().strip()
+    if selected_tab not in ("columns", "active", "completed", "pikkit_markets"):
+        selected_tab = "columns"
 
     selected_source = (request.GET.get("source") or "ALL").lower().strip()
     selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
@@ -1600,27 +1632,56 @@ def props_board(request):
             pass
 
     merged = merge_vsin_picks(prop_md_rows, db_rows, games_map=games_map)
-    ALLOWED_PROP_SOURCES = {"vsin", "jd", "chao", "dk_diff", "pikkit_fade"}
+    ALLOWED_PROP_SOURCES = {"vsin", "jd", "chao", "dk_diff", "pikkit_fade", "user_ai"}
     curated_props = [
         r for r in merged
         if r.get("is_prop") and not r.get("is_future") and (r.get("prop_source") or "vsin") in ALLOWED_PROP_SOURCES
     ]
 
-    # Decorate rows with display badges & OpenAI/Claude labels
+    def _build_board_context_link(sd_id, gm_dict=None, fallback_date=None, fallback_sport=None):
+        if not sd_id:
+            return "", ""
+        gm = gm_dict or games_map.get(sd_id) or {}
+        dt_val = gm.get("date")
+        if hasattr(dt_val, "strftime"):
+            d_iso = dt_val.strftime("%Y-%m-%d")
+        elif isinstance(dt_val, str) and len(dt_val) >= 10:
+            d_iso = dt_val[:10]
+        else:
+            d_iso = fallback_date or today.isoformat()
+        sp = (gm.get("sport") or fallback_sport or "ALL").upper()
+        url = f"/betsy/?date={d_iso}&sport={sp}#game-{sd_id}-desktop"
+        lbl = f"{gm.get('away_team')} @ {gm.get('home_team')}" if gm.get("away_team") and gm.get("home_team") else f"Game #{sd_id}"
+        return url, lbl
+
+    # Decorate rows with display badges, sports.data context links & OpenAI/Claude labels
     for r in curated_props:
         src = r.get("prop_source") or "vsin"
-        if src == "chao":
+        exp_low = (r.get("expert_name") or "").lower()
+        if "user" in exp_low or "write-up" in exp_low or "writeup" in exp_low or src == "user_ai":
+            src = "user_ai"
+            r["prop_source"] = "user_ai"
+            r["source_badge_label"] = "🧠 User / AI Check"
+            r["source_badge_class"] = "src-vsin"
+        elif src == "chao":
             r["source_badge_label"] = "🩺 Dr. Chao"
             r["source_badge_class"] = "src-chao"
         elif src in ("dk_diff", "pikkit_fade"):
-            r["source_badge_label"] = "💎 DK High-Diff"
+            r["source_badge_label"] = "💎 Golden / DK Diff"
             r["source_badge_class"] = "src-dk"
-        elif src == "jd":
-            r["source_badge_label"] = "🏒 VSiN (J.D.)"
+        elif src == "jd" or "jake han" in exp_low or "jonathan davis" in exp_low:
+            src = "jd"
+            r["prop_source"] = "jd"
+            r["source_badge_label"] = "🏒 NHL Capper"
             r["source_badge_class"] = "src-vsin"
         else:
             r["source_badge_label"] = "⚡ VSiN Capper"
             r["source_badge_class"] = "src-vsin"
+
+        sd_id = r.get("sports_data_id")
+        ctx_url, ctx_lbl = _build_board_context_link(sd_id, fallback_date=r.get("event_date"), fallback_sport=r.get("sport"))
+        r["board_context_url"] = ctx_url
+        r["board_context_label"] = ctx_lbl
 
         r["openai_label"] = score_label(r.get("score_openai"))
         r["claude_label"] = score_label(r.get("score_claude"))
@@ -1810,8 +1871,368 @@ def props_board(request):
         gm = games_map[game_id_int]
         filtered_game_label = f"{gm.get('away_team')} @ {gm.get('home_team')}"
 
+    # Build the 6 Distinct Columns for P & A (Props & Alts)
+    # Use active rows by default unless completed tab is selected
+    pa_base_rows = [
+        r for r in rows
+        if (selected_tab == "completed" or (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"})
+    ]
+
+    # Column 1: Dr. Chao (Injury & Medical Player Props)
+    col_chao = [r for r in pa_base_rows if r.get("prop_source") == "chao"]
+
+    # Column 2: VSiN Props & Alts (excluding NHL J.D. / Jake Han which live in Column 5)
+    col_vsin = [
+        r for r in pa_base_rows
+        if r.get("prop_source") == "vsin"
+        and "jake han" not in (r.get("expert_name") or "").lower()
+        and "jonathan davis" not in (r.get("expert_name") or "").lower()
+    ]
+
+    # Column 3: Golden Props (Fading Pikkit Public + Goldmine Snipers + DK High-Diff)
+    col_goldmine = []
+    seen_gm_texts = set()
+    try:
+        with connection.cursor() as cur:
+            gm_where = ["created_at >= NOW() - INTERVAL '7 days'"]
+            gm_params = []
+            if game_id_int is not None:
+                gm_where.append("sports_data_id = %s")
+                gm_params.append(game_id_int)
+            if selected_sport != "ALL":
+                gm_where.append("UPPER(sport) = %s")
+                gm_params.append(selected_sport)
+            cur.execute(
+                f"""
+                SELECT g.alert_key, g.sports_data_id, g.sport, g.signal_type, g.pick_text,
+                       g.ai_50_50_score, g.crowd_over_pct, g.crowd_picks, g.created_at,
+                       d.away_team, d.home_team, d.date
+                FROM sports.goldmine_props_alerts g
+                LEFT JOIN sports.data d ON d.id = g.sports_data_id
+                WHERE {' AND '.join(gm_where)}
+                ORDER BY COALESCE(g.ai_50_50_score, 0) DESC, g.created_at DESC
+                LIMIT 60;
+                """,
+                gm_params,
+            )
+            for gr in cur.fetchall():
+                sd_id = gr[1]
+                pt = gr[4] or ""
+                dt_obj = gr[11]
+                d_iso = dt_obj.strftime("%Y-%m-%d") if hasattr(dt_obj, "strftime") else today.isoformat()
+                t_lbl = dt_obj.strftime("%I:%M %p ET").lstrip("0") if hasattr(dt_obj, "strftime") else ""
+                matchup_lbl = f"{gr[9]} @ {gr[10]}" if (gr[9] and gr[10]) else ""
+                ctx_url = f"/betsy/?date={d_iso}&sport={(gr[2] or 'ALL').upper()}#game-{sd_id}-desktop" if sd_id else ""
+                over_pct = float(gr[6]) if gr[6] is not None else None
+                under_pct = round(100.0 - over_pct, 1) if over_pct is not None else None
+                s50_val = float(gr[5]) if gr[5] is not None else None
+                seen_gm_texts.add(pt.strip().lower()[:60])
+                col_goldmine.append({
+                    "sport": (gr[2] or "PROP").upper(),
+                    "event_date": d_iso,
+                    "event_time": t_lbl,
+                    "matchup_label": matchup_lbl,
+                    "expert_name": "Pikkit Public Fade" if gr[3] == "CROWD_MEGA_FADE" else ("Goldmine Sniper" if gr[3] == "GOLDMINE_SNIPER" else "DK High-Diff"),
+                    "source_badge_label": f"🔥 {gr[3]}",
+                    "source_badge_class": "src-dk",
+                    "clean_pick_text": pt,
+                    "pick_text": pt,
+                    "prop_direction": "UNDER" if "under" in pt.lower() else ("OVER" if "over" in pt.lower() else ""),
+                    "pk_over_pct": over_pct,
+                    "pk_under_pct": under_pct,
+                    "pk_total_picks": gr[7] or 0,
+                    "score_50_50": s50_val,
+                    "score_50_50_label": score_label(s50_val),
+                    "is_goldmine_sniper": True,
+                    "sports_data_id": sd_id,
+                    "board_context_url": ctx_url,
+                    "board_context_label": matchup_lbl or (f"Game #{sd_id}" if sd_id else ""),
+                })
+    except Exception:
+        pass
+
+    for r in pa_base_rows:
+        if r.get("is_goldmine_sniper") or r.get("prop_source") in ("dk_diff", "pikkit_fade"):
+            pt_key = (r.get("clean_pick_text") or r.get("pick_text") or "").strip().lower()[:60]
+            if pt_key not in seen_gm_texts:
+                seen_gm_texts.add(pt_key)
+                col_goldmine.append(r)
+
+    # Column 4: NBA Live Bets (Spread Only) — 14-2 (87.5%) Shot-Quality Live Spread Engine
+    col_nba_live = []
+    try:
+        with connection.cursor() as cur:
+            nba_where = ["UPPER(l.sport) = 'NBA'", "l.alerted_at >= NOW() - INTERVAL '14 days'"]
+            nba_params = []
+            if game_id_int is not None:
+                nba_where.append("l.game_id = %s")
+                nba_params.append(game_id_int)
+            cur.execute(
+                f"""
+                SELECT l.game_id, l.away_team, l.home_team, l.fav_team, l.details, l.alerted_at,
+                       d.date, d.status, d.is_final, d.away_score, d.home_score,
+                       d.line_spread_dk, d.live_spread, d.cover
+                FROM sports.live_opportunity_alerts l
+                LEFT JOIN sports.data d ON d.id = l.game_id
+                WHERE {' AND '.join(nba_where)}
+                ORDER BY l.alerted_at DESC
+                LIMIT 30;
+                """,
+                nba_params,
+            )
+            for nr in cur.fetchall():
+                gid = nr[0]
+                dt_obj = nr[6] or nr[5]
+                d_iso = dt_obj.strftime("%Y-%m-%d") if hasattr(dt_obj, "strftime") else today.isoformat()
+                t_lbl = dt_obj.strftime("%I:%M %p ET").lstrip("0") if hasattr(dt_obj, "strftime") else ""
+                matchup_lbl = f"{nr[1]} @ {nr[2]}"
+                ctx_url = f"/betsy/?date={d_iso}&sport=NBA#game-{gid}-desktop" if gid else ""
+                score_str = f"{int(nr[9])}-{int(nr[10])}" if (nr[9] is not None and nr[10] is not None) else ""
+                raw_det = (nr[4] or "").strip()
+                det_lines = [ln.strip() for ln in raw_det.splitlines() if ln.strip()]
+                headline = det_lines[0] if det_lines else "3PT/FT Shot-Quality Variance Deficit"
+                luck_line = next((ln for ln in det_lines if ln.lower().startswith("shooting_luck:") or ln.lower().startswith("live_odds:")), "")
+                summary_txt = f"Live Spread Play: {nr[3] or matchup_lbl} — {headline}" + (f" ({luck_line})" if luck_line else "")
+                col_nba_live.append({
+                    "sport": "NBA",
+                    "event_date": d_iso,
+                    "event_time": t_lbl,
+                    "matchup_label": matchup_lbl,
+                    "fav_team": nr[3] or "",
+                    "badge_label": "🔴 LIVE SHOT-LUCK TRIGGER",
+                    "clean_pick_text": summary_txt,
+                    "pick_text": summary_txt,
+                    "score_str": score_str,
+                    "status": (nr[7] or "").upper(),
+                    "is_final": bool(nr[8]),
+                    "pre_spread": nr[11],
+                    "live_spread": nr[12],
+                    "sports_data_id": gid,
+                    "board_context_url": ctx_url,
+                    "board_context_label": matchup_lbl,
+                })
+
+            # Also include today's active/upcoming NBA games being monitored by the Shot-Quality scanner
+            cur.execute(
+                """
+                SELECT id, away_team, home_team, date, status, is_final,
+                       away_score, home_score, line_spread_dk, live_spread,
+                       tickets_circa, cash_circa, tickets_pk, cash_pk, sharpmush_jc
+                FROM sports.data
+                WHERE UPPER(sport) = 'NBA'
+                  AND date::date >= CURRENT_DATE - INTERVAL '1 day'
+                  AND date::date <= CURRENT_DATE + INTERVAL '1 day'
+                ORDER BY CASE WHEN status IN ('inprogress', 'halftime', 'live') THEN 0 ELSE 1 END, date ASC
+                LIMIT 20;
+                """
+            )
+            seen_nba_gids = {item["sports_data_id"] for item in col_nba_live if item.get("sports_data_id")}
+            for ng in cur.fetchall():
+                gid = ng[0]
+                if gid in seen_nba_gids:
+                    continue
+                if game_id_int is not None and gid != game_id_int:
+                    continue
+                dt_obj = ng[3]
+                d_iso = dt_obj.strftime("%Y-%m-%d") if hasattr(dt_obj, "strftime") else today.isoformat()
+                t_lbl = dt_obj.strftime("%I:%M %p ET").lstrip("0") if hasattr(dt_obj, "strftime") else ""
+                matchup_lbl = f"{ng[1]} @ {ng[2]}"
+                sp_val = ng[8]
+                fav_lbl = f"{ng[2]} ({sp_val:+g})" if (sp_val is not None and float(sp_val) < 0) else (f"{ng[1]} ({-float(sp_val):+g})" if sp_val is not None else matchup_lbl)
+                is_live_now = str(ng[4] or "").lower() in ("inprogress", "halftime", "live")
+                score_str = f"{int(ng[6])}-{int(ng[7])}" if (ng[6] is not None and ng[7] is not None) else ""
+                fdb_val = ng[14]
+                fdb_note = f" · FDB {float(fdb_val):+.0f}%" if fdb_val is not None else ""
+                watch_txt = f"Watch {fav_lbl} Live Spread (Pre: {sp_val if sp_val is not None else '—'}{', Live: ' + str(ng[9]) if ng[9] is not None else ''}{fdb_note}) — Trigger on >=8pt deficit with <=3.5 Expected Shot-Quality Deficit."
+                col_nba_live.append({
+                    "sport": "NBA",
+                    "event_date": d_iso,
+                    "event_time": t_lbl,
+                    "matchup_label": matchup_lbl,
+                    "fav_team": fav_lbl,
+                    "badge_label": "⚡ LIVE MONITOR" if is_live_now else "🎯 SHOT-QUALITY WATCH",
+                    "clean_pick_text": watch_txt,
+                    "pick_text": watch_txt,
+                    "score_str": score_str,
+                    "status": (ng[4] or "UPCOMING").upper(),
+                    "is_final": bool(ng[5]),
+                    "pre_spread": sp_val,
+                    "live_spread": ng[9],
+                    "sports_data_id": gid,
+                    "board_context_url": f"/betsy/?date={d_iso}&sport=NBA#game-{gid}-desktop",
+                    "board_context_label": matchup_lbl,
+                })
+    except Exception:
+        pass
+
+    # Column 5: NHL Niche Props (J.D., Jake Han) & Situational Inter-Period Bets
+    col_nhl_niche = [
+        r for r in pa_base_rows
+        if r.get("prop_source") == "jd"
+        or (r.get("sport") or "").upper() == "NHL"
+        or "jake han" in (r.get("expert_name") or "").lower()
+        or "jonathan davis" in (r.get("expert_name") or "").lower()
+    ]
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, away_team, home_team, date, status, is_final,
+                       away_score, home_score, line_moneyline_dk, line_total_dk,
+                       cash_circa_ml, cash_pk_ml, sharpmush_jc_ml, sharpmush_jc
+                FROM sports.data
+                WHERE UPPER(sport) = 'NHL'
+                  AND date::date >= CURRENT_DATE
+                  AND date::date <= CURRENT_DATE + INTERVAL '1 day'
+                ORDER BY CASE WHEN status IN ('inprogress', 'halftime', 'live') THEN 0 ELSE 1 END, date ASC
+                LIMIT 20;
+                """
+            )
+            for nhg in cur.fetchall():
+                gid = nhg[0]
+                if game_id_int is not None and gid != game_id_int:
+                    continue
+                dt_obj = nhg[3]
+                d_iso = dt_obj.strftime("%Y-%m-%d") if hasattr(dt_obj, "strftime") else today.isoformat()
+                t_lbl = dt_obj.strftime("%I:%M %p ET").lstrip("0") if hasattr(dt_obj, "strftime") else ""
+                away_t, home_t = nhg[1], nhg[2]
+                matchup_lbl = f"{away_t} @ {home_t}"
+                ml_dk = float(nhg[8]) if nhg[8] is not None else None
+                tot_dk = float(nhg[9]) if nhg[9] is not None else 6.0
+                circa_ml = float(nhg[10]) if nhg[10] is not None else None
+                fdb_ml = float(nhg[12]) if nhg[12] is not None else (float(nhg[13]) if nhg[13] is not None else None)
+
+                # Determine Pre-Game Favorite & A Priori Inter-Period Qualification
+                if ml_dk is not None and ml_dk <= -115:
+                    fav_side = f"{home_t} ({int(ml_dk)})"
+                    spot_badge = "🏒 Spot 1★ & Spot 3★ Pre-Game Fav Qualifier"
+                    spot_desc = (
+                        f"A Priori Fav: {fav_side}"
+                        + (f" · Circa ML {circa_ml:.0f}%" if circa_ml is not None else "")
+                        + (f" · FDB {fdb_ml:+.0f}%" if fdb_ml is not None else "")
+                        + " — (1) If trailing 0-1 at 1st INT with P1 xG >=58% / Fenwick >=57% -> Bet Live Fav ML (+12.1% ROI). "
+                        + "(2) If leading by 1 at 2nd INT in low-event game -> Bet P3 Under 1.5 / Exact 1 Goal (+5.7% ROI)."
+                    )
+                elif ml_dk is not None and abs(ml_dk) < 125:
+                    spot_badge = "🏒 Spot 2★ & Spot 4★ Even-Matchup Inter-Period Watch"
+                    spot_desc = (
+                        f"Even Matchup (ML {int(ml_dk):+d}, Total {tot_dk})"
+                        + (f" · FDB {fdb_ml:+.0f}%" if fdb_ml is not None else "")
+                        + " — (1) If tied 1-1 or 2-2 at 2nd INT -> Bet 60-Min Regulation Draw / OT Yes (+6.2% ROI, 28.4% OT rate). "
+                        + "(2) If 1-goal margin at 2nd INT with trailing P2 SOG >=11 -> Bet Live Over (+4.7% ROI)."
+                    )
+                else:
+                    spot_badge = "🏒 Situational Inter-Period Watch"
+                    spot_desc = (
+                        f"{matchup_lbl} (Total {tot_dk})"
+                        + " — Monitor 1st & 2nd Intermissions for P1 Dominant Trailing Fav (Spot 1★) & 2nd INT Tied Reg Draw (Spot 2★)."
+                    )
+                col_nhl_niche.append({
+                    "sport": "NHL",
+                    "event_date": d_iso,
+                    "event_time": t_lbl,
+                    "matchup_label": matchup_lbl,
+                    "expert_name": "Inter-Period Research + A Priori",
+                    "source_badge_label": spot_badge,
+                    "source_badge_class": "src-vsin",
+                    "clean_pick_text": spot_desc,
+                    "pick_text": spot_desc,
+                    "sports_data_id": gid,
+                    "board_context_url": f"/betsy/?date={d_iso}&sport=NHL#game-{gid}-desktop",
+                    "board_context_label": matchup_lbl,
+                    "is_interperiod_spot": True,
+                })
+    except Exception:
+        pass
+
+    # Column 6: User Submitted & AI Write-Up Check
+    col_user_ai = [r for r in pa_base_rows if r.get("prop_source") == "user_ai"]
+
+    # Fetch today's / tomorrow's board games for the Column 6 submission dropdown
+    today_games_list = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, sport, away_team, home_team, date
+                FROM sports.data
+                WHERE date::date >= CURRENT_DATE
+                  AND date::date <= CURRENT_DATE + INTERVAL '2 days'
+                ORDER BY date ASC, sport ASC
+                LIMIT 120;
+                """
+            )
+            for tg in cur.fetchall():
+                dt_str = tg[4].strftime("%m/%d %I:%M%p").lstrip("0") if hasattr(tg[4], "strftime") else ""
+                today_games_list.append({
+                    "id": tg[0],
+                    "sport": (tg[1] or "").upper(),
+                    "label": f"[{ (tg[1] or '').upper() }] {tg[2]} @ {tg[3]} ({dt_str})",
+                })
+    except Exception:
+        pass
+
+    pa_columns = [
+        {
+            "key": "chao",
+            "num": 1,
+            "title": "1. Dr. Chao",
+            "subtitle": "Injury & Medical Player Props (SIC / Dr. Chao)",
+            "accent": "#10b981",
+            "items": col_chao,
+            "count": len(col_chao),
+        },
+        {
+            "key": "vsin",
+            "num": 2,
+            "title": "2. VSiN Props & Alts",
+            "subtitle": "Verified VSiN Expert Player Props & Alt Lines",
+            "accent": "#a855f7",
+            "items": col_vsin,
+            "count": len(col_vsin),
+        },
+        {
+            "key": "goldmine",
+            "num": 3,
+            "title": "3. Golden Props",
+            "subtitle": "Fading Pikkit Public + 50/50 AI Snipers + DK Diff",
+            "accent": "#eab308",
+            "items": col_goldmine,
+            "count": len(col_goldmine),
+        },
+        {
+            "key": "nba_live",
+            "num": 4,
+            "title": "4. NBA Live Bets (Spread)",
+            "subtitle": "Shot-Quality Live Spreads · 14-2 (87.5%) Record",
+            "accent": "#38bdf8",
+            "items": col_nba_live,
+            "count": len(col_nba_live),
+        },
+        {
+            "key": "nhl_niche",
+            "num": 5,
+            "title": "5. NHL Niche & Inter-Period",
+            "subtitle": "J.D. · Jake Han · 7 Situational Inter-Period Systems",
+            "accent": "#60a5fa",
+            "items": col_nhl_niche,
+            "count": len(col_nhl_niche),
+        },
+        {
+            "key": "user_ai",
+            "num": 6,
+            "title": "6. User / AI Write-Up Check",
+            "subtitle": "User Submitted & AI Write-Up Plays to Verify",
+            "accent": "#f472b6",
+            "items": col_user_ai,
+            "count": len(col_user_ai),
+        },
+    ]
+
     context = {
         "rows": rows[:limit],
+        "pa_columns": pa_columns,
+        "today_games_list": today_games_list,
         "pikkit_market_rows": pikkit_market_rows,
         "kpi": kpi,
         "selected_tab": selected_tab,

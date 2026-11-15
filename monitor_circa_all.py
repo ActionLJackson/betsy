@@ -30,12 +30,20 @@ strdate = today_.strftime("%Y-%m-%d")
 date = strdate
 filename = "selenium/circa-" + strdate + ".all"
 if print_all:
-    call(["./test_dk_gz_cookie.py","https://data.vsin.com/betting-splits/?source=circa", filename])
+    user_arg = os.environ.get("VSIN_COOKIE_USER", "auto")
+    call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/betting-splits/?source=circa", filename, f"--user={user_arg}"])
     call(["cp", filename + ".html", "todays_splits/circa.all.html"])
 
 
 with gzip.open(filename + ".html.gz", 'rb') as fp:
         soup = BeautifulSoup(fp, "html.parser")
+
+try:
+    from update_dk_circa_browser import parse_tab_splits
+    res_circa = parse_tab_splits(soup, "CIRCA", cur, dry_run=False, quiet=False)
+    print(f"[monitor_circa_all] parse_tab_splits updated {res_circa.get('updated_circa', 0)} Circa games.")
+except Exception as _circa_err:
+    print(f"[monitor_circa_all] parse_tab_splits fallback notice: {_circa_err}")
         
 def parse_perc(text):
     # Remove any arrows or extra whitespace

@@ -778,17 +778,19 @@ def classify_prop_source(expert_name: str, pick_text: str = "", existing_source:
     exp = (expert_name or "").strip().lower()
     pt = (pick_text or "").strip().lower()
     ex = (existing_source or "").strip().lower()
-    if ex in ("dk_diff", "chao", "jd", "pikkit_fade"):
+    if ex in ("dk_diff", "chao", "jd", "pikkit_fade", "user_ai", "nhl_niche", "nba_live"):
         return ex
+    if "user" in exp or "write-up" in exp or "writeup" in exp or "ai check" in exp:
+        return "user_ai"
     if "drchao" in exp or "chao" in exp or "sic" in exp:
         return "chao"
     if exp in ("dk differential", "dk high-diff", "dk prop split", "dk crowd fade") or "[dk " in pt:
         return "dk_diff"
     if "bolt" in exp or "*bolt*" in pt:
         return "dk_diff"
-    if "jonathan davis" in exp or exp == "jd":
+    if "jonathan davis" in exp or exp == "jd" or "jake han" in exp or "inter-period" in exp:
         return "jd"
-    if "pikkit" in exp:
+    if "pikkit" in exp or "goldmine" in exp:
         return "pikkit_fade"
     return "vsin"
 

@@ -32,6 +32,7 @@ SORT_CHOICES = [
     ("individual_gap", "Top signals (Largest gap)"),
     ("per_source", "Best values (Unanimous + 7+ AI + Health + RLM)"),
     ("vsin_count", "Strong VSiN support"),
+    ("fdb", "Fading Degen Boost (FDB)"),
     ("health", "Team health gap (NFL & NBA)"),
     ("time", "Game time"),
     ("ai_score", "Highest AI score"),
@@ -71,7 +72,7 @@ MARKET_SPECS = [
     {
         "key": "spread",
         "label": "Spread",
-        "line_fields": ("close_spread_pk", "line_spread_dk", "close"),
+        "line_fields": ("close_spread_pk", "line_spread_dk", "line_spread_jc", "close"),
         "juice_fields": ("juice_spread", "juice_spread_dk", "juice_spread_mgm"),
         "live_line_field": "live_spread",
         "live_juice_field": "live_spread_juice",
@@ -79,6 +80,7 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk", "cash_dk", False),
             ("circa", "Circa", "tickets_circa", "cash_circa", False),
             ("pikkit", "Pikkit", "tickets_pk", "cash_pk", True),
+            ("jc", "Syndicate 2", "tickets_jc", "cash_jc", True),
             ("sbd", "SBD", "tickets_sbd", "cash_sbd", False),
             ("pp", "PlayerProps", "tickets_pp", "cash_pp", False),
         ],
@@ -86,7 +88,7 @@ MARKET_SPECS = [
     {
         "key": "moneyline",
         "label": "Moneyline",
-        "line_fields": ("close_ml_pk", "line_moneyline_dk", "close_ml"),
+        "line_fields": ("close_ml_pk", "line_moneyline_dk", "line_moneyline_jc", "close_ml"),
         "juice_fields": ("juice_moneyline", "juice_moneyline_mgm"),
         "live_line_field": "live_moneyline",
         "live_juice_field": "live_moneyline",
@@ -94,6 +96,7 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_ml", "cash_dk_ml", False),
             ("circa", "Circa", "tickets_circa_ml", "cash_circa_ml", False),
             ("pikkit", "Pikkit", "tickets_pk_ml", "cash_pk_ml", True),
+            ("jc", "Syndicate 2", "tickets_jc_ml", "cash_jc_ml", True),
             ("sbd", "SBD", "tickets_sbd_ml", "cash_sbd_ml", False),
             ("pp", "PlayerProps", "tickets_pp_ml", "cash_pp_ml", False),
         ],
@@ -102,7 +105,7 @@ MARKET_SPECS = [
         "key": "total",
         "label": "Total",
         "cash_minus_tickets": True,
-        "line_fields": ("close_total_pk", "line_total_dk", "close_t", "total"),
+        "line_fields": ("close_total_pk", "line_total_dk", "line_total_jc", "close_t", "total"),
         "juice_fields": ("juice_total", "juice_total_dk", "juice_total_mgm"),
         "live_line_field": "live_total",
         "live_juice_field": "live_total_juice",
@@ -110,6 +113,7 @@ MARKET_SPECS = [
             ("dk", "DK", "tickets_dk_t", "cash_dk_t", False),
             ("circa", "Circa", "tickets_circa_t", "cash_circa_t", False),
             ("pikkit", "Pikkit", "tickets_pk_t", "cash_pk_t", False),
+            ("jc", "Syndicate 2", "tickets_jc_t", "cash_jc_t", False),
             ("sbd", "SBD", "tickets_sbd_t", "cash_sbd_t", False),
             ("pp", "PlayerProps", "tickets_pp_t", "cash_pp_t", False),
         ],
@@ -182,6 +186,26 @@ BOARD_SQL = """
         d.cash_pk_ml,
         d.tickets_pk_t,
         d.cash_pk_t,
+        d.jc_id,
+        d.tickets_jc,
+        d.cash_jc,
+        d.tickets_jc_ml,
+        d.cash_jc_ml,
+        d.tickets_jc_t,
+        d.cash_jc_t,
+        d.total_wagered_jc,
+        d.best_pct_jc,
+        d.worst_pct_jc,
+        d.sharpmush_jc,
+        d.best_pct_jc_ml,
+        d.worst_pct_jc_ml,
+        d.sharpmush_jc_ml,
+        d.best_pct_jc_t,
+        d.worst_pct_jc_t,
+        d.sharpmush_jc_t,
+        d.line_spread_jc,
+        d.line_total_jc,
+        d.line_moneyline_jc,
         d.tickets_sbd,
         d.cash_sbd,
         d.tickets_sbd_ml,
@@ -219,12 +243,15 @@ BOARD_SQL = """
       AND (
         d.dk_id IS NOT NULL
         OR d.pk_id IS NOT NULL
+        OR d.jc_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
         OR d.tickets_pk IS NOT NULL
         OR d.tickets_pk_t IS NOT NULL
         OR d.tickets_pk_ml IS NOT NULL
+        OR d.tickets_jc IS NOT NULL
+        OR d.sharpmush_jc IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -299,6 +326,26 @@ BOARD_RANGE_SQL = """
         d.cash_pk_ml,
         d.tickets_pk_t,
         d.cash_pk_t,
+        d.jc_id,
+        d.tickets_jc,
+        d.cash_jc,
+        d.tickets_jc_ml,
+        d.cash_jc_ml,
+        d.tickets_jc_t,
+        d.cash_jc_t,
+        d.total_wagered_jc,
+        d.best_pct_jc,
+        d.worst_pct_jc,
+        d.sharpmush_jc,
+        d.best_pct_jc_ml,
+        d.worst_pct_jc_ml,
+        d.sharpmush_jc_ml,
+        d.best_pct_jc_t,
+        d.worst_pct_jc_t,
+        d.sharpmush_jc_t,
+        d.line_spread_jc,
+        d.line_total_jc,
+        d.line_moneyline_jc,
         d.tickets_sbd,
         d.cash_sbd,
         d.tickets_sbd_ml,
@@ -336,12 +383,15 @@ BOARD_RANGE_SQL = """
       AND (
         d.dk_id IS NOT NULL
         OR d.pk_id IS NOT NULL
+        OR d.jc_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
         OR d.tickets_pk IS NOT NULL
         OR d.tickets_pk_t IS NOT NULL
         OR d.tickets_pk_ml IS NOT NULL
+        OR d.tickets_jc IS NOT NULL
+        OR d.sharpmush_jc IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -416,6 +466,26 @@ BOARD_MULTI_DATE_SQL = """
         d.cash_pk_ml,
         d.tickets_pk_t,
         d.cash_pk_t,
+        d.jc_id,
+        d.tickets_jc,
+        d.cash_jc,
+        d.tickets_jc_ml,
+        d.cash_jc_ml,
+        d.tickets_jc_t,
+        d.cash_jc_t,
+        d.total_wagered_jc,
+        d.best_pct_jc,
+        d.worst_pct_jc,
+        d.sharpmush_jc,
+        d.best_pct_jc_ml,
+        d.worst_pct_jc_ml,
+        d.sharpmush_jc_ml,
+        d.best_pct_jc_t,
+        d.worst_pct_jc_t,
+        d.sharpmush_jc_t,
+        d.line_spread_jc,
+        d.line_total_jc,
+        d.line_moneyline_jc,
         d.tickets_sbd,
         d.cash_sbd,
         d.tickets_sbd_ml,
@@ -453,12 +523,15 @@ BOARD_MULTI_DATE_SQL = """
       AND (
         d.dk_id IS NOT NULL
         OR d.pk_id IS NOT NULL
+        OR d.jc_id IS NOT NULL
         OR d.tickets_dk IS NOT NULL
         OR d.tickets_dk_t IS NOT NULL
         OR d.tickets_dk_ml IS NOT NULL
         OR d.tickets_pk IS NOT NULL
         OR d.tickets_pk_t IS NOT NULL
         OR d.tickets_pk_ml IS NOT NULL
+        OR d.tickets_jc IS NOT NULL
+        OR d.sharpmush_jc IS NOT NULL
         OR d.id IN (SELECT sports_data_id FROM sports.health_grades_gametime UNION SELECT sports_data_id FROM sports.health_grades)
         OR d.date::date >= CURRENT_DATE
       )
@@ -854,18 +927,28 @@ def attach_vsin_picks(rows, model_type="moe"):
                     continue
                 seen_keys.add(dedup_key)
 
-                # Exclude player props from the main board VSiN display; track count separately for Props Hub badge
+                resolved_sc = resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
+                shortened_text = shorten_vsin_pick_display_text(clean_text)
+
+                # Store player props in prop_picks_by_game so we can preview up to 3 inline on the main board
+                # and link any overflow to the dedicated P & A (Props & Alts) page
                 if is_prop_pick(clean_text, bool(is_prop)):
-                    prop_picks_by_game.setdefault(gid, []).append(mid)
+                    prop_picks_by_game.setdefault(gid, []).append({
+                        "mid": mid,
+                        "expert": expert_clean,
+                        "text": shortened_text or clean_text or "",
+                        "raw_text": pick_text or "",
+                        "full_text": clean_text or "",
+                        "score": resolved_sc,
+                        "is_prop": True,
+                        "vsingameid": vsingameid or "",
+                    })
                     continue
 
                 if gid not in picks_by_game:
                     picks_by_game[gid] = []
 
                 is_prop_flag = is_derivative_or_prop(clean_text, is_prop)
-                resolved_sc = resolve_pick_score(avg_score, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
-
-                shortened_text = shorten_vsin_pick_display_text(clean_text)
                 picks_by_game[gid].append({
                     "mid": mid,
                     "expert": expert_clean,
@@ -954,13 +1037,22 @@ def attach_vsin_picks(rows, model_type="moe"):
                                 cursor.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s;", (gid, p_mid))
                             except Exception:
                                 pass
+                            resolved_sc = resolve_pick_score(p_avg, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
+                            shortened_ptext = shorten_vsin_pick_display_text(clean_ptext)
                             if is_prop_pick(clean_ptext, bool(p_prop)):
-                                prop_picks_by_game.setdefault(gid, []).append(p_mid)
+                                prop_picks_by_game.setdefault(gid, []).append({
+                                    "mid": p_mid,
+                                    "expert": expert_clean,
+                                    "text": shortened_ptext or clean_ptext or "",
+                                    "raw_text": p_text or "",
+                                    "full_text": clean_ptext or "",
+                                    "score": resolved_sc,
+                                    "is_prop": True,
+                                    "vsingameid": p_vsid or "",
+                                })
                                 break
                             if gid not in picks_by_game:
                                 picks_by_game[gid] = []
-                            resolved_sc = resolve_pick_score(p_avg, sc_openai, sc_gemini, sc_claude, sc_ai, model_type=model_type)
-                            shortened_ptext = shorten_vsin_pick_display_text(clean_ptext)
                             is_prop_flag = is_derivative_or_prop(clean_ptext, p_prop)
                             picks_by_game[gid].append({
                                 "mid": p_mid,
@@ -976,10 +1068,46 @@ def attach_vsin_picks(rows, model_type="moe"):
         except Exception:
             pass
 
+        # Also attach any Golden Props (from sports.goldmine_props_alerts) for these games
+        try:
+            cursor.execute("""
+                SELECT sports_data_id, signal_type, pick_text, ai_50_50_score
+                FROM sports.goldmine_props_alerts
+                WHERE sports_data_id IN %s;
+            """, [tuple(game_ids)])
+            for gm_row in cursor.fetchall():
+                gm_gid = gm_row[0]
+                gm_sig = gm_row[1] or "GOLDMINE"
+                gm_txt = (gm_row[2] or "").strip()
+                gm_sc = float(gm_row[3]) if gm_row[3] is not None else None
+                if gm_txt:
+                    prop_picks_by_game.setdefault(gm_gid, []).append({
+                        "mid": f"gm_{gm_gid}_{gm_txt[:20]}",
+                        "expert": "🪙 Goldmine",
+                        "text": gm_txt,
+                        "raw_text": gm_txt,
+                        "full_text": gm_txt,
+                        "score": gm_sc,
+                        "is_prop": True,
+                        "vsingameid": "",
+                    })
+        except Exception:
+            pass
+
     for r in rows:
         gid = r.get("id")
         picks = picks_by_game.get(gid, [])
-        r["prop_picks_count"] = len(prop_picks_by_game.get(gid, []))
+        raw_game_props = prop_picks_by_game.get(gid, [])
+        grouped_props = group_vsin_picks(raw_game_props)
+        grouped_props.sort(
+            key=lambda p: (
+                0 if "chao" in (p.get("experts_csv") or "").lower() or "goldmine" in (p.get("experts_csv") or "").lower() else 1,
+                -(float(p.get("score") or 0.0)),
+            )
+        )
+        r["prop_picks_count"] = len(raw_game_props)
+        r["board_props_preview"] = grouped_props[:3]
+        r["board_props_overflow_count"] = max(0, len(grouped_props) - 3)
         r["vsin_count"] = len(picks)
         r["vsin_picks"] = picks
         r["vsin_has_overlap"] = bool(picks)
@@ -1312,6 +1440,78 @@ def normalize_board_row(raw):
         s = re.sub(r"\s{2,}", " ", s)
         return s.strip()
 
+    away_clean = _clean_team_name(raw.get("away_team")) or "Away"
+    home_clean = _clean_team_name(raw.get("home_team")) or "Home"
+    away_short = away_clean.split()[0] if away_clean else "Away"
+    home_short = home_clean.split()[0] if home_clean else "Home"
+
+    # Compute Fading Degen Boost (FDB) from JuiceReel sharpmush_jc / best_pct_jc / worst_pct_jc
+    def _safe_float(v):
+        if v is None:
+            return None
+        try:
+            return float(v)
+        except (ValueError, TypeError):
+            return None
+
+    sm_sp = _safe_float(raw.get("sharpmush_jc"))
+    sm_ml = _safe_float(raw.get("sharpmush_jc_ml"))
+    sm_tot = _safe_float(raw.get("sharpmush_jc_t"))
+
+    fdb_candidates = []
+    if sm_sp is not None:
+        target = home_short if sm_sp >= 0 else away_short
+        best_v = _safe_float(raw.get("best_pct_jc"))
+        worst_v = _safe_float(raw.get("worst_pct_jc"))
+        fdb_candidates.append(("SP", target, abs(sm_sp), sm_sp, best_v, worst_v))
+    if sm_ml is not None:
+        target = f"{home_short} ML" if sm_ml >= 0 else f"{away_short} ML"
+        best_v = _safe_float(raw.get("best_pct_jc_ml"))
+        worst_v = _safe_float(raw.get("worst_pct_jc_ml"))
+        fdb_candidates.append(("ML", target, abs(sm_ml), sm_ml, best_v, worst_v))
+    if sm_tot is not None:
+        target = "Over" if sm_tot >= 0 else "Under"
+        best_v = _safe_float(raw.get("best_pct_jc_t"))
+        worst_v = _safe_float(raw.get("worst_pct_jc_t"))
+        fdb_candidates.append(("TOT", target, abs(sm_tot), sm_tot, best_v, worst_v))
+
+    has_fdb = len(fdb_candidates) > 0
+    fdb_max_abs = None
+    fdb_delta = ""
+    fdb_label = ""
+    fdb_style = ""
+    fdb_label_color = ""
+    fdb_tooltip = ""
+
+    if has_fdb:
+        fdb_candidates.sort(key=lambda x: x[2], reverse=True)
+        top_mkt, top_target, top_abs, top_signed, top_best, top_worst = fdb_candidates[0]
+        fdb_max_abs = round(top_abs, 1)
+        fdb_delta = f"FDB +{top_abs:.0f}%"
+        fdb_label = f"Fading Degen Boost ({top_target} +{top_abs:.0f}%)" if top_abs >= 1.0 else "Fading Degen Boost (Neutral)"
+
+        if top_abs >= 12.0:
+            fdb_style = "background: rgba(34, 197, 94, 0.22); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+            fdb_label_color = "#4ade80"
+        elif top_abs >= 6.0:
+            fdb_style = "background: rgba(234, 179, 8, 0.22); color: #facc15; border: 1px solid rgba(234, 179, 8, 0.5); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+            fdb_label_color = "#facc15"
+        elif top_abs >= 3.0:
+            fdb_style = "background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45); font-weight: 800; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+            fdb_label_color = "#38bdf8"
+        else:
+            fdb_style = "background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); font-weight: 700; font-size: 11px; padding: 1px 6px; border-radius: 4px; display: inline-block;"
+            fdb_label_color = "#94a3b8"
+
+        tip_parts = ["Syndicate 2 Fading Degen Boost (Sharps % minus Mush/Degen %):"]
+        for m_lbl, tgt, m_abs, m_sig, b_v, w_v in fdb_candidates:
+            bw_str = f" (Best: {b_v:.0f}% vs Degen: {w_v:.0f}%)" if (b_v is not None and w_v is not None) else ""
+            tip_parts.append(f"• {m_lbl}: {tgt} +{m_abs:.0f}%{bw_str}")
+        jc_vol = _safe_money_float(raw.get("total_wagered_jc"))
+        if jc_vol > 0:
+            tip_parts.append(f"• Syndicate 2 Volume: {_format_money(jc_vol)}")
+        fdb_tooltip = "\n".join(tip_parts)
+
     return {
         "id": raw.get("id"),
         "date": date_value,
@@ -1321,15 +1521,25 @@ def normalize_board_row(raw):
         "sport": raw.get("sport") or "",
         "sport_prefix": (raw.get("sport") or "")[:3].upper(),
         "is_tennis": is_tennis,
-        "away_team": _clean_team_name(raw.get("away_team")) or "Away",
-        "home_team": _clean_team_name(raw.get("home_team")) or "Home",
+        "away_team": away_clean,
+        "home_team": home_clean,
         "rot": raw.get("rot"),
         "dk_id": raw.get("dk_id"),
         "pk_id": raw.get("pk_id"),
+        "jc_id": raw.get("jc_id"),
         "tickets_pk": raw.get("tickets_pk"),
         "raw_wager_sum": _safe_money_float(raw.get("wager_sum")),
         "raw_total_wagered_pk": _safe_money_float(raw.get("total_wagered_pk")),
-        "volume_glow_class": "volume-glow-1m" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 1000000.0 else ("volume-glow-100k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 100000.0 else ("volume-glow-30k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum"))) >= 30000.0 else "volume-glow-none")),
+        "raw_total_wagered_jc": _safe_money_float(raw.get("total_wagered_jc")),
+        "total_wagered_jc": _format_money(raw.get("total_wagered_jc")),
+        "has_fdb": has_fdb,
+        "fdb_max_abs": fdb_max_abs,
+        "fdb_delta": fdb_delta,
+        "fdb_label": fdb_label,
+        "fdb_style": fdb_style,
+        "fdb_label_color": fdb_label_color,
+        "fdb_tooltip": fdb_tooltip,
+        "volume_glow_class": "volume-glow-1m" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 1000000.0 else ("volume-glow-100k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 100000.0 else ("volume-glow-30k" if max(_safe_money_float(raw.get("total_wagered_pk")), _safe_money_float(raw.get("wager_sum")), _safe_money_float(raw.get("total_wagered_jc"))) >= 30000.0 else "volume-glow-none")),
         "markets": markets,
         "source_badges": source_badges,
         "total_wagered_pk": _format_money(raw.get("total_wagered_pk")),
@@ -1546,6 +1756,19 @@ def build_market(raw, spec):
         cash = normalize_percentage(raw.get(cash_field), invert)
         if tickets is None and cash is None:
             continue
+        # Skip PlayerProps when redundant with DraftKings (within 1% on both tickets and cash)
+        if key == "pp":
+            dk_existing = next((s for s in sources if s.get("key") == "dk"), None)
+            if (
+                dk_existing
+                and dk_existing.get("tickets") is not None
+                and dk_existing.get("cash") is not None
+                and tickets is not None
+                and cash is not None
+                and abs(float(tickets) - float(dk_existing["tickets"])) <= 1.0
+                and abs(float(cash) - float(dk_existing["cash"])) <= 1.0
+            ):
+                continue
         # Eliminate DK as a source for spreads and totals when it shows 0%/0% (means no data).
         # For moneyline, 0%/0% is real, but for totals and spread it means no data for those.
         if key == "dk" and spec.get("key") in ("spread", "total"):
@@ -2325,6 +2548,15 @@ def sort_board_rows(rows, sort_key):
 
     for row in rows:
         row["mobile_default_market"] = resolve_mobile_default_market(row, sort_key=sort_key)
+
+    if sort_key in ("fdb", "sharpmush"):
+        def fdb_sort_value(row):
+            fdb_val = row.get("fdb_max_abs")
+            if fdb_val is None:
+                return (True, 0.0)
+            return (False, -float(fdb_val))
+
+        return sorted(rows, key=fdb_sort_value)
 
     if sort_key in ("health", "health_gap"):
         def health_sort_value(row):

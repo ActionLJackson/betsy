@@ -610,6 +610,28 @@ def match_and_prepare_updates(
 
             tickets_pp_t = splits["tot_over_tix"]
             cash_pp_t = splits["tot_over_cash"]
+
+            # Skip redundant splits where DraftKings already has identical (<=1% diff) percentages
+            dk_tix = matched_row.get("tickets_dk")
+            dk_cash = matched_row.get("cash_dk")
+            if dk_tix is not None and dk_cash is not None and tickets_pp is not None and cash_pp is not None:
+                if abs(int(tickets_pp) - int(dk_tix)) <= 1 and abs(int(cash_pp) - int(dk_cash)) <= 1:
+                    tickets_pp = None
+                    cash_pp = None
+
+            dk_tix_t = matched_row.get("tickets_dk_t")
+            dk_cash_t = matched_row.get("cash_dk_t")
+            if dk_tix_t is not None and dk_cash_t is not None and tickets_pp_t is not None and cash_pp_t is not None:
+                if abs(int(tickets_pp_t) - int(dk_tix_t)) <= 1 and abs(int(cash_pp_t) - int(dk_cash_t)) <= 1:
+                    tickets_pp_t = None
+                    cash_pp_t = None
+
+            dk_tix_ml = matched_row.get("tickets_dk_ml")
+            dk_cash_ml = matched_row.get("cash_dk_ml")
+            if dk_tix_ml is not None and dk_cash_ml is not None and tickets_pp_ml is not None and cash_pp_ml is not None:
+                if abs(int(tickets_pp_ml) - int(dk_tix_ml)) <= 1 and abs(int(cash_pp_ml) - int(dk_cash_ml)) <= 1:
+                    tickets_pp_ml = None
+                    cash_pp_ml = None
         else:
             tickets_pp = None
             cash_pp = None
@@ -618,7 +640,15 @@ def match_and_prepare_updates(
             tickets_pp_t = None
             cash_pp_t = None
 
-        if splits is None and new_date is None:
+        if (
+            tickets_pp is None
+            and cash_pp is None
+            and tickets_pp_t is None
+            and cash_pp_t is None
+            and tickets_pp_ml is None
+            and cash_pp_ml is None
+            and new_date is None
+        ):
             continue
 
         target_dict = tennis_updates_by_id if matched_row["table"] == "tennis" else data_updates_by_id
@@ -667,7 +697,8 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
     for tbl in ("data", "tennis"):
         cursor.execute(
             f"""
-            SELECT id, sport, date, away_team, home_team, dk_id, start_time_confirmed, status, is_final
+            SELECT id, sport, date, away_team, home_team, dk_id, start_time_confirmed, status, is_final,
+                   tickets_dk, cash_dk, tickets_dk_t, cash_dk_t, tickets_dk_ml, cash_dk_ml
             FROM sports.{tbl}
             WHERE (date >= %s AND date < %s)
                OR (date >= CURRENT_DATE - INTERVAL '1 day'
@@ -677,7 +708,7 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
             """,
             (q_start, q_end + timedelta(days=1)),
         )
-        for gid, sport, dt_val, away_t, home_t, dk_id, st_conf, status_val, is_fin in cursor.fetchall():
+        for gid, sport, dt_val, away_t, home_t, dk_id, st_conf, status_val, is_fin, t_dk, c_dk, t_dk_t, c_dk_t, t_dk_ml, c_dk_ml in cursor.fetchall():
             if not dt_val:
                 continue
             gdate = dt_val.date() if isinstance(dt_val, datetime) else dt_val
@@ -696,6 +727,12 @@ def preload_db_games(cursor, start_date: date, end_date: date) -> tuple[dict[dat
                 "away_alnum": norm_alnum(away_t or ""),
                 "home_alnum": norm_alnum(home_t or ""),
                 "dk_id": dk_id,
+                "tickets_dk": t_dk,
+                "cash_dk": c_dk,
+                "tickets_dk_t": t_dk_t,
+                "cash_dk_t": c_dk_t,
+                "tickets_dk_ml": t_dk_ml,
+                "cash_dk_ml": c_dk_ml,
             }
             by_date[gdate].append(row_dict)
             if dk_id and not re.match(r"^\d{8}", str(dk_id)):

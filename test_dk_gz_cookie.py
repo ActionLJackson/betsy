@@ -18,8 +18,34 @@ import requests
 from vsin_captcha_guard import enforce_vsin_rate_limit
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
-COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
-COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
+
+# Support alternating VSiN users (julian vs pickalerts) via --user or VSIN_COOKIE_USER env var
+cookie_user = os.environ.get("VSIN_COOKIE_USER", "").strip().lower()
+for idx, arg in enumerate(list(sys.argv)):
+    if arg.startswith("--user="):
+        cookie_user = arg.split("=", 1)[1].strip().lower()
+        sys.argv.remove(arg)
+        break
+    elif arg == "--user" and idx + 1 < len(sys.argv):
+        cookie_user = sys.argv[idx + 1].strip().lower()
+        del sys.argv[idx:idx + 2]
+        break
+
+if cookie_user == "auto":
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    now_hr = dt.datetime.now(ZoneInfo("America/New_York")).hour
+    cookie_user = "julian" if (now_hr % 2 == 0) else "pickalerts"
+
+if cookie_user in ("julian", "pickalerts"):
+    cand_pkl = os.path.join(REPO_DIR, f"{cookie_user}_cookies.pkl")
+    cand_json = os.path.join(REPO_DIR, f"{cookie_user}_cookies.json")
+    COOKIE_PATH = cand_pkl if os.path.exists(cand_pkl) else os.path.join(REPO_DIR, "vsin_cookies.pkl")
+    COOKIE_JSON_PATH = cand_json if os.path.exists(cand_json) else os.path.join(REPO_DIR, "vsin_cookies.json")
+    print(f"[vsin-cookie] Using VSiN account profile: {cookie_user} ({os.path.basename(COOKIE_PATH)})")
+else:
+    COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
+    COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
 
 # Ensure command line arguments exist
 use_stealth = "--stealth" in sys.argv

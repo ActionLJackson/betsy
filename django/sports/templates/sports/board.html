@@ -965,8 +965,8 @@ function triggerRefreshScores(btn) {
                                     </a>
                                 {% endif %}
                                 {% if not is_public_paid and row.prop_picks_count %}
-                                    <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;" title="View {{ row.prop_picks_count }} curated player prop(s) (VSiN, Dr. Chao &amp; DK Differential)">
-                                        🎯 Props ({{ row.prop_picks_count }})
+                                    <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;" title="View {{ row.prop_picks_count }} curated prop(s) on P &amp; A (Props &amp; Alts)">
+                                        🎯 P &amp; A ({{ row.prop_picks_count }})
                                     </a>
                                 {% endif %}
                             </div>
@@ -980,6 +980,11 @@ function triggerRefreshScores(btn) {
                                 {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
                                     <span class="pill pill-volume {{ row.volume_glow_class }}" title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
                                         💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                                    </span>
+                                {% endif %}
+                                {% if row.total_wagered_jc and row.total_wagered_jc != "-" %}
+                                    <span class="pill pill-volume" style="background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);" title="Syndicate 2 Handle: {{ row.total_wagered_jc }}">
+                                        💎 {{ row.total_wagered_jc }}
                                     </span>
                                 {% endif %}
                             </div>
@@ -1032,6 +1037,14 @@ function triggerRefreshScores(btn) {
                                     <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
                                 </div>
                             {% endif %}
+                            {% if row.has_fdb %}
+                                <div class="fdb-gap-row" style="margin-top: 4px; display: flex; align-items: center; gap: 6px; font-size: 11px;">
+                                    <span class="pill" style="padding: 1px 6px; font-weight: 800; border-radius: 4px; {{ row.fdb_style }}" title="{{ row.fdb_tooltip }}">
+                                        {{ row.fdb_delta }}
+                                    </span>
+                                    <span style="color: {{ row.fdb_label_color }}; font-weight: 600;" title="{{ row.fdb_tooltip }}">{{ row.fdb_label }}</span>
+                                </div>
+                            {% endif %}
                             {% if not is_public_paid %}
                                 {% if row.vsin_side_picks_grouped or row.vsin_total_picks_grouped %}
                                     <div class="vsin-collapsible" id="vsin-collapsible-{{ row.id }}">
@@ -1079,6 +1092,26 @@ function triggerRefreshScores(btn) {
                                                 <span class="vsin-toggle-icon">▾</span>
                                             </button>
                                         {% endif %}
+                                    </div>
+                                {% endif %}
+                                {% if row.board_props_preview %}
+                                    <div class="board-props-inline" style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
+                                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                                            <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯 P &amp; A Preview ({{ row.prop_picks_count }})</span>
+                                            <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" style="font-size: 10px; font-weight: 700; color: #c084fc; text-decoration: none;">
+                                                {% if row.board_props_overflow_count > 0 %}+{{ row.board_props_overflow_count }} more on P &amp; A →{% else %}P &amp; A Hub →{% endif %}
+                                            </a>
+                                        </div>
+                                        {% for prop in row.board_props_preview %}
+                                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.35; padding: 2px 0; border-top: 1px dashed rgba(168, 85, 247, 0.16);">
+                                                <span style="color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ prop.expert_label|default:prop.expert }}: {{ prop.text }}">
+                                                    <strong style="color: #d8b4fe;">{{ prop.expert_label|default:prop.expert }}:</strong> {{ prop.text }}
+                                                </span>
+                                                {% if prop.score %}
+                                                    <span class="vsin-ai-badge" style="flex-shrink: 0;" title="AI Score: {{ prop.score }}">AI {{ prop.score|floatformat:1 }}</span>
+                                                {% endif %}
+                                            </div>
+                                        {% endfor %}
                                     </div>
                                 {% endif %}
                             {% endif %}
@@ -1212,7 +1245,7 @@ function triggerRefreshScores(btn) {
                             <a href="{% url 'vsin_picks' %}?date={{ selected_date }}&sport={{ row.sport_prefix }}" class="pill pill-vsin">⚡ VSiN ({{ row.vsin_count }})</a>
                         {% endif %}
                         {% if not is_public_paid and row.prop_picks_count %}
-                            <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;">🎯 Props ({{ row.prop_picks_count }})</a>
+                            <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" class="pill" style="background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.5); text-decoration: none; font-weight: 700;">🎯 P &amp; A ({{ row.prop_picks_count }})</a>
                         {% endif %}
                     </div>
                     <div class="teams mobile-teams">
@@ -1263,12 +1296,25 @@ function triggerRefreshScores(btn) {
                             <span style="color: {{ row.health_gap_label_color }}; font-weight: 600;">{{ row.health_gap_label }}</span>
                         </div>
                     {% endif %}
+                    {% if row.has_fdb %}
+                        <div class="fdb-gap-row mobile-fdb-gap" style="margin-top: 4px; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; flex-wrap: wrap;">
+                            <span class="pill" style="padding: 1px 6px; font-weight: 800; border-radius: 4px; {{ row.fdb_style }}" title="{{ row.fdb_tooltip }}">
+                                {{ row.fdb_delta }}
+                            </span>
+                            <span style="color: {{ row.fdb_label_color }}; font-weight: 600;" title="{{ row.fdb_tooltip }}">{{ row.fdb_label }}</span>
+                        </div>
+                    {% endif %}
                     {% if not is_public_paid %}
                     <div class="mobile-card-submeta" style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
                         {% for source in row.source_badges %}<span class="pill">{{ source }}</span>{% endfor %}
                         {% if row.total_wagered_pk != "-" or row.num_bets_pk != "-" %}
                             <span class="pill pill-volume {{ row.volume_glow_class }}" title="Pikkit Volume: {{ row.total_wagered_pk }} / {{ row.num_bets_pk }} bets">
                                 💰 {{ row.total_wagered_pk }} ({{ row.num_bets_pk }})
+                            </span>
+                        {% endif %}
+                        {% if row.total_wagered_jc != "-" %}
+                            <span class="pill pill-volume" title="Syndicate 2 Volume: {{ row.total_wagered_jc }}">
+                                💎 {{ row.total_wagered_jc }}
                             </span>
                         {% endif %}
                     </div>
@@ -1320,6 +1366,26 @@ function triggerRefreshScores(btn) {
                                     <span class="vsin-toggle-icon">▾</span>
                                 </button>
                             {% endif %}
+                        </div>
+                    {% endif %}
+                    {% if row.board_props_preview %}
+                        <div class="board-props-inline" style="margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: rgba(168, 85, 247, 0.08); border: 1px solid rgba(168, 85, 247, 0.28);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+                                <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #d8b4fe;">🎯 P &amp; A Preview ({{ row.prop_picks_count }})</span>
+                                <a href="{% url 'props_board' %}?game_id={{ row.id }}&date={{ selected_date }}" style="font-size: 10px; font-weight: 700; color: #c084fc; text-decoration: none;">
+                                    {% if row.board_props_overflow_count > 0 %}+{{ row.board_props_overflow_count }} more →{% else %}P &amp; A Hub →{% endif %}
+                                </a>
+                            </div>
+                            {% for prop in row.board_props_preview %}
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 1.35; padding: 2px 0; border-top: 1px dashed rgba(168, 85, 247, 0.16);">
+                                    <span style="color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        <strong style="color: #d8b4fe;">{{ prop.expert_label|default:prop.expert }}:</strong> {{ prop.text }}
+                                    </span>
+                                    {% if prop.score %}
+                                        <span class="vsin-ai-badge" style="flex-shrink: 0;" title="AI Score: {{ prop.score }}">AI {{ prop.score|floatformat:1 }}</span>
+                                    {% endif %}
+                                </div>
+                            {% endfor %}
                         </div>
                     {% endif %}
                     {% endif %}

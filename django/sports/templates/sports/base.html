@@ -33,7 +33,7 @@
                 <span class="brand-mark">B</span>
                 <span>
                     <span class="brand-title">Betsy Board</span>
-                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, SBD{% endif %}</span>
+                    <span class="brand-subtitle">{% if is_free or is_public_paid %}Market Intelligence & Consensus{% else %}DK, Circa, Pikkit, Syndicate 2, SBD{% endif %}</span>
                 </span>
             </a>
             <nav class="topnav" aria-label="Primary">
@@ -53,7 +53,7 @@
                         <a class="nav-link {% if request.resolver_match.url_name == 'betsy_picks' or request.resolver_match.url_name == 'betsy_picks_vip' %}is-active{% endif %}" href="{% url 'betsy_picks' %}" style="display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: #60a5fa;">🎯 <span>Betsy's Picks</span></a>
                     {% endif %}
                     <a class="nav-link {% if request.resolver_match.url_name == 'vsin_picks' or request.resolver_match.url_name == 'vsin_picks_vip' %}is-active{% endif %}" href="{% url 'vsin_picks' %}">VSiN Picks</a>
-                    <a class="nav-link {% if request.resolver_match.url_name == 'props_board' %}is-active{% endif %}" href="{% url 'props_board' %}" style="display: inline-flex; align-items: center; gap: 4px; color: #d8b4fe; font-weight: 700;">🎯 <span>Props</span></a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'props_board' %}is-active{% endif %}" href="{% url 'props_board' %}" title="Props &amp; Alts (P &amp; A)" style="display: inline-flex; align-items: center; gap: 4px; color: #d8b4fe; font-weight: 700;">🎯 <span>P &amp; A</span></a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'analysis_queue' %}is-active{% endif %}" href="{% url 'analysis_queue' %}">Analysis Queue</a>
                     {% if raw_is_admin and not is_vip_preview and not is_free_preview and not is_public_paid_preview %}
                         <a class="nav-link {% if request.resolver_match.url_name == 'board_historical_beta' %}is-active{% endif %}" href="{% url 'board_historical_beta' %}" style="color: #c084fc; border: 1px dashed rgba(192, 132, 252, 0.4); border-radius: 6px; padding: 4px 10px;">🧪 Beta Board</a>
