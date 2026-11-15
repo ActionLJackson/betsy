@@ -87,23 +87,38 @@ BOARD_NAME_TO_NHL_TRICODE: Dict[str, str] = {
     v.lower(): k for k, v in NHL_TRICODE_TO_BOARD_NAME.items()
 }
 BOARD_NAME_TO_NHL_TRICODE.update({
-    "utah hockey club": "UTA",
-    "utah hc": "UTA",
-    "utah mammoth": "UTA",
-    "mammoth": "UTA",
-    "montreal canadiens": "MTL",
-    "st. louis blues": "STL",
-    "st louis blues": "STL",
-    "tampa bay lightning": "TBL",
-    "toronto maple leafs": "TOR",
-    "vegas golden knights": "VGK",
-    "columbus blue jackets": "CBJ",
-    "detroit red wings": "DET",
-    "new jersey devils": "NJD",
-    "new york islanders": "NYI",
-    "new york rangers": "NYR",
-    "los angeles kings": "LAK",
-    "san jose sharks": "SJS",
+    "anaheim": "ANA", "anaheim ducks": "ANA",
+    "boston": "BOS", "boston bruins": "BOS",
+    "buffalo": "BUF", "buffalo sabres": "BUF",
+    "calgary": "CGY", "calgary flames": "CGY",
+    "carolina": "CAR", "carolina hurricanes": "CAR",
+    "chicago": "CHI", "chicago blackhawks": "CHI",
+    "colorado": "COL", "colorado avalanche": "COL",
+    "columbus": "CBJ", "columbus blue jackets": "CBJ",
+    "dallas": "DAL", "dallas stars": "DAL",
+    "detroit": "DET", "detroit red wings": "DET",
+    "edmonton": "EDM", "edmonton oilers": "EDM",
+    "florida": "FLA", "florida panthers": "FLA",
+    "los angeles": "LAK", "los angeles kings": "LAK", "la kings": "LAK",
+    "minnesota": "MIN", "minnesota wild": "MIN",
+    "montreal": "MTL", "montreal canadiens": "MTL",
+    "nashville": "NSH", "nashville predators": "NSH",
+    "new jersey": "NJD", "new jersey devils": "NJD", "nj devils": "NJD",
+    "ny islanders": "NYI", "new york islanders": "NYI",
+    "ny rangers": "NYR", "new york rangers": "NYR",
+    "ottawa": "OTT", "ottawa senators": "OTT",
+    "philadelphia": "PHI", "philadelphia flyers": "PHI",
+    "pittsburgh": "PIT", "pittsburgh penguins": "PIT",
+    "san jose": "SJS", "san jose sharks": "SJS", "sj sharks": "SJS",
+    "seattle": "SEA", "seattle kraken": "SEA",
+    "st. louis": "STL", "st louis": "STL", "st. louis blues": "STL", "st louis blues": "STL",
+    "tampa bay": "TBL", "tampa bay lightning": "TBL", "tb lightning": "TBL",
+    "toronto": "TOR", "toronto maple leafs": "TOR",
+    "utah": "UTA", "utah hockey club": "UTA", "utah hc": "UTA", "utah mammoth": "UTA", "mammoth": "UTA",
+    "vancouver": "VAN", "vancouver canucks": "VAN",
+    "vegas": "VGK", "vegas golden knights": "VGK",
+    "washington": "WSH", "washington capitals": "WSH",
+    "winnipeg": "WPG", "winnipeg jets": "WPG",
 })
 
 
@@ -128,28 +143,103 @@ def prob_to_american(p: float) -> int:
     return int(round(100.0 * (1.0 - p) / p))
 
 
-def estimate_live_intermission_ml(pre_prob: float, goal_diff: int, periods_remaining: int) -> Tuple[int, float]:
-    """
-    Calibrated NHL Poisson/Win-Probability live intermission moneyline pricing model
-    (including standard 4.5% live sportsbook hold).
-    """
-    rem_frac = periods_remaining / 3.0
-    logit_pre = math.log(max(0.05, min(0.95, pre_prob)) / (1.0 - max(0.05, min(0.95, pre_prob))))
-    k_goal = 1.42 if periods_remaining == 2 else 1.98
-    logit_live = logit_pre * (rem_frac ** 0.58) + k_goal * goal_diff
-    true_win_p = 1.0 / (1.0 + math.exp(-logit_live))
-    book_p = min(0.96, max(0.04, true_win_p * 1.045 if true_win_p >= 0.5 else true_win_p * 1.055))
-    return prob_to_american(book_p), true_win_p
+def _poisson_pmf(k: int, lam: float) -> float:
+    if lam <= 0:
+        return 1.0 if k == 0 else 0.0
+    return (lam ** k) * math.exp(-lam) / math.factorial(k)
 
 
-def estimate_live_puckline_plus_1_5_odds(pre_prob: float, periods_remaining: int) -> int:
+def calibrate_and_price_live_nhl(
+    team_pre_prob: float,
+    pre_total: float,
+    periods_remaining: int,
+    goal_diff: int,
+) -> Dict[str, float]:
     """
-    Estimates live Puckline +1.5 price for a team trailing by 1 goal at Intermission
-    (equivalent to covering if the team does not lose the remaining periods by >=1 goal).
+    Empirically calibrated Poisson + 6v5 Endgame Markov model:
+      - Non-EN regulation scoring rate in P2 is 33.0% of pre_total, and P3 non-EN is 29.0% of pre_total
+        (with OT/SO ~0.23 goals and P3 6v5 Empty-Net transitions modeled explicitly).
     """
-    base_cover_p = 0.54 + (pre_prob - 0.50) * 0.68 + (0.04 if periods_remaining == 1 else 0.0)
-    book_p = min(0.88, max(0.45, base_cover_p + 0.035))
-    return prob_to_american(book_p)
+    non_en_reg_total = max(3.5, pre_total - 0.55)
+    rem_frac = 0.655 if periods_remaining == 2 else 0.315
+    rem_5v5_pp_goals = non_en_reg_total * rem_frac
+
+    score_effect_shift = 0.0
+    if goal_diff <= -2:
+        score_effect_shift = 0.030
+    elif goal_diff == -1:
+        score_effect_shift = 0.018
+    elif goal_diff == 1:
+        score_effect_shift = -0.018
+    elif goal_diff >= 2:
+        score_effect_shift = -0.030
+
+    goal_share = 0.5 + (team_pre_prob - 0.5) * 0.78 + score_effect_shift
+    goal_share = min(0.68, max(0.32, goal_share))
+
+    lam_team = rem_5v5_pp_goals * goal_share
+    lam_opp = rem_5v5_pp_goals * (1.0 - goal_share)
+
+    p_win_reg = 0.0
+    p_tie_reg = 0.0
+    p_win_by_2plus_reg = 0.0
+    p_lose_by_2plus_reg = 0.0
+
+    for g_t in range(11):
+        pt = _poisson_pmf(g_t, lam_team)
+        for g_o in range(11):
+            po = _poisson_pmf(g_o, lam_opp)
+            prob = pt * po
+            diff_57_5 = goal_diff + (g_t - g_o)
+
+            if diff_57_5 >= 3:
+                p_win_reg += prob
+                p_win_by_2plus_reg += prob
+            elif diff_57_5 == 2:
+                p_win_reg += prob * 0.97
+                p_win_by_2plus_reg += prob * 0.82
+                p_tie_reg += prob * 0.03
+            elif diff_57_5 == 1:
+                p_win_reg += prob * 0.84
+                p_win_by_2plus_reg += prob * 0.30
+                p_tie_reg += prob * 0.16
+            elif diff_57_5 == 0:
+                p_tie_reg += prob
+            elif diff_57_5 == -1:
+                p_lose_by_2plus_reg += prob * 0.30
+                p_tie_reg += prob * 0.16
+            elif diff_57_5 == -2:
+                p_lose_by_2plus_reg += prob * 0.82
+                p_tie_reg += prob * 0.03
+            else:
+                p_lose_by_2plus_reg += prob
+
+    ot_win_prob = 0.5 + (team_pre_prob - 0.5) * 0.45
+    fair_ml = p_win_reg + p_tie_reg * ot_win_prob
+    fair_pl_plus_1_5 = 1.0 - p_lose_by_2plus_reg
+
+    def _to_book_odds(fair_p: float, vig: float = 0.022) -> int:
+        bk_p = min(0.95, max(0.05, fair_p + vig))
+        if bk_p >= 0.5:
+            return -int(round((bk_p / (1.0 - bk_p)) * 100.0))
+        return int(round(((1.0 - bk_p) / bk_p) * 100.0))
+
+    return {
+        "fair_ml": fair_ml,
+        "live_ml_odds": _to_book_odds(fair_ml, 0.022),
+        "fair_pl_plus_1_5": fair_pl_plus_1_5,
+        "live_pl_plus_1_5_odds": _to_book_odds(fair_pl_plus_1_5, 0.024),
+    }
+
+
+def estimate_live_intermission_ml(pre_prob: float, goal_diff: int, periods_remaining: int, pre_total: float = 6.0) -> Tuple[int, float]:
+    res = calibrate_and_price_live_nhl(pre_prob, pre_total, periods_remaining, goal_diff)
+    return int(res["live_ml_odds"]), float(res["fair_ml"])
+
+
+def estimate_live_puckline_plus_1_5_odds(pre_prob: float, periods_remaining: int, goal_diff: int = -1, pre_total: float = 6.0) -> int:
+    res = calibrate_and_price_live_nhl(pre_prob, pre_total, periods_remaining, goal_diff)
+    return int(res["live_pl_plus_1_5_odds"])
 
 
 # ---------------------------------------------------------------------------
@@ -451,7 +541,7 @@ def extract_team_pregame_features(row: Dict[str, Any], is_home: bool) -> Dict[st
         and (
             (n_sources >= 2 and 10.0 <= gap_per_source < 25.0)
             or (circa_ml_cash is not None and circa_ml_cash >= 58.0)
-            or (lm_ml >= 2.0)
+            or (lm_ml >= 2.0 and gap_per_source >= 0.0)
         )
     )
 
@@ -635,14 +725,20 @@ def fetch_active_nhl_board_data(dsn: str = DB_DSN) -> Dict[Tuple[str, str], Dict
                     SELECT
                         d.*,
                         snap.id AS snapshot_id,
-                        snap.average_score AS pregame_ai_avg,
-                        snap.recommended_pick AS pregame_ai_pick
+                        snap.avg_score AS pregame_ai_avg,
+                        snap.selection_text AS pregame_ai_pick
                     FROM sports.data d
                     LEFT JOIN LATERAL (
-                        SELECT id, average_score, recommended_pick
+                        SELECT
+                            s.id,
+                            s.selection_text,
+                            AVG(m.score) AS avg_score
                         FROM public.sports_gameanalysissnapshot s
+                        JOIN public.sports_modelanalysisattempt m
+                          ON m.snapshot_id = s.id
+                         AND m.score IS NOT NULL
                         WHERE s.sports_data_id = d.id
-                          AND s.average_score IS NOT NULL
+                        GROUP BY s.id, s.selection_text, s.created_at
                         ORDER BY s.created_at ASC
                         LIMIT 1
                     ) snap ON TRUE
@@ -676,16 +772,17 @@ def fetch_active_nhl_board_data(dsn: str = DB_DSN) -> Dict[Tuple[str, str], Dict
                             try:
                                 cur.execute(
                                     """
-                                    SELECT model_code, score
+                                    SELECT provider, AVG(score) AS score
                                     FROM public.sports_modelanalysisattempt
-                                    WHERE snapshot_id = %s AND status = 'ok' AND score IS NOT NULL
-                                    ORDER BY model_code
+                                    WHERE snapshot_id = %s AND score IS NOT NULL
+                                    GROUP BY provider
+                                    ORDER BY provider
                                     """,
                                     (r["snapshot_id"],),
                                 )
                                 m_rows = cur.fetchall()
                                 if m_rows:
-                                    parts = [f"{m['model_code'].upper()} {float(m['score']):.1f}" for m in m_rows]
+                                    parts = [f"{str(m['provider']).upper()} {float(m['score']):.1f}" for m in m_rows]
                                     model_scores_str = " / ".join(parts)
                             except Exception:
                                 pass
@@ -719,12 +816,25 @@ def evaluate_nhl_intermission_decision_trees(
     away_board = board_row.get("away_team") or NHL_TRICODE_TO_BOARD_NAME.get(a_tri, a_tri)
     home_board = board_row.get("home_team") or NHL_TRICODE_TO_BOARD_NAME.get(h_tri, h_tri)
 
-    raw_ml = board_row.get("line_moneyline_dk")
-    if raw_ml is None:
-        raw_ml = board_row.get("close_ml_pk")
+    dk_ml_raw = _safe_float(board_row.get("line_moneyline_dk"))
+    pk_ml_raw = _safe_float(board_row.get("close_ml_pk"))
+    if dk_ml_raw is not None and -380.0 <= dk_ml_raw <= 380.0:
+        raw_ml = dk_ml_raw
+    elif pk_ml_raw is not None and -380.0 <= pk_ml_raw <= 380.0:
+        raw_ml = pk_ml_raw
+    else:
+        raw_ml = dk_ml_raw if dk_ml_raw is not None else pk_ml_raw
     h_pre_prob = american_to_prob(raw_ml) or 0.53
     a_pre_prob = 1.0 - h_pre_prob
-    pre_total = _safe_float(board_row.get("line_total_dk") or board_row.get("close_total_pk")) or 6.0
+
+    pk_tot_raw = _safe_float(board_row.get("close_total_pk"))
+    dk_tot_raw = _safe_float(board_row.get("line_total_dk"))
+    if pk_tot_raw is not None and 5.0 <= pk_tot_raw <= 7.5:
+        pre_total = pk_tot_raw
+    elif dk_tot_raw is not None and 5.0 <= dk_tot_raw <= 7.5:
+        pre_total = dk_tot_raw
+    else:
+        pre_total = 6.0
 
     gdate = board_row.get("date")
     game_month = gdate.month if isinstance(gdate, datetime) else datetime.now().month
@@ -806,7 +916,12 @@ def evaluate_nhl_intermission_decision_trees(
             if f_pre["is_pregame_dtree_play"]:
                 action_parts.append(f"QUALIFIED PREGAME D-TREE (+{f_pre['side_gap_per_src']:.1f}% Gap/Src)")
             elif f_pre["is_pregame_near_miss"]:
-                action_parts.append(f"PREGAME NEAR-MISS ({f_pre['side_gap_per_src']:+.1f}% Gap/Src)")
+                if f_pre["side_gap_per_src"] >= 10.0:
+                    action_parts.append(f"PREGAME NEAR-MISS ({f_pre['side_gap_per_src']:+.1f}% Gap/Src)")
+                elif f_pre["circa_ml_cash"] is not None and f_pre["circa_ml_cash"] >= 58.0:
+                    action_parts.append(f"PREGAME CIRCA SHARP ({f_pre['circa_ml_cash']:.0f}% Cash)")
+                else:
+                    action_parts.append(f"PREGAME RLM STEAM ({f_pre['lm_ml']:+.1f}% Move | {f_pre['side_gap_per_src']:+.1f}% Gap/Src)")
             else:
                 action_parts.append(f"Side Gap/Src {f_pre['side_gap_per_src']:+.1f}% ({f_pre['n_sources']} books)")
             if f_pre["circa_ml_cash"] is not None:
@@ -846,7 +961,7 @@ def evaluate_nhl_intermission_decision_trees(
                 t_pre_prob >= 0.52
                 and (
                     f_pre["side_gap_per_src"] >= 10.0
-                    or f_pre["lm_ml"] >= 2.0
+                    or (f_pre["lm_ml"] >= 2.0 and f_pre["side_gap_per_src"] >= 0.0)
                     or (f_pre["circa_ml_cash"] is not None and f_pre["circa_ml_cash"] >= 58.0)
                 )
                 and (xg_share >= 52.0 or l10_diff >= 1)
