@@ -285,6 +285,28 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 print(f"✅ Morning alert summary finished (logged to {os.path.basename(summary_log)}).\n")
             except Exception as e:
                 print(f"⚠️ Warning: Morning alert summary failed to execute: {e}\n")
+
+        # Daily CBB Quant Research Nugget, Derivative Spotter & AI Capper Reflection
+        cbb_nugget_script = os.path.join(repo_dir, "cbb_daily_nugget_agent.py")
+        if os.path.isfile(cbb_nugget_script):
+            nugget_log = os.path.join(repo_dir, "cbb_daily_nugget_agent.log")
+            print("🏀 Running Daily CBB Quant Research Nugget & Derivative Spotter...")
+            nugget_cmd = [sys.executable, "-u", cbb_nugget_script]
+            if not dry_run:
+                nugget_cmd.append("--post-slack")
+            try:
+                with open(nugget_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        nugget_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Daily CBB Nugget Agent finished (logged to {os.path.basename(nugget_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Daily CBB Nugget Agent failed to execute: {e}\n")
     elif dk_circa_skipped:
         # When DraftKings & Circa browser scraping is skipped or paused (e.g. VSiN CAPTCHA guard
         # or SKIP_DK_CIRCA_SCRAPING=1), run pikkit_get_today.py --upsert --refresh-list periodically
