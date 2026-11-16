@@ -187,15 +187,13 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
     return cleaned
 
 
-def is_chrome_debugger_responsive(port=9222, timeout=2.0):
-    """Check if Chrome is responsive on the remote debugging port."""
-    url = f"http://127.0.0.1:{port}/json/version"
+def is_chrome_debugger_responsive(port=8932, timeout=2.0):
+    """Check if Playwright MCP server (port 8932) is responsive."""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "betsy-watchdog"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8"))
-                return True, data.get("Browser", "Google Chrome")
+        from playwright_mcp_driver import is_playwright_mcp_available
+
+        if is_playwright_mcp_available(port=8932, timeout=timeout):
+            return True, "Playwright MCP (WallSt)"
     except Exception:
         pass
     return False, None
@@ -220,155 +218,26 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
                     pass
 
 
-def check_and_restore_chrome(port=9222, auto_restore=True, dry_run=False):
+def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
-    Checks whether the Chrome remote debugging session is running on `port` (default 9222).
-    If unresponsive or crashed, kills any hung zombie process on that port, removes stale locks,
-    and restores it via `source open_chrome_linux.sh` (unless intentionally shut down by
-    chrome_hourly_lifecycle between hourly VSiN runs).
+    Checks whether the Playwright MCP browser server is reachable on port 8932.
     """
-    try:
-        from chrome_hourly_lifecycle import (
-            ensure_chrome_shutdown_when_inactive,
-            is_vsin_paused_by_hourly_schedule,
-        )
-        if is_vsin_paused_by_hourly_schedule():
-            ensure_chrome_shutdown_when_inactive()
-            return {
-                "running": False,
-                "port": port,
-                "browser": None,
-                "restored": False,
-                "intentionally_paused": True,
-                "error": "Intentionally shut down between hourly VSiN runs (next load on the hour >= 7:00 AM EST)",
-            }
-    except Exception:
-        pass
-
-    responsive, browser = is_chrome_debugger_responsive(port=port)
+    responsive, browser = is_chrome_debugger_responsive(port=8932)
     if responsive:
         return {
             "running": True,
-            "port": port,
+            "port": 8932,
             "browser": browser,
             "restored": False,
             "error": None,
         }
 
-    if not auto_restore:
-        return {
-            "running": False,
-            "port": port,
-            "browser": None,
-            "restored": False,
-            "error": f"Chrome remote debugging port {port} is not responding",
-        }
-
-    if dry_run:
-        print(f"[watchdog] [dry-run] Chrome is down on port {port}. Would execute 'source open_chrome_linux.sh' to restore.")
-        return {
-            "running": False,
-            "port": port,
-            "browser": None,
-            "restored": False,
-            "error": "Chrome is down (dry-run)",
-        }
-
-    # Terminate any dead or hung Chrome processes specifically bound to this debug port
-    try:
-        res = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True, timeout=5)
-        for line in res.stdout.splitlines():
-            if f"--remote-debugging-port={port}" in line and "betsy_watchdog" not in line:
-                parts = line.strip().split()
-                if parts:
-                    try:
-                        p = int(parts[0])
-                        os.kill(p, signal.SIGTERM)
-                    except Exception:
-                        pass
-        time.sleep(0.5)
-    except Exception:
-        pass
-
-    # Clear stale locks in profile directory
-    clear_stale_chrome_locks("/tmp/chrome-profile")
-
-    # Locate restore script (open_chrome_linux.sh or open_chrome.sh)
-    script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
-    script_path = os.path.join(REPO_DIR, script_name)
-    if not os.path.exists(script_path):
-        script_path = os.path.join(REPO_DIR, "open_chrome_linux.sh")
-
-    if not os.path.exists(script_path):
-        err = f"Restore script {script_path} does not exist"
-        print(f"[watchdog] Error: {err}", file=sys.stderr)
-        return {
-            "running": False,
-            "port": port,
-            "browser": None,
-            "restored": False,
-            "error": err,
-        }
-
-    # Ensure DISPLAY and XAUTHORITY are populated for GUI/X11 environment (especially under cron)
-    env = os.environ.copy()
-    if "DISPLAY" not in env or not env["DISPLAY"]:
-        if os.path.exists("/tmp/.X11-unix/X1"):
-            env["DISPLAY"] = ":1"
-        elif os.path.exists("/tmp/.X11-unix/X0"):
-            env["DISPLAY"] = ":0"
-        else:
-            env["DISPLAY"] = ":1"
-    if "XAUTHORITY" not in env or not env["XAUTHORITY"]:
-        default_xauth = os.path.expanduser("~/.Xauthority")
-        if os.path.exists(default_xauth):
-            env["XAUTHORITY"] = default_xauth
-
-    log_path = "/tmp/chrome_launch.log"
-    try:
-        with open(log_path, "a") as log_f:
-            subprocess.Popen(
-                ["bash", "-c", f"source '{script_path}'"],
-                cwd=REPO_DIR,
-                env=env,
-                stdout=log_f,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-    except Exception as exc:
-        err = f"Failed to execute 'source {script_name}': {exc}"
-        print(f"[watchdog] Error restoring Chrome: {err}", file=sys.stderr)
-        return {
-            "running": False,
-            "port": port,
-            "browser": None,
-            "restored": False,
-            "error": err,
-        }
-
-    # Wait up to 10 seconds for Chrome to initialize and respond on the debugging port
-    for _ in range(20):
-        time.sleep(0.5)
-        responsive, browser = is_chrome_debugger_responsive(port=port)
-        if responsive:
-            print(
-                f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Restored Chrome remote debugging session on port {port} ({browser}) via 'source {script_name}'.",
-                file=sys.stderr
-            )
-            return {
-                "running": True,
-                "port": port,
-                "browser": browser,
-                "restored": True,
-                "error": None,
-            }
-
     return {
         "running": False,
-        "port": port,
+        "port": 8932,
         "browser": None,
         "restored": False,
-        "error": f"Chrome launched via 'source {script_name}' but did not respond on port {port} within 5s (check {log_path})",
+        "error": "Playwright MCP server on port 8932 is not responding",
     }
 
 

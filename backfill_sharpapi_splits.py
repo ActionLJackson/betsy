@@ -35,7 +35,6 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import requests
 import psycopg2
-from sharpapi_proxy import sharpapi_get
 
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
@@ -230,7 +229,7 @@ def fetch_live_splits_pool(api_key, cache_dir):
     while True:
         params = {"limit": 100, "offset": offset}
         try:
-            resp = sharpapi_get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
+            resp = requests.get(f"{API_BASE_URL}/splits", headers=headers, params=params, timeout=15)
             if resp.status_code != 200:
                 break
             payload = resp.json()
@@ -265,7 +264,7 @@ def discover_recent_events(api_key):
             offset = 0
             while True:
                 try:
-                    r = sharpapi_get(f"{API_BASE_URL}/events?league={lg}&status={st}&limit=100&offset={offset}", headers=headers, timeout=10)
+                    r = requests.get(f"{API_BASE_URL}/events?league={lg}&status={st}&limit=100&offset={offset}", headers=headers, timeout=10)
                     if r.status_code != 200:
                         break
                     payload = r.json()
@@ -334,7 +333,7 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
                 params = {"event_id": eid, "limit": 200}
                 if cur_start:
                     params["start_time"] = cur_start
-                resp = sharpapi_get(f"{API_BASE_URL}/splits/history", headers=headers, params=params, timeout=12)
+                resp = requests.get(f"{API_BASE_URL}/splits/history", headers=headers, params=params, timeout=12)
 
                 remaining = resp.headers.get("X-Ratelimit-Remaining")
                 if remaining and int(remaining) < 5:

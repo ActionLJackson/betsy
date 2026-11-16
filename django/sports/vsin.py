@@ -316,102 +316,9 @@ def parse_vsin_single_row(cells):
     }
 
 
-def parse_vsin_pcard_line(line):
-    """
-    Parses VSiN's updated `div.pp-pcard` markdown line:
-    `[NHL](/propicks/sport/?sportid=nhl&timeframe=current)Today 8:07 PM ET0-0–1.5u0m ago![](/img/vsinexperts/headshot_1260.png)[**Jensen Lewis**](/propicks/vsinexpert/?vsinexpertid=1260&timeframe=current)VSiN By the Books[Lightning at Wild - OVER (6.5) (-113)](/propicks/game/?gameid=20261107NHL00116)`
-    """
-    links = extract_markdown_links(line)
-    sport = ""
-    expert_name = ""
-    sport_end = 0
-    expert_start = 0
-    expert_end = 0
-    game_links = []
-
-    for start, end, anchor, url in links:
-        if ("/propicks/sport/" in url or "sportid=" in url) and not sport:
-            sport = normalize_spaces(anchor.replace("*", "")).upper()
-            sport_end = end
-        elif "vsinexpertid=" in url and not expert_name:
-            expert_name = normalize_spaces(anchor.replace("*", ""))
-            expert_start = start
-            expert_end = end
-        elif "gameid=" in url:
-            game_links.append((start, end, anchor, url))
-
-    if not expert_name or not game_links:
-        return {}
-
-    pick_link = game_links[-1]
-    m_gid = GAME_ID_RE.search(pick_link[3])
-    vsingameid = m_gid.group(1) if m_gid else ""
-    pick_text = normalize_spaces(strip_markdown_links(pick_link[2]))
-
-    event_date = ""
-    if len(vsingameid) >= 8 and vsingameid[:8].isdigit():
-        event_date = f"{vsingameid[:4]}-{vsingameid[4:6]}-{vsingameid[6:8]}"
-
-    header_segment = strip_markdown_links(line[sport_end:expert_start])
-    m_time = re.search(r"(\d{1,2}:\d{2}\s*[AP]M\s*ET)", header_segment, re.IGNORECASE)
-    event_time = normalize_spaces(m_time.group(1)).upper() if m_time else ""
-
-    result_label = ""
-    m_res = re.search(r"\b(WIN|LOSS|PUSH|CAN|CANCELLED)\b", header_segment, re.IGNORECASE)
-    if m_res:
-        result_label = m_res.group(1).upper()
-
-    result_score = ""
-    m_sc = re.search(r"\b(\d+\s*-\s*\d+)\b", header_segment)
-    if m_sc:
-        result_score = re.sub(r"\s*-\s*", "-", m_sc.group(1))
-
-    m_post = POSTED_SHORT_RE.search(header_segment)
-    posted_at = m_post.group(1).strip() if m_post else ""
-
-    book = ""
-    for b_tok in ("CIRCA", "DRAFTKINGS", "FANDUEL", "BETMGM", "CAESARS", "DK", "FD", "MGM", "CZR", "ESPN"):
-        if re.search(rf"(?:–|-|\b){b_tok}(?:\d|\b)", header_segment):
-            book = b_tok
-            break
-
-    show_name = normalize_spaces(strip_markdown_links(line[expert_end : pick_link[0]])).strip(" -–")
-    is_prop = is_prop_pick(pick_text, is_prop_flag=False)
-
-    return {
-        "mid": pick_mid(vsingameid, expert_name, pick_text),
-        "sport": sport,
-        "expert_name": expert_name,
-        "show_name": show_name,
-        "posted_at": posted_at,
-        "book": book,
-        "is_prop": is_prop,
-        "result_label": result_label,
-        "result_class": result_class(result_label),
-        "result_score": result_score,
-        "event_date": event_date,
-        "event_time": event_time,
-        "vsingameid": vsingameid,
-        "pick_text": pick_text,
-        "db_backed": False,
-        "source": "Markdown",
-    }
-
-
 def parse_vsin_picks_markdown(content, limit=500):
     rows = []
     lines = [line for line in content.splitlines() if line.strip().startswith("|")]
-    if not lines:
-        # Handle VSiN's div.pp-pcard markdown lines (no pipe delimiters)
-        for raw_line in content.splitlines():
-            s_line = raw_line.strip()
-            if "vsinexpertid=" in s_line and "gameid=" in s_line:
-                parsed = parse_vsin_pcard_line(s_line)
-                if parsed.get("expert_name") and parsed.get("pick_text"):
-                    rows.append(parsed)
-                    if len(rows) >= limit:
-                        break
-        return rows
     index = 0
     while index < len(lines):
         cells = markdown_cells(lines[index])
@@ -662,18 +569,6 @@ def is_vsin_paused():
     val = os.getenv("VSIN_PAUSED") or os.getenv("VSIN_PICKS_PAUSED")
     if val in ("1", "true", "yes"):
         return True
-    try:
-        from chrome_hourly_lifecycle import is_vsin_paused_by_hourly_schedule
-        if is_vsin_paused_by_hourly_schedule():
-            return True
-    except Exception:
-        pass
-    try:
-        from vsin_captcha_guard import is_vsin_captcha_tripped
-        if is_vsin_captcha_tripped(probe_chrome=True, caller="django/sports/vsin.py"):
-            return True
-    except Exception:
-        pass
     return False
 
 
@@ -759,159 +654,93 @@ def start_background_vsin_scheduler():
             cycle_start = time.time()
             slot_boundary = (math.floor(cycle_start / 900.0) + 1) * 900.0
 
-            if str(repo_dir) not in sys.path:
-                sys.path.insert(0, str(repo_dir))
-
-            now_est = datetime.now(ZoneInfo("America/New_York"))
-            hourly_chrome_started = False
             try:
-                from chrome_hourly_lifecycle import (
-                    ensure_chrome_shutdown_when_inactive,
-                    is_vsin_hourly_mode_enabled,
-                    should_trigger_hourly_chrome_slot,
-                    shutdown_chrome_after_hourly_run,
-                    start_chrome_and_load_julian_cookies,
-                )
-                hourly_mode = is_vsin_hourly_mode_enabled()
-                trigger_hourly = should_trigger_hourly_chrome_slot(now_est)
-            except Exception as hl_exc:
-                print(f"[vsin-cron] Warning loading chrome_hourly_lifecycle: {hl_exc}", flush=True)
-                hourly_mode = False
-                trigger_hourly = False
+                now_est = datetime.now(ZoneInfo("America/New_York"))
+                if is_vsin_paused():
+                    print("[vsin-cron] VSiN requests temporarily PAUSED until 4:28 AM EDT (throttled). Skipping picks refresh.", flush=True)
+                elif not is_vsin_picks_active_hours(now_est):
+                    print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
+                else:
+                    print("[vsin-cron] Running scheduled VSiN picks refresh (with Slack & random 1-5m jitter sleep)...", flush=True)
+                    refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=True)
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
 
             try:
-                if hourly_mode:
-                    if trigger_hourly:
-                        slot_tag = f"{now_est.hour:02d}{(now_est.minute // 15) * 15:02d}"
-                        print(
-                            f"[vsin-cron] ⏰ 15-Minute VSiN/Chrome slot ({now_est.strftime('%I:%M %p %Z')}): "
-                            f"Checking Chrome health (business as normal; auto-failover via 8PROXY + alternate cookie only on issue)...",
-                            flush=True,
-                        )
-                        hourly_chrome_started = start_chrome_and_load_julian_cookies(
-                            caller=f"vsin_cron_{slot_tag}",
-                            ensure_main_tabs=False,
-                        )
-                    else:
-                        ensure_chrome_shutdown_when_inactive()
-                        print(
-                            f"[vsin-cron] ⏸️ VSiN Chrome window inactive at {now_est.strftime('%I:%M %p %Z')} "
-                            f"(overnight break 2:00 AM - 7:00 AM EST).",
-                            flush=True,
-                        )
+                backfill_script = repo_dir / "backfill_slack_claude_scores.py"
+                if backfill_script.exists():
+                    print("[vsin-cron] Running scheduled Slack Claude/AI score backfill...", flush=True)
+                    subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
 
-                # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
-                try:
-                    now_est = datetime.now(ZoneInfo("America/New_York"))
-                    if now_est.hour == 7 and last_morning_sweep_date != now_est.date():
-                        yesterday = now_est.date() - timedelta(days=1)
-                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
-                        try:
-                            import archive_unlinked_tennis as aut
-                            aut.archive_unlinked_tennis(verbose=True)
-                        except Exception as aut_err:
-                            print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
-
-                        import update_live_scores as uls
-                        uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
-                        uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
-                        if uls.has_unconfirmed_start_times(target_date=now_est.date()):
-                            print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Syncing unconfirmed start times for today ({now_est.date()})...", flush=True)
-                            uls.update_live_scores(sport="ALL", target_date=now_est.date(), sync_all=True, no_agy=True)
-                        last_morning_sweep_date = now_est.date()
-                        print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
-                except Exception as exc:
-                    print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
-
-                # At 7:00 AM EST, run the morning run_all.py data load FIRST right after starting Chrome & loading julian_cookies
-                ran_run_all_this_cycle = False
-                if should_run_all and run_all_script.exists() and hourly_chrome_started and now_est.hour == 7:
+            # Dedicated 7:00 AM EST morning finalization sweep for yesterday's games
+            try:
+                now_est = datetime.now(ZoneInfo("America/New_York"))
+                if now_est.hour == 7 and last_morning_sweep_date != now_est.date():
+                    yesterday = now_est.date() - timedelta(days=1)
+                    print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Finalizing and grading scores for yesterday ({yesterday})...", flush=True)
+                    if str(repo_dir) not in sys.path:
+                        sys.path.insert(0, str(repo_dir))
                     try:
-                        print("[vsin-cron] 🌅 Running 7:00 AM morning run_all_monitors_task (force_morning=True)...", flush=True)
-                        from .tasks import run_all_monitors_task
-                        task_res = run_all_monitors_task.enqueue(force_morning=True)
-                        res_val = getattr(task_res, "result", None)
-                        ran_run_all_this_cycle = True
-                        print(f"[vsin-cron] 🌅 7:00 AM run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
-                    except Exception as exc:
-                        print(f"[vsin-cron] 7:00 AM run_all task error: {exc}", flush=True)
+                        import archive_unlinked_tennis as aut
+                        aut.archive_unlinked_tennis(verbose=True)
+                    except Exception as aut_err:
+                        print(f"[vsin-cron] Tennis archive error: {aut_err}", flush=True)
 
-                # VSiN Picks (throttled: every 2.5h pre-slate, every 1h when bulk of games are on; never posted to #ai-service-plays)
-                try:
-                    now_est = datetime.now(ZoneInfo("America/New_York"))
-                    if is_vsin_paused():
-                        print("[vsin-cron] VSiN requests currently PAUSED. Skipping picks refresh.", flush=True)
-                    elif not is_vsin_picks_active_hours(now_est):
-                        print(f"[vsin-cron] Overnight break window (2:00 AM - 7:00 AM EST). Current time {now_est.strftime('%I:%M %p %Z')} is on break. Skipping VSiN picks refresh.", flush=True)
-                    else:
-                        vsin_res = refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, force=False)
-                        if isinstance(vsin_res, dict) and vsin_res.get("status") == "throttled":
-                            try:
-                                if str(repo_dir) not in sys.path:
-                                    sys.path.insert(0, str(repo_dir))
-                                from sicscore_picks import run_sicscore_picks_monitor
-                                sic_channel = os.getenv("SICSCORE_SLACK_CHANNEL", "sicsports")
-                                run_sicscore_picks_monitor(channel=sic_channel, dry_run=False)
-                            except Exception as sic_exc:
-                                print(f"[vsin-cron] SICScore picks monitor warning: {sic_exc}", flush=True)
-                except Exception as exc:
-                    print(f"[vsin-cron] Scheduled VSiN refresh error: {exc}", flush=True)
-
-                try:
-                    backfill_script = repo_dir / "backfill_slack_claude_scores.py"
-                    if backfill_script.exists():
-                        print("[vsin-cron] Running scheduled Slack Claude/AI score backfill...", flush=True)
-                        subprocess.run([sys.executable, str(backfill_script), "--limit", "100"], cwd=str(repo_dir), timeout=90, check=False)
-                except Exception as exc:
-                    print(f"[vsin-cron] Scheduled Slack Claude backfill error: {exc}", flush=True)
-
-                try:
                     import update_live_scores as uls
-                    now_est = datetime.now(ZoneInfo("America/New_York"))
-                    today_date = now_est.date()
-                    uls_script = repo_dir / "update_live_scores.py"
+                    uls.update_live_scores(sport="ALL", target_date=yesterday, force=False, only_started=False, no_agy=True)
+                    uls.grade_ungraded_finished_games(target_dates=[yesterday, now_est.date()])
+                    if uls.has_unconfirmed_start_times(target_date=now_est.date()):
+                        print(f"[vsin-cron] 🌅 7:00 AM EST Morning Sweep: Syncing unconfirmed start times for today ({now_est.date()})...", flush=True)
+                        uls.update_live_scores(sport="ALL", target_date=now_est.date(), sync_all=True, no_agy=True)
+                    last_morning_sweep_date = now_est.date()
+                    print(f"[vsin-cron] ✅ 7:00 AM EST Morning Sweep completed.", flush=True)
+            except Exception as exc:
+                print(f"[vsin-cron] ⚠️ 7:00 AM Morning Sweep error: {exc}", flush=True)
 
-                    if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
-                        print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
+            try:
+                if str(repo_dir) not in sys.path:
+                    sys.path.insert(0, str(repo_dir))
+                import update_live_scores as uls
+                now_est = datetime.now(ZoneInfo("America/New_York"))
+                today_date = now_est.date()
+                uls_script = repo_dir / "update_live_scores.py"
+
+                # Check SQL for unconfirmed game start times (00:00:00 or start_time_confirmed != True)
+                if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
+                    print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
+                    subprocess.run(
+                        [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
+                        cwd=str(repo_dir),
+                        timeout=180,
+                        check=False,
+                    )
+
+                # When should_run_all is enabled, run_all.py already runs update_live_scores.py --only-started in a subprocess.
+                if not should_run_all:
+                    if uls.has_active_started_games():
+                        print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
                         subprocess.run(
-                            [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
+                            [sys.executable, str(uls_script), "--only-started", "--no-agy"],
                             cwd=str(repo_dir),
-                            timeout=180,
+                            timeout=300,
                             check=False,
                         )
+                    else:
+                        print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
+            except Exception as exc:
+                print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
 
-                    if not should_run_all:
-                        if uls.has_active_started_games():
-                            print("[vsin-cron] Active started games detected -> running update_live_scores.py...", flush=True)
-                            subprocess.run(
-                                [sys.executable, str(uls_script), "--only-started", "--no-agy"],
-                                cwd=str(repo_dir),
-                                timeout=300,
-                                check=False,
-                            )
-                        else:
-                            print("[vsin-cron] No active started games (date <= NOW() and is_final != True). Skipping live score update.", flush=True)
+            if should_run_all and run_all_script.exists():
+                try:
+                    print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
+                    from .tasks import run_all_monitors_task
+                    task_res = run_all_monitors_task.enqueue()
+                    res_val = getattr(task_res, "result", None)
+                    print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
                 except Exception as exc:
-                    print(f"[vsin-cron] Scheduled live scores update error: {exc}", flush=True)
-
-                if should_run_all and run_all_script.exists() and not ran_run_all_this_cycle:
-                    try:
-                        print("[vsin-cron] Running scheduled run_all_monitors_task (monitors + starting-soon alerts) via Django Tasks...", flush=True)
-                        from .tasks import run_all_monitors_task
-                        task_res = run_all_monitors_task.enqueue()
-                        res_val = getattr(task_res, "result", None)
-                        print(f"[vsin-cron] Scheduled run_all_monitors_task completed: status={task_res.status}, result={res_val}", flush=True)
-                    except Exception as exc:
-                        print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
-            finally:
-                if hourly_chrome_started:
-                    try:
-                        shutdown_chrome_after_hourly_run(
-                            caller=f"vsin_cron_{now_est.hour:02d}00",
-                            mark_hour_done=True,
-                        )
-                    except Exception as sd_exc:
-                        print(f"[vsin-cron] Warning shutting down Chrome after hourly run: {sd_exc}", flush=True)
+                    print(f"[vsin-cron] Scheduled run_all task error: {exc}", flush=True)
 
             cycle_end = time.time()
             cycle_duration = cycle_end - cycle_start
@@ -1142,23 +971,10 @@ VSIN_MLB_MAP = {
 
 
 def is_prop_pick(pick_text, is_prop_flag=False):
-    pt = (pick_text or "").strip()
-    if not pt:
-        return bool(is_prop_flag)
-    if re.search(r"\*?(?:BOLT|JOLT)\*?\s*[\d.]+%\s*Edge|\[DK\s", pt, re.I):
-        return True
-    if re.search(
-        r'\[\s*(total bases|strikeouts|pitching outs|walks|hits|home runs|earned runs|h\+r\+rbi|runs|rbis?|'
-        r'points|rebounds|assists|3-pointers|made threes|threes|pts\+reb\+ast|pts\+reb|pts\+ast|reb\+ast|steals|blocks|turnovers|'
-        r'passing yards|rushing yards|receiving yards|receptions|pass completions|pass attempts|rush attempts|passing tds|touchdowns|'
-        r'shots on goal|saves|goals|blocked shots|first inning|1st inning|nrfi|yrfi)\b',
-        pt,
-        re.I,
-    ):
+    pt = pick_text or ""
+    if re.search(r'\[\s*(total bases|strikeouts|hits|home runs|earned runs|h\+r\+rbi|points|rebounds|assists|3-pointers|shots on goal|saves|first inning|1st inning|nrfi|yrfi)\b', pt, re.I):
         return True
     if re.search(r'^[A-Za-z\s.\'-]+\s*\([A-Za-z0-9\s.\'-]+\)\s*(?:OVER|UNDER)', pt, re.I):
-        return True
-    if not re.search(r'\b(at|vs\.?|@)\b', pt, re.I) and re.search(r'^[A-Za-z][A-Za-z\s.\'-]{2,35}\s+(?:OVER|UNDER|[OU]\d+(?:\.\d+)?)\b', pt, re.I):
         return True
     if is_prop_flag:
         if re.search(r'\b(at|vs\.?|@)\b', pt, re.I) and (re.search(r'\b(under|over)\s*\(\d+(\.5)?\)', pt, re.I) or re.search(r'money\s*line', pt, re.I)):
@@ -1380,20 +1196,6 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         if db_summary:
             row["ai_summary"] = db_summary
 
-        row["score_openai"] = getattr(db_pick, "score_openai", None)
-        row["score_claude"] = getattr(db_pick, "score_claude", None)
-        row["score_gemini"] = getattr(db_pick, "score_gemini", None)
-        row["score_50_50"] = getattr(db_pick, "score_50_50", None)
-        for p_attr in (
-            "prop_source", "player_name", "prop_stat_type", "prop_direction", "prop_line",
-            "pk_prop_market_id", "pk_prop_line", "pk_over_picks", "pk_under_picks", "pk_total_picks",
-            "pk_over_pct", "pk_under_pct", "pk_crowd_delta", "pk_over_odds", "pk_under_odds",
-            "dk_prop_line", "dk_prop_odds", "dk_consensus_line", "dk_line_diff", "dk_edge_pct",
-        ):
-            val = getattr(db_pick, p_attr, None)
-            if val is not None:
-                row[p_attr] = val
-
     # Ensure event_date and event_time are populated
     if row.get("pick_text") and re.search(r"\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}\s+[AP]M\s+ET", row.get("pick_text") or ""):
         parsed_corrupt = clean_corrupted_pick_string(row.get("pick_text"))
@@ -1442,44 +1244,6 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         game_ctx = None
     row["is_prop"] = is_prop
 
-    if game_ctx and game_ctx.get("away_team") and game_ctx.get("home_team"):
-        row["away_team"] = game_ctx["away_team"]
-        row["home_team"] = game_ctx["home_team"]
-        row["matchup_label"] = f"{game_ctx['away_team']} @ {game_ctx['home_team']}"
-
-    if is_prop:
-        try:
-            repo_root = Path(settings.BASE_DIR).resolve().parent
-            if str(repo_root) not in os.sys.path:
-                os.sys.path.insert(0, str(repo_root))
-            from pikkit_props_store import (
-                classify_prop_source,
-                compute_50_50_prop_score,
-                parse_pick_text_prop_details,
-            )
-            if row.get("score_50_50") is None:
-                row["score_50_50"] = compute_50_50_prop_score(row.get("score_openai"), row.get("score_claude"))
-            row["prop_source"] = classify_prop_source(
-                row.get("expert_name") or "",
-                clean_pt or raw_pt,
-                row.get("prop_source") or "",
-            )
-            if not row.get("player_name") or not row.get("prop_direction") or row.get("prop_line") is None:
-                parsed_p = parse_pick_text_prop_details(clean_pt or raw_pt, sport=row.get("sport") or "")
-                if not row.get("player_name") and parsed_p.get("player_name"):
-                    row["player_name"] = parsed_p["player_name"]
-                if not row.get("prop_stat_type") and parsed_p.get("stat_type") != "other":
-                    row["prop_stat_type"] = parsed_p["stat_type"]
-                if not row.get("prop_direction") and parsed_p.get("direction"):
-                    row["prop_direction"] = parsed_p["direction"]
-                if row.get("prop_line") is None and parsed_p.get("line_value") is not None:
-                    row["prop_line"] = parsed_p["line_value"]
-                if row.get("dk_edge_pct") is None and parsed_p.get("bolt_edge_pct") is not None:
-                    row["dk_edge_pct"] = parsed_p["bolt_edge_pct"]
-        except Exception:
-            pass
-    row["score_50_50_label"] = score_label(row.get("score_50_50"))
-
     market, pick, prop_detected = resolve_pick_analysis_target(clean_pt or raw_pt, is_prop, game_ctx)
     row["analysis_market"] = market
     row["analysis_pick"] = pick
@@ -1491,17 +1255,16 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         row["button_text"] = "Future"
     elif is_prop or prop_detected:
         has_prop_scores = (
-            row.get("score_50_50") is not None
-            or row.get("average_score") is not None
+            row.get("average_score") is not None
             or any(p.get("score") is not None or bool(p.get("text")) for p in row.get("providers", []))
         )
-        if row.get("mid"):
+        if has_prop_scores and row.get("mid"):
             row["analysis_button_state"] = "active"
             try:
                 row["analysis_url"] = reverse("vsin_prop_analysis_detail", args=[row["mid"]])
             except Exception:
                 row["analysis_url"] = f"/vsin/{row['mid']}/analysis/"
-            row["button_text"] = "View Analysis →" if has_prop_scores else "Analyze →"
+            row["button_text"] = "View Analysis →"
         else:
             row["analysis_button_state"] = "prop_disabled"
             row["analysis_url"] = ""
@@ -1738,124 +1501,16 @@ def get_vsin_chrome_headers():
     }
 
 
-def get_vsin_propicks_poll_interval(repo_dir: Path, now_est=None) -> tuple[int, str, float]:
-    """
-    Determines the polling interval for VSiN ProPicks (`https://data.vsin.com/propicks/active/?`):
-    - Until the bulk of the day's games are on: once every 2.5 hours (9000s / 150m).
-    - Once the bulk of the day's games are on: once every 1 hour (3600s / 60m).
-    Also returns the unix timestamp of the most recent ProPicks fetch from disk.
-    """
-    import time
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    import psycopg2
-
-    now_est = now_est or datetime.now(ZoneInfo("America/New_York"))
-    interval_secs = 9000  # Default: 2.5 hours (between 2 and 3 hours)
-    reason = "pre-slate / off-peak (2.5h interval)"
-
-    try:
-        db_dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
-        conn = psycopg2.connect(db_dsn)
-        cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT
-                COUNT(*) AS total_games,
-                COUNT(*) FILTER (
-                    WHERE date <= (%s::timestamp + interval '45 minutes')
-                      AND date >= (%s::timestamp - interval '4 hours')
-                      AND COALESCE(is_final, FALSE) = FALSE
-                ) AS active_or_soon,
-                COUNT(*) FILTER (
-                    WHERE date <= (%s::timestamp + interval '30 minutes')
-                ) AS started_or_imminent
-            FROM sports.data
-            WHERE date::date = %s::date
-              AND date::time != '00:00:00'
-            """,
-            (
-                now_est.replace(tzinfo=None),
-                now_est.replace(tzinfo=None),
-                now_est.replace(tzinfo=None),
-                now_est.date(),
-            ),
-        )
-        row = cur.fetchone()
-        cur.close()
-        conn.close()
-        if row:
-            total_games = int(row[0] or 0)
-            active_or_soon = int(row[1] or 0)
-            started_or_imminent = int(row[2] or 0)
-            frac_started = (started_or_imminent / total_games) if total_games > 0 else 0.0
-            if total_games > 0 and (
-                active_or_soon >= max(6, int(total_games * 0.25))
-                or (0.30 <= frac_started <= 0.90 and active_or_soon >= 4)
-            ):
-                interval_secs = 3600
-                reason = f"bulk of slate active ({active_or_soon}/{total_games} live/starting, 1h interval)"
-            else:
-                interval_secs = 9000
-                reason = f"pre-bulk/off-peak ({active_or_soon}/{total_games} live/starting, 2.5h interval)"
-    except Exception:
-        pass
-
-    last_ts = 0.0
-    marker_file = repo_dir / "todays_splits" / "vsin_propicks_last_refreshed.json"
-    if marker_file.is_file():
-        try:
-            data = json.loads(marker_file.read_text(encoding="utf-8"))
-            last_ts = max(last_ts, float(data.get("timestamp") or 0.0))
-        except Exception:
-            pass
-    for candidate in (
-        repo_dir / "todays_splits" / "vsin.picks.html.gz",
-        repo_dir / "todays_splits" / "vsin.picks.html",
-    ):
-        if candidate.is_file():
-            try:
-                last_ts = max(last_ts, candidate.stat().st_mtime)
-            except Exception:
-                pass
-
-    return interval_secs, reason, last_ts
-
-
-def record_vsin_propicks_refreshed(repo_dir: Path) -> None:
-    import time
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    marker_file = repo_dir / "todays_splits" / "vsin_propicks_last_refreshed.json"
-    try:
-        marker_file.parent.mkdir(parents=True, exist_ok=True)
-        marker_file.write_text(
-            json.dumps(
-                {
-                    "timestamp": time.time(),
-                    "refreshed_at": datetime.now(ZoneInfo("America/New_York")).isoformat(),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-    except Exception:
-        pass
-
-
-def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_sleep=60, max_sleep=300, force=False):
+def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sleep=60, max_sleep=300, force=False):
     """
     Refreshes VSiN picks by downloading latest active picks, converting to markdown,
-    and storing/updating picks in temp.picks database table.
-    - Never posts VSiN picks to #ai-service-plays unless VSIN_POST_TO_AI_SERVICE_PLAYS=1.
-    - Throttled to once every 2.5 hours before the bulk of the day's games are on,
-      and once every 1 hour when the bulk of the games are on (unless force=True).
-    """
-    # Never post VSiN expert picks to #ai-service-plays unless explicitly enabled via env
-    if os.environ.get("VSIN_POST_TO_AI_SERVICE_PLAYS", "0").strip().lower() not in ("1", "true", "yes"):
-        post_to_slack = False
+    storing/updating picks in temp.picks database table, and optionally posting new picks
+    to #ai-service-plays while tracking prop outcomes from the VSiN site.
 
+    If random_sleep is True (or VSIN_RANDOM_SLEEP env is set), sleeps a random duration
+    between min_sleep and max_sleep (1-5m / 60-300s) before issuing the request,
+    preventing predictable requests on exact 0/15/30/45 slot boundaries.
+    """
     if is_vsin_paused():
         print("[vsin] Requests temporarily PAUSED until 4:28 AM EDT (throttled). Aborting pick refresh.", flush=True)
         return {"status": "paused", "message": "VSiN requests temporarily paused until 4:28 AM EDT"}
@@ -1871,7 +1526,6 @@ def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_s
     import sys
     import time
     from datetime import datetime, timedelta
-    from zoneinfo import ZoneInfo
     import psycopg2
 
     repo_dir = Path(settings.BASE_DIR).resolve().parent
@@ -1879,24 +1533,6 @@ def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_s
     picks_filename = f"selenium/vsin.picks"
     os.makedirs(repo_dir / "selenium", exist_ok=True)
     os.makedirs(repo_dir / "todays_splits", exist_ok=True)
-
-    if not force:
-        now_est = datetime.now(ZoneInfo("America/New_York"))
-        interval_secs, interval_reason, last_fetch_ts = get_vsin_propicks_poll_interval(repo_dir, now_est=now_est)
-        elapsed = time.time() - last_fetch_ts if last_fetch_ts > 0 else float("inf")
-        if elapsed < interval_secs:
-            rem_mins = (interval_secs - elapsed) / 60.0
-            print(
-                f"[vsin] ⏳ Skipping VSiN ProPicks fetch (last fetched {elapsed / 60.0:.1f}m ago; "
-                f"next check in {rem_mins:.1f}m — {interval_reason}).",
-                flush=True,
-            )
-            return {
-                "status": "throttled",
-                "elapsed_seconds": round(elapsed, 1),
-                "interval_seconds": interval_secs,
-                "reason": interval_reason,
-            }
 
     # Random jitter sleep from 1-5 minutes (60-300 seconds) before issuing the request
     # so requests do not strictly land on the 0/15/30/45 minute mark
@@ -1907,84 +1543,25 @@ def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_s
         print(f"[vsin] Random delay before request: sleeping {sleep_secs}s ({sleep_secs / 60:.1f}m) to avoid fixed 0/15/30/45 timing...", flush=True)
         time.sleep(sleep_secs)
 
-    # 1. Download VSiN picks via existing Chrome debugger session (port 9222)
+    # 1. Download VSiN picks via Playwright MCP browser session (default port 8932)
     # Opens an isolated tab, fetches https://data.vsin.com/propicks/active/?, saves html, updates cookies, and closes just that tab.
     fetched_via_chrome = False
-    port = int(os.environ.get("CHROME_DEBUG_PORT", 9222))
+    port = int(os.environ.get("PLAYWRIGHT_MCP_PORT", 8932))
     try:
         import gzip
-        from selenium import webdriver
-        from selenium.webdriver.chrome.options import Options
-        from selenium.webdriver.support.ui import WebDriverWait
-        from selenium.webdriver.support import expected_conditions as EC
-        from selenium.webdriver.common.by import By
+        if str(repo_dir) not in sys.path:
+            sys.path.insert(0, str(repo_dir))
+        from playwright_mcp_driver import connect_playwright_mcp
 
-        chrome_options = Options()
-        chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-        driver = webdriver.Chrome(options=chrome_options)
+        driver = connect_playwright_mcp(port=port)
         original_window = driver.current_window_handle
-        captcha_tripped_in_chrome = False
         try:
-            try:
-                from vsin_captcha_guard import (
-                    check_driver_for_vsin_captcha,
-                    enforce_vsin_rate_limit,
-                    inspect_open_vsin_tabs_passively,
-                )
-                from chrome_hourly_lifecycle import (
-                    ensure_vsin_auth_cookies_via_cdp,
-                    failover_vsin_cookie_and_8proxy,
-                )
-                if inspect_open_vsin_tabs_passively(driver, caller="django/sports/vsin.py"):
-                    print("[vsin] 🔄 Active VSiN block detected on open Chrome tab; switching cookie and rotating proxy via 8PROXY...", flush=True)
-                    failover_vsin_cookie_and_8proxy(port=port, reason="open tab block before propicks fetch")
-            except Exception:
-                check_driver_for_vsin_captcha = None
-                enforce_vsin_rate_limit = None
-                ensure_vsin_auth_cookies_via_cdp = None
-                failover_vsin_cookie_and_8proxy = None
-
-            if enforce_vsin_rate_limit:
-                enforce_vsin_rate_limit(min_interval=10.0, caller="django/sports/vsin.py (propicks)")
-
-            print(f"[vsin] Opening isolated tab in Chrome debugger window (port {port}) for propicks...", flush=True)
+            print(f"[vsin] Opening isolated tab in Playwright MCP session (port {port}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")
-            if ensure_vsin_auth_cookies_via_cdp:
-                ensure_vsin_auth_cookies_via_cdp(port=port)
             driver.get("https://data.vsin.com/propicks/active/?")
-            try:
-                WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located((By.CSS_SELECTOR, "table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']"))
-                )
-            except Exception:
-                time.sleep(3)
-
-            if check_driver_for_vsin_captcha and check_driver_for_vsin_captcha(
-                driver,
-                caller="django/sports/vsin.py (propicks)",
-                context_url="https://data.vsin.com/propicks/active/?",
-            ):
-                if failover_vsin_cookie_and_8proxy:
-                    print("[vsin] 🚨 Issue on propicks fetch; failing over cookie + 8PROXY and retrying once...", flush=True)
-                    failover_vsin_cookie_and_8proxy(port=port, reason="propicks fetch challenge/block")
-                    if ensure_vsin_auth_cookies_via_cdp:
-                        ensure_vsin_auth_cookies_via_cdp(port=port)
-                    if enforce_vsin_rate_limit:
-                        enforce_vsin_rate_limit(min_interval=10.0, caller="django/sports/vsin.py (propicks retry)")
-                    driver.get("https://data.vsin.com/propicks/active/?")
-                    try:
-                        WebDriverWait(driver, 10).until(
-                            EC.presence_of_element_located((By.CSS_SELECTOR, "table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']"))
-                        )
-                    except Exception:
-                        time.sleep(3)
-                if check_driver_for_vsin_captcha(
-                    driver,
-                    caller="django/sports/vsin.py (propicks)",
-                    context_url="https://data.vsin.com/propicks/active/?",
-                ):
-                    captcha_tripped_in_chrome = True
-                    return {"status": "paused_captcha", "picks_imported": 0}
+            if hasattr(driver, "wait_for_selector"):
+                driver.wait_for_selector("table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']", timeout=10)
+            time.sleep(1.5)
 
             page_src = driver.page_source
             if page_src and ("<table" in page_src.lower() or "vsinexpertid=" in page_src.lower() or "sp-table" in page_src.lower()):
@@ -2001,9 +1578,19 @@ def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_s
                 with gzip.open(gz_src, "wb") as gz_f:
                     gz_f.write(page_bytes)
 
+                # Update cookies cache
+                try:
+                    if hasattr(driver, "save_vsin_cookies"):
+                        driver.save_vsin_cookies()
+                    else:
+                        import pickle
+                        with open(repo_dir / "vsin_cookies.pkl", "wb") as f:
+                            pickle.dump(driver.get_cookies(), f)
+                except Exception as c_exc:
+                    print(f"[vsin] Warning saving cookies: {c_exc}", flush=True)
+
                 fetched_via_chrome = True
-                record_vsin_propicks_refreshed(repo_dir)
-                print(f"[vsin] Fetched active picks via Chrome debugger tab ({len(page_bytes):,} bytes).", flush=True)
+                print(f"[vsin] Fetched active picks via Playwright MCP tab ({len(page_bytes):,} bytes).", flush=True)
         finally:
             try:
                 driver.close()
@@ -2011,8 +1598,12 @@ def refresh_vsin_picks_with_slack(post_to_slack=False, random_sleep=False, min_s
                     driver.switch_to.window(original_window)
             except Exception as close_exc:
                 print(f"[vsin] Warning closing isolation tab: {close_exc}", flush=True)
+            try:
+                driver.quit()
+            except Exception:
+                pass
     except Exception as chrome_exc:
-        print(f"[vsin] Chrome debugger attachment warning: {chrome_exc}", flush=True)
+        print(f"[vsin] Playwright MCP attachment warning: {chrome_exc}", flush=True)
 
     # Fallback to test_dk_gz_cookie scraper if direct Chrome attachment did not succeed
     if not fetched_via_chrome:
@@ -2574,8 +2165,6 @@ def deduplicate_temp_picks(cursor):
         cursor.execute("SELECT mid, vsingameid, expert_name, pick_text FROM temp.picks WHERE pick_text IS NOT NULL AND pick_text != ''")
         all_rows = cursor.fetchall()
         for row_mid, vs_id, exp_name, p_text in all_rows:
-            if (vs_id or "").startswith(("JD_", "SIC_", "CHAO_")):
-                continue
             canon = pick_mid(vs_id or "", exp_name or "", p_text or "")
             if canon and canon != row_mid and canon not in existing_mids:
                 cursor.execute("UPDATE temp.picks SET mid = %s WHERE mid = %s", (canon, row_mid))
@@ -2601,16 +2190,12 @@ def analyze_vsin_pick(mid):
     repo_dir = Path(settings.BASE_DIR).resolve().parent
 
     # Load pick details from DB or markdown
-    sd_id_val = None
-    db_is_prop = False
     try:
         db_pick = VsinPick.objects.get(mid=mid)
         game_id = db_pick.vsingameid or ""
         pick_text = db_pick.pick_text or ""
         expert_name = db_pick.expert_name or "Unknown Expert"
         sport = db_pick.sport or ""
-        sd_id_val = db_pick.sports_data_id
-        db_is_prop = bool(db_pick.prop)
     except Exception:
         markdown_rows, _, _ = load_vsin_markdown_stream(limit=500)
         matched_row = next((r for r in markdown_rows if r.get("mid") == mid), None)
@@ -2620,9 +2205,7 @@ def analyze_vsin_pick(mid):
         pick_text = matched_row.get("pick_text", "")
         expert_name = matched_row.get("expert_name", "Unknown Expert")
         sport = matched_row.get("sport", "")
-        db_is_prop = bool(matched_row.get("is_prop"))
 
-    is_prop_target = db_is_prop or is_prop_pick(pick_text, db_is_prop)
     today_date = datetime.now().strftime("%Y-%m-%d")
 
     # Look up modified_at timestamp from sports.data
@@ -2634,9 +2217,8 @@ def analyze_vsin_pick(mid):
         conn = psycopg2.connect(db_dsn)
         conn.autocommit = True
         c = conn.cursor()
-        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text, sports_data_id=sd_id_val)
+        game_ctx = find_game_in_db(c, game_id, today_date, sport or "MAJ", pick_text)
         if game_ctx and game_ctx.get("id"):
-            sd_id_val = sd_id_val or game_ctx["id"]
             c.execute("SELECT modified_at FROM sports.data WHERE id = %s", (game_ctx["id"],))
             db_mod_row = c.fetchone()
             if db_mod_row and db_mod_row[0]:
@@ -2651,17 +2233,11 @@ def analyze_vsin_pick(mid):
         "--pick", pick_text,
         "--expert", expert_name,
         "--game-id", game_id or str(mid),
-        "--mid", str(mid),
         "--date", today_date,
         "--max-age", "3600",
-        "--skip-slack",
     ]
-    if sd_id_val:
-        cmd.extend(["--sports-data-id", str(sd_id_val)])
     if sport:
         cmd.extend(["--sport", sport])
-    if is_prop_target:
-        cmd.extend(["--providers", "openai,claude"])
 
     try:
         res = subprocess.run(cmd, cwd=repo_dir, timeout=1800, check=False)

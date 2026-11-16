@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""
+playwright_mcp_driver.py
+
+Selenium-compatible WebDriver adapter backed by the Playwright MCP server
+(default: http://127.0.0.1:8932/mcp).
+
+Allows all Betsy VSiN scrapers (update_dk_circa_browser.py, bootstrap_dk_circa_tabs.py,
+vsin_captcha_guard.py, vsin_chrome_manager.py, etc.) to control the shared WallSt
+Chrome session over Playwright MCP without Chrome remote debugging (--remote-debugging-port=9222)
+or chromedriver version mismatches.
+"""
+
+import json
+import os
+import pickle
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+import requests
+
+DEFAULT_MCP_HOST = os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1")
+DEFAULT_MCP_PORT = int(os.environ.get("PLAYWRIGHT_MCP_PORT", "8932"))
+DEFAULT_MCP_URL = os.environ.get("PLAYWRIGHT_MCP_URL", f"http://{DEFAULT_MCP_HOST}:{DEFAULT_MCP_PORT}/mcp")
+
+REPO_DIR = Path(__file__).resolve().parent
+COOKIE_PKL_PATH = REPO_DIR / "vsin_cookies.pkl"
+COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
+
+
+def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None) -> str:
+    """
+    Resolves the Playwright MCP URL.
+    Automatically maps legacy port 9222 callers to the Playwright MCP port (8932).
+    """
+    if mcp_url:
+        return mcp_url
+    env_url = os.environ.get("PLAYWRIGHT_MCP_URL")
+    if env_url:
+        return env_url
+    eff_host = host or DEFAULT_MCP_HOST
+    eff_port = int(port or DEFAULT_MCP_PORT)
+    if eff_port == 9222:
+        eff_port = DEFAULT_MCP_PORT
+    return f"http://{eff_host}:{eff_port}/mcp"
+
+
+class _ElementProxy:
+    """Lightweight Selenium WebElement proxy returned by PlaywrightMCPDriver.find_elements."""
+
+    def __init__(self, data: dict[str, Any]):
+        self._data = data or {}
+        self.text: str = str(self._data.get("text") or "")
+        self.tag_name: str = str(self._data.get("tag_name") or "").lower()
+        self._attrs: dict[str, str] = dict(self._data.get("attrs") or {})
+
+    def get_attribute(self, name: str) -> str | None:
+        return self._attrs.get(name) or self._attrs.get(name.lower())
+
+
+class _SwitchToAdapter:
+    """Emulates Selenium's `driver.switch_to` interface on PlaywrightMCPDriver."""
+
+    def __init__(self, driver: "PlaywrightMCPDriver"):
+        self._driver = driver
+
+    def window(self, handle: str) -> None:
+        self._driver._switch_to_window(handle)
+
+    def new_window(self, type_hint: str = "tab") -> str:
+        return self._driver._open_new_tab()
+
+
+class PlaywrightMCPDriver:
+    """
+    Drop-in replacement for Selenium `webdriver.Chrome` that executes all browser
+    and tab operations via the Playwright MCP server (`browser_run_code_unsafe`).
+    """
+
+    def __init__(
+        self,
+        mcp_url: str | None = None,
+        host: str = DEFAULT_MCP_HOST,
+        port: int = DEFAULT_MCP_PORT,
+        timeout: float = 60.0,
+    ):
+        self.mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+        self.timeout = float(timeout)
+        self.script_timeout = 20.0
+        self._session = requests.Session()
+        self._session_id: str | None = None
+        self._rpc_id = 0
+        self._current_handle: str | None = None
+        self.switch_to = _SwitchToAdapter(self)
+        self._ensure_session()
+        # Initialize handles and select first available tab
+        handles = self.window_handles
+        if handles and not self._current_handle:
+            self._current_handle = handles[0]
+
+    def _next_id(self) -> int:
+        self._rpc_id += 1
+        return self._rpc_id
+
+    def _headers(self) -> dict[str, str]:
+        h = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        if self._session_id:
+            h["mcp-session-id"] = self._session_id
+        return h
+
+    def _ensure_session(self, force_reinit: bool = False) -> None:
+        if self._session_id and not force_reinit:
+            return
+        self._session_id = None
+        init_payload = {
+            "jsonrpc": "2.0",
+            "id": self._next_id(),
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "betsy-playwright-mcp-driver", "version": "1.0"},
+            },
+        }
+        resp = self._session.post(self.mcp_url, headers=self._headers(), json=init_payload, timeout=15)
+        resp.raise_for_status()
+        sid = resp.headers.get("mcp-session-id")
+        if not sid:
+            raise RuntimeError(f"Playwright MCP server at {self.mcp_url} did not return mcp-session-id header")
+        self._session_id = sid
+
+        notif_payload = {
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+        }
+        self._session.post(self.mcp_url, headers=self._headers(), json=notif_payload, timeout=10)
+
+    def _parse_mcp_response(self, resp: requests.Response) -> dict[str, Any]:
+        text = resp.text or ""
+        last_obj = None
+        for line in text.splitlines():
+            line_s = line.strip()
+            if line_s.startswith("data: "):
+                try:
+                    last_obj = json.loads(line_s[6:])
+                except Exception:
+                    pass
+        if last_obj is None and text.strip().startswith("{"):
+            last_obj = json.loads(text.strip())
+        if not isinstance(last_obj, dict):
+            raise RuntimeError(f"Unexpected MCP response from {self.mcp_url}: {text[:400]}")
+        if "error" in last_obj:
+            raise RuntimeError(f"MCP JSON-RPC error: {last_obj['error']}")
+        return last_obj.get("result") or {}
+
+    def _run_playwright_js(self, inner_body_js: str, arg: Any = None, timeout: float | None = None) -> Any:
+        """
+        Executes `inner_body_js` inside `browser_run_code_unsafe` where `page`, `ctx`,
+        `pages`, `target`, and `arg` are pre-bound, and returns the parsed JSON result.
+        """
+        arg_json = json.dumps(arg)
+        handle_json = json.dumps(self._current_handle)
+        code = f"""async (page) => {{
+  const ctx = page.context();
+  if (!ctx._betsySeq) ctx._betsySeq = 1;
+  const ensureHandles = () => {{
+    const list = ctx.pages();
+    for (const p of list) {{
+      if (!p._betsyHandle) {{
+        p._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+      }}
+    }}
+    return list;
+  }};
+  let pages = ensureHandles();
+  if (pages.length === 0) {{
+    const np = await ctx.newPage();
+    pages = ensureHandles();
+  }}
+  const requestedHandle = {handle_json};
+  let target = (requestedHandle && pages.find(p => p._betsyHandle === requestedHandle)) || pages[0] || page;
+  if (!target._betsyHandle) {{
+    target._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+  }}
+  const arg = {arg_json};
+  const value = await (async () => {{
+    {inner_body_js}
+  }})();
+  const finalPages = ensureHandles();
+  return {{
+    ok: true,
+    activeHandle: target && !target.isClosed() ? target._betsyHandle : (finalPages[0] ? finalPages[0]._betsyHandle : null),
+    handles: finalPages.map(p => p._betsyHandle),
+    value: value === undefined ? null : value
+  }};
+}}"""
+
+        req_timeout = timeout or self.timeout
+        for attempt in range(2):
+            self._ensure_session(force_reinit=(attempt > 0))
+            payload = {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "tools/call",
+                "params": {
+                    "name": "browser_run_code_unsafe",
+                    "arguments": {"code": code},
+                },
+            }
+            try:
+                resp = self._session.post(self.mcp_url, headers=self._headers(), json=payload, timeout=req_timeout)
+                if resp.status_code in (400, 404) and attempt == 0:
+                    continue
+                resp.raise_for_status()
+                res_obj = self._parse_mcp_response(resp)
+                break
+            except Exception:
+                if attempt == 0:
+                    self._session_id = None
+                    continue
+                raise
+
+        content_list = res_obj.get("content") or []
+        text_out = ""
+        for item in content_list:
+            if isinstance(item, dict) and item.get("type") == "text":
+                text_out = item.get("text") or ""
+                break
+
+        if res_obj.get("isError"):
+            raise RuntimeError(f"Playwright MCP tool error: {text_out[:500]}")
+
+        if "### Result\n" in text_out:
+            raw_json = text_out.split("### Result\n", 1)[1].split("\n### Ran Playwright code", 1)[0].strip()
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, dict) and parsed.get("ok"):
+                if parsed.get("activeHandle") and not self._current_handle:
+                    self._current_handle = parsed["activeHandle"]
+                return parsed.get("value")
+            return parsed
+        return None
+
+    # -------------------------------------------------------------------------
+    # Selenium-compatible Window / Tab Management
+    # -------------------------------------------------------------------------
+
+    @property
+    def window_handles(self) -> list[str]:
+        res = self._run_playwright_js("return ensureHandles().map(p => p._betsyHandle);")
+        handles = list(res or [])
+        if handles and (not self._current_handle or self._current_handle not in handles):
+            self._current_handle = handles[0]
+        return handles
+
+    @property
+    def current_window_handle(self) -> str:
+        handles = self.window_handles
+        if self._current_handle and self._current_handle in handles:
+            return self._current_handle
+        if handles:
+            self._current_handle = handles[0]
+            return self._current_handle
+        return ""
+
+    def _switch_to_window(self, handle: str) -> None:
+        res = self._run_playwright_js(
+            """
+            const found = pages.find(p => p._betsyHandle === arg);
+            if (!found) {
+              return { found: false, handle: target._betsyHandle };
+            }
+            target = found;
+            return { found: true, handle: found._betsyHandle };
+            """,
+            arg=handle,
+        )
+        if isinstance(res, dict) and res.get("handle"):
+            self._current_handle = res["handle"]
+        else:
+            self._current_handle = handle
+
+    def _open_new_tab(self) -> str:
+        new_handle = self._run_playwright_js(
+            """
+            const np = await ctx.newPage();
+            np._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+            target = np;
+            return np._betsyHandle;
+            """
+        )
+        if new_handle:
+            self._current_handle = str(new_handle)
+        return self._current_handle or ""
+
+    def list_tabs_metadata(self) -> list[dict[str, str]]:
+        """
+        Passively returns [{'handle': ..., 'url': ..., 'title': ...}] for all open tabs
+        in a single MCP call without navigating or reloading any page.
+        """
+        res = self._run_playwright_js(
+            """
+            const out = [];
+            for (const p of pages) {
+              let t = '';
+              try { t = await p.title(); } catch (e) {}
+              out.push({
+                handle: p._betsyHandle,
+                url: p.url() || '',
+                title: t || ''
+              });
+            }
+            return out;
+            """
+        )
+        return list(res or [])
+
+    def close(self) -> None:
+        """Closes the currently selected tab (ensuring at least 1 tab stays open in the browser)."""
+        next_handle = self._run_playwright_js(
+            """
+            if (pages.length <= 1) {
+              const blank = await ctx.newPage();
+              blank._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+            }
+            await target.close();
+            const rem = ensureHandles();
+            return rem.length ? rem[rem.length - 1]._betsyHandle : null;
+            """
+        )
+        self._current_handle = str(next_handle) if next_handle else None
+
+    def quit(self) -> None:
+        """Disconnects the MCP HTTP client without closing Chrome or any open tabs."""
+        try:
+            self._session.close()
+        except Exception:
+            pass
+        self._session_id = None
+
+    # -------------------------------------------------------------------------
+    # Navigation & DOM Access
+    # -------------------------------------------------------------------------
+
+    def get(self, url: str) -> None:
+        self._run_playwright_js(
+            """
+            await target.goto(arg, { waitUntil: 'domcontentloaded', timeout: 45000 });
+            return target.url();
+            """,
+            arg=str(url),
+            timeout=60.0,
+        )
+
+    def refresh(self) -> None:
+        self._run_playwright_js(
+            """
+            await target.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+            return target.url();
+            """,
+            timeout=60.0,
+        )
+
+    def wait_for_selector(self, css_selector: str, timeout: float = 15.0) -> bool:
+        found = self._run_playwright_js(
+            """
+            try {
+              await target.waitForSelector(arg.selector, { state: 'attached', timeout: arg.timeoutMs });
+              return true;
+            } catch (e) {
+              return false;
+            }
+            """,
+            arg={"selector": css_selector, "timeoutMs": int(float(timeout) * 1000)},
+            timeout=max(30.0, float(timeout) + 10.0),
+        )
+        return bool(found)
+
+    @property
+    def current_url(self) -> str:
+        res = self._run_playwright_js("return target.url() || '';")
+        return str(res or "")
+
+    @property
+    def title(self) -> str:
+        res = self._run_playwright_js(
+            """
+            try { return await target.title(); } catch (e) { return ''; }
+            """
+        )
+        return str(res or "")
+
+    @property
+    def page_source(self) -> str:
+        res = self._run_playwright_js("return await target.content();", timeout=45.0)
+        return str(res or "")
+
+    def find_elements(self, by: str = "css selector", value: str = "") -> list[_ElementProxy]:
+        """Selenium-compatible find_elements returning _ElementProxy instances with .text, .tag_name, and .get_attribute()."""
+        selector = value
+        if by == "id":
+            selector = f"#{value}"
+        elif by == "class name":
+            selector = f".{value.strip().replace(' ', '.')}"
+        elif by == "tag name":
+            selector = value
+        elif by == "xpath":
+            selector = f"xpath={value}"
+        items = self._run_playwright_js(
+            """
+            try {
+              const loc = target.locator(arg);
+              return await loc.evaluateAll((els) => els.map((el) => {
+                const attrs = {};
+                if (el.attributes) {
+                  for (let i = 0; i < el.attributes.length; i++) {
+                    const a = el.attributes[i];
+                    attrs[a.name] = a.value;
+                  }
+                }
+                if (el.href) attrs.href = el.href;
+                return {
+                  text: (el.innerText !== undefined ? el.innerText : el.textContent) || '',
+                  tag_name: (el.tagName || '').toLowerCase(),
+                  attrs: attrs
+                };
+              }));
+            } catch (e) {
+              return [];
+            }
+            """,
+            arg=selector,
+        )
+        return [_ElementProxy(it) for it in (items or []) if isinstance(it, dict)]
+
+    def find_element(self, by: str = "css selector", value: str = "") -> _ElementProxy:
+        els = self.find_elements(by=by, value=value)
+        if not els:
+            from selenium.common.exceptions import NoSuchElementException
+            raise NoSuchElementException(f"No element matching {by}={value!r}")
+        return els[0]
+
+    # -------------------------------------------------------------------------
+    # Script Execution (Selenium execute_script / execute_async_script)
+    # -------------------------------------------------------------------------
+
+    def set_script_timeout(self, time_to_wait: float) -> None:
+        self.script_timeout = float(time_to_wait)
+
+    def execute_script(self, script: str, *args: Any) -> Any:
+        return self._run_playwright_js(
+            """
+            return await target.evaluate(({ script, args }) => {
+              const fn = new Function(script);
+              return fn.apply(window, args || []);
+            }, arg);
+            """,
+            arg={"script": script, "args": list(args)},
+            timeout=max(30.0, self.script_timeout + 10.0),
+        )
+
+    def execute_async_script(self, script: str, *args: Any) -> Any:
+        timeout_ms = int(max(5.0, self.script_timeout) * 1000)
+        return self._run_playwright_js(
+            """
+            return await target.evaluate(({ script, args, timeoutMs }) => {
+              return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => resolve(null), timeoutMs);
+                const done = (res) => {
+                  clearTimeout(timer);
+                  resolve(res);
+                };
+                try {
+                  const fn = new Function(script);
+                  fn.apply(window, [...(args || []), done]);
+                } catch (err) {
+                  clearTimeout(timer);
+                  reject(String(err));
+                }
+              });
+            }, arg);
+            """,
+            arg={"script": script, "args": list(args), "timeoutMs": timeout_ms},
+            timeout=max(30.0, self.script_timeout + 10.0),
+        )
+
+    # -------------------------------------------------------------------------
+    # Cookie Management
+    # -------------------------------------------------------------------------
+
+    def get_cookies(self, urls: list[str] | None = None) -> list[dict[str, Any]]:
+        res = self._run_playwright_js(
+            """
+            if (arg && Array.isArray(arg) && arg.length > 0) {
+              return await ctx.cookies(arg);
+            }
+            return await ctx.cookies();
+            """,
+            arg=urls,
+        )
+        return list(res or [])
+
+    def get_cookie(self, name: str) -> dict[str, Any] | None:
+        cookies = self.get_cookies()
+        for c in cookies:
+            if isinstance(c, dict) and c.get("name") == name:
+                return c
+        return None
+
+    def add_cookie(self, cookie_dict: dict[str, Any]) -> None:
+        self.add_cookies([cookie_dict])
+
+    def add_cookies(self, cookies: list[dict[str, Any]]) -> int:
+        clean_cookies = []
+        for c in cookies:
+            if not isinstance(c, dict) or "name" not in c or "value" not in c:
+                continue
+            item: dict[str, Any] = {
+                "name": str(c["name"]),
+                "value": str(c["value"]),
+                "domain": str(c.get("domain") or ".vsin.com"),
+                "path": str(c.get("path") or "/"),
+            }
+            if "secure" in c:
+                item["secure"] = bool(c["secure"])
+            if "httpOnly" in c:
+                item["httpOnly"] = bool(c["httpOnly"])
+            if c.get("sameSite") in ("Strict", "Lax", "None"):
+                item["sameSite"] = c["sameSite"]
+            if isinstance(c.get("expires"), (int, float)) and float(c["expires"]) > 0:
+                item["expires"] = float(c["expires"])
+            clean_cookies.append(item)
+
+        if not clean_cookies:
+            return 0
+
+        added = self._run_playwright_js(
+            """
+            let count = 0;
+            try {
+              await ctx.addCookies(arg);
+              return arg.length;
+            } catch (err) {
+              for (const c of arg) {
+                try {
+                  await ctx.addCookies([c]);
+                  count++;
+                } catch (e2) {}
+              }
+              return count;
+            }
+            """,
+            arg=clean_cookies,
+        )
+        return int(added or 0)
+
+    def save_vsin_cookies(
+        self,
+        pkl_path: Path = COOKIE_PKL_PATH,
+        json_path: Path = COOKIE_JSON_PATH,
+    ) -> list[dict[str, Any]]:
+        """Extracts all vsin.com cookies from the browser context and saves to .pkl and .json."""
+        all_cookies = self.get_cookies()
+        vsin_cookies = [
+            c for c in all_cookies
+            if isinstance(c, dict) and "vsin.com" in str(c.get("domain") or "").lower()
+        ]
+        if vsin_cookies:
+            with open(pkl_path, "wb") as pf:
+                pickle.dump(vsin_cookies, pf)
+            with open(json_path, "w", encoding="utf-8") as jf:
+                json.dump(vsin_cookies, jf, indent=2)
+        return vsin_cookies
+
+
+def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
+    """Checks whether the Playwright MCP server is reachable and responding."""
+    url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+    try:
+        resp = requests.post(
+            url,
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "betsy-probe", "version": "1.0"},
+                },
+            },
+            timeout=timeout,
+        )
+        return resp.status_code == 200 and bool(resp.headers.get("mcp-session-id"))
+    except Exception:
+        return False
+
+
+def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None) -> PlaywrightMCPDriver:
+    """Connects and returns a PlaywrightMCPDriver instance."""
+    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port)

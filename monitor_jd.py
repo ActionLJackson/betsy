@@ -2823,16 +2823,13 @@ def main():
         with open(args.last_blog, "r", encoding="utf-8") as f:
             last_url = f.read().strip()
 
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
+    from playwright_mcp_driver import connect_playwright_mcp
 
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
     driver = None
     try:
-        driver = webdriver.Chrome(options=chrome_options)
+        driver = connect_playwright_mcp()
     except Exception as e:
-        print(f"⚠️ [monitor-jd] Could not connect to Chrome on 127.0.0.1:9222 ({e}); processing existing todays_splits/jd_picks.md...")
+        print(f"⚠️ [monitor-jd] Could not connect to Playwright MCP on 127.0.0.1:8932 ({e}); processing existing todays_splits/jd_picks.md...")
         run_jd_monitor(
             md_path=REPO_DIR / "todays_splits" / "jd_picks.md",
             target_date=args.date,

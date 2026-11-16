@@ -18,34 +18,8 @@ import requests
 from vsin_captcha_guard import enforce_vsin_rate_limit
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
-
-# Support alternating VSiN users (julian vs pickalerts) via --user or VSIN_COOKIE_USER env var
-cookie_user = os.environ.get("VSIN_COOKIE_USER", "").strip().lower()
-for idx, arg in enumerate(list(sys.argv)):
-    if arg.startswith("--user="):
-        cookie_user = arg.split("=", 1)[1].strip().lower()
-        sys.argv.remove(arg)
-        break
-    elif arg == "--user" and idx + 1 < len(sys.argv):
-        cookie_user = sys.argv[idx + 1].strip().lower()
-        del sys.argv[idx:idx + 2]
-        break
-
-if cookie_user == "auto":
-    import datetime as dt
-    from zoneinfo import ZoneInfo
-    now_hr = dt.datetime.now(ZoneInfo("America/New_York")).hour
-    cookie_user = "julian" if (now_hr % 2 == 0) else "pickalerts"
-
-if cookie_user in ("julian", "pickalerts"):
-    cand_pkl = os.path.join(REPO_DIR, f"{cookie_user}_cookies.pkl")
-    cand_json = os.path.join(REPO_DIR, f"{cookie_user}_cookies.json")
-    COOKIE_PATH = cand_pkl if os.path.exists(cand_pkl) else os.path.join(REPO_DIR, "vsin_cookies.pkl")
-    COOKIE_JSON_PATH = cand_json if os.path.exists(cand_json) else os.path.join(REPO_DIR, "vsin_cookies.json")
-    print(f"[vsin-cookie] Using VSiN account profile: {cookie_user} ({os.path.basename(COOKIE_PATH)})")
-else:
-    COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
-    COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
+COOKIE_PATH = os.path.join(REPO_DIR, "vsin_cookies.pkl")
+COOKIE_JSON_PATH = os.path.join(REPO_DIR, "vsin_cookies.json")
 
 # Ensure command line arguments exist
 use_stealth = "--stealth" in sys.argv
@@ -169,35 +143,12 @@ def try_requests_fast_path(url: str, output_path: str) -> bool:
 if try_requests_fast_path(target_url, output_file):
     sys.exit(0)
 
-# 2. Fallback to Selenium browser to refresh cookies
-print(f"[vsin-cookie] Fast path unavailable. Connecting to Chrome on port {port} to refresh cookies...")
+# 2. Fallback to Playwright MCP browser to refresh cookies
+print(f"[vsin-cookie] Fast path unavailable. Connecting to Playwright MCP on port {port} to refresh cookies...")
 
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service as ChromeService
-from webdriver_manager.chrome import ChromeDriverManager
+from playwright_mcp_driver import connect_playwright_mcp
 
-chrome_options = Options()
-chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-chrome_options.add_argument("--disable-blink-features=AutomationControlled")
-chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-chrome_options.add_experimental_option("useAutomationExtension", False)
-chrome_options.add_argument("user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36")
-
-driver = None
-if use_stealth:
-    try:
-        import undetected_chromedriver as uc
-        uc_options = uc.ChromeOptions()
-        uc_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-        driver = uc.Chrome(options=uc_options)
-        print("[vsin-cookie] Initialized stealth undetected_chromedriver driver.")
-    except Exception as e:
-        print(f"[vsin-cookie] Notice: stealth driver initialization note: {e}")
-
-if not driver:
-    service = ChromeService(ChromeDriverManager().install())
-    driver = webdriver.Chrome(options=chrome_options, service=service)
+driver = connect_playwright_mcp(port=int(port) if str(port).isdigit() else 8932)
 
 
 def is_logged_in(d):

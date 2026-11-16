@@ -62,107 +62,8 @@ from vsin_captcha_guard import (
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 MARKER_FILE_DEFAULT = "/tmp/betsy_dk_circa_tabs_bootstrap_last_date.txt"
-POSTERITY_MARKER_FILE = "/tmp/betsy_posterity_soc_ten_last_date.txt"
-BOOTSTRAPPED_TS_FILE = "/tmp/betsy_dk_circa_bootstrapped_ts.txt"
 OTHER_SECTION_LABELS = {"main sports", "other leagues", "other", "soccer", "tennis"}
 EXCLUDED_SPORTS = {"BOX", "BOXING", "CBASE"}
-
-
-def is_featured_extra_league(lg: dict, now_ny: dt.datetime) -> bool:
-    """
-    During normal runs (while Soccer & Tennis are paused), only allow at most 1-2 extra
-    featured single-page slates:
-      1. UFC / MMA on Saturdays (or major card >= 6 fights)
-      2. EuroBasket or MLS
-      3. A big Tennis tournament that fits on one single page (single league card with >= 8 matches)
-    """
-    sport = (lg.get("sport") or "").upper()
-    league = (lg.get("league") or "").upper()
-    section = (lg.get("section") or "").lower()
-    url_low = (lg.get("url") or "").lower()
-    games = int(lg.get("games") or 0)
-    title_low = (lg.get("title") or "").lower()
-
-    # 1. UFC on Saturdays (weekday == 5) or major fight card
-    if sport in ("UFC", "MMA") and (now_ny.weekday() == 5 or games >= 6):
-        return True
-
-    # 2. EuroBasket or MLS
-    if any(k in title_low or k in url_low or k in league.lower() for k in ("eurobasket", "euroleague", "mls")):
-        return True
-    if sport == "SOC" and league in ("40817", "MLS") and games >= 4:
-        return True
-
-    # 3. Big Tennis tournament that fits on one page (>= 8 matches on a single tournament card)
-    if (sport == "TEN" or section == "tennis") and 8 <= games <= 32:
-        return True
-
-    return False
-
-
-def should_run_posterity_soccer_tennis_now(now_ny: dt.datetime | None = None) -> tuple[bool, str]:
-    """
-    Determines whether now is the period of the day with the LEAST amount of games
-    coming up in the next 30-90m window, and whether today's posterity Soccer & Tennis
-    fetch has not yet run.
-    """
-    now_ny = now_ny or dt.datetime.now(EASTERN_TZ)
-    today_str = now_ny.strftime("%Y-%m-%d")
-
-    # Only run once per day during daytime off-peak hours (8:00 AM - 6:00 PM EST), never during 7am bootstrap
-    if now_ny.hour < 8 or now_ny.hour >= 18:
-        return False, f"outside daytime posterity check hours (hour={now_ny.hour})"
-
-    if os.path.isfile(POSTERITY_MARKER_FILE):
-        try:
-            if Path(POSTERITY_MARKER_FILE).read_text(encoding="utf-8").strip() == today_str:
-                return False, f"already completed posterity Soccer/Tennis fetch for {today_str}"
-        except Exception:
-            pass
-
-    try:
-        with psycopg2.connect(DB_DSN) as conn:
-            with conn.cursor() as cur:
-                now_naive = now_ny.replace(tzinfo=None)
-                cur.execute(
-                    """
-                    SELECT date
-                    FROM sports.data
-                    WHERE date::date = %s::date
-                      AND date::time != '00:00:00'
-                      AND (is_final IS NOT TRUE)
-                    """,
-                    (today_str,),
-                )
-                game_times = [r[0] for r in cur.fetchall() if r and r[0]]
-
-        def count_in_30_90(ref_dt: dt.datetime) -> int:
-            w_start = ref_dt + dt.timedelta(minutes=30)
-            w_end = ref_dt + dt.timedelta(minutes=90)
-            return sum(1 for g in game_times if w_start <= g <= w_end)
-
-        current_cnt = count_in_30_90(now_naive)
-
-        # Evaluate all candidate 15-min slots between 08:00 and 17:45 today
-        day_start = now_naive.replace(hour=8, minute=0, second=0, microsecond=0)
-        slot_counts = []
-        for slot_idx in range(40):  # 10 hours * 4 slots/hr
-            cand_dt = day_start + dt.timedelta(minutes=15 * slot_idx)
-            if cand_dt >= now_naive - dt.timedelta(minutes=15):
-                slot_counts.append(count_in_30_90(cand_dt))
-
-        min_cnt = min(slot_counts) if slot_counts else 0
-        if current_cnt <= min_cnt:
-            return (
-                True,
-                f"quietest 30-90m window detected (upcoming_30_90m={current_cnt}, daily_min={min_cnt})",
-            )
-        return (
-            False,
-            f"not quietest window (upcoming_30_90m={current_cnt} > daily_min={min_cnt})",
-        )
-    except Exception as exc:
-        return False, f"db check error: {exc}"
 
 
 def classify_tab_url(url: str):
@@ -261,7 +162,6 @@ def extract_other_leagues_from_picker(soup: BeautifulSoup, default_source: str =
                 "league": league_id,
                 "url": full_url,
                 "games": games,
-                "title": card.get_text(" ", strip=True),
             })
 
     leagues.sort(key=lambda x: x["games"], reverse=True)
@@ -269,23 +169,25 @@ def extract_other_leagues_from_picker(soup: BeautifulSoup, default_source: str =
 
 
 def pace_sleep(sleep_min: float, sleep_max: float, label: str = ""):
-    eff_min = max(10.0, float(sleep_min or 10.0))
-    eff_max = max(eff_min, float(sleep_max or 12.0))
-    jitter = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 10.0
+    eff_min = max(15.0, float(sleep_min or 15.0))
+    eff_max = max(eff_min, float(sleep_max or 18.0))
+    jitter = round(random.uniform(eff_min, eff_max), 2) if sleep_max > 0 else 15.0
     enforce_vsin_rate_limit(min_interval=jitter, caller=label or "bootstrap_dk_circa_tabs")
 
 
 def wait_for_vsin_dom(driver, timeout: int = 15):
-    from selenium.webdriver.common.by import By
-    from selenium.webdriver.support.ui import WebDriverWait
-    from selenium.webdriver.support import expected_conditions as EC
-
+    selector = ".sp-league-picker, .sp-league-section-label, div.sp-table-wrap, table.sp-table"
     try:
-        WebDriverWait(driver, timeout).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, ".sp-league-picker, .sp-league-section-label, div.sp-table-wrap, table.sp-table")
+        if hasattr(driver, "wait_for_selector"):
+            driver.wait_for_selector(selector, timeout=timeout)
+        else:
+            from selenium.webdriver.common.by import By
+            from selenium.webdriver.support.ui import WebDriverWait
+            from selenium.webdriver.support import expected_conditions as EC
+
+            WebDriverWait(driver, timeout).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, selector))
             )
-        )
     except Exception:
         pass
     time.sleep(1.5)
@@ -344,10 +246,11 @@ def should_keep_league_tab_open(source: str, today_games: int, dk_min_games: int
 
 def bootstrap_tabs(
     host: str = "127.0.0.1",
-    port: int = 9222,
+    port: int = 8932,
+    mcp_url: str | None = None,
     output_dir: str = "selenium",
-    sleep_min: float = 10.0,
-    sleep_max: float = 12.0,
+    sleep_min: float = 15.0,
+    sleep_max: float = 18.0,
     dk_min_games: int = 999,
     circa_min_games: int = 999,
     dry_run: bool = False,
@@ -356,7 +259,7 @@ def bootstrap_tabs(
     check_marker: bool = False,
     marker_file: str = MARKER_FILE_DEFAULT,
     allowed_sections=None,
-    posterity_soccer_tennis: bool = False,
+    rotate_vpn: bool = False,
 ):
     if is_vsin_paused():
         print("⏸️ [VSiN Pause] bootstrap_dk_circa_tabs.py is PAUSED (VSIN_PAUSED=1). Exiting cleanly.")
@@ -382,20 +285,27 @@ def bootstrap_tabs(
         except Exception:
             pass
 
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options
+    from playwright_mcp_driver import connect_playwright_mcp, resolve_mcp_url
+    from vsin_chrome_manager import (
+        inject_vsin_cookies_into_driver,
+        load_saved_vsin_cookies,
+        rotate_proton_vpn_server,
+    )
 
-    debugger_address = f"{host}:{port}"
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", debugger_address)
-
-    print(f"🌐 [tab-bootstrap] Connecting to Chrome debugger at {debugger_address} for {today_str}...", flush=True)
+    eff_mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+    print(f"🌐 [tab-bootstrap] Connecting to Playwright MCP server at {eff_mcp_url} for {today_str}...", flush=True)
     try:
-        driver = webdriver.Chrome(options=chrome_options)
+        driver = connect_playwright_mcp(host=host, port=port, mcp_url=mcp_url)
     except Exception as exc:
-        print(f"⚠️ [tab-bootstrap] Unable to connect to Chrome on {debugger_address}: {exc}")
-        print("  Ensure Chrome is running with --remote-debugging-port=9222. Skipping cleanly.")
+        print(f"⚠️ [tab-bootstrap] Unable to connect to Playwright MCP server at {eff_mcp_url}: {exc}")
+        print("  Ensure Playwright MCP server is running (`~/tmp/playwright.sh`). Skipping cleanly.")
         return 0
+
+    if rotate_vpn and not dry_run:
+        try:
+            rotate_proton_vpn_server(driver)
+        except Exception as vpn_exc:
+            print(f"  ⚠️ [tab-bootstrap] Proton VPN rotation note: {vpn_exc}", flush=True)
 
     conn = None
     cur = None
@@ -517,27 +427,14 @@ def bootstrap_tabs(
                 driver.get(default_main_url)
                 wait_for_vsin_dom(driver)
                 request_count += 1
-                # Ensure VSiN Pro cookies are present in Chrome session
+                # Ensure VSiN Pro cookies are present in Chrome session (supports vsin_cookies.pkl & vsin_cookies.json)
                 try:
                     auth_c = driver.get_cookie("vsin_auth")
-                    cookie_pkl = REPO_DIR / "vsin_cookies.pkl"
-                    if (not auth_c or str(auth_c.get("value", "")).lower() not in ("premium", "pro")) and cookie_pkl.is_file():
-                        import pickle
-                        with open(cookie_pkl, "rb") as cf:
-                            saved_cookies = pickle.load(cf)
-                        for c in saved_cookies:
-                            if isinstance(c, dict) and "name" in c and "value" in c:
-                                try:
-                                    driver.add_cookie({
-                                        "name": c["name"],
-                                        "value": c["value"],
-                                        "domain": c.get("domain", ".vsin.com"),
-                                        "path": c.get("path", "/"),
-                                    })
-                                except Exception:
-                                    pass
+                    saved_cookies = load_saved_vsin_cookies()
+                    if (not auth_c or str(auth_c.get("value", "")).lower() not in ("premium", "pro")) and saved_cookies:
+                        inject_vsin_cookies_into_driver(driver)
                         pace_sleep(sleep_min, sleep_max, f"reloading permanent {source} main tab after cookie injection")
-                        driver.refresh()
+                        driver.get(default_main_url)
                         wait_for_vsin_dom(driver)
                 except Exception as c_exc:
                     print(f"   ⚠️ Warning checking/restoring VSiN cookies: {c_exc}", flush=True)
@@ -602,36 +499,17 @@ def bootstrap_tabs(
         except Exception:
             continue
 
-    # Record timestamp when main DK & CIRCA tabs were bootstrapped so run_all.py
-    # skips redundant update_dk_circa_browser.py reloads in the same cycle.
-    if not dry_run and not is_vsin_captcha_tripped():
-        try:
-            Path(BOOTSTRAPPED_TS_FILE).write_text(str(time.time()), encoding="utf-8")
-        except Exception:
-            pass
-
     # -------------------------------------------------------------------------
-    # Step 3 & Step 4: Check view=all for DK (and CIRCA only on posterity pass)
-    # Normal runs pause Soccer & Tennis and only fetch at most 1-2 featured
-    # extra leagues (Saturday UFC, EuroBasket, MLS, or a big 1-page Tennis tourney).
-    # Posterity runs (--posterity-soccer-tennis) run once/day during the period
-    # with the least amount of games in the next 30-90m window.
+    # Step 3 & Step 4: Check view=all for DK and CIRCA ("Other Leagues", "Soccer", "Tennis")
     # -------------------------------------------------------------------------
-    sources_for_picker = ("DK",)
-    max_extra_leagues = 10 if posterity_soccer_tennis else 2
-    extra_leagues_fetched = 0
-
-    for source in sources_for_picker:
-        if extra_leagues_fetched >= max_extra_leagues:
-            break
+    for source in ("DK", "CIRCA"):
         picker_url = f"https://data.vsin.com/betting-splits/?source={source}&view=all"
         src_prefix = source.lower()
         picker_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.other")
 
         pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
 
-        mode_label = "POSTERITY SOCCER/TENNIS" if posterity_soccer_tennis else "FEATURED EXTRA LEAGUES (max 2)"
-        print(f"\n🔎 [Step 3 - {source} ({mode_label})] Opening single worker tab for picker: {picker_url}", flush=True)
+        print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
         picker_html = ""
         worker_tab_opened = False
         if is_vsin_captcha_tripped():
@@ -657,27 +535,15 @@ def bootstrap_tabs(
             )
 
             picker_soup = BeautifulSoup(picker_html, "html.parser")
-            eff_sections = allowed_sections
-            if eff_sections is None and posterity_soccer_tennis:
-                eff_sections = ["soccer", "tennis"]
-            all_leagues = extract_other_leagues_from_picker(
-                picker_soup, default_source=source, allowed_sections=eff_sections
+            leagues = extract_other_leagues_from_picker(
+                picker_soup, default_source=source, allowed_sections=allowed_sections
             )
-            if posterity_soccer_tennis:
-                leagues = [lg for lg in all_leagues if lg.get("section", "").lower() in ("soccer", "tennis")]
-            elif allowed_sections:
-                leagues = all_leagues
-            else:
-                leagues = [lg for lg in all_leagues if is_featured_extra_league(lg, now_ny)][:max_extra_leagues]
-
             print(
-                f"📋 [{source} view=all] Selected {len(leagues)}/{len(all_leagues)} league link(s) "
-                f"for {mode_label}."
+                f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
+                f"'Main Sports', 'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
             )
 
             for idx, lg in enumerate(leagues, 1):
-                if extra_leagues_fetched >= max_extra_leagues:
-                    break
                 if is_vsin_captcha_tripped():
                     print("    🛑 [tab-bootstrap] VSiN CAPTCHA tripwire active; halting league seeding loop immediately.")
                     break
@@ -715,7 +581,6 @@ def bootstrap_tabs(
                     driver.get(target_url)
                     wait_for_vsin_dom(driver)
                     request_count += 1
-                    extra_leagues_fetched += 1
                     tab_html = driver.page_source or ""
                 except VsinCaptchaDetectedError:
                     print(f"    🛑 CAPTCHA detected on {target_url}; stopping all further VSiN requests immediately!", flush=True)
@@ -793,14 +658,13 @@ def bootstrap_tabs(
 
     # Record completion marker for today (only if not aborted by CAPTCHA tripwire)
     if not dry_run and not is_vsin_captcha_tripped():
-        target_marker = POSTERITY_MARKER_FILE if posterity_soccer_tennis else marker_file
         try:
-            Path(target_marker).write_text(today_str, encoding="utf-8")
+            Path(marker_file).write_text(today_str, encoding="utf-8")
         except Exception as exc:
-            print(f"  ⚠️ Warning writing marker file {target_marker}: {exc}")
+            print(f"  ⚠️ Warning writing marker file {marker_file}: {exc}")
 
     print("\n" + "=" * 72)
-    print(f"🏁 [tab-bootstrap] Completed VSiN DK & Circa Tab Bootstrap for {today_str} (requests={request_count})")
+    print(f"🏁 [tab-bootstrap] Completed 7:00 AM VSiN DK & Circa Tab Bootstrap for {today_str}")
     print(f"   DK Inserted: {total_inserted_dk} | DK Updated: {total_updated_dk} | CIRCA Updated: {total_updated_circa}")
     print(f"   League Tabs Kept Open ({len(tabs_kept_open)}):")
     for u in tabs_kept_open:
@@ -814,13 +678,16 @@ def bootstrap_tabs(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Daily 7:00 AM Chrome 9222 tab manager and DK/Circa 'Other' leagues bootstrapper."
+        description="Daily 7:00 AM Playwright MCP tab manager and DK/Circa 'Other' leagues bootstrapper."
     )
-    parser.add_argument("--port", type=int, default=int(os.environ.get("CHROME_DEBUG_PORT", 9222)), help="Chrome remote debugging port (default: 9222).")
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="Chrome remote debugging host (default: 127.0.0.1).")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PLAYWRIGHT_MCP_PORT", 8932)), help="Playwright MCP port (default: 8932).")
+    parser.add_argument("--host", type=str, default=os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1"), help="Playwright MCP host (default: 127.0.0.1).")
+    parser.add_argument("--mcp-url", type=str, default=os.environ.get("PLAYWRIGHT_MCP_URL"), help="Explicit Playwright MCP URL (e.g. http://127.0.0.1:8932/mcp).")
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
-    parser.add_argument("--sleep-min", type=float, default=10.0, help="Minimum random sleep between page loads in seconds (default: 10.0, floor: 10.0).")
-    parser.add_argument("--sleep-max", type=float, default=12.0, help="Maximum random sleep between page loads in seconds (default: 12.0).")
+    parser.add_argument("--sleep-min", type=float, default=15.0, help="Minimum random sleep between page loads in seconds (default: 15.0, floor: 15.0).")
+    parser.add_argument("--sleep-max", type=float, default=18.0, help="Maximum random sleep between page loads in seconds (default: 18.0).")
+    parser.add_argument("--rotate-vpn", action="store_true", help="Rotate Proton VPN server before bootstrapping tabs.")
+    parser.add_argument("--no-vpn-rotate", action="store_true", help="Do not rotate Proton VPN server before bootstrapping tabs (default).")
     parser.add_argument("--dk-min-games", type=int, default=999, help="Minimum games scheduled today to keep a DK league tab open (default: 999 = always close after seeding).")
     parser.add_argument("--circa-min-games", type=int, default=999, help="Minimum games scheduled today to keep a CIRCA league tab open (default: 999 = always close after seeding).")
     parser.add_argument("--dry-run", action="store_true", help="Inspect and parse DOM without modifying DB or leaving new tabs open.")
@@ -834,11 +701,6 @@ def main():
         default=None,
         help="Optional comma-separated section names to seed (e.g. 'main sports' or 'main sports,other leagues').",
     )
-    parser.add_argument(
-        "--posterity-soccer-tennis",
-        action="store_true",
-        help="Run the once-per-day posterity Soccer & Tennis fetch during the quietest 30-90m window.",
-    )
     args = parser.parse_args()
 
     allowed_sections = (
@@ -851,6 +713,7 @@ def main():
         bootstrap_tabs(
             host=args.host,
             port=args.port,
+            mcp_url=args.mcp_url,
             output_dir=args.output_dir,
             sleep_min=args.sleep_min,
             sleep_max=args.sleep_max,
@@ -862,7 +725,7 @@ def main():
             check_marker=args.check_marker,
             marker_file=args.marker_file,
             allowed_sections=allowed_sections,
-            posterity_soccer_tennis=args.posterity_soccer_tennis,
+            rotate_vpn=bool(args.rotate_vpn and not args.no_vpn_rotate),
         )
     )
 

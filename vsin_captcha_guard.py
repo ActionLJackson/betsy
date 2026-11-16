@@ -31,7 +31,7 @@ EASTERN = ZoneInfo("America/New_York")
 TRIPWIRE_FILE = Path(os.environ.get("VSIN_CAPTCHA_TRIPWIRE_FILE", "/tmp/betsy_vsin_captcha_tripwire.json"))
 VSIN_RATE_LIMIT_LOCK_FILE = Path(tempfile.gettempdir()) / "betsy_vsin_rate_limit.lock"
 VSIN_LAST_CALL_TS_FILE = Path(tempfile.gettempdir()) / "betsy_vsin_last_call.ts"
-DEFAULT_VSIN_MIN_INTERVAL = 10.0
+DEFAULT_VSIN_MIN_INTERVAL = 15.0
 ALERT_COOLDOWN_SECONDS = 3600  # Re-alert at most once per hour while tripped
 REPO_DIR = Path(__file__).resolve().parent
 
@@ -171,24 +171,22 @@ def is_vsin_captcha_html(html: str, title: str = "", url: str = "") -> tuple[boo
             return True, f"Page title matched challenge marker {tm!r} (title={title!r})"
 
     has_valid_vsin_content = any(m in html_l for m in _VALID_VSIN_CONTENT_MARKERS)
+    if has_valid_vsin_content:
+        return False, ""
 
-    # Check for visible/active Turnstile or CAPTCHA widget overlay even if page shell loaded
+    # Check for visible/active Turnstile or CAPTCHA widget when valid VSiN content is absent
     if re.search(
-        r'(<iframe[^>]+(?:challenges\.cloudflare\.com|turnstile|recaptcha|hcaptcha)|'
+        r'(<iframe[^>]+(?:challenges\.cloudflare\.com|turnstile|hcaptcha)|'
         r'class=["\'][^"\']*cf-turnstile|'
         r'id=["\']cf-chl-widget|'
-        r'verify you are human|'
         r'verifying you are human)',
         html_l,
     ):
-        # Note: Only flag if actual turnstile/challenge widget or prompt is in the DOM
-        if not has_valid_vsin_content or "cf-chl-widget" in html_l or "verify you are human" in html_l or "challenges.cloudflare.com/turnstile" in html_l:
-            return True, "CAPTCHA / Cloudflare Turnstile challenge widget detected in DOM"
+        return True, "CAPTCHA / Cloudflare Turnstile challenge widget detected in DOM"
 
-    if not has_valid_vsin_content:
-        for hm in _STRONG_HTML_MARKERS:
-            if hm in html_l:
-                return True, f"HTML matched challenge marker {hm!r} without valid VSiN content"
+    for hm in _STRONG_HTML_MARKERS:
+        if hm in html_l:
+            return True, f"HTML matched challenge marker {hm!r} without valid VSiN content"
 
     return False, ""
 
@@ -332,11 +330,11 @@ def inspect_open_vsin_tabs_passively(driver, caller: str) -> bool:
     return TRIPWIRE_FILE.is_file()
 
 
-def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1", port: int = 9222, caller: str = "") -> bool:
+def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1", port: int = 8932, caller: str = "") -> bool:
     """
     Return True if the VSiN CAPTCHA tripwire is active.
-    When probe_chrome=True, passively checks Chrome's CDP /json endpoint
-    (without navigating, reloading, or detaching WebDriver) to:
+    When probe_chrome=True, passively checks open tabs via Playwright MCP (port 8932)
+    (without navigating or reloading) to:
       1) Trip the guard if any open vsin.com tab has a challenge title.
       2) Auto-clear the guard if all open vsin.com tabs now have clean VSiN titles.
     """
@@ -344,11 +342,16 @@ def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1",
 
     if probe_chrome:
         try:
-            with urllib.request.urlopen(f"http://{host}:{port}/json", timeout=3) as resp:
-                tabs = json.loads(resp.read().decode("utf-8"))
+            from playwright_mcp_driver import connect_playwright_mcp
+
+            drv = connect_playwright_mcp(host=host, port=port)
+            try:
+                tabs = drv.list_tabs_metadata()
+            finally:
+                drv.quit()
             vsin_tabs = [
-                t for t in tabs
-                if t.get("type") == "page" and "vsin.com" in str(t.get("url") or "").lower()
+                t for t in (tabs or [])
+                if "vsin.com" in str(t.get("url") or "").lower()
             ]
             for t in vsin_tabs:
                 t_title = str(t.get("title") or "")
@@ -359,7 +362,7 @@ def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1",
                         trip_vsin_captcha_guard(
                             caller=caller or "vsin_captcha_guard",
                             url=t_url,
-                            reason=f"Open Chrome tab title matched challenge marker {tm!r} (title={t_title!r})",
+                            reason=f"Open browser tab title matched challenge marker {tm!r} (title={t_title!r})",
                             title=t_title,
                         )
                         return True
@@ -370,7 +373,7 @@ def is_vsin_captcha_tripped(probe_chrome: bool = False, host: str = "127.0.0.1",
                 for t in vsin_tabs
             ):
                 clear_vsin_captcha_guard(
-                    reason=f"All {len(vsin_tabs)} open VSiN tab(s) in Chrome now show clean VSiN titles (verified via {caller or 'cdp_json'})",
+                    reason=f"All {len(vsin_tabs)} open VSiN tab(s) in Playwright MCP now show clean VSiN titles (verified via {caller or 'playwright_mcp'})",
                     notify_slack=True,
                 )
                 return False
