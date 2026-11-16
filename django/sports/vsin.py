@@ -1543,16 +1543,16 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         print(f"[vsin] Random delay before request: sleeping {sleep_secs}s ({sleep_secs / 60:.1f}m) to avoid fixed 0/15/30/45 timing...", flush=True)
         time.sleep(sleep_secs)
 
-    # 1. Download VSiN picks via Playwright MCP browser session (default port 8932)
+    # 1. Download VSiN picks via Playwright MCP browser session (default port from PLAYWRIGHT_PORT or 8932)
     # Opens an isolated tab, fetches https://data.vsin.com/propicks/active/?, saves html, updates cookies, and closes just that tab.
     fetched_via_chrome = False
-    port = int(os.environ.get("PLAYWRIGHT_MCP_PORT", 8932))
     try:
         import gzip
         if str(repo_dir) not in sys.path:
             sys.path.insert(0, str(repo_dir))
-        from playwright_mcp_driver import connect_playwright_mcp
+        from playwright_mcp_driver import connect_playwright_mcp, get_configured_playwright_port
 
+        port = get_configured_playwright_port(8932)
         driver = connect_playwright_mcp(port=port)
         original_window = driver.current_window_handle
         try:

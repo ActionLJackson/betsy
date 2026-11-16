@@ -188,12 +188,13 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
 
 
 def is_chrome_debugger_responsive(port=8932, timeout=2.0):
-    """Check if Playwright MCP server (port 8932) is responsive."""
+    """Check if Playwright MCP server (port 8932 or 8931) is responsive."""
     try:
-        from playwright_mcp_driver import is_playwright_mcp_available
+        from playwright_mcp_driver import get_configured_playwright_port, is_playwright_mcp_available
 
-        if is_playwright_mcp_available(port=8932, timeout=timeout):
-            return True, "Playwright MCP (WallSt)"
+        eff_port = get_configured_playwright_port(8932)
+        if is_playwright_mcp_available(port=eff_port, timeout=timeout):
+            return True, f"Playwright MCP (WallSt, port {eff_port})"
     except Exception:
         pass
     return False, None
@@ -488,6 +489,53 @@ def get_postgres_metrics():
     return data
 
 
+LOG_SQL_OR_RUNTIME_BUG_RE = re.compile(
+    r"(?:"
+    r'relation\s+"[^"]+"\s+does\s+not\s+exist|'
+    r'column\s+"[^"]+"\s+(?:of\s+relation\s+"[^"]+"\s+)?does\s+not\s+exist|'
+    r"syntax\s+error\s+at\s+or\s+near|"
+    r"current\s+transaction\s+is\s+aborted|"
+    r"deadlock\s+detected|"
+    r"violates\s+(?:foreign\s+key|not-null)\s+constraint|"
+    r"\b(?:UndefinedTable|UndefinedColumn|ProgrammingError|IntegrityError|OperationalError|DatabaseError|DataError)\b|"
+    r"has\s+no\s+attribute\s+'|"
+    r"cannot\s+import\s+name\s+'|"
+    r"No\s+module\s+named\s+'|"
+    r"got\s+an\s+unexpected\s+keyword\s+argument|"
+    r"missing\s+\d+\s+required\s+positional\s+argument|"
+    r"takes\s+\d+\s+positional\s+arguments?\s+but|"
+    r"name\s+'[^']+'\s+is\s+not\s+defined|"
+    r"referenced\s+before\s+assignment|"
+    r"cannot\s+access\s+local\s+variable"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _normalize_log_error_signature(err_msg):
+    """Normalizes per-game IDs and numbers so the same bug across multiple games deduplicates cleanly."""
+    sig = re.sub(r"\b(for\s+game|game_id=|game\s+#?)\s*\d+\b", r"\1 <ID>", err_msg or "", flags=re.IGNORECASE)
+    sig = re.sub(r"\[\d+/\d+\]\s*ID\s*\d+", "[N/M] ID <ID>", sig)
+    return sig.strip()
+
+
+def _is_log_bug_or_error_line(clean_line):
+    """Returns True if a log/journal line represents an unhandled exception, SQL error, or code bug."""
+    if not clean_line:
+        return False
+    lower = clean_line.lower()
+    if clean_line.startswith("LINE ") or clean_line == "^":
+        return False
+    m_exc = re.match(r"^(?:[A-Za-z0-9_.]+\.)?([A-Za-z0-9_]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$", clean_line)
+    if m_exc:
+        return True
+    if LOG_SQL_OR_RUNTIME_BUG_RE.search(clean_line):
+        return True
+    if ("exit code: 1" in lower or "exit code: 2" in lower) and "File " not in clean_line:
+        return True
+    return False
+
+
 def get_cron_and_log_metrics():
     """Inspects background logs and systemd journal for exit codes and errors."""
     data = {
@@ -499,6 +547,8 @@ def get_cron_and_log_metrics():
     }
 
     now = time.time()
+    seen_cron_sigs = set()
+    seen_web_sigs = set()
 
     # 1. Check monitor log files
     for log_name in MONITOR_LOGS:
@@ -510,14 +560,14 @@ def get_cron_and_log_metrics():
                 age_min = round((now - mtime) / 60.0, 1)
 
                 errors = []
-                with open(path, "r", encoding="utf-8", errors="ignore") as f:
-                    lines = f.readlines()[-30:]
-                    for line in lines:
-                        lower = line.lower()
-                        if "exit code: 1" in lower or "exit code: 2" in lower:
-                            errors.append(line.strip())
-                        elif "traceback (most recent call last)" in lower or "operationalerror" in lower:
-                            errors.append(line.strip())
+                # Only alert on log file errors if the log was updated within the last 30 minutes
+                if age_min <= 30.0:
+                    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                        lines = f.readlines()[-60:]
+                        for line in lines:
+                            stripped = line.strip()
+                            if _is_log_bug_or_error_line(stripped):
+                                errors.append(stripped)
 
                 data["logs"][log_name] = {
                     "exists": True,
@@ -528,8 +578,11 @@ def get_cron_and_log_metrics():
                 }
                 if errors:
                     err_entry = f"[{log_name}] {errors[-1]}"
-                    data["cron_errors"].append(err_entry)
-                    data["recent_errors"].append(err_entry)
+                    sig = _normalize_log_error_signature(err_entry)
+                    if sig not in seen_cron_sigs:
+                        seen_cron_sigs.add(sig)
+                        data["cron_errors"].append(err_entry)
+                        data["recent_errors"].append(err_entry)
             except Exception as e:
                 data["logs"][log_name] = {"exists": True, "error": str(e)}
         else:
@@ -551,26 +604,21 @@ def get_cron_and_log_metrics():
             except Exception:
                 data["services"][svc] = "unknown"
 
-    # 3. Check journalctl for betsy-web failures in last 6m (aligns with 5m cron interval)
+    # 3. Check journalctl for betsy-web failures in last 16m (covers full 15m vsin-cron cycle)
     if shutil.which("journalctl"):
         try:
             out = subprocess.check_output(
-                ["journalctl", "-u", "betsy-web", "--since", "6 minutes ago", "--no-pager"],
+                ["journalctl", "-u", "betsy-web", "--since", "16 minutes ago", "--no-pager"],
                 stderr=subprocess.DEVNULL,
                 text=True,
                 timeout=5
             )
             for line in out.splitlines():
                 clean_line = re.sub(r'^[A-Z][a-z]{2}\s+\d+\s+\d+:\d+:\d+\s+[\w-]+\s+[\w.-]+\[\d+\]:\s*', '', line).strip()
-                # Match genuine Python exceptions (e.g. AttributeError, VariableDoesNotExist, NameError, etc.)
-                m_exc = re.match(r'^(?:[A-Za-z0-9_.]+\.)?([A-Za-z0-9_]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$', clean_line)
-                if m_exc:
-                    err_msg = clean_line
-                    if err_msg not in data["web_errors"] and len(data["web_errors"]) < 5:
-                        data["web_errors"].append(err_msg)
-                        data["recent_errors"].append(f"[betsy-web] {err_msg}")
-                elif ("exit code: 1" in clean_line.lower() or "exit code: 2" in clean_line.lower()) and "File " not in clean_line:
-                    if clean_line not in data["web_errors"] and len(data["web_errors"]) < 5:
+                if _is_log_bug_or_error_line(clean_line):
+                    sig = _normalize_log_error_signature(clean_line)
+                    if sig not in seen_web_sigs and len(data["web_errors"]) < 5:
+                        seen_web_sigs.add(sig)
                         data["web_errors"].append(clean_line)
                         data["recent_errors"].append(f"[betsy-web] {clean_line}")
         except Exception:
@@ -713,7 +761,8 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
             })
 
     for err in cron_logs.get("cron_errors", [])[:3]:
-        err_hash = hashlib.md5(err.encode("utf-8")).hexdigest()[:10]
+        norm_err = _normalize_log_error_signature(err)
+        err_hash = hashlib.md5(norm_err.encode("utf-8")).hexdigest()[:10]
         warnings.append({
             "key": f"cron:error:{err_hash}",
             "level": "warning",
@@ -722,7 +771,8 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
         })
 
     for err in cron_logs.get("web_errors", [])[:3]:
-        err_hash = hashlib.md5(err.encode("utf-8")).hexdigest()[:10]
+        norm_err = _normalize_log_error_signature(err)
+        err_hash = hashlib.md5(norm_err.encode("utf-8")).hexdigest()[:10]
         warnings.append({
             "key": f"web:server_error:{err_hash}",
             "level": "warning",

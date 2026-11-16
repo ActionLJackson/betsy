@@ -192,6 +192,7 @@ class GameAnalysisSnapshot(models.Model):
 class LiveInPlayAnalysis(models.Model):
     PROVIDER_CLAUDE_FABLE = "claude_fable"
     PROVIDER_GEMINI_38 = "gemini_38"
+    PROVIDER_GEMINI_4 = "gemini_4"
     PROVIDER_GPT_SOL_56 = "gpt_sol_56"
     PROVIDER_GROK_46 = "grok_46"
     PROVIDER_GPT_OSS_120B = "gpt_oss_120b"
@@ -200,7 +201,7 @@ class LiveInPlayAnalysis(models.Model):
     PROVIDER_CHOICES = [
         (PROVIDER_CLAUDE_FABLE, "Claude Fable 5.1"),
         (PROVIDER_GEMINI_38, "Gemini 3.8"),
-        ("gemini_4", "Gemini 4 (AGY)"),
+        (PROVIDER_GEMINI_4, "Gemini 4 (AGY)"),
         (PROVIDER_GPT_SOL_56, "GPT Sol 5.6"),
         (PROVIDER_GROK_46, "Grok 4.6"),
         (PROVIDER_GPT_OSS_120B, "GPT-OSS 120B"),

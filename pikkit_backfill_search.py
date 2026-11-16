@@ -366,7 +366,16 @@ def backfill_missing_games(
         miss_cond = "" if force else "AND NOT EXISTS (SELECT 1 FROM sports.pikkit_search_misses m WHERE m.game_id = sports.data.id)"
 
         if sport and sport.upper() != "ALL":
-            sport_list = [s.strip().upper() for s in sport.split(",") if s.strip()]
+            from pikkit_probe_event_range import normalize_pikkit_sport
+            sport_set = set()
+            for s in sport.split(","):
+                s_clean = s.strip().upper()
+                if s_clean:
+                    sport_set.add(s_clean)
+                    norm_s = normalize_pikkit_sport(s_clean)
+                    if norm_s:
+                        sport_set.add(norm_s.upper())
+            sport_list = sorted(sport_set)
             if len(sport_list) == 1:
                 sport_cond = "AND UPPER(sport) = %(sport)s"
                 params["sport"] = sport_list[0]

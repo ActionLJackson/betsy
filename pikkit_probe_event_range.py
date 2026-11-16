@@ -140,6 +140,7 @@ def clean_team_tokens(s):
         'njit': 'new jersey tech ',
         'umbc': 'maryland baltimore county ',
         'umass': 'massachusetts ',
+        'ualbany': 'albany ',
         'upenn': 'pennsylvania ',
         'cal baptist': 'california baptist ',
         'cbu': 'california baptist ',
@@ -309,17 +310,18 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
     norm_parsed_away = resolve_team_alias(away_team, sport, translations)
     norm_parsed_home = resolve_team_alias(home_team, sport, translations)
 
-    # 1. Match by existing pk_id if already linked to an active row with dk_id
+    # 1. Match by existing pk_id if already linked to an active canonical row with dk_id
     if pk_id:
         db_cur.execute("""
             SELECT id, away_team, home_team, dk_id 
             FROM sports.data 
             WHERE pk_id = %s 
-            ORDER BY CASE WHEN dk_id IS NOT NULL THEN 0 ELSE 1 END, id DESC 
+            ORDER BY CASE WHEN dk_id ~ '^[0-9]{8}' THEN 0 WHEN dk_id IS NOT NULL THEN 1 ELSE 2 END, id DESC 
             LIMIT 1;
         """, (pk_id,))
         row = db_cur.fetchone()
-        if row and (row[3] is not None or row[0] is not None):
+        has_canonical_dk = bool(row and row[3] and (str(row[3])[:8].isdigit() or sport in ('TEN', 'SOC', 'UFC')))
+        if row and (has_canonical_dk or not game_date):
             cand_away = resolve_team_alias(row[1], sport, translations)
             cand_home = resolve_team_alias(row[2], sport, translations)
             s_norm = team_match_score(cand_away, norm_parsed_away) + team_match_score(cand_home, norm_parsed_home)
@@ -332,7 +334,7 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
         return None, None, None
 
     # 2. Candidate search around game_date (+/- 1 day) for games with DK, PK, Circa, SBD, or PP data
-    # Order candidates: exact date first, active dk_id first, unclaimed pk_id first, closest time
+    # Order candidates: exact date first, canonical VSiN dk_id first, unclaimed pk_id first, closest time
     db_cur.execute("""
         SELECT id, away_team, home_team, date, UPPER(sport), pk_id, dk_id 
         FROM sports.data 
@@ -348,7 +350,7 @@ def find_matching_dk_game(db_cur, parsed, translations=None):
           AND date::date BETWEEN %s::date - 1 AND %s::date + 1
         ORDER BY
           CASE WHEN date::date = %s::date THEN 0 ELSE 1 END,
-          CASE WHEN dk_id IS NOT NULL THEN 0 ELSE 1 END,
+          CASE WHEN dk_id ~ '^[0-9]{8}' THEN 0 WHEN dk_id IS NOT NULL THEN 1 ELSE 2 END,
           CASE WHEN pk_id IS NULL OR pk_id = %s THEN 0 ELSE 1 END,
           ABS(EXTRACT(EPOCH FROM (date - %s::timestamp))) ASC;
     """, (game_date, game_date, game_date, pk_id, game_date))

@@ -1285,8 +1285,9 @@ def str_to_bool(val):
 
 
 def main():
+    from playwright_mcp_driver import get_configured_playwright_port
     parser = argparse.ArgumentParser(description="Poll betting splits directly from Playwright MCP browser session.")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PLAYWRIGHT_MCP_PORT", 8932)), help="Playwright MCP port (default: 8932).")
+    parser.add_argument("--port", type=int, default=get_configured_playwright_port(8932), help="Playwright MCP port (default: PLAYWRIGHT_PORT or 8932).")
     parser.add_argument("--host", type=str, default=os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1"), help="Playwright MCP host (default: 127.0.0.1).")
     parser.add_argument("--mcp-url", type=str, default=os.environ.get("PLAYWRIGHT_MCP_URL"), help="Explicit Playwright MCP URL (e.g. http://127.0.0.1:8932/mcp).")
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")

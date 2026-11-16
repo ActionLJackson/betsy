@@ -14,6 +14,7 @@ or chromedriver version mismatches.
 import json
 import os
 import pickle
+import re
 import time
 import urllib.parse
 from pathlib import Path
@@ -21,19 +22,42 @@ from typing import Any
 
 import requests
 
-DEFAULT_MCP_HOST = os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1")
-DEFAULT_MCP_PORT = int(os.environ.get("PLAYWRIGHT_MCP_PORT", "8932"))
-DEFAULT_MCP_URL = os.environ.get("PLAYWRIGHT_MCP_URL", f"http://{DEFAULT_MCP_HOST}:{DEFAULT_MCP_PORT}/mcp")
-
 REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PKL_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
 
 
-def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None) -> str:
+def get_configured_playwright_port(default: int = 8932) -> int:
     """
-    Resolves the Playwright MCP URL.
-    Automatically maps legacy port 9222 callers to the Playwright MCP port (8932).
+    Reads PLAYWRIGHT_PORT (or PLAYWRIGHT_MCP_PORT) dynamically from environment
+    or from .env.local / .env in REPO_DIR.
+    """
+    for env_k in ("PLAYWRIGHT_PORT", "PLAYWRIGHT_MCP_PORT"):
+        val = os.environ.get(env_k, "").strip()
+        if val.isdigit():
+            return int(val)
+    for fname in (".env.local", ".env"):
+        fpath = REPO_DIR / fname
+        if fpath.is_file():
+            try:
+                for line in fpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    m = re.match(r"^\s*(?:export\s+)?(?:PLAYWRIGHT_PORT|PLAYWRIGHT_MCP_PORT)\s*=\s*['\"]?(\d+)['\"]?\s*$", line)
+                    if m:
+                        return int(m.group(1))
+            except Exception:
+                pass
+    return int(default)
+
+
+DEFAULT_MCP_HOST = os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1")
+DEFAULT_MCP_PORT = get_configured_playwright_port(8932)
+DEFAULT_MCP_URL = os.environ.get("PLAYWRIGHT_MCP_URL", f"http://{DEFAULT_MCP_HOST}:{DEFAULT_MCP_PORT}/mcp")
+
+
+def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> str:
+    """
+    Resolves the Playwright MCP URL using PLAYWRIGHT_PORT / PLAYWRIGHT_MCP_PORT from .env/.env.local.
+    Automatically maps legacy port 9222 callers to the configured Playwright MCP port (8932 or 8931).
     """
     if mcp_url:
         return mcp_url
@@ -41,9 +65,11 @@ def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, 
     if env_url:
         return env_url
     eff_host = host or DEFAULT_MCP_HOST
-    eff_port = int(port or DEFAULT_MCP_PORT)
-    if eff_port == 9222:
-        eff_port = DEFAULT_MCP_PORT
+    cfg_port = get_configured_playwright_port(8932)
+    if port is None or int(port) in (9222, 8932, 8931):
+        eff_port = cfg_port
+    else:
+        eff_port = int(port)
     return f"http://{eff_host}:{eff_port}/mcp"
 
 
@@ -127,8 +153,26 @@ class PlaywrightMCPDriver:
                 "clientInfo": {"name": "betsy-playwright-mcp-driver", "version": "1.0"},
             },
         }
-        resp = self._session.post(self.mcp_url, headers=self._headers(), json=init_payload, timeout=15)
-        resp.raise_for_status()
+        candidate_urls = [self.mcp_url]
+        if ":8932/" in self.mcp_url:
+            candidate_urls.append(self.mcp_url.replace(":8932/", ":8931/"))
+        elif ":8931/" in self.mcp_url:
+            candidate_urls.append(self.mcp_url.replace(":8931/", ":8932/"))
+
+        last_exc = None
+        resp = None
+        for cand_url in candidate_urls:
+            try:
+                r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=15)
+                r.raise_for_status()
+                self.mcp_url = cand_url
+                resp = r
+                break
+            except Exception as exc:
+                last_exc = exc
+        if resp is None:
+            raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {self.mcp_url}")
+
         sid = resp.headers.get("mcp-session-id")
         if not sid:
             raise RuntimeError(f"Playwright MCP server at {self.mcp_url} did not return mcp-session-id header")
@@ -577,33 +621,41 @@ class PlaywrightMCPDriver:
         return vsin_cookies
 
 
-def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether the Playwright MCP server is reachable and responding."""
+def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
+    """Checks whether the Playwright MCP server is reachable and responding (checking both configured port and 8931/8932 fallback)."""
     url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    try:
-        resp = requests.post(
-            url,
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json, text/event-stream",
-            },
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "betsy-probe", "version": "1.0"},
+    candidate_urls = [url]
+    if ":8932/" in url:
+        candidate_urls.append(url.replace(":8932/", ":8931/"))
+    elif ":8931/" in url:
+        candidate_urls.append(url.replace(":8931/", ":8932/"))
+    for cand_url in candidate_urls:
+        try:
+            resp = requests.post(
+                cand_url,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream",
                 },
-            },
-            timeout=timeout,
-        )
-        return resp.status_code == 200 and bool(resp.headers.get("mcp-session-id"))
-    except Exception:
-        return False
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {},
+                        "clientInfo": {"name": "betsy-probe", "version": "1.0"},
+                    },
+                },
+                timeout=timeout,
+            )
+            if resp.status_code == 200 and bool(resp.headers.get("mcp-session-id")):
+                return True
+        except Exception:
+            pass
+    return False
 
 
-def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_MCP_PORT, mcp_url: str | None = None) -> PlaywrightMCPDriver:
+def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> PlaywrightMCPDriver:
     """Connects and returns a PlaywrightMCPDriver instance."""
-    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port)
+    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8932))

@@ -59,8 +59,11 @@ ESPN_SPORT_MAP = {
     'NHL': 'hockey/nhl',
     'CFB': 'football/college-football',
     'NCAAF': 'football/college-football',
+    'CFL': 'football/cfl',
     'CBB': 'basketball/mens-college-basketball',
     'NCAAB': 'basketball/mens-college-basketball',
+    'WCBB': 'basketball/womens-college-basketball',
+    'NCAAW': 'basketball/womens-college-basketball',
     'TEN': 'tennis',
     'TENNIS': 'tennis',
     'ATP': 'tennis',
@@ -1088,7 +1091,14 @@ def grade_ungraded_finished_games(conn=None, target_dates=None):
               AND is_final IS TRUE
               AND home_score IS NOT NULL
               AND away_score IS NOT NULL
-              AND (cover IS NULL OR cover_ml IS NULL);
+              AND (
+                  cover_ml IS NULL
+                  OR (cover IS NULL AND (
+                      COALESCE(close_spread_pk, line_spread_dk, line_spread_mgm, close) IS NOT NULL
+                      OR UPPER(COALESCE(sport, '')) IN ('UFC', 'MMA')
+                  ))
+                  OR (cover_t IS NULL AND COALESCE(close_total_pk, line_total_dk, line_total_mgm, close_t) > 0)
+              );
         """
         cur.execute(query, tuple(params))
         if grades_rows := cur.fetchall():
@@ -2502,7 +2512,7 @@ def sync_started_game_live_odds_and_analysis(
             cur.execute("""
                 SELECT s.id, s.market, s.pick, s.conversation_id, AVG(a.score) AS avg_sc
                 FROM sports_gameanalysissnapshot s
-                LEFT JOIN sports_provideranalysisattempt a ON a.snapshot_id = s.id AND a.score IS NOT NULL
+                LEFT JOIN sports_modelanalysisattempt a ON a.snapshot_id = s.id AND a.score IS NOT NULL
                 JOIN sports.data d ON d.id = s.sports_data_id
                 WHERE s.sports_data_id = %s
                   AND LOWER(s.market) = 'spread'
@@ -2559,8 +2569,12 @@ def sync_started_game_live_odds_and_analysis(
             mkt, pck, snap_id, conv_id = favorable_trigger
             # Check if we already ran a gemini_4 LiveInPlayAnalysis for this game & market
             cur.execute("""
-                SELECT 1 FROM sports_liveinplayanalysis
-                WHERE sports_data_id = %s AND market = %s AND pick = %s AND provider = 'gemini_4'
+                SELECT 1
+                FROM sports_liveinplayanalysis l
+                LEFT JOIN sports_gameanalysissnapshot s ON s.id = l.snapshot_id
+                WHERE l.sports_data_id = %s
+                  AND (s.id IS NULL OR (LOWER(s.market) = LOWER(%s) AND LOWER(s.pick) = LOWER(%s)))
+                  AND l.provider IN ('gemini_4', 'gemini_38')
                 LIMIT 1
             """, (int(gid), mkt, pck))
             if cur.fetchone():
@@ -2575,7 +2589,9 @@ def sync_started_game_live_odds_and_analysis(
         import django
         django.setup()
         from sports.models import GameAnalysisSnapshot, LiveInPlayAnalysis
-        from sports.live_in_play import start_live_in_play_analysis
+        from sports.live_in_play import run_live_in_play_analysis
+        from sports.analysis import post_live_analysis_to_slack
+        import threading
 
         snap_obj = GameAnalysisSnapshot.objects.filter(id=snap_id).first() if snap_id else (
             GameAnalysisSnapshot.objects.filter(sports_data_id=int(gid), market=mkt, pick=pck).order_by("-created_at").first()
@@ -2590,14 +2606,23 @@ def sync_started_game_live_odds_and_analysis(
         live_obj = LiveInPlayAnalysis.objects.create(
             snapshot=snap_obj,
             sports_data_id=int(gid),
-            sport=str(sport or "")[:16],
-            market=mkt,
-            pick=pck,
-            provider=LiveInPlayAnalysis.PROVIDER_GEMINI_4,
+            provider="gemini_4",
+            provider_label="Gemini 4 (AGY)",
             conversation_id=(conv_id or (snap_obj.conversation_id if snap_obj else "") or ""),
             status=LiveInPlayAnalysis.STATUS_PENDING,
         )
-        start_live_in_play_analysis(live_obj.id, auto_post_slack=True)
+
+        def _run_and_maybe_post(live_id):
+            run_live_in_play_analysis(live_id)
+            try:
+                refreshed = LiveInPlayAnalysis.objects.filter(id=live_id).first()
+                if refreshed and refreshed.status == LiveInPlayAnalysis.STATUS_COMPLETE:
+                    if refreshed.score is None or float(refreshed.score) >= 7.11:
+                        post_live_analysis_to_slack(refreshed, username="betsy-bot", channel="betsy-live")
+            except Exception as post_exc:
+                print(f"   ⚠️ [Favorable Live Line] Slack post warning for live_id={live_id}: {post_exc}")
+
+        threading.Thread(target=_run_and_maybe_post, args=(live_obj.id,), daemon=True).start()
     except Exception as exc:
         print(f"   ⚠️ [Favorable Live Line Check] Warning for game {gid}: {exc}")
 

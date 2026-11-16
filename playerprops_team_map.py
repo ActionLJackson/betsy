@@ -684,6 +684,7 @@ PLAYERPROPS_TEAM_MAP = {
     "NEV": "Nevada",
     "NEC": "New England College",
     "UNH": "New Hampshire",
+    "NHC": "New Haven",
     "NEWH": "New Hope Christian College",
     "NJC": "New Jersey City",
     "UNM": "New Mexico",

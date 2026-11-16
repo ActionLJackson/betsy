@@ -446,8 +446,11 @@ ESPN_SPORT_MAP = {
     'NBA': 'basketball/nba',
     'WNBA': 'basketball/wnba',
     'NHL': 'hockey/nhl',
+    'CFL': 'football/cfl',
     'CBB': 'basketball/mens-college-basketball',
     'NCAAB': 'basketball/mens-college-basketball',
+    'WCBB': 'basketball/womens-college-basketball',
+    'NCAAW': 'basketball/womens-college-basketball',
     'TEN': 'tennis',
     'TENNIS': 'tennis',
     'ATP': 'tennis',
@@ -625,12 +628,17 @@ def fetch_espn_schedule(sport, target_date):
                 pass
         return all_events
 
-    group_ids = ["80", "81"] if sport_key in ('CFB', 'NCAAF', 'NCAAFB') else [None]
+    if sport_key in ('CFB', 'NCAAF', 'NCAAFB'):
+        group_ids = ["80", "81"]
+    elif sport_key in ('CBB', 'NCAAB', 'WCBB', 'NCAAW'):
+        group_ids = ["50", None]
+    else:
+        group_ids = [None]
     all_events = []
     seen_ids = set()
 
     for gid in group_ids:
-        limit = 500 if 'soccer' in espn_path else 200
+        limit = 500 if ('soccer' in espn_path or 'college' in espn_path) else 200
         url = f"https://site.api.espn.com/apis/site/v2/sports/{espn_path}/scoreboard?dates={d_str}&limit={limit}"
         if gid:
             url += f"&groups={gid}"

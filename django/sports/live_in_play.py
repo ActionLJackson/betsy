@@ -36,6 +36,12 @@ MODEL_PROVIDERS = {
         "script": "gemini3-free.sh",
         "timeout": 900,
     },
+    "gemini_4": {
+        "label": "Gemini 4 (AGY)",
+        "directory": "gemini",
+        "script": "gemini3-free.sh",
+        "timeout": 900,
+    },
     "gpt_sol_56": {
         "label": "GPT Sol 5.6",
         "directory": "openai",

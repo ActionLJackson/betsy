@@ -5,7 +5,7 @@ bootstrap_dk_circa_tabs.py
 Daily 7:00 AM Chrome (port 9222) tab manager and "Other Leagues" / "Soccer" / "Tennis"
 seeding script that works hand-in-hand with update_dk_circa_browser.py:
 
-1. Protects the two permanent main overview tabs (DK & CIRCA view=updated / view=all)
+1. Protects the two permanent main overview tabs (DK & CIRCA view=updated)
    and any non-VSiN tabs (e.g. TheRx), refreshing the two main tabs to seed main sports.
 2. Audits any existing open VSiN league/sport tabs in Chrome 9222:
    - Refreshes and imports/updates their splits in sports.data.
@@ -93,7 +93,7 @@ def classify_tab_url(url: str):
 
     if not sport and not league:
         if view == "all":
-            return ("picker", source, None, None)
+            return ("main", source, None, None)
         return ("main", source, None, None)
 
     return ("league", source, sport, league)
@@ -677,10 +677,11 @@ def bootstrap_tabs(
 
 
 def main():
+    from playwright_mcp_driver import get_configured_playwright_port
     parser = argparse.ArgumentParser(
         description="Daily 7:00 AM Playwright MCP tab manager and DK/Circa 'Other' leagues bootstrapper."
     )
-    parser.add_argument("--port", type=int, default=int(os.environ.get("PLAYWRIGHT_MCP_PORT", 8932)), help="Playwright MCP port (default: 8932).")
+    parser.add_argument("--port", type=int, default=get_configured_playwright_port(8932), help="Playwright MCP port (default: PLAYWRIGHT_PORT or 8932).")
     parser.add_argument("--host", type=str, default=os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1"), help="Playwright MCP host (default: 127.0.0.1).")
     parser.add_argument("--mcp-url", type=str, default=os.environ.get("PLAYWRIGHT_MCP_URL"), help="Explicit Playwright MCP URL (e.g. http://127.0.0.1:8932/mcp).")
     parser.add_argument("--output-dir", type=str, default="selenium", help="Directory for snapshot storage (default: selenium).")
