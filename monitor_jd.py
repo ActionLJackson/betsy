@@ -2829,17 +2829,22 @@ def main():
     try:
         driver = connect_playwright_mcp()
     except Exception as e:
-        print(f"⚠️ [monitor-jd] Could not connect to Playwright MCP on 127.0.0.1:8932 ({e}); processing existing todays_splits/jd_picks.md...")
-        run_jd_monitor(
-            md_path=REPO_DIR / "todays_splits" / "jd_picks.md",
-            target_date=args.date,
-            channel=args.channel,
-            providers=args.providers,
-            force_reanalyze=args.force_reanalyze,
-            force_post=args.force_post,
-            dry_run=args.dry_run,
-        )
-        return
+        print(f"⚠️ [monitor-jd] Could not connect to Playwright MCP on 8932/8931 ({e}); trying Chrome 9222 fallback...")
+        try:
+            from test5 import connect_selenium_chrome
+            driver = connect_selenium_chrome("9222")
+        except Exception as e2:
+            print(f"⚠️ [monitor-jd] Chrome 9222 fallback also unavailable ({e2}); processing existing todays_splits/jd_picks.md...")
+            run_jd_monitor(
+                md_path=REPO_DIR / "todays_splits" / "jd_picks.md",
+                target_date=args.date,
+                channel=args.channel,
+                providers=args.providers,
+                force_reanalyze=args.force_reanalyze,
+                force_post=args.force_post,
+                dry_run=args.dry_run,
+            )
+            return
 
     jd_handle = None
     try:

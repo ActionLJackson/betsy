@@ -66,7 +66,7 @@ def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_u
         return env_url
     eff_host = host or DEFAULT_MCP_HOST
     cfg_port = get_configured_playwright_port(8932)
-    if port is None or int(port) in (9222, 8932, 8931):
+    if port is None or int(port) == 9222:
         eff_port = cfg_port
     else:
         eff_port = int(port)
