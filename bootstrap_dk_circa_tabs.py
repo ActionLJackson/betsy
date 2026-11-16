@@ -293,13 +293,13 @@ def bootstrap_tabs(
     )
 
     eff_mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    print(f"🌐 [tab-bootstrap] Connecting to Playwright MCP server at {eff_mcp_url} for {today_str}...", flush=True)
+    print(f"🌐 [tab-bootstrap] Connecting to Playwright MCP server at {eff_mcp_url} (with 8931 fallback) for {today_str}...", flush=True)
     try:
         driver = connect_playwright_mcp(host=host, port=port, mcp_url=mcp_url)
     except Exception as exc:
-        print(f"⚠️ [tab-bootstrap] Unable to connect to Playwright MCP server at {eff_mcp_url}: {exc}")
-        print("  Ensure Playwright MCP server is running (`~/tmp/playwright.sh`). Skipping cleanly.")
-        return 0
+        print(f"⚠️ [tab-bootstrap] Unable to connect to Playwright MCP server on 8932 or 8931: {exc}")
+        from update_dk_circa_browser import poll_splits_via_cookie_or_test5_fallback
+        return poll_splits_via_cookie_or_test5_fallback(output_dir=output_dir, dry_run=dry_run, quiet=quiet)
 
     if rotate_vpn and not dry_run:
         try:

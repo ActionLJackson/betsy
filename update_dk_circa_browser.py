@@ -886,11 +886,110 @@ def poll_upcoming_game_line_histories(driver, cur, output_dir: str, now_ny: dt.d
     return {"dk_updated": dk_updated, "circa_updated": circa_updated, "files_saved": files_saved}
 
 
+def poll_splits_via_cookie_or_test5_fallback(output_dir="selenium", dry_run=False, quiet=False):
+    """
+    Fallback when both Playwright MCP ports (8932 and 8931) are unavailable:
+    Attempts to fetch main DK and CIRCA betting splits pages via test_dk_gz_cookie.py
+    (saved cookies) or test5.py (Selenium Chrome debugger on port 9222), then parses
+    and enriches sports.data.
+    """
+    print("🔄 [browser-splits] Ports 8932 & 8931 unavailable — falling back to test_dk_gz_cookie.py / test5.py...", flush=True)
+    from test_dk_gz_cookie import try_requests_fast_path
+    from test5 import run_test5
+
+    os.makedirs(output_dir, exist_ok=True)
+    todays_splits_dir = REPO_DIR / "todays_splits"
+    todays_splits_dir.mkdir(parents=True, exist_ok=True)
+
+    now_ny = dt.datetime.now(ZoneInfo("America/New_York"))
+    timestamp_str = now_ny.strftime("%Y-%m-%d_%H%M%S")
+    today_str = now_ny.strftime("%Y-%m-%d")
+
+    conn = None
+    cur = None
+    if not dry_run:
+        try:
+            conn = psycopg2.connect(DB_DSN)
+            conn.autocommit = True
+            cur = conn.cursor()
+            ensure_dk_line_columns(cur)
+        except Exception as exc:
+            print(f"❌ [browser-splits-fallback] Database connection error: {exc}", file=sys.stderr)
+            return 1
+
+    total_inserted_dk = 0
+    total_updated_dk = 0
+    total_updated_circa = 0
+    tabs_processed = 0
+    all_dates_seen = set()
+
+    for source in ("DK", "CIRCA"):
+        src_prefix = source.lower()
+        url = f"https://data.vsin.com/betting-splits/?source={source}"
+        archive_path = os.path.join(output_dir, f"{src_prefix}-{timestamp_str}.all.html.gz")
+        daily_path = os.path.join(output_dir, f"{src_prefix}-{today_str}.all.html.gz")
+        todays_html_path = todays_splits_dir / f"{src_prefix}.all.html"
+
+        fetched = False
+        try:
+            if try_requests_fast_path(url, daily_path):
+                fetched = True
+        except Exception as e:
+            print(f"  ⚠️ [browser-splits-fallback] test_dk_gz_cookie fast path failed for {source}: {e}", flush=True)
+
+        if not fetched:
+            try:
+                if run_test5(url, daily_path, port="9222", sleep_time=5.0):
+                    fetched = True
+            except Exception as e:
+                print(f"  ⚠️ [browser-splits-fallback] test5.py (port 9222) failed for {source}: {e}", flush=True)
+
+        if not fetched or not os.path.exists(daily_path):
+            print(f"  ⚠️ [browser-splits-fallback] Could not fetch {source} via test_dk_gz_cookie or test5.py.", flush=True)
+            continue
+
+        try:
+            with gzip.open(daily_path, "rt", encoding="utf-8", errors="ignore") as f_gz:
+                html = f_gz.read()
+        except Exception:
+            continue
+
+        if "sp-table-wrap" not in html and "<table" not in html.lower():
+            print(f"  ⚠️ [browser-splits-fallback] Fetched {source} HTML has no betting splits tables.", flush=True)
+            continue
+
+        if not dry_run:
+            try:
+                with gzip.open(archive_path, "wb") as f_gz:
+                    f_gz.write(html.encode("utf-8"))
+                todays_html_path.write_text(html, encoding="utf-8")
+            except Exception:
+                pass
+
+        tabs_processed += 1
+        soup = BeautifulSoup(html, "html.parser")
+        stats = parse_tab_splits(soup, source, cur, dry_run=dry_run, quiet=quiet)
+        total_inserted_dk += stats["inserted_dk"]
+        total_updated_dk += stats["updated_dk"]
+        total_updated_circa += stats["updated_circa"]
+        for d in stats.get("dates", []):
+            all_dates_seen.add(d)
+
+    if cur:
+        cur.close()
+    if conn:
+        conn.close()
+
+    print(f"🏁 [browser-splits-fallback] Processed {tabs_processed} source(s) via fallback.")
+    print(f"   DK New Games Inserted: {total_inserted_dk} | DK Games Updated: {total_updated_dk} | CIRCA Games Updated: {total_updated_circa}")
+    return 0
+
+
 def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="selenium", reload_tabs=True, sleep_min=15.0, sleep_max=18.0, dry_run=False, quiet=False, force=False, rotate_vpn=False):
     """
-    Connects to the Playwright MCP server (default http://127.0.0.1:8932/mcp),
-    ensures both permanent main tabs (DK & CIRCA) are open and seeded in order,
-    archives DOM snapshots, and enriches the database.
+    Connects to the Playwright MCP server (default http://127.0.0.1:8932/mcp, falling back to 8931,
+    and then to test_dk_gz_cookie.py / test5.py), ensures both permanent main tabs (DK & CIRCA)
+    are open and seeded in order, archives DOM snapshots, and enriches the database.
     """
     if not force and not is_dk_circa_active_hours():
         now_est = dt.datetime.now(ZoneInfo("America/New_York"))
@@ -906,13 +1005,12 @@ def poll_browser_splits(host="127.0.0.1", port=8932, mcp_url=None, output_dir="s
     )
 
     eff_mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    print(f"🌐 [browser-splits] Connecting to Playwright MCP server at {eff_mcp_url}...")
+    print(f"🌐 [browser-splits] Connecting to Playwright MCP server at {eff_mcp_url} (with 8931 fallback)...")
     try:
         driver = connect_playwright_mcp(host=host, port=port, mcp_url=mcp_url)
     except Exception as exc:
-        print(f"⚠️ [browser-splits] Unable to connect to Playwright MCP server at {eff_mcp_url}: {exc}")
-        print("  Ensure Playwright MCP server is running (`~/tmp/playwright.sh`). Skipping cleanly.")
-        return 0
+        print(f"⚠️ [browser-splits] Unable to connect to Playwright MCP server on 8932 or 8931: {exc}")
+        return poll_splits_via_cookie_or_test5_fallback(output_dir=output_dir, dry_run=dry_run, quiet=quiet)
 
     if reload_tabs and rotate_vpn and not dry_run:
         try:

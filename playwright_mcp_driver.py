@@ -161,21 +161,25 @@ class PlaywrightMCPDriver:
 
         last_exc = None
         resp = None
-        for cand_url in candidate_urls:
+        sid = None
+        for idx, cand_url in enumerate(candidate_urls):
             try:
-                r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=15)
+                if idx > 0:
+                    print(f"[playwright-mcp] Primary MCP endpoint {candidate_urls[0]} unavailable ({last_exc}); trying fallback {cand_url}...", flush=True)
+                r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=10)
                 r.raise_for_status()
+                cand_sid = r.headers.get("mcp-session-id")
+                if not cand_sid:
+                    raise RuntimeError(f"Playwright MCP server at {cand_url} did not return mcp-session-id header")
                 self.mcp_url = cand_url
                 resp = r
+                sid = cand_sid
                 break
             except Exception as exc:
                 last_exc = exc
-        if resp is None:
-            raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {self.mcp_url}")
+        if resp is None or not sid:
+            raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {candidate_urls}")
 
-        sid = resp.headers.get("mcp-session-id")
-        if not sid:
-            raise RuntimeError(f"Playwright MCP server at {self.mcp_url} did not return mcp-session-id header")
         self._session_id = sid
 
         notif_payload = {

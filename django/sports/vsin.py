@@ -1605,7 +1605,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
     except Exception as chrome_exc:
         print(f"[vsin] Playwright MCP attachment warning: {chrome_exc}", flush=True)
 
-    # Fallback to test_dk_gz_cookie scraper if direct Chrome attachment did not succeed
+    # Fallback to test_dk_gz_cookie.py / test5.py scraper if Playwright MCP (8932 -> 8931) did not succeed
     if not fetched_via_chrome:
         fetch_cmd = [
             sys.executable,
@@ -1614,7 +1614,15 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             picks_filename,
         ]
         try:
-            subprocess.run(fetch_cmd, cwd=repo_dir, timeout=120, check=False)
+            res = subprocess.run(fetch_cmd, cwd=repo_dir, timeout=120, check=False)
+            if res.returncode != 0:
+                test5_cmd = [
+                    sys.executable,
+                    str(repo_dir / "test5.py"),
+                    "https://data.vsin.com/propicks/active/?",
+                    f"{picks_filename}.html",
+                ]
+                subprocess.run(test5_cmd, cwd=repo_dir, timeout=60, check=False)
         except Exception as exc:
             print(f"[vsin] Fetch scraper warning: {exc}")
 
