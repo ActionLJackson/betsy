@@ -20,6 +20,7 @@ import datetime as dt
 import fcntl
 import glob
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -62,7 +63,10 @@ BACKGROUND_SCRIPT_PATTERNS = (
 MANAGED_SERVICES = (
     "betsy-web",
     "betsy-slack-listener",
+)
+OPTIONAL_SERVICES = (
     "betsy-beta",
+    "betsy-beta-web",
 )
 
 
@@ -174,12 +178,56 @@ def _get_ancestor_pids() -> set:
     return ancestors
 
 
-def kick_off_ssh_sessions(dry_run: bool = False):
+def _get_playwright_tunnel_sshd_pids() -> set:
     """
-    Terminates all active client SSH sessions (`sshd` child processes where ppid != 1)
-    while preserving the root `sshd` listener daemon (ppid == 1) and any ancestor of this script.
+    Returns sshd worker PIDs (and their parent sshd privsep PIDs) that are currently
+    listening on Playwright MCP reverse-tunnel ports 8931 or 8932 so routine 6:00 AM
+    service restarts do not sever the Mac's Playwright MCP tunnel.
+    """
+    protected = set()
+    try:
+        res = subprocess.run(
+            ["sudo", "-n", "ss", "-tlnp"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        tunnel_pids = set()
+        for line in res.stdout.splitlines():
+            if ":8931 " in line or ":8932 " in line:
+                for m in re.findall(r"pid=(\d+)", line):
+                    tunnel_pids.add(int(m))
+        if tunnel_pids:
+            protected.update(tunnel_pids)
+            ps_res = subprocess.run(
+                ["ps", "-eo", "pid,ppid"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            for pline in ps_res.stdout.splitlines()[1:]:
+                parts = pline.split()
+                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                    p, pp = int(parts[0]), int(parts[1])
+                    if p in tunnel_pids and pp > 1:
+                        protected.add(pp)
+                    elif pp in tunnel_pids:
+                        protected.add(p)
+    except Exception:
+        pass
+    return protected
+
+
+def kick_off_ssh_sessions(dry_run: bool = False, preserve_playwright_tunnel: bool = True):
+    """
+    Terminates active client SSH sessions (`sshd` child processes where ppid != 1)
+    while preserving the root `sshd` listener daemon (ppid == 1), any ancestor of this script,
+    and (unless rebooting) any sshd reverse-tunnel session forwarding ports 8931/8932.
     """
     ancestors = _get_ancestor_pids()
+    tunnel_pids = _get_playwright_tunnel_sshd_pids() if preserve_playwright_tunnel else set()
     ssh_pids = []
     try:
         res = subprocess.run(
@@ -200,7 +248,7 @@ def kick_off_ssh_sessions(dry_run: bool = False):
                 continue
             comm = parts[3]
             args = parts[4]
-            if pid in ancestors or ppid == 1:
+            if pid in ancestors or pid in tunnel_pids or ppid == 1:
                 continue
             # Match active client sshd worker processes (e.g. `sshd: ubuntu [priv]`, `sshd: ubuntu@pts/0`, `sshd: ubuntu@notty`)
             if comm == "sshd" or args.startswith("sshd:"):
@@ -710,7 +758,7 @@ def run_nightly_upgrade(force: bool = False, check_window: bool = False, dry_run
 
     if reboot_required:
         log(f"Upgrade indicated reboot is required ({reboot_reason}). Executing `sudo reboot`...")
-        kick_off_ssh_sessions(dry_run=dry_run)
+        kick_off_ssh_sessions(dry_run=dry_run, preserve_playwright_tunnel=False)
         if dry_run:
             log("[DRY-RUN] Would run: sudo -n reboot")
         else:

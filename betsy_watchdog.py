@@ -187,8 +187,24 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
     return cleaned
 
 
+def is_local_chrome_9222_responsive(port=9222, timeout=2.0):
+    """Check if local Chrome remote debugging is responsive on port 9222."""
+    url = f"http://127.0.0.1:{port}/json/version"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "betsy-watchdog"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                return True, data.get("Browser", "Google Chrome")
+    except Exception:
+        pass
+    return False, None
+
+
 def is_chrome_debugger_responsive(port=8932, timeout=2.0):
-    """Check if Playwright MCP server (port 8932 or 8931) is responsive."""
+    """Check if Playwright MCP server (port 8932 or 8931) or Chrome 9222 is responsive."""
+    if int(port or 8932) == 9222:
+        return is_local_chrome_9222_responsive(port=9222, timeout=timeout)
     try:
         from playwright_mcp_driver import get_configured_playwright_port, is_playwright_mcp_available
 
@@ -219,16 +235,163 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
                     pass
 
 
+def ensure_local_chrome_9222(auto_restore=True, dry_run=False):
+    """
+    Ensures local Chrome remote debugging on port 9222 is running (used by sicscore_picks.py
+    and test5.py fallback), restoring via `source open_chrome_linux.sh` when down.
+    """
+    responsive, browser = is_local_chrome_9222_responsive(port=9222)
+    if responsive:
+        return {
+            "running": True,
+            "port": 9222,
+            "browser": browser,
+            "restored": False,
+            "error": None,
+        }
+
+    if not auto_restore:
+        return {
+            "running": False,
+            "port": 9222,
+            "browser": None,
+            "restored": False,
+            "error": "Chrome remote debugging port 9222 is not responding",
+        }
+
+    if dry_run:
+        return {
+            "running": False,
+            "port": 9222,
+            "browser": None,
+            "restored": False,
+            "error": "Chrome 9222 is down (dry-run)",
+        }
+
+    try:
+        res = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True, timeout=5)
+        for line in res.stdout.splitlines():
+            if "--remote-debugging-port=9222" in line and "betsy_watchdog" not in line:
+                parts = line.strip().split()
+                if parts:
+                    try:
+                        os.kill(int(parts[0]), signal.SIGTERM)
+                    except Exception:
+                        pass
+        time.sleep(0.5)
+    except Exception:
+        pass
+
+    clear_stale_chrome_locks("/tmp/chrome-profile")
+
+    script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
+    script_path = os.path.join(REPO_DIR, script_name)
+    if not os.path.exists(script_path):
+        script_path = os.path.join(REPO_DIR, "open_chrome_linux.sh")
+
+    if not os.path.exists(script_path):
+        err = f"Restore script {script_path} does not exist"
+        return {
+            "running": False,
+            "port": 9222,
+            "browser": None,
+            "restored": False,
+            "error": err,
+        }
+
+    env = os.environ.copy()
+    if not env.get("DISPLAY"):
+        if os.path.exists("/tmp/.X11-unix/X1"):
+            env["DISPLAY"] = ":1"
+        elif os.path.exists("/tmp/.X11-unix/X0"):
+            env["DISPLAY"] = ":0"
+        else:
+            env["DISPLAY"] = ":1"
+    if not env.get("XAUTHORITY"):
+        default_xauth = os.path.expanduser("~/.Xauthority")
+        if os.path.exists(default_xauth):
+            env["XAUTHORITY"] = default_xauth
+
+    log_path = "/tmp/chrome_launch.log"
+    try:
+        with open(log_path, "a") as log_f:
+            subprocess.Popen(
+                ["bash", "-c", f"source '{script_path}'"],
+                cwd=REPO_DIR,
+                env=env,
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+    except Exception as exc:
+        return {
+            "running": False,
+            "port": 9222,
+            "browser": None,
+            "restored": False,
+            "error": f"Failed to execute 'source {script_name}': {exc}",
+        }
+
+    for _ in range(20):
+        time.sleep(0.5)
+        responsive, browser = is_local_chrome_9222_responsive(port=9222)
+        if responsive:
+            print(
+                f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Restored Chrome remote debugging session on port 9222 ({browser}) via 'source {script_name}'.",
+                file=sys.stderr,
+            )
+            return {
+                "running": True,
+                "port": 9222,
+                "browser": browser,
+                "restored": True,
+                "error": None,
+            }
+
+    return {
+        "running": False,
+        "port": 9222,
+        "browser": None,
+        "restored": False,
+        "error": f"Chrome launched via 'source {script_name}' but did not respond on port 9222 within 10s (check {log_path})",
+    }
+
+
 def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
-    Checks whether the Playwright MCP browser server is reachable on port 8932.
+    Checks whether the Playwright MCP browser server is reachable on port 8932 (or 8931),
+    and also ensures local Chrome on port 9222 is kept alive for test5.py / sicscore fallbacks.
     """
+    local_9222 = ensure_local_chrome_9222(auto_restore=auto_restore, dry_run=dry_run)
+    if int(port or 8932) == 9222:
+        responsive_mcp, browser_mcp = is_chrome_debugger_responsive(port=8932)
+        if responsive_mcp:
+            return {
+                "running": True,
+                "port": 8932,
+                "browser": browser_mcp,
+                "local_9222_running": local_9222.get("running", False),
+                "restored": local_9222.get("restored", False),
+                "error": None,
+            }
+        if local_9222.get("running"):
+            return {
+                "running": True,
+                "port": 9222,
+                "browser": f"{local_9222.get('browser', 'Google Chrome')} (port 9222 fallback; Playwright MCP 8932 tunnel offline)",
+                "local_9222_running": True,
+                "restored": local_9222.get("restored", False),
+                "error": None,
+            }
+        return local_9222
+
     responsive, browser = is_chrome_debugger_responsive(port=8932)
     if responsive:
         return {
             "running": True,
             "port": 8932,
             "browser": browser,
+            "local_9222_running": local_9222.get("running", False),
             "restored": False,
             "error": None,
         }
@@ -237,6 +400,7 @@ def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
         "running": False,
         "port": 8932,
         "browser": None,
+        "local_9222_running": local_9222.get("running", False),
         "restored": False,
         "error": "Playwright MCP server on port 8932 is not responding",
     }
@@ -519,6 +683,19 @@ def _normalize_log_error_signature(err_msg):
     return sig.strip()
 
 
+TRANSIENT_NETWORK_EXC_NAMES = {
+    "ConnectionRefusedError",
+    "ConnectionResetError",
+    "NewConnectionError",
+    "MaxRetryError",
+    "ProtocolError",
+    "ReadTimeoutError",
+    "ConnectTimeoutError",
+    "SSLError",
+    "ChunkedEncodingError",
+}
+
+
 def _is_log_bug_or_error_line(clean_line):
     """Returns True if a log/journal line represents an unhandled exception, SQL error, or code bug."""
     if not clean_line:
@@ -526,8 +703,12 @@ def _is_log_bug_or_error_line(clean_line):
     lower = clean_line.lower()
     if clean_line.startswith("LINE ") or clean_line == "^":
         return False
+    if "127.0.0.1" in clean_line and any(p in clean_line for p in ("8931", "8932", "9222")):
+        return False
     m_exc = re.match(r"^(?:[A-Za-z0-9_.]+\.)?([A-Za-z0-9_]*(?:Error|Exception|DoesNotExist)):?\s*(.*)$", clean_line)
     if m_exc:
+        if m_exc.group(1) in TRANSIENT_NETWORK_EXC_NAMES:
+            return False
         return True
     if LOG_SQL_OR_RUNTIME_BUG_RE.search(clean_line):
         return True

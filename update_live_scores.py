@@ -57,6 +57,7 @@ ESPN_SPORT_MAP = {
     'NBA': 'basketball/nba',
     'NFL': 'football/nfl',
     'NHL': 'hockey/nhl',
+    'CHOCK': 'hockey/mens-college-hockey',
     'CFB': 'football/college-football',
     'NCAAF': 'football/college-football',
     'CFL': 'football/cfl',

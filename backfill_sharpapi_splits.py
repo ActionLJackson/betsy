@@ -39,7 +39,7 @@ import psycopg2
 
 API_BASE_URL = "https://api.sharpapi.io/api/v1"
 
-SUPPORTED_SPLITS_SPORTS = {"MLB", "CFB", "NFL", "WNBA", "NBA", "NHL", "UFC", "TEN"}
+SUPPORTED_SPLITS_SPORTS = {"MLB", "CFB", "NCAAF", "NFL", "WNBA", "NBA", "NHL", "CBB", "NCAAB", "WCBB", "NCAAW", "UFC", "TEN"}
 
 MLB_TEAMS = {
     "Arizona Diamondbacks": "ARI", "Atlanta Braves": "ATL", "Baltimore Orioles": "BAL",
@@ -91,14 +91,16 @@ MLB_CODE_TO_NICK = {
 LEAGUE_TO_SPORT = {
     "mlb": "MLB", "ncaaf": "CFB", "cfb": "CFB", "nfl": "NFL", "wnba": "WNBA",
     "nba": "NBA", "nhl": "NHL", "cfl": "CFL", "kbo": "KBO", "npb": "NPB",
+    "ncaab": "CBB", "cbb": "CBB", "ncaaw": "WCBB", "wcbb": "WCBB",
     "atp": "TEN", "wta": "TEN", "davis_cup": "TEN", "itf": "TEN", "tennis": "TEN",
     "ufc": "UFC", "mma": "UFC", "bellator": "UFC", "pfl": "UFC",
     "soccer": "SOC", "mls": "SOC", "epl": "SOC"
 }
 
 SPORT_TO_LEAGUE = {
-    "MLB": "mlb", "CFB": "ncaaf", "NFL": "nfl", "WNBA": "wnba",
-    "NBA": "nba", "NHL": "nhl", "CFL": "cfl", "UFC": "ufc", "TEN": "atp"
+    "MLB": "mlb", "CFB": "ncaaf", "NCAAF": "ncaaf", "NFL": "nfl", "WNBA": "wnba",
+    "NBA": "nba", "NHL": "nhl", "CBB": "ncaab", "NCAAB": "ncaab",
+    "WCBB": "ncaaw", "NCAAW": "ncaaw", "CFL": "cfl", "UFC": "ufc", "TEN": "atp"
 }
 
 
@@ -374,13 +376,18 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
         return None, None
 
     try:
-        # Filter for snapshots before or right at kickoff
+        # Sort chronologically by timestamp first so the last item per book is genuinely the latest
+        sorted_records = sorted(all_records, key=lambda r: r.get("ts") or "")
+        # Filter for snapshots strictly before/at kickoff, falling back to kickoff_buffer
+        pregame_strict = []
         pregame_records = []
-        for x in all_records:
+        for x in sorted_records:
             ts_str = x.get("ts")
             if ts_str:
                 try:
                     ts_dt = dt.datetime.fromisoformat(ts_str)
+                    if ts_dt <= kickoff_utc:
+                        pregame_strict.append(x)
                     if ts_dt <= kickoff_buffer:
                         pregame_records.append(x)
                 except Exception:
@@ -388,8 +395,8 @@ def fetch_closing_splits_for_eid(api_key, eid, game_date_eastern, cache_dir):
             else:
                 pregame_records.append(x)
 
-        # If all records occurred after kickoff_buffer, fall back to all records
-        records_to_use = pregame_records if pregame_records else all_records
+        # If all records occurred after kickoff_buffer, fall back to sorted_records
+        records_to_use = pregame_strict if pregame_strict else (pregame_records if pregame_records else sorted_records)
 
         # Group pregame snapshots by book and pick the latest pregame snapshot for each book
         closing_by_book = {}
@@ -561,13 +568,13 @@ def parse_split_item(item):
     }
 
 
-def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_file, dry_run=False):
+def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_file, dry_run=False, fix_discrepancies=False):
     """
     Compares database row against SharpAPI splits data:
-    - ONLY updates the DB if the DB field is NULL.
+    - Updates the DB if the DB field is NULL (or also when it differs if fix_discrepancies=True).
     - If DB field is NOT NULL and differs from SharpAPI:
-      - Does NOT update DB!
       - Returns discrepancy details for stdout printing and CSV recording.
+      - Updates DB value to SharpAPI value when fix_discrepancies=True.
     Returns: (was_enriched, discrepancies_list, enriched_descriptions)
     """
     (
@@ -610,6 +617,9 @@ def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_fil
             enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
         elif values_differ(db_val, sharp_val):
+            if fix_discrepancies:
+                enriched_fields.append(f"{col}: [{db_val} -> {sharp_val}]")
+                fields_to_update[col] = sharp_val
             discrepancies.append({
                 "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
                 "sport": sport, "away_team": away_team, "home_team": home_team,
@@ -635,6 +645,9 @@ def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_fil
             enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
         elif values_differ(db_val, sharp_val):
+            if fix_discrepancies:
+                enriched_fields.append(f"{col}: [{db_val} -> {sharp_val}]")
+                fields_to_update[col] = sharp_val
             discrepancies.append({
                 "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
                 "sport": sport, "away_team": away_team, "home_team": home_team,
@@ -663,6 +676,9 @@ def compare_and_backfill_game(cur, game_row, splits_data, matched_eid, cache_fil
             enriched_fields.append(f"{col}: [NULL -> {sharp_val}]")
             fields_to_update[col] = sharp_val
         elif values_differ(db_val, sharp_val):
+            if fix_discrepancies:
+                enriched_fields.append(f"{col}: [{db_val} -> {sharp_val}]")
+                fields_to_update[col] = sharp_val
             discrepancies.append({
                 "db_id": db_id, "game_date": game_date.strftime("%Y-%m-%d %H:%M"),
                 "sport": sport, "away_team": away_team, "home_team": home_team,
@@ -689,7 +705,7 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
                     cache_dir="cache_sharpapi",
                     log_filepath="backfill_sharpapi_splits.log",
                     resume=False, restart=False,
-                    lookback_days=7):
+                    lookback_days=7, fix_discrepancies=False):
     """
     Main backfill orchestration function.
     Finds games needing splits backfill, compares with SharpAPI, enriches NULLs,
@@ -857,7 +873,7 @@ def backfill_splits(target_date=None, start_date=None, end_date=None, target_spo
                 continue
 
             was_enriched, discrepancies, enriched_fields = compare_and_backfill_game(
-                cur, g, splits_data, matched_eid, cache_file, dry_run=dry_run
+                cur, g, splits_data, matched_eid, cache_file, dry_run=dry_run, fix_discrepancies=fix_discrepancies
             )
 
             date_str = game_date.strftime("%Y-%m-%d %I:%M %p")
@@ -929,6 +945,7 @@ def main():
     parser.add_argument("--restart", action="store_true", help="Clear discrepancy CSV and restart backfill from scratch")
     parser.add_argument("--lookback-days", type=int, default=7, help="Lookback window in days when scanning all missing (default: 7)")
     parser.add_argument("--no-lookback-limit", action="store_true", help="Disable lookback limit and scan entire historical DB")
+    parser.add_argument("--fix-discrepancies", action="store_true", help="Use SharpAPI as source of truth and update discrepant DB values")
 
     args = parser.parse_args()
 
@@ -949,7 +966,8 @@ def main():
         log_filepath=args.log,
         resume=args.resume,
         restart=args.restart,
-        lookback_days=lookback
+        lookback_days=lookback,
+        fix_discrepancies=args.fix_discrepancies
     )
 
 

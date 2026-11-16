@@ -446,6 +446,7 @@ ESPN_SPORT_MAP = {
     'NBA': 'basketball/nba',
     'WNBA': 'basketball/wnba',
     'NHL': 'hockey/nhl',
+    'CHOCK': 'hockey/mens-college-hockey',
     'CFL': 'football/cfl',
     'CBB': 'basketball/mens-college-basketball',
     'NCAAB': 'basketball/mens-college-basketball',
@@ -467,7 +468,8 @@ SOFASCORE_DELAY = 1.5  # Rate limit delay for SofaScore to prevent 403s
 
 
 def clean_team_name_fuzzy(name):
-    s = re.sub(r'[^\w\s]', ' ', (name or '').lower())
+    raw = re.sub(r'\[\s*w\s*\]|\(\s*w\s*\)', ' ', (name or '').lower())
+    s = re.sub(r'[^\w\s]', ' ', raw)
     s = ' '.join(s.split())
     s = re.sub(r'\bst\b', 'state', s)
     s = re.sub(r'\bu\b', 'university', s)
@@ -673,7 +675,18 @@ def fetch_espn_schedule(sport, target_date):
 
                 status_name = (ev.get('status', {}).get('type', {}).get('name') or '').upper()
                 is_final = ev.get('status', {}).get('type', {}).get('completed', False)
-                status_type = 'finished' if is_final else ('inprogress' if 'IN_PROGRESS' in status_name or 'LIVE' in status_name else 'notstarted')
+                if is_final:
+                    status_type = 'finished'
+                elif 'POSTPONED' in status_name or 'PPD' in status_name:
+                    status_type = 'postponed'
+                elif 'CANCELED' in status_name or 'CANCELLED' in status_name:
+                    status_type = 'cancelled'
+                elif 'SUSPENDED' in status_name:
+                    status_type = 'suspended'
+                elif 'IN_PROGRESS' in status_name or 'LIVE' in status_name or 'HALFTIME' in status_name:
+                    status_type = 'inprogress'
+                else:
+                    status_type = 'notstarted'
 
                 h_score = int(home.get('score')) if home.get('score') is not None and str(home.get('score')).isdigit() else None
                 a_score = int(away.get('score')) if away.get('score') is not None and str(away.get('score')).isdigit() else None
