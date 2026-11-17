@@ -245,18 +245,23 @@ def main():
             last_url = f.read().strip()
             print(f"Resuming... Last processed URL loaded: {last_url}")
 
-    # Connect to existing Chrome instance
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-
+    # Connect to Playwright MCP (8932 -> 8931), falling back to Chrome debugger on 127.0.0.1:9222
     print(f"Monitoring {TARGET_URL} for new posts...")
 
+    driver = None
     try:
-        driver = webdriver.Chrome(options=chrome_options)
-        print("✅ Successfully connected to Chrome using debuggerAddress 127.0.0.1:9222.")
+        from playwright_mcp_driver import connect_playwright_mcp
+        driver = connect_playwright_mcp()
+        print(f"✅ Successfully connected to Playwright MCP ({driver.mcp_url}).")
     except Exception as e:
-        print(f"⚠️ [monitor-jd] Could not connect to Chrome on 127.0.0.1:9222: {e}")
-        return
+        print(f"⚠️ [monitor-jd-custom] Could not connect to Playwright MCP on 8932/8931 ({e}); trying Chrome 127.0.0.1:9222 fallback...")
+        try:
+            from test5 import connect_selenium_chrome
+            driver = connect_selenium_chrome("9222")
+            print("✅ Successfully connected to Chrome using debuggerAddress 127.0.0.1:9222.")
+        except Exception as e2:
+            print(f"⚠️ [monitor-jd-custom] Could not connect to Chrome on 127.0.0.1:9222: {e2}")
+            return
 
     jd_handle = None
     try:

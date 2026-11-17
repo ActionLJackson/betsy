@@ -52,26 +52,37 @@ MONITOR_LOGS = [
 ]
 
 
-def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=300, dry_run=False):
+def cleanup_orphaned_chrome_sessions(max_age_seconds=0, orphan_age_seconds=0, dry_run=False):
     """
-    Occasionally identifies and cleanly terminates leftover or orphaned Google Chrome,
-    Chromedriver, and Crashpad processes to reclaim RAM/swap and prevent host bloat.
-
-    Criteria for termination:
-    1. Process command or executable matches Chrome, Chromedriver, or Crashpad handler.
-    2. Either:
-       a) Orphaned: PPID == 1 (parent process exited/died and reparented to init)
-          and elapsed time >= orphan_age_seconds (default 5 min).
-       b) Leftover: Elapsed time >= max_age_seconds (default 1 hour), regardless of PPID.
+    Identifies and cleanly terminates all local Google Chrome, Chromedriver,
+    and Crashpad processes on Betsy (Linux) to reclaim RAM/swap and prevent host bloat,
+    since Betsy uses Playwright MCP over the reverse SSH tunnel (ports 8932/8931)
+    and does not need local Chrome or Chromedriver running.
 
     Gracefully sends SIGTERM, waits briefly, and escalates to SIGKILL if needed.
     Runs silently without posting alerts to Slack.
     """
-    target_comms = {"chrome", "google-chrome", "chromedriver", "chrome_crashpad", "chrome_crashpad_handler"}
-    target_exes = ("/chrome", "/google-chrome", "/chromedriver", "/chrome_crashpad_handler")
+    if sys.platform == "darwin":
+        return []
+
+    target_comms = {
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromedriver",
+        "chrome_crashpad",
+        "chrome_crashpad_handler",
+    }
+    target_exes = (
+        "/chrome",
+        "/google-chrome",
+        "/google-chrome-stable",
+        "/chromedriver",
+        "/chrome_crashpad_handler",
+    )
 
     try:
-        cmd = ["ps", "-eo", "pid,ppid,etimes,comm,args"]
+        cmd = ["ps", "-eo", "pid,ppid,stat,etimes,comm,args"]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         if res.returncode != 0:
             return []
@@ -80,34 +91,29 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
         return []
 
     my_pid = os.getpid()
-    all_procs = {}
     chrome_procs = {}
 
     for line in res.stdout.strip().splitlines()[1:]:
-        parts = line.strip().split(None, 4)
-        if len(parts) < 5:
+        parts = line.strip().split(None, 5)
+        if len(parts) < 6:
             continue
         try:
             pid = int(parts[0])
             ppid = int(parts[1])
-            etimes = int(parts[2])
-            comm = parts[3]
-            args = parts[4]
+            stat = parts[2]
+            etimes = int(parts[3])
+            comm = parts[4]
+            args = parts[5]
         except ValueError:
             continue
 
-        if pid == my_pid:
+        if pid == my_pid or stat.startswith("Z"):
             continue
-
-        all_procs[pid] = {"ppid": ppid, "etimes": etimes, "comm": comm, "args": args}
 
         exe = args.split()[0] if args.split() else ""
         if comm in target_comms or any(exe.endswith(t) or exe == t.lstrip("/") for t in target_exes):
             # Exclude python, bash, or watchdog wrapper scripts
-            if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh"):
-                continue
-            # Specifically protect persistent remote debugging Chrome session and its profile
-            if "--remote-debugging-port=" in args or "/tmp/chrome-profile" in args:
+            if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh", "grep"):
                 continue
             chrome_procs[pid] = {
                 "pid": pid,
@@ -120,42 +126,11 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
     if not chrome_procs:
         return []
 
-    # Identify candidate root or orphaned PIDs
-    candidates = set()
-    for pid, info in chrome_procs.items():
-        ppid = info["ppid"]
-        etimes = info["etimes"]
-        # Condition A: Reparented to init (PID 1) and lived >= orphan_age_seconds
-        if ppid == 1 and etimes >= orphan_age_seconds:
-            candidates.add(pid)
-        # Condition B: Running longer than max_age_seconds (1 hour)
-        elif etimes >= max_age_seconds:
-            candidates.add(pid)
-
-    if not candidates:
-        return []
-
-    # Expand candidates to include all child chrome processes belonging to them
-    to_terminate = set(candidates)
-    added = True
-    while added:
-        added = False
-        for pid, info in chrome_procs.items():
-            if pid not in to_terminate and info["ppid"] in to_terminate:
-                to_terminate.add(pid)
-                added = True
-
-    # Safety assertion: Never terminate any process associated with debugging port or chrome-profile
-    to_terminate = {
-        pid for pid in to_terminate
-        if "--remote-debugging-port=" not in chrome_procs[pid]["args"]
-        and "/tmp/chrome-profile" not in chrome_procs[pid]["args"]
-    }
-
+    to_terminate = set(chrome_procs.keys())
     cleaned = [chrome_procs[pid] for pid in sorted(to_terminate)]
 
     if dry_run:
-        print(f"[watchdog] [dry-run] Would terminate {len(cleaned)} orphaned/leftover Chrome process(es): {[p['pid'] for p in cleaned]}")
+        print(f"[watchdog] [dry-run] Would terminate {len(cleaned)} Chrome/Chromedriver process(es): {[p['pid'] for p in cleaned]}")
         return cleaned
 
     # 1. Send SIGTERM
@@ -179,38 +154,27 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
         except Exception:
             pass
 
+    clear_stale_chrome_locks("/tmp/chrome-profile")
+
     print(
         f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Cleaned up {len(cleaned)} "
-        f"orphaned/leftover Chrome process(es) (PIDs: {[p['pid'] for p in cleaned]}).",
+        f"Chrome/Chromedriver process(es) (PIDs: {[p['pid'] for p in cleaned]}).",
         file=sys.stderr
     )
     return cleaned
 
 
-def is_local_chrome_9222_responsive(port=9222, timeout=2.0):
-    """Check if local Chrome remote debugging is responsive on port 9222."""
-    url = f"http://127.0.0.1:{port}/json/version"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "betsy-watchdog"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            if resp.status == 200:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                return True, data.get("Browser", "Google Chrome")
-    except Exception:
-        pass
-    return False, None
-
-
-def is_chrome_debugger_responsive(port=8932, timeout=2.0):
-    """Check if Playwright MCP server (port 8932 or 8931) or Chrome 9222 is responsive."""
-    if int(port or 8932) == 9222:
-        return is_local_chrome_9222_responsive(port=9222, timeout=timeout)
+def is_chrome_debugger_responsive(port=8932, timeout=5.0):
+    """Check if Playwright MCP server (port 8932 or 8931) is responsive."""
     try:
         from playwright_mcp_driver import get_configured_playwright_port, is_playwright_mcp_available
 
         eff_port = get_configured_playwright_port(8932)
         if is_playwright_mcp_available(port=eff_port, timeout=timeout):
             return True, f"Playwright MCP (WallSt, port {eff_port})"
+        alt_port = 8931 if eff_port == 8932 else 8932
+        if is_playwright_mcp_available(port=alt_port, timeout=timeout):
+            return True, f"Playwright MCP (WallSt, port {alt_port})"
     except Exception:
         pass
     return False, None
@@ -235,163 +199,18 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
                     pass
 
 
-def ensure_local_chrome_9222(auto_restore=True, dry_run=False):
-    """
-    Ensures local Chrome remote debugging on port 9222 is running (used by sicscore_picks.py
-    and test5.py fallback), restoring via `source open_chrome_linux.sh` when down.
-    """
-    responsive, browser = is_local_chrome_9222_responsive(port=9222)
-    if responsive:
-        return {
-            "running": True,
-            "port": 9222,
-            "browser": browser,
-            "restored": False,
-            "error": None,
-        }
-
-    if not auto_restore:
-        return {
-            "running": False,
-            "port": 9222,
-            "browser": None,
-            "restored": False,
-            "error": "Chrome remote debugging port 9222 is not responding",
-        }
-
-    if dry_run:
-        return {
-            "running": False,
-            "port": 9222,
-            "browser": None,
-            "restored": False,
-            "error": "Chrome 9222 is down (dry-run)",
-        }
-
-    try:
-        res = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True, timeout=5)
-        for line in res.stdout.splitlines():
-            if "--remote-debugging-port=9222" in line and "betsy_watchdog" not in line:
-                parts = line.strip().split()
-                if parts:
-                    try:
-                        os.kill(int(parts[0]), signal.SIGTERM)
-                    except Exception:
-                        pass
-        time.sleep(0.5)
-    except Exception:
-        pass
-
-    clear_stale_chrome_locks("/tmp/chrome-profile")
-
-    script_name = "open_chrome.sh" if sys.platform == "darwin" else "open_chrome_linux.sh"
-    script_path = os.path.join(REPO_DIR, script_name)
-    if not os.path.exists(script_path):
-        script_path = os.path.join(REPO_DIR, "open_chrome_linux.sh")
-
-    if not os.path.exists(script_path):
-        err = f"Restore script {script_path} does not exist"
-        return {
-            "running": False,
-            "port": 9222,
-            "browser": None,
-            "restored": False,
-            "error": err,
-        }
-
-    env = os.environ.copy()
-    if not env.get("DISPLAY"):
-        if os.path.exists("/tmp/.X11-unix/X1"):
-            env["DISPLAY"] = ":1"
-        elif os.path.exists("/tmp/.X11-unix/X0"):
-            env["DISPLAY"] = ":0"
-        else:
-            env["DISPLAY"] = ":1"
-    if not env.get("XAUTHORITY"):
-        default_xauth = os.path.expanduser("~/.Xauthority")
-        if os.path.exists(default_xauth):
-            env["XAUTHORITY"] = default_xauth
-
-    log_path = "/tmp/chrome_launch.log"
-    try:
-        with open(log_path, "a") as log_f:
-            subprocess.Popen(
-                ["bash", "-c", f"source '{script_path}'"],
-                cwd=REPO_DIR,
-                env=env,
-                stdout=log_f,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-    except Exception as exc:
-        return {
-            "running": False,
-            "port": 9222,
-            "browser": None,
-            "restored": False,
-            "error": f"Failed to execute 'source {script_name}': {exc}",
-        }
-
-    for _ in range(20):
-        time.sleep(0.5)
-        responsive, browser = is_local_chrome_9222_responsive(port=9222)
-        if responsive:
-            print(
-                f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [watchdog] Restored Chrome remote debugging session on port 9222 ({browser}) via 'source {script_name}'.",
-                file=sys.stderr,
-            )
-            return {
-                "running": True,
-                "port": 9222,
-                "browser": browser,
-                "restored": True,
-                "error": None,
-            }
-
-    return {
-        "running": False,
-        "port": 9222,
-        "browser": None,
-        "restored": False,
-        "error": f"Chrome launched via 'source {script_name}' but did not respond on port 9222 within 10s (check {log_path})",
-    }
-
-
 def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
-    Checks whether the Playwright MCP browser server is reachable on port 8932 (or 8931),
-    and also ensures local Chrome on port 9222 is kept alive for test5.py / sicscore fallbacks.
+    Checks whether the Playwright MCP browser server is reachable on port 8932 (or 8931).
+    Does NOT launch local Chrome on Betsy.
     """
-    local_9222 = ensure_local_chrome_9222(auto_restore=auto_restore, dry_run=dry_run)
-    if int(port or 8932) == 9222:
-        responsive_mcp, browser_mcp = is_chrome_debugger_responsive(port=8932)
-        if responsive_mcp:
-            return {
-                "running": True,
-                "port": 8932,
-                "browser": browser_mcp,
-                "local_9222_running": local_9222.get("running", False),
-                "restored": local_9222.get("restored", False),
-                "error": None,
-            }
-        if local_9222.get("running"):
-            return {
-                "running": True,
-                "port": 9222,
-                "browser": f"{local_9222.get('browser', 'Google Chrome')} (port 9222 fallback; Playwright MCP 8932 tunnel offline)",
-                "local_9222_running": True,
-                "restored": local_9222.get("restored", False),
-                "error": None,
-            }
-        return local_9222
-
     responsive, browser = is_chrome_debugger_responsive(port=8932)
     if responsive:
         return {
             "running": True,
             "port": 8932,
             "browser": browser,
-            "local_9222_running": local_9222.get("running", False),
+            "local_9222_running": False,
             "restored": False,
             "error": None,
         }
@@ -400,7 +219,7 @@ def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
         "running": False,
         "port": 8932,
         "browser": None,
-        "local_9222_running": local_9222.get("running", False),
+        "local_9222_running": False,
         "restored": False,
         "error": "Playwright MCP server on port 8932 is not responding",
     }

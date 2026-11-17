@@ -166,11 +166,11 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
     local secs="$1"
     shift
     if command -v timeout >/dev/null 2>&1; then
-      timeout "$secs" "$@"
+      timeout --foreground "$secs" "$@" < /dev/null
     elif command -v gtimeout >/dev/null 2>&1; then
-      gtimeout "$secs" "$@"
+      gtimeout --foreground "$secs" "$@" < /dev/null
     else
-      "$@"
+      "$@" < /dev/null
     fi
   }
 

@@ -675,24 +675,19 @@ def restart_services_and_chrome(dry_run: bool = False):
             else:
                 log(f"Service `{svc}` restarted cleanly.")
 
-    # Restore Chrome remote debugging on port 9222 via betsy_watchdog
+    # Verify Playwright MCP tunnel on port 8932 via betsy_watchdog (do not launch local Chrome on Betsy)
     try:
         if REPO_DIR not in sys.path:
             sys.path.insert(0, REPO_DIR)
         import betsy_watchdog
 
+        betsy_watchdog.cleanup_orphaned_chrome_sessions(dry_run=dry_run)
         chrome_status = betsy_watchdog.check_and_restore_chrome(
-            port=9222, auto_restore=True, dry_run=dry_run
+            port=8932, auto_restore=False, dry_run=dry_run
         )
-        if not dry_run and not chrome_status.get("running"):
-            errors.append(
-                f"Chrome remote debugger on port 9222 failed to restore after 6:00 AM upgrade: "
-                f"`{chrome_status.get('error')}`"
-            )
-        else:
-            log(f"Chrome port 9222 status: running={chrome_status.get('running')}")
+        log(f"Playwright MCP port 8932 status: running={chrome_status.get('running')}")
     except Exception as exc:
-        errors.append(f"Exception restoring Chrome on port 9222: `{exc}`")
+        log(f"Notice checking Playwright MCP status: {exc}")
 
     return errors
 

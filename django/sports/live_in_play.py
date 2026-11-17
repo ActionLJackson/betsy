@@ -39,7 +39,7 @@ MODEL_PROVIDERS = {
     "gemini_4": {
         "label": "Gemini 4 (AGY)",
         "directory": "gemini",
-        "script": "gemini3-free.sh",
+        "script": "gemini4-free.sh",
         "timeout": 900,
     },
     "gpt_sol_56": {
