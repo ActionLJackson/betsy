@@ -319,11 +319,7 @@ class PlaywrightMCPDriver:
         if self._session_id and not force_reinit:
             return
         self._session_id = None
-        candidate_urls = [self.mcp_url]
-        if ":8932/" in self.mcp_url:
-            candidate_urls.append(self.mcp_url.replace(":8932/", ":8931/"))
-        elif ":8931/" in self.mcp_url:
-            candidate_urls.append(self.mcp_url.replace(":8931/", ":8932/"))
+        candidate_urls = build_candidate_mcp_urls(self.mcp_url)
 
         if not force_reinit:
             for cand_url in candidate_urls:
@@ -368,6 +364,8 @@ class PlaywrightMCPDriver:
             try:
                 if idx > 0:
                     print(f"[playwright-mcp] Primary MCP endpoint {candidate_urls[0]} unavailable ({last_exc}); trying fallback {cand_url}...", flush=True)
+                if ":8933/" in cand_url and idx > 0:
+                    ensure_local_playwright_8933(restart=False)
                 r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=10)
                 r.raise_for_status()
                 cand_sid = r.headers.get("mcp-session-id")
@@ -379,7 +377,23 @@ class PlaywrightMCPDriver:
                 break
             except Exception as exc:
                 last_exc = exc
+                if ":8933/" in cand_url:
+                    # Local 8933 broke down too -> trigger laptop playwright.sh restart & restart local 8933
+                    trigger_laptop_playwright_restart()
+                    if ensure_local_playwright_8933(restart=True):
+                        try:
+                            r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=10)
+                            r.raise_for_status()
+                            cand_sid = r.headers.get("mcp-session-id")
+                            if cand_sid:
+                                self.mcp_url = cand_url
+                                resp = r
+                                sid = cand_sid
+                                break
+                        except Exception as exc2:
+                            last_exc = exc2
         if resp is None or not sid:
+            trigger_laptop_playwright_restart()
             raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {candidate_urls}")
 
         self._session_id = sid
@@ -833,14 +847,66 @@ class PlaywrightMCPDriver:
         return vsin_cookies
 
 
+def build_candidate_mcp_urls(primary_url: str) -> list[str]:
+    """
+    Returns ordered failover URLs:
+      1. Primary configured URL (e.g. http://127.0.0.1:8932/mcp)
+      2. Secondary laptop tunnel port (8931 or 8932)
+      3. Local Betsy Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
+    """
+    urls = [primary_url]
+    for port in (8932, 8931, 8933):
+        cand = re.sub(r":\d+/mcp$", f":{port}/mcp", primary_url)
+        if cand not in urls:
+            urls.append(cand)
+    return urls
+
+
+def trigger_laptop_playwright_restart() -> None:
+    """
+    Writes /tmp/betsy_restart_laptop_playwright.flag on Betsy so the laptop's
+    `~/tmp/playwright.sh` watchdog loop detects the flag over SSH and automatically
+    restarts its local Playwright MCP server and reverse SSH tunnel.
+    """
+    try:
+        flag_path = Path("/tmp/betsy_restart_laptop_playwright.flag")
+        flag_path.write_text(str(time.time()), encoding="utf-8")
+        print("🔄 [playwright-mcp] Set /tmp/betsy_restart_laptop_playwright.flag to trigger laptop playwright.sh restart.", flush=True)
+    except Exception:
+        pass
+
+
+def ensure_local_playwright_8933(restart: bool = False) -> bool:
+    """
+    Ensures Betsy's local Playwright MCP server on port 8933 is running via playwright_linux.sh.
+    """
+    import subprocess
+    import sys
+
+    if sys.platform == "darwin":
+        return False
+
+    script_path = REPO_DIR / "playwright_linux.sh"
+    if not script_path.is_file():
+        return False
+
+    cmd = ["bash", str(script_path), "--daemon"]
+    if restart:
+        cmd.append("--restart")
+    try:
+        res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, timeout=25, check=False)
+        if res.stdout:
+            print(res.stdout.strip(), flush=True)
+        return res.returncode == 0
+    except Exception as exc:
+        print(f"⚠️ [playwright-mcp] Error starting local Playwright MCP on 8933: {exc}", flush=True)
+        return False
+
+
 def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether the Playwright MCP server is reachable and responding (checking both configured port and 8931/8932 fallback)."""
+    """Checks whether any Playwright MCP server is reachable and responding (checking configured port + 8931/8932/8933 fallback)."""
     url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    candidate_urls = [url]
-    if ":8932/" in url:
-        candidate_urls.append(url.replace(":8932/", ":8931/"))
-    elif ":8931/" in url:
-        candidate_urls.append(url.replace(":8931/", ":8932/"))
+    candidate_urls = build_candidate_mcp_urls(url)
     for cand_url in candidate_urls:
         cached_sid = _load_cached_session_id(cand_url)
         if cached_sid:

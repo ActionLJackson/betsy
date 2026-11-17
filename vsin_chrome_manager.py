@@ -827,29 +827,37 @@ def rotate_proton_vpn_server(driver, prefer_country: str = "US", wait_seconds: f
 
 
 def load_saved_vsin_cookies() -> list[dict]:
-    """Loads saved VSiN cookies from vsin_cookies.pkl or vsin_cookies.json (and keeps both files in sync)."""
+    """Loads saved VSiN cookies from vsin_cookies.pkl, vsin_cookies.json, jdawg.pkl, or jdawg.json."""
     cookies = []
-    if COOKIE_PKL_PATH.is_file():
-        try:
-            with open(COOKIE_PKL_PATH, "rb") as f:
-                data = pickle.load(f)
-                if isinstance(data, list):
-                    cookies = data
-        except Exception:
-            pass
+    pkl_candidates = [COOKIE_PKL_PATH, REPO_DIR / "jdawg.pkl"]
+    json_candidates = [COOKIE_JSON_PATH, REPO_DIR / "jdawg.json"]
 
-    if not cookies and COOKIE_JSON_PATH.is_file():
-        try:
-            data = json.loads(COOKIE_JSON_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                cookies = data
+    for pkl_p in pkl_candidates:
+        if pkl_p.is_file():
+            try:
+                with open(pkl_p, "rb") as f:
+                    data = pickle.load(f)
+                    if isinstance(data, list) and data:
+                        cookies = data
+                        break
+            except Exception:
+                pass
+
+    if not cookies:
+        for json_p in json_candidates:
+            if json_p.is_file():
                 try:
-                    with open(COOKIE_PKL_PATH, "wb") as pf:
-                        pickle.dump(cookies, pf)
+                    data = json.loads(json_p.read_text(encoding="utf-8"))
+                    if isinstance(data, list) and data:
+                        cookies = data
+                        try:
+                            with open(COOKIE_PKL_PATH, "wb") as pf:
+                                pickle.dump(cookies, pf)
+                        except Exception:
+                            pass
+                        break
                 except Exception:
                     pass
-        except Exception:
-            pass
 
     return cookies
 

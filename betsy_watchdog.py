@@ -52,12 +52,11 @@ MONITOR_LOGS = [
 ]
 
 
-def cleanup_orphaned_chrome_sessions(max_age_seconds=0, orphan_age_seconds=0, dry_run=False):
+def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=300, dry_run=False):
     """
-    Identifies and cleanly terminates all local Google Chrome, Chromedriver,
-    and Crashpad processes on Betsy (Linux) to reclaim RAM/swap and prevent host bloat,
-    since Betsy uses Playwright MCP over the reverse SSH tunnel (ports 8932/8931)
-    and does not need local Chrome or Chromedriver running.
+    Identifies and cleanly terminates leftover or orphaned Google Chrome, Chromedriver,
+    and Crashpad processes on Betsy (Linux) while protecting the active Playwright MCP
+    (port 8933) browser session (--remote-debugging-pipe / /tmp/chrome-profile).
 
     Gracefully sends SIGTERM, waits briefly, and escalates to SIGKILL if needed.
     Runs silently without posting alerts to Slack.
@@ -115,13 +114,17 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=0, orphan_age_seconds=0, dr
             # Exclude python, bash, or watchdog wrapper scripts
             if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh", "grep"):
                 continue
-            chrome_procs[pid] = {
-                "pid": pid,
-                "ppid": ppid,
-                "etimes": etimes,
-                "comm": comm,
-                "args": args,
-            }
+            # Protect active Playwright MCP (8933) Chrome session and its child workers
+            if "--remote-debugging-pipe" in args or "/tmp/chrome-profile" in args:
+                continue
+            if ppid == 1 and etimes >= orphan_age_seconds:
+                chrome_procs[pid] = {
+                    "pid": pid,
+                    "ppid": ppid,
+                    "etimes": etimes,
+                    "comm": comm,
+                    "args": args,
+                }
 
     if not chrome_procs:
         return []
@@ -165,7 +168,7 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=0, orphan_age_seconds=0, dr
 
 
 def is_chrome_debugger_responsive(port=8932, timeout=5.0):
-    """Check if Playwright MCP server (port 8932 or 8931) is responsive."""
+    """Check if Playwright MCP server (port 8932, 8931, or local 8933) is responsive."""
     try:
         from playwright_mcp_driver import get_configured_playwright_port, is_playwright_mcp_available
 
@@ -175,6 +178,8 @@ def is_chrome_debugger_responsive(port=8932, timeout=5.0):
         alt_port = 8931 if eff_port == 8932 else 8932
         if is_playwright_mcp_available(port=alt_port, timeout=timeout):
             return True, f"Playwright MCP (WallSt, port {alt_port})"
+        if is_playwright_mcp_available(port=8933, mcp_url="http://127.0.0.1:8933/mcp", timeout=timeout):
+            return True, "Playwright MCP (Betsy Local, port 8933)"
     except Exception:
         pass
     return False, None
@@ -201,27 +206,48 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
 
 def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
-    Checks whether the Playwright MCP browser server is reachable on port 8932 (or 8931).
-    Does NOT launch local Chrome on Betsy.
+    Checks whether the Playwright MCP browser server is reachable on port 8932, 8931, or 8933.
+    If down and auto_restore=True, launches Betsy's local Playwright MCP on port 8933 and
+    signals the laptop to restart playwright.sh.
     """
     responsive, browser = is_chrome_debugger_responsive(port=8932)
     if responsive:
+        active_port = 8933 if "8933" in str(browser) else 8932
         return {
             "running": True,
-            "port": 8932,
+            "port": active_port,
             "browser": browser,
-            "local_9222_running": False,
+            "local_8933_running": active_port == 8933,
             "restored": False,
             "error": None,
         }
+
+    if auto_restore and not dry_run:
+        try:
+            from playwright_mcp_driver import ensure_local_playwright_8933, trigger_laptop_playwright_restart
+
+            trigger_laptop_playwright_restart()
+            if ensure_local_playwright_8933(restart=True):
+                responsive, browser = is_chrome_debugger_responsive(port=8933)
+                if responsive:
+                    return {
+                        "running": True,
+                        "port": 8933,
+                        "browser": browser or "Playwright MCP (Betsy Local, port 8933)",
+                        "local_8933_running": True,
+                        "restored": True,
+                        "error": None,
+                    }
+        except Exception:
+            pass
 
     return {
         "running": False,
         "port": 8932,
         "browser": None,
-        "local_9222_running": False,
+        "local_8933_running": False,
         "restored": False,
-        "error": "Playwright MCP server on port 8932 is not responding",
+        "error": "Playwright MCP server on ports 8932/8931/8933 is not responding",
     }
 
 

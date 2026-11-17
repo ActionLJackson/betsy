@@ -154,6 +154,13 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
 
     if in_morning_window or force_morning:
         print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
+        playwright_linux_script = os.path.join(repo_dir, "playwright_linux.sh")
+        if sys.platform != "darwin" and os.path.isfile(playwright_linux_script) and not dry_run:
+            try:
+                print("🚀 [7:00 AM Startup] Ensuring Betsy local Playwright MCP server is running on port 8933 (with jdawg.json)...")
+                subprocess.run(["bash", playwright_linux_script, "--daemon"], cwd=repo_dir, env=env, timeout=30, check=False)
+            except Exception as pw_exc:
+                print(f"⚠️ Warning starting playwright_linux.sh on port 8933: {pw_exc}")
         startup_tasks = []
         if not skip_browser_splits:
             if vsin_paused:

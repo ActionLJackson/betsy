@@ -1,0 +1,37 @@
+{
+    "sharedBrowserContext": true,
+    "browser": {
+        "browserName": "chromium",
+        "userDataDir": "/tmp/chrome-profile",
+        "launchOptions": {
+            "executablePath": "/usr/bin/google-chrome-stable",
+            "headless": true,
+            "args": [
+                "--profile-directory=Default",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--hide-crash-restore-bubble",
+                "--disable-session-crashed-bubble"
+            ],
+            "ignoreDefaultArgs": [
+                "--enable-automation",
+                "--use-mock-keychain",
+                "--password-store=basic",
+                "--disable-sync",
+                "--disable-component-extensions-with-background-pages",
+                "--disable-default-apps"
+            ]
+        },
+        "contextOptions": {
+            "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36",
+            "viewport": {
+                "width": 1920,
+                "height": 1080
+            },
+            "locale": "en-US",
+            "timezoneId": "America/New_York"
+        }
+    }
+}
