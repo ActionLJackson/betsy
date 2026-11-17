@@ -18,17 +18,11 @@ fi
 
 mkdir -p "$PROFILE_DIR/Default"
 
-# 2. Clear stale singleton locks if no alive process is using them
-for lock in SingletonLock SingletonCookie SingletonSocket; do
-  if [ -e "$PROFILE_DIR/$lock" ] || [ -L "$PROFILE_DIR/$lock" ]; then
-    TARGET_PID=$(readlink "$PROFILE_DIR/$lock" 2>/dev/null | awk -F'-' '{print $NF}')
-    if [ -n "$TARGET_PID" ] && ! kill -0 "$TARGET_PID" 2>/dev/null; then
-      rm -f "$PROFILE_DIR/$lock"
-    elif [ -z "$TARGET_PID" ]; then
-      rm -f "$PROFILE_DIR/$lock"
-    fi
-  fi
-done
+# 2. Clear stale singleton locks ONLY if no alive process owns SingletonLock
+TARGET_PID=$(readlink "$PROFILE_DIR/SingletonLock" 2>/dev/null | awk -F'-' '{print $NF}')
+if [ -z "$TARGET_PID" ] || ! kill -0 "$TARGET_PID" 2>/dev/null; then
+  rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonCookie" "$PROFILE_DIR/SingletonSocket"
+fi
 
 # 3. Patch Preferences and Local State to clear crash status, disable profile picker,
 #    and select the WallSt profile (matching 'WallSt' / 'wallstsports' in Local State, default 'Default')

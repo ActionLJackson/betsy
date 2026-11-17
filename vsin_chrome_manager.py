@@ -473,25 +473,26 @@ def sync_wallst_profile(target_dir: Path = WALLST_USER_DATA_DIR, src_profile: st
             except Exception as exc:
                 print(f"⚠️ [wallst-profile] Warning syncing profile: {exc}", flush=True)
 
-    # Clear any stale SingletonLock files if the owning PID is no longer alive
-    for lock_name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
-        lock_path = target_dir / lock_name
-        if lock_path.exists() or lock_path.is_symlink():
-            try:
-                target_link = os.readlink(lock_path)
-                pid_str = target_link.rsplit("-", 1)[-1]
-                if pid_str.isdigit():
-                    try:
-                        os.kill(int(pid_str), 0)
-                        continue
-                    except OSError:
-                        pass
-            except Exception:
-                pass
-            try:
-                lock_path.unlink()
-            except Exception:
-                pass
+    # Clear stale SingletonLock/SingletonCookie/SingletonSocket ONLY if the PID in SingletonLock is dead
+    singleton_lock = target_dir / "SingletonLock"
+    lock_owner_alive = False
+    if singleton_lock.exists() or singleton_lock.is_symlink():
+        try:
+            target_link = os.readlink(singleton_lock)
+            pid_str = target_link.rsplit("-", 1)[-1]
+            if pid_str.isdigit():
+                os.kill(int(pid_str), 0)
+                lock_owner_alive = True
+        except Exception:
+            lock_owner_alive = False
+    if not lock_owner_alive:
+        for lock_name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+            lock_path = target_dir / lock_name
+            if lock_path.exists() or lock_path.is_symlink():
+                try:
+                    lock_path.unlink()
+                except Exception:
+                    pass
 
     # Patch Preferences & Local State to suppress crash restore bubbles, disable profile picker, and pin WallSt
     for pfile in (default_sub / "Preferences", target_dir / "Preferences", target_dir / "Local State"):

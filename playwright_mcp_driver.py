@@ -208,9 +208,7 @@ class PlaywrightMCPDriver:
                 let detail = null;
                 for (const p of pages) {
                   const u = (p.url() || '').toLowerCase();
-                  let t = '';
-                  try { t = (await p.title() || '').toLowerCase(); } catch (e) {}
-                  if (u.includes('profile-picker') || t.includes('using chrome')) {
+                  if (u.includes('profile-picker')) {
                     const pickRes = await p.evaluate(() => {
                       const collectProfileCards = (root) => {
                         const found = [];
