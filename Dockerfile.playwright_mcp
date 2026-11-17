@@ -1,0 +1,19 @@
+# Dockerfile.playwright_mcp
+# Multi-arch (linux/arm64 for Oracle Cloud Ampere A1 & linux/amd64) Playwright MCP container
+FROM mcr.microsoft.com/playwright:v1.52.0-noble
+
+WORKDIR /app
+
+RUN npm install -g @playwright/mcp@latest && \
+    mkdir -p /tmp/chrome-profile/Default
+
+COPY mcp-preload.cjs /app/mcp-preload.cjs
+COPY stealth.js /app/stealth.js
+COPY mcp-config-oci.json /app/mcp-config.json
+
+ENV NODE_OPTIONS="--require /app/mcp-preload.cjs"
+ENV PORT=8934
+
+EXPOSE 8934
+
+CMD ["sh", "-c", "npx @playwright/mcp@latest --config /app/mcp-config.json --init-script /app/stealth.js --host 0.0.0.0 --port ${PORT:-8934}"]

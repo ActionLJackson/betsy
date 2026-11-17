@@ -84,14 +84,14 @@ def get_configured_playwright_port(default: int = 8932) -> int:
 
 
 DEFAULT_MCP_HOST = os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1")
-DEFAULT_MCP_PORT = get_configured_playwright_port(8932)
+DEFAULT_MCP_PORT = get_configured_playwright_port(8933)
 DEFAULT_MCP_URL = os.environ.get("PLAYWRIGHT_MCP_URL", f"http://{DEFAULT_MCP_HOST}:{DEFAULT_MCP_PORT}/mcp")
 
 
 def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> str:
     """
     Resolves the Playwright MCP URL using PLAYWRIGHT_PORT / PLAYWRIGHT_MCP_PORT from .env/.env.local.
-    Automatically maps legacy port 9222 callers to the configured Playwright MCP port (8932 or 8931).
+    Automatically maps legacy port 9222 callers to the configured Playwright MCP port (default 8933 / 8934).
     """
     if mcp_url:
         return mcp_url
@@ -99,7 +99,7 @@ def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_u
     if env_url:
         return env_url
     eff_host = host or DEFAULT_MCP_HOST
-    cfg_port = get_configured_playwright_port(8932)
+    cfg_port = get_configured_playwright_port(8933)
     if port is None or int(port) == 9222:
         eff_port = cfg_port
     else:
@@ -850,12 +850,12 @@ class PlaywrightMCPDriver:
 def build_candidate_mcp_urls(primary_url: str) -> list[str]:
     """
     Returns ordered failover URLs:
-      1. Primary configured URL (e.g. http://127.0.0.1:8932/mcp)
-      2. Secondary laptop tunnel port (8931 or 8932)
-      3. Local Betsy Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
+      1. Primary configured URL (e.g. 8934 OCI or 8933 Betsy local)
+      2. Betsy local Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
+      3. Laptop tunnel ports (8932, then 8931) if the primary falters
     """
     urls = [primary_url]
-    for port in (8932, 8931, 8933):
+    for port in (8933, 8934, 8932, 8931):
         cand = re.sub(r":\d+/mcp$", f":{port}/mcp", primary_url)
         if cand not in urls:
             urls.append(cand)
@@ -968,4 +968,4 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
 
 def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> PlaywrightMCPDriver:
     """Connects and returns a PlaywrightMCPDriver instance."""
-    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8932))
+    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8933))
