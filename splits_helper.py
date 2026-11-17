@@ -631,6 +631,17 @@ def generate_game_splits_context(
         except Exception:
             pass
 
+        if (sport_code or (context.get("sport") if context else "") or "").upper().startswith("NHL"):
+            try:
+                nhl_props_md = format_nhl_game_pikkit_props_markdown(
+                    c,
+                    sports_data_id=(context.get("id") if context else sports_data_id),
+                )
+                if nhl_props_md:
+                    markdown_content = markdown_content.rstrip() + "\n\n" + nhl_props_md
+            except Exception:
+                pass
+
         return write_context_markdown(markdown_content, context_id or gameid)
     except Exception as e:
         print(f"[splits_helper] Error generating game splits context: {e}")
@@ -647,3 +658,151 @@ def generate_game_splits_context(
             except Exception as write_error:
                 print(f"[splits_helper] Error writing missing-data context: {write_error}")
         return None
+
+
+def format_nhl_game_pikkit_props_markdown(c, sports_data_id=None, pk_id=None):
+    """
+    Formats all Pikkit per-slip prop market data (Over slips, Under slips, total tracked slips,
+    Over %, popular pick side, and Over/Under odds) for a single NHL game.
+    """
+    if not sports_data_id and not pk_id:
+        return ""
+    if sports_data_id and not pk_id:
+        try:
+            c.execute("SELECT pk_id FROM sports.data WHERE id = %s", (int(sports_data_id),))
+            r_pk = c.fetchone()
+            if r_pk and r_pk[0]:
+                pk_id = r_pk[0]
+        except Exception:
+            pass
+
+    conds = []
+    params = []
+    if sports_data_id:
+        conds.append("sports_data_id = %s")
+        params.append(int(sports_data_id))
+    if pk_id:
+        conds.append("pk_event_id = %s")
+        params.append(str(pk_id))
+    if not conds:
+        return ""
+
+    where_sql = " OR ".join(conds)
+    c.execute(
+        f"""
+        SELECT market_display, player_name, stat_type, line_value,
+               over_picks, under_picks, market_total_picks, over_pick_pct,
+               pop_pick_side, pop_pick_count, over_odds_am, under_odds_am
+        FROM sports.pikkit_prop_markets
+        WHERE ({where_sql})
+          AND (
+              COALESCE(market_total_picks, 0) > 0
+              OR COALESCE(pop_pick_count, 0) > 0
+              OR COALESCE(over_picks, 0) > 0
+              OR COALESCE(under_picks, 0) > 0
+          )
+        ORDER BY
+            COALESCE(market_total_picks, pop_pick_count, 0) DESC,
+            market_display ASC,
+            line_value ASC
+        """,
+        tuple(params),
+    )
+    rows = c.fetchall()
+    if not rows:
+        return ""
+
+    lines = [
+        "### 🏒 Pikkit NHL Per-Slip Player & Game Prop Data",
+        "| Prop Market | Line | Over Slips | Under Slips | Total Tracked Slips | Over % | Top Side (Slips) | Odds (O / U) |",
+        "|---|---:|---:|---:|---:|---:|---|---:|",
+    ]
+    for (
+        m_disp, p_name, st_type, l_val,
+        o_picks, u_picks, tot_picks, o_pct,
+        pop_side, pop_cnt, o_am, u_am,
+    ) in rows:
+        label = (m_disp or f"{p_name or ''} {st_type or ''}").strip()
+        line_str = f"{float(l_val):g}" if l_val is not None else "N/A"
+        o_str = str(o_picks) if o_picks is not None else "-"
+        u_str = str(u_picks) if u_picks is not None else "-"
+        tot_str = str(tot_picks) if tot_picks is not None else (str(pop_cnt) if pop_cnt is not None else "0")
+        pct_str = f"{float(o_pct):.1f}%" if o_pct is not None else "-"
+        pop_str = f"{pop_side.upper()} ({pop_cnt})" if (pop_side and pop_cnt is not None) else "-"
+        o_am_str = f"{int(o_am):+d}" if o_am is not None else "N/A"
+        u_am_str = f"{int(u_am):+d}" if u_am is not None else "N/A"
+        lines.append(
+            f"| {label} | {line_str} | {o_str} | {u_str} | {tot_str} | {pct_str} | {pop_str} | {o_am_str} / {u_am_str} |"
+        )
+    return "\n".join(lines)
+
+
+def generate_nhl_only_jd_splits_and_props_markdown(c, target_date=None, output_path=None):
+    """
+    Generates a clean, NHL-ONLY splits + Pikkit per-slip NHL prop context markdown file
+    (excluding all CBB, CFB, NFL, NBA, Tennis, and Soccer noise).
+    """
+    from zoneinfo import ZoneInfo
+
+    ensure_dk_line_columns(c)
+    ensure_sbd_split_columns(c)
+    ensure_pp_split_columns(c)
+
+    if not target_date:
+        target_date = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+
+    query_cols = ", ".join(CONTEXT_COLUMNS)
+    c.execute(
+        f"""
+        SELECT {query_cols}, pk_id
+        FROM sports.data
+        WHERE UPPER(sport) = 'NHL'
+          AND date::date = %s::date
+        ORDER BY date ASC, id ASC
+        """,
+        (target_date,),
+    )
+    rows = c.fetchall()
+
+    # Fallback: if no NHL games found on exact target_date, check +/- 1 day
+    if not rows:
+        c.execute(
+            f"""
+            SELECT {query_cols}, pk_id
+            FROM sports.data
+            WHERE UPPER(sport) = 'NHL'
+              AND date::date BETWEEN %s::date - 1 AND %s::date + 1
+            ORDER BY date DESC, id ASC
+            """,
+            (target_date, target_date),
+        )
+        rows = c.fetchall()
+
+    sections = [
+        f"# 🏒 NHL-Only Betting Splits & Pikkit Per-Slip Prop Data ({target_date})",
+        "Contains ONLY NHL game splits (DraftKings, Circa, Pikkit, SportsBettingDime, PlayerProps) and Pikkit per-slip NHL prop breakdowns.",
+        "",
+    ]
+
+    if not rows:
+        sections.append("_No NHL games found in sports.data for this date._")
+    else:
+        for row in rows:
+            ctx = row_to_context(row[:-1])
+            pk_id = row[-1]
+            game_md = generate_markdown(ctx)
+            props_md = format_nhl_game_pikkit_props_markdown(c, sports_data_id=ctx["id"], pk_id=pk_id)
+            sections.append(game_md)
+            if props_md:
+                sections.append("")
+                sections.append(props_md)
+            sections.append("")
+            sections.append("---")
+            sections.append("")
+
+    full_md = "\n".join(sections).strip() + "\n"
+    if output_path:
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(full_md)
+    return full_md

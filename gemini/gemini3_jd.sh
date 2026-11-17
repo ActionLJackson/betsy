@@ -53,17 +53,28 @@ PICKS_FILE=${1:-"jd_picks.md"}
 MESSAGE_ID=${2:-}
 CHANNEL=${3:-"player-props"}
 
-SPLITS_DIR=../todays_splits
-SPLITS_CONTEXT=""
+SPLITS_DIR="${REPO_DIR}/todays_splits"
+mkdir -p "$SPLITS_DIR"
+NHL_CTX_FILE="${SPLITS_DIR}/nhl_jd_splits_and_props.md"
 
-# NHL splits context
-MAJOR_FILES=("dk.all.md" "circa.all.md" "pikkit_nhl.md")
-for fname in "${MAJOR_FILES[@]}"; do
-    f="$SPLITS_DIR/$fname"
-    [ -f "$f" ] || continue
-    content=$(cat "$f")
-    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
-done
+# Generate fresh NHL-ONLY splits + Pikkit NHL per-slip prop breakdown (excluding CBB/CFB/NFL/NBA noise)
+"${PYTHON_BIN}" -c "
+import os, sys, psycopg2
+sys.path.insert(0, '${REPO_DIR}')
+from splits_helper import generate_nhl_only_jd_splits_and_props_markdown
+dsn = os.environ.get('SPORTS_DB_DSN', \"dbname='sports' user='postgres' host='localhost' port='5432'\")
+conn = psycopg2.connect(dsn)
+conn.autocommit = True
+generate_nhl_only_jd_splits_and_props_markdown(conn.cursor(), target_date=os.environ.get('JD_TARGET_DATE') or None, output_path='${NHL_CTX_FILE}')
+conn.close()
+" 2>/dev/null || true
+
+SPLITS_CONTEXT=""
+if [ -f "$NHL_CTX_FILE" ]; then
+    SPLITS_CONTEXT=$(cat "$NHL_CTX_FILE")
+elif [ -f "$SPLITS_DIR/pikkit_nhl.md" ]; then
+    SPLITS_CONTEXT=$(cat "$SPLITS_DIR/pikkit_nhl.md")
+fi
 
 JD_PICKS_CONTEXT=""
 if [ -f "$PICKS_FILE" ]; then
@@ -75,15 +86,18 @@ elif [ -f "jd_picks.html" ]; then
 fi
 
 # Build the full prompt
-FULL_PROMPT="--- Splits Context ---
+FULL_PROMPT="--- NHL Splits & Pikkit Per-Slip Prop Context ---
 $SPLITS_CONTEXT
---- End Context ---
+--- End NHL Context ---
 These are Jonathan Davis' best bets for today in NHL:
 --- JD Picks Context ---
 $JD_PICKS_CONTEXT
 --- End Context ---
 
-Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to the betting splits for NHL that are provided from DraftKings (DK), Circa, and Pikkit. It should ONLY be looking at the DK, Circa, and Pikkit data provided (do NOT look for Pregame data). Only take the betting splits seriously if there is a significant divergence or gap (e.g. at least a 20% gap between cash/handle and tickets) or substantial handle in the provided DK, Circa, and Pikkit data. Also check general sentiment using other trusted NHL handicapping sources and latest injury news information from beat reporters on X or other sports media platforms. If it's a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value.
+Extract mainly the 1+ unit plays (sides, totals, period bets, player props, and prop parlays) and research those the most to see if each play is backed by sharp action or contrarian value according to:
+1. The NHL-only game betting splits provided from DraftKings (DK), Circa, Pikkit, SportsBettingDime (SBD), and PlayerProps (tickets %, cash/handle %, cash-ticket gap, Pikkit line movement %, and total handle).
+2. The Pikkit NHL Per-Slip Player & Game Prop Data provided for each matchup (Over Slips vs Under Slips, Total Tracked Slips, Over %, Top Side, and Over/Under Odds).
+It should ONLY look at the NHL game splits and Pikkit NHL prop slip data provided (do NOT reference other sports or Pregame data). Take the game splits seriously when there is a meaningful divergence/gap (e.g. >=15-20% gap between cash/handle and tickets) or strong line movement, and use the Pikkit per-slip prop breakdown to evaluate public crowd concentration vs contrarian value on player props, point parlays, and period totals. Also check general sentiment using trusted NHL handicapping sources and latest injury/goalie news.
 If in the end you strongly agree this a good value bet, please emit the keyword MAD_GOOD_BET at the very end of the output text.
 If you strongly disagree enough to bet the opposite please emit VERY_BAD_BET at the end.
 Also rank each analyzed pick on a scale of 0-10 (e.g. 8.5/10) at the end of each section."

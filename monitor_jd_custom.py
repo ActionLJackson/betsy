@@ -330,11 +330,25 @@ def main():
                 env["PYTHON_BIN"] = sys.executable
                 env["OPENAI_MODEL"] = args.openai_model
 
-                # print(f"Running OpenAI analysis ({args.openai_model}) for JD picks...")
-                # try:
-                #     subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "openai"), env=env)
-                # except Exception as e:
-                #     print(f"Error running openai-jd.sh: {e}")
+                # Generate NHL-only splits + Pikkit NHL per-slip prop breakdown
+                try:
+                    import psycopg2
+                    from splits_helper import generate_nhl_only_jd_splits_and_props_markdown
+                    dsn = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
+                    conn = psycopg2.connect(dsn)
+                    conn.autocommit = True
+                    nhl_ctx_path = REPO_DIR / "todays_splits" / "nhl_jd_splits_and_props.md"
+                    generate_nhl_only_jd_splits_and_props_markdown(conn.cursor(), output_path=str(nhl_ctx_path))
+                    conn.close()
+                    print(f"Generated NHL-only splits + Pikkit prop context at {nhl_ctx_path}")
+                except Exception as ctx_exc:
+                    print(f"Warning generating nhl_jd_splits_and_props.md: {ctx_exc}")
+
+                print(f"Running OpenAI analysis ({args.openai_model}) for JD picks...")
+                try:
+                    subprocess.run(["bash", "openai-jd.sh", "jd_picks.md", message_id or "", args.channel], cwd=str(REPO_DIR / "openai"), env=env)
+                except Exception as e:
+                    print(f"Error running openai-jd.sh: {e}")
 
                 print("Running Gemini analysis for JD picks...")
                 try:
@@ -354,6 +368,11 @@ def main():
             print("Found the same post at the top. Running next cycle")
     finally:
         close_jd_tab(driver, jd_handle)
+        if driver and hasattr(driver, "quit"):
+            try:
+                driver.quit()
+            except Exception:
+                pass
 
     sys.exit(0)
 

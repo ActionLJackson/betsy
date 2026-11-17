@@ -170,7 +170,7 @@ if command -v "$AGY_BIN" >/dev/null 2>&1 || [ -x "$AGY_BIN" ]; then
   AGY_MODEL="$(normalize_agy_model "${AGY_MODEL:-gemini-4-carbon}")"
   AGY_EFFORT="${AGY_EFFORT:-medium}"
   AGY_BACKUP_MODEL="$(normalize_agy_model "${AGY_BACKUP_MODEL:-gemini-4-argon-high}")"
-  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-3.8-flash-high}")"
+  AGY_SECOND_BACKUP_MODEL="$(normalize_agy_model "${AGY_SECOND_BACKUP_MODEL:-gemini-4-hydrogen-ultra}")"
   AGY_PRIMARY_TIMEOUT="${AGY_PRIMARY_TIMEOUT:-420}"
   AGY_BACKUP_TIMEOUT="${AGY_BACKUP_TIMEOUT:-360}"
   USED_MODEL="$AGY_MODEL"

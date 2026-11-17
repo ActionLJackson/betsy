@@ -1991,6 +1991,7 @@ def run_pipeline_for_jd_pick(
         "--date", game_date,
         "--sport", "NHL",
         "--providers", providers,
+        "--legacy-splits",
         "--skip-slack",
         "--overwrite-scores",
         "--max-age", "864000",
@@ -2610,6 +2611,14 @@ def run_jd_monitor(
     )
     upsert_jd_picks_to_db(cur, parsed_picks, target_date=target_date, slack_ts=slack_ts_float)
     extra_by_mid = {p["mid"]: p for p in parsed_picks if p.get("mid")}
+
+    try:
+        from splits_helper import generate_nhl_only_jd_splits_and_props_markdown
+        nhl_ctx_path = REPO_DIR / "todays_splits" / "nhl_jd_splits_and_props.md"
+        generate_nhl_only_jd_splits_and_props_markdown(cur, target_date=target_date, output_path=str(nhl_ctx_path))
+        print(f"[monitor_jd] Generated NHL-only splits + Pikkit prop context at {nhl_ctx_path}")
+    except Exception as ctx_exc:
+        print(f"[monitor_jd] Warning generating nhl_jd_splits_and_props.md: {ctx_exc}")
 
     # Immediately grade any finished games right away
     grade_jd_picks(cur, lookback_days=14, force=True)

@@ -10,6 +10,7 @@ export OPENAI_MODEL="${OPENAI_MODEL:-gpt-6-1-astra}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${SCRIPT_DIR}"
 
 if [ -z "$PYTHON_BIN" ]; then
     if [ -x "${REPO_DIR}/.venv/bin/python" ]; then
@@ -19,35 +20,52 @@ if [ -z "$PYTHON_BIN" ]; then
     fi
 fi
 
-SPLITS_DIR=../todays_splits
-SPLITS_CONTEXT=""
+SPLITS_DIR="${REPO_DIR}/todays_splits"
+mkdir -p "$SPLITS_DIR"
+NHL_CTX_FILE="${SPLITS_DIR}/nhl_jd_splits_and_props.md"
 
-MAJOR_FILES=("dk.all.md" "circa.all.md" "pikkit_nhl.md")
-for fname in "${MAJOR_FILES[@]}"; do
-    f="$SPLITS_DIR/$fname"
-    [ -f "$f" ] || continue
-    content=$(cat "$f")
-    SPLITS_CONTEXT="${SPLITS_CONTEXT}[${fname}]:\n${content}\n\n"
-done
+# Generate fresh NHL-ONLY splits + Pikkit NHL per-slip prop breakdown (excluding CBB/CFB/NFL/NBA noise)
+"${PYTHON_BIN}" -c "
+import os, sys, psycopg2
+sys.path.insert(0, '${REPO_DIR}')
+from splits_helper import generate_nhl_only_jd_splits_and_props_markdown
+dsn = os.environ.get('SPORTS_DB_DSN', \"dbname='sports' user='postgres' host='localhost' port='5432'\")
+conn = psycopg2.connect(dsn)
+conn.autocommit = True
+generate_nhl_only_jd_splits_and_props_markdown(conn.cursor(), target_date=os.environ.get('JD_TARGET_DATE') or None, output_path='${NHL_CTX_FILE}')
+conn.close()
+" 2>/dev/null || true
+
+SPLITS_CONTEXT=""
+if [ -f "$NHL_CTX_FILE" ]; then
+    SPLITS_CONTEXT=$(cat "$NHL_CTX_FILE")
+elif [ -f "$SPLITS_DIR/pikkit_nhl.md" ]; then
+    SPLITS_CONTEXT=$(cat "$SPLITS_DIR/pikkit_nhl.md")
+fi
 
 JD_PICKS_CONTEXT=""
 if [ -f "$PICKS_FILE" ]; then
     content=$(cat "$PICKS_FILE")
-    JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${PICKS_FILE}]:\n${content}\n\n"
+    JD_PICKS_CONTEXT="[${PICKS_FILE}]:
+${content}"
 elif [ -f "$SPLITS_DIR/$PICKS_FILE" ]; then
     content=$(cat "$SPLITS_DIR/$PICKS_FILE")
-    JD_PICKS_CONTEXT="${JD_PICKS_CONTEXT}[${PICKS_FILE}]:\n${content}\n\n"
+    JD_PICKS_CONTEXT="[${PICKS_FILE}]:
+${content}"
 fi
 
-FULL_PROMPT="--- Splits Context ---
+FULL_PROMPT="--- NHL Splits & Pikkit Per-Slip Prop Context ---
 $SPLITS_CONTEXT
---- End Context ---
+--- End NHL Context ---
 These are Jonathan Davis' best bets for today in NHL:
 --- JD Picks Context ---
 $JD_PICKS_CONTEXT
 --- End Context ---
 
-Extract mainly the 1+ unit plays and research those the most to see if it appears like a sharp play according to the betting splits for NHL that are provided from DraftKings (DK), Circa, and Pikkit. It should ONLY be looking at the DK, Circa, and Pikkit data provided (do NOT look for Pregame data). Only take the betting splits seriously if there is a significant divergence or gap (e.g. at least a 20% gap between cash/handle and tickets) or substantial handle in the provided DK, Circa, and Pikkit data. Also check general sentiment using other trusted NHL handicapping sources and latest injury news information from beat reporters on X or other sports media platforms. If it's a prop bet then the betting splits should just confirm whether the game should be expected to be higher or lower scoring and who should win the game will also be a slight indicator whether the prop has extra value."
+Extract mainly the 1+ unit plays (sides, totals, period bets, player props, and prop parlays) and research those the most to see if each play is backed by sharp action or contrarian value according to:
+1. The NHL-only game betting splits provided from DraftKings (DK), Circa, Pikkit, SportsBettingDime (SBD), and PlayerProps (tickets %, cash/handle %, cash-ticket gap, Pikkit line movement %, and total handle).
+2. The Pikkit NHL Per-Slip Player & Game Prop Data provided for each matchup (Over Slips vs Under Slips, Total Tracked Slips, Over %, Top Side, and Over/Under Odds).
+It should ONLY look at the NHL game splits and Pikkit NHL prop slip data provided (do NOT reference other sports or Pregame data). Take the game splits seriously when there is a meaningful divergence/gap (e.g. >=15-20% gap between cash/handle and tickets) or strong line movement, and use the Pikkit per-slip prop breakdown to evaluate public crowd concentration vs contrarian value on player props, point parlays, and period totals. Also check general sentiment using trusted NHL handicapping sources and latest injury/goalie news."
 
 "${PYTHON_BIN:-python3}" openai-business.py "$FULL_PROMPT"
 
@@ -62,18 +80,24 @@ fi
 perl -i -pe "print \"*== OpenAI (${MODEL_USED}): JD's pick analysis ===*\n\" if $. == 1" jd_approval.md
 export API_RESPONSE=$(cat jd_approval.md)
 cp -f jd_approval.md raw_response_jd.txt
-tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt
+mkdir -p ~/tmp/responses
+tar -rvf ~/tmp/responses/raw_responses.tar.gz raw_response_jd.txt 2>/dev/null || true
 rm -f raw_response_*.txt
 
 echo "$FULL_PROMPT" > full_prompt_jd.md
-tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_jd.md
-rm full_prompt_jd.md
+tar -rvf ~/tmp/responses/raw_prompts.tar.gz full_prompt_jd.md 2>/dev/null || true
+rm -f full_prompt_jd.md
+
 export API_RESPONSE=$(cat jd_approval.md)
-export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
-echo "printing to slack $API_RESPONSE"
-if [ -n "$MESSAGE_ID" ]; then
-    "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
-    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
-else
-    "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
+echo "=== OpenAI JD Analysis ==="
+echo "$API_RESPONSE"
+
+if [ "${SKIP_SLACK:-0}" != "1" ]; then
+    export SLACK_API_TOKEN="xoxb-624891322981-10905874634738-fnf6yNN1XlC4ImKwnz6pQYXJ"
+    if [ -n "$MESSAGE_ID" ]; then
+        "${PYTHON_BIN:-python3}" ../post_slack.py --reply-to "$MESSAGE_ID" "$API_RESPONSE" "$CHANNEL"
+        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "ai-service-plays"
+    else
+        "${PYTHON_BIN:-python3}" ../post_slack.py "$API_RESPONSE" "$CHANNEL"
+    fi
 fi
