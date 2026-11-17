@@ -329,6 +329,8 @@ def bootstrap_tabs(
                 pass
             return 1
 
+    if not os.path.isabs(output_dir):
+        output_dir = str(REPO_DIR / output_dir)
     os.makedirs(output_dir, exist_ok=True)
     todays_splits_dir = REPO_DIR / "todays_splits"
     todays_splits_dir.mkdir(parents=True, exist_ok=True)
