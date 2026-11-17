@@ -25,6 +25,40 @@ import requests
 REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PKL_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
+MCP_SESSION_CACHE_PATH = Path("/tmp/betsy_playwright_mcp_sessions.json")
+
+
+def _load_cached_session_id(mcp_url: str) -> str | None:
+    try:
+        if MCP_SESSION_CACHE_PATH.is_file():
+            data = json.loads(MCP_SESSION_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                val = data.get(mcp_url)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    except Exception:
+        pass
+    return None
+
+
+def _save_cached_session_id(mcp_url: str, session_id: str | None) -> None:
+    try:
+        data: dict[str, str] = {}
+        if MCP_SESSION_CACHE_PATH.is_file():
+            try:
+                loaded = json.loads(MCP_SESSION_CACHE_PATH.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = {str(k): str(v) for k, v in loaded.items() if v}
+            except Exception:
+                pass
+        if session_id:
+            data[mcp_url] = session_id
+        else:
+            data.pop(mcp_url, None)
+        MCP_SESSION_CACHE_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
 
 
 def get_configured_playwright_port(default: int = 8932) -> int:
@@ -285,6 +319,37 @@ class PlaywrightMCPDriver:
         if self._session_id and not force_reinit:
             return
         self._session_id = None
+        candidate_urls = [self.mcp_url]
+        if ":8932/" in self.mcp_url:
+            candidate_urls.append(self.mcp_url.replace(":8932/", ":8931/"))
+        elif ":8931/" in self.mcp_url:
+            candidate_urls.append(self.mcp_url.replace(":8931/", ":8932/"))
+
+        if not force_reinit:
+            for cand_url in candidate_urls:
+                cached_sid = _load_cached_session_id(cand_url)
+                if not cached_sid:
+                    continue
+                try:
+                    probe_headers = {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                        "mcp-session-id": cached_sid,
+                    }
+                    probe_payload = {
+                        "jsonrpc": "2.0",
+                        "id": self._next_id(),
+                        "method": "tools/list",
+                        "params": {},
+                    }
+                    pr = self._session.post(cand_url, headers=probe_headers, json=probe_payload, timeout=5)
+                    if pr.status_code == 200:
+                        self.mcp_url = cand_url
+                        self._session_id = cached_sid
+                        return
+                except Exception:
+                    pass
+
         init_payload = {
             "jsonrpc": "2.0",
             "id": self._next_id(),
@@ -295,11 +360,6 @@ class PlaywrightMCPDriver:
                 "clientInfo": {"name": "betsy-playwright-mcp-driver", "version": "1.0"},
             },
         }
-        candidate_urls = [self.mcp_url]
-        if ":8932/" in self.mcp_url:
-            candidate_urls.append(self.mcp_url.replace(":8932/", ":8931/"))
-        elif ":8931/" in self.mcp_url:
-            candidate_urls.append(self.mcp_url.replace(":8931/", ":8932/"))
 
         last_exc = None
         resp = None
@@ -323,6 +383,7 @@ class PlaywrightMCPDriver:
             raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {candidate_urls}")
 
         self._session_id = sid
+        _save_cached_session_id(self.mcp_url, sid)
 
         notif_payload = {
             "jsonrpc": "2.0",
@@ -781,6 +842,23 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
     elif ":8931/" in url:
         candidate_urls.append(url.replace(":8931/", ":8932/"))
     for cand_url in candidate_urls:
+        cached_sid = _load_cached_session_id(cand_url)
+        if cached_sid:
+            try:
+                pr = requests.post(
+                    cand_url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                        "mcp-session-id": cached_sid,
+                    },
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+                    timeout=timeout,
+                )
+                if pr.status_code == 200:
+                    return True
+            except Exception:
+                pass
         try:
             resp = requests.post(
                 cand_url,
@@ -800,7 +878,22 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
                 },
                 timeout=timeout,
             )
-            if resp.status_code == 200 and bool(resp.headers.get("mcp-session-id")):
+            sid = resp.headers.get("mcp-session-id")
+            if resp.status_code == 200 and sid:
+                _save_cached_session_id(cand_url, sid)
+                try:
+                    requests.post(
+                        cand_url,
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "application/json, text/event-stream",
+                            "mcp-session-id": sid,
+                        },
+                        json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                        timeout=timeout,
+                    )
+                except Exception:
+                    pass
                 return True
         except Exception:
             pass
