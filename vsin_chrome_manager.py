@@ -220,6 +220,134 @@ def get_debugger_version_info(host: str = "127.0.0.1", port: int = 8932, timeout
     return None
 
 
+PROFILE_PICKER_WALLST_JS = """
+(() => {
+  try {
+    const collectProfileCards = (root) => {
+      const found = [];
+      if (!root) return found;
+      const cards = root.querySelectorAll ? Array.from(root.querySelectorAll('profile-card')) : [];
+      found.push(...cards);
+      const all = root.querySelectorAll ? Array.from(root.querySelectorAll('*')) : [];
+      for (const el of all) {
+        if (el.shadowRoot) {
+          found.push(...collectProfileCards(el.shadowRoot));
+        }
+      }
+      return found;
+    };
+    const cards = collectProfileCards(document);
+    let chosenCard = null;
+    for (const card of cards) {
+      const ps = card.profileState || {};
+      const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
+      const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
+      if (blob.includes('wallst')) {
+        chosenCard = card;
+        break;
+      }
+    }
+    if (!chosenCard && cards.length > 0) {
+      chosenCard = cards.find(c => {
+        const p = (c.profileState && c.profileState.profilePath) || '';
+        return p.endsWith('/Default') || p.endsWith('\\\\Default');
+      }) || cards[0];
+    }
+    if (chosenCard) {
+      const ps = chosenCard.profileState || {};
+      if (ps.profilePath && typeof chrome !== 'undefined' && typeof chrome.send === 'function') {
+        try { chrome.send('launchSelectedProfile', [ps.profilePath]); } catch (e) {}
+      }
+      const btn = (chosenCard.shadowRoot && chosenCard.shadowRoot.querySelector('#profileCardButton, cr-button, button')) || chosenCard;
+      try { btn.click(); } catch (e) {}
+      return { selected: true, profileName: ps.localProfileName || ps.gaiaName || 'WallSt', profilePath: ps.profilePath || null };
+    }
+    if (typeof chrome !== 'undefined' && typeof chrome.send === 'function') {
+      try {
+        chrome.send('launchSelectedProfile', ['/tmp/chrome-profile/Default']);
+        return { selected: true, profileName: 'Default (fallback)', profilePath: '/tmp/chrome-profile/Default' };
+      } catch (e) {}
+    }
+    return { selected: false, reason: 'no_profile_cards_found' };
+  } catch (err) {
+    return { selected: false, error: String(err) };
+  }
+})()
+"""
+
+
+def select_wallst_profile_if_picker_shown(driver=None, host: str = "127.0.0.1", port: int = 9222) -> bool:
+    """
+    Checks if the Chrome profile picker ('chrome://profile-picker' / "Who's using Chrome?")
+    is currently shown. If so, automatically selects the WallSt profile ('WallSt' /
+    'wallstsports@gmail.com' / 'Default') and ensures an active browser page tab is open.
+    """
+    selected = False
+
+    # 1. If a PlaywrightMCPDriver or Selenium driver is provided, check open tabs/pages
+    if driver is not None:
+        try:
+            if hasattr(driver, "select_wallst_profile_if_picker_shown"):
+                if driver.select_wallst_profile_if_picker_shown():
+                    return True
+            handles = list(getattr(driver, "window_handles", []) or [])
+            for h in handles:
+                try:
+                    driver.switch_to.window(h)
+                    u = (driver.current_url or "").lower()
+                    t = (getattr(driver, "title", "") or "").lower()
+                    if "profile-picker" in u or "who's using chrome" in t or "whos using chrome" in t:
+                        print("👤 [profile-picker] Chrome profile picker detected — selecting WallSt profile...", flush=True)
+                        res = driver.execute_script(f"return {PROFILE_PICKER_WALLST_JS};")
+                        print(f"   ✅ [profile-picker] WallSt selection result: {res}", flush=True)
+                        selected = True
+                        time.sleep(1.5)
+                        break
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    # 2. If local Chrome CDP on port 9222 is reachable, check /json/list for chrome://profile-picker
+    if int(port or 9222) == 9222:
+        try:
+            list_url = f"http://{host}:{port}/json/list"
+            with urllib.request.urlopen(list_url, timeout=2.0) as resp:
+                targets = json.loads(resp.read().decode("utf-8", errors="replace")) or []
+            picker_targets = [
+                t for t in targets
+                if isinstance(t, dict)
+                and (
+                    "profile-picker" in str(t.get("url") or "").lower()
+                    or "using chrome" in str(t.get("title") or "").lower()
+                )
+            ]
+            if picker_targets:
+                print(f"👤 [profile-picker] Detected Chrome profile picker on {host}:{port} — selecting WallSt profile...", flush=True)
+                ws_url = picker_targets[0].get("webSocketDebuggerUrl")
+                if ws_url:
+                    try:
+                        import websocket  # websocket-client if installed
+                        ws = websocket.create_connection(ws_url, timeout=3.0)
+                        ws.send(json.dumps({
+                            "id": 1,
+                            "method": "Runtime.evaluate",
+                            "params": {"expression": PROFILE_PICKER_WALLST_JS, "returnByValue": True},
+                        }))
+                        _ = ws.recv()
+                        ws.close()
+                        selected = True
+                        time.sleep(1.5)
+                    except Exception:
+                        pass
+                # Ensure at least one 'page' target exists after dismissing picker
+                ensure_at_least_one_page_tab(host=host, port=port)
+        except Exception:
+            pass
+
+    return selected
+
+
 def ensure_at_least_one_page_tab(host: str = "127.0.0.1", port: int = 8932):
     """
     Ensures Chrome on host:port has at least one open 'page' target.
@@ -365,7 +493,7 @@ def sync_wallst_profile(target_dir: Path = WALLST_USER_DATA_DIR, src_profile: st
             except Exception:
                 pass
 
-    # Patch Preferences to suppress crash restore bubbles
+    # Patch Preferences & Local State to suppress crash restore bubbles, disable profile picker, and pin WallSt
     for pfile in (default_sub / "Preferences", target_dir / "Preferences", target_dir / "Local State"):
         if pfile.is_file():
             try:
@@ -373,6 +501,21 @@ def sync_wallst_profile(target_dir: Path = WALLST_USER_DATA_DIR, src_profile: st
                 prof = data.setdefault("profile", {})
                 prof["exit_type"] = "Normal"
                 prof["exited_cleanly"] = True
+                if pfile.name == "Local State":
+                    info_cache = prof.setdefault("info_cache", {})
+                    wallst_meta = None
+                    for k, meta in list(info_cache.items()):
+                        if isinstance(meta, dict):
+                            blob = " ".join(str(meta.get(f) or "") for f in ("name", "gaia_given_name", "gaia_name", "user_name")).lower()
+                            if "wallst" in blob:
+                                wallst_meta = dict(meta)
+                                break
+                    if wallst_meta:
+                        info_cache["Default"] = wallst_meta
+                    prof["picker_shown"] = False
+                    prof["last_used"] = "Default"
+                    prof["last_active_profiles"] = ["Default"]
+                    data.setdefault("profiles", {})["picker_shown_on_startup"] = False
                 pfile.write_text(json.dumps(data), encoding="utf-8")
             except Exception:
                 pass

@@ -171,9 +171,23 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.common.by import By
 
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-    driver = webdriver.Chrome(options=chrome_options)
+    driver = None
+    try:
+        from playwright_mcp_driver import connect_playwright_mcp, is_playwright_mcp_available
+        if is_playwright_mcp_available(timeout=3.0):
+            driver = connect_playwright_mcp()
+    except Exception:
+        driver = None
+
+    if driver is None:
+        try:
+            from vsin_chrome_manager import select_wallst_profile_if_picker_shown
+            select_wallst_profile_if_picker_shown(port=port)
+        except Exception:
+            pass
+        chrome_options = Options()
+        chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+        driver = webdriver.Chrome(options=chrome_options)
     original_window = driver.current_window_handle
     scraper_tab = None
 
@@ -216,9 +230,13 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
                 time.sleep(2)
 
         try:
-            WebDriverWait(driver, 10).until(
-                EC.presence_of_element_located((By.CSS_SELECTOR, ".mantine-Card-root, [data-testid='browser-time']"))
-            )
+            if hasattr(driver, "wait_for_selector"):
+                if not driver.wait_for_selector(".mantine-Card-root, [data-testid='browser-time']", timeout=10):
+                    raise TimeoutError("SICScore cards not attached within 10s")
+            else:
+                WebDriverWait(driver, 10).until(
+                    EC.presence_of_element_located((By.CSS_SELECTOR, ".mantine-Card-root, [data-testid='browser-time']"))
+                )
         except Exception:
             # If redirected to login during the wait, attempt re-login
             if "/login" in driver.current_url or "Authentication Required" in (driver.page_source or ""):

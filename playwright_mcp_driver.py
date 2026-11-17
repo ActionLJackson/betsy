@@ -76,14 +76,82 @@ def resolve_mcp_url(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_u
 class _ElementProxy:
     """Lightweight Selenium WebElement proxy returned by PlaywrightMCPDriver.find_elements."""
 
-    def __init__(self, data: dict[str, Any]):
+    def __init__(self, data: dict[str, Any], driver: "PlaywrightMCPDriver | None" = None, selector: str = "", index: int = 0):
         self._data = data or {}
+        self._driver = driver
+        self._selector = selector
+        self._index = index
         self.text: str = str(self._data.get("text") or "")
         self.tag_name: str = str(self._data.get("tag_name") or "").lower()
         self._attrs: dict[str, str] = dict(self._data.get("attrs") or {})
+        self._displayed: bool = bool(self._data.get("displayed", True))
 
     def get_attribute(self, name: str) -> str | None:
+        if name == "value" and self._driver and self._selector:
+            try:
+                val = self._driver._run_playwright_js(
+                    """
+                    const loc = target.locator(arg.selector).nth(arg.index);
+                    return await loc.inputValue().catch(async () => await loc.getAttribute('value'));
+                    """,
+                    arg={"selector": self._selector, "index": self._index},
+                )
+                if val is not None:
+                    return str(val)
+            except Exception:
+                pass
         return self._attrs.get(name) or self._attrs.get(name.lower())
+
+    def is_displayed(self) -> bool:
+        return self._displayed
+
+    def click(self) -> None:
+        if not self._driver or not self._selector:
+            return
+        self._driver._run_playwright_js(
+            """
+            const loc = target.locator(arg.selector).nth(arg.index);
+            await loc.click({ timeout: 10000 });
+            return true;
+            """,
+            arg={"selector": self._selector, "index": self._index},
+        )
+
+    def clear(self) -> None:
+        if not self._driver or not self._selector:
+            return
+        self._driver._run_playwright_js(
+            """
+            const loc = target.locator(arg.selector).nth(arg.index);
+            await loc.fill('');
+            return true;
+            """,
+            arg={"selector": self._selector, "index": self._index},
+        )
+        self._attrs["value"] = ""
+
+    def send_keys(self, *values: Any) -> None:
+        if not self._driver or not self._selector:
+            return
+        combined = "".join(str(v) for v in values)
+        # Support Selenium Keys.ENTER / '\ue007' / '\ue006'
+        press_enter = "\ue007" in combined or "\ue006" in combined
+        clean_text = combined.replace("\ue007", "").replace("\ue006", "")
+        self._driver._run_playwright_js(
+            """
+            const loc = target.locator(arg.selector).nth(arg.index);
+            if (arg.text) {
+              await loc.fill(arg.text);
+            }
+            if (arg.pressEnter) {
+              await loc.press('Enter');
+            }
+            return true;
+            """,
+            arg={"selector": self._selector, "index": self._index, "text": clean_text, "pressEnter": press_enter},
+        )
+        if clean_text:
+            self._attrs["value"] = clean_text
 
 
 class _SwitchToAdapter:
@@ -121,10 +189,86 @@ class PlaywrightMCPDriver:
         self._current_handle: str | None = None
         self.switch_to = _SwitchToAdapter(self)
         self._ensure_session()
+        self.select_wallst_profile_if_picker_shown()
         # Initialize handles and select first available tab
         handles = self.window_handles
         if handles and not self._current_handle:
             self._current_handle = handles[0]
+
+    def select_wallst_profile_if_picker_shown(self) -> bool:
+        """
+        Checks if any open page in the browser context is on the Chrome profile picker
+        ('chrome://profile-picker' / "Who's using Chrome?"). If so, automatically selects
+        the WallSt profile ('WallSt' / 'wallstsports@gmail.com' / 'Default').
+        """
+        try:
+            res = self._run_playwright_js(
+                """
+                let selectedAny = false;
+                let detail = null;
+                for (const p of pages) {
+                  const u = (p.url() || '').toLowerCase();
+                  let t = '';
+                  try { t = (await p.title() || '').toLowerCase(); } catch (e) {}
+                  if (u.includes('profile-picker') || t.includes('using chrome')) {
+                    const pickRes = await p.evaluate(() => {
+                      const collectProfileCards = (root) => {
+                        const found = [];
+                        if (!root) return found;
+                        const cards = root.querySelectorAll ? Array.from(root.querySelectorAll('profile-card')) : [];
+                        found.push(...cards);
+                        const all = root.querySelectorAll ? Array.from(root.querySelectorAll('*')) : [];
+                        for (const el of all) {
+                          if (el.shadowRoot) {
+                            found.push(...collectProfileCards(el.shadowRoot));
+                          }
+                        }
+                        return found;
+                      };
+                      const cards = collectProfileCards(document);
+                      let chosenCard = null;
+                      for (const card of cards) {
+                        const ps = card.profileState || {};
+                        const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
+                        const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
+                        if (blob.includes('wallst')) {
+                          chosenCard = card;
+                          break;
+                        }
+                      }
+                      if (!chosenCard && cards.length > 0) {
+                        chosenCard = cards.find(c => {
+                          const pp = (c.profileState && c.profileState.profilePath) || '';
+                          return pp.endsWith('/Default') || pp.endsWith('\\\\Default');
+                        }) || cards[0];
+                      }
+                      if (chosenCard) {
+                        const ps = chosenCard.profileState || {};
+                        if (ps.profilePath && typeof chrome !== 'undefined' && typeof chrome.send === 'function') {
+                          try { chrome.send('launchSelectedProfile', [ps.profilePath]); } catch (e) {}
+                        }
+                        const btn = (chosenCard.shadowRoot && chosenCard.shadowRoot.querySelector('#profileCardButton, cr-button, button')) || chosenCard;
+                        try { btn.click(); } catch (e) {}
+                        return { selected: true, profileName: ps.localProfileName || ps.gaiaName || 'WallSt', profilePath: ps.profilePath || null };
+                      }
+                      return { selected: false, reason: 'no_profile_cards_found' };
+                    }).catch(err => ({ selected: false, error: String(err) }));
+                    if (pickRes && pickRes.selected) {
+                      selectedAny = true;
+                      detail = pickRes;
+                    }
+                  }
+                }
+                return { selected: selectedAny, detail: detail };
+                """
+            )
+            if isinstance(res, dict) and res.get("selected"):
+                print(f"👤 [playwright-mcp] Profile picker detected — selected WallSt profile: {res.get('detail')}", flush=True)
+                time.sleep(1.5)
+                return True
+        except Exception:
+            pass
+        return False
 
     def _next_id(self) -> int:
         self._rpc_id += 1
@@ -471,10 +615,15 @@ class PlaywrightMCPDriver:
                   }
                 }
                 if (el.href) attrs.href = el.href;
+                if (el.value !== undefined && el.value !== null) attrs.value = String(el.value);
+                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 1, height: 1 };
+                const style = window.getComputedStyle ? window.getComputedStyle(el) : { display: 'block', visibility: 'visible' };
+                const displayed = style.display !== 'none' && style.visibility !== 'hidden' && (rect.width > 0 || rect.height > 0);
                 return {
                   text: (el.innerText !== undefined ? el.innerText : el.textContent) || '',
                   tag_name: (el.tagName || '').toLowerCase(),
-                  attrs: attrs
+                  attrs: attrs,
+                  displayed: displayed
                 };
               }));
             } catch (e) {
@@ -483,7 +632,7 @@ class PlaywrightMCPDriver:
             """,
             arg=selector,
         )
-        return [_ElementProxy(it) for it in (items or []) if isinstance(it, dict)]
+        return [_ElementProxy(it, driver=self, selector=selector, index=idx) for idx, it in enumerate(items or []) if isinstance(it, dict)]
 
     def find_element(self, by: str = "css selector", value: str = "") -> _ElementProxy:
         els = self.find_elements(by=by, value=value)

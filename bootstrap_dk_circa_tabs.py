@@ -290,6 +290,7 @@ def bootstrap_tabs(
         inject_vsin_cookies_into_driver,
         load_saved_vsin_cookies,
         rotate_proton_vpn_server,
+        select_wallst_profile_if_picker_shown,
     )
 
     eff_mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
@@ -300,6 +301,11 @@ def bootstrap_tabs(
         print(f"⚠️ [tab-bootstrap] Unable to connect to Playwright MCP server on 8932 or 8931: {exc}")
         from update_dk_circa_browser import poll_splits_via_cookie_or_test5_fallback
         return poll_splits_via_cookie_or_test5_fallback(output_dir=output_dir, dry_run=dry_run, quiet=quiet)
+
+    try:
+        select_wallst_profile_if_picker_shown(driver=driver, host=host, port=port)
+    except Exception as picker_exc:
+        print(f"  ⚠️ [tab-bootstrap] Profile picker check note: {picker_exc}", flush=True)
 
     if rotate_vpn and not dry_run:
         try:
@@ -569,6 +575,22 @@ def bootstrap_tabs(
                         continue
 
                 league_label = f"{sport_code}.{league_id}" if league_id else sport_code
+                league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
+                league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
+                league_gz_path = league_base + ".html.gz"
+                if (
+                    os.environ.get("BOOTSTRAP_OVERWRITE_LEAGUES", "0") not in ("1", "true", "yes")
+                    and os.path.isfile(league_gz_path)
+                    and os.path.getsize(league_gz_path) > 100
+                ):
+                    print(
+                        f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [{section_name}] {sport_code} "
+                        f"(league={league_id or 'all'}): already seeded today ({os.path.basename(league_gz_path)}).",
+                        flush=True,
+                    )
+                    processed_leagues.add(league_key)
+                    continue
+
                 pace_sleep(sleep_min, sleep_max, f"{source} {league_label} [{idx}/{len(leagues)}]")
                 print(
                     f"\n  [{idx}/{len(leagues)}] Seeding {source} [{section_name}] {sport_code} "

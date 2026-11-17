@@ -30,11 +30,16 @@ for lock in SingletonLock SingletonCookie SingletonSocket; do
   fi
 done
 
-# 3. Patch Preferences and Local State to clear crash status and enforce automatic session restore
-python3 -c "
+# 3. Patch Preferences and Local State to clear crash status, disable profile picker,
+#    and select the WallSt profile (matching 'WallSt' / 'wallstsports' in Local State, default 'Default')
+WALLST_PROFILE_DIR=$(python3 -c "
 import json, os
 
-def patch_prefs(path):
+profile_root = '$PROFILE_DIR'
+chosen_profile = 'Default'
+
+def patch_prefs(path, is_local_state=False):
+    global chosen_profile
     if not os.path.exists(path):
         return
     try:
@@ -48,6 +53,32 @@ def patch_prefs(path):
         if profile.get('exited_cleanly') is not True:
             profile['exited_cleanly'] = True
             modified = True
+        if is_local_state:
+            info_cache = profile.get('info_cache') or {}
+            wallst_key = None
+            for k, meta in info_cache.items():
+                if not isinstance(meta, dict):
+                    continue
+                blob = ' '.join(str(meta.get(f) or '') for f in ('name', 'gaia_given_name', 'gaia_name', 'user_name')).lower()
+                if 'wallst' in blob:
+                    wallst_key = k
+                    break
+            if not wallst_key:
+                wallst_key = 'Default' if ('Default' in info_cache or os.path.isdir(os.path.join(profile_root, 'Default'))) else (next(iter(info_cache.keys()), 'Default'))
+            chosen_profile = wallst_key
+            if profile.get('picker_shown') is not False:
+                profile['picker_shown'] = False
+                modified = True
+            if profile.get('last_used') != wallst_key:
+                profile['last_used'] = wallst_key
+                modified = True
+            if profile.get('last_active_profiles') != [wallst_key]:
+                profile['last_active_profiles'] = [wallst_key]
+                modified = True
+            profiles_sec = data.setdefault('profiles', {})
+            if profiles_sec.get('picker_shown_on_startup') is not False:
+                profiles_sec['picker_shown_on_startup'] = False
+                modified = True
         session = data.setdefault('session', {})
         if session.get('restore_on_startup') != 1:
             session['restore_on_startup'] = 1
@@ -58,15 +89,19 @@ def patch_prefs(path):
     except Exception:
         pass
 
+patch_prefs('$PROFILE_DIR/Local State', is_local_state=True)
 patch_prefs('$PROFILE_DIR/Default/Preferences')
+patch_prefs(os.path.join('$PROFILE_DIR', chosen_profile, 'Preferences'))
 patch_prefs('$PROFILE_DIR/Preferences')
-patch_prefs('$PROFILE_DIR/Local State')
-" 2>/dev/null || true
+print(chosen_profile)
+" 2>/dev/null || echo "Default")
+WALLST_PROFILE_DIR="${WALLST_PROFILE_DIR:-Default}"
 
-# 4. Launch Google Chrome with auto-restore, suppressed crash bubble, and remote debugging
+# 4. Launch Google Chrome with WallSt profile, auto-restore, suppressed crash bubble, and remote debugging
 exec google-chrome-stable \
   --remote-debugging-port=9222 \
   --user-data-dir="$PROFILE_DIR" \
+  --profile-directory="$WALLST_PROFILE_DIR" \
   --restore-last-session \
   --hide-crash-restore-bubble \
   --disable-session-crashed-bubble \
