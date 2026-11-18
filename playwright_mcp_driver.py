@@ -234,18 +234,21 @@ class PlaywrightMCPDriver:
     def select_wallst_profile_if_picker_shown(self) -> bool:
         """
         Checks if any open page in the browser context is on the Chrome profile picker
-        ('chrome://profile-picker' / "Who's using Chrome?"). If so, automatically selects
-        the WallSt profile ('WallSt' / 'wallstsports@gmail.com' / 'Default').
+        ('chrome://profile-picker' / "Who's using Chrome?").
+        - On port 8932 (VSiN headed server): selects the Joe profile ('Joe' / 'joe.irgon@gmail.com' / 'Profile 1').
+        - On port 8931 (Headless non-VSiN server): selects the WallSt profile ('WallSt' / 'Default').
         """
+        target_profile = "wallst"
         try:
             res = self._run_playwright_js(
                 """
                 let selectedAny = false;
                 let detail = null;
+                const want = (arg && arg.targetProfile) || 'joe';
                 for (const p of pages) {
                   const u = (p.url() || '').toLowerCase();
                   if (u.includes('profile-picker')) {
-                    const pickRes = await p.evaluate(() => {
+                    const pickRes = await p.evaluate((wantProf) => {
                       const collectProfileCards = (root) => {
                         const found = [];
                         if (!root) return found;
@@ -265,7 +268,11 @@ class PlaywrightMCPDriver:
                         const ps = card.profileState || {};
                         const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
                         const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
-                        if (blob.includes('wallst')) {
+                        if (wantProf === 'joe' && (blob.includes('joe.irgon') || blob.includes('profile 1') || ps.localProfileName === 'Joe')) {
+                          chosenCard = card;
+                          break;
+                        }
+                        if (wantProf !== 'joe' && blob.includes('wallst')) {
                           chosenCard = card;
                           break;
                         }
@@ -273,7 +280,7 @@ class PlaywrightMCPDriver:
                       if (!chosenCard && cards.length > 0) {
                         chosenCard = cards.find(c => {
                           const pp = (c.profileState && c.profileState.profilePath) || '';
-                          return pp.endsWith('/Default') || pp.endsWith('\\\\Default');
+                          return wantProf === 'joe' ? pp.includes('Profile 1') : (pp.endsWith('/Default') || pp.endsWith('\\\\Default'));
                         }) || cards[0];
                       }
                       if (chosenCard) {
@@ -283,10 +290,10 @@ class PlaywrightMCPDriver:
                         }
                         const btn = (chosenCard.shadowRoot && chosenCard.shadowRoot.querySelector('#profileCardButton, cr-button, button')) || chosenCard;
                         try { btn.click(); } catch (e) {}
-                        return { selected: true, profileName: ps.localProfileName || ps.gaiaName || 'WallSt', profilePath: ps.profilePath || null };
+                        return { selected: true, profileName: ps.localProfileName || ps.gaiaName || wantProf, profilePath: ps.profilePath || null };
                       }
                       return { selected: false, reason: 'no_profile_cards_found' };
-                    }).catch(err => ({ selected: false, error: String(err) }));
+                    }, want).catch(err => ({ selected: false, error: String(err) }));
                     if (pickRes && pickRes.selected) {
                       selectedAny = true;
                       detail = pickRes;
@@ -294,10 +301,11 @@ class PlaywrightMCPDriver:
                   }
                 }
                 return { selected: selectedAny, detail: detail };
-                """
+                """,
+                arg={"targetProfile": target_profile},
             )
             if isinstance(res, dict) and res.get("selected"):
-                print(f"👤 [playwright-mcp] Profile picker detected — selected WallSt profile: {res.get('detail')}", flush=True)
+                print(f"👤 [playwright-mcp] Profile picker detected — selected {target_profile} profile: {res.get('detail')}", flush=True)
                 time.sleep(1.5)
                 return True
         except Exception:

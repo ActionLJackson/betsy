@@ -181,7 +181,7 @@ if __name__ == "__main__":
     date = strdate
     filename = "selenium/dk-" + strdate + ".picks"
     if print_all:
-        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+        call(["./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         try:
             call(["./mdconvert.py"], stderr=subprocess.STDOUT)

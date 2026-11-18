@@ -268,7 +268,7 @@ if __name__ == "__main__":
     os.makedirs("selenium", exist_ok=True)
     filename = "selenium/dk-" + strdate + ".picks"
     if print_all:
-        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/?", filename])
+        call([sys.executable, "./test_dk_gz_cookie.py", "https://data.vsin.com/propicks/active/", filename])
         call(["cp", filename + ".html", "todays_splits/vsin.picks.html"])
         
     #time.sleep(10)

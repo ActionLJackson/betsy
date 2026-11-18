@@ -1564,7 +1564,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         time.sleep(sleep_secs)
 
     # 1. Download VSiN picks via Playwright MCP browser session (default port from PLAYWRIGHT_PORT or 8932)
-    # Opens an isolated tab, fetches https://data.vsin.com/propicks/active/?, saves html, updates cookies, and closes just that tab.
+    # Opens an isolated tab, fetches https://data.vsin.com/propicks/active/, saves html, updates cookies, and closes just that tab.
     fetched_via_chrome = False
     try:
         import gzip
@@ -1578,7 +1578,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         try:
             print(f"[vsin] Opening isolated tab in Playwright MCP session (port {port}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")
-            driver.get("https://data.vsin.com/propicks/active/?")
+            driver.get("https://data.vsin.com/propicks/active/")
             if hasattr(driver, "wait_for_selector"):
                 driver.wait_for_selector("table, .sp-table, .sp-table-wrap, a[href*='vsinexpertid']", timeout=10)
             time.sleep(1.5)
@@ -1630,7 +1630,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         fetch_cmd = [
             sys.executable,
             str(repo_dir / "test_dk_gz_cookie.py"),
-            "https://data.vsin.com/propicks/active/?",
+            "https://data.vsin.com/propicks/active/",
             picks_filename,
         ]
         try:
@@ -1639,7 +1639,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 test5_cmd = [
                     sys.executable,
                     str(repo_dir / "test5.py"),
-                    "https://data.vsin.com/propicks/active/?",
+                    "https://data.vsin.com/propicks/active/",
                     f"{picks_filename}.html",
                 ]
                 subprocess.run(test5_cmd, cwd=repo_dir, timeout=60, check=False)

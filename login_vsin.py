@@ -187,8 +187,8 @@ def attempt_login(driver, email: str, password: str):
 def save_and_verify_cookies(driver):
     # Navigate to active propicks to ensure all domain cookies are set
     enforce_vsin_rate_limit(min_interval=10.0, caller="login_vsin.py (selenium)")
-    print("[vsin-login] Navigating to https://data.vsin.com/propicks/active/?...")
-    driver.get("https://data.vsin.com/propicks/active/?")
+    print("[vsin-login] Navigating to https://data.vsin.com/propicks/active/...")
+    driver.get("https://data.vsin.com/propicks/active/")
     time.sleep(4)
 
     raw_cookies = driver.get_cookies()
@@ -227,7 +227,7 @@ def save_and_verify_cookies(driver):
     }
     enforce_vsin_rate_limit(min_interval=10.0, caller="login_vsin.py (requests)")
     print("[vsin-login] Testing HTTP requests fast path with saved cookies...")
-    res = requests.get("https://data.vsin.com/propicks/active/?", cookies=cookie_dict, headers=headers, timeout=15)
+    res = requests.get("https://data.vsin.com/propicks/active/", cookies=cookie_dict, headers=headers, timeout=15)
     print(f"[vsin-login] HTTP Response Status: {res.status_code} ({len(res.content):,} bytes)")
 
     has_table = "<table" in res.text.lower() or "vsinexpertid=" in res.text.lower() or "sp-table" in res.text.lower()

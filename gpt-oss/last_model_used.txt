@@ -1,1 +1,1 @@
-GPT-OSS 120B (Medium)
+gemini-4-argon-high
