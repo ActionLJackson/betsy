@@ -138,7 +138,7 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
     for mid, vsingameid, sport, pick_text, prop, sd_id, slack_ts, created_at in rows:
         created_date = created_at.strftime("%Y-%m-%d") if created_at else None
         ref_date = target_date if (target_date and created_date and abs((dt.date.fromisoformat(target_date[:10]) - dt.date.fromisoformat(created_date)).days) <= 1) else (created_date or target_date)
-        if not sd_id or sd_id == 0:
+        if not sd_id or sd_id <= 0:
             new_sd_id = resolve_game_link(cur, (sport or "NBA").upper(), pick_text, target_date=ref_date)
             if new_sd_id and new_sd_id > 0:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (new_sd_id, mid))
@@ -192,9 +192,13 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
     """
     from splits_helper import CONTEXT_COLUMNS, row_to_context
 
-    effective_date = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
-    date_filter_sql = "AND d.date::date = %s::date"
-    params: list = [effective_date]
+    if target_date:
+        date_filter_sql = "AND d.date::date = %s::date"
+        params: list = [target_date]
+    else:
+        today_str = dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+        date_filter_sql = "AND (d.date::date >= %s::date OR p.created_at >= NOW() - INTERVAL '36 hours')"
+        params = [today_str]
     if sport:
         date_filter_sql += " AND UPPER(p.sport) = %s"
         params.append(sport.upper().strip())
@@ -1366,24 +1370,27 @@ def run_chao_monitor(
 
     if by_thread:
         primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
-        thread_summary_msg = format_ranked_summary_message(
-            picks,
-            date_label=date_label,
-            for_betsy_channel=False,
-        )
         for th_ts in sorted(by_thread.keys(), key=float):
+            th_picks = by_thread[th_ts]
+            th_mids = sorted(int(p["mid"]) for p in th_picks if p.get("mid") is not None)
+            th_dates = sorted({str((p.get("game") or {}).get("date") or "")[:10] for p in th_picks if (p.get("game") or {}).get("date")})
+            th_date_label = "/".join(d for d in th_dates if d) or date_label
+            thread_summary_msg = format_ranked_summary_message(
+                th_picks,
+                date_label=th_date_label,
+                for_betsy_channel=False,
+            )
             existing_th_entry = state["thread_summaries"].get(th_ts)
             if not isinstance(existing_th_entry, dict):
                 existing_th_entry = {}
             existing_th_summary_ts = existing_th_entry.get("summary_ts")
             prev_th_mids = sorted(int(m) for m in (existing_th_entry.get("mids") or []))
-            th_mids_changed = bool(prev_th_mids != current_mids)
+            th_mids_changed = bool(prev_th_mids != th_mids)
 
             if not betsy_only and (
                 force_post
-                or reanalyzed_any
                 or th_ts not in state["thread_summaries"]
-                or newly_alerted_threads
+                or th_ts in newly_alerted_threads
                 or th_mids_changed
             ):
                 action_verb = "Editing" if existing_th_summary_ts else "Posting"
@@ -1403,7 +1410,7 @@ def run_chao_monitor(
                         "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
                         "summary_ts": final_th_ts,
                         "permalink": plink,
-                        "mids": current_mids,
+                        "mids": th_mids,
                     }
                     save_state(state)
 
@@ -1422,14 +1429,20 @@ def run_chao_monitor(
             default_summary_permalink = build_slack_permalink(SICSCORE_CHANNEL_ID, primary_ts, primary_ts)
 
     # Also post or edit the trimmed succinct slate summary with _read more_ links in #betsy channel
+    betsy_picks = (
+        picks
+        if target_date
+        else ([p for p in picks if str((p.get("game") or {}).get("date") or "")[:10] >= date_label] or picks)
+    )
+    betsy_mids = sorted(int(p["mid"]) for p in betsy_picks if p.get("mid") is not None)
     existing_betsy_entry = state["betsy_summaries"].get(date_label)
     if not isinstance(existing_betsy_entry, dict):
         existing_betsy_entry = {}
     existing_betsy_ts = existing_betsy_entry.get("ts")
     prev_betsy_mids = sorted(int(m) for m in (existing_betsy_entry.get("mids") or []))
-    betsy_mids_changed = bool(prev_betsy_mids != current_mids)
+    betsy_mids_changed = bool(prev_betsy_mids != betsy_mids)
 
-    if (
+    if betsy_picks and (
         betsy_only
         or force_post
         or reanalyzed_any
@@ -1438,7 +1451,7 @@ def run_chao_monitor(
         or betsy_mids_changed
     ):
         betsy_summary_msg = format_ranked_summary_message(
-            picks,
+            betsy_picks,
             date_label=date_label,
             for_betsy_channel=True,
             thread_summary_permalinks=thread_summary_permalinks,
@@ -1447,7 +1460,7 @@ def run_chao_monitor(
         if existing_betsy_ts:
             print(
                 f"\n✏️ [monitor_chao] Editing existing 'Dr. Chao & Betsy's best bets of the day' "
-                f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(picks)} ranked pick(s)..."
+                f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(betsy_picks)} ranked pick(s)..."
             )
         else:
             print(
@@ -1466,7 +1479,7 @@ def run_chao_monitor(
             state["betsy_summaries"][date_label] = {
                 "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
                 "ts": betsy_ts or existing_betsy_ts,
-                "mids": current_mids,
+                "mids": betsy_mids,
             }
             save_state(state)
 
