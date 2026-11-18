@@ -422,7 +422,7 @@ def bootstrap_tabs(
             print("🛑 [tab-bootstrap] VSiN CAPTCHA tripwire tripped; stopping Step 1 immediately.")
             break
         handle = main_tabs_by_source.get(source)
-        default_main_url = f"https://data.vsin.com/betting-splits/?source={source}"
+        default_main_url = f"https://data.vsin.com/betting-splits/?source={source}&view=updated"
         try:
             if not handle:
                 if dry_run:
@@ -508,149 +508,151 @@ def bootstrap_tabs(
             continue
 
     # -------------------------------------------------------------------------
-    # Step 3 & Step 4: Check view=all for DK and CIRCA ("Other Leagues", "Soccer", "Tennis")
+    # Step 3 & Step 4: Commented out view=all ("Other Leagues", "Soccer", "Tennis")
+    # per user request — only bootstrap and download the DK and CIRCA view=updated tabs for now.
     # -------------------------------------------------------------------------
-    for source in ("DK", "CIRCA"):
-        picker_url = f"https://data.vsin.com/betting-splits/?source={source}&view=all"
-        src_prefix = source.lower()
-        picker_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.other")
+    if False:
+        for source in ("DK", "CIRCA"):
+            picker_url = f"https://data.vsin.com/betting-splits/?source={source}&view=all"
+            src_prefix = source.lower()
+            picker_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.other")
 
-        pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
+            pace_sleep(sleep_min, sleep_max, f"fetching {source} view=all picker")
 
-        print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
-        picker_html = ""
-        worker_tab_opened = False
-        if is_vsin_captcha_tripped():
-            print(f"🛑 [tab-bootstrap] VSiN CAPTCHA tripwire tripped; skipping {source} other leagues.")
-            break
-        try:
-            driver.switch_to.new_window("tab")
-            worker_tab_opened = True
-            driver.get(picker_url)
-            wait_for_vsin_dom(driver)
-            request_count += 1
-            picker_html = driver.page_source or ""
+            print(f"\n🔎 [Step 3 - {source}] Opening single worker tab for picker & other leagues: {picker_url}", flush=True)
+            picker_html = ""
+            worker_tab_opened = False
+            if is_vsin_captcha_tripped():
+                print(f"🛑 [tab-bootstrap] VSiN CAPTCHA tripwire tripped; skipping {source} other leagues.")
+                break
+            try:
+                driver.switch_to.new_window("tab")
+                worker_tab_opened = True
+                driver.get(picker_url)
+                wait_for_vsin_dom(driver)
+                request_count += 1
+                picker_html = driver.page_source or ""
 
-            if not picker_html:
-                print(f"  ⚠️ Empty DOM from {picker_url}, skipping {source} other leagues.")
-                continue
-
-            save_html_snapshots(
-                picker_html,
-                gz_path=picker_base + ".html.gz",
-                html_path=picker_base + ".html",
-                dry_run=dry_run,
-            )
-
-            picker_soup = BeautifulSoup(picker_html, "html.parser")
-            leagues = extract_other_leagues_from_picker(
-                picker_soup, default_source=source, allowed_sections=allowed_sections
-            )
-            print(
-                f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
-                f"'Main Sports', 'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
-            )
-
-            for idx, lg in enumerate(leagues, 1):
-                if is_vsin_captcha_tripped():
-                    print("    🛑 [tab-bootstrap] VSiN CAPTCHA tripwire active; halting league seeding loop immediately.")
-                    break
-                sport_code = lg["sport"]
-                league_id = lg["league"]
-                target_url = lg["url"]
-                card_games = lg["games"]
-                section_name = lg["section"]
-                league_key = (source, sport_code, league_id)
-
-                if league_key in processed_leagues:
+                if not picker_html:
+                    print(f"  ⚠️ Empty DOM from {picker_url}, skipping {source} other leagues.")
                     continue
 
-                if section_name.lower() == "main sports":
-                    already_on_main = main_tab_sport_counts.get(source, {}).get(sport_code.upper(), 0)
-                    if card_games <= already_on_main:
+                save_html_snapshots(
+                    picker_html,
+                    gz_path=picker_base + ".html.gz",
+                    html_path=picker_base + ".html",
+                    dry_run=dry_run,
+                )
+
+                picker_soup = BeautifulSoup(picker_html, "html.parser")
+                leagues = extract_other_leagues_from_picker(
+                    picker_soup, default_source=source, allowed_sections=allowed_sections
+                )
+                print(
+                    f"📋 [{source} view=all] Found {len(leagues)} active league link(s) across "
+                    f"'Main Sports', 'Other Leagues', 'Soccer', and 'Tennis' to seed dk_id / circa_id."
+                )
+
+                for idx, lg in enumerate(leagues, 1):
+                    if is_vsin_captcha_tripped():
+                        print("    🛑 [tab-bootstrap] VSiN CAPTCHA tripwire active; halting league seeding loop immediately.")
+                        break
+                    sport_code = lg["sport"]
+                    league_id = lg["league"]
+                    target_url = lg["url"]
+                    card_games = lg["games"]
+                    section_name = lg["section"]
+                    league_key = (source, sport_code, league_id)
+
+                    if league_key in processed_leagues:
+                        continue
+
+                    if section_name.lower() == "main sports":
+                        already_on_main = main_tab_sport_counts.get(source, {}).get(sport_code.upper(), 0)
+                        if card_games <= already_on_main:
+                            print(
+                                f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [Main Sports] {sport_code}: "
+                                f"all {card_games} game(s) already covered on permanent main tab ({already_on_main}).",
+                                flush=True,
+                            )
+                            processed_leagues.add(league_key)
+                            continue
+
+                    league_label = f"{sport_code}.{league_id}" if league_id else sport_code
+                    league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
+                    league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
+                    league_gz_path = league_base + ".html.gz"
+                    if (
+                        os.environ.get("BOOTSTRAP_OVERWRITE_LEAGUES", "0") not in ("1", "true", "yes")
+                        and os.path.isfile(league_gz_path)
+                        and os.path.getsize(league_gz_path) > 100
+                    ):
                         print(
-                            f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [Main Sports] {sport_code}: "
-                            f"all {card_games} game(s) already covered on permanent main tab ({already_on_main}).",
+                            f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [{section_name}] {sport_code} "
+                            f"(league={league_id or 'all'}): already seeded today ({os.path.basename(league_gz_path)}).",
                             flush=True,
                         )
                         processed_leagues.add(league_key)
                         continue
 
-                league_label = f"{sport_code}.{league_id}" if league_id else sport_code
-                league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
-                league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
-                league_gz_path = league_base + ".html.gz"
-                if (
-                    os.environ.get("BOOTSTRAP_OVERWRITE_LEAGUES", "0") not in ("1", "true", "yes")
-                    and os.path.isfile(league_gz_path)
-                    and os.path.getsize(league_gz_path) > 100
-                ):
+                    pace_sleep(sleep_min, sleep_max, f"{source} {league_label} [{idx}/{len(leagues)}]")
                     print(
-                        f"\n  ⏭️ [{idx}/{len(leagues)}] Skipping {source} [{section_name}] {sport_code} "
-                        f"(league={league_id or 'all'}): already seeded today ({os.path.basename(league_gz_path)}).",
+                        f"\n  [{idx}/{len(leagues)}] Seeding {source} [{section_name}] {sport_code} "
+                        f"(league={league_id or 'all'}, card_total={card_games}): {target_url}",
                         flush=True,
                     )
+
+                    tab_html = ""
+                    try:
+                        driver.get(target_url)
+                        wait_for_vsin_dom(driver)
+                        request_count += 1
+                        tab_html = driver.page_source or ""
+                    except VsinCaptchaDetectedError:
+                        print(f"    🛑 CAPTCHA detected on {target_url}; stopping all further VSiN requests immediately!", flush=True)
+                        break
+                    except Exception as exc:
+                        print(f"    ⚠️ Error loading {target_url}: {exc}", flush=True)
+                        continue
+
                     processed_leagues.add(league_key)
-                    continue
+                    today_games = 0
+                    dates_summary = {}
 
-                pace_sleep(sleep_min, sleep_max, f"{source} {league_label} [{idx}/{len(leagues)}]")
-                print(
-                    f"\n  [{idx}/{len(leagues)}] Seeding {source} [{section_name}] {sport_code} "
-                    f"(league={league_id or 'all'}, card_total={card_games}): {target_url}",
-                    flush=True,
-                )
+                    if tab_html and ("sp-table-wrap" in tab_html or "<table" in tab_html.lower()):
+                        league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
+                        league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
+                        sport_tag = "ufc" if sport_code in ("UFC", "MMA") else (
+                            f"{sport_code.lower()}.{league_id}" if league_id else sport_code.lower()
+                        )
+                        save_html_snapshots(
+                            tab_html,
+                            gz_path=league_base + ".html.gz",
+                            html_path=league_base + ".html",
+                            todays_path=todays_splits_dir / f"{src_prefix}.{sport_tag}.html",
+                            dry_run=dry_run,
+                        )
 
-                tab_html = ""
-                try:
-                    driver.get(target_url)
-                    wait_for_vsin_dom(driver)
-                    request_count += 1
-                    tab_html = driver.page_source or ""
-                except VsinCaptchaDetectedError:
-                    print(f"    🛑 CAPTCHA detected on {target_url}; stopping all further VSiN requests immediately!", flush=True)
-                    break
-                except Exception as exc:
-                    print(f"    ⚠️ Error loading {target_url}: {exc}", flush=True)
-                    continue
+                        league_soup = BeautifulSoup(tab_html, "html.parser")
+                        stats = parse_tab_splits(league_soup, source, cur, dry_run=dry_run, quiet=quiet)
+                        total_inserted_dk += stats["inserted_dk"]
+                        total_updated_dk += stats["updated_dk"]
+                        total_updated_circa += stats["updated_circa"]
+                        dates_summary = stats.get("games_by_date", {})
+                        today_games = dates_summary.get(today_str, 0)
+                    else:
+                        print(f"    ⚠️ No betting splits table found on {target_url}")
 
-                processed_leagues.add(league_key)
-                today_games = 0
-                dates_summary = {}
-
-                if tab_html and ("sp-table-wrap" in tab_html or "<table" in tab_html.lower()):
-                    league_suffix = f"{sport_code}.{league_id}" if league_id else sport_code
-                    league_base = os.path.join(output_dir, f"{src_prefix}-{today_str}.{league_suffix}")
-                    sport_tag = "ufc" if sport_code in ("UFC", "MMA") else (
-                        f"{sport_code.lower()}.{league_id}" if league_id else sport_code.lower()
+                    print(
+                        f"    ✅ [SEEDED] {source} {sport_code} (league={league_id}): "
+                        f"{today_games} games today ({today_str}), all dates={dates_summary}."
                     )
-                    save_html_snapshots(
-                        tab_html,
-                        gz_path=league_base + ".html.gz",
-                        html_path=league_base + ".html",
-                        todays_path=todays_splits_dir / f"{src_prefix}.{sport_tag}.html",
-                        dry_run=dry_run,
-                    )
-
-                    league_soup = BeautifulSoup(tab_html, "html.parser")
-                    stats = parse_tab_splits(league_soup, source, cur, dry_run=dry_run, quiet=quiet)
-                    total_inserted_dk += stats["inserted_dk"]
-                    total_updated_dk += stats["updated_dk"]
-                    total_updated_circa += stats["updated_circa"]
-                    dates_summary = stats.get("games_by_date", {})
-                    today_games = dates_summary.get(today_str, 0)
-                else:
-                    print(f"    ⚠️ No betting splits table found on {target_url}")
-
-                print(
-                    f"    ✅ [SEEDED] {source} {sport_code} (league={league_id}): "
-                    f"{today_games} games today ({today_str}), all dates={dates_summary}."
-                )
-                tabs_closed.append(target_url)
-        except Exception as exc:
-            print(f"  ⚠️ Error in {source} other-leagues seeding loop: {exc}", flush=True)
-        finally:
-            if worker_tab_opened:
-                safe_close_current_tab(driver, protected_handles)
+                    tabs_closed.append(target_url)
+            except Exception as exc:
+                print(f"  ⚠️ Error in {source} other-leagues seeding loop: {exc}", flush=True)
+            finally:
+                if worker_tab_opened:
+                    safe_close_current_tab(driver, protected_handles)
 
     # Focus back on a main tab before disconnecting WebDriver
     try:
