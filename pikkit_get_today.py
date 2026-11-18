@@ -445,45 +445,9 @@ def enrich_db_with_event(db_cur, event_id: str, event_data: dict, translations=N
 
             print(f"   ↳ [DB] Enriched DK Game ID {matched_id}: {m_away} @ {m_home} (pk_id {event_id}){final_str}{vol_str}{lm_str}")
             return True
-        elif upsert or is_nba_preseason(parsed):
-            nba_pre = is_nba_preseason(parsed)
-            if nba_pre or (parsed.get("sport") or "").upper() in ("NBA", "NFL", "WNBA", "NHL"):
-                apply_board_team_nicknames(parsed, event_data)
-            tag = "DB NBA PRESEASON INSERT" if (nba_pre and not upsert) else "DB UPSERT"
-            if not parsed.get("game_date"):
-                print(f"   ↳ [DB] Cannot upsert game without valid date: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
-                return False
-
-            if db_dry_run:
-                print(f"   ↳ [DB DRY RUN] ({tag}) Would insert game: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}, date: {parsed.get('game_date')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
-                return True
-
-            db_cur.execute(INSERT_PIKKIT_UPSERT_SQL, parsed)
-            res = db_cur.fetchone()
-            upserted_id = res[0] if res else None
-            if upserted_id:
-                try:
-                    from pikkit_props_store import upsert_pikkit_event_props
-                    upsert_pikkit_event_props(
-                        db_cur,
-                        event_data,
-                        sports_data_id=upserted_id,
-                        sport=parsed.get("sport"),
-                        game_date=parsed.get("game_date"),
-                        away_team=parsed.get("away_team"),
-                        home_team=parsed.get("home_team"),
-                    )
-                except Exception as prop_exc:
-                    print(f"   ↳ [DB Prop Store Warning]: {prop_exc}", file=sys.stderr)
-            if upserted_id and is_final and h_score is not None and a_score is not None:
-                try:
-                    db_cur.execute("SELECT grade_sports_data_game(%s)", (upserted_id,))
-                except Exception:
-                    pass
-            print(f"   ↳ [{tag}] Upserted Game ID {upserted_id}: {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')}) (pk_id {event_id}){final_str}{vol_str}{lm_str}")
-            return True
         else:
-            print(f"   ↳ [DB] No matching game found in sports.data for {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
+            # Strictly UPDATE-only: Pikkit is never allowed to INSERT games into sports.data (ONLY DK seeds games).
+            print(f"   ↳ [DB] Skipping insert (DK-only seeding rule) — no matching DK game in sports.data for {parsed.get('away_team')} @ {parsed.get('home_team')} ({parsed.get('sport')})")
     except Exception as db_err:
         print(f"   ↳ [DB Error]: {db_err}", file=sys.stderr)
     return False

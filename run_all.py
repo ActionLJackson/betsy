@@ -183,7 +183,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                     just_bootstrapped_dk_circa = True
         pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
         if dk_circa_skipped:
-            pk_today_cmd.extend(["--upsert", "--refresh-list"])
+            pk_today_cmd.append("--refresh-list")
         startup_tasks.append({
             "name": "Pikkit Import Today",
             "cmd": pk_today_cmd,
@@ -322,25 +322,23 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Daily CBB Nugget Agent failed to execute: {e}\n")
     elif dk_circa_skipped:
-        # When DraftKings & Circa browser scraping is skipped or paused (e.g. VSiN CAPTCHA guard
-        # or SKIP_DK_CIRCA_SCRAPING=1), run pikkit_get_today.py --upsert --refresh-list periodically
-        # (at most once per hour) so today's games stay seeded and linked for SBD, PlayerProps, and Pikkit.
+        # NOTE: Pikkit is strictly UPDATE-only (Golden Ingestion Rule: ONLY DK inserts games into sports.data).
         upsert_marker = "/tmp/betsy_pikkit_today_upsert_ts.txt"
-        should_run_pk_upsert = True
+        should_run_pk_refresh = True
         try:
             if os.path.exists(upsert_marker):
                 with open(upsert_marker, "r", encoding="utf-8") as mf:
                     last_ts = float(mf.read().strip() or "0")
                 if (time.time() - last_ts) < 3600:
-                    should_run_pk_upsert = False
+                    should_run_pk_refresh = False
         except Exception:
-            should_run_pk_upsert = True
+            should_run_pk_refresh = True
 
         pk_today_script = os.path.join(repo_dir, "pikkit_get_today.py")
-        if should_run_pk_upsert and os.path.isfile(pk_today_script):
+        if should_run_pk_refresh and os.path.isfile(pk_today_script):
             pk_today_log = os.path.join(repo_dir, "pikkit_get_today.log")
-            print("🔄 [DK/Circa Skipped Fallback] Running periodic Pikkit Today import & upsert (--upsert --refresh-list)...")
-            pk_today_cmd = [sys.executable, "-u", pk_today_script, "--upsert", "--refresh-list"]
+            print("🔄 [DK/Circa Skipped] Running periodic Pikkit Today UPDATE-only refresh (--refresh-list, no inserts)...")
+            pk_today_cmd = [sys.executable, "-u", pk_today_script, "--refresh-list"]
             if dry_run:
                 pk_today_cmd.append("--dry-run")
             try:
@@ -356,9 +354,9 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                     )
                 with open(upsert_marker, "w", encoding="utf-8") as mf:
                     mf.write(str(time.time()))
-                print(f"✅ Periodic Pikkit Today upsert finished (logged to {os.path.basename(pk_today_log)}).\n")
+                print(f"✅ Periodic Pikkit Today UPDATE-only refresh finished (logged to {os.path.basename(pk_today_log)}).\n")
             except Exception as e:
-                print(f"⚠️ Warning: Periodic Pikkit Today upsert failed: {e}\n")
+                print(f"⚠️ Warning: Periodic Pikkit Today refresh failed: {e}\n")
 
     # Targeted Pre-Kickoff Pikkit Backfill:
     # If any upcoming major sports games in the next 4 hours lack pk_id (e.g. FCS college football,
