@@ -1,11 +1,11 @@
-{
+\{
     "sharedBrowserContext": true,
     "browser": {
         "browserName": "chromium",
         "userDataDir": "/tmp/chrome-profile",
         "launchOptions": {
             "executablePath": "/usr/bin/google-chrome-stable",
-            "headless": true,
+            "headless": false,
             "args": [
                 "--profile-directory=Default",
                 "--no-first-run",
