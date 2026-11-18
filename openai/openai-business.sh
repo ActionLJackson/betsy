@@ -187,7 +187,7 @@ with lock_path.open("a+", encoding="utf-8") as lf:
                 os.environ["AGY_BIN"],
                 "--print",
                 os.environ["COMBINED_PROMPT"],
-                f"--model={os.environ[\"OPENAI_BACKUP_MODEL\"]}",
+                "--model=" + os.environ["OPENAI_BACKUP_MODEL"],
                 "--print-timeout=5m0s",
                 "--dangerously-skip-permissions",
             ],

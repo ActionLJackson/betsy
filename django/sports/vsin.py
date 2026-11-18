@@ -316,6 +316,144 @@ def parse_vsin_single_row(cells):
     }
 
 
+def _resolve_group_header_date(header_text):
+    """Parse VSiN group header like 'Wednesday, November 18' into 'YYYY-MM-DD'."""
+    if not header_text:
+        return ""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    m = re.search(
+        r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:,\s*(\d{4}))?\b",
+        header_text,
+        re.IGNORECASE,
+    )
+    if not m:
+        return ""
+    month_name, day_str, year_str = m.group(1), m.group(2), m.group(3)
+    now_et = datetime.now(ZoneInfo("America/New_York")).date()
+    year = int(year_str) if year_str else now_et.year
+    try:
+        dt_val = datetime.strptime(f"{month_name} {int(day_str)} {year}", "%B %d %Y").date()
+        if not year_str:
+            if (dt_val - now_et).days < -180:
+                dt_val = dt_val.replace(year=year + 1)
+            elif (dt_val - now_et).days > 180:
+                dt_val = dt_val.replace(year=year - 1)
+        return dt_val.strftime("%Y-%m-%d")
+    except ValueError:
+        return ""
+
+
+def parse_vsin_picks_html(html_content, limit=500):
+    """
+    Parses VSiN's card-based ProPicks HTML layout (.vst-main .pp-cgroup / div.pp-pcard).
+    Excludes duplicate sidebar rail cards (.pp-rail).
+    """
+    if not html_content or "pp-pcard" not in html_content:
+        return []
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return []
+
+    soup = BeautifulSoup(html_content, "html.parser")
+    groups = soup.select(".vst-main .pp-cgroup")
+    card_containers = []
+    if groups:
+        for grp in groups:
+            strings = list(grp.stripped_strings)
+            grp_date = _resolve_group_header_date(strings[0] if strings else "")
+            for card in grp.select("div.pp-pcard"):
+                card_containers.append((grp_date, card))
+    else:
+        for card in soup.select("div.pp-pcard"):
+            if card.find_parent(class_="pp-rail"):
+                continue
+            card_containers.append(("", card))
+
+    rows = []
+    for grp_date, card in card_containers:
+        sport_el = card.select_one(".pp-sportchip")
+        day_el = card.select_one(".day")
+        score_el = card.select_one(".score")
+        res_el = card.select_one(".res")
+        book_el = card.select_one(".pp-bookchip")
+        ago_el = card.select_one(".ago")
+        ex_el = card.select_one("a.ex")
+        show_el = card.select_one(".who small")
+        pick_el = card.select_one("a.pick")
+
+        expert_name = normalize_spaces(ex_el.get_text()) if ex_el else ""
+        pick_text = normalize_spaces(pick_el.get_text()) if pick_el else ""
+        if not expert_name or not pick_text:
+            continue
+
+        sport = normalize_spaces(sport_el.get_text()).upper() if sport_el else (card.get("data-sport") or "").upper()
+        href = card.get("data-href") or (pick_el.get("href") if pick_el else "") or ""
+        m_gid = GAME_ID_RE.search(href)
+        vsingameid = m_gid.group(1) if m_gid else ""
+
+        event_date = ""
+        if len(vsingameid) >= 8 and vsingameid[:8].isdigit():
+            event_date = f"{vsingameid[:4]}-{vsingameid[4:6]}-{vsingameid[6:8]}"
+        elif grp_date:
+            event_date = grp_date
+
+        day_txt = normalize_spaces(day_el.get_text()) if day_el else ""
+        m_time = EVENT_TIME_RE.search(day_txt)
+        event_time = m_time.group(1).upper() if m_time else ""
+
+        result_score = ""
+        if score_el:
+            raw_sc = normalize_spaces(score_el.get_text())
+            if raw_sc and raw_sc not in ("–", "-", "—", "â€“"):
+                result_score = re.sub(r"\s*-\s*", "-", raw_sc)
+
+        result_label = ""
+        if res_el:
+            res_classes = [c.lower() for c in (res_el.get("class") or [])]
+            res_txt = normalize_spaces(res_el.get_text()).upper()
+            if "win" in res_classes or res_txt == "WIN":
+                result_label = "WIN"
+            elif "loss" in res_classes or res_txt == "LOSS":
+                result_label = "LOSS"
+            elif "push" in res_classes or res_txt == "PUSH":
+                result_label = "PUSH"
+            elif res_txt in ("CAN", "CANCELLED"):
+                result_label = res_txt
+
+        book = normalize_spaces(book_el.get_text()).upper() if book_el else ""
+        posted_at = normalize_spaces(ago_el.get_text()) if ago_el else ""
+        show_name = normalize_spaces(show_el.get_text()) if show_el else ""
+        fam = (card.get("data-fam") or "").strip().lower()
+        is_prop = is_prop_pick(pick_text, is_prop_flag=(fam == "prop"))
+
+        rows.append(
+            {
+                "mid": pick_mid(vsingameid, expert_name, pick_text),
+                "sport": sport,
+                "expert_name": expert_name,
+                "show_name": show_name,
+                "posted_at": posted_at,
+                "book": book,
+                "is_prop": is_prop,
+                "result_label": result_label,
+                "result_class": result_class(result_label),
+                "result_score": result_score,
+                "event_date": event_date,
+                "event_time": event_time,
+                "vsingameid": vsingameid,
+                "pick_text": pick_text,
+                "db_backed": False,
+                "source": "HTML",
+            }
+        )
+        if len(rows) >= limit:
+            break
+    return rows
+
+
 def parse_vsin_picks_markdown(content, limit=500):
     rows = []
     lines = [line for line in content.splitlines() if line.strip().startswith("|")]
@@ -352,6 +490,74 @@ def parse_vsin_picks_markdown(content, limit=500):
                     break
                 continue
         index += 1
+
+    if rows:
+        return rows
+
+    # Card-based VSiN markdown fallback (non-pipe lines before 'Hot Experts' / 'Just Posted')
+    current_group_date = ""
+    for raw_line in content.splitlines():
+        sline = raw_line.strip()
+        if not sline:
+            continue
+        if sline.startswith("Hot Experts") or sline.startswith("Just Posted"):
+            break
+        hdr_date = _resolve_group_header_date(sline)
+        if hdr_date and "vsinexpertid=" not in sline:
+            current_group_date = hdr_date
+            continue
+        if "vsinexpertid=" not in sline or "/propicks/sport/" not in sline:
+            continue
+        links = extract_markdown_links(sline)
+        if len(links) < 3:
+            continue
+        sport = normalize_spaces(strip_markdown_links(links[0][2])).upper()
+        ex_link = next((lk for lk in links if "vsinexpertid=" in lk[3]), None)
+        pick_link = links[-1]
+        if not ex_link or pick_link == ex_link:
+            continue
+        expert_name = normalize_spaces(strip_markdown_links(ex_link[2]).replace("**", ""))
+        pick_text = normalize_spaces(strip_markdown_links(pick_link[2]))
+        if not expert_name or not pick_text:
+            continue
+        m_gid = GAME_ID_RE.search(pick_link[3])
+        vsingameid = m_gid.group(1) if m_gid else ""
+        event_date = (
+            f"{vsingameid[:4]}-{vsingameid[4:6]}-{vsingameid[6:8]}"
+            if len(vsingameid) >= 8 and vsingameid[:8].isdigit()
+            else current_group_date
+        )
+        meta_between = normalize_spaces(sline[links[0][1] : ex_link[0]])
+        m_time = EVENT_TIME_RE.search(meta_between)
+        event_time = m_time.group(1).upper() if m_time else ""
+        result_label = ""
+        m_res = re.search(r"\b(WIN|LOSS|PUSH)\b", meta_between)
+        if m_res:
+            result_label = m_res.group(1).upper()
+        show_name = normalize_spaces(strip_markdown_links(sline[ex_link[1] : pick_link[0]]))
+        is_prop = is_prop_pick(pick_text, is_prop_flag=False)
+        rows.append(
+            {
+                "mid": pick_mid(vsingameid, expert_name, pick_text),
+                "sport": sport,
+                "expert_name": expert_name,
+                "show_name": show_name,
+                "posted_at": "",
+                "book": "",
+                "is_prop": is_prop,
+                "result_label": result_label,
+                "result_class": result_class(result_label),
+                "result_score": "",
+                "event_date": event_date,
+                "event_time": event_time,
+                "vsingameid": vsingameid,
+                "pick_text": pick_text,
+                "db_backed": False,
+                "source": "Markdown",
+            }
+        )
+        if len(rows) >= limit:
+            break
     return rows
 
 
@@ -396,6 +602,14 @@ def load_vsin_markdown_stream(limit=500):
                 print(f"[vsin] Decompressed {gz_path} -> {html_path}")
             except Exception as exc:
                 print(f"[vsin] Error decompressing gz: {exc}")
+
+    if html_path.exists() and html_path.stat().st_size > 0:
+        try:
+            html_rows = parse_vsin_picks_html(html_path.read_text(encoding="utf-8", errors="replace"), limit=limit)
+            if html_rows:
+                return html_rows, str(html_path), ""
+        except Exception as exc:
+            print(f"[vsin] HTML card parse warning: {exc}")
 
     should_convert = False
     if not md_path.exists() or md_path.stat().st_size == 0:
