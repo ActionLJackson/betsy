@@ -204,12 +204,66 @@ def clear_stale_chrome_locks(profile_dir="/tmp/chrome-profile"):
                     pass
 
 
+def _is_web_replica_browser_disabled() -> bool:
+    """Returns True on web-only replica nodes (DISABLE_VSIN_BACKGROUND_CRON=1) where Mac Studio handles all Playwright scraping."""
+    if str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
+        return True
+    for fname in (".env.local", ".env"):
+        fpath = os.path.join(REPO_DIR, fname)
+        if os.path.isfile(fpath):
+            try:
+                with open(fpath, "r", encoding="utf-8", errors="ignore") as fh:
+                    for raw_ln in fh:
+                        ln = raw_ln.strip()
+                        if ln in ("DISABLE_VSIN_BACKGROUND_CRON=1", "DISABLE_VSIN_BACKGROUND_CRON=true"):
+                            return True
+            except Exception:
+                pass
+    return False
+
+
 def check_and_restore_chrome(port=8932, auto_restore=False, dry_run=False):
     """
     Checks whether the Playwright MCP browser server is reachable on port 8932, 8931, or 8933.
-    If down and auto_restore=True, launches Betsy's local Playwright MCP on port 8933 and
-    signals the laptop to restart playwright.sh.
+    On web-only replica nodes (DISABLE_VSIN_BACKGROUND_CRON=1), skips local browser restoration
+    and ensures no stray local Playwright/Firefox/Chrome processes consume RAM.
     """
+    if sys.platform != "darwin" and _is_web_replica_browser_disabled():
+        if not dry_run:
+            for pat in ("playwright-mcp", "mcp-config-linux", "/ms-playwright/firefox", "/tmp/firefox-profile", "/tmp/chrome-profile"):
+                subprocess.run(["pkill", "-f", pat], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=False)
+        return {
+            "running": False,
+            "intentionally_paused": True,
+            "port": 8933,
+            "browser": None,
+            "local_8933_running": False,
+            "restored": False,
+            "error": "Disabled on web replica — Mac Studio runs Playwright",
+        }
+
+    if sys.platform == "darwin":
+        try:
+            from playwright_mcp_driver import get_playwright_cluster_health
+            health = get_playwright_cluster_health(timeout=2.5)
+            up_ports = sorted(p for p, ok in health.items() if ok)
+            down_ports = sorted(p for p, ok in health.items() if not ok)
+            if up_ports:
+                label = f"Metal-GPU Playwright Cluster ({len(up_ports)}/{len(health)} up: {up_ports}"
+                if down_ports:
+                    label += f", healing: {down_ports}"
+                label += ")"
+                return {
+                    "running": True,
+                    "port": up_ports[0],
+                    "browser": label,
+                    "local_8933_running": False,
+                    "restored": False,
+                    "error": None,
+                }
+        except Exception:
+            pass
+
     responsive, browser = is_chrome_debugger_responsive(port=8932)
     if responsive:
         active_port = 8933 if "8933" in str(browser) else 8932
@@ -377,6 +431,8 @@ def get_postgres_metrics():
                 OR (state = 'idle in transaction' AND now() - xact_start > interval '60 seconds')
             )
               AND query NOT ILIKE '%pg_stat_activity%'
+              AND query NOT ILIKE 'START_REPLICATION%'
+              AND COALESCE(backend_type, 'client backend') = 'client backend'
             ORDER BY query_start ASC
             LIMIT 5;
         """)
@@ -614,9 +670,21 @@ def get_cron_and_log_metrics():
         else:
             data["logs"][log_name] = {"exists": False}
 
-    # 2. Check systemd services if systemctl is available
+    # 2. Check systemd services (Linux) or LaunchAgents (Mac Studio Primary)
     if shutil.which("systemctl"):
-        for svc in ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]:
+        is_web_replica = os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "").strip().lower() in ("1", "true", "yes")
+        if not is_web_replica:
+            for env_fn in (".env", ".env.local"):
+                ep = os.path.join(REPO_DIR, env_fn)
+                if os.path.isfile(ep):
+                    try:
+                        txt = open(ep, "r", encoding="utf-8", errors="ignore").read()
+                        if "DISABLE_VSIN_BACKGROUND_CRON=1" in txt:
+                            is_web_replica = True
+                    except Exception:
+                        pass
+        svc_list = ["betsy-web", "betsy-tunnel"] if is_web_replica else ["betsy-web", "betsy-autopull", "betsy-tunnel", "betsy-slack-listener"]
+        for svc in svc_list:
             try:
                 out = subprocess.check_output(
                     ["systemctl", "is-active", svc],
@@ -629,6 +697,18 @@ def get_cron_and_log_metrics():
                 data["services"][svc] = cpe.output.strip() or "failed"
             except Exception:
                 data["services"][svc] = "unknown"
+    elif sys.platform == "darwin" and shutil.which("launchctl"):
+        try:
+            l_out = subprocess.check_output(["launchctl", "list"], text=True, timeout=3)
+            for label in ("com.betsy.playwright", "com.betsy.web", "com.betsy.slack-listener", "com.betsy.db-tunnel"):
+                matched = [ln for ln in l_out.splitlines() if ln.endswith(f"\t{label}")]
+                if matched:
+                    pid_col = matched[0].split("\t")[0].strip()
+                    data["services"][label] = "active" if pid_col != "-" else "loaded"
+                else:
+                    data["services"][label] = "inactive"
+        except Exception:
+            pass
 
     # 3. Check journalctl for betsy-web failures in last 16m (covers full 15m vsin-cron cycle)
     if shutil.which("journalctl"):

@@ -2836,9 +2836,9 @@ def main():
 
     driver = None
     try:
-        driver = connect_playwright_mcp()
+        driver = connect_playwright_mcp(role="jd")
     except Exception as e:
-        print(f"⚠️ [monitor-jd] Could not connect to Playwright MCP on 8932/8931 ({e}); trying Chrome 9222 fallback...")
+        print(f"⚠️ [monitor-jd] Could not connect to Playwright MCP VSiN pool 8935/8932 ({e}); trying Chrome 9222 fallback...")
         try:
             from test5 import connect_selenium_chrome
             driver = connect_selenium_chrome("9222")

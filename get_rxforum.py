@@ -135,13 +135,13 @@ def main():
             print(f"⚠️ [rxforum] Unable to connect to database: {e}")
             return 1
 
-    # Connect to Headless WallSt Playwright MCP session on port 8931 (non-VSiN background scraper)
+    # Connect to Headless Playwright MCP pool (primary port 8936, failover 8937/8931)
     driver = None
     try:
         from playwright_mcp_driver import connect_headless_playwright_mcp
-        driver = connect_headless_playwright_mcp()
+        driver = connect_headless_playwright_mcp(role="rxforum")
     except Exception as e2:
-        print(f"⚠️ [rxforum] Unable to attach to Headless WallSt Playwright MCP on port 8931: {e2}")
+        print(f"⚠️ [rxforum] Unable to attach to Headless Playwright MCP pool (8936/8937/8931): {e2}")
         if c:
             c.close()
         if conn:

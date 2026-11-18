@@ -95,12 +95,13 @@ def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
         return 0
 
 
-def run_tasks_in_parallel(tasks, repo_dir, env):
+def run_tasks_in_parallel(tasks, repo_dir, env, default_timeout=240):
     processes = []
     print("Starting tasks in parallel asynchronously:")
     for task in tasks:
         log_path = os.path.join(repo_dir, task["log"])
-        print(f" - {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
+        timeout_sec = float(task.get("timeout", default_timeout))
+        print(f" - {task['name']} (timeout={int(timeout_sec)}s): {' '.join(task['cmd'])} -> Logging to {task['log']}")
         try:
             f = open(log_path, "w", encoding="utf-8")
             proc = subprocess.Popen(
@@ -110,25 +111,63 @@ def run_tasks_in_parallel(tasks, repo_dir, env):
                 cwd=repo_dir,
                 env=env,
             )
-            processes.append((task, proc, f))
+            processes.append((task, proc, f, time.monotonic(), timeout_sec))
         except Exception as e:
             print(f"Failed to start {task['name']}: {e}")
 
     active_processes = list(processes)
     while active_processes:
+        now_m = time.monotonic()
         for item in list(active_processes):
-            task, proc, f = item
+            task, proc, f, started_m, timeout_sec = item
             retcode = proc.poll()
             if retcode is not None:
-                print(f"Finished: {task['name']} (Exit Code: {retcode})")
-                f.close()
+                print(f"Finished: {task['name']} (Exit Code: {retcode}, {now_m - started_m:.1f}s)")
+                try:
+                    f.close()
+                except Exception:
+                    pass
+                active_processes.remove(item)
+            elif (now_m - started_m) > timeout_sec:
+                print(f"⚠️ Timed out: {task['name']} exceeded {int(timeout_sec)}s — terminating so alerts run on time.")
+                try:
+                    proc.kill()
+                    proc.wait(timeout=3)
+                except Exception:
+                    pass
+                try:
+                    f.write(f"\n[run_all] Terminated after exceeding {int(timeout_sec)}s timeout.\n")
+                    f.close()
+                except Exception:
+                    pass
                 active_processes.remove(item)
         time.sleep(0.5)
 
     print("Parallel task execution complete.")
 
 
-def start_background_task(task, repo_dir, env):
+def start_background_task(task, repo_dir, env, slug=None, max_age_sec=780):
+    if slug:
+        pid_file = f"/tmp/betsy_bg_{slug}.pid"
+        if os.path.isfile(pid_file):
+            try:
+                raw = open(pid_file, "r", encoding="utf-8").read().strip().split(":")
+                old_pid = int(raw[0])
+                old_ts = float(raw[1]) if len(raw) > 1 else os.path.getmtime(pid_file)
+                os.kill(old_pid, 0)
+                age = time.time() - old_ts
+                if age < max_age_sec:
+                    print(f" - [Async Background] {task['name']} already running (PID {old_pid}, age {age:.0f}s < {max_age_sec}s). Skipping duplicate spawn.")
+                    return None
+                else:
+                    print(f" - [Async Background] Killing stale {task['name']} (PID {old_pid}, age {age:.0f}s >= {max_age_sec}s)...")
+                    try:
+                        os.kill(old_pid, 9)
+                    except Exception:
+                        pass
+            except (ValueError, ProcessLookupError, OSError):
+                pass
+
     log_path = os.path.join(repo_dir, task["log"])
     print(f" - [Async Background] {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
     try:
@@ -140,6 +179,12 @@ def start_background_task(task, repo_dir, env):
             cwd=repo_dir,
             env=env,
         )
+        if slug:
+            try:
+                with open(f"/tmp/betsy_bg_{slug}.pid", "w", encoding="utf-8") as pf:
+                    pf.write(f"{proc.pid}:{time.time()}")
+            except Exception:
+                pass
         return {"task": task, "proc": proc, "file": f}
     except Exception as e:
         print(f"Failed to start background task {task['name']}: {e}")
@@ -469,8 +514,8 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                     "log": "get_rxforum.log",
                 }
                 print("\n⚡ Starting TheRx Forum monitor in background...")
-                entry = start_background_task(rxforum_task, repo_dir, env)
-                if bg_state is not None:
+                entry = start_background_task(rxforum_task, repo_dir, env, slug="rxforum", max_age_sec=300)
+                if bg_state is not None and entry is not None:
                     bg_state["rxforum"] = entry
 
     sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
@@ -548,25 +593,33 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     else:
         print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
 
+    # Run J.D. NHL and Dr. Chao AI pick pipelines asynchronously on their dedicated Playwright MCP pool servers
+    # (8935 for J.D., 8931 for Chao) with PID lock deduplication so multi-minute LLM pick scoring never blocks
+    # check_starting_soon_alerts.py from firing immediately after raw board splits refresh.
     jd_script = os.path.join(repo_dir, "monitor_jd.py")
     if os.path.exists(jd_script) and not skip_jd and not vsin_paused and not is_vsin_captcha_tripped():
-        primary_tasks.append({
+        jd_cmd = [sys.executable, "-u", jd_script]
+        if dry_run:
+            jd_cmd.append("--dry-run")
+        jd_task = {
             "name": "VSiN NHL Picks Monitor (J.D.)",
-            "cmd": [sys.executable, "-u", jd_script],
+            "cmd": jd_cmd,
             "log": "monitor_jd.log",
             "channel": "vsin-nhl-ai-sorted",
-        })
+        }
+        start_background_task(jd_task, repo_dir, env, slug="monitor_jd", max_age_sec=780)
 
     chao_script = os.path.join(repo_dir, "monitor_chao.py")
     if os.path.exists(chao_script):
         chao_cmd = [sys.executable, "-u", chao_script, "--scrape"]
         if dry_run:
             chao_cmd.append("--dry-run")
-        primary_tasks.append({
+        chao_task = {
             "name": "Dr. Chao Official Picks AI Pipeline & Thread Monitor",
             "cmd": chao_cmd,
             "log": "monitor_chao.log",
-        })
+        }
+        start_background_task(chao_task, repo_dir, env, slug="monitor_chao", max_age_sec=780)
 
     nba_live_scanner_script = os.path.join(repo_dir, "betsy_nba_live_scanner.py")
     if os.path.exists(nba_live_scanner_script):
@@ -655,7 +708,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 "cmd": [sys.executable, "-u", dk_props_script, "--sync-only", "--run-ai", "--ai-limit", "3"],
                 "log": "prop_ai_pipeline.log",
             }
-            start_background_task(prop_ai_task, repo_dir, env)
+            start_background_task(prop_ai_task, repo_dir, env, slug="prop_ai", max_age_sec=600)
             print("🤖 Launched background OpenAI + Claude scorer for upcoming curated props.")
         except Exception as prop_ai_exc:
             print(f"Warning launching background prop AI scorer: {prop_ai_exc}")

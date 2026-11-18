@@ -200,6 +200,34 @@ for CANDIDATE in "${CANDIDATES[@]}"; do
   fi
 done
 
+if [ $MODEL_SUCCESS -eq 0 ] && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
+  echo "All local Mac Studio Claude agy candidates failed; attempting remote agy failover on betsy (${PRIMARY_MODEL})..."
+  COMBINED_PROMPT="$COMBINED_PROMPT" PRIMARY_MODEL="$PRIMARY_MODEL" python3 -c '
+import os, subprocess, sys
+from pathlib import Path
+prompt = os.environ["COMBINED_PROMPT"]
+model = os.environ.get("PRIMARY_MODEL", "claude-opus-5-5-medium")
+remote_py = (
+    "import subprocess, sys; p = sys.stdin.read(); "
+    f"r = subprocess.run([\"/usr/local/bin/agy\", \"--print\", p, \"--model={model}\", \"--print-timeout=5m0s\", \"--dangerously-skip-permissions\"], capture_output=True, text=True, timeout=315); "
+    "sys.stdout.write(r.stdout or \"\"); sys.exit(0 if (r.returncode == 0 and (r.stdout or \"\").strip()) else 1)"
+)
+res = subprocess.run(
+    ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "betsy", f"/home/ubuntu/git/betsy/.venv/bin/python -c {remote_py!r}"],
+    input=prompt, capture_output=True, text=True, timeout=330,
+)
+if res.returncode == 0 and (res.stdout or "").strip() and "Error:" not in res.stdout:
+    Path("answer_approval.html").write_text(res.stdout, encoding="utf-8")
+    sys.exit(0)
+sys.exit(1)
+' 2>/dev/null
+  if [ $? -eq 0 ] && [ -s answer_approval.html ]; then
+    MODEL_SUCCESS=1
+    MODEL_USED="${PRIMARY_MODEL} (betsy-failover)"
+    echo "$MODEL_USED" > last_model_used.txt
+  fi
+fi
+
 if [ $MODEL_SUCCESS -eq 1 ] && [ -f answer_approval.html ] && [ -s answer_approval.html ]; then
   cp -f answer_approval.html approval.md
   export API_RESPONSE=$(cat approval.md)

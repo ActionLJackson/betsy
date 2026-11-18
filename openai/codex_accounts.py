@@ -47,6 +47,8 @@ RATE_LIMIT_MARKERS = (
     "billing_hard_limit_reached",
     "exceeded your current quota",
     "exhausted your credits",
+    "out of credits",
+    "workspace is out of credits",
 )
 
 

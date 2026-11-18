@@ -51,11 +51,14 @@ echo "5️⃣ Configuring Lightsail (betsy): disabling heavy scrapers/Chrome, se
 ssh -S none -o ControlMaster=no -o ClearAllForwardings=yes betsy "bash -s" << 'REMOTE_EOF'
 set -euo pipefail
 
-# A. Stop any leftover Chrome / Playwright processes on Lightsail to free RAM
+# A. Stop any leftover Chrome / Firefox / Playwright processes on Lightsail to free RAM
 pkill -f "playwright-mcp" 2>/dev/null || true
 pkill -f "mcp-config-linux" 2>/dev/null || true
+pkill -f "/ms-playwright/" 2>/dev/null || true
+pkill -f "/tmp/firefox-profile" 2>/dev/null || true
 pkill -f "/tmp/chrome-profile" 2>/dev/null || true
 pkill -f "google-chrome" 2>/dev/null || true
+pkill -f "firefox" 2>/dev/null || true
 
 # B. Comment out heavy scraper / Chrome jobs in ubuntu's crontab on Lightsail (preserving a backup)
 if crontab -l >/tmp/crontab.betsy.bak 2>/dev/null; then
@@ -148,6 +151,18 @@ else
   psql -U postgres -h localhost -d sports -c "ALTER SUBSCRIPTION betsy_data_sub ENABLE;"
   psql -U postgres -h localhost -d sports -c "ALTER SUBSCRIPTION betsy_data_sub REFRESH PUBLICATION WITH (copy_data = false);"
 fi
+
+# Offset all local sequences on the Lightsail subscriber to 50,000,000+ so any ad-hoc web-UI writes
+# on Lightsail never collide with primary keys replicated from Mac Studio.
+psql -U postgres -h localhost -d sports -c "
+DO \$\$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT sequence_schema, sequence_name FROM information_schema.sequences WHERE sequence_schema IN ('public', 'sports', 'temp') LOOP
+    EXECUTE format('SELECT setval(%L, GREATEST((SELECT last_value FROM %I.%I), 50000000), true)', r.sequence_schema || '.' || r.sequence_name, r.sequence_schema, r.sequence_name);
+  END LOOP;
+END \$\$;
+"
 
 # E. Start Gunicorn (betsy-web) and ensure cloudflared is running on Lightsail
 sudo systemctl restart betsy-web

@@ -173,12 +173,12 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
 
     from playwright_mcp_driver import connect_headless_playwright_mcp
 
-    driver = connect_headless_playwright_mcp()
+    driver = connect_headless_playwright_mcp(role="sicscore")
     original_window = driver.current_window_handle
     scraper_tab = None
 
     try:
-        print("[sicscore] Opening isolated tab in Headless WallSt Playwright MCP (port 8931)...")
+        print(f"[sicscore] Opening isolated tab in Headless Playwright MCP pool ({driver.mcp_url})...")
         driver.switch_to.new_window("tab")
         scraper_tab = driver.current_window_handle
 

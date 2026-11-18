@@ -19,6 +19,7 @@
     const targetName = (params.get('betsy_target') || '').toLowerCase();
     const marketType = (params.get('betsy_market') || 'moneyline').toLowerCase();
     const stakeAmount = params.get('betsy_stake') || '250';
+    const winAmount = params.get('betsy_win') || '';
 
     console.log(`[Betsy Auto-Cart] Initialized: target=${targetName}, market=${marketType}, outcomeId=${outcomeId}, stake=$${stakeAmount}`);
 
@@ -46,9 +47,9 @@
         if (!outcomeClicked) {
             let btn = null;
 
-            // Try matching by exact Bovada outcome ID first
+            // Try matching by exact Bovada outcome ID first (new ol-container data-testid + legacy selectors)
             if (outcomeId) {
-                btn = document.querySelector(`[data-outcome-id="${outcomeId}"], [id*="${outcomeId}"], button[data-id="${outcomeId}"]`);
+                btn = document.querySelector(`[data-testid="outcome-container-${outcomeId}"], [data-outcome-id="${outcomeId}"], [id*="${outcomeId}"], button[data-id="${outcomeId}"]`);
             }
 
             // Fallback: Find the participant row matching targetName and click the appropriate column
@@ -78,17 +79,28 @@
             }
         }
 
-        // Step 2: Fill the Risk / Stake input box in the Bovada betslip with $250
+        // Step 2: Fill either To-Win (betsy_win) or Risk/Stake (betsy_stake) in the Bovada betslip
         if (outcomeClicked && !stakeFilled) {
-            const stakeInputs = document.querySelectorAll(
-                'sp-betslip input[type="number"], sp-betslip input[type="tel"], sp-betslip input[placeholder*="Risk"], .betslip-stake input, input[name*="risk"], input[id*="risk"]'
-            );
-            if (stakeInputs.length > 0) {
-                const input = stakeInputs[stakeInputs.length - 1];
-                input.focus();
-                setNativeInputValue(input, stakeAmount);
-                console.log(`[Betsy Auto-Cart] Pre-filled $${stakeAmount} into Bovada betslip!`);
-                stakeFilled = true;
+            if (winAmount) {
+                const winInputs = document.querySelectorAll('input[name="winSelectionFields"], input[name*="win"]');
+                if (winInputs.length > 0) {
+                    const input = winInputs[winInputs.length - 1];
+                    input.focus();
+                    setNativeInputValue(input, winAmount);
+                    console.log(`[Betsy Auto-Cart] Pre-filled $${winAmount} TO WIN into Bovada betslip!`);
+                    stakeFilled = true;
+                }
+            } else {
+                const stakeInputs = document.querySelectorAll(
+                    'input[name="riskSelectionFields"], sp-betslip input[type="number"], sp-betslip input[type="tel"], sp-betslip input[placeholder*="Risk"], .betslip-stake input, input[name*="risk"], input[id*="risk"]'
+                );
+                if (stakeInputs.length > 0) {
+                    const input = stakeInputs[stakeInputs.length - 1];
+                    input.focus();
+                    setNativeInputValue(input, stakeAmount);
+                    console.log(`[Betsy Auto-Cart] Pre-filled $${stakeAmount} Stake into Bovada betslip!`);
+                    stakeFilled = true;
+                }
             }
         }
     }, 350);

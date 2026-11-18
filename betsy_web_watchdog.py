@@ -200,6 +200,8 @@ def get_sql_latency_and_db_metrics() -> dict:
                 OR (state = 'idle in transaction' AND now() - xact_start > interval '60 seconds')
             )
               AND query NOT ILIKE '%pg_stat_activity%'
+              AND query NOT ILIKE 'START_REPLICATION%'
+              AND COALESCE(backend_type, 'client backend') = 'client backend'
             ORDER BY query_start ASC
             LIMIT 5;
             """

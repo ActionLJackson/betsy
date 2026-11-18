@@ -78,18 +78,24 @@ rm -f answer_approval.html approval.md ../approval.md
 
 CODEX_BIN="${CODEX_BIN:-codex}"
 if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
-  if [ -x "/Applications/ChatGPT.app/Contents/Resources/codex" ]; then
-    CODEX_BIN="/Applications/ChatGPT.app/Contents/Resources/codex"
-  elif [ -x "/opt/homebrew/bin/codex" ]; then
-    CODEX_BIN="/opt/homebrew/bin/codex"
-  elif [ -x "/Applications/Codex.app/Contents/Resources/codex" ]; then
-    CODEX_BIN="/Applications/Codex.app/Contents/Resources/codex"
-  fi
+  for cand_bin in \
+    "$HOME/.local/bin/codex" \
+    "/usr/local/bin/codex" \
+    "/usr/bin/codex" \
+    "/opt/homebrew/bin/codex" \
+    "/Applications/ChatGPT.app/Contents/Resources/codex" \
+    "/Applications/Codex.app/Contents/Resources/codex"; do
+    if [ -x "$cand_bin" ]; then
+      CODEX_BIN="$cand_bin"
+      break
+    fi
+  done
 fi
-
-if ! command -v "$CODEX_BIN" >/dev/null 2>&1; then
-  echo "Error: codex CLI not found. Set CODEX_BIN to the installed codex executable."
-  exit 1
+HAS_LOCAL_CODEX=0
+if command -v "$CODEX_BIN" >/dev/null 2>&1 || [ -x "$CODEX_BIN" ]; then
+  HAS_LOCAL_CODEX=1
+else
+  echo "Warning: local codex CLI not found; will fail over to betsy remote codex / agy backup."
 fi
 
 # Combine prompt and sanitized splits-free context files into a single prompt for codex
@@ -155,6 +161,7 @@ fi
 
 IFS=',' read -r -a MODEL_CANDIDATES <<< "$MODEL_LIST"
 MODEL_USED=""
+if [ "$HAS_LOCAL_CODEX" -eq 1 ]; then
 for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
   MODEL="${RAW_MODEL#"${RAW_MODEL%%[![:space:]]*}"}"
   MODEL="${MODEL%"${MODEL##*[![:space:]]}"}"
@@ -182,11 +189,48 @@ for RAW_MODEL in "${MODEL_CANDIDATES[@]}"; do
           MODEL_USED="$MODEL"
           break
         fi
+      else
+        if echo "$CODEX_ERR" | grep -qi "out of credits"; then
+          echo "Workspace out of credits and no alternate local Codex account available; skipping remaining Codex models."
+          CODEX_CREDITS_EMPTY=1
+          break
+        fi
       fi
     fi
   fi
   echo "Model $MODEL failed; trying the next candidate."
 done
+fi
+
+# Tier 2 Redundancy: Remote Codex on Lightsail (betsy) if all local Mac Studio Codex attempts failed (skip if same workspace is out of credits)
+if { [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; } && [ "${CODEX_CREDITS_EMPTY:-0}" != "1" ] && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
+  echo "Local OpenAI Codex unavailable/failed; attempting remote failover to betsy Codex..."
+  rm -f answer_approval.html
+  COMBINED_PROMPT="$COMBINED_PROMPT" REASONING_EFFORT="$REASONING_EFFORT" WEB_SEARCH_MODE="$WEB_SEARCH_MODE" python3 -c '
+import os, subprocess, sys
+from pathlib import Path
+prompt = os.environ["COMBINED_PROMPT"]
+effort = os.environ.get("REASONING_EFFORT", "high")
+ws = os.environ.get("WEB_SEARCH_MODE", "disabled")
+remote_py = (
+    "import subprocess, sys, tempfile, pathlib; "
+    "p = sys.stdin.read(); "
+    "out = tempfile.NamedTemporaryFile(delete=False, suffix=\".md\"); out.close(); "
+    f"r = subprocess.run([\"/usr/bin/codex\", \"exec\", \"-m\", \"gpt-6-astra\", \"-c\", \"model_reasoning_effort={effort}\", \"-c\", \"web_search=\\\"{ws}\\\"\", \"--ephemeral\", \"--dangerously-bypass-approvals-and-sandbox\", \"-o\", out.name], input=p, text=True, stderr=subprocess.DEVNULL, timeout=300); "
+    "txt = pathlib.Path(out.name).read_text(encoding=\"utf-8\", errors=\"replace\") if pathlib.Path(out.name).exists() else \"\"; "
+    "pathlib.Path(out.name).unlink(missing_ok=True); "
+    "sys.stdout.write(txt); sys.exit(0 if (r.returncode == 0 and txt.strip()) else 1)"
+)
+res = subprocess.run(
+    ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "betsy", f"/home/ubuntu/git/betsy/.venv/bin/python -c {remote_py!r}"],
+    input=prompt, capture_output=True, text=True, timeout=320,
+)
+if res.returncode == 0 and (res.stdout or "").strip():
+    Path("answer_approval.html").write_text(res.stdout, encoding="utf-8")
+    sys.exit(0)
+sys.exit(1)
+' 2>/dev/null && [ -s answer_approval.html ] && MODEL_USED="gpt-6-astra (betsy-failover)"
+fi
 
 if [ -z "$MODEL_USED" ] || [ ! -s answer_approval.html ]; then
   AGY_BIN="${AGY_BIN:-agy}"

@@ -20,6 +20,7 @@ fi
 
 DAEMON_MODE=0
 FORCE_RESTART=0
+FORCE_REPLICA=0
 BROWSER_FLAVOR="${PLAYWRIGHT_BROWSER:-}"
 
 while [ $# -gt 0 ]; do
@@ -29,6 +30,9 @@ while [ $# -gt 0 ]; do
       ;;
     --restart|-r)
       FORCE_RESTART=1
+      ;;
+    --force)
+      FORCE_REPLICA=1
       ;;
     --browser|-b)
       shift
@@ -56,6 +60,13 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+if [ "$FORCE_REPLICA" -eq 0 ]; then
+  if [ "${DISABLE_VSIN_BACKGROUND_CRON:-}" = "1" ] || grep -qs "^DISABLE_VSIN_BACKGROUND_CRON=1" "${REPO_DIR}/.env" "${REPO_DIR}/.env.local"; then
+    echo "⏭️ [playwright_linux.sh] Skipping local browser launch on web replica (DISABLE_VSIN_BACKGROUND_CRON=1; Mac Studio handles Playwright)."
+    exit 0
+  fi
+fi
+
 if [ -z "$BROWSER_FLAVOR" ]; then
   if [ -f "$FLAVOR_STATE_FILE" ]; then
     BROWSER_FLAVOR="$(cat "$FLAVOR_STATE_FILE" 2>/dev/null | tr -d '[:space:]')"
@@ -80,7 +91,6 @@ case "$BROWSER_FLAVOR" in
 esac
 
 echo "$BROWSER_FLAVOR" > "$FLAVOR_STATE_FILE" 2>/dev/null || true
-
 export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require ${REPO_DIR}/mcp-preload.cjs"
 
 # 1. Ensure DISPLAY and XAUTHORITY are set if VNC display exists

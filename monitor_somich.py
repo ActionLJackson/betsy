@@ -144,11 +144,11 @@ def main():
 
     try:
         from playwright_mcp_driver import connect_headless_playwright_mcp
-        driver = connect_headless_playwright_mcp()
-        print("✅ Successfully connected to Headless WallSt Playwright MCP (port 8931).")
+        driver = connect_headless_playwright_mcp(role="somich")
+        print(f"✅ Successfully connected to Headless Playwright MCP pool ({driver.mcp_url}).")
     except Exception as e:
-        print("❌ FATAL: Could not initialize Headless WallSt Playwright MCP driver.")
-        post_to_slack("Somich script is broken, headless Playwright MCP (8931) unavailable")
+        print("❌ FATAL: Could not initialize Headless Playwright MCP pool driver.")
+        post_to_slack("Somich script is broken, headless Playwright MCP pool (8937/8931/8936) unavailable")
         print(e)
         return
 

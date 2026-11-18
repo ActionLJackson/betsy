@@ -2013,13 +2013,12 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
         import gzip
         if str(repo_dir) not in sys.path:
             sys.path.insert(0, str(repo_dir))
-        from playwright_mcp_driver import connect_playwright_mcp, get_configured_playwright_port
+        from playwright_mcp_driver import connect_playwright_mcp
 
-        port = get_configured_playwright_port(8932)
-        driver = connect_playwright_mcp(port=port)
+        driver = connect_playwright_mcp(role="vsin_picks")
         original_window = driver.current_window_handle
         try:
-            print(f"[vsin] Opening isolated tab in Playwright MCP session (port {port}) for propicks...", flush=True)
+            print(f"[vsin] Opening isolated tab in Playwright MCP session ({driver.mcp_url}) for propicks...", flush=True)
             driver.switch_to.new_window("tab")
             driver.get("https://data.vsin.com/propicks/active/")
             if hasattr(driver, "wait_for_selector"):

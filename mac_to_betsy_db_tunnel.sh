@@ -11,19 +11,21 @@ LOG_FILE="/tmp/mac_to_betsy_db_tunnel.log"
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Mac Studio -> Lightsail Postgres reverse tunnel loop (remote port ${TUNNEL_PORT} -> local 5432)..." >> "$LOG_FILE"
 
 while true; do
-  # Ensure any hung remote port 15432 listener on betsy is freed before binding
+  # Force-free any stale sshd-session holding port 15432 on betsy before binding
   ssh -S none -o ControlMaster=no -o ClearAllForwardings=yes -o ConnectTimeout=8 betsy \
-    "fuser -k ${TUNNEL_PORT}/tcp 2>/dev/null || true" >/dev/null 2>&1 || true
+    "sudo fuser -k ${TUNNEL_PORT}/tcp 2>/dev/null || true" >/dev/null 2>&1 || true
+  sleep 1
 
   ssh -N -S none \
     -o ControlMaster=no \
     -o ExitOnForwardFailure=yes \
-    -o ServerAliveInterval=30 \
-    -o ServerAliveCountMax=3 \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=2 \
+    -o TCPKeepAlive=yes \
     -o ConnectTimeout=10 \
     -R "127.0.0.1:${TUNNEL_PORT}:127.0.0.1:5432" \
     betsy >> "$LOG_FILE" 2>&1
 
-  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Tunnel exited; reconnecting in 5s..." >> "$LOG_FILE"
-  sleep 5
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Tunnel exited; reconnecting in 3s..." >> "$LOG_FILE"
+  sleep 3
 done

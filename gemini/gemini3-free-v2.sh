@@ -209,6 +209,32 @@ print(sanitize_context_text_for_v2(Path('''$f''').read_text(encoding='utf-8', er
       done
     done
   fi
+  if { [ $python_exit -ne 0 ] || [ ! -s answer_approval.html ]; } && [ "$(uname -s)" = "Darwin" ] && [ "${ENABLE_BETSY_AI_FAILOVER:-1}" != "0" ]; then
+    echo "All local Mac Studio agy candidates failed; attempting remote agy failover on betsy (${AGY_MODEL})..."
+    COMBINED_PROMPT="$COMBINED_PROMPT" AGY_MODEL="$AGY_MODEL" python3 -c '
+import os, subprocess, sys
+from pathlib import Path
+prompt = os.environ["COMBINED_PROMPT"]
+model = os.environ.get("AGY_MODEL", "gemini-4-carbon")
+remote_py = (
+    "import subprocess, sys; p = sys.stdin.read(); "
+    f"r = subprocess.run([\"/usr/local/bin/agy\", \"--print\", p, \"--model={model}\", \"--print-timeout=360s\", \"--dangerously-skip-permissions\"], capture_output=True, text=True, timeout=380); "
+    "sys.stdout.write(r.stdout or \"\"); sys.exit(0 if (r.returncode == 0 and (r.stdout or \"\").strip()) else 1)"
+)
+res = subprocess.run(
+    ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "betsy", f"/home/ubuntu/git/betsy/.venv/bin/python -c {remote_py!r}"],
+    input=prompt, capture_output=True, text=True, timeout=400,
+)
+if res.returncode == 0 and (res.stdout or "").strip():
+    Path("answer_approval.html").write_text(res.stdout, encoding="utf-8")
+    sys.exit(0)
+sys.exit(1)
+' 2>/dev/null
+    if [ $? -eq 0 ] && [ -s answer_approval.html ]; then
+      python_exit=0
+      USED_MODEL="${AGY_MODEL} (betsy-failover)"
+    fi
+  fi
   echo "$USED_MODEL" > last_model_used.txt
   MODEL_LABEL="agy (${USED_MODEL}, v2 Fundamental+KNN)"
 elif [ -n "$GEMINI_API_KEY" ]; then

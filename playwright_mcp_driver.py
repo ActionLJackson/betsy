@@ -14,50 +14,32 @@ or chromedriver version mismatches.
 import json
 import os
 import pickle
+import random
 import re
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
 REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PKL_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
-MCP_SESSION_CACHE_PATH = Path("/tmp/betsy_playwright_mcp_sessions.json")
 
+VSIN_PRIMARY_PORT = int(os.environ.get("PLAYWRIGHT_VSIN_PRIMARY_PORT", "8932"))
+VSIN_WORKER_PORT = int(os.environ.get("PLAYWRIGHT_VSIN_WORKER_PORT", "8935"))
+VSIN_POOL_PORTS: tuple[int, ...] = (VSIN_PRIMARY_PORT, VSIN_WORKER_PORT)
 
-def _load_cached_session_id(mcp_url: str) -> str | None:
-    try:
-        if MCP_SESSION_CACHE_PATH.is_file():
-            data = json.loads(MCP_SESSION_CACHE_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                val = data.get(mcp_url)
-                if isinstance(val, str) and val.strip():
-                    return val.strip()
-    except Exception:
-        pass
-    return None
-
-
-def _save_cached_session_id(mcp_url: str, session_id: str | None) -> None:
-    try:
-        data: dict[str, str] = {}
-        if MCP_SESSION_CACHE_PATH.is_file():
-            try:
-                loaded = json.loads(MCP_SESSION_CACHE_PATH.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    data = {str(k): str(v) for k, v in loaded.items() if v}
-            except Exception:
-                pass
-        if session_id:
-            data[mcp_url] = session_id
-        else:
-            data.pop(mcp_url, None)
-        MCP_SESSION_CACHE_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+HEADLESS_SICSCORE_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_PORT", "8931"))
+HEADLESS_RXFORUM_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_RX_PORT", "8936"))
+HEADLESS_GENERAL_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_GEN_PORT", "8937"))
+HEADLESS_POOL_PORTS: tuple[int, ...] = (
+    HEADLESS_SICSCORE_PORT,
+    HEADLESS_RXFORUM_PORT,
+    HEADLESS_GENERAL_PORT,
+)
 
 
 
@@ -215,14 +197,23 @@ class PlaywrightMCPDriver:
         port: int = DEFAULT_MCP_PORT,
         timeout: float = 60.0,
         strict_port: bool = False,
+        candidate_ports: list[int] | tuple[int, ...] | None = None,
     ):
-        self.mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+        self.host = host or DEFAULT_MCP_HOST
+        self.mcp_url = resolve_mcp_url(host=self.host, port=port, mcp_url=mcp_url)
         self.strict_port = bool(strict_port)
+        if candidate_ports:
+            self._candidate_urls = [f"http://{self.host}:{int(p)}/mcp" for p in candidate_ports]
+            if self.mcp_url not in self._candidate_urls:
+                self._candidate_urls.insert(0, self.mcp_url)
+        else:
+            self._candidate_urls = [self.mcp_url] if self.strict_port else build_candidate_mcp_urls(self.mcp_url)
         self.timeout = float(timeout)
         self.script_timeout = 20.0
         self._session = requests.Session()
         self._session_id: str | None = None
-        self._rpc_id = 0
+        # Scoped per-PID + jitter RPC sequence so concurrent clients can never collide on JSON-RPC IDs
+        self._rpc_id = ((os.getpid() % 50000) * 1000) + random.randint(1, 500)
         self._current_handle: str | None = None
         self.switch_to = _SwitchToAdapter(self)
         self._ensure_session()
@@ -318,110 +309,151 @@ class PlaywrightMCPDriver:
             h["mcp-session-id"] = self._session_id
         return h
 
+    def _post_mcp_jsonrpc(
+        self,
+        url: str,
+        payload: dict[str, Any],
+        headers: dict[str, str],
+        wall_timeout: float,
+        expect_response: bool = True,
+    ) -> tuple[dict[str, Any], dict[str, str], int]:
+        """
+        Posts a JSON-RPC message to the StreamableHTTP MCP endpoint using streaming reads
+        with a strict wall-clock deadline so SSE keep-alive pings can NEVER block forever.
+        """
+        deadline = time.monotonic() + max(2.0, float(wall_timeout))
+        connect_to = min(8.0, max(2.0, float(wall_timeout)))
+        read_slice = min(12.0, max(2.0, float(wall_timeout)))
+        expected_id = payload.get("id")
+
+        resp = self._session.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=(connect_to, read_slice),
+            stream=True,
+        )
+        try:
+            status = resp.status_code
+            resp_headers = dict(resp.headers)
+            if status in (400, 404) or not expect_response:
+                return {}, resp_headers, status
+            resp.raise_for_status()
+
+            ctype = (resp_headers.get("Content-Type") or "").lower()
+            if "text/event-stream" in ctype:
+                last_obj: dict[str, Any] | None = None
+                for raw_line in resp.iter_lines(chunk_size=1024, decode_unicode=True):
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"MCP SSE wall-clock timeout ({wall_timeout}s) exceeded on {url}")
+                    if not raw_line:
+                        continue
+                    line_s = raw_line.strip() if isinstance(raw_line, str) else raw_line.decode("utf-8", errors="replace").strip()
+                    if line_s.startswith("data: "):
+                        try:
+                            obj = json.loads(line_s[6:])
+                            if isinstance(obj, dict):
+                                last_obj = obj
+                                if expected_id is None or obj.get("id") == expected_id or "error" in obj:
+                                    break
+                        except Exception:
+                            pass
+                if not isinstance(last_obj, dict):
+                    raise RuntimeError(f"Empty/incomplete MCP SSE response from {url}")
+                return last_obj, resp_headers, status
+            else:
+                chunks: list[bytes] = []
+                for chunk in resp.iter_content(chunk_size=4096):
+                    if time.monotonic() > deadline:
+                        raise TimeoutError(f"MCP HTTP wall-clock timeout ({wall_timeout}s) exceeded on {url}")
+                    if chunk:
+                        chunks.append(chunk)
+                text = b"".join(chunks).decode("utf-8", errors="replace").strip()
+                last_obj = None
+                for ln in text.splitlines():
+                    ln_s = ln.strip()
+                    if ln_s.startswith("data: "):
+                        try:
+                            last_obj = json.loads(ln_s[6:])
+                        except Exception:
+                            pass
+                if last_obj is None and text.startswith("{"):
+                    last_obj = json.loads(text)
+                if not isinstance(last_obj, dict):
+                    raise RuntimeError(f"Unexpected MCP response from {url}: {text[:400]}")
+                return last_obj, resp_headers, status
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
     def _ensure_session(self, force_reinit: bool = False) -> None:
         if self._session_id and not force_reinit:
             return
         self._session_id = None
-        candidate_urls = [self.mcp_url] if getattr(self, "strict_port", False) else build_candidate_mcp_urls(self.mcp_url)
+        candidate_urls = list(self._candidate_urls) if getattr(self, "_candidate_urls", None) else [self.mcp_url]
 
-        if not force_reinit:
-            for cand_url in candidate_urls:
-                cached_sid = _load_cached_session_id(cand_url)
-                if not cached_sid:
-                    continue
-                try:
-                    probe_headers = {
-                        "Content-Type": "application/json",
-                        "Accept": "application/json, text/event-stream",
-                        "mcp-session-id": cached_sid,
-                    }
-                    probe_payload = {
-                        "jsonrpc": "2.0",
-                        "id": self._next_id(),
-                        "method": "tools/list",
-                        "params": {},
-                    }
-                    pr = self._session.post(cand_url, headers=probe_headers, json=probe_payload, timeout=5)
-                    if pr.status_code == 200:
-                        self.mcp_url = cand_url
-                        self._session_id = cached_sid
-                        return
-                except Exception:
-                    pass
-
+        rpc_id = self._next_id()
         init_payload = {
             "jsonrpc": "2.0",
-            "id": self._next_id(),
+            "id": rpc_id,
             "method": "initialize",
             "params": {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "betsy-playwright-mcp-driver", "version": "1.0"},
+                "clientInfo": {"name": f"betsy-mcp-{os.getpid()}", "version": "2.0"},
             },
         }
 
-        last_exc = None
-        resp = None
-        sid = None
+        last_exc: Exception | None = None
+        sid: str | None = None
         for idx, cand_url in enumerate(candidate_urls):
             try:
                 if idx > 0:
-                    print(f"[playwright-mcp] Primary MCP endpoint {candidate_urls[0]} unavailable ({last_exc}); trying fallback {cand_url}...", flush=True)
-                if ":8933/" in cand_url and idx > 0:
-                    ensure_local_playwright_8933(restart=False)
-                r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=10)
-                r.raise_for_status()
-                cand_sid = r.headers.get("mcp-session-id")
+                    print(f"[playwright-mcp] Primary MCP endpoint {candidate_urls[0]} unavailable ({last_exc}); failing over to {cand_url}...", flush=True)
+                _, resp_headers, status = self._post_mcp_jsonrpc(
+                    cand_url,
+                    init_payload,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json, text/event-stream",
+                    },
+                    wall_timeout=10.0,
+                    expect_response=True,
+                )
+                if status != 200:
+                    raise RuntimeError(f"HTTP {status} during MCP initialize at {cand_url}")
+                cand_sid = resp_headers.get("mcp-session-id") or resp_headers.get("Mcp-Session-Id")
                 if not cand_sid:
                     raise RuntimeError(f"Playwright MCP server at {cand_url} did not return mcp-session-id header")
                 self.mcp_url = cand_url
-                resp = r
                 sid = cand_sid
                 break
             except Exception as exc:
                 last_exc = exc
-                if ":8933/" in cand_url:
-                    # Local 8933 broke down too -> trigger laptop playwright.sh restart & restart local 8933
-                    trigger_laptop_playwright_restart()
-                    if ensure_local_playwright_8933(restart=True):
-                        try:
-                            r = self._session.post(cand_url, headers=self._headers(), json=init_payload, timeout=10)
-                            r.raise_for_status()
-                            cand_sid = r.headers.get("mcp-session-id")
-                            if cand_sid:
-                                self.mcp_url = cand_url
-                                resp = r
-                                sid = cand_sid
-                                break
-                        except Exception as exc2:
-                            last_exc = exc2
-        if resp is None or not sid:
-            trigger_laptop_playwright_restart()
-            raise last_exc or RuntimeError(f"Playwright MCP server unreachable at {candidate_urls}")
+
+        if not sid:
+            raise last_exc or RuntimeError(f"Playwright MCP pool unreachable across {candidate_urls}")
 
         self._session_id = sid
-        _save_cached_session_id(self.mcp_url, sid)
 
         notif_payload = {
             "jsonrpc": "2.0",
             "method": "notifications/initialized",
         }
-        self._session.post(self.mcp_url, headers=self._headers(), json=notif_payload, timeout=10)
+        try:
+            self._post_mcp_jsonrpc(
+                self.mcp_url,
+                notif_payload,
+                headers=self._headers(),
+                wall_timeout=5.0,
+                expect_response=False,
+            )
+        except Exception:
+            pass
 
-    def _parse_mcp_response(self, resp: requests.Response) -> dict[str, Any]:
-        text = resp.text or ""
-        last_obj = None
-        for line in text.splitlines():
-            line_s = line.strip()
-            if line_s.startswith("data: "):
-                try:
-                    last_obj = json.loads(line_s[6:])
-                except Exception:
-                    pass
-        if last_obj is None and text.strip().startswith("{"):
-            last_obj = json.loads(text.strip())
-        if not isinstance(last_obj, dict):
-            raise RuntimeError(f"Unexpected MCP response from {self.mcp_url}: {text[:400]}")
+    def _unwrap_mcp_result(self, last_obj: dict[str, Any]) -> dict[str, Any]:
         if "error" in last_obj:
             raise RuntimeError(f"MCP JSON-RPC error: {last_obj['error']}")
         return last_obj.get("result") or {}
@@ -468,7 +500,8 @@ class PlaywrightMCPDriver:
   }};
 }}"""
 
-        req_timeout = timeout or self.timeout
+        req_timeout = float(timeout or self.timeout)
+        res_obj: dict[str, Any] = {}
         for attempt in range(2):
             self._ensure_session(force_reinit=(attempt > 0))
             payload = {
@@ -481,18 +514,21 @@ class PlaywrightMCPDriver:
                 },
             }
             try:
-                resp = self._session.post(self.mcp_url, headers=self._headers(), json=payload, timeout=req_timeout)
-                if resp.status_code in (400, 404) and attempt == 0:
+                raw_obj, _, status = self._post_mcp_jsonrpc(
+                    self.mcp_url,
+                    payload,
+                    headers=self._headers(),
+                    wall_timeout=req_timeout,
+                    expect_response=True,
+                )
+                if status in (400, 404) and attempt == 0:
                     self._session_id = None
-                    _save_cached_session_id(self.mcp_url, None)
                     continue
-                resp.raise_for_status()
-                res_obj = self._parse_mcp_response(resp)
+                res_obj = self._unwrap_mcp_result(raw_obj)
                 break
             except Exception:
                 if attempt == 0:
                     self._session_id = None
-                    _save_cached_session_id(self.mcp_url, None)
                     continue
                 raise
 
@@ -620,7 +656,13 @@ class PlaywrightMCPDriver:
             pass
 
     def quit(self) -> None:
-        """Disconnects the MCP HTTP client without closing Chrome or any open tabs."""
+        """Closes the MCP HTTP session cleanly without closing Chrome or any shared browser tabs."""
+        if self._session_id:
+            try:
+                r = self._session.delete(self.mcp_url, headers=self._headers(), timeout=2.0)
+                r.close()
+            except Exception:
+                pass
         try:
             self._session.close()
         except Exception:
@@ -1067,19 +1109,36 @@ def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int =
     return result
 
 
+DEFAULT_HEADLESS_MCP_PORT = HEADLESS_SICSCORE_PORT
+
+
 def build_candidate_mcp_urls(primary_url: str) -> list[str]:
     """
-    Returns ordered failover URLs:
-      1. Primary configured URL (e.g. 8934 OCI or 8933 Betsy local)
-      2. Betsy local Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
-      3. Laptop tunnel ports (8932, then 8931) if the primary falters
+    Returns ordered candidate URLs with pool failover:
+    - VSiN servers fail over within VSIN_POOL_PORTS (8932 <-> 8935).
+    - Headless servers fail over across HEADLESS_POOL_PORTS (8931, 8936, 8937).
+    - Linux standalone ports (8933, 8934) fail over across (8933, 8934, 8932, 8931).
     """
-    urls = [primary_url]
-    for port in (8933, 8934, 8932, 8931):
-        cand = re.sub(r":\d+/mcp$", f":{port}/mcp", primary_url)
-        if cand not in urls:
-            urls.append(cand)
-    return urls
+    try:
+        parsed = urllib.parse.urlparse(primary_url)
+        host = parsed.hostname or DEFAULT_MCP_HOST
+        port = parsed.port
+        if port in VSIN_POOL_PORTS:
+            ordered = [port] + [p for p in VSIN_POOL_PORTS if p != port]
+            return [f"http://{host}:{p}/mcp" for p in ordered]
+        if port in HEADLESS_POOL_PORTS:
+            ordered = [port] + [p for p in HEADLESS_POOL_PORTS if p != port]
+            return [f"http://{host}:{p}/mcp" for p in ordered]
+        if port in (8933, 8934):
+            urls = [primary_url]
+            for p in (8933, 8934, 8932, 8931):
+                cand = f"http://{host}:{p}/mcp"
+                if cand not in urls:
+                    urls.append(cand)
+            return urls
+    except Exception:
+        pass
+    return [primary_url]
 
 
 def trigger_laptop_playwright_restart() -> None:
@@ -1098,12 +1157,15 @@ def trigger_laptop_playwright_restart() -> None:
 
 def ensure_local_playwright_8933(restart: bool = False) -> bool:
     """
-    Ensures Betsy's local Playwright MCP server on port 8933 is running via playwright_linux.sh.
+    Disabled on Mac Studio (5-server Metal GPU cluster on 8932, 8935, 8931, 8936, 8937)
+    and on web-only replicas (DISABLE_VSIN_BACKGROUND_CRON=1). Runs playwright_linux.sh on standalone Linux.
     """
     import subprocess
     import sys
 
     if sys.platform == "darwin":
+        return False
+    if str(os.environ.get("DISABLE_VSIN_BACKGROUND_CRON", "")).strip().lower() in ("1", "true", "yes"):
         return False
 
     script_path = REPO_DIR / "playwright_linux.sh"
@@ -1123,30 +1185,45 @@ def ensure_local_playwright_8933(restart: bool = False) -> bool:
         return False
 
 
-def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether any Playwright MCP server is reachable and responding (checking configured port + 8931/8932/8933 fallback)."""
-    url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    candidate_urls = build_candidate_mcp_urls(url)
-    for cand_url in candidate_urls:
-        cached_sid = _load_cached_session_id(cand_url)
-        if cached_sid:
-            try:
-                pr = requests.post(
-                    cand_url,
-                    headers={
-                        "Content-Type": "application/json",
-                        "Accept": "application/json, text/event-stream",
-                        "mcp-session-id": cached_sid,
-                    },
-                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
-                    timeout=timeout,
-                )
-                if pr.status_code == 200:
-                    return True
-            except Exception:
-                pass
+def sync_vsin_cookies_to_driver(driver: PlaywrightMCPDriver) -> int:
+    """Loads cached vsin.com cookies from disk into a secondary VSiN worker context if needed."""
+    cookies: list[dict[str, Any]] = []
+    if COOKIE_JSON_PATH.is_file():
         try:
-            resp = requests.post(
+            loaded = json.loads(COOKIE_JSON_PATH.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                cookies = loaded
+        except Exception:
+            pass
+    if not cookies and COOKIE_PKL_PATH.is_file():
+        try:
+            with open(COOKIE_PKL_PATH, "rb") as pf:
+                loaded_pkl = pickle.load(pf)
+            if isinstance(loaded_pkl, list):
+                cookies = loaded_pkl
+        except Exception:
+            pass
+    if not cookies:
+        return 0
+    try:
+        existing = driver.get_cookies(["https://data.vsin.com", "https://vsin.com"])
+        if len(existing) < 2:
+            return driver.add_cookies(cookies)
+    except Exception:
+        pass
+    return 0
+
+
+def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
+    """Checks whether a Playwright MCP server endpoint is reachable and responding without leaking sessions."""
+    eff_port = port if port is not None else get_configured_playwright_port(VSIN_PRIMARY_PORT)
+    url = resolve_mcp_url(host=host, port=eff_port, mcp_url=mcp_url)
+    candidate_urls = [url] if mcp_url or port is not None else build_candidate_mcp_urls(url)
+    for cand_url in candidate_urls:
+        sess = requests.Session()
+        sid: str | None = None
+        try:
+            resp = sess.post(
                 cand_url,
                 headers={
                     "Content-Type": "application/json",
@@ -1154,49 +1231,174 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
                 },
                 json={
                     "jsonrpc": "2.0",
-                    "id": 1,
+                    "id": random.randint(10000, 99999),
                     "method": "initialize",
                     "params": {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {},
-                        "clientInfo": {"name": "betsy-probe", "version": "1.0"},
+                        "clientInfo": {"name": "betsy-probe", "version": "2.0"},
                     },
                 },
-                timeout=timeout,
+                timeout=(min(2.0, timeout), timeout),
+                stream=True,
             )
-            sid = resp.headers.get("mcp-session-id")
-            if resp.status_code == 200 and sid:
-                _save_cached_session_id(cand_url, sid)
-                try:
-                    requests.post(
-                        cand_url,
-                        headers={
-                            "Content-Type": "application/json",
-                            "Accept": "application/json, text/event-stream",
-                            "mcp-session-id": sid,
-                        },
-                        json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-                        timeout=timeout,
-                    )
-                except Exception:
-                    pass
+            sid = resp.headers.get("mcp-session-id") or resp.headers.get("Mcp-Session-Id")
+            ok = resp.status_code == 200 and bool(sid)
+            resp.close()
+            if ok:
                 return True
         except Exception:
             pass
+        finally:
+            if sid:
+                try:
+                    sess.delete(cand_url, headers={"mcp-session-id": sid}, timeout=1.0).close()
+                except Exception:
+                    pass
+            try:
+                sess.close()
+            except Exception:
+                pass
     return False
 
 
-def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> PlaywrightMCPDriver:
-    """Connects and returns a PlaywrightMCPDriver instance."""
-    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8933))
+def connect_playwright_mcp(
+    host: str = DEFAULT_MCP_HOST,
+    port: int | None = None,
+    mcp_url: str | None = None,
+    role: str = "dk_circa",
+    strict_port: bool = False,
+) -> PlaywrightMCPDriver:
+    """
+    Connects to the VSiN Playwright MCP pool with automatic failover across [8932, 8935]:
+    - role='dk_circa' (default): prefers 8932 (headed persistent DK/Circa tabs), fails over to 8935.
+    - role='vsin_picks' / 'jd': prefers 8935 (dedicated VSiN ProPicks/JD worker), fails over to 8932,
+      and automatically syncs VSiN cookies onto worker 8935.
+    """
+    if mcp_url:
+        drv = PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port or VSIN_PRIMARY_PORT, strict_port=strict_port)
+        if f":{VSIN_WORKER_PORT}/" in drv.mcp_url:
+            sync_vsin_cookies_to_driver(drv)
+        return drv
+
+    if role in ("vsin_picks", "jd", "worker") and port is None:
+        ordered_ports: tuple[int, ...] = (VSIN_WORKER_PORT, VSIN_PRIMARY_PORT)
+    else:
+        eff_port = port if port is not None else get_configured_playwright_port(VSIN_PRIMARY_PORT)
+        if strict_port:
+            ordered_ports = (eff_port,)
+        elif eff_port in VSIN_POOL_PORTS:
+            ordered_ports = tuple([eff_port] + [p for p in VSIN_POOL_PORTS if p != eff_port])
+        else:
+            ordered_ports = (eff_port,)
+
+    drv = PlaywrightMCPDriver(
+        host=host,
+        port=ordered_ports[0],
+        strict_port=strict_port,
+        candidate_ports=None if strict_port else ordered_ports,
+    )
+    if f":{VSIN_WORKER_PORT}/" in drv.mcp_url:
+        sync_vsin_cookies_to_driver(drv)
+    return drv
 
 
 def is_headless_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, timeout: float = 3.0) -> bool:
-    """Checks whether the Headless Playwright MCP server (port 8931, for non-VSiN scrapers) is reachable."""
-    return is_playwright_mcp_available(host=host, port=port, mcp_url=f"http://{host}:{port}/mcp", timeout=timeout)
+    """Checks whether any server in the Headless Playwright MCP pool (8931, 8936, 8937) is reachable."""
+    for cand_port in ([port] + [p for p in HEADLESS_POOL_PORTS if p != port]):
+        if is_playwright_mcp_available(host=host, port=cand_port, mcp_url=f"http://{host}:{cand_port}/mcp", timeout=timeout):
+            return True
+    return False
 
 
-def connect_headless_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, mcp_url: str | None = None) -> PlaywrightMCPDriver:
-    """Connects to the dedicated Headless Playwright MCP server (port 8931, WallSt-Headless profile) for non-VSiN scrapers."""
-    eff_url = mcp_url or f"http://{host}:{port}/mcp"
-    return PlaywrightMCPDriver(mcp_url=eff_url, host=host, port=port, strict_port=True)
+def connect_headless_playwright_mcp(
+    host: str = DEFAULT_MCP_HOST,
+    port: int | None = None,
+    mcp_url: str | None = None,
+    role: str = "default",
+    strict_port: bool = False,
+) -> PlaywrightMCPDriver:
+    """
+    Connects to the 3-server Metal-GPU Headless Playwright MCP pool (8931, 8936, 8937)
+    with role-based affinity and automatic failover:
+    - role='sicscore' / 'chao': [8931, 8936, 8937]
+    - role='rxforum': [8936, 8937, 8931]
+    - role='somich' / 'general': [8937, 8931, 8936]
+    - role='pool' / 'default' (when port is None): load-balances across [8937, 8931, 8936]
+    """
+    if mcp_url:
+        return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port or HEADLESS_SICSCORE_PORT, strict_port=strict_port)
+
+    if port is not None:
+        ordered = [port] + ([] if strict_port else [p for p in HEADLESS_POOL_PORTS if p != port])
+    elif role in ("sicscore", "chao"):
+        ordered = [HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT]
+    elif role == "rxforum":
+        ordered = [HEADLESS_RXFORUM_PORT, HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT]
+    elif role in ("somich", "general"):
+        ordered = [HEADLESS_GENERAL_PORT, HEADLESS_SICSCORE_PORT, HEADLESS_RXFORUM_PORT]
+    else:
+        shuffled = list(HEADLESS_POOL_PORTS)
+        random.shuffle(shuffled)
+        ordered = shuffled
+
+    return PlaywrightMCPDriver(
+        host=host,
+        port=ordered[0],
+        strict_port=strict_port,
+        candidate_ports=None if strict_port else ordered,
+    )
+
+
+def get_playwright_cluster_health(host: str = DEFAULT_MCP_HOST, timeout: float = 2.5) -> dict[int, bool]:
+    """Probes all 5 Studio Playwright MCP servers concurrently in threads and returns {port: ok}."""
+    all_ports = list(VSIN_POOL_PORTS) + list(HEADLESS_POOL_PORTS)
+    results: dict[int, bool] = {}
+
+    def _probe(p: int) -> tuple[int, bool]:
+        ok = is_playwright_mcp_available(host=host, port=p, mcp_url=f"http://{host}:{p}/mcp", timeout=timeout)
+        return p, ok
+
+    with ThreadPoolExecutor(max_workers=len(all_ports)) as pool:
+        for fut in as_completed([pool.submit(_probe, p) for p in all_ports]):
+            try:
+                p, ok = fut.result()
+                results[p] = ok
+            except Exception:
+                pass
+    return results
+
+
+def run_parallel_playwright_pool(
+    tasks: list[Callable[[PlaywrightMCPDriver], Any]],
+    pool: str = "headless",
+    host: str = DEFAULT_MCP_HOST,
+    max_workers: int | None = None,
+) -> list[Any]:
+    """
+    Executes multiple Playwright callables concurrently across the GPU-accelerated server pool,
+    spreading threads evenly across available servers with automatic failover.
+    """
+    if not tasks:
+        return []
+    ports = list(HEADLESS_POOL_PORTS) if pool == "headless" else list(VSIN_POOL_PORTS)
+    workers = max_workers or len(ports)
+    results: list[Any] = [None] * len(tasks)
+
+    def _runner(idx: int, fn: Callable[[PlaywrightMCPDriver], Any]) -> tuple[int, Any]:
+        preferred_port = ports[idx % len(ports)]
+        ordered = [preferred_port] + [p for p in ports if p != preferred_port]
+        drv = PlaywrightMCPDriver(host=host, port=ordered[0], candidate_ports=ordered)
+        if pool != "headless" and f":{VSIN_WORKER_PORT}/" in drv.mcp_url:
+            sync_vsin_cookies_to_driver(drv)
+        try:
+            return idx, fn(drv)
+        finally:
+            drv.quit()
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futures = [ex.submit(_runner, i, fn) for i, fn in enumerate(tasks)]
+        for fut in as_completed(futures):
+            idx, val = fut.result()
+            results[idx] = val
+    return results
