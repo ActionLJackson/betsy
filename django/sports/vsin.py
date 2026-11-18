@@ -1818,8 +1818,9 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                         driver.save_vsin_cookies()
                     else:
                         import pickle
+                        from playwright_mcp_driver import sanitize_vsin_cookies
                         with open(repo_dir / "vsin_cookies.pkl", "wb") as f:
-                            pickle.dump(driver.get_cookies(), f)
+                            pickle.dump(sanitize_vsin_cookies(driver.get_cookies()), f)
                 except Exception as c_exc:
                     print(f"[vsin] Warning saving cookies: {c_exc}", flush=True)
 

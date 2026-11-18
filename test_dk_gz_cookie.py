@@ -70,24 +70,26 @@ def get_chrome_headers() -> dict:
 
 
 def load_vsin_cookies() -> dict:
-    """Loads cookies from vsin_cookies.pkl or falls back to vsin_cookies.json / alternate profile jars."""
-    for pkl_name in ("vsin_cookies.pkl", "pickalerts_cookies.pkl", "julian_cookies.pkl"):
+    """Loads sanitized VSiN cookies from vsin_cookies.pkl or falls back to jdawg.json / vsin_cookies.json."""
+    from playwright_mcp_driver import sanitize_vsin_cookies
+
+    for pkl_name in ("vsin_cookies.pkl", "jdawg.pkl", "pickalerts_cookies.pkl", "julian_cookies.pkl"):
         p_path = os.path.join(REPO_DIR, pkl_name)
         if os.path.exists(p_path):
             try:
                 with open(p_path, "rb") as f:
-                    c_list = pickle.load(f)
+                    c_list = sanitize_vsin_cookies(pickle.load(f))
                     c_dict = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
                     if c_dict:
                         return c_dict
             except Exception:
                 pass
-    for json_name in ("vsin_cookies.json", "pickalerts_cookies.json", "julian_cookies.json"):
+    for json_name in ("jdawg.json", "vsin_cookies.json", "pickalerts_cookies.json", "julian_cookies.json"):
         j_path = os.path.join(REPO_DIR, json_name)
         if os.path.exists(j_path):
             try:
                 with open(j_path, "r", encoding="utf-8") as f:
-                    c_list = json.load(f)
+                    c_list = sanitize_vsin_cookies(json.load(f))
                     c_dict = {c["name"]: c["value"] for c in c_list if isinstance(c, dict) and "name" in c and "value" in c}
                     if c_dict:
                         return c_dict
@@ -100,7 +102,12 @@ def is_valid_vsin_html(text: str, url: str = "") -> bool:
     if not text or len(text) <= 100:
         return False
     text_lower = text.lower()
-    if "attention required! | cloudflare" in text_lower or "just a moment..." in text_lower:
+    if (
+        "attention required! | cloudflare" in text_lower
+        or "just a moment..." in text_lower
+        or "bad request - request too long" in text_lower
+        or "http error 400" in text_lower
+    ):
         return False
     return (
         "sp-table-wrap" in text
@@ -174,13 +181,18 @@ def fetch_via_driver(driver, target_url: str, output_file: str, label: str = "pl
             print("[vsin-cookie] Detected logged out state. Attempting to load cookies from vsin_cookies.pkl...")
             if os.path.exists(COOKIE_PATH):
                 try:
+                    from playwright_mcp_driver import sanitize_vsin_cookies
+
                     with open(COOKIE_PATH, "rb") as f:
-                        cookies = pickle.load(f)
-                    for cookie in cookies:
-                        try:
-                            driver.add_cookie(cookie)
-                        except Exception:
-                            pass
+                        cookies = sanitize_vsin_cookies(pickle.load(f))
+                    if hasattr(driver, "add_cookies"):
+                        driver.add_cookies(cookies)
+                    else:
+                        for cookie in cookies:
+                            try:
+                                driver.add_cookie(cookie)
+                            except Exception:
+                                pass
                     enforce_vsin_rate_limit(min_interval=10.0, caller=f"test_dk_gz_cookie ({label} cookie refresh)")
                     print("[vsin-cookie] Cookies loaded and injected. Refreshing page...")
                     driver.refresh()
@@ -194,8 +206,10 @@ def fetch_via_driver(driver, target_url: str, output_file: str, label: str = "pl
                 if hasattr(driver, "save_vsin_cookies"):
                     driver.save_vsin_cookies()
                 else:
+                    from playwright_mcp_driver import sanitize_vsin_cookies
+
                     with open(COOKIE_PATH, "wb") as f:
-                        pickle.dump(driver.get_cookies(), f)
+                        pickle.dump(sanitize_vsin_cookies(driver.get_cookies()), f)
             except Exception as e:
                 print(f"[vsin-cookie] Error saving cookies: {e}")
 
@@ -212,24 +226,25 @@ def fetch_via_driver(driver, target_url: str, output_file: str, label: str = "pl
             print(f"[vsin-cookie] Error during cleanup: {e}")
 
 
-def fetch_vsin_with_fallback(target_url: str, output_file: str, port: str = "8932") -> bool:
+def fetch_vsin_with_fallback(target_url: str, output_file: str, port: str = "8933") -> bool:
     """
     Full fallback chain for fetching a VSiN URL:
     1. Cookie HTTP fast path (vsin_cookies.pkl / vsin_cookies.json).
-    2. Playwright MCP on port 8932, then port 8931.
+    2. Playwright MCP on configured port (8933 / 8932 / 8931).
     3. test5.py (Selenium Chrome debugger on port 9222) and cookie retry.
     """
     # 1. Try fast path first
     if try_requests_fast_path(target_url, output_file):
         return True
 
-    # 2. Try Playwright MCP (8932 -> 8931)
-    from playwright_mcp_driver import connect_playwright_mcp
+    # 2. Try Playwright MCP (configured port -> 8933 -> 8932 -> 8931)
+    from playwright_mcp_driver import connect_playwright_mcp, get_configured_playwright_port
 
-    mcp_ports = [8932, 8931]
-    if str(port).isdigit() and int(port) in (8931, 8932):
-        primary_p = int(port)
-        mcp_ports = [primary_p, 8931 if primary_p == 8932 else 8932]
+    cfg_port = get_configured_playwright_port(8933)
+    mcp_ports = []
+    for cand_p in ([int(port)] if str(port).isdigit() and int(port) in (8931, 8932, 8933, 8934) else []) + [cfg_port, 8933, 8932, 8931]:
+        if cand_p not in mcp_ports:
+            mcp_ports.append(cand_p)
 
     for mcp_p in mcp_ports:
         driver = None
@@ -248,14 +263,14 @@ def fetch_vsin_with_fallback(target_url: str, output_file: str, port: str = "893
                     pass
 
     # 3. Fallback to test5.py (Chrome debugger on port 9222) or cookie fast path (including propicks)
-    print(f"[vsin-cookie] Ports 8932 & 8931 unavailable. Falling back to test5.py (Chrome 9222) and cookie fast path...")
+    print(f"[vsin-cookie] Ports {mcp_ports} unavailable. Falling back to test5.py (Chrome 9222) and cookie fast path...")
     if try_requests_fast_path(target_url, output_file, allow_propicks=True):
         return True
 
     try:
         from test5 import run_test5
 
-        sel_port = port if (str(port).isdigit() and int(port) not in (8931, 8932)) else "9222"
+        sel_port = port if (str(port).isdigit() and int(port) not in (8931, 8932, 8933, 8934)) else "9222"
         if run_test5(target_url, output_file, port=str(sel_port), sleep_time=5.0):
             print(f"[vsin-cookie] Fetched {target_url} via test5.py fallback (port {sel_port}).")
             return True

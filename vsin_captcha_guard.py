@@ -120,7 +120,6 @@ _TITLE_MARKERS = (
 _STRONG_HTML_MARKERS = (
     "cf-turnstile",
     "challenges.cloudflare.com/turnstile",
-    "cdn-cgi/challenge-platform",
     "_cf_chl_opt",
     "cf-chl-widget",
     "verify you are human",

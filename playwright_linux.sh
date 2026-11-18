@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # playwright_linux.sh
-# Launches Playwright MCP server on Betsy (Linux) on port 8933 using /usr/bin/google-chrome-stable,
-# WallSt profile (/tmp/chrome-profile), mcp-config-linux.json, stealth.js, and jdawg.json cookies.
+# Launches Playwright MCP server on Betsy (Linux) on port 8933.
+# Supports multiple browser engines:
+#   --browser chrome    (default: /usr/bin/google-chrome-stable with /tmp/chrome-profile WallSt)
+#   --browser firefox   (Playwright Firefox with /tmp/firefox-profile)
+#   --browser webkit    (Playwright WebKit with /tmp/webkit-profile)
+#   --browser chromium  (Playwright Chromium / Chrome-for-Testing with /tmp/chromium-profile)
+#   --browser rotate    (Cycles across chrome -> firefox -> chromium -> webkit)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="${REPO_DIR:-$SCRIPT_DIR}"
-PROFILE_DIR="${CHROME_USER_DATA_DIR:-/tmp/chrome-profile}"
 PORT="${PLAYWRIGHT_LINUX_PORT:-8933}"
 LOG_FILE="/tmp/playwright_mcp_${PORT}.log"
+FLAVOR_STATE_FILE="/tmp/playwright_browser_flavor_${PORT}.txt"
 PYTHON_BIN="${REPO_DIR}/.venv/bin/python"
 if [ ! -x "$PYTHON_BIN" ]; then
   PYTHON_BIN="python3"
@@ -15,16 +20,66 @@ fi
 
 DAEMON_MODE=0
 FORCE_RESTART=0
-for arg in "$@"; do
-  case "$arg" in
+BROWSER_FLAVOR="${PLAYWRIGHT_BROWSER:-}"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
     --daemon|-d)
       DAEMON_MODE=1
       ;;
     --restart|-r)
       FORCE_RESTART=1
       ;;
+    --browser|-b)
+      shift
+      BROWSER_FLAVOR="${1:-}"
+      ;;
+    --browser=*)
+      BROWSER_FLAVOR="${1#*=}"
+      ;;
+    --firefox)
+      BROWSER_FLAVOR="firefox"
+      ;;
+    --webkit)
+      BROWSER_FLAVOR="webkit"
+      ;;
+    --chromium)
+      BROWSER_FLAVOR="chromium"
+      ;;
+    --chrome)
+      BROWSER_FLAVOR="chrome"
+      ;;
+    --rotate-browser|--rotate)
+      BROWSER_FLAVOR="rotate"
+      ;;
   esac
+  shift
 done
+
+if [ -z "$BROWSER_FLAVOR" ]; then
+  if [ -f "$FLAVOR_STATE_FILE" ]; then
+    BROWSER_FLAVOR="$(cat "$FLAVOR_STATE_FILE" 2>/dev/null | tr -d '[:space:]')"
+  fi
+  BROWSER_FLAVOR="${BROWSER_FLAVOR:-firefox}"
+fi
+
+if [ "$BROWSER_FLAVOR" = "rotate" ]; then
+  LAST_FLAVOR="$(cat "$FLAVOR_STATE_FILE" 2>/dev/null | tr -d '[:space:]')"
+  case "$LAST_FLAVOR" in
+    chrome)   BROWSER_FLAVOR="firefox" ;;
+    firefox)  BROWSER_FLAVOR="chromium" ;;
+    chromium) BROWSER_FLAVOR="webkit" ;;
+    *)        BROWSER_FLAVOR="chrome" ;;
+  esac
+  FORCE_RESTART=1
+fi
+
+case "$BROWSER_FLAVOR" in
+  firefox|webkit|chromium|chrome) ;;
+  *) BROWSER_FLAVOR="chrome" ;;
+esac
+
+echo "$BROWSER_FLAVOR" > "$FLAVOR_STATE_FILE" 2>/dev/null || true
 
 export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require ${REPO_DIR}/mcp-preload.cjs"
 
@@ -42,26 +97,126 @@ if [ -z "$XAUTHORITY" ] && [ -f "$HOME/.Xauthority" ]; then
   export XAUTHORITY="$HOME/.Xauthority"
 fi
 
-mkdir -p "$PROFILE_DIR/Default"
-
-# 2. If --restart passed, stop existing playwright-mcp on $PORT
+# 2. If --restart passed, stop existing playwright-mcp on $PORT and clear cached session IDs
 if [ "$FORCE_RESTART" -eq 1 ]; then
   pkill -f "@playwright/mcp.*--port ${PORT}" 2>/dev/null || true
   pkill -f "playwright-mcp.*--port ${PORT}" 2>/dev/null || true
+  rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
   sleep 1
 fi
 
-# 3. Clear stale singleton locks ONLY if no alive process owns SingletonLock
-TARGET_PID=$(readlink "$PROFILE_DIR/SingletonLock" 2>/dev/null | awk -F'-' '{print $NF}')
-if [ -z "$TARGET_PID" ] || ! kill -0 "$TARGET_PID" 2>/dev/null; then
-  rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonCookie" "$PROFILE_DIR/SingletonSocket"
-fi
+prepare_browser_config() {
+  local flavor="$1"
+  local cfg_out="/tmp/mcp-config-linux-${flavor}-${PORT}.json"
+  local profile_dir
 
-# 4. Patch Preferences and Local State to select WallSt profile and disable profile picker
-"$PYTHON_BIN" -c "
+  case "$flavor" in
+    firefox)
+      profile_dir="${FIREFOX_USER_DATA_DIR:-/tmp/firefox-profile}"
+      mkdir -p "$profile_dir"
+      rm -f "$profile_dir/.parentlock" "$profile_dir/lock" 2>/dev/null || true
+      cat > "$cfg_out" <<EOF
+{
+  "sharedBrowserContext": true,
+  "browser": {
+    "browserName": "firefox",
+    "userDataDir": "${profile_dir}",
+    "launchOptions": {
+      "headless": false
+    },
+    "contextOptions": {
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "locale": "en-US",
+      "timezoneId": "America/New_York"
+    }
+  }
+}
+EOF
+      ;;
+    webkit)
+      profile_dir="${WEBKIT_USER_DATA_DIR:-/tmp/webkit-profile}"
+      mkdir -p "$profile_dir"
+      cat > "$cfg_out" <<EOF
+{
+  "sharedBrowserContext": true,
+  "browser": {
+    "browserName": "webkit",
+    "userDataDir": "${profile_dir}",
+    "launchOptions": {
+      "headless": false
+    },
+    "contextOptions": {
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "locale": "en-US",
+      "timezoneId": "America/New_York"
+    }
+  }
+}
+EOF
+      ;;
+    chromium)
+      profile_dir="${CHROMIUM_USER_DATA_DIR:-/tmp/chromium-profile}"
+      mkdir -p "$profile_dir/Default"
+      local target_pid
+      target_pid=$(readlink "$profile_dir/SingletonLock" 2>/dev/null | awk -F'-' '{print $NF}')
+      if [ -z "$target_pid" ] || ! kill -0 "$target_pid" 2>/dev/null; then
+        rm -f "$profile_dir/SingletonLock" "$profile_dir/SingletonCookie" "$profile_dir/SingletonSocket"
+      fi
+      cat > "$cfg_out" <<EOF
+{
+  "sharedBrowserContext": true,
+  "browser": {
+    "browserName": "chromium",
+    "userDataDir": "${profile_dir}",
+    "launchOptions": {
+      "channel": "chrome-for-testing",
+      "headless": false,
+      "args": [
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--hide-crash-restore-bubble",
+        "--disable-session-crashed-bubble"
+      ],
+      "ignoreDefaultArgs": [
+        "--enable-automation",
+        "--use-mock-keychain",
+        "--password-store=basic",
+        "--disable-sync"
+      ]
+    },
+    "contextOptions": {
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "locale": "en-US",
+      "timezoneId": "America/New_York"
+    }
+  }
+}
+EOF
+      ;;
+    chrome|*)
+      profile_dir="${CHROME_USER_DATA_DIR:-/tmp/chrome-profile}"
+      mkdir -p "$profile_dir/Default"
+      local target_pid
+      target_pid=$(readlink "$profile_dir/SingletonLock" 2>/dev/null | awk -F'-' '{print $NF}')
+      if [ -z "$target_pid" ] || ! kill -0 "$target_pid" 2>/dev/null; then
+        rm -f "$profile_dir/SingletonLock" "$profile_dir/SingletonCookie" "$profile_dir/SingletonSocket"
+      fi
+      # Patch Preferences and Local State to select WallSt profile and disable profile picker
+      "$PYTHON_BIN" -c "
 import json, os
 
-profile_root = '$PROFILE_DIR'
+profile_root = '$profile_dir'
 chosen_profile = 'Default'
 
 def patch_prefs(path, is_local_state=False):
@@ -115,18 +270,62 @@ def patch_prefs(path, is_local_state=False):
     except Exception:
         pass
 
-patch_prefs('$PROFILE_DIR/Local State', is_local_state=True)
-patch_prefs('$PROFILE_DIR/Default/Preferences')
-patch_prefs(os.path.join('$PROFILE_DIR', chosen_profile, 'Preferences'))
-patch_prefs('$PROFILE_DIR/Preferences')
+patch_prefs('$profile_dir/Local State', is_local_state=True)
+patch_prefs('$profile_dir/Default/Preferences')
+patch_prefs(os.path.join('$profile_dir', chosen_profile, 'Preferences'))
+patch_prefs('$profile_dir/Preferences')
 " 2>/dev/null || true
+
+      cat > "$cfg_out" <<EOF
+{
+  "sharedBrowserContext": true,
+  "browser": {
+    "browserName": "chromium",
+    "userDataDir": "${profile_dir}",
+    "launchOptions": {
+      "executablePath": "/usr/bin/google-chrome-stable",
+      "headless": false,
+      "args": [
+        "--profile-directory=Default",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--hide-crash-restore-bubble",
+        "--disable-session-crashed-bubble"
+      ],
+      "ignoreDefaultArgs": [
+        "--enable-automation",
+        "--use-mock-keychain",
+        "--password-store=basic",
+        "--disable-sync",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-default-apps"
+      ]
+    },
+    "contextOptions": {
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "locale": "en-US",
+      "timezoneId": "America/New_York"
+    }
+  }
+}
+EOF
+      ;;
+  esac
+
+  echo "$cfg_out"
+}
 
 inject_jdawg_cookies() {
   "$PYTHON_BIN" -c "
 import json, pickle, sys
 from pathlib import Path
 sys.path.insert(0, '$REPO_DIR')
-from playwright_mcp_driver import PlaywrightMCPDriver
+from playwright_mcp_driver import PlaywrightMCPDriver, sanitize_vsin_cookies
 
 repo = Path('$REPO_DIR')
 cookies = []
@@ -144,42 +343,78 @@ for name in ('jdawg.json', 'jdawg.pkl', 'vsin_cookies.json', 'vsin_cookies.pkl')
         except Exception:
             pass
 
-if cookies:
+clean_cookies = sanitize_vsin_cookies(cookies)
+if clean_cookies:
+    # Persist sanitized cookies back to vsin_cookies.json and vsin_cookies.pkl so HTTP fast-path never hits 400 Request Too Long
+    try:
+        (repo / 'vsin_cookies.json').write_text(json.dumps(clean_cookies, indent=2), encoding='utf-8')
+        with open(repo / 'vsin_cookies.pkl', 'wb') as pf:
+            pickle.dump(clean_cookies, pf)
+    except Exception:
+        pass
     drv = PlaywrightMCPDriver(mcp_url='http://127.0.0.1:${PORT}/mcp', port=${PORT}, timeout=30.0)
-    added = drv.add_cookies(cookies)
+    added = drv.add_cookies(clean_cookies)
     drv.quit()
-    print(f'✅ [playwright-linux] Injected {added} cookie(s) from jdawg.json/vsin_cookies into port ${PORT}.')
+    print(f'✅ [playwright-linux] Injected {added} sanitized VSiN cookie(s) into port ${PORT} (browser=${BROWSER_FLAVOR}).')
 " 2>/dev/null || true
 }
 
 if ss -tln 2>/dev/null | grep -q ":${PORT} " || lsof -nP -iTCP:${PORT} -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "♻️ [playwright-linux] Playwright MCP already listening on 127.0.0.1:${PORT}."
+  echo "♻️ [playwright-linux] Playwright MCP already listening on 127.0.0.1:${PORT} (browser=${BROWSER_FLAVOR})."
   inject_jdawg_cookies
   return 0 2>/dev/null || exit 0
 fi
 
-if [ "$DAEMON_MODE" -eq 1 ]; then
-  echo "🚀 [playwright-linux] Starting Playwright MCP daemon on 127.0.0.1:${PORT} (logging to ${LOG_FILE})..."
+start_daemon_with_flavor() {
+  local flavor="$1"
+  local cfg_file
+  cfg_file="$(prepare_browser_config "$flavor")"
+  echo "🚀 [playwright-linux] Starting Playwright MCP daemon (${flavor}) on 127.0.0.1:${PORT} (logging to ${LOG_FILE})..."
+  rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
   nohup npx --yes @playwright/mcp@latest \
-    --config "${REPO_DIR}/mcp-config-linux.json" \
+    --config "$cfg_file" \
+    --shared-browser-context \
     --init-script "${REPO_DIR}/stealth.js" \
     --host 127.0.0.1 \
     --port "${PORT}" >> "$LOG_FILE" 2>&1 < /dev/null &
+  disown 2>/dev/null || true
   for _ in {1..30}; do
     if ss -tln 2>/dev/null | grep -q ":${PORT} " || lsof -nP -iTCP:${PORT} -sTCP:LISTEN >/dev/null 2>&1; then
-      echo "✅ [playwright-linux] Playwright MCP ready on 127.0.0.1:${PORT}."
+      echo "$flavor" > "$FLAVOR_STATE_FILE" 2>/dev/null || true
+      echo "✅ [playwright-linux] Playwright MCP (${flavor}) ready on 127.0.0.1:${PORT}."
       inject_jdawg_cookies
-      return 0 2>/dev/null || exit 0
+      return 0
     fi
     sleep 0.5
   done
-  echo "⚠️ [playwright-linux] Playwright MCP did not bind port ${PORT} within 15s (check ${LOG_FILE})."
+  pkill -f "@playwright/mcp.*--port ${PORT}" 2>/dev/null || true
+  pkill -f "playwright-mcp.*--port ${PORT}" 2>/dev/null || true
+  return 1
+}
+
+if [ "$DAEMON_MODE" -eq 1 ]; then
+  if start_daemon_with_flavor "$BROWSER_FLAVOR"; then
+    return 0 2>/dev/null || exit 0
+  fi
+  for fallback_flavor in firefox chromium webkit chrome; do
+    if [ "$fallback_flavor" = "$BROWSER_FLAVOR" ]; then
+      continue
+    fi
+    echo "⚠️ [playwright-linux] Browser '${BROWSER_FLAVOR}' failed to bind ${PORT}; trying fallback '${fallback_flavor}'..."
+    if start_daemon_with_flavor "$fallback_flavor"; then
+      return 0 2>/dev/null || exit 0
+    fi
+  done
+  echo "⚠️ [playwright-linux] Playwright MCP did not bind port ${PORT} across any browser flavor (check ${LOG_FILE})."
   return 1 2>/dev/null || exit 1
-else
-  echo "🚀 [playwright-linux] Starting Playwright MCP on 127.0.0.1:${PORT}..."
+else 
+  CFG_FILE="$(prepare_browser_config "$BROWSER_FLAVOR")"
+  echo "🚀 [playwright-linux] Starting Playwright MCP (${BROWSER_FLAVOR}) on 127.0.0.1:${PORT}..."
+  rm -f /tmp/betsy_playwright_mcp_sessions.json 2>/dev/null || true
   (sleep 4 && inject_jdawg_cookies) &
   exec npx --yes @playwright/mcp@latest \
-    --config "${REPO_DIR}/mcp-config-linux.json" \
+    --config "$CFG_FILE" \
+    --shared-browser-context \
     --init-script "${REPO_DIR}/stealth.js" \
     --host 127.0.0.1 \
     --port "${PORT}"

@@ -114,8 +114,8 @@ def cleanup_orphaned_chrome_sessions(max_age_seconds=3600, orphan_age_seconds=30
             # Exclude python, bash, or watchdog wrapper scripts
             if "betsy_watchdog" in args or comm.startswith("python") or comm in ("bash", "sh", "zsh", "grep"):
                 continue
-            # Protect active Playwright MCP (8933) Chrome session and its child workers
-            if "--remote-debugging-pipe" in args or "/tmp/chrome-profile" in args:
+            # Protect active Playwright MCP (8933) browser session and its child workers
+            if any(tok in args for tok in ("--remote-debugging-pipe", "/tmp/chrome-profile", "/tmp/chromium-profile", "/tmp/firefox-profile", "/tmp/webkit-profile", "ms-playwright")):
                 continue
             if ppid == 1 and etimes >= orphan_age_seconds:
                 chrome_procs[pid] = {

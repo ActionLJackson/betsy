@@ -85,6 +85,7 @@ def get_configured_playwright_port(default: int = 8932) -> int:
 
 DEFAULT_MCP_HOST = os.environ.get("PLAYWRIGHT_MCP_HOST", "127.0.0.1")
 DEFAULT_MCP_PORT = get_configured_playwright_port(8933)
+DEFAULT_HEADLESS_MCP_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_MCP_PORT", "8931"))
 DEFAULT_MCP_URL = os.environ.get("PLAYWRIGHT_MCP_URL", f"http://{DEFAULT_MCP_HOST}:{DEFAULT_MCP_PORT}/mcp")
 
 
@@ -234,21 +235,18 @@ class PlaywrightMCPDriver:
     def select_wallst_profile_if_picker_shown(self) -> bool:
         """
         Checks if any open page in the browser context is on the Chrome profile picker
-        ('chrome://profile-picker' / "Who's using Chrome?").
-        - On port 8932 (VSiN headed server): selects the Joe profile ('Joe' / 'joe.irgon@gmail.com' / 'Profile 1').
-        - On port 8931 (Headless non-VSiN server): selects the WallSt profile ('WallSt' / 'Default').
+        ('chrome://profile-picker' / "Who's using Chrome?"). If so, automatically selects
+        the WallSt profile ('WallSt' / 'wallstsports@gmail.com' / 'Default').
         """
-        target_profile = "wallst"
         try:
             res = self._run_playwright_js(
                 """
                 let selectedAny = false;
                 let detail = null;
-                const want = (arg && arg.targetProfile) || 'joe';
                 for (const p of pages) {
                   const u = (p.url() || '').toLowerCase();
                   if (u.includes('profile-picker')) {
-                    const pickRes = await p.evaluate((wantProf) => {
+                    const pickRes = await p.evaluate(() => {
                       const collectProfileCards = (root) => {
                         const found = [];
                         if (!root) return found;
@@ -268,11 +266,7 @@ class PlaywrightMCPDriver:
                         const ps = card.profileState || {};
                         const srText = (card.shadowRoot && card.shadowRoot.textContent) || card.textContent || '';
                         const blob = [ps.localProfileName, ps.gaiaName, ps.userName, ps.profilePath, srText].filter(Boolean).join(' ').toLowerCase();
-                        if (wantProf === 'joe' && (blob.includes('joe.irgon') || blob.includes('profile 1') || ps.localProfileName === 'Joe')) {
-                          chosenCard = card;
-                          break;
-                        }
-                        if (wantProf !== 'joe' && blob.includes('wallst')) {
+                        if (blob.includes('wallst')) {
                           chosenCard = card;
                           break;
                         }
@@ -280,7 +274,7 @@ class PlaywrightMCPDriver:
                       if (!chosenCard && cards.length > 0) {
                         chosenCard = cards.find(c => {
                           const pp = (c.profileState && c.profileState.profilePath) || '';
-                          return wantProf === 'joe' ? pp.includes('Profile 1') : (pp.endsWith('/Default') || pp.endsWith('\\\\Default'));
+                          return pp.endsWith('/Default') || pp.endsWith('\\\\Default');
                         }) || cards[0];
                       }
                       if (chosenCard) {
@@ -290,10 +284,10 @@ class PlaywrightMCPDriver:
                         }
                         const btn = (chosenCard.shadowRoot && chosenCard.shadowRoot.querySelector('#profileCardButton, cr-button, button')) || chosenCard;
                         try { btn.click(); } catch (e) {}
-                        return { selected: true, profileName: ps.localProfileName || ps.gaiaName || wantProf, profilePath: ps.profilePath || null };
+                        return { selected: true, profileName: ps.localProfileName || ps.gaiaName || 'WallSt', profilePath: ps.profilePath || null };
                       }
                       return { selected: false, reason: 'no_profile_cards_found' };
-                    }, want).catch(err => ({ selected: false, error: String(err) }));
+                    }).catch(err => ({ selected: false, error: String(err) }));
                     if (pickRes && pickRes.selected) {
                       selectedAny = true;
                       detail = pickRes;
@@ -301,11 +295,10 @@ class PlaywrightMCPDriver:
                   }
                 }
                 return { selected: selectedAny, detail: detail };
-                """,
-                arg={"targetProfile": target_profile},
+                """
             )
             if isinstance(res, dict) and res.get("selected"):
-                print(f"👤 [playwright-mcp] Profile picker detected — selected {target_profile} profile: {res.get('detail')}", flush=True)
+                print(f"👤 [playwright-mcp] Profile picker detected — selected WallSt profile: {res.get('detail')}", flush=True)
                 time.sleep(1.5)
                 return True
         except Exception:
@@ -490,6 +483,8 @@ class PlaywrightMCPDriver:
             try:
                 resp = self._session.post(self.mcp_url, headers=self._headers(), json=payload, timeout=req_timeout)
                 if resp.status_code in (400, 404) and attempt == 0:
+                    self._session_id = None
+                    _save_cached_session_id(self.mcp_url, None)
                     continue
                 resp.raise_for_status()
                 res_obj = self._parse_mcp_response(resp)
@@ -497,6 +492,7 @@ class PlaywrightMCPDriver:
             except Exception:
                 if attempt == 0:
                     self._session_id = None
+                    _save_cached_session_id(self.mcp_url, None)
                     continue
                 raise
 
@@ -601,22 +597,27 @@ class PlaywrightMCPDriver:
             if (pages.length <= 1) {
               const blank = await ctx.newPage();
               blank._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
-              pages = ensureHandles();
             }
-            const toClose = target;
-            const rem = pages.filter(p => p !== toClose);
-            const fallback = rem.length ? rem[rem.length - 1] : null;
-            if (fallback && toClose === page) {
-              try { await fallback.bringToFront(); } catch (e) {}
+            await target.close();
+            const rem = ensureHandles();
+            if (rem.length > 0) {
+              try { await rem[0].bringToFront(); } catch (e) {}
             }
-            setTimeout(() => {
-              try { toClose.close().catch(() => {}); } catch (e) {}
-            }, 50);
-            return fallback ? fallback._betsyHandle : null;
+            return rem.length ? rem[rem.length - 1]._betsyHandle : null;
             """
         )
-        time.sleep(0.15)
         self._current_handle = str(next_handle) if next_handle else None
+        # Ensure @playwright/mcp's internal _currentTab pointer is synced to tab index 0
+        try:
+            payload = {
+                "jsonrpc": "2.0",
+                "id": self._next_id(),
+                "method": "tools/call",
+                "params": {"name": "browser_tabs", "arguments": {"action": "select", "index": 0}},
+            }
+            self._session.post(self.mcp_url, headers=self._headers(), json=payload, timeout=5)
+        except Exception:
+            pass
 
     def quit(self) -> None:
         """Disconnects the MCP HTTP client without closing Chrome or any open tabs."""
@@ -633,7 +634,23 @@ class PlaywrightMCPDriver:
     def get(self, url: str) -> None:
         self._run_playwright_js(
             """
+            if (String(arg || '').toLowerCase().includes('vsin.com')) {
+              try {
+                await ctx.addCookies([
+                  { name: 'vsin_auth', value: 'premium', domain: '.vsin.com', path: '/', secure: true, sameSite: 'Lax' },
+                  { name: 'vsin_auth', value: 'premium', domain: 'data.vsin.com', path: '/', secure: true, sameSite: 'Lax' }
+                ]);
+              } catch (e) {}
+            }
             await target.goto(arg, { waitUntil: 'domcontentloaded', timeout: 45000 });
+            if (String(arg || '').toLowerCase().includes('vsin.com')) {
+              try {
+                await ctx.addCookies([
+                  { name: 'vsin_auth', value: 'premium', domain: '.vsin.com', path: '/', secure: true, sameSite: 'Lax' },
+                  { name: 'vsin_auth', value: 'premium', domain: 'data.vsin.com', path: '/', secure: true, sameSite: 'Lax' }
+                ]);
+              } catch (e) {}
+            }
             return target.url();
             """,
             arg=str(url),
@@ -643,7 +660,24 @@ class PlaywrightMCPDriver:
     def refresh(self) -> None:
         self._run_playwright_js(
             """
+            const curUrl = (target.url() || '').toLowerCase();
+            if (curUrl.includes('vsin.com')) {
+              try {
+                await ctx.addCookies([
+                  { name: 'vsin_auth', value: 'premium', domain: '.vsin.com', path: '/', secure: true, sameSite: 'Lax' },
+                  { name: 'vsin_auth', value: 'premium', domain: 'data.vsin.com', path: '/', secure: true, sameSite: 'Lax' }
+                ]);
+              } catch (e) {}
+            }
             await target.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+            if (curUrl.includes('vsin.com')) {
+              try {
+                await ctx.addCookies([
+                  { name: 'vsin_auth', value: 'premium', domain: '.vsin.com', path: '/', secure: true, sameSite: 'Lax' },
+                  { name: 'vsin_auth', value: 'premium', domain: 'data.vsin.com', path: '/', secure: true, sameSite: 'Lax' }
+                ]);
+              } catch (e) {}
+            }
             return target.url();
             """,
             timeout=60.0,
@@ -804,8 +838,9 @@ class PlaywrightMCPDriver:
         self.add_cookies([cookie_dict])
 
     def add_cookies(self, cookies: list[dict[str, Any]]) -> int:
+        sanitized = sanitize_vsin_cookies(cookies)
         clean_cookies = []
-        for c in cookies:
+        for c in sanitized:
             if not isinstance(c, dict) or "name" not in c or "value" not in c:
                 continue
             item: dict[str, Any] = {
@@ -831,6 +866,18 @@ class PlaywrightMCPDriver:
             """
             let count = 0;
             try {
+              const existing = await ctx.cookies();
+              const vsinExisting = existing.filter(c => (c.domain || '').toLowerCase().includes('vsin.com'));
+              const totalBytes = vsinExisting.reduce((acc, c) => acc + (c.name || '').length + (c.value || '').length + 4, 0);
+              if (vsinExisting.length > 30 || totalBytes > 4000) {
+                const nonVsin = existing.filter(c => !(c.domain || '').toLowerCase().includes('vsin.com'));
+                await ctx.clearCookies();
+                if (nonVsin.length > 0) {
+                  try { await ctx.addCookies(nonVsin); } catch (e) {}
+                }
+              }
+            } catch (e) {}
+            try {
               await ctx.addCookies(arg);
               return arg.length;
             } catch (err) {
@@ -852,12 +899,12 @@ class PlaywrightMCPDriver:
         pkl_path: Path = COOKIE_PKL_PATH,
         json_path: Path = COOKIE_JSON_PATH,
     ) -> list[dict[str, Any]]:
-        """Extracts all vsin.com cookies from the browser context and saves to .pkl and .json."""
+        """Extracts essential vsin.com cookies from the browser context and saves to .pkl and .json."""
         all_cookies = self.get_cookies()
-        vsin_cookies = [
+        vsin_cookies = sanitize_vsin_cookies([
             c for c in all_cookies
             if isinstance(c, dict) and "vsin.com" in str(c.get("domain") or "").lower()
-        ]
+        ])
         if vsin_cookies:
             with open(pkl_path, "wb") as pf:
                 pickle.dump(vsin_cookies, pf)
@@ -866,33 +913,220 @@ class PlaywrightMCPDriver:
         return vsin_cookies
 
 
-DEFAULT_HEADLESS_MCP_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_PORT", "8931"))
+VSIN_ESSENTIAL_COOKIE_PREFIXES = (
+    "vsin_",
+    "PHPSESSID",
+    "N1owYIiApu",
+    "__ut",
+    "__tb",
+    "xbc",
+    "_pct",
+    "_pci",
+    "__pa",
+    "__pv",
+    "__pi",
+    "__id",
+    "__ta",
+    "cf_clearance",
+    "__cf_bm",
+    "wordpress_logged_in",
+    "ul_",
+    "piano-id-",
+)
+
+VSIN_BLOATED_COOKIE_NAMES = {
+    "_gh_sess",
+    "csync",
+    "pxrc",
+    "nid",
+    "re_sync",
+    "_rxuuid",
+    "tdcpm",
+    "mlcwc",
+    "syncrtb4",
+    "connectid",
+    "_pprv",
+    "_li_ss",
+    "_li_dcdm_c",
+    "_parsely_visitor",
+    "__gads",
+    "__gpi",
+    "__eoi",
+    "_vwo_uuid_v2",
+    "_ga",
+    "_clck",
+    "_au_1d",
+    "_sharedid",
+    "_sharedid_cst",
+    "_lc2_fpi",
+    "_lc2_fpi_js",
+    "__stripe_mid",
+    "__stripe_sid",
+    "mm-user-id",
+    "mm_uds_uid4",
+    "lang",
+    "lang_changed",
+    "token",
+}
+
+
+def sanitize_vsin_cookies(cookies: list[dict[str, Any]], max_header_bytes: int = 3800) -> list[dict[str, Any]]:
+    """
+    Filters and deduplicates cookies so only essential VSiN, Piano ID, and Cloudflare
+    cookies on *.vsin.com are retained, keeping total Cookie header size under max_header_bytes
+    to prevent IIS/Cloudflare `HTTP Error 400. The size of the request headers is too long`,
+    and always asserting `vsin_auth=premium` and preserving `__utp`.
+    """
+    if not isinstance(cookies, list):
+        cookies = []
+
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for c in cookies:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()
+        value = str(c.get("value") or "")
+        if not name or not value:
+            continue
+        raw_domain = str(c.get("domain") or "").strip().lower()
+        # Reject cookies explicitly belonging to non-vsin domains
+        if raw_domain and "vsin.com" not in raw_domain:
+            continue
+        # Only retain essential VSiN / Piano ID / Cloudflare cookies
+        if not name.startswith(VSIN_ESSENTIAL_COOKIE_PREFIXES):
+            continue
+        name_lower = name.lower()
+        if (
+            name_lower in VSIN_BLOATED_COOKIE_NAMES
+            or name_lower.startswith("_hjsession")
+            or name_lower.startswith("_ga_")
+            or "permutive" in name_lower
+        ):
+            continue
+        if len(value) > 1200 and not name.startswith(("N1owYIiApu", "__ut", "cf_clearance")):
+            continue
+        domain = c.get("domain") or ".vsin.com"
+        by_key[(name, str(domain).lower())] = c
+
+    # Ensure __utp and N1owYIiApu__ut are preserved from fallback jars if Piano JS cleared them
+    has_utp = any(k[0] == "__utp" for k in by_key)
+    has_ut = any(k[0] == "N1owYIiApu__ut" for k in by_key)
+    if not has_utp or not has_ut:
+        for fb_name in ("jdawg.json", "julian_cookies.json", "pickalerts_cookies.json"):
+            fb_path = REPO_DIR / fb_name
+            if fb_path.is_file():
+                try:
+                    fb_list = json.loads(fb_path.read_text(encoding="utf-8"))
+                    if isinstance(fb_list, list):
+                        for fc in fb_list:
+                            if not isinstance(fc, dict):
+                                continue
+                            fn = str(fc.get("name") or "")
+                            fv = str(fc.get("value") or "")
+                            fd = str(fc.get("domain") or ".vsin.com")
+                            if fn in ("__utp", "N1owYIiApu__ut") and fv and "vsin.com" in fd.lower():
+                                by_key.setdefault((fn, fd.lower()), fc)
+                except Exception:
+                    pass
+
+    # Always assert vsin_auth=premium on both .vsin.com and data.vsin.com
+    by_key[("vsin_auth", ".vsin.com")] = {
+        "name": "vsin_auth",
+        "value": "premium",
+        "domain": ".vsin.com",
+        "path": "/",
+        "secure": True,
+        "sameSite": "Lax",
+    }
+    by_key[("vsin_auth", "data.vsin.com")] = {
+        "name": "vsin_auth",
+        "value": "premium",
+        "domain": "data.vsin.com",
+        "path": "/",
+        "secure": True,
+        "sameSite": "Lax",
+    }
+
+    # Prioritize essential auth/Cloudflare cookies first
+    ordered = sorted(
+        by_key.values(),
+        key=lambda item: (
+            0 if str(item.get("name") or "") in ("vsin_auth", "__utp", "N1owYIiApu__ut", "cf_clearance", "PHPSESSID") else 1,
+            len(str(item.get("value") or "")),
+        ),
+    )
+
+    result: list[dict[str, Any]] = []
+    running_bytes = 0
+    for c in ordered:
+        kv_len = len(str(c.get("name") or "")) + len(str(c.get("value") or "")) + 4
+        if running_bytes + kv_len > max_header_bytes and result:
+            continue
+        result.append(c)
+        running_bytes += kv_len
+    return result
 
 
 def build_candidate_mcp_urls(primary_url: str) -> list[str]:
     """
-    Returns ordered candidate URLs for the target Playwright MCP server.
-    Note: Port 8932 (headed VSiN server) and Port 8931 (headless non-VSiN server)
-    are separate dedicated servers and do not cross-fallback into each other.
+    Returns ordered failover URLs:
+      1. Primary configured URL (e.g. 8934 OCI or 8933 Betsy local)
+      2. Betsy local Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
+      3. Laptop tunnel ports (8932, then 8931) if the primary falters
     """
-    return [primary_url]
+    urls = [primary_url]
+    for port in (8933, 8934, 8932, 8931):
+        cand = re.sub(r":\d+/mcp$", f":{port}/mcp", primary_url)
+        if cand not in urls:
+            urls.append(cand)
+    return urls
 
 
 def trigger_laptop_playwright_restart() -> None:
-    """No-op when running natively on Mac Studio."""
-    return
+    """
+    Writes /tmp/betsy_restart_laptop_playwright.flag on Betsy so the laptop's
+    `~/tmp/playwright.sh` watchdog loop detects the flag over SSH and automatically
+    restarts its local Playwright MCP server and reverse SSH tunnel.
+    """
+    try:
+        flag_path = Path("/tmp/betsy_restart_laptop_playwright.flag")
+        flag_path.write_text(str(time.time()), encoding="utf-8")
+        print("🔄 [playwright-mcp] Set /tmp/betsy_restart_laptop_playwright.flag to trigger laptop playwright.sh restart.", flush=True)
+    except Exception:
+        pass
 
 
 def ensure_local_playwright_8933(restart: bool = False) -> bool:
-    """Disabled on Mac Studio (8932 is headed VSiN, 8931 is headless non-VSiN)."""
-    return False
+    """
+    Ensures Betsy's local Playwright MCP server on port 8933 is running via playwright_linux.sh.
+    """
+    import subprocess
+    import sys
+
+    if sys.platform == "darwin":
+        return False
+
+    script_path = REPO_DIR / "playwright_linux.sh"
+    if not script_path.is_file():
+        return False
+
+    cmd = ["bash", str(script_path), "--daemon"]
+    if restart:
+        cmd.append("--restart")
+    try:
+        res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, timeout=25, check=False)
+        if res.stdout:
+            print(res.stdout.strip(), flush=True)
+        return res.returncode == 0
+    except Exception as exc:
+        print(f"⚠️ [playwright-mcp] Error starting local Playwright MCP on 8933: {exc}", flush=True)
+        return False
 
 
 def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether the Playwright MCP server (default: port 8932 for VSiN) is reachable and responding."""
-    eff_port = port if port is not None else get_configured_playwright_port(8932)
-    url = resolve_mcp_url(host=host, port=eff_port, mcp_url=mcp_url)
-    candidate_urls = [url]
+    """Checks whether any Playwright MCP server is reachable and responding (checking configured port + 8931/8932/8933 fallback)."""
+    url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+    candidate_urls = build_candidate_mcp_urls(url)
     for cand_url in candidate_urls:
         cached_sid = _load_cached_session_id(cand_url)
         if cached_sid:
@@ -953,9 +1187,8 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
 
 
 def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> PlaywrightMCPDriver:
-    """Connects and returns a PlaywrightMCPDriver instance for the VSiN (headed) server (default port 8932)."""
-    eff_port = port if port is not None else get_configured_playwright_port(8932)
-    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=eff_port, strict_port=True)
+    """Connects and returns a PlaywrightMCPDriver instance."""
+    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8933))
 
 
 def is_headless_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, timeout: float = 3.0) -> bool:
