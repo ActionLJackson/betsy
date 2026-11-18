@@ -1,0 +1,11 @@
+# Local configuration and provisioned state (never commit)
+.env
+state/
+ansible/inventory.ini
+ansible/host_vars/
+ansible/group_vars/all/secrets.yml
+
+# Runtime junk
+*.retry
+*.log
+.DS_Store
