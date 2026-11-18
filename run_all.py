@@ -244,11 +244,43 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Failed to execute archive_splits.py: {e}\n")
 
-        # Morning Score Finalization & Morning Slack Alert Reports (handled by betsy_web_watchdog.py)
+        # Morning Live Score & Grading Finalization for Yesterday's Games (MUST run on Primary read-write DB)
+        scoring_script = os.path.join(repo_dir, "update_live_scores.py")
+        if os.path.isfile(scoring_script):
+            scoring_log = os.path.join(repo_dir, "update_live_scores_morning.log")
+            print("🏆 Running morning score finalization & grading on Primary DB for yesterday's games...")
+            score_cmd = [sys.executable, "-u", scoring_script, "--yesterday", "--no-agy"]
+            try:
+                with open(scoring_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        score_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning score finalization finished (logged to {os.path.basename(scoring_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
+
+        # Also grade yesterday's Pikkit props on Primary DB before read-only morning Slack reports run
+        try:
+            import psycopg2
+            from ingest_and_backtest_pikkit_props import DB_DSN as _PROP_DSN, grade_pikkit_props_via_espn
+            with psycopg2.connect(os.environ.get("SPORTS_DB_DSN", _PROP_DSN)) as pg_conn:
+                with pg_conn.cursor() as chk_cur:
+                    chk_cur.execute("SELECT pg_is_in_recovery();")
+                    if not bool((chk_cur.fetchone() or [False])[0]):
+                        grade_pikkit_props_via_espn(pg_conn)
+        except Exception as prop_grade_err:
+            print(f"⚠️ Note grading Pikkit props on Primary DB: {prop_grade_err}")
+
+        # Morning Slack Alert Reports (handled by betsy_web_watchdog.py — safe on read-only replica or primary)
         web_watchdog_script = os.path.join(repo_dir, "betsy_web_watchdog.py")
         if os.path.isfile(web_watchdog_script):
             web_wd_log = os.path.join(repo_dir, "betsy_web_watchdog.log")
-            print("🌐📊 Delegating morning score finalization & morning Slack reports to betsy_web_watchdog.py...")
+            print("🌐📊 Delegating morning Slack reports to betsy_web_watchdog.py...")
             web_wd_cmd = [sys.executable, "-u", web_watchdog_script, "--cron"]
             if force_morning:
                 web_wd_cmd.append("--force-morning-reports")

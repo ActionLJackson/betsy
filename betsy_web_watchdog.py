@@ -153,11 +153,12 @@ def get_sql_latency_and_db_metrics() -> dict:
         cur = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
         data["status"] = "ok"
 
-        # 1. Ping query latency (SELECT 1)
+        # 1. Ping query latency (SELECT 1) & check if read-only standby replica
         t_ping = time.perf_counter()
-        cur.execute("SELECT 1;")
-        cur.fetchone()
+        cur.execute("SELECT 1, pg_is_in_recovery();")
+        ping_row = cur.fetchone()
         data["ping_latency_ms"] = round((time.perf_counter() - t_ping) * 1000.0, 2)
+        data["is_read_only_replica"] = bool(ping_row[1]) if ping_row and len(ping_row) > 1 else False
 
         # 2. Board query latency (representative sports.data query for today's slate)
         t_board = time.perf_counter()
@@ -330,9 +331,12 @@ def get_website_endpoints_and_log_metrics() -> dict:
 
 
 def is_morning_report_window(now_est: datetime | None = None) -> bool:
-    """Returns True between 7:00 AM and 7:45 AM Eastern Time."""
+    """
+    Returns True between 7:10 AM and 7:50 AM Eastern Time (giving the Primary DB on Mac Studio
+    time at 7:00 AM to finalize & replicate yesterday's scores and grades to any read-only standby).
+    """
     now_est = now_est or datetime.now(EASTERN_TZ)
-    return now_est.hour == 7 and 0 <= now_est.minute <= 45
+    return now_est.hour == 7 and 10 <= now_est.minute <= 50
 
 
 def has_morning_report_run_today(now_est: datetime | None = None, marker_file: str = MORNING_REPORT_MARKER_FILE) -> bool:
@@ -348,10 +352,10 @@ def has_morning_report_run_today(now_est: datetime | None = None, marker_file: s
 
 def run_morning_slack_reports(force: bool = False, dry_run: bool = False) -> dict:
     """
-    Executes the daily morning Slack reports and yesterday's score finalization:
-      1. update_live_scores.py --yesterday --no-agy (ensures yesterday's games are finalized & graded)
-      2. morning_alert_summary.py (posts the daily Slack recap & post-mortem per sport channel)
-    Guarded by MORNING_REPORT_MARKER_FILE so it executes once per day unless force=True.
+    Executes the read-only daily morning Slack reports (`morning_alert_summary.py`).
+    Note: Score finalization & DB grading writes (`update_live_scores.py --yesterday`)
+    run at 7:00 AM on the Primary read-write PostgreSQL node (Mac Studio via `run_all.py`)
+    and stream-replicate to the read-only replica before `morning_alert_summary.py` runs.
     """
     now_est = datetime.now(EASTERN_TZ)
     today_str = now_est.strftime("%Y-%m-%d")
@@ -359,7 +363,6 @@ def run_morning_slack_reports(force: bool = False, dry_run: bool = False) -> dic
         "date": today_str,
         "triggered": False,
         "already_ran_today": False,
-        "scoring_finalized": False,
         "morning_summary_ran": False,
         "error": None,
     }
@@ -386,28 +389,11 @@ def run_morning_slack_reports(force: bool = False, dry_run: bool = False) -> dic
         result["triggered"] = True
         env = os.environ.copy()
 
-        # 1. Finalize & grade yesterday's scores first
-        scoring_script = os.path.join(REPO_DIR, "update_live_scores.py")
-        if os.path.isfile(scoring_script) and not dry_run:
-            scoring_log = os.path.join(REPO_DIR, "update_live_scores_morning.log")
-            print("🏆 [web-watchdog] Running morning score finalization for yesterday's games...", flush=True)
-            with open(scoring_log, "a", encoding="utf-8") as f:
-                subprocess.run(
-                    [sys.executable, "-u", scoring_script, "--yesterday", "--no-agy"],
-                    stdout=f,
-                    stderr=subprocess.STDOUT,
-                    cwd=REPO_DIR,
-                    env=env,
-                    timeout=300,
-                    check=False,
-                )
-            result["scoring_finalized"] = True
-
-        # 2. Run morning_alert_summary.py
+        # Run morning_alert_summary.py (read-only query & Slack post)
         morning_summary_script = os.path.join(REPO_DIR, "morning_alert_summary.py")
         if os.path.isfile(morning_summary_script):
             summary_log = os.path.join(REPO_DIR, "morning_alert_summary.log")
-            print("📊 [web-watchdog] Running morning Slack alert recap & post-mortem summary...", flush=True)
+            print("📊 [web-watchdog] Running morning Slack alert recap & post-mortem summary (read-only safe)...", flush=True)
             summary_cmd = [sys.executable, "-u", morning_summary_script]
             if dry_run:
                 summary_cmd.append("--dry-run")

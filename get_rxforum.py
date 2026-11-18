@@ -135,23 +135,18 @@ def main():
             print(f"⚠️ [rxforum] Unable to connect to database: {e}")
             return 1
 
-    # Connect to existing Chrome debugger session on port 9222
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{args.port}")
-
+    # Connect to Headless WallSt Playwright MCP session on port 8931 (non-VSiN background scraper)
     driver = None
     try:
-        driver = webdriver.Chrome(options=chrome_options)
-    except Exception as e1:
-        try:
-            driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-        except Exception as e2:
-            print(f"⚠️ [rxforum] Unable to attach to Chrome on port {args.port}: {e2}")
-            if c:
-                c.close()
-            if conn:
-                conn.close()
-            return 0
+        from playwright_mcp_driver import connect_headless_playwright_mcp
+        driver = connect_headless_playwright_mcp()
+    except Exception as e2:
+        print(f"⚠️ [rxforum] Unable to attach to Headless WallSt Playwright MCP on port 8931: {e2}")
+        if c:
+            c.close()
+        if conn:
+            conn.close()
+        return 0
 
     original_handle = None
     rx_tab = None

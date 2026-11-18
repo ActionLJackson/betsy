@@ -171,28 +171,14 @@ def fetch_sicscore_picks_html(port: int = 9222, wait_secs: float = 5.0) -> tuple
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.common.by import By
 
-    driver = None
-    try:
-        from playwright_mcp_driver import connect_playwright_mcp, is_playwright_mcp_available
-        if is_playwright_mcp_available(timeout=3.0):
-            driver = connect_playwright_mcp()
-    except Exception:
-        driver = None
+    from playwright_mcp_driver import connect_headless_playwright_mcp
 
-    if driver is None:
-        try:
-            from vsin_chrome_manager import select_wallst_profile_if_picker_shown
-            select_wallst_profile_if_picker_shown(port=port)
-        except Exception:
-            pass
-        chrome_options = Options()
-        chrome_options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-        driver = webdriver.Chrome(options=chrome_options)
+    driver = connect_headless_playwright_mcp()
     original_window = driver.current_window_handle
     scraper_tab = None
 
     try:
-        print(f"[sicscore] Opening isolated tab in Chrome (port {port})...")
+        print("[sicscore] Opening isolated tab in Headless WallSt Playwright MCP (port 8931)...")
         driver.switch_to.new_window("tab")
         scraper_tab = driver.current_window_handle
 
@@ -801,21 +787,6 @@ def resolve_game_link(
                 return NBA_ALIASES_TO_NICKNAMES[last_word]
 
         cands = []
-        # Check sports.team_translations if available
-        try:
-            for lookup_str in (raw_unstripped.strip(), team_str.strip()):
-                if not lookup_str:
-                    continue
-                cur.execute(
-                    "SELECT translated_name FROM sports.team_translations WHERE sport = %s AND LOWER(raw_name) = LOWER(%s) LIMIT 1",
-                    (sport, lookup_str),
-                )
-                tr = cur.fetchone()
-                if tr and tr[0] and tr[0] not in cands:
-                    cands.append(tr[0])
-        except Exception:
-            pass
-
         for alias_key, alias_vals in COLLEGE_SPECIAL_ALIASES.items():
             if up == alias_key or raw_up == alias_key:
                 for v in alias_vals:
@@ -835,6 +806,21 @@ def resolve_game_link(
             hyphenated = team_str.replace(" ", "-")
             if hyphenated not in cands:
                 cands.append(hyphenated)
+
+        # Check sports.team_translations if available
+        try:
+            for lookup_str in (raw_unstripped.strip(), team_str.strip()):
+                if not lookup_str:
+                    continue
+                cur.execute(
+                    "SELECT translated_name FROM sports.team_translations WHERE sport = %s AND LOWER(raw_name) = LOWER(%s) LIMIT 1",
+                    (sport, lookup_str),
+                )
+                tr = cur.fetchone()
+                if tr and tr[0] and tr[0] not in cands:
+                    cands.append(tr[0])
+        except Exception:
+            pass
 
         # Expand directional prefixes (Northern -> N, Southern -> S, Eastern -> E, Western -> W, Central -> C)
         dir_map = [

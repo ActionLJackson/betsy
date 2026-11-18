@@ -2390,7 +2390,11 @@ def build_goldmine_props_morning_payload(target_date):
         import psycopg2
         from ingest_and_backtest_pikkit_props import DB_DSN, grade_pikkit_props_via_espn
         with psycopg2.connect(DB_DSN) as pg_conn:
-            grade_pikkit_props_via_espn(pg_conn)
+            with pg_conn.cursor() as chk_cur:
+                chk_cur.execute("SELECT pg_is_in_recovery();")
+                in_recovery = bool((chk_cur.fetchone() or [False])[0])
+            if not in_recovery:
+                grade_pikkit_props_via_espn(pg_conn)
     except Exception as exc:
         print(f"[morning_alert_summary] Note grading pikkit props: {exc}")
 

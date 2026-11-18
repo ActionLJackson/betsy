@@ -213,8 +213,10 @@ class PlaywrightMCPDriver:
         host: str = DEFAULT_MCP_HOST,
         port: int = DEFAULT_MCP_PORT,
         timeout: float = 60.0,
+        strict_port: bool = False,
     ):
         self.mcp_url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
+        self.strict_port = bool(strict_port)
         self.timeout = float(timeout)
         self.script_timeout = 20.0
         self._session = requests.Session()
@@ -319,7 +321,7 @@ class PlaywrightMCPDriver:
         if self._session_id and not force_reinit:
             return
         self._session_id = None
-        candidate_urls = build_candidate_mcp_urls(self.mcp_url)
+        candidate_urls = [self.mcp_url] if getattr(self, "strict_port", False) else build_candidate_mcp_urls(self.mcp_url)
 
         if not force_reinit:
             for cand_url in candidate_urls:
@@ -856,66 +858,33 @@ class PlaywrightMCPDriver:
         return vsin_cookies
 
 
+DEFAULT_HEADLESS_MCP_PORT = int(os.environ.get("PLAYWRIGHT_HEADLESS_PORT", "8931"))
+
+
 def build_candidate_mcp_urls(primary_url: str) -> list[str]:
     """
-    Returns ordered failover URLs:
-      1. Primary configured URL (e.g. 8934 OCI or 8933 Betsy local)
-      2. Betsy local Playwright MCP server on port 8933 (http://127.0.0.1:8933/mcp)
-      3. Laptop tunnel ports (8932, then 8931) if the primary falters
+    Returns ordered candidate URLs for the target Playwright MCP server.
+    Note: Port 8932 (headed VSiN server) and Port 8931 (headless non-VSiN server)
+    are separate dedicated servers and do not cross-fallback into each other.
     """
-    urls = [primary_url]
-    for port in (8933, 8934, 8932, 8931):
-        cand = re.sub(r":\d+/mcp$", f":{port}/mcp", primary_url)
-        if cand not in urls:
-            urls.append(cand)
-    return urls
+    return [primary_url]
 
 
 def trigger_laptop_playwright_restart() -> None:
-    """
-    Writes /tmp/betsy_restart_laptop_playwright.flag on Betsy so the laptop's
-    `~/tmp/playwright.sh` watchdog loop detects the flag over SSH and automatically
-    restarts its local Playwright MCP server and reverse SSH tunnel.
-    """
-    try:
-        flag_path = Path("/tmp/betsy_restart_laptop_playwright.flag")
-        flag_path.write_text(str(time.time()), encoding="utf-8")
-        print("🔄 [playwright-mcp] Set /tmp/betsy_restart_laptop_playwright.flag to trigger laptop playwright.sh restart.", flush=True)
-    except Exception:
-        pass
+    """No-op when running natively on Mac Studio."""
+    return
 
 
 def ensure_local_playwright_8933(restart: bool = False) -> bool:
-    """
-    Ensures Betsy's local Playwright MCP server on port 8933 is running via playwright_linux.sh.
-    """
-    import subprocess
-    import sys
-
-    if sys.platform == "darwin":
-        return False
-
-    script_path = REPO_DIR / "playwright_linux.sh"
-    if not script_path.is_file():
-        return False
-
-    cmd = ["bash", str(script_path), "--daemon"]
-    if restart:
-        cmd.append("--restart")
-    try:
-        res = subprocess.run(cmd, cwd=str(REPO_DIR), capture_output=True, text=True, timeout=25, check=False)
-        if res.stdout:
-            print(res.stdout.strip(), flush=True)
-        return res.returncode == 0
-    except Exception as exc:
-        print(f"⚠️ [playwright-mcp] Error starting local Playwright MCP on 8933: {exc}", flush=True)
-        return False
+    """Disabled on Mac Studio (8932 is headed VSiN, 8931 is headless non-VSiN)."""
+    return False
 
 
 def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None, timeout: float = 3.0) -> bool:
-    """Checks whether any Playwright MCP server is reachable and responding (checking configured port + 8931/8932/8933 fallback)."""
-    url = resolve_mcp_url(host=host, port=port, mcp_url=mcp_url)
-    candidate_urls = build_candidate_mcp_urls(url)
+    """Checks whether the Playwright MCP server (default: port 8932 for VSiN) is reachable and responding."""
+    eff_port = port if port is not None else get_configured_playwright_port(8932)
+    url = resolve_mcp_url(host=host, port=eff_port, mcp_url=mcp_url)
+    candidate_urls = [url]
     for cand_url in candidate_urls:
         cached_sid = _load_cached_session_id(cand_url)
         if cached_sid:
@@ -976,5 +945,17 @@ def is_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int | None =
 
 
 def connect_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int | None = None, mcp_url: str | None = None) -> PlaywrightMCPDriver:
-    """Connects and returns a PlaywrightMCPDriver instance."""
-    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=port if port is not None else get_configured_playwright_port(8933))
+    """Connects and returns a PlaywrightMCPDriver instance for the VSiN (headed) server (default port 8932)."""
+    eff_port = port if port is not None else get_configured_playwright_port(8932)
+    return PlaywrightMCPDriver(mcp_url=mcp_url, host=host, port=eff_port, strict_port=True)
+
+
+def is_headless_playwright_mcp_available(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, timeout: float = 3.0) -> bool:
+    """Checks whether the Headless Playwright MCP server (port 8931, for non-VSiN scrapers) is reachable."""
+    return is_playwright_mcp_available(host=host, port=port, mcp_url=f"http://{host}:{port}/mcp", timeout=timeout)
+
+
+def connect_headless_playwright_mcp(host: str = DEFAULT_MCP_HOST, port: int = DEFAULT_HEADLESS_MCP_PORT, mcp_url: str | None = None) -> PlaywrightMCPDriver:
+    """Connects to the dedicated Headless Playwright MCP server (port 8931, WallSt-Headless profile) for non-VSiN scrapers."""
+    eff_url = mcp_url or f"http://{host}:{port}/mcp"
+    return PlaywrightMCPDriver(mcp_url=eff_url, host=host, port=port, strict_port=True)

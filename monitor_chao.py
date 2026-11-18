@@ -217,7 +217,7 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
           AND p.sports_data_id IS NOT NULL
           AND p.sports_data_id > 0
           {date_filter_sql}
-        ORDER BY d.date ASC, p.created_at ASC, p.mid ASC
+        ORDER BY (d.date >= NOW() - INTERVAL '2 hours') DESC, d.date ASC, p.created_at ASC, p.mid ASC
         """,
         tuple(params),
     )

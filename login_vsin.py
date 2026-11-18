@@ -35,8 +35,8 @@ REPO_DIR = Path(__file__).resolve().parent
 COOKIE_PATH = REPO_DIR / "vsin_cookies.pkl"
 COOKIE_JSON_PATH = REPO_DIR / "vsin_cookies.json"
 
-DEFAULT_CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-DEFAULT_USER_DATA_DIR = Path.home() / ".betsy-gemini-chrome" / "Joey"
+DEFAULT_CHROME_BIN = "/Applications/Chrome.app/Contents/MacOS/Google Chrome"
+DEFAULT_USER_DATA_DIR = Path.home() / ".betsy-gemini-chrome" / "WallSt"
 
 
 def is_port_open(port: int) -> bool:

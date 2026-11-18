@@ -127,7 +127,7 @@ def discover_chrome_flavors() -> list[dict]:
 
     # 2. Standard macOS / Linux Chrome & Chromium applications
     standard_candidates = [
-        ("chrome-stable", "Google Chrome Stable", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", False),
+        ("chrome-stable", "WallSt Chrome App", "/Applications/Chrome.app/Contents/MacOS/Google Chrome", False),
         ("chrome-beta", "Google Chrome Beta", "/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta", False),
         ("chrome-dev", "Google Chrome Dev", "/Applications/Google Chrome Dev.app/Contents/MacOS/Google Chrome Dev", False),
         ("chrome-canary", "Google Chrome Canary", "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary", False),

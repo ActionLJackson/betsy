@@ -140,18 +140,15 @@ def main():
             last_url = f.read().strip()
             print(f"Resuming... Last processed URL loaded: {last_url}")
             
-    # Connect to existing Chrome instance
-    chrome_options = Options()
-    chrome_options.add_experimental_option("debuggerAddress", "127.0.0.1:9222")
-    
     print(f"Monitoring {TARGET_URL} for Mike Somich posts...")
 
     try:
-        driver = webdriver.Chrome(options=chrome_options)
-        print("✅ Successfully connected to Chrome.")
+        from playwright_mcp_driver import connect_headless_playwright_mcp
+        driver = connect_headless_playwright_mcp()
+        print("✅ Successfully connected to Headless WallSt Playwright MCP (port 8931).")
     except Exception as e:
-        print("❌ FATAL: Could not initialize WebDriver.")
-        post_to_slack("Somich script is broken, something with chromedriver maybe")
+        print("❌ FATAL: Could not initialize Headless WallSt Playwright MCP driver.")
+        post_to_slack("Somich script is broken, headless Playwright MCP (8931) unavailable")
         print(e)
         return
 
