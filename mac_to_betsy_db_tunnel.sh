@@ -17,7 +17,6 @@ while true; do
 
   ssh -N -S none \
     -o ControlMaster=no \
-    -o ClearAllForwardings=yes \
     -o ExitOnForwardFailure=yes \
     -o ServerAliveInterval=30 \
     -o ServerAliveCountMax=3 \

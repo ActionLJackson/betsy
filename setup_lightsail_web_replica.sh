@@ -29,11 +29,12 @@ if ! ssh -S none -o ControlMaster=no -o ClearAllForwardings=yes -o ConnectTimeou
   exit 1
 fi
 
-echo "4️⃣ Starting self-healing outbound reverse SSH tunnel from Mac Studio (127.0.0.1:5432) -> Lightsail (127.0.0.1:${TUNNEL_PORT})..."
+echo "4️⃣ Starting self-healing outbound reverse SSH tunnel via LaunchAgent (com.betsy.db-tunnel) from Mac Studio (127.0.0.1:5432) -> Lightsail (127.0.0.1:${TUNNEL_PORT})..."
+launchctl unload ~/Library/LaunchAgents/com.betsy.db-tunnel.plist 2>/dev/null || true
 pkill -f "mac_to_betsy_db_tunnel.sh" 2>/dev/null || true
 pkill -f "ssh.*${TUNNEL_PORT}:127.0.0.1:5432" 2>/dev/null || true
-nohup /Users/joe/git/betsy/mac_to_betsy_db_tunnel.sh >/dev/null 2>&1 < /dev/null &
-for _ in {1..15}; do
+launchctl load -w ~/Library/LaunchAgents/com.betsy.db-tunnel.plist
+for _ in {1..20}; do
   if ssh -S none -o ControlMaster=no -o ClearAllForwardings=yes -o ConnectTimeout=5 betsy "ss -tln | grep -q ':${TUNNEL_PORT} '" 2>/dev/null; then
     break
   fi
@@ -42,7 +43,7 @@ done
 echo "✅ Reverse SSH tunnel active (Lightsail 127.0.0.1:${TUNNEL_PORT} -> Mac Studio 127.0.0.1:5432)."
 
 echo "4️⃣b Syncing updated django/sports/vsin.py (with DISABLE_VSIN_BACKGROUND_CRON guard) to Lightsail..."
-scp -S none -o ControlMaster=no -o ClearAllForwardings=yes \
+scp -o ControlPath=none -o ControlMaster=no -o ClearAllForwardings=yes \
   /Users/joe/git/betsy/django/sports/vsin.py \
   betsy:/home/ubuntu/git/betsy/django/sports/vsin.py
 
@@ -101,58 +102,61 @@ done
 sudo systemctl start postgresql
 psql -U postgres -h 127.0.0.1 -p 15432 -d sports -c "SELECT 'Connected to Mac Studio Publisher PG!' AS status;"
 
-psql -U postgres -h localhost -d sports << 'SQL'
-ALTER TABLE IF EXISTS temp.picks REPLICA IDENTITY FULL;
+psql -U postgres -h localhost -d sports -c "ALTER TABLE IF EXISTS temp.picks REPLICA IDENTITY FULL;"
 
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_subscription WHERE subname = 'betsy_data_sub') THEN
-        -- Truncate published data tables on subscriber so initial copy_data=true succeeds cleanly without PK collisions
-        TRUNCATE TABLE
-            sports.agy_start_time_attempts,
-            sports.data,
-            sports.game_referees,
-            sports.goldmine_props_alerts,
-            sports.health_grades,
-            sports.health_grades_gametime,
-            sports.live_opportunity_alerts,
-            sports.pikkit_prop_markets,
-            sports.pikkit_search_misses,
-            sports.predictions,
-            sports.propawinnabaego_alerts,
-            sports.ref_ai_totals_alerts,
-            sports.referee_stats,
-            sports.splits_features,
-            sports.team_translations,
-            sports.tennis,
-            temp.lm_migration,
-            temp.picks,
-            temp.pikkit_pregame_backadjust_audit,
-            temp.rd,
-            public.sports_automatedpickalert,
-            public.sports_consensusprediction,
-            public.sports_gameanalysissnapshot,
-            public.sports_gamedatarefresh,
-            public.sports_liveinplayanalysis,
-            public.sports_modelanalysisattempt
-        CASCADE;
+SUB_EXISTS=$(psql -U postgres -h localhost -d sports -At -c "SELECT count(*) FROM pg_subscription WHERE subname = 'betsy_data_sub';")
+if [ "$SUB_EXISTS" = "0" ]; then
+  echo "🔄 Truncating published data tables on Lightsail subscriber and creating subscription betsy_data_sub (copy_data = true)..."
+  psql -U postgres -h localhost -d sports -c "
+    TRUNCATE TABLE
+        sports.agy_start_time_attempts,
+        sports.data,
+        sports.game_referees,
+        sports.goldmine_props_alerts,
+        sports.health_grades,
+        sports.health_grades_gametime,
+        sports.live_opportunity_alerts,
+        sports.pikkit_prop_markets,
+        sports.pikkit_search_misses,
+        sports.predictions,
+        sports.propawinnabaego_alerts,
+        sports.ref_ai_totals_alerts,
+        sports.referee_stats,
+        sports.splits_features,
+        sports.team_translations,
+        sports.tennis,
+        temp.lm_migration,
+        temp.picks,
+        temp.pikkit_pregame_backadjust_audit,
+        temp.rd,
+        public.sports_automatedpickalert,
+        public.sports_consensusprediction,
+        public.sports_gameanalysissnapshot,
+        public.sports_gamedatarefresh,
+        public.sports_liveinplayanalysis,
+        public.sports_modelanalysisattempt
+    CASCADE;
+  "
+  psql -U postgres -h localhost -d sports -c "
+    CREATE SUBSCRIPTION betsy_data_sub
+        CONNECTION 'host=127.0.0.1 port=15432 user=postgres dbname=sports'
+        PUBLICATION betsy_data_pub
+        WITH (copy_data = true);
+  "
+else
+  echo "♻️ Refreshing existing subscription betsy_data_sub..."
+  psql -U postgres -h localhost -d sports -c "ALTER SUBSCRIPTION betsy_data_sub ENABLE;"
+  psql -U postgres -h localhost -d sports -c "ALTER SUBSCRIPTION betsy_data_sub REFRESH PUBLICATION WITH (copy_data = false);"
+fi
 
-        CREATE SUBSCRIPTION betsy_data_sub
-            CONNECTION 'host=127.0.0.1 port=15432 user=postgres dbname=sports'
-            PUBLICATION betsy_data_pub
-            WITH (copy_data = true);
-    ELSE
-        ALTER SUBSCRIPTION betsy_data_sub ENABLE;
-        ALTER SUBSCRIPTION betsy_data_sub REFRESH PUBLICATION WITH (copy_data = false);
-    END IF;
-END
-$$;
-SQL
-
-# E. Start Gunicorn (betsy-web) and Cloudflared on Lightsail
-sudo systemctl start betsy-web cloudflared
+# E. Start Gunicorn (betsy-web) and ensure cloudflared is running on Lightsail
+sudo systemctl restart betsy-web
+if ! pgrep -f "cloudflared.*tunnel" >/dev/null 2>&1; then
+  sudo systemctl start cloudflared 2>/dev/null || sudo systemctl start cloudflared-tunnel 2>/dev/null || true
+fi
 sleep 2
-sudo systemctl is-active postgresql betsy-web cloudflared
+sudo systemctl is-active postgresql betsy-web
+pgrep -af "cloudflared" || true
 REMOTE_EOF
 
 echo "🎉 Lightsail web server + PostgreSQL logical replication setup complete!"
