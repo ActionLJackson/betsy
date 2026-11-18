@@ -244,47 +244,29 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
             except Exception as e:
                 print(f"⚠️ Warning: Failed to execute archive_splits.py: {e}\n")
 
-        # Morning Live Score & Grading Finalization for Yesterday's Games
-        scoring_script = os.path.join(repo_dir, "update_live_scores.py")
-        if os.path.isfile(scoring_script):
-            scoring_log = os.path.join(repo_dir, "update_live_scores_morning.log")
-            print("🏆 Running morning score finalization for yesterday's games...")
-            score_cmd = [sys.executable, "-u", scoring_script, "--yesterday", "--no-agy"]
-            try:
-                with open(scoring_log, "a", encoding="utf-8") as f:
-                    subprocess.run(
-                        score_cmd,
-                        stdout=f,
-                        stderr=subprocess.STDOUT,
-                        cwd=repo_dir,
-                        env=env,
-                        check=False,
-                    )
-                print(f"✅ Morning score finalization finished (logged to {os.path.basename(scoring_log)}).\n")
-            except Exception as e:
-                print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
-
-        # Morning Alert Recap & agy carbon-4-high Post-Mortem per Sport Channel
-        morning_summary_script = os.path.join(repo_dir, "morning_alert_summary.py")
-        if os.path.isfile(morning_summary_script):
-            summary_log = os.path.join(repo_dir, "morning_alert_summary.log")
-            print("📊 Running morning alert recap & agy carbon-4-high post-mortem summary...")
-            summary_cmd = [sys.executable, "-u", morning_summary_script]
+        # Morning Score Finalization & Morning Slack Alert Reports (handled by betsy_web_watchdog.py)
+        web_watchdog_script = os.path.join(repo_dir, "betsy_web_watchdog.py")
+        if os.path.isfile(web_watchdog_script):
+            web_wd_log = os.path.join(repo_dir, "betsy_web_watchdog.log")
+            print("🌐📊 Delegating morning score finalization & morning Slack reports to betsy_web_watchdog.py...")
+            web_wd_cmd = [sys.executable, "-u", web_watchdog_script, "--cron"]
+            if force_morning:
+                web_wd_cmd.append("--force-morning-reports")
             if dry_run:
-                summary_cmd.append("--dry-run")
+                web_wd_cmd.append("--dry-run")
             try:
-                with open(summary_log, "a", encoding="utf-8") as f:
+                with open(web_wd_log, "a", encoding="utf-8") as f:
                     subprocess.run(
-                        summary_cmd,
+                        web_wd_cmd,
                         stdout=f,
                         stderr=subprocess.STDOUT,
                         cwd=repo_dir,
                         env=env,
                         check=False,
                     )
-                print(f"✅ Morning alert summary finished (logged to {os.path.basename(summary_log)}).\n")
+                print(f"✅ Morning Slack reports & web watchdog finished (logged to {os.path.basename(web_wd_log)}).\n")
             except Exception as e:
-                print(f"⚠️ Warning: Morning alert summary failed to execute: {e}\n")
+                print(f"⚠️ Warning: betsy_web_watchdog.py failed to execute: {e}\n")
 
         # Daily CBB Quant Research Nugget, Derivative Spotter & AI Capper Reflection
         cbb_nugget_script = os.path.join(repo_dir, "cbb_daily_nugget_agent.py")
@@ -517,7 +499,7 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
 
     chao_script = os.path.join(repo_dir, "monitor_chao.py")
     if os.path.exists(chao_script):
-        chao_cmd = [sys.executable, "-u", chao_script]
+        chao_cmd = [sys.executable, "-u", chao_script, "--scrape"]
         if dry_run:
             chao_cmd.append("--dry-run")
         primary_tasks.append({

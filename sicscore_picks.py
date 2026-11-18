@@ -342,14 +342,24 @@ def parse_sicscore_posts(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
     cards = soup.find_all(class_="mantine-Card-root")
 
+    SPORT_BADGE_MAP = {
+        "NCAAB": "CBB",
+        "CBB": "CBB",
+        "NCAAF": "CFB",
+        "CFB": "CFB",
+        "NFL": "NFL",
+        "NBA": "NBA",
+    }
+
     posts = []
     for idx, card in enumerate(cards):
         pid = pids[idx] if idx < len(pids) else None
         badge = card.find("span", class_=re.compile("mantine-Badge-label"))
-        sport = badge.get_text(strip=True).upper() if badge else "UNKNOWN"
+        raw_sport = badge.get_text(strip=True).upper() if badge else "UNKNOWN"
+        sport = SPORT_BADGE_MAP.get(raw_sport, raw_sport)
 
-        # Only CFB, NFL, and NBA posts
-        if sport not in ("CFB", "NFL", "NBA"):
+        # Only CFB, NFL, NBA, and CBB (NCAAB) posts
+        if sport not in ("CFB", "NFL", "NBA", "CBB"):
             continue
 
         time_el = card.find(attrs={"data-testid": "browser-time"})
@@ -359,7 +369,12 @@ def parse_sicscore_posts(html: str) -> list[dict]:
         title = title_el.get_text(strip=True) if title_el else ""
 
         body_el = card.find(attrs={"data-size": "md"})
-        body_lines = [p.get_text(strip=True) for p in body_el.find_all("p")] if body_el else []
+        body_lines = [
+            line.strip()
+            for p in (body_el.find_all("p") if body_el else [])
+            for line in p.get_text(separator="\n").splitlines()
+            if line.strip()
+        ]
         if not body_lines and body_el:
             body_lines = [line.strip() for line in body_el.get_text(separator="\n").split("\n") if line.strip()]
 
@@ -416,11 +431,16 @@ def filter_posts_to_notify(posts: list[dict], state: dict, force: bool = False) 
 
     last_seen_mid = state.get("last_seen_mid")
     last_notified_at = state.get("last_notified_at")
+    notified_mids = set(state.get("notified_mids") or [])
 
-    if not last_seen_mid:
+    if not last_seen_mid and not notified_mids:
         # Default / initial run: post only the latest message
         print(f"[sicscore] Initial run / no previous state: selecting single latest post ({posts[0]['title']}).")
         return [posts[0]]
+
+    if notified_mids:
+        new_posts = [p for p in posts if p["pick_id"] not in notified_mids]
+        return list(reversed(new_posts))
 
     # Check which posts are new (appearing before the last_seen_mid in the list)
     new_posts = []
@@ -451,7 +471,7 @@ def filter_posts_to_notify(posts: list[dict], state: dict, force: bool = False) 
 def format_slack_message(post: dict) -> str:
     """Formats a SICScore post for posting to Slack."""
     sport = post.get("sport", "SIC Picks")
-    sport_emoji = "🏀" if sport == "NBA" else "🏈"
+    sport_emoji = "🏀" if sport in ("NBA", "CBB", "NCAAB", "WNBA", "WCBB") else "🏈"
     title = post.get("title", "")
     time_str = post.get("time_str", "")
     body_lines = post.get("body_lines", [])
@@ -534,13 +554,15 @@ def extract_picks_fallback(post: dict) -> list[dict]:
         # Clean leading bullet/dash and rotation numbers (e.g. "-Atlanta Hawks" or "308901 North Carolina Central")
         cleaned = re.sub(r"^[-•*]+\s*", "", line)
         cleaned = re.sub(r"^\d{3,6}\s+", "", cleaned)
+        # Normalize two-team hyphen formatting like "Charlotte Hornets -Los Angeles Lakers"
+        cleaned = re.sub(r"([A-Za-z])\s+-\s*([A-Za-z])", r"\1 - \2", cleaned)
         # Strip trailing ✅, LIVE, and Star text
         cleaned = re.sub(r"\s*✅.*$", "", cleaned)
         cleaned = re.sub(r"\s*-\s*LIVE\s*$", "", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"\s*\b[123]\s*Stars?\b.*$", "", cleaned, flags=re.IGNORECASE).strip()
-        # Strip trailing bookmaker names after odds (e.g. "-145 MGM", "-118 DK and MGM", "-170 DK and CZR")
+        # Strip trailing bookmaker names after odds (e.g. "-145 MGM", "-118 DK and MGM", "-102 2H FD")
         cleaned = re.sub(
-            r"([+-]\d{3})\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN|CAESARS|DRAFTKINGS|FANDUEL|BETMGM)(?:\s+(?:and|&|/|,)\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN))*\s*$",
+            r"([+-]\d{3}(?:\s+[12]H)?)\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN|CAESARS|DRAFTKINGS|FANDUEL|BETMGM)(?:\s+(?:and|&|/|,)\s+(?:DK|FD|MGM|CZR|BET365|ESP|FAN|CAESARS|DRAFTKINGS|FANDUEL|BETMGM))*\s*$",
             r"\1",
             cleaned,
             flags=re.IGNORECASE,
@@ -659,16 +681,23 @@ def resolve_game_link(
     if not ref_date_str:
         ref_date_str = now_est.date().isoformat()
 
-    def clean_team_name(t: str) -> str:
+    sport = {"NCAAB": "CBB", "NCAAF": "CFB", "NCAAW": "WCBB"}.get((sport or "").upper(), (sport or "").upper())
+
+    def clean_team_name(t: str, strip_state: bool = True) -> str:
         t = re.sub(r"^[-•*]+\s*", "", t)
         t = re.sub(r"^\d{3,6}\s+", "", t)
-        t = re.sub(r"\bState\b", "", t, flags=re.IGNORECASE)
+        if strip_state:
+            t = re.sub(r"\bState\b", "", t, flags=re.IGNORECASE)
         t = re.sub(r"\bInternational\b", "Intl", t, flags=re.IGNORECASE)
-        t = re.sub(r"[^A-Za-z0-9\s]", " ", t)
+        t = re.sub(r"[^A-Za-z0-9\s-]", " ", t)
         return " ".join(t.split())
+
+    def has_state_word(raw_t: str) -> bool:
+        return bool(re.search(r"\b(?:State|St\.?)\b", raw_t or "", re.IGNORECASE))
 
     NFL_CODE_TO_NAMES = {
         'ARI': ['Cardinals', 'Arizona'],
+        'ARZ': ['Cardinals', 'Arizona'],
         'ATL': ['Falcons', 'Atlanta'],
         'BAL': ['Ravens', 'Baltimore'],
         'BUF': ['Bills', 'Buffalo'],
@@ -683,6 +712,7 @@ def resolve_game_link(
         'HOU': ['Texans', 'Houston'],
         'IND': ['Colts', 'Indianapolis'],
         'JAX': ['Jaguars', 'Jacksonville'],
+        'JAC': ['Jaguars', 'Jacksonville'],
         'KC':  ['Chiefs', 'Kansas City'],
         'LAC': ['Chargers', 'LA Chargers'],
         'LAR': ['Rams', 'LA Rams'],
@@ -700,6 +730,7 @@ def resolve_game_link(
         'TB':  ['Buccaneers', 'Tampa Bay', 'Bucs'],
         'TEN': ['Titans', 'Tennessee'],
         'WAS': ['Commanders', 'Washington'],
+        'WSH': ['Commanders', 'Washington'],
     }
 
     NBA_ALIASES_TO_NICKNAMES = {
@@ -735,8 +766,25 @@ def resolve_game_link(
         'WAS': ['Wizards'], 'WASHINGTON WIZARDS': ['Wizards'], 'WIZARDS': ['Wizards'],
     }
 
-    def expand_candidates(team_str: str) -> list[str]:
+    COLLEGE_SPECIAL_ALIASES = {
+        "UT ARLINGTON": ["Texas-Arlington", "UT-Arlington", "UT Arlington", "Arlington"],
+        "UNC ASHEVILLE": ["UNC-Asheville", "UNC Asheville"],
+        "SIU EDWARDSVILLE": ["SIU-Edwardsville", "SIU Edwardsville"],
+        "FIU": ["Florida Intl", "FIU"],
+        "FLORIDA INTERNATIONAL": ["Florida Intl", "FIU"],
+        "FAU": ["Florida Atlantic", "FAU"],
+        "UAB": ["UAB", "Alabama-Birmingham"],
+        "UCONN": ["Connecticut", "UConn"],
+        "UMASS": ["Massachusetts", "UMass"],
+        "OLE MISS": ["Mississippi", "Ole Miss"],
+        "SOUTHERN MISS": ["Southern Mississippi", "S Mississippi", "Southern Miss"],
+        "UL MONROE": ["UL-Monroe", "Louisiana-Monroe"],
+        "LA LAFAYETTE": ["Louisiana-Lafayette", "Louisiana"],
+    }
+
+    def expand_candidates(team_str: str, raw_unstripped: str = "") -> list[str]:
         up = team_str.upper().strip()
+        raw_up = (raw_unstripped or team_str).upper().strip()
         if sport == "NFL":
             if up in NFL_CODE_TO_NAMES:
                 return NFL_CODE_TO_NAMES[up]
@@ -751,7 +799,96 @@ def resolve_game_link(
             last_word = up.split()[-1] if up.split() else up
             if last_word in NBA_ALIASES_TO_NICKNAMES:
                 return NBA_ALIASES_TO_NICKNAMES[last_word]
-        return [team_str]
+
+        cands = []
+        # Check sports.team_translations if available
+        try:
+            for lookup_str in (raw_unstripped.strip(), team_str.strip()):
+                if not lookup_str:
+                    continue
+                cur.execute(
+                    "SELECT translated_name FROM sports.team_translations WHERE sport = %s AND LOWER(raw_name) = LOWER(%s) LIMIT 1",
+                    (sport, lookup_str),
+                )
+                tr = cur.fetchone()
+                if tr and tr[0] and tr[0] not in cands:
+                    cands.append(tr[0])
+        except Exception:
+            pass
+
+        for alias_key, alias_vals in COLLEGE_SPECIAL_ALIASES.items():
+            if up == alias_key or raw_up == alias_key:
+                for v in alias_vals:
+                    if v not in cands:
+                        cands.append(v)
+
+        if has_state_word(raw_unstripped):
+            st_form = re.sub(r"\bState\b", "ST", clean_team_name(raw_unstripped, strip_state=False), flags=re.IGNORECASE)
+            full_state_form = clean_team_name(raw_unstripped, strip_state=False)
+            for v in (st_form, full_state_form):
+                if v and v not in cands:
+                    cands.append(v)
+
+        if team_str and team_str not in cands:
+            cands.append(team_str)
+        if " " in team_str:
+            hyphenated = team_str.replace(" ", "-")
+            if hyphenated not in cands:
+                cands.append(hyphenated)
+
+        # Expand directional prefixes (Northern -> N, Southern -> S, Eastern -> E, Western -> W, Central -> C)
+        dir_map = [
+            (r"^Northern\s+", "N "),
+            (r"^North\s+", "N "),
+            (r"^Southern\s+", "S "),
+            (r"^South\s+", "S "),
+            (r"^Eastern\s+", "E "),
+            (r"^East\s+", "E "),
+            (r"^Western\s+", "W "),
+            (r"^West\s+", "W "),
+            (r"^Central\s+", "C "),
+        ]
+        for pat, repl in dir_map:
+            if re.search(pat, team_str, flags=re.IGNORECASE):
+                short_dir = re.sub(pat, repl, team_str, flags=re.IGNORECASE).strip()
+                if short_dir not in cands:
+                    cands.append(short_dir)
+
+        return cands
+
+    def query_single_team_match(cand: str, want_state: bool) -> int | None:
+        cur.execute("""
+            SELECT id, home_team, away_team
+            FROM sports.data
+            WHERE sport = %s
+              AND (date BETWEEN %s::date - INTERVAL '1 days' AND %s::date + INTERVAL '7 days')
+              AND (home_team ILIKE %s OR away_team ILIKE %s)
+            ORDER BY
+              (date::date = %s::date) DESC,
+              (tickets_dk IS NOT NULL OR tickets_circa IS NOT NULL OR tickets_pk IS NOT NULL) DESC,
+              (dk_id IS NOT NULL) DESC,
+              (date::date >= %s::date) DESC,
+              date ASC
+            LIMIT 10;
+        """, (sport, ref_date_str, ref_date_str, f"%{cand}%", f"%{cand}%", ref_date_str, ref_date_str))
+        rows = cur.fetchall()
+        for r_id, hm, aw in rows:
+            matched_sides = []
+            if cand.lower() in (hm or "").lower():
+                matched_sides.append(hm or "")
+            if cand.lower() in (aw or "").lower():
+                matched_sides.append(aw or "")
+            if not want_state and sport in ("CFB", "CBB"):
+                # Reject if the matched side is actually a "State" / "ST" school (e.g. "Ohio" should not match "Ohio ST Buckeyes")
+                valid_side = False
+                for side_name in matched_sides:
+                    if not re.search(r"\b(?:ST|State)\b", side_name, re.IGNORECASE):
+                        valid_side = True
+                        break
+                if not valid_side:
+                    continue
+            return r_id
+        return None
 
     # 0. Check for parenthesized team name in player prop picks, e.g. "Giannis Antetokounmpo (Miami Heat) O28.5 Points"
     m_paren = re.search(r"\(([A-Za-z0-9\s.]+)\)", pick_text)
@@ -763,28 +900,23 @@ def resolve_game_link(
             if player_name:
                 m_paren = re.search(re.escape(player_name) + r"\s*\(([A-Za-z0-9\s.]+)\)", post_body, re.IGNORECASE)
     if m_paren:
-        t_paren = clean_team_name(m_paren.group(1))
+        raw_p = m_paren.group(1)
+        t_paren = clean_team_name(raw_p)
         if t_paren:
-            for c in expand_candidates(t_paren):
-                cur.execute("""
-                    SELECT id FROM sports.data
-                    WHERE sport = %s
-                      AND (date BETWEEN %s::date - INTERVAL '1 days' AND %s::date + INTERVAL '7 days')
-                      AND (home_team ILIKE %s OR away_team ILIKE %s)
-                    ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
-                """, (sport, ref_date_str, ref_date_str, f"%{c}%", f"%{c}%", ref_date_str, ref_date_str))
-                row = cur.fetchone()
-                if row:
-                    return row[0]
+            for c in expand_candidates(t_paren, raw_p):
+                matched_id = query_single_team_match(c, want_state=has_state_word(raw_p))
+                if matched_id:
+                    return matched_id
 
-    # 1. Check for two teams separated by - , vs, @, at
-    m2 = re.search(r"([A-Za-z0-9\s.]+?)\s*(?:-|vs\.?|@|at)\s*([A-Za-z0-9\s.]+?)\s*(?:[OU]\d|ML|[+-]\d|\[|$)", pick_text, re.IGNORECASE)
+    # 1. Check for two teams separated by - , / , vs, @, at
+    m2 = re.search(r"([A-Za-z0-9\s.]+?)\s*(?:-|/|vs\.?|@|at)\s*([A-Za-z0-9\s.]+?)\s*(?:[OU]\d|ML|[+-]\d|\[|$)", pick_text, re.IGNORECASE)
     if m2:
-        t1 = clean_team_name(m2.group(1))
-        t2 = clean_team_name(m2.group(2))
+        raw_t1, raw_t2 = m2.group(1), m2.group(2)
+        t1 = clean_team_name(raw_t1)
+        t2 = clean_team_name(raw_t2)
         if t1 and t2:
-            c1_list = expand_candidates(t1)
-            c2_list = expand_candidates(t2)
+            c1_list = expand_candidates(t1, raw_t1)
+            c2_list = expand_candidates(t2, raw_t2)
             for c1 in c1_list:
                 for c2 in c2_list:
                     cur.execute("""
@@ -795,28 +927,27 @@ def resolve_game_link(
                             (home_team ILIKE %s AND away_team ILIKE %s) OR
                             (home_team ILIKE %s AND away_team ILIKE %s)
                           )
-                        ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
+                        ORDER BY
+                          (date::date = %s::date) DESC,
+                          (tickets_dk IS NOT NULL OR tickets_circa IS NOT NULL OR tickets_pk IS NOT NULL) DESC,
+                          (date::date >= %s::date) DESC,
+                          date ASC
+                        LIMIT 1;
                     """, (sport, ref_date_str, ref_date_str, f"%{c1}%", f"%{c2}%", f"%{c2}%", f"%{c1}%", ref_date_str, ref_date_str))
                     row = cur.fetchone()
                     if row:
                         return row[0]
 
     # 2. Check for single team with spread/ML/Total
-    m1 = re.search(r"^([A-Za-z0-9\s.]+?)\s*(?:ML|[+-]\d|[OU]\d)", pick_text, re.IGNORECASE)
+    m1 = re.search(r"^([A-Za-z0-9\s.-]+?)\s*(?:ML|[+-]\d|[OU]\d)", pick_text, re.IGNORECASE)
     if m1:
-        t = clean_team_name(m1.group(1))
+        raw_t = m1.group(1)
+        t = clean_team_name(raw_t)
         if t:
-            for c in expand_candidates(t):
-                cur.execute("""
-                    SELECT id FROM sports.data
-                    WHERE sport = %s
-                      AND (date BETWEEN %s::date - INTERVAL '1 days' AND %s::date + INTERVAL '7 days')
-                      AND (home_team ILIKE %s OR away_team ILIKE %s)
-                    ORDER BY (date::date = %s::date) DESC, (date::date >= %s::date) DESC, date ASC LIMIT 1;
-                """, (sport, ref_date_str, ref_date_str, f"%{c}%", f"%{c}%", ref_date_str, ref_date_str))
-                row = cur.fetchone()
-                if row:
-                    return row[0]
+            for c in expand_candidates(t, raw_t):
+                matched_id = query_single_team_match(c, want_state=has_state_word(raw_t))
+                if matched_id:
+                    return matched_id
 
     return None
 
@@ -863,10 +994,28 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             pick_text = p.get("pick_text", "").strip()
             if not pick_text:
                 continue
-            sport = p.get("sport", post.get("sport", "CFB")).upper()
+            sport = {"NCAAB": "CBB", "NCAAF": "CFB", "NCAAW": "WCBB"}.get(
+                p.get("sport", post.get("sport", "CFB")).upper(),
+                p.get("sport", post.get("sport", "CFB")).upper(),
+            )
             is_prop = bool(p.get("prop", False))
-            mid = pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
             vs_game_id = f"{sport}_{post_pid}"
+
+            # Reuse existing mid if this (vsingameid, pick_text) was already recorded under a different seed
+            cur.execute(
+                """
+                SELECT mid FROM temp.picks
+                WHERE expert_name = 'DrChao'
+                  AND vsingameid = %s
+                  AND LOWER(TRIM(pick_text)) = LOWER(TRIM(%s))
+                ORDER BY (slack_message_id IS NOT NULL) DESC, created_at ASC
+                LIMIT 1
+                """,
+                (vs_game_id, pick_text),
+            )
+            existing_mid_row = cur.fetchone()
+            mid = existing_mid_row[0] if existing_mid_row else pick_mid(f"drchao_{post_pid}", "DrChao", pick_text)
+
             sports_data_id = resolve_game_link(
                 cur, sport, pick_text, post_title, post_body, target_date=str(post_time_iso)[:10]
             )
@@ -878,7 +1027,10 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
                     pick_text = EXCLUDED.pick_text,
                     sport = EXCLUDED.sport,
                     prop = EXCLUDED.prop,
-                    sports_data_id = COALESCE(EXCLUDED.sports_data_id, temp.picks.sports_data_id),
+                    sports_data_id = CASE
+                        WHEN EXCLUDED.sports_data_id IS NOT NULL AND EXCLUDED.sports_data_id > 0 THEN EXCLUDED.sports_data_id
+                        ELSE COALESCE(temp.picks.sports_data_id, EXCLUDED.sports_data_id)
+                    END,
                     slack_message_id = COALESCE(EXCLUDED.slack_message_id, temp.picks.slack_message_id)
             """, (mid, vs_game_id, pick_text, sport, is_prop, sports_data_id, slack_ts, post_time_iso))
             inserted_count += 1
@@ -904,6 +1056,61 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
         return 0
 
 
+def discover_already_posted_sic_posts(posts: list[dict], channel: str = "sicsports") -> dict[str, float]:
+    """
+    Discovers which SICScore posts on the page have ALREADY been posted to Slack #sicsports
+    by checking both `temp.picks` (vsingameid -> slack_message_id) and `#sicsports` Slack history.
+    Returns `{pick_id: slack_ts_float}`.
+    """
+    posted: dict[str, float] = {}
+    try:
+        conn = psycopg2.connect(DB_DSN)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT vsingameid, MAX(slack_message_id)
+                FROM temp.picks
+                WHERE expert_name = 'DrChao'
+                  AND vsingameid IS NOT NULL
+                  AND slack_message_id IS NOT NULL
+                GROUP BY vsingameid
+                """
+            )
+            for vs_gid, s_ts in cur.fetchall():
+                if vs_gid and s_ts:
+                    pid_part = str(vs_gid).split("_", 1)[-1]
+                    posted[pid_part] = float(s_ts)
+        conn.close()
+    except Exception as exc:
+        print(f"[sicscore] Warning checking temp.picks for already-posted posts: {exc}")
+
+    try:
+        from backfill_slack_claude_scores import get_slack_client
+        from post_slack import CHANNEL_ID_MAP
+        chan_id = CHANNEL_ID_MAP.get(channel.lstrip("#"), "C0BTU54LMME")
+        client = get_slack_client(chan_id)
+        if client:
+            resp = client.conversations_history(channel=chan_id, limit=50)
+            messages = resp.get("messages", [])
+            for p in posts:
+                pid = p.get("pick_id")
+                if not pid or pid in posted:
+                    continue
+                title = (p.get("title") or "").strip()
+                time_str = (p.get("time_str") or "").strip()
+                for m in messages:
+                    txt = m.get("text") or ""
+                    if "[SIC Picks -" not in txt:
+                        continue
+                    if (title and f"*{title}*" in txt) or (time_str and f"_{time_str}_" in txt):
+                        posted[pid] = float(m["ts"])
+                        break
+    except Exception as exc:
+        print(f"[sicscore] Warning checking Slack history for already-posted posts: {exc}")
+
+    return posted
+
+
 def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False, force: bool = False) -> dict:
     """
     Main orchestrator for SICScore picks monitoring.
@@ -917,20 +1124,34 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
         print(f"[sicscore] Failed fetching page: {exc}")
         return {"status": "error", "error": str(exc)}
 
-    # 2. Parse CFB, NFL, and NBA posts
+    # 2. Parse CFB, NFL, NBA, and CBB posts
     posts = parse_sicscore_posts(html)
-    print(f"[sicscore] Parsed {len(posts)} CFB/NFL/NBA post(s) from page.")
+    print(f"[sicscore] Parsed {len(posts)} CFB/NFL/NBA/CBB post(s) from page.")
     if not posts:
-        print("[sicscore] No CFB/NFL/NBA posts found.")
+        print("[sicscore] No CFB/NFL/NBA/CBB posts found.")
         return {"status": "empty", "notified": 0, "extracted_picks": 0}
 
-    # 3. Determine which posts to notify
+    # 3. Discover which posts on the page are already in Slack #sicsports / temp.picks
     state = load_last_seen_state()
+    already_posted_map = discover_already_posted_sic_posts(posts, channel=channel)
+    notified_mids = set(state.get("notified_mids") or []) | set(already_posted_map.keys())
+    if notified_mids:
+        state["notified_mids"] = sorted(notified_mids)
+
+    # Also ensure already-posted posts on the current page have all their individual picks saved/linked in temp.picks
+    total_picks_saved = 0
+    for p in posts:
+        pid = p.get("pick_id")
+        if pid in already_posted_map and not force:
+            p["slack_ts"] = already_posted_map[pid]
+            picks = extract_picks_fallback(p) or extract_picks_with_agy(p)
+            saved = record_picks_in_db(picks, p, dry_run=dry_run)
+            total_picks_saved += saved
+
     posts_to_notify = filter_posts_to_notify(posts, state, force=force)
     print(f"[sicscore] {len(posts_to_notify)} post(s) selected for notification.")
 
     total_notified = 0
-    total_picks_saved = 0
 
     for post in posts_to_notify:
         # Post to Slack
@@ -938,7 +1159,7 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
         if success:
             total_notified += 1
 
-        # Extract individual picks via low effort AGY
+        # Extract individual picks via low effort AGY (with deterministic fallback)
         print(f"[sicscore] Extracting individual picks via AGY for: {post['title']}...")
         picks = extract_picks_with_agy(post)
 
@@ -946,18 +1167,20 @@ def run_sicscore_picks_monitor(channel: str = "sicsports", dry_run: bool = False
         saved = record_picks_in_db(picks, post, dry_run=dry_run)
         total_picks_saved += saved
 
-        # Update state tracking with the latest messageID
+        # Update state tracking with the latest messageID and notified_mids set
         if not dry_run and success:
             now_iso = dt.datetime.now(ZoneInfo("America/New_York")).isoformat()
-            state["last_seen_mid"] = post["pick_id"]
-            state["last_seen_title"] = post["title"]
-            state["last_seen_sport"] = post["sport"]
+            notified_mids.add(post["pick_id"])
+            state["notified_mids"] = sorted(notified_mids)
+            state["last_seen_mid"] = posts[0]["pick_id"]
+            state["last_seen_title"] = posts[0]["title"]
+            state["last_seen_sport"] = posts[0]["sport"]
             state["last_notified_at"] = now_iso
             save_last_seen_state(state)
 
     print(f"🏁 [sicscore] Completed: {total_notified} post(s) sent to #{channel}, {total_picks_saved} pick(s) saved to temp.picks.")
 
-    if total_picks_saved > 0 and not dry_run:
+    if not dry_run:
         try:
             from monitor_chao import run_chao_monitor
             print("[sicscore] Triggering monitor_chao.py to analyze linked Dr. Chao picks and post thread alerts...")

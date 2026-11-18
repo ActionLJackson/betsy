@@ -16,6 +16,7 @@
             ],
             "ignoreDefaultArgs": [
                 "--enable-automation",
+                "--disable-blink-features=AutomationControlled",
                 "--use-mock-keychain",
                 "--password-store=basic",
                 "--disable-sync",

@@ -591,12 +591,21 @@ class PlaywrightMCPDriver:
             if (pages.length <= 1) {
               const blank = await ctx.newPage();
               blank._betsyHandle = 'mcp-tab-' + (ctx._betsySeq++) + '-' + Math.random().toString(36).slice(2, 8);
+              pages = ensureHandles();
             }
-            await target.close();
-            const rem = ensureHandles();
-            return rem.length ? rem[rem.length - 1]._betsyHandle : null;
+            const toClose = target;
+            const rem = pages.filter(p => p !== toClose);
+            const fallback = rem.length ? rem[rem.length - 1] : null;
+            if (fallback && toClose === page) {
+              try { await fallback.bringToFront(); } catch (e) {}
+            }
+            setTimeout(() => {
+              try { toClose.close().catch(() => {}); } catch (e) {}
+            }, 50);
+            return fallback ? fallback._betsyHandle : null;
             """
         )
+        time.sleep(0.15)
         self._current_handle = str(next_handle) if next_handle else None
 
     def quit(self) -> None:

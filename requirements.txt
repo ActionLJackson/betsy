@@ -17,11 +17,7 @@ python-dotenv
 thefuzz
 markdownify
 slack_sdk
-discord.py
-twilio
 openai
-anthropic
-groq
 google-genai
 google-api-python-client
 google-auth-httplib2
@@ -39,5 +35,4 @@ scipy
 joblib
 xgboost
 httpx
-pydantic v2
-p
+pydantic>=2.0.0

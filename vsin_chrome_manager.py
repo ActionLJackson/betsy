@@ -626,7 +626,6 @@ def launch_chrome_flavor(
         "--no-default-browser-check",
         "--hide-crash-restore-bubble",
         "--disable-session-crashed-bubble",
-        "--disable-blink-features=AutomationControlled",
     ]
     # Chrome for Testing and Chromium support --load-extension natively
     if chosen.get("is_cft"):

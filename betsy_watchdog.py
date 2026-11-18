@@ -796,32 +796,8 @@ def evaluate_warnings(system, pg, cron_logs, endpoints, chrome_status=None):
             "message": f"CRON ERROR: {err}",
         })
 
-    for err in cron_logs.get("web_errors", [])[:3]:
-        norm_err = _normalize_log_error_signature(err)
-        err_hash = hashlib.md5(norm_err.encode("utf-8")).hexdigest()[:10]
-        warnings.append({
-            "key": f"web:server_error:{err_hash}",
-            "level": "warning",
-            "category": "web",
-            "message": f"WEB SERVER ERROR (betsy-web): {err}",
-        })
-
-    # 6. Web endpoint warnings
-    for ep_name, res in endpoints.items():
-        if not res["ok"]:
-            warnings.append({
-                "key": f"web:down:{ep_name}",
-                "level": "critical",
-                "category": "web",
-                "message": f"CRITICAL: Web endpoint '{ep_name}' returned status {res['status_code']} ({res.get('error', 'unexpected')}).",
-            })
-        elif res["latency_ms"] > 2000.0:
-            warnings.append({
-                "key": f"web:slow:{ep_name}",
-                "level": "warning",
-                "category": "web",
-                "message": f"⚠️ WEB LATENCY: Endpoint '{ep_name}' slow response time ({res['latency_ms']}ms).",
-            })
+    # (Note: Web server errors, web endpoint latency, SQL latency, and morning Slack reports
+    # are now monitored independently by betsy_web_watchdog.py.)
 
     # 7. Chrome remote debugger warnings
     if chrome_status:

@@ -1,4 +1,4 @@
-` #!/usr/bin/env bash
+#!/usr/bin/env bash
 # playwright_linux.sh
 # Launches Playwright MCP server on Betsy (Linux) on port 8933 using /usr/bin/google-chrome-stable,
 # WallSt profile (/tmp/chrome-profile), mcp-config-linux.json, stealth.js, and jdawg.json cookies.
