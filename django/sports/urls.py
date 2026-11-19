@@ -5,6 +5,9 @@ from . import views, ops_console
 
 urlpatterns = [
     path('', views.board, name='board'),
+    path('live/', views.live_board, name='board_live'),
+    path('in-play/', RedirectView.as_view(pattern_name='board_live', query_string=True, permanent=False), name='board_in_play'),
+    path('live/vip/', views.live_board, name='board_live_vip'),
     path('historical/', views.historical_board, name='board_historical'),
     path('historical/beta/', views.historical_board_beta, name='board_historical_beta'),
     path('signup/', views.signup, name='signup'),

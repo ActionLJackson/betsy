@@ -1509,6 +1509,9 @@ def attach_covers_telemetry(rows):
         r["away_logo_url"] = away_logo_url
         r["home_logo_url"] = home_logo_url
 
+        if not r.get("is_final") and (r["live_clock"] or str(r.get("status") or "").lower() in ("inprogress", "halftime", "live")):
+            r["is_live"] = True
+
         for k_cov in (
             "tickets_covers", "tickets_covers_t", "tickets_covers_ml",
             "top10_covers", "top10_covers_t", "top10_covers_ml",
@@ -1517,14 +1520,153 @@ def attach_covers_telemetry(rows):
         ):
             r[k_cov] = info.get(k_cov) if info.get(k_cov) is not None else raw.get(k_cov)
 
+        sp_mkt = next((m for m in (r.get("markets") or []) if m.get("key") == "spread"), None)
+        ml_mkt = next((m for m in (r.get("markets") or []) if m.get("key") == "moneyline"), None)
+        has_spread_line = bool(sp_mkt and sp_mkt.get("line") is not None)
+        if sp_up in ("NHL", "MLB", "TEN", "UFC") and not has_spread_line:
+            click_mkt = "moneyline"
+        else:
+            click_mkt = "spread" if has_spread_line or not (ml_mkt and ml_mkt.get("line") is not None) else "moneyline"
+        r["live_click_market"] = click_mkt
+        r["away_live_analysis_url"] = f"/betsy/games/{gid}/{click_mkt}/away/?live=1#live-in-play-section" if gid else ""
+        r["home_live_analysis_url"] = f"/betsy/games/{gid}/{click_mkt}/home/?live=1#live-in-play-section" if gid else ""
+
+        r["away_is_covering"] = False
+        r["home_is_covering"] = False
+        r["away_cover_badge"] = ""
+        r["home_cover_badge"] = ""
+        r["total_pace_badge"] = ""
+        r["total_pace_class"] = ""
+
+        a_sc_raw = r.get("raw_away_score")
+        h_sc_raw = r.get("raw_home_score")
+        has_num_scores = (a_sc_raw is not None and h_sc_raw is not None)
+        try:
+            f_away = float(a_sc_raw) if has_num_scores else None
+            f_home = float(h_sc_raw) if has_num_scores else None
+        except (ValueError, TypeError):
+            f_away, f_home = None, None
+            has_num_scores = False
+
+        away_name = r.get("away_team") or "Away"
+        home_name = r.get("home_team") or "Home"
+
         for m in r.get("markets") or []:
-            if m.get("key") == "total":
+            m_key = m.get("key")
+            m["live_cover_side"] = None
+            m["live_cover_label"] = ""
+            m["live_cover_class"] = ""
+            m["pace_status_label"] = ""
+            m["pace_status_class"] = ""
+            m["current_points_label"] = ""
+
+            if m_key == "spread":
+                m["covers_cover_by"] = covers_cover_by
+                m["live_clock"] = r["live_clock"]
+                if r.get("is_live") and has_num_scores and m.get("line") is not None:
+                    try:
+                        sp_val = float(m["line"])
+                        diff = round((f_home + sp_val) - f_away, 2)
+                        if diff > 0.001:
+                            m["live_cover_side"] = "home"
+                            m["live_cover_label"] = f"✅ {home_name} Covering (+{diff:g})"
+                            m["live_cover_class"] = "live-cov-green"
+                            r["home_is_covering"] = True
+                            r["home_cover_badge"] = f"COVERING (+{diff:g})"
+                        elif diff < -0.001:
+                            m["live_cover_side"] = "away"
+                            m["live_cover_label"] = f"✅ {away_name} Covering (+{abs(diff):g})"
+                            m["live_cover_class"] = "live-cov-green"
+                            r["away_is_covering"] = True
+                            r["away_cover_badge"] = f"COVERING (+{abs(diff):g})"
+                        else:
+                            m["live_cover_side"] = "push"
+                            m["live_cover_label"] = "⚖️ On the Number (Push)"
+                            m["live_cover_class"] = "live-cov-amber"
+                    except (ValueError, TypeError):
+                        pass
+
+            elif m_key == "moneyline":
+                m["live_clock"] = r["live_clock"]
+                if r.get("is_live") and has_num_scores:
+                    if r.get("is_tennis") and r.get("away_reg_score") is not None and r.get("home_reg_score") is not None:
+                        a_s, h_s = int(r["away_reg_score"]), int(r["home_reg_score"])
+                        lead_diff = h_s - a_s
+                    else:
+                        lead_diff = round(f_home - f_away, 2)
+                    if lead_diff > 0:
+                        m["live_cover_side"] = "home"
+                        m["live_cover_label"] = f"✅ {home_name} Leading ({r.get('home_score')}-{r.get('away_score')})"
+                        m["live_cover_class"] = "live-cov-green"
+                        if not has_spread_line:
+                            r["home_is_covering"] = True
+                            r["home_cover_badge"] = "LEADING"
+                    elif lead_diff < 0:
+                        m["live_cover_side"] = "away"
+                        m["live_cover_label"] = f"✅ {away_name} Leading ({r.get('away_score')}-{r.get('home_score')})"
+                        m["live_cover_class"] = "live-cov-green"
+                        if not has_spread_line:
+                            r["away_is_covering"] = True
+                            r["away_cover_badge"] = "LEADING"
+                    else:
+                        m["live_cover_side"] = "push"
+                        m["live_cover_label"] = f"⚖️ Tied ({r.get('away_score')}-{r.get('home_score')})"
+                        m["live_cover_class"] = "live-cov-amber"
+
+            elif m_key == "total":
                 m["trending_to"] = trending_to
                 m["trending_total"] = trending_total
                 m["live_clock"] = r["live_clock"]
-            elif m.get("key") == "spread":
-                m["covers_cover_by"] = covers_cover_by
-                m["live_clock"] = r["live_clock"]
+                if r.get("is_live"):
+                    cur_tot = round(f_away + f_home, 2) if has_num_scores else None
+                    if cur_tot is not None and not r.get("is_tennis"):
+                        m["current_points_label"] = f"Current Total: {cur_tot:g}"
+                    tot_line = m.get("line")
+                    if trending_total is not None and tot_line is not None:
+                        try:
+                            f_proj = float(trending_total)
+                            f_tline = float(tot_line)
+                            p_diff = round(f_proj - f_tline, 1)
+                            if p_diff >= 1.5:
+                                m["live_cover_side"] = "over"
+                                m["pace_status_label"] = f"🔥 ON PACE OVER · Proj {f_proj:g} vs {f_tline:g} ({p_diff:+.1f})"
+                                m["pace_status_class"] = "pace-over"
+                                r["total_pace_badge"] = f"🔥 Pace {f_proj:g} (OVER {p_diff:+.1f})"
+                                r["total_pace_class"] = "pace-over"
+                            elif p_diff <= -1.5:
+                                m["live_cover_side"] = "under"
+                                m["pace_status_label"] = f"❄️ ON PACE UNDER · Proj {f_proj:g} vs {f_tline:g} ({p_diff:+.1f})"
+                                m["pace_status_class"] = "pace-under"
+                                r["total_pace_badge"] = f"❄️ Pace {f_proj:g} (UNDER {p_diff:+.1f})"
+                                r["total_pace_class"] = "pace-under"
+                            else:
+                                m["live_cover_side"] = "neutral"
+                                m["pace_status_label"] = f"⚖️ ON PACE AT LINE · Proj {f_proj:g} vs {f_tline:g} ({p_diff:+.1f})"
+                                m["pace_status_class"] = "pace-even"
+                                r["total_pace_badge"] = f"⚖️ Pace {f_proj:g} (On Line)"
+                                r["total_pace_class"] = "pace-even"
+                        except (ValueError, TypeError):
+                            pass
+                    elif trending_to:
+                        m["pace_status_label"] = f"📈 {trending_to}"
+                        m["pace_status_class"] = "pace-even"
+                        r["total_pace_badge"] = f"📈 {trending_to}"
+                        r["total_pace_class"] = "pace-even"
+                    elif cur_tot is not None and tot_line is not None and not r.get("is_tennis"):
+                        try:
+                            f_tline = float(tot_line)
+                            if cur_tot > f_tline:
+                                m["live_cover_side"] = "over"
+                                m["pace_status_label"] = f"🔥 OVER CASHED · {cur_tot:g} pts (Line {f_tline:g})"
+                                m["pace_status_class"] = "pace-over"
+                                r["total_pace_badge"] = f"🔥 OVER ({cur_tot:g} > {f_tline:g})"
+                                r["total_pace_class"] = "pace-over"
+                            else:
+                                rem = round(f_tline - cur_tot, 1)
+                                m["pace_status_label"] = f"⏱️ {cur_tot:g} / {f_tline:g} ({rem:g} pts needed for Over)"
+                                m["pace_status_class"] = "pace-even"
+                        except (ValueError, TypeError):
+                            pass
 
     attach_composite_scores(rows)
 
@@ -1558,7 +1700,8 @@ def normalize_board_row(raw):
     if isinstance(row_date, datetime):
         now_dt = datetime.now(row_date.tzinfo) if row_date.tzinfo else datetime.now()
         is_future = (row_date > now_dt + timedelta(minutes=5))
-    is_live = has_scores and not is_final and not is_future
+    status_low = str(raw.get("status") or "").lower().strip()
+    is_live = (not is_final) and ((has_scores and not is_future) or status_low in ("inprogress", "halftime", "live") or bool(raw.get("live_clock")))
 
     raw_sport = (raw.get("sport") or "").upper().strip()
     is_mma = raw_sport in ("UFC", "MMA")
@@ -2181,7 +2324,7 @@ def build_market(raw, spec):
             lm_dir = "left" if lm_pct < 0 else "right"
             lm_target = left_side_short if lm_dir == "left" else right_side_short
             arrow_glyph = "◀" if lm_dir == "left" else "▶"
-            if abs_lm >= 1.8 and retail_pub_pct is not None and retail_pub_pct >= 53 and retail_pub_side and lm_dir != retail_pub_side:
+            if abs_lm >= 1.8 and retail_pub_pct is not None and retail_pub_pct >= 60 and retail_pub_side and lm_dir != retail_pub_side:
                 is_public_rlm = True
 
             tag_kind = "RLM" if is_public_rlm else "LM"
@@ -2189,12 +2332,12 @@ def build_market(raw, spec):
 
             mag_norm = min(1.0, abs_lm / 14.0)
             if is_public_rlm:
-                pub_boost = min(1.0, max(0.0, ((retail_pub_pct or 53) - 52.0) / 26.0))
+                pub_boost = min(1.0, max(0.0, ((retail_pub_pct or 60) - 58.0) / 22.0))
                 strength = min(1.0, 0.34 + 0.38 * mag_norm + 0.46 * pub_boost)
                 faded_side_name = right_side_short if retail_pub_side == "right" else left_side_short
                 lm_box_tooltip = (
                     f"True RLM: Line moved {lm_pct:+.1f}% toward {lm_target} "
-                    f"AGAINST {retail_pub_pct}% Retail Public {faded_side_name} tickets (excl. Circa)"
+                    f"AWAY from {retail_pub_pct}% (≥60%) Retail Avg {faded_side_name} tickets (excl. Circa)"
                 )
             else:
                 strength = min(0.54, 0.12 + 0.36 * mag_norm)
@@ -6374,22 +6517,32 @@ def compute_market_composite_score(row, market):
     effective_gap = capped_sum * balance_ratio * low_var_factor + breadth_bonus
     split_pts = max(0.0, min(58.0, 58.0 * (1.0 - math.exp(-max(0.0, effective_gap) / 55.0))))
 
-    # 3. Top-3 Highest-R Correlated AI Models Score (0 .. 20 pts)
+    # 3. Top-3 Highest-R Correlated AI Models Score (-12 .. +20 pts, brings B up or down from pre-AI base)
     top3_models = get_top3_r_models_for_sport(sport)
     ai_val = market.get("top3_ai_score") or market.get("betsy_ai_score") or market.get("vsin_ai_score")
     ai_pts = 0.0
-    ai_note = "None"
+    ai_note = "Pending (Pre-AI Base)"
     if ai_val is not None:
         try:
             f_ai = float(ai_val)
-            # Check if AI pick direction aligns with sharp_pick
+            eval_pick = market.get("betsy_eval_pick")
             betsy_side = market.get("betsy_side") or market.get("vsin_consensus_side")
             sharp_pick = market.get("sharp_pick")
-            aligned_ai = (not betsy_side or not sharp_pick or betsy_side == sharp_pick)
-            if aligned_ai and f_ai >= 5.5:
-                ai_pts = min(20.0, max(0.0, (f_ai - 5.0) * 4.4))
-            elif not aligned_ai and f_ai >= 7.0:
-                ai_pts = -4.0
+            if eval_pick and sharp_pick:
+                same_pick_evaluated = (eval_pick == sharp_pick)
+            else:
+                same_pick_evaluated = (not betsy_side or not sharp_pick or betsy_side == sharp_pick)
+
+            if same_pick_evaluated:
+                if f_ai >= 5.5:
+                    ai_pts = min(20.0, (f_ai - 5.0) * 4.4)
+                elif f_ai <= 4.5:
+                    ai_pts = max(-12.0, (f_ai - 5.0) * 3.0)
+            else:
+                if f_ai >= 5.5:
+                    ai_pts = -min(12.0, (f_ai - 5.0) * 3.0)
+                elif f_ai <= 3.5:
+                    ai_pts = min(10.0, (5.0 - f_ai) * 2.5)
             m_names = "+".join(m[0].upper() for m in top3_models[:3])
             ai_note = f"{f_ai:.1f}/10 (Top-3 R: {m_names})"
         except (ValueError, TypeError):
@@ -6473,7 +6626,9 @@ def compute_market_composite_score(row, market):
         except (ValueError, TypeError):
             pass
 
-    total_composite = max(0.0, min(99.0, split_pts + ai_pts + lm_pts + health_pts + covers_pts))
+    pre_ai_composite = max(0.0, min(80.0, split_pts + lm_pts + health_pts + covers_pts))
+    pre_ai_int = int(round(pre_ai_composite))
+    total_composite = max(0.0, min(99.0, pre_ai_composite + ai_pts))
     comp_int = int(round(total_composite))
     comp_10 = round(total_composite / 10.0, 1)
 
@@ -6491,13 +6646,13 @@ def compute_market_composite_score(row, market):
         tier_class = "comp-neutral"
 
     tooltip = (
-        f"Betsy Composite Score: {comp_int}/99 ({comp_10}/10 · {tier})\n"
-        f"• 1. Raw Gap Sum: {raw_sum:+.0f}% across {k} source(s)\n"
-        f"• 2. Consistency / Low-Variance: {n_eff:.1f} eff. sources (σ={sd_a:.1f}%, {agree_count}/{k} agree) → +{split_pts:.1f} pts\n"
-        f"• 3. Top-3 R-Correlated AI: {ai_note} → {ai_pts:+.1f} pts\n"
-        f"• 4. RLM/LM: {lm_note} ({lm_pts:+.1f} pts) | Health: {health_note} ({health_pts:+.1f} pts) | Covers {covers_note} ({covers_pts:+.1f} pts)"
+        f"Betsy Composite Score (B): {comp_int}/99 ({comp_10}/10 · {tier}) | Pre-AI Base: {pre_ai_int}/80\n"
+        f"• 1+2. Low-Variance Multi-Book Splits: {raw_sum:+.0f}% raw ({n_eff:.1f} eff. src, σ={sd_a:.1f}%, {agree_count}/{k} agree) → +{split_pts:.1f} pts\n"
+        f"• 3. RLM/LM ({lm_pts:+.1f}) + Health ({health_pts:+.1f}) + Covers ({covers_pts:+.1f}) → Pre-AI Starting Score = {pre_ai_int}\n"
+        f"• 4. AI Modifier ({ai_note}): {ai_pts:+.1f} pts → Final B = {comp_int}"
     )
 
+    market["pre_ai_composite_score"] = pre_ai_int
     market["composite_score"] = comp_int
     market["composite_rating"] = comp_10
     market["composite_tier"] = tier
@@ -6581,6 +6736,7 @@ def fetch_betsy_ai_scores(rows, model_type="moe"):
                 score = betsy_data["score"]
                 orig_pick = betsy_data["pick"]
                 m["betsy_ai_score"] = score
+                m["betsy_eval_pick"] = orig_pick
                 m["top3_ai_score"] = score
                 m["top3_ai_models"] = betsy_data.get("top3_models")
                 m["betsy_ai_model"] = model_type
@@ -6863,6 +7019,7 @@ def attach_consensus(rows, user_predictions, count_lookup, active_filter=None, t
 
             for opt in market["pick_options"]:
                 val = opt["value"]
+                opt["is_live_covering"] = bool(row.get("is_live") and val == market.get("live_cover_side"))
                 is_vsin = (val == vsin_side)
                 is_betsy = (val == betsy_side)
 
@@ -7062,7 +7219,7 @@ def sanitize_board_row_for_public(row):
                 src["key"] = PUBLIC_SOURCE_MAP[orig_key]
 
         # Sanitize sharp reason and decision tree badges/titles (replace DK/Circa/Pikkit/SBD/PlayerProps/MGM/Covers references)
-        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip"):
+        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip", "composite_tooltip"):
             if market.get(text_key):
                 market[text_key] = sanitize_public_book_text(market[text_key])
 

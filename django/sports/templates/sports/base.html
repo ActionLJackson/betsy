@@ -46,7 +46,8 @@
                     <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}{% if is_public_paid_preview %}?preview=public{% endif %}">Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'public_glossary' %}is-active{% endif %}" href="{% url 'public_glossary' %}{% if is_public_paid_preview %}?preview=public{% endif %}">📖 Glossary</a>
                 {% else %}
-                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board' or request.resolver_match.url_name == 'board_vip' %}is-active{% endif %}" href="{% url 'board' %}">Pre-Game Board</a>
+                    <a class="nav-link {% if request.resolver_match.url_name == 'board_live' or request.resolver_match.url_name == 'board_live_vip' %}is-active{% endif %}" href="{% url 'board_live' %}" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: #fca5a5;">🔴 <span>Live In-Play</span></a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'board_historical' or request.resolver_match.url_name == 'board_historical_vip' %}is-active{% endif %}" href="{% url 'board_historical' %}">Historical Board</a>
                     <a class="nav-link {% if request.resolver_match.url_name == 'decision_tree_glossary' %}is-active{% endif %}" href="{% url 'decision_tree_glossary' %}" style="display: inline-flex; align-items: center; gap: 4px;">🌳 <span>DT Glossary</span></a>
                     {% if show_betsy_picks %}

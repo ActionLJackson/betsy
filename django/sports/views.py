@@ -562,7 +562,7 @@ class BetsyLoginView(LoginView):
         return redirect_to
 
 
-def _render_board(request, is_historical=False, is_beta=False):
+def _render_board(request, is_historical=False, is_beta=False, is_live_board=False):
     if is_free_user(request.user, request):
         return render(request, "sports/beta_access.html")
 
@@ -613,7 +613,7 @@ def _render_board(request, is_historical=False, is_beta=False):
     except Exception:
         is_nba_pre_season = False
 
-    default_min = DEFAULT_MIN_SOURCES
+    default_min = 1 if is_live_board else DEFAULT_MIN_SOURCES
     if selected_sport.upper() != "ALL" and (selected_sport.upper() not in MAJOR_SPORTS or (selected_sport.upper() == "NBA" and is_nba_pre_season)):
         default_min = 1
 
@@ -913,13 +913,19 @@ def _render_board(request, is_historical=False, is_beta=False):
             effective_model = selected_ai_model if is_beta else "moe"
             if is_historical and start_date and end_date:
                 rows = fetch_board_rows(sport=selected_sport, is_historical=True, start_date=start_date, end_date=end_date, ai_model=effective_model)
+            elif is_live_board and not raw_date:
+                rows = fetch_board_rows(sport=selected_sport, is_historical=False, board_dates=[today_dt - timedelta(days=1), today_dt], ai_model=effective_model)
             elif board_dates:
                 rows = fetch_board_rows(sport=selected_sport, is_historical=is_historical, board_dates=board_dates, ai_model=effective_model)
             else:
                 rows = fetch_board_rows(selected_date, selected_sport, is_historical=is_historical, ai_model=effective_model)
 
-            # For Today (final) + Yesterday, filter rows from today to only include finalized games
-            if is_historical and selected_days == "today_yesterday":
+            # Separate the 3 boards cleanly: Pre-Game vs Live In-Play vs Historical
+            if is_live_board:
+                rows = [r for r in rows if r.get("is_live") and not r.get("is_final")]
+            elif not is_historical:
+                rows = [r for r in rows if not r.get("is_live") and not r.get("is_final")]
+            elif is_historical and selected_days == "today_yesterday":
                 rows = [r for r in rows if r.get("is_final") or (r.get("game_date") and str(r.get("game_date"))[:10] < today_dt.isoformat())]
 
             rows = filter_rows_by_min_sources(rows, selected_min_sources)
@@ -1173,6 +1179,7 @@ def _render_board(request, is_historical=False, is_beta=False):
         "db_error": db_error,
         "consensus_warning": consensus_warning,
         "is_historical": is_historical,
+        "is_live_board": is_live_board,
         "is_beta": is_beta,
         "selected_ai_model": selected_ai_model,
         "selected_ai_model_label": selected_ai_model_label,
@@ -1196,7 +1203,14 @@ def _render_board(request, is_historical=False, is_beta=False):
 
 @login_required
 def board(request):
-    return _render_board(request, is_historical=False)
+    return _render_board(request, is_historical=False, is_live_board=False)
+
+
+@login_required
+def live_board(request):
+    if is_public_paid_request(request):
+        return redirect("betsy_picks")
+    return _render_board(request, is_historical=False, is_live_board=True)
 
 
 @login_required
@@ -4662,7 +4676,8 @@ def render_preview_analysis(request, sports_data_id, market, pick):
         "refresh": None,
         "follow_latest": True,
         "is_preview": True,
-        "is_in_progress": in_progress,
+        "is_in_progress": bool(in_progress or request.GET.get("live") == "1"),
+        "focus_live_in_play": request.GET.get("live") == "1",
         "deep_think_in_progress": deep_think_in_progress,
         "final_result": final_result,
         "sports_data_id": sports_data_id,
@@ -4839,7 +4854,8 @@ def render_analysis_snapshot(request, snapshot, follow_latest):
         "history": analysis_history(snapshot),
         "refresh": refresh_payload(latest_refresh(snapshot)),
         "follow_latest": follow_latest,
-        "is_in_progress": in_progress,
+        "is_in_progress": bool(in_progress or request.GET.get("live") == "1"),
+        "focus_live_in_play": request.GET.get("live") == "1",
         "is_live_snapshot": live_snap,
         "deep_think_in_progress": deep_think_in_progress,
         "final_result": final_result,

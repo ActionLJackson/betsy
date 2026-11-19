@@ -274,13 +274,18 @@
 
     {% if not is_public_paid %}
     <!-- Live In-Play Analysis Section -->
-    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not live_in_play_analyses %}style="display: none;" {% endif %}>
+    <section class="detail-section" id="live-in-play-section" aria-labelledby="live-in-play-heading" {% if not live_in_play_analyses and not focus_live_in_play %}style="display: none;" {% endif %}>
         <div class="section-heading">
             <div>
-                <p class="eyebrow" style="color: #c084fc;">⚡ Live In-Play Handicapping</p>
-                <h2 id="live-in-play-heading">In-Play Context & Live Value Analysis</h2>
+                <p class="eyebrow" style="color: #c084fc;">🔴 Live In-Play Handicapping</p>
+                <h2 id="live-in-play-heading">In-Play Context &amp; Live Value Analysis</h2>
             </div>
-            <div class="section-meta" style="display: flex; align-items: center; gap: 0.75rem;">
+            <div class="section-meta" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                <button type="button" class="primary-button"
+                    onclick="var b=document.getElementById('btn-run-in-play'); if(b){b.click();}"
+                    style="background: linear-gradient(135deg, #9333ea, #6366f1); border-color: #a855f7; font-size: 0.78rem; padding: 0.35rem 0.85rem;">
+                    Run Live In-Play Analysis
+                </button>
                 <span id="live-in-play-count">{{ live_in_play_analyses|length }} in-play run(s)</span>
                 {% if is_admin or raw_is_admin %}
                 <button type="button" data-delete-all-in-play data-delete-all-in-play-url="{{ delete_all_in_play_url }}"
@@ -289,6 +294,11 @@
                 {% endif %}
             </div>
         </div>
+        {% if not live_in_play_analyses %}
+        <div id="live-in-play-empty-prompt" style="background: rgba(147, 51, 234, 0.10); border: 1px dashed rgba(168, 85, 247, 0.45); border-radius: 8px; padding: 0.85rem 1rem; margin-bottom: 0.75rem; color: #e2e8f0; font-size: 0.84rem;">
+            Ready for live in-play evaluation on <strong>{{ snapshot.selection_text }}</strong>. Select your model in the header bar or click <strong>Run Live In-Play Analysis</strong> above to pull live score, clock, pace, and in-play odds context immediately.
+        </div>
+        {% endif %}
 
         <div class="live-in-play-grid" id="live-in-play-container"
             style="display: flex; flex-direction: column; gap: 1rem;">
@@ -861,6 +871,19 @@
         }
         return false;
     }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('live') === '1' || window.location.hash === '#live-in-play-section') {
+            const sec = document.getElementById('live-in-play-section');
+            const ctrls = document.getElementById('live-in-play-controls');
+            if (ctrls) ctrls.style.display = 'inline-flex';
+            if (sec) {
+                sec.style.display = '';
+                setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+            }
+        }
+    });
 </script>
 <script src="{% static 'sports/analysis.js' %}?v=20260917-live-in-play-slack-2"></script>
 {% endblock %}

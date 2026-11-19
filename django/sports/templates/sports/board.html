@@ -635,6 +635,65 @@
     font-weight: 800; font-size: 0.70rem; line-height: 1.15;
     padding: 2px 6px; border-radius: 5px; white-space: nowrap; cursor: help; letter-spacing: -0.01em;
 }
+.composite-score-badge .betsy-comp-icon {
+    width: 1.05rem !important; height: 1.05rem !important;
+    font-size: 0.68rem !important; font-weight: 900 !important;
+    margin-right: 2px !important; border-radius: 3.5px !important; flex-shrink: 0 !important;
+}
+.betsy-composite-legend {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(18, 28, 43, 0.78));
+    border: 1px solid rgba(47, 191, 113, 0.28); border-radius: 10px;
+    padding: 0.72rem 1rem; margin-bottom: 0.95rem;
+    display: flex; flex-direction: column; gap: 0.48rem;
+    font-size: 0.78rem; line-height: 1.42; color: #cbd5e1;
+}
+.betsy-legend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.betsy-legend-pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 5px; font-size: 0.73rem; font-weight: 700;
+    background: rgba(30, 41, 59, 0.78); border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #e2e8f0; white-space: nowrap;
+}
+.betsy-legend-pill.thresh-60 {
+    background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.42); color: #a7f3d0;
+}
+.board-mode-switcher { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.board-mode-tab {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 7px;
+    font-size: 0.78rem; font-weight: 800; text-decoration: none;
+    background: rgba(30, 41, 59, 0.75); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.board-mode-tab:hover { background: rgba(51, 65, 85, 0.85); color: #ffffff; }
+.board-mode-tab.is-active {
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(16, 185, 129, 0.28));
+    color: #ffffff; border-color: rgba(96, 165, 250, 0.65); box-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+}
+.board-mode-tab.is-live-tab.is-active {
+    background: linear-gradient(135deg, rgba(225, 29, 72, 0.35), rgba(245, 158, 11, 0.25));
+    border-color: rgba(248, 113, 113, 0.7); box-shadow: 0 0 12px rgba(239, 68, 68, 0.32);
+}
+.team.team-is-covering {
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.06));
+    border: 1px solid rgba(16, 185, 129, 0.55); border-radius: 6px; padding: 4px 7px;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.18);
+}
+.live-team-jump-link {
+    display: inline-flex; align-items: center; color: inherit; text-decoration: none; font-weight: 700;
+}
+.live-team-jump-link:hover { color: #c084fc; text-decoration: underline; }
+.covering-tag {
+    display: inline-flex; align-items: center; font-size: 10px; font-weight: 900; padding: 1px 6px;
+    border-radius: 4px; background: rgba(16, 185, 129, 0.26); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.6);
+}
+.live-status-strip {
+    margin-top: 4px; margin-bottom: 4px; padding: 3px 7px; border-radius: 5px;
+    font-size: 0.73rem; font-weight: 800; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.live-status-strip.live-cov-green { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.48); }
+.live-status-strip.live-cov-amber, .live-status-strip.pace-even { background: rgba(245, 158, 11, 0.15); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.38); }
+.live-status-strip.pace-over { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.58); }
+.live-status-strip.pace-under { background: rgba(16, 185, 129, 0.20); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.52); }
+.prediction-button.is-live-covering { border-color: #10b981 !important; box-shadow: 0 0 8px rgba(16, 185, 129, 0.38) !important; }
 </style>
 {% endblock %}
 
@@ -681,21 +740,30 @@
         <div class="hero-top-bar">
             <div class="hero-brand-wrap">
                 <div class="hero-title-group">
-                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% else %}Consensus Gaps{% endif %}</p>
-                    <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% else %}Live Market Board{% endif %}</h1>
+                    <p class="eyebrow">{% if is_beta %}🧪 Beta AI Model Sandbox{% elif is_historical %}Historical Completed Games{% elif is_live_board %}🔴 Continually Synced via Covers.com &amp; SofaScore{% else %}Pre-Game Consensus Gaps{% endif %}</p>
+                    <h1>{% if is_beta %}Beta Historical Board{% elif is_historical %}Historical Board{% elif is_live_board %}Live In-Play Board{% else %}Pre-Game Market Board{% endif %}</h1>
                 </div>
                 {% if not is_beta %}
                 <p class="hero-copy">
                     {% if is_historical %}
                         Completed games with final scores and graded consensus gap outcomes.
+                    {% elif is_live_board %}
+                        Active in-play matchups with live betting lines, Covers total pace projections, real-time side covering highlights, and 1-click team links straight to Live In-Play Analysis.
                     {% else %}
                         {% if is_public_paid %}
-                            Multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
+                            Pre-game multi-source bookmaker and syndicate splits rolled into combined consensus gap columns.
                         {% else %}
-                            Full DK board with matching Circa, Pikkit, and SBD splits rolled into combined gap columns.
+                            Pre-game DK, Circa, Pikkit, MGM, SBD, and Covers splits rolled into combined gap columns.
                         {% endif %}
                     {% endif %}
                 </p>
+                {% endif %}
+                {% if not is_public_paid %}
+                <div class="board-mode-switcher" role="navigation" aria-label="Switch Board Mode">
+                    <a href="{% url 'board' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if not is_historical and not is_live_board %}is-active{% endif %}">📋 Pre-Game Board</a>
+                    <a href="{% url 'board_live' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab is-live-tab {% if is_live_board %}is-active{% endif %}">🔴 Live In-Play Board</a>
+                    <a href="{% url 'board_historical' %}{% if selected_sport != 'ALL' %}?sport={{ selected_sport }}{% endif %}" class="board-mode-tab {% if is_historical %}is-active{% endif %}">🏆 Historical Board</a>
+                </div>
                 {% endif %}
             </div>
 
@@ -1281,6 +1349,57 @@ function triggerRefreshScores(btn) {
 {% endif %}
 
 <section class="board-panel">
+    <!-- Betsy [B] Composite Score Formula & Backtested >60% Pre-AI Thresholds Legend -->
+    <div class="betsy-composite-legend" aria-label="Betsy Composite Score Legend">
+        <div class="betsy-legend-row">
+            <span style="display: inline-flex; align-items: center; gap: 4px; color: #f8fafc; font-weight: 800;">
+                <span class="betsy-icon" style="margin-right: 2px;">B</span> is the Composite Score (0–99) of:
+            </span>
+            <span class="betsy-legend-pill" title="Capped per-book gap sum (≤32% each) weighted by Inverse-Herfindahl effective breadth √(N_eff/k) and low-variance damping 1/(1 + 0.35·CV), plus +4.8/agree − 3.5/oppose — so 5–6 balanced agreeing sources outscore 1 outlier.">Low-Variance Multi-Book Splits <strong style="color: #6ee7b7;">0–58</strong></span>
+            <span>+</span>
+            <span class="betsy-legend-pill" title="+0.45×|LM%| (up to +7), +2.0 True RLM bonus against retail public tickets, +1.5 big-move bonus (−2.5 if opposing ≥3%).">RLM / Line Move <strong style="color: #7dd3fc;">−2.5..+10</strong></span>
+            <span>+</span>
+            <span class="betsy-legend-pill" title="+0.45×ΔHealth when sharp side holds ≥3.0 health advantage (−2.0 if ≤−5.0 disadvantage).">{% if is_public_paid %}Team Health{% else %}SIC Health{% endif %} <strong style="color: #86efac;">−2..+6</strong></span>
+            <span>+</span>
+            <span class="betsy-legend-pill" title="Up to +4.0 when Top 10% leaderboard is ≥55% on sharp side + up to +2.5 when Top 10% diverges ≥6% above normal public picks.">{% if is_public_paid %}Contest Top 10%{% else %}Covers Top 10%{% endif %} <strong style="color: #fcd34d;">0..+6</strong></span>
+            <span style="color: #94a3b8;">= <strong>Pre-AI Base (0–80)</strong>, then</span>
+            <span class="betsy-legend-pill" style="border-color: rgba(168, 85, 247, 0.45); background: rgba(88, 28, 135, 0.24); color: #e9d5ff;" title="Top-3 highest-R correlated AI models for that sport: brings B UP up to +20 pts when aligned (AI ≥ 5.5) or DOWN up to −12 pts when opposing.">± Top-3 <em>R</em> AI <strong style="color: #f0abfc;">−12..+20</strong></span>
+        </div>
+        <div class="betsy-legend-row">
+            <span style="font-weight: 800; color: #fde047; font-size: 0.75rem;">🎯 Backtested &gt;60% Pre-AI Starting Thresholds <span style="font-weight: 500; color: #94a3b8;">(before AI brings <span class="betsy-icon" style="width: 0.92rem; height: 0.92rem; font-size: 0.58rem; margin: 0 1px;">B</span> up or down):</span></span>
+            <span class="betsy-legend-pill thresh-60" title="NFL Pre-AI B ≥ 44: 30-18 (62.5%) · NBA Pre-AI B ≥ 44: 101-60 (62.7%)">NFL &amp; NBA: <strong>B ≥ 44</strong> <span style="opacity: 0.85;">(62.5% / 62.7%)</span></span>
+            <span class="betsy-legend-pill thresh-60" title="NHL Competitive Moneyline (±175) Pre-AI B ≥ 36: 68-41 (62.4%)">NHL ML: <strong>B ≥ 36</strong> <span style="opacity: 0.85;">(62.4%)</span></span>
+            <span class="betsy-legend-pill thresh-60" title="All Major US Totals Pre-AI B ≥ 50: 83-55 (60.1%) · B ≥ 52: 53-32 (62.4%)">Major Totals: <strong>B ≥ 50</strong> <span style="opacity: 0.85;">(60.1% · 62.4% @52+)</span></span>
+            <span class="betsy-legend-pill thresh-60" title="MLB Pre-AI B ≥ 50: 54-35 (60.7%) · CBB Pre-AI B ≥ 50: 26-17 (60.5%)">MLB &amp; CBB: <strong>B ≥ 50</strong> <span style="opacity: 0.85;">(60.7% / 60.5%)</span></span>
+            <span class="betsy-legend-pill thresh-60" title="CFB Sides &amp; Totals Pre-AI B ≥ 53: 14-7 (66.7%)">CFB: <strong>B ≥ 53</strong> <span style="opacity: 0.85;">(66.7%)</span></span>
+            <span class="betsy-legend-pill thresh-60" title="5+ Agreeing Sources across all sports Pre-AI B ≥ 54: 31-17 (64.6%)">5+ Agreeing Books: <strong>B ≥ 54</strong> <span style="opacity: 0.85;">(64.6%)</span></span>
+        </div>
+        <div class="betsy-legend-row" style="border-top: 1px dashed rgba(148, 163, 184, 0.18); padding-top: 0.42rem;">
+            <span class="betsy-legend-pill" style="background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.48); color: #fcd34d;">🟠 Orange Bar (Right): <strong>More Cash % than Tickets % on Home or Over</strong> (+Gap)</span>
+            <span class="betsy-legend-pill" style="background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.48); color: #6ee7b7;">🟢 Green Bar (Left): <strong>More Cash % than Tickets % on Road or Under</strong> (−Gap)</span>
+            <span class="betsy-legend-pill" title="Displayed directly under the B score as Gap +X / −X">➕ <strong>Combined Gap</strong> = sum of all reporting books' individual gaps added together</span>
+            <span class="betsy-legend-pill" style="border-color: rgba(56, 189, 248, 0.42); color: #bae6fd;" title="Retail Avg averages public ticket % across retail books and subtracts {% if is_public_paid %}Sharp Book 1{% else %}Circa{% endif %}.">↔️ <strong>RLM</strong> = line moving <strong>AWAY from ≥60% Retail Avg Ticket %</strong> (subtracts {% if is_public_paid %}Sharp Book 1{% else %}Circa{% endif %})</span>
+        </div>
+    </div>
+
+    {% if is_live_board %}
+    <div id="live-inplay-sync-bar" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 0.65rem 1rem; margin-bottom: 0.95rem; border-radius: 9px; background: linear-gradient(90deg, rgba(127, 29, 29, 0.28), rgba(15, 23, 42, 0.88)); border: 1px solid rgba(248, 113, 113, 0.42); font-size: 0.8rem; color: #e2e8f0;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <span class="pill pill-live" style="font-weight: 900;">🔴 IN-PLAY LIVE FEED ({{ rows|length }} active)</span>
+            <span style="color: #cbd5e1;">Continually updated via <strong>Covers.com</strong> (clock &amp; total pace) + <strong>SofaScore</strong> · <strong>Click any team name</strong> to jump straight to its embedded <strong>Live Betting Analysis</strong>.</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #94a3b8; cursor: pointer;">
+                <input type="checkbox" id="live-auto-refresh-toggle" checked style="accent-color: #10b981;">
+                Auto-sync (<span id="live-countdown-sec">30</span>s)
+            </label>
+            <button type="button" id="btn-live-sync-now" onclick="syncLiveBoardNow()" class="primary-button" style="padding: 4px 11px; font-size: 0.76rem; background: rgba(16, 185, 129, 0.24); border: 1px solid rgba(16, 185, 129, 0.55); color: #6ee7b7;">
+                🔄 Sync Covers &amp; SofaScore Now
+            </button>
+        </div>
+    </div>
+    {% endif %}
+
     {% if is_historical and rows %}
     <div id="in-memory-pagination" class="pagination-bar" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1.25rem; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; color: var(--text);">
         <div style="font-size: 0.85rem; color: var(--muted);">
@@ -1313,9 +1432,11 @@ function triggerRefreshScores(btn) {
                         <td class="game-cell">
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
-                                {% if row.is_live %}
+                                {% if is_live_board and row.is_live %}
                                     <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
-                                    {% if row.trending_to %}
+                                    {% if row.total_pace_badge %}
+                                        <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Pace{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">{{ row.total_pace_badge }}</span>
+                                    {% elif row.trending_to %}
                                         <span class="pill pill-trending" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
                                     {% endif %}
                                 {% elif row.is_final %}
@@ -1355,45 +1476,59 @@ function triggerRefreshScores(btn) {
                             </div>
                             {% endif %}
                             <div class="teams" style="margin-top: 6px;">
-                                <div class="team">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                        <span style="display: inline-flex; align-items: center;">
+                                <div class="team {% if is_live_board and row.away_is_covering %}team-is-covering{% endif %}">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
                                             {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                             {% if row.away_health_score %}
                                                 <span class="pill health-badge {{ row.away_health_class }}" style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{ row.away_health_score }}</span>
                                             {% endif %}
-                                            {{ row.away_team }}
+                                            {% if is_live_board and row.away_live_analysis_url %}
+                                                <a href="{{ row.away_live_analysis_url }}" class="live-team-jump-link" title="Click to open Live Betting Analysis for {{ row.away_team }}">{{ row.away_team }}</a>
+                                            {% else %}
+                                                {{ row.away_team }}
+                                            {% endif %}
+                                            {% if is_live_board and row.away_cover_badge %}
+                                                <span class="covering-tag">{{ row.away_cover_badge }}</span>
+                                            {% endif %}
                                         </span>
-                                        {% if row.has_scores %}
+                                        {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
                                             <div style="display: flex; align-items: center; gap: 4px;">
                                                 {% if row.is_tennis and row.away_sets is not None %}
                                                     <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
                                                 {% endif %}
-                                                <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                                <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
                                             </div>
                                         {% endif %}
                                     </div>
-                                    <span class="muted">Away</span>
+                                    <span class="muted">Away{% if is_live_board and row.away_live_analysis_url %} · <a href="{{ row.away_live_analysis_url }}" style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live Analysis →</a>{% endif %}</span>
                                 </div>
-                                <div class="team team-home">
-                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                        <span style="display: inline-flex; align-items: center;">
+                                <div class="team team-home {% if is_live_board and row.home_is_covering %}team-is-covering{% endif %}">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
                                             {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                             {% if row.home_health_score %}
                                                 <span class="pill health-badge {{ row.home_health_class }}" style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{ row.home_health_score }}</span>
                                             {% endif %}
-                                            {{ row.home_team }}
+                                            {% if is_live_board and row.home_live_analysis_url %}
+                                                <a href="{{ row.home_live_analysis_url }}" class="live-team-jump-link" title="Click to open Live Betting Analysis for {{ row.home_team }}">{{ row.home_team }}</a>
+                                            {% else %}
+                                                {{ row.home_team }}
+                                            {% endif %}
+                                            {% if is_live_board and row.home_cover_badge %}
+                                                <span class="covering-tag">{{ row.home_cover_badge }}</span>
+                                            {% endif %}
                                         </span>
-                                        {% if row.has_scores %}
+                                        {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
                                             <div style="display: flex; align-items: center; gap: 4px;">
                                                 {% if row.is_tennis and row.home_sets is not None %}
                                                     <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
                                                 {% endif %}
-                                                <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                                <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
                                             </div>
                                         {% endif %}
                                     </div>
-                                    <span class="muted">Home</span>
+                                    <span class="muted">Home{% if is_live_board and row.home_live_analysis_url %} · <a href="{{ row.home_live_analysis_url }}" style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live Analysis →</a>{% endif %}</span>
                                 </div>
                             </div>
                             {% if row.health_diff is not None %}
@@ -1510,29 +1645,40 @@ function triggerRefreshScores(btn) {
                                         <div>
                                             <div class="market-title">{{ market.label }}</div>
                                             <div class="line-row">
-                                                <span>Line</span>
+                                                <span>{% if is_live_board %}Pre-Game{% else %}Line{% endif %}</span>
                                                 <strong>{{ market.line_label }}</strong>
                                             </div>
-                                            {% if market.has_live_odds %}
+                                            {% if is_live_board and market.has_live_odds %}
                                                 <div class="line-row live-odds-row" style="margin-top: 2px;">
-                                                    <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">⚡ Live</span>
+                                                    <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">🔴 Live Line</span>
                                                     <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
                                                 </div>
                                             {% endif %}
-                                            {% if row.is_live and market.trending_to %}
-                                                <div class="line-row live-trending-row" style="margin-top: 2px;">
-                                                    <span style="color: #6ee7b7; font-weight: 700; font-size: 0.76rem;">📈 Pace</span>
-                                                    <strong style="color: #6ee7b7; font-size: 0.82rem;">{{ market.trending_to }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
+                                            {% if is_live_board and market.current_points_label %}
+                                                <div class="line-row" style="margin-top: 2px;">
+                                                    <span style="color: #cbd5e1; font-size: 0.74rem;">Score Sum</span>
+                                                    <strong style="color: #f8fafc; font-size: 0.79rem;">{{ market.current_points_label|cut:"Current Total: " }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
                                                 </div>
                                             {% endif %}
                                         </div>
                                         <div class="market-top-scores">
-                                            {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}">⚡ {{ market.composite_score }}</span>{% endif %}
+                                            {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span>{% endif %}
                                             <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
                                                 {{ market.combined_gap_label }}
                                             </div>
                                         </div>
                                     </div>
+                                    {% if is_live_board and market.live_cover_label %}
+                                        <div class="live-status-strip {{ market.live_cover_class }}">
+                                            <span>{{ market.live_cover_label }}</span>
+                                            {% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}
+                                        </div>
+                                    {% endif %}
+                                    {% if is_live_board and market.pace_status_label %}
+                                        <div class="live-status-strip {{ market.pace_status_class }}">
+                                            <span>{{ market.pace_status_label }}</span>
+                                        </div>
+                                    {% endif %}
                                     <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
                                         {% if market.retail_avg_label %}
                                             <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Circa)">{{ market.retail_avg_label }}</span>
@@ -1547,13 +1693,6 @@ function triggerRefreshScores(btn) {
                                             {% endif %}
                                         </span>
                                     </div>
-                                    {% if market.sharp_pick %}
-                                        <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}" title="{{ market.sharp_reason }}">
-                                            <span>Sharp lean</span>
-                                            <strong>{{ market.sharp_pick_label }}</strong>
-                                            <small>{{ market.sharp_reason }}</small>
-                                        </div>
-                                    {% endif %}
                                     <div class="source-list inline-source-graph">
                                         {% if market.sources %}
                                             <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
@@ -1603,7 +1742,7 @@ function triggerRefreshScores(btn) {
                                     </div>
                                     <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
-                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
+                                            <button class="prediction-button {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
                                                 {% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
                                             </button>
                                         {% endfor %}
@@ -1667,45 +1806,59 @@ function triggerRefreshScores(btn) {
                         {% endif %}
                     </div>
                     <div class="teams mobile-teams">
-                        <div class="team">
-                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                <span class="team-name" style="display: inline-flex; align-items: center;">
+                        <div class="team {% if is_live_board and row.away_is_covering %}team-is-covering{% endif %}">
+                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                <span class="team-name" style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
                                     {% if row.away_logo_url %}<img src="{{ row.away_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                     {% if row.away_health_score %}
                                         <span class="pill health-badge {{ row.away_health_class }}" style="{{ row.away_health_style }}" title="{{ row.away_health_title }}">{{ row.away_health_score }}</span>
                                     {% endif %}
-                                    {{ row.away_team }}
+                                    {% if is_live_board and row.away_live_analysis_url %}
+                                        <a href="{{ row.away_live_analysis_url }}" class="live-team-jump-link">{{ row.away_team }}</a>
+                                    {% else %}
+                                        {{ row.away_team }}
+                                    {% endif %}
+                                    {% if is_live_board and row.away_cover_badge %}
+                                        <span class="covering-tag">{{ row.away_cover_badge }}</span>
+                                    {% endif %}
                                 </span>
-                                {% if row.has_scores %}
+                                {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
                                     <div style="display: flex; align-items: center; gap: 4px;">
                                         {% if row.is_tennis and row.away_sets is not None %}
                                             <span class="pill" style="font-size: 11px; padding: 1px 5px; font-weight: 800; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.away_sets }}">{{ row.away_sets }}s</span>
                                         {% endif %}
-                                        <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                        <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.away_score }}{% if row.away_sets is not None %} ({{ row.away_sets }} Sets Won){% endif %}{% else %}Score: {{ row.away_score }}{% endif %}">{{ row.away_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
                                     </div>
                                 {% endif %}
                             </div>
-                            <span class="muted">Away</span>
+                            <span class="muted">Away{% if is_live_board and row.away_live_analysis_url %} · <a href="{{ row.away_live_analysis_url }}" style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live Analysis →</a>{% endif %}</span>
                         </div>
-                        <div class="team team-home">
-                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-                                <span class="team-name" style="display: inline-flex; align-items: center;">
+                        <div class="team team-home {% if is_live_board and row.home_is_covering %}team-is-covering{% endif %}">
+                            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px;">
+                                <span class="team-name" style="display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;">
                                     {% if row.home_logo_url %}<img src="{{ row.home_logo_url }}" alt="" class="team-mascot-icon" loading="lazy" onerror="this.style.display='none'">{% endif %}
                                     {% if row.home_health_score %}
                                         <span class="pill health-badge {{ row.home_health_class }}" style="{{ row.home_health_style }}" title="{{ row.home_health_title }}">{{ row.home_health_score }}</span>
                                     {% endif %}
-                                    {{ row.home_team }}
+                                    {% if is_live_board and row.home_live_analysis_url %}
+                                        <a href="{{ row.home_live_analysis_url }}" class="live-team-jump-link">{{ row.home_team }}</a>
+                                    {% else %}
+                                        {{ row.home_team }}
+                                    {% endif %}
+                                    {% if is_live_board and row.home_cover_badge %}
+                                        <span class="covering-tag">{{ row.home_cover_badge }}</span>
+                                    {% endif %}
                                 </span>
-                                {% if row.has_scores %}
+                                {% if row.has_scores and is_live_board or row.has_scores and is_historical %}
                                     <div style="display: flex; align-items: center; gap: 4px;">
                                         {% if row.is_tennis and row.home_sets is not None %}
                                             <span class="pill" style="font-weight: 800; font-size: 11px; padding: 1px 5px; background: rgba(59, 130, 246, 0.25); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.4);" title="Sets Won: {{ row.home_sets }}">{{ row.home_sets }}s</span>
                                         {% endif %}
-                                        <span class="live-score-badge {% if row.is_live %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
+                                        <span class="live-score-badge {% if is_live_board %}is-live-pulse{% endif %}" title="{% if row.is_tennis %}Total Games Won: {{ row.home_score }}{% if row.home_sets is not None %} ({{ row.home_sets }} Sets Won){% endif %}{% else %}Score: {{ row.home_score }}{% endif %}">{{ row.home_score }}{% if row.is_tennis %}<small style="font-size: 10px; opacity: 0.75; margin-left: 2px;">g</small>{% endif %}</span>
                                     </div>
                                 {% endif %}
                             </div>
-                            <span class="muted">Home</span>
+                            <span class="muted">Home{% if is_live_board and row.home_live_analysis_url %} · <a href="{{ row.home_live_analysis_url }}" style="color: #c084fc; text-decoration: none; font-size: 10.5px; font-weight: 700;">Live Analysis →</a>{% endif %}</span>
                         </div>
                     </div>
                     {% if row.health_diff is not None %}
@@ -1845,29 +1998,40 @@ function triggerRefreshScores(btn) {
                                     <div>
                                         <div class="market-title">{{ market.label }}</div>
                                         <div class="line-row">
-                                            <span>Line</span>
+                                            <span>{% if is_live_board %}Pre-Game{% else %}Line{% endif %}</span>
                                             <strong>{{ market.line_label }}</strong>
                                         </div>
-                                        {% if market.has_live_odds %}
+                                        {% if is_live_board and market.has_live_odds %}
                                             <div class="line-row live-odds-row" style="margin-top: 2px;">
-                                                <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">⚡ Live</span>
+                                                <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">🔴 Live Line</span>
                                                 <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
                                             </div>
                                         {% endif %}
-                                        {% if row.is_live and market.trending_to %}
-                                            <div class="line-row live-trending-row" style="margin-top: 2px;">
-                                                <span style="color: #6ee7b7; font-weight: 700; font-size: 0.76rem;">📈 Pace</span>
-                                                <strong style="color: #6ee7b7; font-size: 0.82rem;">{{ market.trending_to }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
+                                        {% if is_live_board and market.current_points_label %}
+                                            <div class="line-row" style="margin-top: 2px;">
+                                                <span style="color: #cbd5e1; font-size: 0.74rem;">Score Sum</span>
+                                                <strong style="color: #f8fafc; font-size: 0.79rem;">{{ market.current_points_label|cut:"Current Total: " }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
                                             </div>
                                         {% endif %}
                                     </div>
                                     <div class="market-top-scores">
-                                        {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}">⚡ {{ market.composite_score }}</span>{% endif %}
+                                        {% if market.composite_score %}<span class="composite-score-badge {{ market.composite_tier_class }}" title="{{ market.composite_tooltip }}"><span class="betsy-icon betsy-comp-icon" aria-hidden="true">B</span><span>{{ market.composite_score }}</span></span>{% endif %}
                                         <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}{% if market.composite_score %} gap-secondary{% endif %}" title="Combined Consensus Gap: {{ market.combined_gap_label }}">
                                             {{ market.combined_gap_label }}
                                         </div>
                                     </div>
                                 </div>
+                                {% if is_live_board and market.live_cover_label %}
+                                    <div class="live-status-strip {{ market.live_cover_class }}">
+                                        <span>{{ market.live_cover_label }}</span>
+                                        {% if market.covers_cover_by %}<small style="opacity: 0.85;">{{ market.covers_cover_by }}</small>{% endif %}
+                                    </div>
+                                {% endif %}
+                                {% if is_live_board and market.pace_status_label %}
+                                    <div class="live-status-strip {{ market.pace_status_class }}">
+                                        <span>{{ market.pace_status_label }}</span>
+                                    </div>
+                                {% endif %}
                                 <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
                                     {% if market.retail_avg_label %}
                                         <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Circa)">{{ market.retail_avg_label }}</span>
@@ -1882,13 +2046,6 @@ function triggerRefreshScores(btn) {
                                         {% endif %}
                                     </span>
                                 </div>
-                                {% if market.sharp_pick %}
-                                    <div class="sharp-play {% if market.combined_gap < 0 %}sharp-road{% else %}sharp-home{% endif %}" title="{{ market.sharp_reason }}">
-                                        <span>Sharp lean</span>
-                                        <strong>{{ market.sharp_pick_label }}</strong>
-                                        <small>{{ market.sharp_reason }}</small>
-                                    </div>
-                                {% endif %}
                                 <div class="source-list inline-source-graph">
                                     {% if market.sources %}
                                         <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
@@ -1938,7 +2095,7 @@ function triggerRefreshScores(btn) {
                                 </div>
                                 <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}
-                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
+                                        <button class="prediction-button touch-target {% if option.is_sharp %}is-sharp{% endif %} {% if is_live_board and option.is_live_covering %}is-live-covering{% endif %} {% if option.is_dt_pick %}is-dt-pick{% elif option.is_combined_pick %}is-combined-pick{% elif option.is_betsy_pick %}is-betsy-pick{% elif option.is_vsin_consensus %}is-vsin-consensus{% endif %} {% if option.is_winning_option %}is-winning-option{% endif %} {% if market.prediction == option.value %}is-selected{% endif %}" type="button" data-pick="{{ option.value }}">
                                             {% if option.icon_type == 'decision_tree' %}<span class="dt-icon-tag">🌳</span> {% elif option.icon_type == 'combined' %}<span class="vsin-flash">💣</span> {% elif option.icon_type == 'betsy' %}<span class="betsy-icon">B</span>{% elif option.icon_type == 'vsin' %}<span class="vsin-flash">⚡</span> {% endif %}{{ option.label }}
                                         </button>
                                     {% endfor %}
@@ -2036,4 +2193,54 @@ function triggerRefreshScores(btn) {
 
 {% block scripts %}
 <script src="{% static 'sports/board.js' %}?v=20260801-vsin-hover-1"></script>
+{% if is_live_board %}
+<script>
+function getLiveCsrf() {
+    const m = document.cookie.match(/csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+}
+async function syncLiveBoardNow() {
+    const btn = document.getElementById('btn-live-sync-now');
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '⏳ Syncing Covers & SofaScore...';
+    }
+    try {
+        const fd = new URLSearchParams();
+        fd.set('sport', '{{ selected_sport|default:"ALL"|escapejs }}');
+        await fetch("{% url 'refresh_live_scores' %}", {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'X-CSRFToken': getLiveCsrf()
+            },
+            body: fd.toString()
+        });
+    } catch (e) {}
+    window.location.reload();
+}
+(function () {
+    let rem = 30;
+    const toggle = document.getElementById('live-auto-refresh-toggle');
+    const secEl = document.getElementById('live-countdown-sec');
+    const saved = sessionStorage.getItem('betsy_live_autorefresh');
+    if (toggle && saved === '0') toggle.checked = false;
+    if (toggle) {
+        toggle.addEventListener('change', () => {
+            sessionStorage.setItem('betsy_live_autorefresh', toggle.checked ? '1' : '0');
+            if (toggle.checked) rem = 30;
+        });
+    }
+    setInterval(() => {
+        if (!toggle || !toggle.checked) return;
+        rem -= 1;
+        if (secEl) secEl.textContent = String(Math.max(0, rem));
+        if (rem <= 0) {
+            rem = 30;
+            syncLiveBoardNow();
+        }
+    }, 1000);
+})();
+</script>
+{% endif %}
 {% endblock %}

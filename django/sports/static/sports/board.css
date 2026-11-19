@@ -3368,3 +3368,173 @@ tr.game-row-target,
     cursor: help;
     letter-spacing: -0.01em;
 }
+
+.composite-score-badge .betsy-comp-icon {
+    width: 1.05rem;
+    height: 1.05rem;
+    font-size: 0.68rem;
+    font-weight: 900;
+    margin-right: 2px;
+    border-radius: 3.5px;
+    flex-shrink: 0;
+}
+
+.betsy-composite-legend {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(18, 28, 43, 0.78));
+    border: 1px solid rgba(47, 191, 113, 0.28);
+    border-radius: 10px;
+    padding: 0.72rem 1rem;
+    margin-bottom: 0.95rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.48rem;
+    font-size: 0.78rem;
+    line-height: 1.42;
+    color: #cbd5e1;
+}
+
+.betsy-legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+}
+
+.betsy-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 0.73rem;
+    font-weight: 700;
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #e2e8f0;
+    white-space: nowrap;
+}
+
+.betsy-legend-pill.thresh-60 {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.42);
+    color: #a7f3d0;
+}
+
+/* 3-Board Mode Switcher & Live In-Play Covering / Pace Highlights */
+.board-mode-switcher {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.board-mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-decoration: none;
+    background: rgba(30, 41, 59, 0.75);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    transition: all 0.15s ease;
+}
+
+.board-mode-tab:hover {
+    background: rgba(51, 65, 85, 0.85);
+    color: #ffffff;
+}
+
+.board-mode-tab.is-active {
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(16, 185, 129, 0.28));
+    color: #ffffff;
+    border-color: rgba(96, 165, 250, 0.65);
+    box-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+}
+
+.board-mode-tab.is-live-tab.is-active {
+    background: linear-gradient(135deg, rgba(225, 29, 72, 0.35), rgba(245, 158, 11, 0.25));
+    border-color: rgba(248, 113, 113, 0.7);
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.32);
+}
+
+.team.team-is-covering {
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.06));
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    border-radius: 6px;
+    padding: 4px 7px;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.18);
+}
+
+.live-team-jump-link {
+    display: inline-flex;
+    align-items: center;
+    color: inherit;
+    text-decoration: none;
+    font-weight: 700;
+    transition: color 0.14s ease;
+}
+
+.live-team-jump-link:hover {
+    color: #c084fc;
+    text-decoration: underline;
+}
+
+.covering-tag {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 900;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(16, 185, 129, 0.26);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.6);
+    letter-spacing: 0.02em;
+}
+
+.live-status-strip {
+    margin-top: 4px;
+    margin-bottom: 4px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    font-size: 0.73rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.live-status-strip.live-cov-green {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.48);
+}
+
+.live-status-strip.live-cov-amber,
+.live-status-strip.pace-even {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fde68a;
+    border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+.live-status-strip.pace-over {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.58);
+}
+
+.live-status-strip.pace-under {
+    background: rgba(16, 185, 129, 0.20);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.52);
+}
+
+.prediction-button.is-live-covering {
+    border-color: #10b981 !important;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.38) !important;
+}
