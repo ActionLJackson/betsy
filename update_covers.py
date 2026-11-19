@@ -1360,7 +1360,11 @@ def scrape_covers_sport_matchups(
     return stats
 
 
-def _parse_consensus_date_cell(date_text: str, ref_year: int) -> Optional[dt.datetime]:
+def _parse_consensus_date_cell(
+    date_text: str,
+    ref_year: int,
+    ref_date: Optional[dt.date] = None,
+) -> Optional[dt.datetime]:
     """Parses `'Wed. Nov 18 8:00 pm ET'` or `'Wed. Nov. 18 10:00 pm ET'` into a naive Eastern datetime."""
     if not date_text:
         return None
@@ -1373,8 +1377,14 @@ def _parse_consensus_date_cell(date_text: str, ref_year: int) -> Optional[dt.dat
         return None
     mon_str = m_dt.group(1)[:3].title()
     day_int = int(m_dt.group(2))
+    eff_year = ref_year
+    if ref_date is not None:
+        if ref_date.month == 1 and mon_str == "Dec":
+            eff_year = ref_year - 1
+        elif ref_date.month == 12 and mon_str == "Jan":
+            eff_year = ref_year + 1
     try:
-        d_val = dt.datetime.strptime(f"{ref_year} {mon_str} {day_int:02d}", "%Y %b %d").date()
+        d_val = dt.datetime.strptime(f"{eff_year} {mon_str} {day_int:02d}", "%Y %b %d").date()
     except ValueError:
         return None
 
@@ -1391,7 +1401,12 @@ def _parse_consensus_date_cell(date_text: str, ref_year: int) -> Optional[dt.dat
     return dt.datetime.combine(d_val, dt.time(0, 0))
 
 
-def _fetch_consensus_table_rows(url: str, is_totals: bool, ref_year: int) -> List[Dict[str, Any]]:
+def _fetch_consensus_table_rows(
+    url: str,
+    is_totals: bool,
+    ref_year: int,
+    ref_date: Optional[dt.date] = None,
+) -> List[Dict[str, Any]]:
     """
     Fetches and parses a `contests.covers.com/consensus/topconsensus/...` or
     `topoverunderconsensus/...` table.
@@ -1437,7 +1452,11 @@ def _fetch_consensus_table_rows(url: str, is_totals: bool, ref_year: int) -> Lis
         home_alt = re.sub(r"\s+Picks$", "", (img2.get("alt") or "").strip(), flags=re.IGNORECASE) if img2 else ""
 
         # 2. Date & Time
-        dt_val = _parse_consensus_date_cell(tds[1].get_text(" ", strip=True), ref_year=ref_year)
+        dt_val = _parse_consensus_date_cell(
+            tds[1].get_text(" ", strip=True),
+            ref_year=ref_year,
+            ref_date=ref_date,
+        )
         if not dt_val:
             continue
 

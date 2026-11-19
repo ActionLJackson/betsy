@@ -2223,13 +2223,36 @@ def build_market(raw, spec):
                 )
 
     # Enrich each source with True 0-50-100% Scale geometry, RLM chevrons, 80->50 vs 100->70 tiers, and sort Top -> Bottom
+    short_bar_names = {"pp": "PP", "jc": "Syn 2"}
+    picks_field_map = {"spread": ("picks_covers", "top10_picks_covers"), "moneyline": ("picks_covers_ml", "top10_picks_covers_ml"), "total": ("picks_covers_t", "top10_picks_covers_t")}
     for idx_s, s in enumerate(sources):
+        s_key = s.get("key") or ""
+        s_lbl = s.get("label") or ""
+        s["bar_label"] = short_bar_names.get(s_key, s_lbl)
+        if s_key == "covers":
+            p_col, tp_col = picks_field_map.get(market_key, ("picks_covers", "top10_picks_covers"))
+            p_raw = raw.get(p_col)
+            tp_raw = raw.get(tp_col)
+            picks_sfx = f", {int(p_raw):,} picks" if p_raw else ""
+            if tp_raw:
+                picks_sfx += f" / {int(tp_raw):,} Top10"
+            s["hover_title"] = f"{s_lbl}: {s.get('tickets_label')} public / {s.get('cash_label')} Top 10% (Gap {s.get('gap_label')}{picks_sfx})"
+        else:
+            s["hover_title"] = f"{s_lbl}: {s.get('tickets_label')} tix / {s.get('cash_label')} cash (Gap {s.get('gap_label')})"
+
         r_tix = s.get("right_tix")
         r_cash = s.get("right_cash")
         gap_val = s.get("gap")
         if r_tix is None or r_cash is None or gap_val is None:
             s["has_scale_pair"] = False
             s["eff_score"] = -1.0 - idx_s * 0.01
+            if r_tix is not None:
+                if r_tix >= 50.0:
+                    s["tix_only_label"] = f"{int(round(r_tix))}% {right_side_short} tix"
+                else:
+                    s["tix_only_label"] = f"{int(round(100.0 - r_tix))}% {left_side_short} tix"
+            else:
+                s["tix_only_label"] = ""
             continue
 
         s["has_scale_pair"] = True
@@ -2237,20 +2260,22 @@ def build_market(raw, spec):
         x2 = round(max(r_tix, r_cash), 1)
         span = round(x2 - x1, 1)
         abs_gap = abs(float(gap_val))
-        go_left = float(gap_val) < 0  # Green = Road / Under
+        is_zero_gap = (abs_gap < 0.5)
+        go_left = (r_tix < 50.0) if is_zero_gap else (float(gap_val) < 0)  # Green = Road / Under
 
         pub_tix = int(round(r_tix if go_left else (100.0 - r_tix)))
         faded_cash = int(round(r_cash if go_left else (100.0 - r_cash)))
         sharp_cash = 100 - faded_cash
         rlm_confirms = bool(
-            is_public_rlm
+            (not is_zero_gap)
+            and is_public_rlm
             and abs_gap >= 3
             and ((go_left and lm_dir == "left") or ((not go_left) and float(gap_val) > 0 and lm_dir == "right"))
         )
 
-        is_trap = (faded_cash >= 62) and not (rlm_confirms and sharp_cash >= 68)
+        is_trap = (not is_zero_gap) and (faded_cash >= 62) and not (rlm_confirms and sharp_cash >= 68)
         is_whale_rlm = rlm_confirms and sharp_cash >= 68
-        is_prime = (pub_tix >= 70) and (faded_cash <= 56)
+        is_prime = (not is_zero_gap) and (pub_tix >= 70) and (faded_cash <= 56)
         show_rlm_arrows = rlm_confirms and (not is_trap) and span >= 6.0
 
         if is_trap:
@@ -2262,7 +2287,7 @@ def build_market(raw, spec):
         else:
             damp = 0.90
 
-        eff_score = abs_gap * damp + (1.0 if s.get("key") == "circa" and abs_gap > 0 else 0.0) + (3.0 if show_rlm_arrows else 0.0)
+        eff_score = abs_gap * damp + (1.0 if s_key == "circa" and abs_gap > 0 else 0.0) + (3.0 if show_rlm_arrows else 0.0) - idx_s * 0.001
         is_even_center = (span <= 1.5 and abs(r_cash - 50.0) <= 2.5)
         is_small_span = (span < 16.0)
 
@@ -2281,7 +2306,12 @@ def build_market(raw, spec):
         inside_text_class = "scale-bar-name-light" if go_left else "scale-bar-name-dark"
         tip_color = "#34d399" if go_left else "#fbbf24"
 
-        if show_rlm_arrows:
+        if is_zero_gap:
+            bar_classes.append("scale-bar-rounded")
+            bar_inline_style += "background:rgba(148,163,184,0.55);"
+            inside_text_class = "scale-bar-name-light"
+            tip_color = "#cbd5e1"
+        elif show_rlm_arrows:
             bar_classes.append("rlm-chev-green arrow-tip-left" if go_left else "rlm-chev-orange arrow-tip-right")
         elif is_trap:
             bar_classes.append("ghost-stripe-green" if go_left else "ghost-stripe-amber")
@@ -6884,7 +6914,7 @@ PUBLIC_SOURCE_MAP = {
 
 def sanitize_public_book_text(text):
     """
-    Replaces internal bookmaker names (PlayerProps, PP, DK, DraftKings, Pikkit, PK, Circa, SBD)
+    Replaces internal bookmaker names (PlayerProps, PP, DK, DraftKings, Pikkit, PK, Circa, MGM, SBD, Covers)
     with their public-facing obfuscated labels (e.g., Recreational Public Book 2).
     """
     if not text or not isinstance(text, str):
@@ -6892,16 +6922,19 @@ def sanitize_public_book_text(text):
     res = text
     for orig, repl in (
         ("DraftKings", "Public Book 1"),
+        ("BetMGM", "Public Book 3"),
         ("PlayerProps", "Recreational Public Book 2"),
         ("Retail Sportsbook 2", "Recreational Public Book 2"),
         ("Pikkit", "Public Syndicate Data"),
         ("Circa", "Sharp Book 1"),
         ("SBD", "Small Stakes Book 1"),
+        ("Covers", "Contest Consensus"),
     ):
         res = res.replace(orig, repl)
     res = re.sub(r'\bPP\b', 'Recreational Public Book 2', res)
     res = re.sub(r'(?<!\()\bPK\b(?!\))', 'Public Syndicate Data', res)
     res = re.sub(r'\bDK\b', 'Public Book 1', res)
+    res = re.sub(r'\bMGM\b', 'Public Book 3', res)
     return res
 
 
@@ -7009,16 +7042,29 @@ def sanitize_board_row_for_public(row):
         row["health_gap_tooltip"] = f"Health Edge: {team_str} roster continuity advantage" if team_str else "Health Edge"
 
     # 4. Sanitize all market sources and cards
+    public_short_bar_map = {
+        "Public Book 1": "Pub 1",
+        "Sharp Book 1": "Sharp 1",
+        "Public Syndicate Data": "Syn 1",
+        "Public Book 3": "Pub 3",
+        "Small Stakes Book 1": "Stakes 1",
+        "Recreational Public Book 2": "Rec 2",
+        "Contest Consensus": "Contest",
+    }
     for market in row.get("markets", []):
         for src in market.get("sources", []):
             orig_lbl = src.get("label", "")
-            src["label"] = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
+            new_lbl = PUBLIC_SOURCE_MAP.get(orig_lbl, orig_lbl)
+            src["label"] = new_lbl
+            src["bar_label"] = public_short_bar_map.get(new_lbl, new_lbl)
+            if src.get("hover_title"):
+                src["hover_title"] = sanitize_public_book_text(src["hover_title"])
             orig_key = src.get("key", "")
             if orig_key in PUBLIC_SOURCE_MAP:
                 src["key"] = PUBLIC_SOURCE_MAP[orig_key]
 
-        # Sanitize sharp reason and decision tree badges/titles (replace DK/Circa/Pikkit/SBD/PlayerProps references)
-        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge"):
+        # Sanitize sharp reason and decision tree badges/titles (replace DK/Circa/Pikkit/SBD/PlayerProps/MGM/Covers references)
+        for text_key in ("sharp_reason", "dt_leaf_title", "dt_leaf_badge", "combined_badge", "lm_box_tooltip", "lm_tooltip"):
             if market.get(text_key):
                 market[text_key] = sanitize_public_book_text(market[text_key])
 

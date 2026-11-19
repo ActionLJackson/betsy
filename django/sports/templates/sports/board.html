@@ -558,9 +558,106 @@
     .board-search-wrap {
         max-width: 100% !important;
     }
-    .source-legend-hint {
-        display: none !important;
-    }
+}
+
+/* True 0-50-100% Scale Bars + RLM Confirmation Chevrons + Dynamic Corner LM/RLM Box */
+@keyframes flowLeft {
+    from { background-position: 0 0, 0 0; }
+    to   { background-position: -18px 0, 0 0; }
+}
+@keyframes flowRight {
+    from { background-position: 0 0, 0 0; }
+    to   { background-position: 18px 0, 0 0; }
+}
+.rlm-chev-green {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='20' viewBox='0 0 18 20'%3E%3Cpath d='M11 3 L5 10 L11 17 M17 3 L11 10 L17 17' fill='none' stroke='rgba(255,255,255,0.48)' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+                      linear-gradient(90deg, #059669 0%, #10b981 100%) !important;
+    background-size: 18px 20px, 100% 100% !important;
+    animation: flowLeft 1.05s linear infinite !important;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.42) !important;
+}
+.rlm-chev-orange {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='20' viewBox='0 0 18 20'%3E%3Cpath d='M7 3 L13 10 L7 17 M1 3 L7 10 L1 17' fill='none' stroke='rgba(15,23,42,0.45)' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"),
+                      linear-gradient(90deg, #ea580c 0%, #f59e0b 100%) !important;
+    background-size: 18px 20px, 100% 100% !important;
+    animation: flowRight 1.05s linear infinite !important;
+    box-shadow: 0 0 10px rgba(245, 158, 11, 0.42) !important;
+}
+.arrow-tip-left { clip-path: polygon(7px 0, 100% 0, 100% 100%, 7px 100%, 0 50%); }
+.arrow-tip-right { clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%); }
+.ghost-stripe-green {
+    background: repeating-linear-gradient(-45deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.16) 4px, rgba(15, 23, 42, 0.55) 4px, rgba(15, 23, 42, 0.55) 8px) !important;
+    border: 1px dashed rgba(52, 211, 153, 0.42) !important;
+    border-radius: 4px;
+}
+.ghost-stripe-amber {
+    background: repeating-linear-gradient(45deg, rgba(245, 158, 11, 0.16), rgba(245, 158, 11, 0.16) 4px, rgba(15, 23, 42, 0.55) 4px, rgba(15, 23, 42, 0.55) 8px) !important;
+    border: 1px dashed rgba(251, 191, 36, 0.42) !important;
+    border-radius: 4px;
+}
+.scale-0-100-list { display: flex; flex-direction: column; gap: 5px; width: 100%; margin-top: 2px; }
+.scale-0-100-row {
+    position: relative;
+    height: 23px;
+    border-radius: 5px;
+    background: rgba(30, 41, 59, 0.52);
+    border: 1px solid rgba(148, 163, 184, 0.13);
+    overflow: hidden;
+    user-select: none;
+}
+.scale-grid-30, .scale-grid-70 {
+    position: absolute; top: 0; bottom: 0; width: 1px;
+    background: rgba(148, 163, 184, 0.12); pointer-events: none;
+}
+.scale-grid-30 { left: 30%; }
+.scale-grid-70 { left: 70%; }
+.scale-grid-50 {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 1.5px;
+    transform: translateX(-50%); background: rgba(248, 250, 252, 0.34);
+    pointer-events: none; z-index: 1;
+}
+.scale-bar {
+    position: absolute; top: 2px; bottom: 2px;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0 5px; z-index: 2; box-sizing: border-box; overflow: hidden;
+}
+.scale-bar-rounded { border-radius: 4px; }
+.scale-bar-name-light {
+    color: #ffffff; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.01em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.scale-bar-name-dark {
+    color: #090d16; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.01em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scale-bar-name-muted {
+    color: #cbd5e1; font-size: 0.71rem; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scale-even-center {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; z-index: 3; font-size: 0.72rem;
+}
+.scale-tip-wrap {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; z-index: 3; pointer-events: none;
+}
+.scale-tip-pct {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 800; font-size: 0.69rem; letter-spacing: -0.02em;
+}
+.scale-outside-name {
+    color: #ffffff; font-weight: 750; font-size: 0.72rem; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+.retail-avg-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.71rem; font-weight: 600; color: #94a3b8; letter-spacing: -0.01em;
+}
+.lm-corner-box {
+    display: inline-flex; align-items: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 800; font-size: 0.70rem; line-height: 1.15;
+    padding: 2px 6px; border-radius: 5px; white-space: nowrap; cursor: help; letter-spacing: -0.01em;
 }
 </style>
 {% endblock %}
@@ -1460,13 +1557,18 @@ function triggerRefreshScores(btn) {
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="line-row">
-                                        <span>{{ market.pressure_label }}</span>
-                                        <span style="display: inline-flex; align-items: center; gap: 6px;">
-                                            {% if market.lm_label %}
-                                                <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %} {% if market.is_lm_big %}pill-lm-big{% endif %}" title="{{ market.lm_tooltip }}">{% if market.is_lm_big %}📈 {% endif %}{{ market.lm_label }}{% if market.lm_big_note %} · {{ market.lm_big_note }}{% endif %}</span>
+                                    <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                                        {% if market.retail_avg_label %}
+                                            <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Circa)">{{ market.retail_avg_label }}</span>
+                                        {% else %}
+                                            <span>{{ market.pressure_label }}</span>
+                                        {% endif %}
+                                        <span style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto;">
+                                            {% if market.lm_box_label %}
+                                                <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span>
+                                            {% else %}
+                                                <span>{{ market.source_count }} sources</span>
                                             {% endif %}
-                                            <span>{{ market.source_count }} sources</span>
                                         </span>
                                     </div>
                                     {% if market.sharp_pick %}
@@ -1476,18 +1578,52 @@ function triggerRefreshScores(btn) {
                                             <small>{{ market.sharp_reason }}</small>
                                         </div>
                                     {% endif %}
-                                    <div class="source-list">
-                                        {% for source in market.sources %}
-                                            <div class="source-row">
-                                                <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
-                                                <span class="source-bar">
-                                                    <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
-                                                </span>
-                                                <strong>{{ source.gap_label }}</strong>
+                                    <div class="source-list inline-source-graph">
+                                        {% if market.sources %}
+                                            <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
+                                                {% for source in market.sources %}
+                                                    <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                                        <div class="scale-grid-30"></div>
+                                                        <div class="scale-grid-50"></div>
+                                                        <div class="scale-grid-70"></div>
+                                                        {% if not source.has_scale_pair %}
+                                                            <div class="scale-even-center">
+                                                                <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                {% if source.tix_only_label %}
+                                                                    <span class="scale-tip-pct" style="color: #94a3b8;">{{ source.tix_only_label }}</span>
+                                                                {% endif %}
+                                                            </div>
+                                                        {% elif source.is_even_center %}
+                                                            <div class="scale-even-center">
+                                                                <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                <span class="scale-tip-pct" style="color: #cbd5e1; font-weight: 500;">50%</span>
+                                                            </div>
+                                                        {% else %}
+                                                            <div class="scale-bar {{ source.bar_classes }}" style="{{ source.bar_inline_style }}">
+                                                                {% if not source.is_small_span %}
+                                                                    <span class="{{ source.inside_text_class }}">{{ source.bar_label }}</span>
+                                                                {% endif %}
+                                                            </div>
+                                                            <div class="scale-tip-wrap" style="{{ source.label_pos_style }}">
+                                                                {% if source.label_on_left %}
+                                                                    <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
+                                                                    {% if source.is_small_span %}
+                                                                        <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                    {% endif %}
+                                                                {% else %}
+                                                                    {% if source.is_small_span %}
+                                                                        <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                    {% endif %}
+                                                                    <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
+                                                                {% endif %}
+                                                            </div>
+                                                        {% endif %}
+                                                    </div>
+                                                {% endfor %}
                                             </div>
-                                        {% empty %}
+                                        {% else %}
                                             <div class="muted">No matched splits</div>
-                                        {% endfor %}
+                                        {% endif %}
                                     </div>
                                     <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                         {% for option in market.pick_options %}
@@ -1756,13 +1892,18 @@ function triggerRefreshScores(btn) {
                                         </div>
                                     </div>
                                 </div>
-                                <div class="line-row">
-                                    <span>{{ market.pressure_label }}</span>
-                                    <span style="display: inline-flex; align-items: center; gap: 6px;">
-                                        {% if market.lm_label %}
-                                            <span class="pill pill-lm {% if market.is_lm_highlight %}pill-lm-highlight{% endif %} {% if market.is_lm_big %}pill-lm-big{% endif %}" title="{{ market.lm_tooltip }}">{% if market.is_lm_big %}📈 {% endif %}{{ market.lm_label }}{% if market.lm_big_note %} · {{ market.lm_big_note }}{% endif %}</span>
+                                <div class="line-row" style="flex-wrap: wrap; gap: 4px 6px; align-items: center;">
+                                    {% if market.retail_avg_label %}
+                                        <span class="retail-avg-tag" title="Average Public Ticket % across retail books (excluding Circa)">{{ market.retail_avg_label }}</span>
+                                    {% else %}
+                                        <span>{{ market.pressure_label }}</span>
+                                    {% endif %}
+                                    <span style="display: inline-flex; align-items: center; gap: 6px; margin-left: auto;">
+                                        {% if market.lm_box_label %}
+                                            <span class="lm-corner-box" style="{{ market.lm_box_style }}" title="{{ market.lm_box_tooltip }}">{{ market.lm_box_label }}</span>
+                                        {% else %}
+                                            <span>{{ market.source_count }} sources</span>
                                         {% endif %}
-                                        <span>{{ market.source_count }} sources</span>
                                     </span>
                                 </div>
                                 {% if market.sharp_pick %}
@@ -1772,18 +1913,52 @@ function triggerRefreshScores(btn) {
                                         <small>{{ market.sharp_reason }}</small>
                                     </div>
                                 {% endif %}
-                                <div class="source-list">
-                                    {% for source in market.sources %}
-                                        <div class="source-row">
-                                            <span>{{ source.label }} <small class="muted">({% if source.cash_label and source.cash_label != '-' %}{{ source.tickets_label }} / {{ source.cash_label }}{% else %}{{ source.tickets_label }} tix{% endif %})</small></span>
-                                            <span class="source-bar">
-                                                <span style="--bar-width: {{ source.bar_width }}%; --bar-color: {{ source.bar_color }};"></span>
-                                            </span>
-                                            <strong>{{ source.gap_label }}</strong>
+                                <div class="source-list inline-source-graph">
+                                    {% if market.sources %}
+                                        <div class="scale-0-100-list" role="group" aria-label="True 0-50-100% splits scale">
+                                            {% for source in market.sources %}
+                                                <div class="scale-0-100-row" title="{{ source.hover_title }}">
+                                                    <div class="scale-grid-30"></div>
+                                                    <div class="scale-grid-50"></div>
+                                                    <div class="scale-grid-70"></div>
+                                                    {% if not source.has_scale_pair %}
+                                                        <div class="scale-even-center">
+                                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                            {% if source.tix_only_label %}
+                                                                <span class="scale-tip-pct" style="color: #94a3b8;">{{ source.tix_only_label }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                    {% elif source.is_even_center %}
+                                                        <div class="scale-even-center">
+                                                            <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                            <span class="scale-tip-pct" style="color: #cbd5e1; font-weight: 500;">50%</span>
+                                                        </div>
+                                                    {% else %}
+                                                        <div class="scale-bar {{ source.bar_classes }}" style="{{ source.bar_inline_style }}">
+                                                            {% if not source.is_small_span %}
+                                                                <span class="{{ source.inside_text_class }}">{{ source.bar_label }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                        <div class="scale-tip-wrap" style="{{ source.label_pos_style }}">
+                                                            {% if source.label_on_left %}
+                                                                <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
+                                                                {% if source.is_small_span %}
+                                                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                {% endif %}
+                                                            {% else %}
+                                                                {% if source.is_small_span %}
+                                                                    <span class="scale-outside-name">{{ source.bar_label }}</span>
+                                                                {% endif %}
+                                                                <span class="scale-tip-pct" style="color: {{ source.tip_color }};">{{ source.scale_tip }}</span>
+                                                            {% endif %}
+                                                        </div>
+                                                    {% endif %}
+                                                </div>
+                                            {% endfor %}
                                         </div>
-                                    {% empty %}
+                                    {% else %}
                                         <div class="muted">No matched splits</div>
-                                    {% endfor %}
+                                    {% endif %}
                                 </div>
                                 <div class="prediction-actions" data-consensus-group data-sports-data-id="{{ row.id }}" data-market="{{ market.key }}">
                                     {% for option in market.pick_options %}
