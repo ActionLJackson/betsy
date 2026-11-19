@@ -472,6 +472,63 @@
         </div>
     </div>
 
+    <!-- Section 7: Player Props Engine — Pikkit Splits, DK vs FD Edge, Golden Props & "All Stars Align" (proppawinnanaego) -->
+    <div id="props-pikkit-dk-fd-edge" style="margin-bottom: 3.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    💎 Player Props Guide: Pikkit Splits, DK vs FD Edge, Golden Cutoff &amp; 🌟 All Stars Align (<code>proppawinnanaego</code>)
+                </h2>
+                <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
+                    Complete guide to reading every column on the Player Props Picks board, understanding how DraftKings vs FanDuel line/juice differentials create mathematical edge, and how game-script correlations trigger the <strong>🌟 All Stars Align</strong> badge.
+                </p>
+            </div>
+            <a href="{% url 'props_board' %}" class="primary-button" style="font-size: 0.82rem; padding: 6px 14px; text-decoration: none; border-radius: 8px; background: rgba(168, 85, 247, 0.2); border: 1px solid #a855f7; color: #e9d5ff; font-weight: 700;">
+                🎯 Open Player Props Picks &rarr;
+            </a>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1.5rem;">
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);">
+                    💎 DK vs FD Differential &amp; Edge %
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Cross-Book Line Cushion &amp; Implied Edge</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    Compares <strong>DraftKings (<code>DK</code>)</strong> live player prop line and American odds directly against <strong>FanDuel (<code>FD</code>)</strong> and market consensus:
+                    <br>&bull; <strong>Line Cushion (<code>Diff</code>):</strong> How many stat units better the line is in your pick&rsquo;s direction (e.g., taking <code>UNDER 24.5</code> at DK when FD sits at <code>23.5</code> gives a <code>+1.0 pt</code> cushion).
+                    <br>&bull; <strong>DK Edge %:</strong> Converts both the stat-line gap (via Poisson/normal tail probability around the stat mean) and the American juice difference into a single <strong>expected win-probability edge percentage</strong>. The board defaults to sorting from highest Edge % to lowest.
+                </p>
+            </div>
+
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(251, 191, 36, 0.35); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(251, 191, 36, 0.2); color: #fde047; border: 1px solid rgba(251, 191, 36, 0.4);">
+                    📊 Pikkit Crowd Splits &amp; Contrarian Δ
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Fading Recreational Over Bias</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    Displays verified real-money Pikkit bet-slip percentages on <strong>Over %</strong> vs. <strong>Under %</strong>, total slip count, and market odds:
+                    <br>&bull; <strong>Public Over Bias:</strong> Retail bettors overwhelmingly bet player prop <code>OVERs</code>. When 70%+ of Pikkit slips pile onto an Over while bookmakers shade juice toward the Under (or drop the line), fading the public via the <strong>UNDER</strong> captures prime contrarian value.
+                    <br>&bull; <strong>Crowd Delta (<code>&Delta;</code>):</strong> Measures contrarian strength: <code>&Delta; = (Opposing Crowd %) &minus; (Your Side Crowd %)</code>. A positive <code>&Delta; +40%</code> means 70% of public slips are on the other side (strong contrarian fade).
+                </p>
+            </div>
+
+            <div id="proppawinnanaego" class="glossary-card" style="background: var(--panel); border: 1px solid rgba(168, 85, 247, 0.45); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(168, 85, 247, 0.25); color: #e9d5ff; border: 1px solid rgba(168, 85, 247, 0.5);">
+                    🌟 All Stars Align (proppawinnanaego Rules)
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Direct &amp; Inverse Game-Script Correlations</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    A glowing <strong>🌟 Star Icon</strong> appears when a prop above the dotted <strong>Golden Props</strong> line also aligns with the full-game sharp directionality on the <strong>Spread / Moneyline</strong> (using ML when the spread is tight) and <strong>Game Total</strong>:
+                    <br>&bull; <strong>🏒 NHL Shots on Goal (<code>SOG</code> &mdash; Inverse Total Correlation):</strong> Lower-scoring defensive grinds or trailing/tight scripts often generate <em>more</em> perimeter shot volume, while high-scoring blowouts reduce shot attempts. <code>SOG OVER</code> aligns with Game Total <code>UNDER</code> or sharp backing on the player&rsquo;s team; <code>SOG UNDER</code> aligns with Game Total <code>OVER</code> / blowout risk.
+                    <br>&bull; <strong>🏀 NBA Rebounds (<code>REB</code> &mdash; Inverse Total Correlation):</strong> <em>More missed shots = more rebounds.</em> <code>Rebounds OVER</code> aligns with Game Total <code>UNDER</code> (brick-heavy, lower-efficiency game), while <code>Rebounds UNDER</code> aligns with Game Total <code>OVER</code> (high shooting % = fewer misses).
+                    <br>&bull; <strong>🏀 NBA Points &amp; Assists (<code>PTS / AST / PA / 3PM</code> &mdash; Direct Correlation):</strong> <em>More points = more assists.</em> <code>Points/Assists OVER</code> aligns with Game Total <code>OVER</code> + sharp spread/ML backing on that player&rsquo;s team; <code>UNDER</code> aligns with Game Total <code>UNDER</code> + team fade.
+                    <br>&bull; <strong>🏈 NFL/CFB Passing vs. Rushing:</strong> <code>Rushing OVER</code> aligns with favorite spread/ML positive game script; <code>Passing Attempts/Yards OVER</code> aligns with Game Total <code>OVER</code> or trailing underdog script.
+                </p>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 <style>

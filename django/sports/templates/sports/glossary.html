@@ -463,6 +463,20 @@
             Estimates the game-time qualification probability (<strong>1%&ndash;99%</strong>) for a <strong>#goldmine-props</strong> Golden Prop alert based on current slip split, volume velocity, odds shading, and 50/50 AI score (omitted when a prop has 0 slips). For early samples (<code>&lt;15 slips</code>), displays a <strong>100%-centered directional lean</strong> (<code>&gt;100%</code> leaning toward the Golden threshold vs. <code>&lt;100%</code> leaning away). <strong>CI: [low%&ndash;high%] (&plusmn;W%)</strong> indicates the 95% Beta-Binomial confidence interval measuring prediction strength.
         </p>
     </div>
+    <div id="props-pikkit-dk-fd-edge" class="glossary-card">
+        <span class="card-icon">💎</span>
+        <h3 class="card-title">DK vs FD Differential, Edge % &amp; Pikkit Δ</h3>
+        <p class="card-desc">
+            Compares <strong>DraftKings</strong> live player prop line &amp; juice against <strong>FanDuel</strong> to measure <strong>Line Cushion (<code>Diff</code>)</strong> in stat units and <strong>DK Edge %</strong> in implied win-probability points. Combined with <strong>Pikkit Crowd Splits</strong> (<code>Over % / Under %</code>, slip count, and Contrarian <code>&Delta;</code> fading public Over bias), props meeting the <strong>#goldmine-props</strong> criteria appear above the dotted Golden Props cutoff line.
+        </p>
+    </div>
+    <div id="proppawinnanaego" class="glossary-card">
+        <span class="card-icon">🌟</span>
+        <h3 class="card-title">All Stars Align (proppawinnanaego Rules)</h3>
+        <p class="card-desc">
+            Triggers a <strong>🌟 Star Icon</strong> when a Golden/High-Edge prop also aligns with full-game sharp Spread/ML (using ML when spread is low) and Game Total directionality: <strong>NHL SOG</strong> (inversely correlated with high totals/blowouts), <strong>NBA Rebounds</strong> (<em>more missed shots = more rebounds</em> &rarr; Rebounds OVER aligns with Game Total UNDER), and <strong>NBA Points &amp; Assists</strong> (<em>more points = more assists</em> &rarr; OVER aligns with Game Total OVER + team side/ML sharp lean).
+        </p>
+    </div>
 </div>
 
 {% if pp_leaves %}

@@ -4,34 +4,62 @@
 
 {% block content %}
 {% csrf_token %}
-<section class="hero">
+<section class="hero" style="margin-bottom: 14px;">
     <div>
-        <p class="eyebrow">VSiN Pick Stream</p>
+        <p class="eyebrow">Full-Game Side, Total &amp; Moneyline Intelligence · Tabbed by Sport</p>
         <h1>Full-Game Expert Picks (Sides &amp; Totals)</h1>
         <p class="hero-copy">
-            Live VSiN full-game Sides &amp; Totals feed with multi-model AI scores and historical win/loss matrix. Player props have moved to the dedicated <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 700;">🎯 Player Props Hub</a>.
+            Evaluates full-game Sides, Totals, and Moneylines using the <strong>Top 3 Highest-<em>R</em> AI Models</strong> calibrated specifically for each <code>(Sport, Bet Type)</code> (shown to <strong>2 decimal places</strong>; non-Top-3 models are grayed out). Includes automatic <strong>🎯 Best Derivative Consensus</strong> detection whenever &ge;2 AI models agree a derivative (e.g. <code>Team Total</code>, <code>1H Spread/Total</code>, <code>F5</code>, <code>ML Pivot</code>) is superior to the full-game line. Looking for player props? Visit the <a href="{% url 'props_board' %}" style="color: #d8b4fe; font-weight: 800;">🎯 Player Props &amp; Edge Hub →</a>
         </p>
     </div>
 </section>
+
+<!-- Empirical Backtest Callout: AI Derivative Consensus (>=2 Models) vs Base Full-Game Pick -->
+{% if derivative_backtest %}
+<div style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(30, 41, 59, 0.92)); border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; font-size: 12px; color: #e2e8f0;">
+    <div>
+        <span style="font-weight: 900; color: #6ee7b7; text-transform: uppercase; letter-spacing: 0.04em;">🔬 Historical Derivative Backtest (&ge;2 AI Model Consensus):</span>
+        <span>When &ge;2 AI models recommend the same derivative play over the full-game pick, the <strong>Derivative Consensus went <span style="color: #4ade80;">{{ derivative_backtest.deriv_record }} ({{ derivative_backtest.deriv_win_pct }}, {{ derivative_backtest.deriv_units }})</span></strong> vs. Base Full-Game Pick <strong>{{ derivative_backtest.base_record }} ({{ derivative_backtest.base_win_pct }}, {{ derivative_backtest.base_units }})</strong> — a <strong style="color: #fde047;">{{ derivative_backtest.unit_edge }} net outperformance</strong>!</span>
+    </div>
+    <div style="font-size: 11px; color: #94a3b8; display: flex; gap: 12px; flex-wrap: wrap;">
+        <span>📉 <strong>Team Total Under Consensus:</strong> <strong style="color: #6ee7b7;">72-42 (63.2%, +23.5u)</strong></span>
+        <span>⚠️ <strong>Full-Game Spreads flagged for 1H Pivot:</strong> <strong style="color: #fca5a5;">17-28 (37.8%, -12.5u full-game trap)</strong></span>
+    </div>
+</div>
+{% endif %}
+
+<!-- Sport Tabs Bar -->
+{% if sport_tabs %}
+<div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;">
+    {% for st in sport_tabs %}
+        <a href="?tab={{ selected_tab }}&sport={{ st.code }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
+           style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-weight: 800; font-size: 12.5px; transition: all 0.15s ease;
+                  {% if selected_sport == st.code %}background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #ffffff; border: 1px solid rgba(147, 197, 253, 0.7); box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35);{% else %}background: rgba(30, 41, 59, 0.85); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);{% endif %}">
+            <span>{{ st.label }}</span>
+            <span style="padding: 1px 7px; border-radius: 999px; font-size: 11px; background: {% if selected_sport == st.code %}rgba(255,255,255,0.22){% else %}rgba(15,23,42,0.75){% endif %}; color: {% if selected_sport == st.code %}#fff{% else %}#94a3b8{% endif %};">{{ st.count }}</span>
+        </a>
+    {% endfor %}
+</div>
+{% endif %}
 
 <!-- Browser Style Subtabs & Refresh Header -->
 <div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
     <div class="browser-tabs" style="display: flex; gap: 4px;">
         <a href="?tab=active&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'active' %}active{% endif %}"
-           style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           ⚡ Active Picks
+           style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 14px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fde047{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           ⚡ Active Full-Game Picks
         </a>
+        {% if is_admin %}
         <a href="?tab=completed&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'completed' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           🏆 Completed Picks
+           🏆 Completed Picks (Admin)
         </a>
-        {% if is_admin %}
         <a href="?tab=historical&sport={{ selected_sport }}&date={{ selected_date }}&days={{ selected_days }}&sort={{ selected_sort }}&limit={{ limit }}{% if is_vip_preview %}&preview=vip{% endif %}"
            class="browser-tab {% if selected_tab == 'historical' %}active{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 14px; background: {% if selected_tab == 'historical' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'historical' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           📊 Historical Analysis
+           📊 Historical Analysis (Admin)
         </a>
         {% endif %}
     </div>
@@ -630,6 +658,43 @@
     cursor: not-allowed;
     opacity: 0.65;
 }
+
+.vsin-model-chip.vsin-chip-top3 {
+    box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.45);
+    font-weight: 800;
+}
+
+.vsin-model-chip.vsin-chip-grayed {
+    opacity: 0.40 !important;
+    filter: grayscale(100%) !important;
+    border-color: #334155 !important;
+    background: rgba(15, 23, 42, 0.45) !important;
+    color: #64748b !important;
+}
+
+.vsin-model-chip.vsin-chip-grayed .vsin-chip-name,
+.vsin-model-chip.vsin-chip-grayed .vsin-chip-score {
+    color: #64748b !important;
+}
+
+.deriv-box {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(30, 41, 59, 0.6);
+    color: #cbd5e1;
+}
+
+.deriv-box.deriv-better {
+    background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(16, 185, 129, 0.18));
+    border: 1px solid rgba(250, 204, 21, 0.7);
+    color: #fef08a;
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.2);
+}
 </style>
 
 <section class="vsin-table-container" aria-label="VSiN picks">
@@ -637,15 +702,29 @@
         <thead>
             <tr>
                 <th style="width: 105px;">Sport / Time</th>
-                <th style="width: 140px;">Expert</th>
+                <th style="width: 135px;">Expert</th>
                 <th>Pick Selection</th>
-                <th style="width: 440px;">AI Model Scores</th>
-                <th style="width: 130px; text-align: right;">Action</th>
+                <th style="width: 220px;" title="Populated when ≥2 AI models agree on the same derivative play (e.g. Team Total, 1H Spread/Total, F5, ML Pivot). Highlighted when AI consensus rates the derivative as better than the full-game line. Historical backtest: 113-73 (60.8%, +29.73u).">
+                    🎯 Best Derivative (≥2 Models)
+                </th>
+                <th style="width: 470px;" title="Top 3 highest Pearson-R models for this Sport &amp; Bet Type are highlighted (★#1..★#3) and averaged to 2 decimal places. Non-Top-3 models are shown but grayed out even when high.">
+                    AI Model Scores (Top 3 Highest-<em>R</em> Highlighted · 2 Decimals)
+                </th>
+                <th style="width: 125px; text-align: right;">Action</th>
             </tr>
         </thead>
         <tbody>
             {% for row in rows %}
-            <tr class="vsin-inline-row" id="pick-row-{{ row.mid }}">
+            {% if row.show_play_cutoff_before %}
+            <tr class="play-cutoff-row">
+                <td colspan="6" style="padding: 10px 16px; background: rgba(59, 130, 246, 0.08); border-top: 2px dotted #60a5fa; border-bottom: 2px dotted #60a5fa; text-align: center;">
+                    <span style="font-size: 12px; font-weight: 900; color: #93c5fd; letter-spacing: 0.06em; text-transform: uppercase;">
+                        ⚡ ─── RECOMMENDED PLAY CUTOFF LINE — Plays above qualify via Top-3 R AI Consensus (&ge;6.80), Fade (&le;3.80), or Derivative Pivot ─── ⚡
+                    </span>
+                </td>
+            </tr>
+            {% endif %}
+            <tr class="vsin-inline-row" id="pick-row-{{ row.mid }}" {% if row.has_better_derivative %}style="background: rgba(234, 179, 8, 0.05);"{% endif %}>
                 <td class="vsin-cell-sport">
                     <span class="vsin-sport-badge">{{ row.sport|default:"PICK" }}</span>
                     <div class="vsin-time-text">
@@ -658,26 +737,51 @@
                 </td>
                 <td class="vsin-cell-pick">
                     <div class="vsin-pick-text-wrap">
-                        <span class="vsin-pick-text">{{ row.clean_pick_text|default:row.pick_text|default:"No pick text" }}</span>
-                        {% if row.is_prop %}<span class="vsin-badge vsin-badge-prop">Prop</span>{% endif %}
-                        {% if row.is_sub_4_fade %}
-                            <span class="vsin-badge vsin-badge-loss" title="Sub-4.0 AI Score — Contrarian Fade Candidate (Pick Loss = Fade Win)">🔄 FADE (&lt;4.0 AI)</span>
+                        <span class="vsin-pick-text" {% if row.has_better_derivative %}style="text-decoration: line-through; color: #94a3b8;"{% endif %}>
+                            {{ row.clean_pick_text|default:row.pick_text|default:"No pick text" }}
+                        </span>
+                        {% if row.has_better_derivative %}
+                            <span class="vsin-badge" style="background: rgba(250, 204, 21, 0.22); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.6);" title="{{ row.best_derivative.tooltip }}">
+                                🔀 DERIVATIVE PIVOT: {{ row.best_derivative.label }}
+                            </span>
                         {% endif %}
-                        {% if row.result_label %}
+                        {% if row.is_sub_4_fade %}
+                            <span class="vsin-badge vsin-badge-loss" title="Sub-4.00 Top-3 R AI Score — Contrarian Fade Candidate">🔄 FADE (&lt;4.00 AI)</span>
+                        {% endif %}
+                        {% if is_admin and row.result_label %}
                             <span class="vsin-badge vsin-badge-{{ row.result_class }}">{{ row.result_display|default:row.result_label }}</span>
                         {% endif %}
                     </div>
                 </td>
+                <td class="vsin-cell-derivative">
+                    {% if row.best_derivative %}
+                        <div class="deriv-box {% if row.best_derivative.is_better_than_game %}deriv-better{% endif %}"
+                             title="{{ row.best_derivative.tooltip }} &#10;{{ row.best_derivative.backtest_note }}">
+                            <div style="font-weight: 800; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
+                                {% if row.best_derivative.is_better_than_game %}<span>🔥</span>{% else %}<span>🎯</span>{% endif %}
+                                <span>{{ row.best_derivative.label }}</span>
+                            </div>
+                            <div style="font-size: 10px; color: {% if row.best_derivative.is_better_than_game %}#fde047{% else %}#94a3b8{% endif %}; font-weight: 700;">
+                                {{ row.best_derivative.model_count }} Models ({{ row.best_derivative.models_str }}){% if row.best_derivative.is_better_than_game %} · BETTER THAN GAME{% endif %}
+                            </div>
+                        </div>
+                    {% else %}
+                        <span style="color: #475569; font-size: 11.5px;">Full Game Standard</span>
+                    {% endif %}
+                </td>
                 <td class="vsin-cell-models">
                     <div class="vsin-model-chips">
                         {% for provider in row.providers %}
-                            <span class="vsin-model-chip {{ provider.score_class }}" title="{{ provider.label }}: {{ provider.score_label }}{% if provider.text %} - {{ provider.text|truncatechars:120 }}{% endif %}">
+                            <span class="vsin-model-chip {{ provider.score_class }} {% if provider.is_top3_r %}vsin-chip-top3{% else %}vsin-chip-grayed{% endif %}"
+                                  title="{{ provider.label }}: {{ provider.score_label }} ({% if provider.is_top3_r %}★ Top-{{ provider.r_rank }} Pearson R={{ provider.r_corr }} for {{ row.sport }} {{ row.analysis_market|default:'spread'|upper }}{% else %}Non-Top-3 R model for {{ row.sport }} {{ row.analysis_market|default:'spread'|upper }} — grayed out{% endif %}){% if provider.text %} — {{ provider.text|truncatechars:140 }}{% endif %}">
+                                {% if provider.is_top3_r %}<span style="color: #facc15; font-size: 9.5px;">★{{ provider.r_rank }}</span>{% endif %}
                                 <span class="vsin-chip-name">{{ provider.key|upper }}</span>
                                 <span class="vsin-chip-score">{{ provider.score_label }}</span>
                             </span>
                         {% endfor %}
-                        <span class="vsin-avg-chip {% if row.average_score >= 7.5 %}vsin-avg-strong{% elif row.average_score <= 2.5 and row.average_score is not None %}vsin-avg-fade{% endif %}" title="Composite Average Score across active models">
-                            <span class="vsin-chip-name">AVG</span>
+                        <span class="vsin-avg-chip {% if row.average_score >= 7.50 %}vsin-avg-strong{% elif row.average_score <= 2.50 and row.average_score is not None %}vsin-avg-fade{% endif %}"
+                              title="Top-3 Highest-R Composite AI Score ({{ row.top3_r_models_label }})">
+                            <span class="vsin-chip-name">TOP-3 R</span>
                             <span class="vsin-chip-score">{{ row.average_score_label }}</span>
                         </span>
                     </div>
@@ -688,7 +792,7 @@
                             {{ row.button_text }}
                         </a>
                     {% elif row.analysis_button_state == 'prop_disabled' %}
-                        <button type="button" class="vsin-btn vsin-btn-disabled" disabled title="Player prop analysis coming soon">
+                        <button type="button" class="vsin-btn vsin-btn-disabled" disabled title="Player prop analysis">
                             Prop
                         </button>
                     {% else %}
@@ -700,8 +804,8 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="5" style="text-align: center; padding: 36px 16px; color: #94a3b8;">
-                    No VSiN picks found for the selected filters.
+                <td colspan="6" style="text-align: center; padding: 36px 16px; color: #94a3b8;">
+                    No full-game picks found for the selected filters.
                 </td>
             </tr>
             {% endfor %}

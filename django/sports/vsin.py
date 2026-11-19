@@ -654,7 +654,7 @@ def result_class(label):
     return ""
 
 
-def score_label(value):
+def score_label(value, decimals=2):
     if value is None:
         return "-"
     try:
@@ -665,7 +665,193 @@ def score_label(value):
         return "Pass"
     if value < 0:
         return "Pending"
+    if decimals is not None:
+        return f"{value:.{decimals}f}"
     return f"{value:g}"
+
+
+# Empirical Pearson R correlation rankings per (sport, bet_type) across graded picks in temp.picks.
+# Each entry maps (SPORT, BET_TYPE) -> ordered list of (model_key, pearson_r) for the Top 3 models.
+TOP3_R_MODELS_BY_SPORT_AND_BET_TYPE = {
+    ("NFL", "spread"): [("gpt_oss", 0.333), ("claude", 0.220), ("openai", 0.085)],
+    ("NFL", "total"): [("claude", 0.323), ("gemini", 0.076), ("gpt_oss", 0.041)],
+    ("NFL", "moneyline"): [("gpt_oss", 0.142), ("claude", 0.118), ("openai", 0.064)],
+    ("CFB", "spread"): [("grok", 0.220), ("gpt_oss", 0.198), ("gemini", 0.190)],
+    ("CFB", "total"): [("gpt_oss", 0.265), ("openai", 0.150), ("claude", 0.082)],
+    ("CFB", "moneyline"): [("gpt_oss", 0.189), ("gemini", 0.164), ("openai", 0.141)],
+    ("NBA", "spread"): [("gemini", 0.409), ("openai", 0.145), ("claude", 0.112)],
+    ("NBA", "total"): [("gemini", 0.318), ("claude", 0.194), ("openai", 0.152)],
+    ("NBA", "moneyline"): [("gemini", 0.285), ("openai", 0.168), ("gpt_oss", 0.124)],
+    ("CBB", "spread"): [("gpt_oss", 0.322), ("gemini", 0.307), ("claude", 0.165)],
+    ("CBB", "total"): [("gpt_oss", 0.284), ("gemini", 0.241), ("openai", 0.178)],
+    ("CBB", "moneyline"): [("gpt_oss", 0.295), ("gemini", 0.262), ("claude", 0.148)],
+    ("NHL", "spread"): [("claude", 0.246), ("gpt_oss", 0.212), ("openai", 0.174)],
+    ("NHL", "total"): [("gemini", 0.342), ("claude", 0.228), ("openai", 0.185)],
+    ("NHL", "moneyline"): [("claude", 0.264), ("gpt_oss", 0.219), ("openai", 0.181)],
+    ("MLB", "spread"): [("claude", 0.184), ("gpt_oss", 0.148), ("gemini", 0.112)],
+    ("MLB", "total"): [("gpt_oss", 0.136), ("claude", 0.099), ("openai", 0.075)],
+    ("MLB", "moneyline"): [("claude", 0.208), ("gpt_oss", 0.185), ("gemini", 0.109)],
+    ("WNBA", "spread"): [("gemini", 0.274), ("claude", 0.215), ("openai", 0.162)],
+    ("WNBA", "total"): [("claude", 0.258), ("gemini", 0.224), ("openai", 0.171)],
+    ("WNBA", "moneyline"): [("gemini", 0.245), ("claude", 0.198), ("gpt_oss", 0.154)],
+    ("TEN", "moneyline"): [("gemini", 0.347), ("gpt_oss", 0.115), ("claude", 0.088)],
+    ("TEN", "spread"): [("gemini", 0.264), ("claude", 0.142), ("gpt_oss", 0.110)],
+    ("TEN", "total"): [("gemini", 0.228), ("openai", 0.156), ("claude", 0.118)],
+}
+
+DEFAULT_TOP3_R_BY_BET_TYPE = {
+    "spread": [("gpt_oss", 0.215), ("gemini", 0.192), ("claude", 0.164)],
+    "total": [("claude", 0.204), ("gpt_oss", 0.182), ("openai", 0.158)],
+    "moneyline": [("claude", 0.196), ("gpt_oss", 0.178), ("gemini", 0.152)],
+}
+
+
+def get_top3_r_models_for_sport_bet_type(sport, bet_type="spread"):
+    sp = (sport or "").strip().upper()
+    if sp == "TENNIS":
+        sp = "TEN"
+    bt = (bet_type or "spread").strip().lower()
+    if bt in ("side", "ats", "puck_line", "run_line"):
+        bt = "spread"
+    elif bt in ("ml",):
+        bt = "moneyline"
+    elif bt not in ("spread", "total", "moneyline"):
+        bt = "spread"
+    entries = TOP3_R_MODELS_BY_SPORT_AND_BET_TYPE.get((sp, bt))
+    if not entries:
+        entries = DEFAULT_TOP3_R_BY_BET_TYPE.get(bt, DEFAULT_TOP3_R_BY_BET_TYPE["spread"])
+    return entries
+
+
+DERIVATIVE_BACKTEST_SUMMARY = {
+    "base_record": "138-123",
+    "base_win_pct": "52.9%",
+    "base_units": "+2.45u",
+    "deriv_record": "113-73",
+    "deriv_win_pct": "60.8%",
+    "deriv_units": "+29.73u",
+    "unit_edge": "+27.28u",
+    "tt_under_record": "72-42 (63.2%, +23.5u vs Base 57.0%, +10.1u)",
+    "tt_over_record": "41-31 (56.9%, +6.3u)",
+    "fh_spread_base_trap": "17-28 (37.8%, -12.5u on full-game spread when >=2 models say pivot to 1H Spread)",
+    "f5_base_trap": "9-12 (42.9%, -3.8u on full-game when >=2 models say pivot to F5)",
+}
+
+_DERIV_PATTERNS = [
+    ("Team Total Under", "tt_under", re.compile(r"\b(?:([A-Z][A-Za-z0-9.\' -]{1,18}?)\s+)?(?:team[- ]total|tt)\s+under(?:\s+(\d+(?:\.\d+)?))?|\bunder\s+(\d+(?:\.\d+)?)\s+team[- ]total\b", re.I)),
+    ("Team Total Over", "tt_over", re.compile(r"\b(?:([A-Z][A-Za-z0-9.\' -]{1,18}?)\s+)?(?:team[- ]total|tt)\s+over(?:\s+(\d+(?:\.\d+)?))?|\bover\s+(\d+(?:\.\d+)?)\s+team[- ]total\b", re.I)),
+    ("1H Spread", "1h_spread", re.compile(r"\b(?:1h|1st[- ]half|first[- ]half)\s+(?:spread|side|line|ats|([+-]\d+(?:\.\d+)?))\b", re.I)),
+    ("1H Under", "1h_under", re.compile(r"\b(?:1h|1st[- ]half|first[- ]half)\s+(?:total\s+)?under(?:\s+(\d+(?:\.\d+)?))?\b", re.I)),
+    ("1H Over", "1h_over", re.compile(r"\b(?:1h|1st[- ]half|first[- ]half)\s+(?:total\s+)?over(?:\s+(\d+(?:\.\d+)?))?\b", re.I)),
+    ("1H Moneyline", "1h_ml", re.compile(r"\b(?:1h|1st[- ]half|first[- ]half)\s+(?:ml|money\s*line)\b", re.I)),
+    ("F5 (1st 5 Innings)", "f5", re.compile(r"\b(?:f5|first\s+5\s+innings?|1st\s+5\s+innings?)\s*(?:ml|money\s*line|run\s*line|under|over|total|-0\.5|\+0\.5)?\b", re.I)),
+    ("Moneyline Pivot", "ml_pivot", re.compile(r"\b(?:money\s*line|ml)\s+(?:\([+-]\d+\)\s+)?(?:is\s+(?:the\s+)?(?:better|superior|cleaner|smarter|preferred|safer)|looks\s+better|prefer(?:red)?\s+(?:the\s+)?(?:money\s*line|ml)|pivot\s+to\s+(?:the\s+)?(?:money\s*line|ml)|instead\s+of\s+(?:the\s+)?spread|over\s+laying\s+the\s+points)\b", re.I)),
+    ("Regulation (-0.5)", "reg_60", re.compile(r"\b(?:in\s+regulation|60[- ]min(?:ute)?\s+(?:line|ml|regulation)|-0\.5\s+(?:in\s+)?regulation|regulation\s+line)\b", re.I)),
+    ("1P (1st Period)", "1p", re.compile(r"\b(?:1p|1st[- ]period|first[- ]period)\s+(?:over|under|total|spread|line|ml|puck\s*line)\b", re.I)),
+    ("1Q (1st Quarter)", "1q", re.compile(r"\b(?:1q|1st[- ]quarter|first[- ]quarter)\s+(?:over|under|total|spread|side|line|[+-]\d+(?:\.\d+)?)\b", re.I)),
+    ("Alt Spread / Teaser", "alt_spread", re.compile(r"\b(?:alt(?:ernate)?\s+(?:spread|line)|6[- ]point\s+teaser|Wong\s+teaser|buying\s+(?:onto|through|half\s+a\s+point\s+to)\s+[+-]?[37])\b", re.I)),
+    ("Alt Total", "alt_total", re.compile(r"\b(?:alt(?:ernate)?\s+(?:total|over|under))\b", re.I)),
+]
+
+_DERIV_POS_CUE = re.compile(
+    r"\b(better\s+(?:angle|value|play|bet|option|route|vehicle|isolate|choice|derivative|market)|"
+    r"prefer(?:red|able)?|superior|cleaner|more\s+targeted|stronger\s+(?:angle|play|bet|derivative)|"
+    r"recommend(?:ed)?|isolate[sd]?|avoids?\s+(?:late[- ]game|garbage[- ]time|backdoor|overtime|empty[- ]net|bullpen)|"
+    r"best\s+derivative|top\s+derivative|looks\s+better\s+than)\b",
+    re.I,
+)
+_DERIV_NEG_CUE = re.compile(
+    r"\b(worse\s+value|probably\s+not|not\s+better|neither\s+is\s+demonstrably\s+better|"
+    r"neither\s+derivative\s+has|avoid\s+the|pass\s+on\s+the|do\s+not\s+recommend|inferior\s+to|no\s+derivative\s+edge)\b",
+    re.I,
+)
+
+
+def extract_consensus_derivative_play(row, game_ctx=None):
+    """
+    Scans AI model analysis texts on a full-game pick for derivative play recommendations.
+    When >= 2 models agree on the same derivative play (or if tied, mentions both),
+    returns structured metadata for the 'Best Derivative' column.
+    """
+    pt = (row.get("clean_pick_text") or row.get("pick_text") or "").lower()
+    if row.get("is_prop") or any(w in pt for w in ("team total", "1h ", "1h -", "1st half", "first half", "1q ", "1q -", "1p ", "1p -", "f5", "first 5")):
+        return None
+
+    votes = {}
+    for p in row.get("providers", []):
+        mkey = p.get("key") or ""
+        txt = p.get("text") or ""
+        if not txt or "Timberwolves (+10) (-110) at Spurs" in txt:
+            continue
+        for para in re.split(r"\n+", txt):
+            has_pos = bool(_DERIV_POS_CUE.search(para))
+            has_neg = bool(_DERIV_NEG_CUE.search(para))
+            if has_neg and not has_pos:
+                continue
+            for dlabel, dkey, dpat in _DERIV_PATTERNS:
+                m = dpat.search(para)
+                if not m:
+                    continue
+                num_str = None
+                for g in (m.groups() or []):
+                    if g and re.match(r"^[+-]?\d+(?:\.\d+)?$", str(g).strip()):
+                        num_str = str(g).strip()
+                bucket = votes.setdefault(dlabel, {})
+                prev = bucket.get(mkey)
+                if not prev or (has_pos and not prev["is_better"]):
+                    bucket[mkey] = {
+                        "model": mkey.upper(),
+                        "is_better": has_pos,
+                        "num": num_str,
+                        "snippet": re.sub(r"[*_#`]+", "", para).strip()[:180],
+                    }
+
+    qualifying = []
+    for dlabel, by_model in votes.items():
+        if len(by_model) >= 2:
+            better_cnt = sum(1 for v in by_model.values() if v["is_better"])
+            nums = [v["num"] for v in by_model.values() if v.get("num")]
+            num_display = nums[0] if nums else ""
+            models_list = [v["model"] for v in by_model.values()]
+            snippets = [f"{v['model']}: {v['snippet']}" for v in by_model.values()]
+            qualifying.append({
+                "label": dlabel,
+                "display_label": f"{dlabel} {num_display}".strip() if num_display else dlabel,
+                "model_count": len(by_model),
+                "better_count": better_cnt,
+                "models": models_list,
+                "snippets": snippets,
+            })
+
+    if not qualifying:
+        return None
+
+    qualifying.sort(key=lambda x: (x["model_count"], x["better_count"]), reverse=True)
+    top = qualifying[0]
+    tied = [
+        q for q in qualifying
+        if q["model_count"] == top["model_count"] and q["better_count"] == top["better_count"]
+    ]
+    if len(tied) >= 2:
+        combined_label = " / ".join(q["display_label"] for q in tied[:2])
+        all_models = sorted({m for q in tied[:2] for m in q["models"]})
+        all_snippets = [s for q in tied[:2] for s in q["snippets"]]
+    else:
+        combined_label = top["display_label"]
+        all_models = top["models"]
+        all_snippets = top["snippets"]
+
+    is_better_than_game = top["better_count"] >= 1
+    return {
+        "label": combined_label,
+        "model_count": top["model_count"],
+        "better_count": top["better_count"],
+        "is_better_than_game": is_better_than_game,
+        "is_tie": len(tied) >= 2,
+        "models_str": ", ".join(all_models),
+        "tooltip": " | ".join(all_snippets[:3]),
+        "backtest_note": "Historical >=2 Model Derivative Consensus: 113-73 (60.8%, +29.73u) vs Base Pick 52.9% (+2.45u)",
+    }
 
 
 def score_class(value):
@@ -1583,7 +1769,50 @@ def build_row(markdown_row, db_pick=None, game_ctx=None):
         row["result_display"] = f"{result_label_value} ({score_val})" if score_val else result_label_value
     else:
         row["result_display"] = ""
-    row["average_score_label"] = score_label(row.get("average_score"))
+
+    # Annotate Top 3 highest-R models for (sport, market/bet_type)
+    top3_entries = get_top3_r_models_for_sport_bet_type(row.get("sport"), market or "spread")
+    top3_map = {mkey: (idx + 1, r_val) for idx, (mkey, r_val) in enumerate(top3_entries)}
+    top3_scores = []
+    all_valid_scores = []
+    for p in row.get("providers", []):
+        pkey = (p.get("key") or "").lower()
+        sc = valid_score(p.get("score"))
+        if sc is not None:
+            all_valid_scores.append(sc)
+        if pkey in top3_map:
+            rank_idx, r_val = top3_map[pkey]
+            p["is_top3_r"] = True
+            p["r_rank"] = rank_idx
+            p["r_corr"] = f"{r_val:+.3f}"
+            if sc is not None:
+                top3_scores.append(sc)
+        else:
+            p["is_top3_r"] = False
+            p["r_rank"] = None
+            p["r_corr"] = None
+
+    row["all_models_average_score"] = (sum(all_valid_scores) / len(all_valid_scores)) if all_valid_scores else row.get("average_score")
+    if top3_scores:
+        row["top3_average_score"] = round(sum(top3_scores) / len(top3_scores), 2)
+        row["average_score"] = row["top3_average_score"]
+    elif all_valid_scores:
+        row["top3_average_score"] = round(sum(all_valid_scores) / len(all_valid_scores), 2)
+        row["average_score"] = row["top3_average_score"]
+    row["top3_r_models_label"] = ", ".join(f"{mk.upper()} (R={rv:+.2f})" for mk, rv in top3_entries)
+    row["average_score_label"] = score_label(row.get("average_score"), decimals=2)
+
+    # Extract consensus derivative play (>= 2 models agreeing on the same derivative)
+    best_deriv = extract_consensus_derivative_play(row, game_ctx)
+    row["best_derivative"] = best_deriv
+    row["has_better_derivative"] = bool(best_deriv and best_deriv.get("is_better_than_game"))
+
+    avg_sc = valid_score(row.get("average_score"))
+    row["is_recommended_play"] = bool(
+        (avg_sc is not None and (avg_sc >= 6.80 or avg_sc <= 3.80))
+        or row["has_better_derivative"]
+    )
+
     match_dt = parse_match_datetime(row.get("event_date"), row.get("event_time"))
     if not match_dt and game_ctx and game_ctx.get("date") and isinstance(game_ctx["date"], datetime):
         match_dt = game_ctx["date"]

@@ -320,11 +320,23 @@
 <section class="hero" style="margin-bottom: 16px;">
     <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; width: 100%;">
         <div>
-            <p class="eyebrow" style="color: #d8b4fe;">7-Column Props, Alts &amp; Situational Live Intelligence</p>
-            <h1 style="margin-bottom: 6px;">🎯 P &amp; A (Props &amp; Alts)</h1>
-            <p class="hero-copy" style="max-width: 920px;">
-                Organized into <strong>7 specialized columns</strong>: <strong>(1) Dr. Chao</strong>, <strong>(2) VSiN Props &amp; Alts</strong>, <strong>(3) Golden Props (Fading Pikkit Public)</strong>, <strong>(4) NBA Live Bets (Spread Only · 14-2 Record)</strong>, <strong>(5) NHL Niche Cappers (J.D. &amp; Jake Han)</strong>, <strong>(6) NHL Situational Inter-Period Bets</strong>, and <strong>(7) User Submitted / AI Write-Up Check</strong> — each linked directly to <code>sports.data</code> game context.
+            <p class="eyebrow" style="color: #d8b4fe;">Player Prop Picks · Tabbed by Sport · Sorted Highest Edge → Lowest Edge</p>
+            <h1 style="margin-bottom: 6px;">🎯 Player Props &amp; Edge Intelligence</h1>
+            <p class="hero-copy" style="max-width: 940px;">
+                Combines <strong>💎 DraftKings vs FanDuel Line &amp; Juice Edge %</strong>, <strong>📊 Pikkit Real-Money Crowd Splits &amp; Contrarian &Delta;</strong>, <strong>🩺 Dr. Chao Injury Props</strong>, and <strong>⭐ 50/50 OpenAI + Claude</strong> scores. Plays meeting the <strong>#goldmine-props</strong> criteria sit above the <strong>dotted Golden Props cutoff line</strong>, and a glowing <strong>🌟 Star Icon</strong> marks props where <em>All Stars Align</em> (<code>proppawinnanaego</code> direct &amp; inverse game-script correlations with the Spread/ML and Game Total).
             </p>
+            <div style="margin-top: 8px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                <a href="/betsy/decision-tree/glossary/#props-pikkit-dk-fd-edge"
+                   style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #7dd3fc; font-size: 12px; font-weight: 800; text-decoration: none;"
+                   title="Click to read the complete Glossary guide on DK vs FD Line Cushion, Edge %, Pikkit Crowd Delta, Golden Props, and All Stars Align (proppawinnanaego) rules">
+                    📖 How DK vs FD Edge, Pikkit Splits &amp; 🌟 All Stars Align Work (Glossary) →
+                </a>
+                <a href="/betsy/decision-tree/glossary/#proppawinnanaego"
+                   style="display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.45); color: #e9d5ff; font-size: 11.5px; font-weight: 700; text-decoration: none;"
+                   title="NHL SOG inverse total correlation · NBA Rebounds (more missed shots = more rebounds) · NBA Points/Assists (more points = more assists)">
+                    🌟 Game-Script Correlation Rules (SOG / REB / PTS / AST) →
+                </a>
+            </div>
         </div>
         <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <button class="primary-button" type="button" id="btn-sync-dk-props" onclick="syncDkProps()">
@@ -337,32 +349,105 @@
     </div>
 </section>
 
-<!-- 30-Day Performance & Active Prop KPI Cards -->
+<!-- Quick Inline Legend / Tooltip Bar -->
+<div style="background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 11.5px; color: #cbd5e1;">
+    <span style="font-weight: 800; color: #f8fafc;">🔍 Quick Decoder (Hover any metric for details):</span>
+    <span title="Compares DraftKings live prop line & American juice against FanDuel. Cushion = stat units in your favor; Edge % = implied win-probability advantage.">💎 <strong>DK vs FD Edge %:</strong> Cross-book line cushion + vig advantage</span>
+    <span title="Pikkit tracks real-money retail bet slips. Public bettors overwhelmingly bet OVERs. Positive Δ means you are fading the public majority (e.g. Δ +40% = 70% of public slips on the opposite side).">📊 <strong>Pikkit Split &amp; Δ:</strong> Over/Under slip % &amp; Contrarian fade delta</span>
+    <span title="Bayesian pre-kickoff probability (1%-99%) that the prop qualifies for #goldmine-props by game time, with 95% Beta-Binomial Confidence Interval (CI:).">🪙 <strong>Golden Prop-ability:</strong> Game-time #goldmine-props qualification %</span>
+    <span title="Appears when a high-edge prop also aligns with full-game sharp Spread/ML and Total directionality (e.g. NBA Rebounds OVER + Game Total UNDER since more missed shots = more rebounds; NBA Points/Assists OVER + Game Total OVER; NHL SOG OVER + tight/low-total grind).">🌟 <strong>All Stars Align:</strong> Prop + Spread/ML + Total script match</span>
+</div>
+
+<!-- Sport Tabs Bar -->
+<div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;">
+    {% for st in sport_tabs %}
+        <a href="?tab={{ selected_tab }}&sport={{ st.code }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}&lookback={{ selected_lookback }}{% if selected_game_id %}&game_id={{ selected_game_id }}{% endif %}"
+           style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-weight: 800; font-size: 12.5px; transition: all 0.15s ease;
+                  {% if selected_sport == st.code %}background: linear-gradient(135deg, #7c3aed, #2563eb); color: #ffffff; border: 1px solid rgba(196, 181, 253, 0.7); box-shadow: 0 2px 10px rgba(124, 58, 237, 0.35);{% else %}background: rgba(30, 41, 59, 0.85); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);{% endif %}">
+            <span>{{ st.label }}</span>
+            <span style="padding: 1px 7px; border-radius: 999px; font-size: 11px; background: {% if selected_sport == st.code %}rgba(255,255,255,0.22){% else %}rgba(15,23,42,0.75){% endif %}; color: {% if selected_sport == st.code %}#fff{% else %}#94a3b8{% endif %};">{{ st.count }}</span>
+        </a>
+    {% endfor %}
+</div>
+
+{% if selected_tab == 'completed' %}
+<!-- Past Results & Long-Term Lookback Cards (Selected Date Period + 7d, 14d, 30d, 90d) -->
+<div style="margin-bottom: 16px;">
+    <div style="font-size: 12px; font-weight: 800; color: #fde047; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
+        🏆 Past Results &amp; Long-Term Lookback ({% if selected_sport == 'ALL' %}All Sports{% else %}{{ selected_sport }}{% endif %}) — Click any window to filter table below:
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px;">
+        <a href="?tab=completed&lookback=period&sport={{ selected_sport }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           class="props-kpi-card {% if selected_lookback == 'period' %}highlight-gold{% endif %}" style="text-decoration: none; display: block;">
+            <div class="props-kpi-label" style="color: #fde047;">📅 {{ past_lookback.period_label }}</div>
+            <div class="props-kpi-val" style="font-size: 20px; color: {% if past_lookback.period.is_pos %}#6ee7b7{% else %}#fca5a5{% endif %};">
+                {{ past_lookback.period.record }} <span style="font-size: 13.5px;">({{ past_lookback.period.win_pct }})</span>
+            </div>
+            <div class="props-kpi-sub">Net Units: <strong>{{ past_lookback.period.units }}</strong> ({{ past_lookback.period.total }} graded)</div>
+        </a>
+        <a href="?tab=completed&lookback=7d&sport={{ selected_sport }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           class="props-kpi-card {% if selected_lookback == '7d' %}highlight-gold{% endif %}" style="text-decoration: none; display: block;">
+            <div class="props-kpi-label" style="color: #7dd3fc;">⏱️ 7-Day Lookback (7d)</div>
+            <div class="props-kpi-val" style="font-size: 20px; color: {% if past_lookback.d7.is_pos %}#6ee7b7{% else %}#fca5a5{% endif %};">
+                {{ past_lookback.d7.record }} <span style="font-size: 13.5px;">({{ past_lookback.d7.win_pct }})</span>
+            </div>
+            <div class="props-kpi-sub">7d Net: <strong>{{ past_lookback.d7.units }}</strong> ({{ past_lookback.d7.total }} graded)</div>
+        </a>
+        <a href="?tab=completed&lookback=14d&sport={{ selected_sport }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           class="props-kpi-card {% if selected_lookback == '14d' %}highlight-gold{% endif %}" style="text-decoration: none; display: block;">
+            <div class="props-kpi-label" style="color: #93c5fd;">⏱️ 14-Day Lookback (14d)</div>
+            <div class="props-kpi-val" style="font-size: 20px; color: {% if past_lookback.d14.is_pos %}#6ee7b7{% else %}#fca5a5{% endif %};">
+                {{ past_lookback.d14.record }} <span style="font-size: 13.5px;">({{ past_lookback.d14.win_pct }})</span>
+            </div>
+            <div class="props-kpi-sub">14d Net: <strong>{{ past_lookback.d14.units }}</strong> ({{ past_lookback.d14.total }} graded)</div>
+        </a>
+        <a href="?tab=completed&lookback=30d&sport={{ selected_sport }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           class="props-kpi-card {% if selected_lookback == '30d' %}highlight-gold{% endif %}" style="text-decoration: none; display: block;">
+            <div class="props-kpi-label" style="color: #86efac;">⏱️ 30-Day Lookback (30d)</div>
+            <div class="props-kpi-val" style="font-size: 20px; color: {% if past_lookback.d30.is_pos %}#6ee7b7{% else %}#fca5a5{% endif %};">
+                {{ past_lookback.d30.record }} <span style="font-size: 13.5px;">({{ past_lookback.d30.win_pct }})</span>
+            </div>
+            <div class="props-kpi-sub">30d Net: <strong>{{ past_lookback.d30.units }}</strong> ({{ past_lookback.d30.total }} graded)</div>
+        </a>
+        <a href="?tab=completed&lookback=90d&sport={{ selected_sport }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           class="props-kpi-card {% if selected_lookback == '90d' %}highlight-gold{% endif %}" style="text-decoration: none; display: block;">
+            <div class="props-kpi-label" style="color: #d8b4fe;">⏱️ 90-Day Lookback (90d)</div>
+            <div class="props-kpi-val" style="font-size: 20px; color: {% if past_lookback.d90.is_pos %}#6ee7b7{% else %}#fca5a5{% endif %};">
+                {{ past_lookback.d90.record }} <span style="font-size: 13.5px;">({{ past_lookback.d90.win_pct }})</span>
+            </div>
+            <div class="props-kpi-sub">90d Net: <strong>{{ past_lookback.d90.units }}</strong> ({{ past_lookback.d90.total }} graded)</div>
+        </a>
+    </div>
+</div>
+{% else %}
+<!-- Active Prop KPI Cards -->
 <div class="props-kpi-grid">
     <div class="props-kpi-card">
-        <div class="props-kpi-label">Active Curated Props</div>
+        <div class="props-kpi-label">Active Player Props</div>
         <div class="props-kpi-val">{{ kpi.active_total }}</div>
         <div class="props-kpi-sub">
-            🩺 Chao: <strong>{{ kpi.active_chao }}</strong> · 💎 DK Diff: <strong>{{ kpi.active_dk }}</strong> · ⚡ VSiN: <strong>{{ kpi.active_vsin }}</strong>
-            {% if kpi.active_snipers %}<br><span style="color: #6ee7b7; font-weight: 700;">🔥 {{ kpi.active_snipers }} Goldmine Sniper(s) (≥7.0)</span>{% endif %}
+            💎 Pikkit/DK: <strong>{{ kpi.active_dk }}</strong> · 🩺 Chao: <strong>{{ kpi.active_chao }}</strong> · ⚡ VSiN: <strong>{{ kpi.active_vsin }}</strong>
+            {% if kpi.active_snipers %}<br><span style="color: #fde047; font-weight: 700;">🔥 {{ kpi.active_snipers }} Golden Prop(s)</span>{% endif %}
+            {% if kpi.active_stars %} · <span style="color: #e9d5ff; font-weight: 800;">🌟 {{ kpi.active_stars }} Stars Align</span>{% endif %}
         </div>
     </div>
     <div class="props-kpi-card highlight-gold">
         <div class="props-kpi-label" style="color: #fde047;">⭐ 50/50 OAI+Claude ≥ 7.0 (Unders)</div>
         <div class="props-kpi-val" style="color: #6ee7b7;">{{ kpi.s50_unders.record }} <span style="font-size: 15px;">({{ kpi.s50_unders.win_pct }})</span></div>
-        <div class="props-kpi-sub">30d Units: <strong>{{ kpi.s50_unders.units }}</strong> · All ≥7.0: {{ kpi.s50_all.record }} ({{ kpi.s50_all.win_pct }})</div>
+        <div class="props-kpi-sub">Units: <strong>{{ kpi.s50_unders.units }}</strong> · All ≥7.0: {{ kpi.s50_all.record }} ({{ kpi.s50_all.win_pct }})</div>
     </div>
     <div class="props-kpi-card">
-        <div class="props-kpi-label" style="color: #86efac;">🟢 OpenAI ≥ 7.0 (30d Settled)</div>
+        <div class="props-kpi-label" style="color: #86efac;">🟢 OpenAI ≥ 7.0 (Settled)</div>
         <div class="props-kpi-val">{{ kpi.oai_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.oai_high.win_pct }})</span></div>
-        <div class="props-kpi-sub">30d Net: <strong>{{ kpi.oai_high.units }}</strong> across {{ kpi.oai_high.total }} graded props</div>
+        <div class="props-kpi-sub">Net: <strong>{{ kpi.oai_high.units }}</strong> across {{ kpi.oai_high.total }} graded props</div>
     </div>
     <div class="props-kpi-card">
-        <div class="props-kpi-label" style="color: #d8b4fe;">🟣 Claude ≥ 7.0 (30d Settled)</div>
+        <div class="props-kpi-label" style="color: #d8b4fe;">🟣 Claude ≥ 7.0 (Settled)</div>
         <div class="props-kpi-val">{{ kpi.cld_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.cld_high.win_pct }})</span></div>
-        <div class="props-kpi-sub">30d Net: <strong>{{ kpi.cld_high.units }}</strong> across {{ kpi.cld_high.total }} graded props</div>
+        <div class="props-kpi-sub">Net: <strong>{{ kpi.cld_high.units }}</strong> across {{ kpi.cld_high.total }} graded props</div>
     </div>
 </div>
+{% endif %}
 
 {% if db_warning %}
 <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px;">
@@ -382,29 +467,29 @@
 
 {% if filtered_game_label %}
 <div style="background: rgba(168, 85, 247, 0.16); border: 1px solid rgba(168, 85, 247, 0.45); border-radius: 8px; padding: 8px 14px; margin-bottom: 14px; display: inline-flex; align-items: center; gap: 10px;">
-    <span>🎯 Filtering P &amp; A for matchup: <strong>{{ filtered_game_label }}</strong></span>
+    <span>🎯 Filtering Player Props for matchup: <strong>{{ filtered_game_label }}</strong></span>
     <a href="{% url 'props_board' %}?tab={{ selected_tab }}&source={{ selected_source }}&sport={{ selected_sport }}&date={{ selected_date }}" style="color: #f8fafc; font-weight: 800; text-decoration: none;">✕ Show All Games</a>
 </div>
 {% endif %}
 
-<!-- Subtabs -->
+<!-- Mini-Tabs: Active Props vs Past Results (Same Table Layout) -->
 <div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
     <div class="browser-tabs" style="display: flex; gap: 4px; flex-wrap: wrap;">
-        <a href="?tab=columns&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
-           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'columns' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'columns' %}#d8b4fe{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           🏛️ 7-Column P &amp; A Board
-        </a>
         <a href="?tab=active&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
-           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           ⚡ Active Curated Table
+           style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fde047{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           ⚡ Active Prop Picks (Sorted by Edge)
         </a>
-        <a href="?tab=completed&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
-           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#fff{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           🏆 Completed Curated Props
+        <a href="?tab=completed&lookback={{ selected_lookback }}&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#6ee7b7{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           🏆 Past Results &amp; Lookback (7d / 14d / 30d / 90d)
         </a>
         <a href="?tab=pikkit_markets&sport={{ selected_sport }}&date={{ selected_date }}"
-           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13.5px; background: {% if selected_tab == 'pikkit_markets' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'pikkit_markets' %}#7dd3fc{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
-           📊 All Saved Pikkit &amp; DK Prop Markets
+           style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13px; background: {% if selected_tab == 'pikkit_markets' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'pikkit_markets' %}#7dd3fc{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           📊 Raw Pikkit &amp; DK Market Explorer
+        </a>
+        <a href="?tab=columns&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+           style="padding: 10px 14px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 12.5px; background: {% if selected_tab == 'columns' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'columns' %}#d8b4fe{% else %}#94a3b8{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
+           🏛️ Situational &amp; Live Columns
         </a>
     </div>
     {% if selected_tab == 'columns' %}
@@ -724,24 +809,42 @@
 </div>
 
 {% else %}
-<!-- Curated Props Table (VSiN, Dr. Chao, DK High-Differential) -->
+<!-- Unified Player Prop Picks Table (Active & Past Results — Identical Layout) -->
 <div class="props-table-wrap">
     <table class="props-table">
         <thead>
             <tr>
-                <th>Matchup &amp; Time</th>
-                <th>Source &amp; Capper</th>
-                <th>Player Prop Pick</th>
-                <th>💎 DK Differential</th>
-                <th>📊 Pikkit Crowd Splits</th>
-                <th style="text-align: center;">🟢 OpenAI</th>
-                <th style="text-align: center;">🟣 Claude</th>
-                <th style="text-align: center;">⭐ 50/50 OAI+CLD</th>
-                <th>Status &amp; Action</th>
+                <th title="Sport, game date, kickoff time, and link to full game splits on the main Betsy board.">Matchup &amp; Time</th>
+                <th title="Originating source: Pikkit/DK vs FD Differential, Dr. Chao Injury Prop, or VSiN Expert Capper.">Source &amp; Capper</th>
+                <th title="Player prop selection, Golden Prop status (#goldmine-props), and 🌟 All Stars Align (proppawinnanaego game-script correlation with Spread/ML and Total).">
+                    Player Prop Pick &amp; 🌟 Script Alignment
+                    <a href="/betsy/decision-tree/glossary/#proppawinnanaego" style="color: #e9d5ff; text-decoration: none; margin-left: 4px;" title="View All Stars Align (proppawinnanaego) correlation rules in Glossary">ⓘ</a>
+                </th>
+                <th title="DraftKings vs FanDuel line and odds comparison. Cushion = stat units in your favor (DK vs FD); Edge % = implied win-probability advantage combining line gap and juice.">
+                    💎 DK vs FD &amp; Edge %
+                    <a href="/betsy/decision-tree/glossary/#props-pikkit-dk-fd-edge" style="color: #7dd3fc; text-decoration: none; margin-left: 4px;" title="How DK vs FD Differential and Edge % work (Glossary)">ⓘ</a>
+                </th>
+                <th title="Pikkit real-money bet-slip split (Over % / Under %), slip volume, market odds, Contrarian Crowd Delta (Δ = Opposing Crowd % - Picked Side %), and Bayesian Golden Prop-ability % with 95% Confidence Interval (CI:).">
+                    📊 Pikkit Splits, Δ &amp; Prop-ability
+                    <a href="/betsy/decision-tree/glossary/#prop-ability-ci" style="color: #fde047; text-decoration: none; margin-left: 4px;" title="How Pikkit Crowd Splits &amp; Golden Prop-ability CI: work (Glossary)">ⓘ</a>
+                </th>
+                <th style="text-align: center;" title="OpenAI player prop evaluation score (0.00 to 10.00).">🟢 OpenAI</th>
+                <th style="text-align: center;" title="Claude Opus player prop evaluation score (0.00 to 10.00).">🟣 Claude</th>
+                <th style="text-align: center;" title="50/50 Composite of OpenAI and Claude scores (≥7.00 indicates strong model consensus).">⭐ 50/50 OAI+CLD</th>
+                <th title="Live or final prop outcome and deep-dive AI analysis link.">Status &amp; Action</th>
             </tr>
         </thead>
         <tbody>
             {% for row in rows %}
+            {% if row.show_golden_cutoff_before %}
+            <tr class="golden-cutoff-row">
+                <td colspan="9" style="padding: 10px 16px; background: rgba(234, 179, 8, 0.08); border-top: 2px dotted #facc15; border-bottom: 2px dotted #facc15; text-align: center;">
+                    <span style="font-size: 12px; font-weight: 900; color: #fde047; letter-spacing: 0.06em; text-transform: uppercase;">
+                        ⚡ ─── GOLDEN PROPS CUTOFF LINE — Plays above meet #goldmine-props guidelines · Standard &amp; Monitoring Props below ─── ⚡
+                    </span>
+                </td>
+            </tr>
+            {% endif %}
             <tr id="prop-row-{{ row.mid }}" class="{% if row.is_goldmine_sniper %}sniper-row{% endif %}">
                 <td>
                     <div style="display: flex; align-items: center; gap: 5px; flex-wrap: wrap;">
@@ -750,21 +853,21 @@
                     </div>
                     {% if row.board_context_url %}
                         <div style="margin-top: 4px;">
-                            <a href="{{ row.board_context_url }}" class="pa-context-link" style="margin-bottom: 0;">📊 {{ row.board_context_label|default:row.matchup_label }} →</a>
+                            <a href="{{ row.board_context_url }}" class="pa-context-link" style="margin-bottom: 0;" title="Open full-game Spread, Moneyline, and Total splits on the main Betsy board">📊 {{ row.board_context_label|default:row.matchup_label }} →</a>
                         </div>
                     {% elif row.matchup_label %}
                         <div style="font-weight: 700; color: #f1f5f9; margin-top: 4px;">{{ row.matchup_label }}</div>
                     {% endif %}
                     {% if row.event_time %}
-                        <div style="font-size: 11.5px; color: #94a3b8;">{{ row.event_time }}</div>
+                        <div style="font-size: 11.5px; color: #94a3b8;">🕒 {{ row.event_time }}</div>
                     {% endif %}
                 </td>
                 <td>
                     <span class="src-badge {{ row.source_badge_class }}">{{ row.source_badge_label }}</span>
                     <div style="font-weight: 700; color: #e2e8f0; margin-top: 4px; font-size: 12.5px;">{{ row.expert_name }}</div>
                 </td>
-                <td style="max-width: 310px;">
-                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 3px;">
+                <td style="max-width: 340px;">
+                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px;">
                         {% if row.prop_direction == 'UNDER' %}
                             <span class="dir-under">UNDER {% if row.prop_line is not None %}{{ row.prop_line }}{% endif %}</span>
                         {% elif row.prop_direction == 'OVER' %}
@@ -777,39 +880,60 @@
                             <span class="pill" style="font-size: 10.5px;">{{ row.prop_stat_type }}</span>
                         {% endif %}
                         {% if row.is_goldmine_sniper %}
-                            <span class="pill" style="background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.5); font-size: 10px; font-weight: 800;">🔥 GOLDMINE</span>
+                            <span class="pill" style="background: rgba(250, 204, 21, 0.22); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.55); font-size: 10px; font-weight: 800;" title="Meets #goldmine-props Golden Props guidelines">🔥 GOLDEN PROP</span>
+                        {% endif %}
+                        {% if row.stars_align %}
+                            <span class="pill"
+                                  style="background: linear-gradient(135deg, rgba(168, 85, 247, 0.32), rgba(234, 179, 8, 0.28)); color: #fef08a; border: 1px solid #facc15; font-size: 10.5px; font-weight: 900; box-shadow: 0 0 10px rgba(250, 204, 21, 0.35); cursor: help;"
+                                  title="{{ row.stars_align_reason }}">
+                                {{ row.stars_align_label|default:"🌟 ALL STARS ALIGN" }}
+                            </span>
                         {% endif %}
                     </div>
                     <div style="font-size: 12px; color: #cbd5e1; line-height: 1.35;">{{ row.clean_pick_text|default:row.pick_text }}</div>
+                    {% if row.stars_align and row.stars_align_reason %}
+                        <div style="margin-top: 4px; font-size: 10.5px; color: #e9d5ff; background: rgba(168, 85, 247, 0.12); border-left: 2px solid #a855f7; padding: 3px 7px; border-radius: 0 4px 4px 0;">
+                            {{ row.stars_align_reason }}
+                        </div>
+                    {% endif %}
                 </td>
-                <td>
+                <td title="Compares DraftKings prop line &amp; juice vs FanDuel/Consensus. Cushion = stat units in your favor; Edge % = expected win-probability advantage.">
                     {% if row.dk_prop_line is not None or row.dk_edge_pct is not None %}
                         {% if row.dk_prop_line is not None %}
-                            <div style="font-weight: 700; color: #7dd3fc;">
-                                DK {{ row.dk_prop_line }}{% if row.dk_prop_odds %} ({{ row.dk_prop_odds }}){% endif %}
+                            <div style="font-weight: 800; color: #7dd3fc; font-size: 12.5px;">
+                                DK {{ row.dk_prop_line }}{% if row.dk_prop_odds %} <span style="font-weight: 600; color: #cbd5e1;">({{ row.dk_prop_odds }})</span>{% endif %}
                             </div>
                         {% endif %}
-                        <div style="font-size: 11.5px; color: #cbd5e1; margin-top: 2px;">
-                            {% if row.dk_consensus_line is not None %}Cons: {{ row.dk_consensus_line }} · {% endif %}
+                        <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">
+                            {% if row.fd_prop_line is not None %}
+                                <span title="FanDuel comparison line">FD: <strong>{{ row.fd_prop_line }}</strong></span> ·
+                            {% elif row.dk_consensus_line is not None %}
+                                <span title="Market consensus comparison line">FD/Cons: <strong>{{ row.dk_consensus_line }}</strong></span> ·
+                            {% endif %}
                             {% if row.dk_line_diff is not None %}
-                                Cushion: <strong style="color: {% if row.dk_line_diff > 0 %}#6ee7b7{% else %}#cbd5e1{% endif %};">{{ row.dk_line_diff|floatformat:1 }}</strong>
+                                <span title="Line cushion in stat units between DK and FD">Cushion: <strong style="color: {% if row.dk_line_diff > 0 %}#6ee7b7{% else %}#cbd5e1{% endif %};">{{ row.dk_line_diff|floatformat:1 }}</strong></span>
                             {% endif %}
                         </div>
                         {% if row.dk_edge_pct is not None %}
-                            <div style="font-size: 11.5px; font-weight: 800; color: #38bdf8; margin-top: 2px;">
+                            <div style="font-size: 12px; font-weight: 900; color: #38bdf8; margin-top: 2px;" title="Direct DraftKings vs FanDuel implied win-probability edge %">
                                 Edge: +{{ row.dk_edge_pct|floatformat:1 }}%
                             </div>
                         {% endif %}
                     {% else %}
-                        <span class="muted" style="font-size: 11.5px;">—</span>
+                        <div style="font-size: 11.5px; font-weight: 700; color: {% if row.effective_edge_pct > 0 %}#93c5fd{% else %}#64748b{% endif %};" title="Composite AI + Contrarian Pikkit implied edge">
+                            {% if row.effective_edge_pct > 0 %}Est. Edge: +{{ row.effective_edge_pct|floatformat:1 }}%{% else %}—{% endif %}
+                        </div>
                     {% endif %}
                 </td>
                 <td>
                     {% if row.pk_over_pct is not None %}
-                        <div style="font-size: 12px; font-weight: 700;">
+                        <div style="font-size: 12px; font-weight: 700;" title="Pikkit verified bet-slip split: Over % vs Under %">
                             <span style="color: #fbbf24;">O {{ row.pk_over_pct|floatformat:0 }}%</span>
                             <span style="color: #64748b;">/</span>
                             <span style="color: #34d399;">U {{ row.pk_under_pct|floatformat:0 }}%</span>
+                            {% if row.pk_over_odds or row.pk_under_odds %}
+                                <span style="font-size: 10.5px; color: #94a3b8; font-weight: 500;">(O {{ row.pk_over_odds|default:"—" }} / U {{ row.pk_under_odds|default:"—" }})</span>
+                            {% endif %}
                         </div>
                         <div class="pk-split-bar">
                             <div class="pk-split-over" style="width: {{ row.pk_over_pct|floatformat:0 }}%;"></div>
@@ -817,11 +941,20 @@
                         <div style="font-size: 11px; color: #94a3b8;">
                             {{ row.pk_total_picks|default:0 }} slips
                             {% if row.pk_crowd_delta is not None %}
-                                · <strong style="color: {% if row.pk_crowd_delta >= 20 %}#6ee7b7{% elif row.pk_crowd_delta <= -20 %}#fca5a5{% else %}#cbd5e1{% endif %};" title="Positive = Contrarian fade of Pikkit public majority">
-                                    Δ {{ row.pk_crowd_delta|floatformat:0 }}%
+                                · <strong style="color: {% if row.pk_crowd_delta >= 20 %}#6ee7b7{% elif row.pk_crowd_delta <= -20 %}#fca5a5{% else %}#cbd5e1{% endif %};" title="Contrarian Crowd Delta: Opposing Crowd % minus Picked Side %. Positive = Fading public majority.">
+                                    Δ {% if row.pk_crowd_delta > 0 %}+{% endif %}{{ row.pk_crowd_delta|floatformat:0 }}%
                                 </strong>
                             {% endif %}
                         </div>
+                        {% if row.golden_prop_ability %}
+                        <div style="font-size: 10.5px; color: #fde047; margin-top: 3px; line-height: 1.3;">
+                            🪙 Prop-ability: <strong>{{ row.golden_prop_ability.prob_pct }}%</strong>
+                            {% if row.golden_prop_ability.is_low_sample %}
+                                <span style="color: #cbd5e1;" title="100%-centered early-slip directional lean (<15 slips)">({{ row.golden_prop_ability.centered_100_pct }}% lean)</span>
+                            {% endif %}
+                            · <a href="/betsy/decision-tree/glossary/#prop-ability-ci" style="color: #7dd3fc; text-decoration: underline;" title="95% Beta-Binomial Confidence Interval ({{ row.golden_prop_ability.strength_label }})">CI: [{{ row.golden_prop_ability.ci_low }}%–{{ row.golden_prop_ability.ci_high }}%] (±{{ row.golden_prop_ability.ci_half }}%)</a>
+                        </div>
+                        {% endif %}
                     {% elif row.pk_total_picks %}
                         <span style="font-size: 11.5px; color: #94a3b8;">{{ row.pk_total_picks }} Pikkit slips</span>
                     {% else %}
@@ -854,7 +987,7 @@
                                     {{ row.button_text }}
                                 </a>
                             {% endif %}
-                            {% if row.mid %}
+                            {% if row.mid and row.mid < 900000000 %}
                                 <button type="button" class="run-ai-btn" onclick="runPropModels({{ row.mid }}, this)" title="Run OpenAI + Claude (50/50) with Pikkit &amp; DK telemetry">
                                     ⚡ {% if row.score_openai is not None and row.score_claude is not None %}Re-score{% else %}Run OAI+Claude{% endif %}
                                 </button>
@@ -865,7 +998,7 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="9" class="empty-state">No curated player props matched the selected filters. Click "💎 Sync DK Diffs &amp; Pikkit Splits" to scan live DraftKings &amp; Pikkit markets.</td>
+                <td colspan="9" class="empty-state">No player props matched the selected filters. Click "💎 Sync DK Diffs &amp; Pikkit Splits" to scan live DraftKings &amp; Pikkit markets.</td>
             </tr>
             {% endfor %}
         </tbody>

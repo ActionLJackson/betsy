@@ -1357,19 +1357,64 @@ def vsin_picks(request):
                 synced_keys.add(key)
         if synced_keys:
             updated_picks = {p.mid: p for p in VsinPick.objects.filter(mid__in=[r["mid"] for r in missing_scores if r.get("mid")])}
+            from .vsin import get_top3_r_models_for_sport_bet_type, extract_consensus_derivative_play, valid_score
             for r in all_rows:
                 mid = r.get("mid")
                 if mid in updated_picks:
                     p = updated_picks[mid]
                     r["providers"] = provider_rows(p)
-                    r["average_score"] = p.average_score
-                    r["average_score_label"] = score_label(p.average_score)
-                    if p.average_score is not None and r.get("button_text") == "Analyze →":
+                    top3_entries = get_top3_r_models_for_sport_bet_type(r.get("sport"), r.get("analysis_market") or "spread")
+                    top3_map = {mk: (idx + 1, rv) for idx, (mk, rv) in enumerate(top3_entries)}
+                    t3_scores = []
+                    for prov in r["providers"]:
+                        pk = (prov.get("key") or "").lower()
+                        sc = valid_score(prov.get("score"))
+                        if pk in top3_map:
+                            prov["is_top3_r"] = True
+                            prov["r_rank"] = top3_map[pk][0]
+                            prov["r_corr"] = f"{top3_map[pk][1]:+.3f}"
+                            if sc is not None:
+                                t3_scores.append(sc)
+                        else:
+                            prov["is_top3_r"] = False
+                    if t3_scores:
+                        r["average_score"] = round(sum(t3_scores) / len(t3_scores), 2)
+                    else:
+                        r["average_score"] = p.average_score
+                    r["average_score_label"] = score_label(r["average_score"], decimals=2)
+                    r["best_derivative"] = extract_consensus_derivative_play(r)
+                    r["has_better_derivative"] = bool(r["best_derivative"] and r["best_derivative"].get("is_better_than_game"))
+                    avg_sc = valid_score(r.get("average_score"))
+                    r["is_recommended_play"] = bool((avg_sc is not None and (avg_sc >= 6.80 or avg_sc <= 3.80)) or r["has_better_derivative"])
+                    if r["average_score"] is not None and r.get("button_text") == "Analyze →":
                         r["button_text"] = "View Analysis →"
 
-    # Collect available sport choices dynamically
-    available_sports = sorted(list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}))
+    # Full-game Side/Total/ML page excludes player props (which live on /betsy/props/)
+    all_rows = [r for r in all_rows if not r.get("is_prop")]
+
+    # Collect available sport choices and counts dynamically for Sport Tabs
+    sport_tab_counts = {}
+    for r in all_rows:
+        is_completed_row = (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}
+        if selected_tab == "active" and is_completed_row:
+            continue
+        if selected_tab == "completed" and not is_completed_row:
+            continue
+        if selected_date != "ALL" and r.get("event_date") != selected_date:
+            continue
+        sp = (r.get("sport") or "").upper()
+        if sp:
+            sport_tab_counts[sp] = sport_tab_counts.get(sp, 0) + 1
+    total_sport_tab_count = sum(sport_tab_counts.values())
+    preferred_sports_order = ["NBA", "NHL", "NFL", "CFB", "CBB", "MLB", "WNBA", "TEN", "SOC"]
+    available_sports = sorted(
+        list({r.get("sport", "").upper() for r in all_rows if r.get("sport")}),
+        key=lambda s: (preferred_sports_order.index(s) if s in preferred_sports_order else 99, s),
+    )
     sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+    sport_tabs = [{"code": "ALL", "label": "All Sports", "count": total_sport_tab_count}] + [
+        {"code": s, "label": s, "count": sport_tab_counts.get(s, 0)} for s in available_sports
+    ]
 
     # Build historical matrix for selected lookback range
     if days_int > 0:
@@ -1395,7 +1440,7 @@ def vsin_picks(request):
         historical_rows = [r for r in historical_rows if (r.get("sport") or "").upper() == selected_sport]
 
     selected_model = (request.GET.get("model") or "all").lower().strip()
-    historical_analysis = build_vsin_historical_analysis(historical_rows, selected_model=selected_model)
+    historical_analysis = build_vsin_historical_analysis(historical_rows, selected_model=selected_model) if is_admin else {}
 
     rows = list(all_rows)
 
@@ -1413,40 +1458,63 @@ def vsin_picks(request):
     elif selected_tab == "completed":
         rows = [r for r in rows if (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}]
 
-    # Sort rows
+    # Sort rows (keeping Recommended Plays above the dotted cutoff line on Active tab by default)
     if selected_sort == "date_asc":
         rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0))
     elif selected_sort == "match_time_asc":
-        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, r.get("mid") or 0))
+        rows.sort(key=lambda r: (0 if r.get("is_recommended_play") else 1, r.get("match_datetime") or datetime.max, r.get("mid") or 0))
     elif selected_sort == "match_time_desc":
         rows.sort(key=lambda r: (r.get("match_datetime") or datetime.min, r.get("mid") or 0), reverse=True)
     elif selected_sort == "sport_asc":
-        rows.sort(key=lambda r: (r.get("sport") or "", r.get("mid") or 0))
+        rows.sort(key=lambda r: (0 if r.get("is_recommended_play") else 1, r.get("sport") or "", -(r.get("average_score") or -1)))
     elif selected_sort == "score_desc":
-        rows.sort(key=lambda r: (r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
-    else:  # date_desc default
-        rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or 0), reverse=True)
+        rows.sort(key=lambda r: (1 if r.get("is_recommended_play") else 0, r.get("average_score") if r.get("average_score") is not None else -1), reverse=True)
+    else:  # date_desc default -> group recommended plays above dotted cutoff line on active tab
+        if selected_tab == "active":
+            rows.sort(
+                key=lambda r: (
+                    1 if r.get("is_recommended_play") else 0,
+                    r.get("average_score") if r.get("average_score") is not None else -1,
+                    r.get("created_at") or datetime.min,
+                    r.get("mid") or 0,
+                ),
+                reverse=True,
+            )
+        else:
+            rows.sort(key=lambda r: (r.get("created_at") or datetime.max if r.get("created_at") else datetime.min, r.get("mid") or 0), reverse=True)
 
     sort_choices = [
-        ("date_desc", "Date Added (Newest)"),
-        ("date_asc", "Date Added (Oldest)"),
+        ("date_desc", "Recommended First + Top-3 R Score"),
+        ("score_desc", "Top-3 R AI Score (High to Low)"),
         ("match_time_asc", "Match Time (Earliest First)"),
         ("match_time_desc", "Match Time (Latest First)"),
         ("sport_asc", "Sport (A-Z)"),
-        ("score_desc", "Avg Score (High to Low)"),
+        ("date_asc", "Date Added (Oldest)"),
     ]
 
     last_refreshed_info = get_last_refreshed_info()
     confidence_booster = compute_specialist_confidence_booster()
+    from .vsin import DERIVATIVE_BACKTEST_SUMMARY
 
-    for r in rows[:limit]:
+    display_rows = rows[:limit]
+    seen_non_rec = False
+    has_any_rec = any(r.get("is_recommended_play") for r in display_rows)
+    for r in display_rows:
         avg_val = r.get("average_score")
         r["is_sub_4_fade"] = bool(avg_val is not None and float(avg_val) < 4.0)
+        if has_any_rec and not r.get("is_recommended_play") and not seen_non_rec:
+            r["show_play_cutoff_before"] = True
+            seen_non_rec = True
+        else:
+            r["show_play_cutoff_before"] = False
 
     context = {
-        "rows": rows[:limit],
-        "summary": summarize_vsin_rows(rows[:limit], source_path),
+        "rows": display_rows,
+        "summary": summarize_vsin_rows(display_rows, source_path),
         "confidence_booster": confidence_booster,
+        "derivative_backtest": DERIVATIVE_BACKTEST_SUMMARY,
+        "is_admin": is_admin,
+        "sport_tabs": sport_tabs,
         "limit": limit,
         "limit_options": [50, 100, 200, 500],
         "selected_tab": selected_tab,
@@ -1561,15 +1629,18 @@ def props_board(request):
                 messages.error(request, f"Could not save submission: {post_exc}")
         return redirect("props_board")
 
-    selected_tab = (request.GET.get("tab") or "columns").lower().strip()
-    if selected_tab not in ("columns", "active", "completed", "pikkit_markets"):
-        selected_tab = "columns"
+    selected_tab = (request.GET.get("tab") or "active").lower().strip()
+    if selected_tab not in ("active", "completed", "pikkit_markets", "columns"):
+        selected_tab = "active"
 
     selected_source = (request.GET.get("source") or "ALL").lower().strip()
     selected_sport = (request.GET.get("sport") or "ALL").upper().strip()
     selected_direction = (request.GET.get("direction") or "ALL").upper().strip()
     selected_date = (request.GET.get("date") or "ALL").strip()
-    selected_sort = (request.GET.get("sort") or "score_50_50_desc").lower().strip()
+    selected_sort = (request.GET.get("sort") or "edge_desc").lower().strip()
+    selected_lookback = (request.GET.get("lookback") or "period").lower().strip()
+    if selected_lookback not in ("period", "7d", "14d", "30d", "90d"):
+        selected_lookback = "period"
     selected_game_id = (request.GET.get("game_id") or "").strip()
     try:
         game_id_int = int(selected_game_id) if selected_game_id else None
@@ -1582,7 +1653,9 @@ def props_board(request):
         limit = 150
 
     today = date.today()
-    date_choices = [("ALL", "All Dates")]
+    yesterday_iso = (today - timedelta(days=1)).isoformat()
+    today_iso = today.isoformat()
+    date_choices = [("ALL", "Today & Upcoming (or Yest+Today on Past Results)")]
     for offset in range(-7, 4):
         d = today + timedelta(days=offset)
         iso = d.isoformat()
@@ -1593,7 +1666,7 @@ def props_board(request):
     prop_md_rows = [r for r in markdown_rows if r.get("is_prop")]
     md_mids = [r.get("mid") for r in prop_md_rows if r.get("mid")]
 
-    cutoff_35d = timezone.now() - timedelta(days=35)
+    cutoff_95d = timezone.now() - timedelta(days=95)
     db_rows = []
     db_warning = ""
     try:
@@ -1601,7 +1674,7 @@ def props_board(request):
             Q(prop=True)
             | Q(mid__in=md_mids)
             | Q(expert_name__in=["DrChao", "DK Differential", "VSiN BOLT", "VSiN JOLT"])
-        ).filter(Q(created_at__gte=cutoff_35d) | Q(created_at__isnull=True)).order_by("-created_at", "-mid")[:2000]
+        ).filter(Q(created_at__gte=cutoff_95d) | Q(created_at__isnull=True)).order_by("-created_at", "-mid")[:3500]
         db_rows = list(qs)
     except DatabaseError as exc:
         db_warning = f"Prop table query warning: {exc}"
@@ -1610,6 +1683,34 @@ def props_board(request):
     for mr in prop_md_rows:
         if mr.get("sports_data_id"):
             all_sd_ids.add(mr["sports_data_id"])
+
+    # Also pull recent Pikkit + DK/FD prop markets so unlinked high-edge Pikkit/DK props appear directly on the Prop Picks page
+    unlinked_pm_rows = []
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, sports_data_id, sport, game_date, away_team, home_team, player_name,
+                       stat_type, line_value, over_picks, under_picks,
+                       COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) AS slips,
+                       over_pick_pct, over_odds_am, under_odds_am,
+                       dk_line, dk_over_odds_am, dk_under_odds_am, fd_line,
+                       dk_line_diff, dk_edge_pct, actual_stat, over_outcome,
+                       linked_mid, score_openai, score_claude, score_50_50, is_pregame
+                FROM sports.pikkit_prop_markets
+                WHERE COALESCE(game_date, created_at::timestamp) >= CURRENT_DATE - INTERVAL '92 days'
+                  AND (dk_edge_pct IS NOT NULL OR COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) >= 4)
+                ORDER BY COALESCE(dk_edge_pct, -99) DESC,
+                         COALESCE(paired_picks, market_total_picks, pop_pick_count, 0) DESC
+                LIMIT 600;
+                """
+            )
+            unlinked_pm_rows = cur.fetchall()
+            for pm in unlinked_pm_rows:
+                if pm[1] and pm[1] > 0:
+                    all_sd_ids.add(pm[1])
+    except Exception:
+        pass
 
     games_map = {}
     if all_sd_ids:
@@ -1620,6 +1721,11 @@ def props_board(request):
             "line_spread_dk", "line_total_dk", "line_moneyline_dk",
             "close_spread_pk", "close_total_pk", "close_ml_pk",
             "cover", "cover_t", "cover_ml",
+            "tickets_dk", "cash_dk", "tickets_circa", "cash_circa", "tickets_pk", "cash_pk",
+            "tickets_dk_ml", "cash_dk_ml", "tickets_circa_ml", "cash_circa_ml", "tickets_pk_ml", "cash_pk_ml",
+            "tickets_dk_t", "cash_dk_t", "tickets_circa_t", "cash_circa_t", "tickets_pk_t", "cash_pk_t",
+            "sharpmush_jc", "sharpmush_jc_ml", "sharpmush_jc_t",
+            "lm_spread_change_pk", "lm_total_change_pk", "lm_ml_change_pk",
         ]
         try:
             with connection.cursor() as cur:
@@ -1637,6 +1743,122 @@ def props_board(request):
         r for r in merged
         if r.get("is_prop") and not r.get("is_future") and (r.get("prop_source") or "vsin") in ALLOWED_PROP_SOURCES
     ]
+    existing_mids = {r.get("mid") for r in curated_props if r.get("mid")}
+    existing_player_keys = {
+        (
+            r.get("sports_data_id"),
+            (r.get("player_name") or "").strip().lower(),
+            (r.get("prop_stat_type") or "").strip().lower(),
+        )
+        for r in curated_props
+        if r.get("player_name")
+    }
+
+    # Enrich curated_props with FD line / Pikkit odds from unlinked_pm_rows when matching, and append unlinked high-edge Pikkit/DK markets
+    pm_by_mid = {pm[22]: pm for pm in unlinked_pm_rows if pm[22]}
+    pm_by_player = {}
+    for pm in unlinked_pm_rows:
+        p_key = (pm[1], (pm[6] or "").strip().lower(), (pm[7] or "").replace("_", " ").strip().lower())
+        if p_key not in pm_by_player:
+            pm_by_player[p_key] = pm
+
+    for r in curated_props:
+        pm_match = pm_by_mid.get(r.get("mid"))
+        if not pm_match and r.get("player_name"):
+            p_key = (
+                r.get("sports_data_id"),
+                (r.get("player_name") or "").strip().lower(),
+                (r.get("prop_stat_type") or "").replace("_", " ").strip().lower(),
+            )
+            pm_match = pm_by_player.get(p_key)
+        if pm_match:
+            if r.get("fd_prop_line") is None and pm_match[18] is not None:
+                r["fd_prop_line"] = float(pm_match[18])
+            if r.get("dk_prop_line") is None and pm_match[15] is not None:
+                r["dk_prop_line"] = float(pm_match[15])
+            if r.get("dk_line_diff") is None and pm_match[19] is not None:
+                r["dk_line_diff"] = float(pm_match[19])
+            if r.get("dk_edge_pct") is None and pm_match[20] is not None:
+                r["dk_edge_pct"] = float(pm_match[20])
+            if r.get("pk_over_odds") is None and pm_match[13] is not None:
+                r["pk_over_odds"] = pm_match[13]
+            if r.get("pk_under_odds") is None and pm_match[14] is not None:
+                r["pk_under_odds"] = pm_match[14]
+
+    for pm in unlinked_pm_rows:
+        pm_id, sd_id, sp, g_dt, aw_t, hm_t, pl_name, st_type, l_val, o_picks, u_picks, slips, o_pct, o_am, u_am, dk_l, dk_o_am, dk_u_am, fd_l, dk_diff, dk_edge, act_stat, o_out, l_mid, sc_oai, sc_cld, sc_50, is_pre = pm
+        if l_mid and l_mid in existing_mids:
+            continue
+        st_clean = (st_type or "").replace("_", " ").title()
+        p_key = (sd_id, (pl_name or "").strip().lower(), st_clean.lower())
+        if p_key in existing_player_keys:
+            continue
+        o_pct_f = float(o_pct) if o_pct is not None else None
+        u_pct_f = round(100.0 - o_pct_f, 1) if o_pct_f is not None else None
+        # Determine direction: if dk_line_diff < 0 or public heavily on Over (>=65%), lean UNDER; else if dk_line_diff > 0 or Under heavy, determine best edge side
+        if dk_diff is not None and float(dk_diff) != 0:
+            # In pikkit_prop_markets, dk_line > fd_line favors UNDER on DK; dk_line < fd_line favors OVER on DK
+            p_dir = "UNDER" if (dk_l is not None and fd_l is not None and float(dk_l) >= float(fd_l)) else "OVER"
+        elif o_pct_f is not None:
+            p_dir = "UNDER" if o_pct_f >= 58.0 else ("OVER" if o_pct_f <= 42.0 else "UNDER")
+        else:
+            p_dir = "UNDER"
+        c_delta = None
+        if o_pct_f is not None:
+            my_crowd = u_pct_f if p_dir == "UNDER" else o_pct_f
+            opp_crowd = o_pct_f if p_dir == "UNDER" else u_pct_f
+            c_delta = round(opp_crowd - my_crowd, 1)
+        ev_date = g_dt.strftime("%Y-%m-%d") if hasattr(g_dt, "strftime") else today_iso
+        ev_time = g_dt.strftime("%I:%M %p ET").lstrip("0") if hasattr(g_dt, "strftime") else ""
+        res_lbl = ""
+        res_cls = ""
+        if o_out in (0, 1):
+            won = (o_out == 0 and p_dir == "UNDER") or (o_out == 1 and p_dir == "OVER")
+            res_lbl = "WIN" if won else "LOSS"
+            res_cls = "pill-win" if won else "pill-loss"
+        disp_line = dk_l if dk_l is not None else l_val
+        disp_odds = (dk_u_am if p_dir == "UNDER" else dk_o_am) or (u_am if p_dir == "UNDER" else o_am) or ""
+        odds_str = f" ({disp_odds:+d})" if isinstance(disp_odds, int) else (f" ({disp_odds})" if disp_odds else "")
+        pick_txt = f"{pl_name} {p_dir} {disp_line} {st_clean}{odds_str}"
+        existing_player_keys.add(p_key)
+        curated_props.append({
+            "mid": l_mid or (900000000 + int(pm_id)),
+            "sports_data_id": sd_id,
+            "sport": (sp or "PROP").upper(),
+            "event_date": ev_date,
+            "event_time": ev_time,
+            "match_datetime": g_dt if hasattr(g_dt, "strftime") else None,
+            "matchup_label": f"{aw_t} @ {hm_t}" if (aw_t and hm_t) else "",
+            "expert_name": "DK vs FD Market Edge" if (dk_edge and float(dk_edge) >= 3.5) else "Pikkit Crowd Split",
+            "prop_source": "dk_diff" if (dk_edge and float(dk_edge) >= 3.5) else "pikkit_fade",
+            "is_prop": True,
+            "player_name": pl_name,
+            "prop_stat_type": st_clean,
+            "prop_direction": p_dir,
+            "prop_line": disp_line,
+            "clean_pick_text": pick_txt,
+            "pick_text": pick_txt,
+            "pk_over_pct": o_pct_f,
+            "pk_under_pct": u_pct_f,
+            "pk_total_picks": int(slips or 0),
+            "pk_over_picks": o_picks,
+            "pk_under_picks": u_picks,
+            "pk_over_odds": o_am,
+            "pk_under_odds": u_am,
+            "pk_crowd_delta": c_delta,
+            "dk_prop_line": float(dk_l) if dk_l is not None else None,
+            "fd_prop_line": float(fd_l) if fd_l is not None else (float(l_val) if l_val is not None else None),
+            "dk_prop_odds": disp_odds,
+            "dk_line_diff": abs(float(dk_diff)) if dk_diff is not None else None,
+            "dk_edge_pct": float(dk_edge) if dk_edge is not None else None,
+            "score_openai": float(sc_oai) if sc_oai is not None else None,
+            "score_claude": float(sc_cld) if sc_cld is not None else None,
+            "score_50_50": float(sc_50) if sc_50 is not None else None,
+            "result_label": res_lbl,
+            "result_class": res_cls,
+            "result_display": f"{res_lbl} (Actual: {act_stat:g})" if (res_lbl and act_stat is not None) else res_lbl,
+            "created_at": g_dt if hasattr(g_dt, "strftime") else timezone.now(),
+        })
 
     def _build_board_context_link(sd_id, gm_dict=None, fallback_date=None, fallback_sport=None):
         if not sd_id:
@@ -1654,7 +1876,171 @@ def props_board(request):
         lbl = f"{gm.get('away_team')} @ {gm.get('home_team')}" if gm.get("away_team") and gm.get("home_team") else f"Game #{sd_id}"
         return url, lbl
 
-    # Decorate rows with display badges, sports.data context links & OpenAI/Claude labels
+    def _evaluate_prop_stars_align(prop_row, gm):
+        """
+        Evaluates the 'proppawinnanaego' All Stars Align rules:
+        Checks if a prop with positive edge aligns with the full-game sharp directionality
+        toward the Spread (or ML when spread is small) and Game Total, accounting for
+        direct vs inverse total correlations (e.g., NHL SOG inverse total correlation,
+        NBA Rebounds inverse total correlation: more missed shots = more rebounds,
+        NBA Points/Assists direct correlation: more points = more assists).
+        """
+        if not gm:
+            return False, "", ""
+        sp = (prop_row.get("sport") or gm.get("sport") or "").upper()
+        p_dir = (prop_row.get("prop_direction") or "").upper()
+        if p_dir not in ("OVER", "UNDER"):
+            pt_l = (prop_row.get("clean_pick_text") or prop_row.get("pick_text") or "").lower()
+            p_dir = "UNDER" if "under" in pt_l else ("OVER" if "over" in pt_l else "")
+        if not p_dir:
+            return False, "", ""
+
+        stat_raw = f"{prop_row.get('prop_stat_type') or ''} {prop_row.get('clean_pick_text') or prop_row.get('pick_text') or ''}".lower()
+
+        # 1. Determine game-level sharp Total direction (OVER vs UNDER)
+        # Note: cash_dk_t / tickets_dk_t / cash_circa_t / cash_pk_t are Over %
+        tot_gaps = []
+        for c_col, t_col in (("cash_circa_t", "tickets_circa_t"), ("cash_dk_t", "tickets_dk_t"), ("cash_pk_t", "tickets_pk_t")):
+            c_v, t_v = gm.get(c_col), gm.get(t_col)
+            if c_v is not None and t_v is not None:
+                try:
+                    tot_gaps.append(float(c_v) - float(t_v))
+                except Exception:
+                    pass
+        if gm.get("sharpmush_jc_t") is not None:
+            try:
+                tot_gaps.append(float(gm["sharpmush_jc_t"]) * 0.5)
+            except Exception:
+                pass
+        if gm.get("lm_total_change_pk") is not None:
+            try:
+                tot_gaps.append(float(gm["lm_total_change_pk"]) * 0.4)
+            except Exception:
+                pass
+        tot_signal = sum(tot_gaps) if tot_gaps else 0.0
+        sharp_total_dir = "OVER" if tot_signal >= 4.0 else ("UNDER" if tot_signal <= -4.0 else "")
+
+        # 2. Determine game-level sharp Side/ML direction (HOME vs AWAY)
+        # Use ML when spread is small (<= 3.0) or in NHL/MLB
+        sp_line = gm.get("line_spread_dk")
+        use_ml = (sp in ("NHL", "MLB")) or (sp_line is not None and abs(float(sp_line)) <= 3.0)
+        side_gaps = []
+        # In sports.data, dk/circa/pk cash & tickets are HOME % (positive gap = HOME sharp, negative = AWAY sharp)
+        pairs = [("cash_circa", "tickets_circa"), ("cash_dk", "tickets_dk"), ("cash_pk", "tickets_pk")]
+        if use_ml:
+            pairs = [("cash_circa_ml", "tickets_circa_ml"), ("cash_dk_ml", "tickets_dk_ml"), ("cash_pk_ml", "tickets_pk_ml")] + pairs
+        for c_col, t_col in pairs:
+            c_v, t_v = gm.get(c_col), gm.get(t_col)
+            if c_v is not None and t_v is not None:
+                try:
+                    side_gaps.append(float(c_v) - float(t_v))
+                except Exception:
+                    pass
+        side_signal = sum(side_gaps) if side_gaps else 0.0
+        sharp_side_team = ""
+        fade_side_team = ""
+        if side_signal >= 5.0:
+            sharp_side_team = gm.get("home_team") or "Home"
+            fade_side_team = gm.get("away_team") or "Away"
+        elif side_signal <= -5.0:
+            sharp_side_team = gm.get("away_team") or "Away"
+            fade_side_team = gm.get("home_team") or "Home"
+
+        # Require at least one clear game-level sharp signal
+        if not sharp_total_dir and not sharp_side_team:
+            return False, "", ""
+
+        reasons = []
+        aligned = False
+
+        # Rule A: NHL Shots on Goal (SOG) — Inverse correlation with high-scoring totals / blowout scripts
+        if sp == "NHL" and any(w in stat_raw for w in ("sog", "shots on goal", "shots")):
+            if p_dir == "OVER" and (sharp_total_dir == "UNDER" or (sharp_side_team and use_ml)):
+                aligned = True
+                if sharp_total_dir == "UNDER":
+                    reasons.append(f"NHL SOG OVER inversely aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap: tight/low-scoring grinds generate higher perimeter shot volume)")
+                if sharp_side_team:
+                    reasons.append(f"Sharp ML/Puckline backing on {sharp_side_team} ({side_signal:+.0f}% gap)")
+            elif p_dir == "UNDER" and (sharp_total_dir == "OVER" or fade_side_team):
+                aligned = True
+                if sharp_total_dir == "OVER":
+                    reasons.append(f"NHL SOG UNDER inversely aligns with Sharp Game Total OVER ({tot_signal:+.0f}% gap: high shooting-% / blowout scripts suppress shot volume)")
+                if fade_side_team:
+                    reasons.append(f"Sharp fade against {fade_side_team}")
+
+        # Rule B: Basketball Rebounds (NBA/CBB/WNBA) — Inverse correlation with Game Total (More missed shots = More rebounds)
+        elif sp in ("NBA", "CBB", "WNBA") and any(w in stat_raw for w in ("rebound", " reb", "[reb")):
+            if p_dir == "OVER" and sharp_total_dir == "UNDER":
+                aligned = True
+                reasons.append(f"Rebounds OVER inversely aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap: More Missed Shots = More Rebound Opportunities)")
+            elif p_dir == "UNDER" and sharp_total_dir == "OVER":
+                aligned = True
+                reasons.append(f"Rebounds UNDER inversely aligns with Sharp Game Total OVER ({tot_signal:+.0f}% gap: High Shooting Efficiency = Fewer Missed Shots)")
+
+        # Rule C: Basketball Points, Assists, 3PM, PA/PRA — Direct correlation with Game Total & Spread/ML (More points = More assists)
+        elif sp in ("NBA", "CBB", "WNBA") and any(w in stat_raw for w in ("point", "assist", "pts", "ast", "3-point", "3pt", "threes", "p+a", "pra")):
+            if p_dir == "OVER" and sharp_total_dir == "OVER":
+                aligned = True
+                reasons.append(f"Points/Assists OVER aligns with Sharp Game Total OVER ({tot_signal:+.0f}% gap: More Points = More Assists & Pace)")
+                if sharp_side_team:
+                    reasons.append(f"Sharp {'ML' if use_ml else 'Spread'} backing on {sharp_side_team}")
+            elif p_dir == "UNDER" and sharp_total_dir == "UNDER":
+                aligned = True
+                reasons.append(f"Points/Assists UNDER aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap: Suppressed Scoring & Assist Volume)")
+                if fade_side_team:
+                    reasons.append(f"Sharp {'ML' if use_ml else 'Spread'} fade against {fade_side_team}")
+
+        # Rule D: NFL / CFB Rushing vs Passing Game-Script Correlations
+        elif sp in ("NFL", "CFB"):
+            if any(w in stat_raw for w in ("rush", "carries", "rushing")):
+                if p_dir == "OVER" and sharp_side_team:
+                    aligned = True
+                    reasons.append(f"Rushing OVER aligns with positive clock-killing game script ({sharp_side_team} Sharp {'ML' if use_ml else 'Spread'} lean)")
+                elif p_dir == "UNDER" and fade_side_team:
+                    aligned = True
+                    reasons.append(f"Rushing UNDER aligns with trailing pass-heavy script ({fade_side_team} Sharp Fade)")
+            elif any(w in stat_raw for w in ("pass", "rec", "reception", "completions")):
+                if p_dir == "OVER" and (sharp_total_dir == "OVER" or fade_side_team):
+                    aligned = True
+                    reasons.append(f"Passing/Receiving OVER aligns with Shootout / Trailing Pass Volume script (Total {sharp_total_dir or 'Neutral'})")
+                elif p_dir == "UNDER" and sharp_total_dir == "UNDER":
+                    aligned = True
+                    reasons.append(f"Passing/Receiving UNDER aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap)")
+
+        # Rule E: MLB Strikeouts / Outs vs Hitters
+        elif sp == "MLB":
+            if any(w in stat_raw for w in ("strikeout", "outs", "earned run")):
+                want_under_tot = (p_dir == "OVER" and "earned run" not in stat_raw) or (p_dir == "UNDER" and "earned run" in stat_raw)
+                if want_under_tot and sharp_total_dir == "UNDER":
+                    aligned = True
+                    reasons.append(f"Pitcher dominance prop aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap)")
+            else:
+                if p_dir == "OVER" and sharp_total_dir == "OVER":
+                    aligned = True
+                    reasons.append(f"Hitter OVER aligns with Sharp Game Total OVER ({tot_signal:+.0f}% gap)")
+                elif p_dir == "UNDER" and sharp_total_dir == "UNDER":
+                    aligned = True
+                    reasons.append(f"Hitter UNDER aligns with Sharp Game Total UNDER ({tot_signal:+.0f}% gap)")
+
+        # General fallback if not matched above
+        if not aligned and sharp_total_dir:
+            if p_dir == sharp_total_dir:
+                aligned = True
+                reasons.append(f"Prop {p_dir} aligns with Sharp Game Total {sharp_total_dir} ({tot_signal:+.0f}% gap)")
+
+        if not aligned:
+            return False, "", ""
+
+        short_lbl = "🌟 ALL STARS ALIGN"
+        full_reason = "🌟 All Stars Align (proppawinnanaego): " + " + ".join(reasons)
+        return True, short_lbl, full_reason
+
+    try:
+        from pikkit_props_store import compute_golden_prop_ability
+    except Exception:
+        compute_golden_prop_ability = None
+
+    # Decorate rows with display badges, sports.data context links, OpenAI/Claude labels, Edge %, Golden status & Star alignment
     for r in curated_props:
         src = r.get("prop_source") or "vsin"
         exp_low = (r.get("expert_name") or "").lower()
@@ -1679,27 +2065,74 @@ def props_board(request):
             r["source_badge_class"] = "src-vsin"
 
         sd_id = r.get("sports_data_id")
-        ctx_url, ctx_lbl = _build_board_context_link(sd_id, fallback_date=r.get("event_date"), fallback_sport=r.get("sport"))
+        gm_ctx = games_map.get(sd_id) if sd_id else None
+        ctx_url, ctx_lbl = _build_board_context_link(sd_id, gm_dict=gm_ctx, fallback_date=r.get("event_date"), fallback_sport=r.get("sport"))
         r["board_context_url"] = ctx_url
         r["board_context_label"] = ctx_lbl
 
-        r["openai_label"] = score_label(r.get("score_openai"))
-        r["claude_label"] = score_label(r.get("score_claude"))
-        r["score_50_50_label"] = score_label(r.get("score_50_50"))
+        r["openai_label"] = score_label(r.get("score_openai"), decimals=2)
+        r["claude_label"] = score_label(r.get("score_claude"), decimals=2)
+        r["score_50_50_label"] = score_label(r.get("score_50_50"), decimals=2)
         s50 = r.get("score_50_50")
         s_oai = r.get("score_openai")
         p_dir = (r.get("prop_direction") or "").upper()
         c_delta = r.get("pk_crowd_delta")
+        dk_edge = r.get("dk_edge_pct")
+
+        # Compute composite effective_edge_pct so every prop can be sorted from highest edge to lowest edge
+        if dk_edge is not None:
+            eff_edge = float(dk_edge)
+            if s50 is not None and float(s50) >= 7.0:
+                eff_edge += (float(s50) - 6.5) * 1.2
+            if c_delta is not None and float(c_delta) >= 20.0:
+                eff_edge += float(c_delta) * 0.04
+        else:
+            eff_edge = 0.0
+            if s50 is not None:
+                eff_edge += (float(s50) - 5.0) * 2.2
+            if c_delta is not None:
+                eff_edge += float(c_delta) * 0.06
+        r["effective_edge_pct"] = round(eff_edge, 1)
+
+        # Compute Golden Prop-ability & CI: when Pikkit slips > 0
+        slips_cnt = int(r.get("pk_total_picks") or 0)
+        if compute_golden_prop_ability and slips_cnt > 0 and r.get("pk_over_pct") is not None:
+            try:
+                gp_info = compute_golden_prop_ability(
+                    direction=p_dir or "UNDER",
+                    over_pct=float(r["pk_over_pct"]),
+                    slips=slips_cnt,
+                    over_odds=r.get("pk_over_odds"),
+                    under_odds=r.get("pk_under_odds"),
+                    ai_50_50=float(s50) if s50 is not None else None,
+                    game_dt=gm_ctx.get("date") if gm_ctx else r.get("match_datetime"),
+                )
+                r["golden_prop_ability"] = gp_info
+            except Exception:
+                r["golden_prop_ability"] = None
+        else:
+            r["golden_prop_ability"] = None
+
         r["is_goldmine_sniper"] = bool(
-            s50 is not None
-            and (
-                (p_dir == "UNDER" and (float(s50) >= 7.4 or (float(s50) >= 7.0 and c_delta is not None and float(c_delta) >= 44.0)))
-                or (p_dir == "OVER" and s_oai is not None and float(s_oai) >= 7.5 and float(s50) >= 7.2 and c_delta is not None and float(c_delta) >= 10.0)
-                or (float(s50) >= 7.2 and (r.get("dk_edge_pct") or 0) >= 6.0)
-            )
+            (s50 is not None and (
+                (p_dir == "UNDER" and (float(s50) >= 7.2 or (float(s50) >= 6.9 and c_delta is not None and float(c_delta) >= 36.0)))
+                or (p_dir == "OVER" and s_oai is not None and float(s_oai) >= 7.4 and float(s50) >= 7.1 and c_delta is not None and float(c_delta) >= 10.0)
+                or (float(s50) >= 7.0 and (dk_edge or 0) >= 5.0)
+            ))
+            or (dk_edge is not None and float(dk_edge) >= 6.5 and (c_delta is None or float(c_delta) >= 0))
+            or (r.get("golden_prop_ability") and r["golden_prop_ability"].get("prob_pct", 0) >= 68)
         )
 
-    # Compute 30-day KPI metrics across curated_props
+        # Evaluate Star Icon ("All Stars Align" / proppawinnanaego game-script correlation)
+        if r["is_goldmine_sniper"] or r["effective_edge_pct"] >= 3.5 or (s50 is not None and float(s50) >= 6.8):
+            st_align, st_lbl, st_reason = _evaluate_prop_stars_align(r, gm_ctx)
+        else:
+            st_align, st_lbl, st_reason = False, "", ""
+        r["stars_align"] = st_align
+        r["stars_align_label"] = st_lbl
+        r["stars_align_reason"] = st_reason
+
+    # Compute KPI metrics & Past Results Lookback Windows (Period, 7d, 14d, 30d, 90d)
     active_all = [r for r in curated_props if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
     settled_all = [r for r in curated_props if (r.get("result_label") or "").upper() in {"WIN", "LOSS"}]
 
@@ -1709,14 +2142,45 @@ def props_board(request):
         tot = w + l
         pct = f"{(100.0 * w / tot):.1f}%" if tot > 0 else "—"
         units = round(w * 0.909 - l * 1.0, 2)
-        return {"w": w, "l": l, "total": tot, "record": f"{w}-{l}", "win_pct": pct, "units": f"{units:+.2f}u"}
+        return {"w": w, "l": l, "total": tot, "record": f"{w}-{l}", "win_pct": pct, "units": f"{units:+.2f}u", "is_pos": units >= 0}
 
-    settled_5050_high = [r for r in settled_all if r.get("score_50_50") is not None and float(r["score_50_50"]) >= 7.0]
+    settled_sport_pool = [
+        r for r in settled_all
+        if selected_sport == "ALL" or (r.get("sport") or "").upper() == selected_sport
+    ]
+
+    def _in_days_window(r, n_days):
+        cutoff_iso = (today - timedelta(days=n_days)).isoformat()
+        ev_d = r.get("event_date") or ""
+        if len(ev_d) >= 10:
+            return ev_d[:10] >= cutoff_iso
+        cat = r.get("created_at")
+        if hasattr(cat, "date"):
+            return cat.date().isoformat() >= cutoff_iso
+        return False
+
+    if selected_date != "ALL":
+        period_pool = [r for r in settled_sport_pool if r.get("event_date") == selected_date]
+        period_label = f"Date ({selected_date})"
+    else:
+        period_pool = [r for r in settled_sport_pool if r.get("event_date") in {today_iso, yesterday_iso}]
+        period_label = f"Yesterday + Today ({yesterday_iso} – {today_iso})"
+
+    past_lookback = {
+        "period_label": period_label,
+        "period": _wl_stats(period_pool),
+        "d7": _wl_stats([r for r in settled_sport_pool if _in_days_window(r, 7)]),
+        "d14": _wl_stats([r for r in settled_sport_pool if _in_days_window(r, 14)]),
+        "d30": _wl_stats([r for r in settled_sport_pool if _in_days_window(r, 30)]),
+        "d90": _wl_stats([r for r in settled_sport_pool if _in_days_window(r, 90)]),
+    }
+
+    settled_5050_high = [r for r in settled_sport_pool if r.get("score_50_50") is not None and float(r["score_50_50"]) >= 7.0]
     settled_5050_unders = [
         r for r in settled_5050_high if (r.get("prop_direction") or "").upper() == "UNDER"
     ]
-    settled_oai_high = [r for r in settled_all if r.get("score_openai") is not None and float(r["score_openai"]) >= 7.0]
-    settled_cld_high = [r for r in settled_all if r.get("score_claude") is not None and float(r["score_claude"]) >= 7.0]
+    settled_oai_high = [r for r in settled_sport_pool if r.get("score_openai") is not None and float(r["score_openai"]) >= 7.0]
+    settled_cld_high = [r for r in settled_sport_pool if r.get("score_claude") is not None and float(r["score_claude"]) >= 7.0]
 
     kpi = {
         "active_total": len(active_all),
@@ -1724,14 +2188,36 @@ def props_board(request):
         "active_dk": sum(1 for r in active_all if r.get("prop_source") in ("dk_diff", "pikkit_fade")),
         "active_vsin": sum(1 for r in active_all if r.get("prop_source") in ("vsin", "jd")),
         "active_snipers": sum(1 for r in active_all if r.get("is_goldmine_sniper")),
+        "active_stars": sum(1 for r in active_all if r.get("stars_align")),
         "s50_all": _wl_stats(settled_5050_high),
         "s50_unders": _wl_stats(settled_5050_unders),
         "oai_high": _wl_stats(settled_oai_high),
         "cld_high": _wl_stats(settled_cld_high),
     }
 
-    available_sports = sorted(list({(r.get("sport") or "").upper() for r in curated_props if r.get("sport")}))
+    # Build Sport Tabs with counts for the current mini-tab (active vs completed)
+    preferred_sports_order = ["NBA", "NHL", "NFL", "CFB", "CBB", "MLB", "WNBA"]
+    available_sports = sorted(
+        list({(r.get("sport") or "").upper() for r in curated_props if r.get("sport")} | set(preferred_sports_order)),
+        key=lambda s: (preferred_sports_order.index(s) if s in preferred_sports_order else 99, s),
+    )
     sport_choices = [("ALL", "All Sports")] + [(s, s) for s in available_sports]
+
+    sport_counts = {}
+    for r in curated_props:
+        is_comp = (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}
+        if selected_tab == "active" and is_comp:
+            continue
+        if selected_tab == "completed" and not is_comp:
+            continue
+        sp = (r.get("sport") or "").upper()
+        if sp:
+            sport_counts[sp] = sport_counts.get(sp, 0) + 1
+    sport_tabs = [{"code": "ALL", "label": "All Sports", "count": sum(sport_counts.values())}] + [
+        {"code": s, "label": s, "count": sport_counts.get(s, 0)}
+        for s in available_sports
+        if sport_counts.get(s, 0) > 0 or s in preferred_sports_order[:5]
+    ]
 
     # Filter curated_props for display
     rows = list(curated_props)
@@ -1748,36 +2234,58 @@ def props_board(request):
         rows = [r for r in rows if (r.get("sport") or "").upper() == selected_sport]
     if selected_direction in ("OVER", "UNDER"):
         rows = [r for r in rows if (r.get("prop_direction") or "").upper() == selected_direction]
-    if selected_date != "ALL":
-        rows = [r for r in rows if r.get("event_date") == selected_date]
 
     if selected_tab == "active":
         rows = [r for r in rows if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
+        if selected_date != "ALL":
+            rows = [r for r in rows if r.get("event_date") == selected_date]
     elif selected_tab == "completed":
         rows = [r for r in rows if (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}]
+        if selected_lookback in ("7d", "14d", "30d", "90d"):
+            n_d = int(selected_lookback.replace("d", ""))
+            rows = [r for r in rows if _in_days_window(r, n_d)]
+        elif selected_date != "ALL":
+            rows = [r for r in rows if r.get("event_date") == selected_date]
+        else:
+            # Default Past Results date period: Yesterday + Today's finalized props (falling back to 7d if empty)
+            period_rows = [r for r in rows if r.get("event_date") in {today_iso, yesterday_iso}]
+            rows = period_rows if period_rows else [r for r in rows if _in_days_window(r, 7)]
 
+    # Sort rows (default: Highest Edge to Lowest Edge, with Golden Props grouped above the dotted separator line)
     if selected_sort == "openai_desc":
-        rows.sort(key=lambda r: (r.get("score_openai") if r.get("score_openai") is not None else -1, r.get("score_50_50") or -1), reverse=True)
+        rows.sort(key=lambda r: (1 if r.get("is_goldmine_sniper") else 0, r.get("score_openai") if r.get("score_openai") is not None else -1, r.get("effective_edge_pct") or -99), reverse=True)
     elif selected_sort == "claude_desc":
-        rows.sort(key=lambda r: (r.get("score_claude") if r.get("score_claude") is not None else -1, r.get("score_50_50") or -1), reverse=True)
-    elif selected_sort == "dk_edge_desc":
-        rows.sort(key=lambda r: (r.get("dk_edge_pct") if r.get("dk_edge_pct") is not None else -99, r.get("dk_line_diff") or -99), reverse=True)
+        rows.sort(key=lambda r: (1 if r.get("is_goldmine_sniper") else 0, r.get("score_claude") if r.get("score_claude") is not None else -1, r.get("effective_edge_pct") or -99), reverse=True)
+    elif selected_sort == "score_50_50_desc":
+        rows.sort(key=lambda r: (1 if r.get("is_goldmine_sniper") else 0, r.get("score_50_50") if r.get("score_50_50") is not None else -1, r.get("effective_edge_pct") or -99), reverse=True)
     elif selected_sort == "crowd_delta_desc":
-        rows.sort(key=lambda r: (r.get("pk_crowd_delta") if r.get("pk_crowd_delta") is not None else -999, r.get("pk_total_picks") or 0), reverse=True)
+        rows.sort(key=lambda r: (1 if r.get("is_goldmine_sniper") else 0, r.get("pk_crowd_delta") if r.get("pk_crowd_delta") is not None else -999, r.get("pk_total_picks") or 0), reverse=True)
     elif selected_sort == "match_time_asc":
-        rows.sort(key=lambda r: (r.get("match_datetime") or datetime.max, -(r.get("score_50_50") or -1)))
+        rows.sort(key=lambda r: (0 if r.get("is_goldmine_sniper") else 1, r.get("match_datetime") or datetime.max, -(r.get("effective_edge_pct") or -99)))
     elif selected_sort == "date_desc":
         rows.sort(key=lambda r: (r.get("created_at") or datetime.min, r.get("mid") or 0), reverse=True)
-    else:  # score_50_50_desc default
+    else:  # edge_desc / dk_edge_desc default: Highest Edge to Lowest Edge, Golden Props on top
         rows.sort(
             key=lambda r: (
+                1 if r.get("is_goldmine_sniper") else 0,
+                1 if r.get("stars_align") else 0,
+                r.get("dk_edge_pct") if r.get("dk_edge_pct") is not None else r.get("effective_edge_pct", -99),
+                r.get("effective_edge_pct", -99),
                 r.get("score_50_50") if r.get("score_50_50") is not None else -1,
-                r.get("dk_edge_pct") if r.get("dk_edge_pct") is not None else -99,
                 r.get("pk_crowd_delta") if r.get("pk_crowd_delta") is not None else -999,
-                r.get("mid") or 0,
             ),
             reverse=True,
         )
+
+    # Mark the dotted Golden Props threshold separator line before the first non-Golden prop
+    seen_non_golden = False
+    has_any_golden = any(r.get("is_goldmine_sniper") for r in rows[:limit])
+    for r in rows[:limit]:
+        if has_any_golden and not r.get("is_goldmine_sniper") and not seen_non_golden:
+            r["show_golden_cutoff_before"] = True
+            seen_non_golden = True
+        else:
+            r["show_golden_cutoff_before"] = False
 
     # Raw Pikkit & DK Prop Markets explorer rows when selected_tab == 'pikkit_markets'
     pikkit_market_rows = []
@@ -1851,18 +2359,18 @@ def props_board(request):
             db_warning = f"Pikkit prop markets query warning: {pm_exc}"
 
     sort_choices = [
+        ("edge_desc", "💎 Highest Edge → Lowest Edge (Golden Top)"),
         ("score_50_50_desc", "⭐ 50/50 OpenAI+Claude (High → Low)"),
         ("openai_desc", "🟢 OpenAI Score (High → Low)"),
         ("claude_desc", "🟣 Claude Score (High → Low)"),
-        ("dk_edge_desc", "💎 DK Differential Edge % (High → Low)"),
         ("crowd_delta_desc", "🔥 Contrarian Pikkit Crowd Delta (High → Low)"),
         ("match_time_asc", "🕒 Match Time (Earliest First)"),
         ("date_desc", "🆕 Recently Added"),
     ]
     source_choices = [
-        ("ALL", "All Curated Sources (VSiN + Chao + DK Diff)"),
+        ("ALL", "All Sources (Pikkit + DK/FD Edge + Chao + VSiN)"),
+        ("dk_diff", "💎 Pikkit & DK vs FD Market Edge"),
         ("chao", "🩺 Dr. Chao Injury Props"),
-        ("dk_diff", "💎 DK High-Differential Props"),
         ("vsin", "⚡ VSiN & J.D. Capper Props"),
     ]
 
@@ -2318,6 +2826,9 @@ def props_board(request):
         "today_games_list": today_games_list,
         "pikkit_market_rows": pikkit_market_rows,
         "kpi": kpi,
+        "sport_tabs": sport_tabs,
+        "past_lookback": past_lookback,
+        "selected_lookback": selected_lookback,
         "selected_tab": selected_tab,
         "selected_source": selected_source,
         "source_choices": source_choices,
