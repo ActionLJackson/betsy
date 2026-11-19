@@ -732,7 +732,7 @@
         <input type="hidden" name="sort" id="board-sort-input" value="{{ selected_sort }}">
         {% if is_historical %}
             <input type="hidden" name="days" id="board-days-input" value="{{ selected_days }}">
-        {% else %}
+        {% elif not is_live_board %}
             <input type="hidden" name="date" id="board-date-input" value="{{ selected_date }}">
         {% endif %}
 
@@ -806,6 +806,7 @@
 
             <!-- ROW 2: Slates, Icon-Based Sorting & Refinements Toolbar -->
             <div class="deck-row deck-controls-row">
+                {% if not is_live_board %}
                 <!-- Date Slates -->
                 <div class="date-pill-group" role="tablist" aria-label="Select Date Slate">
                     {% for pill in date_quick_pills %}
@@ -835,6 +836,7 @@
                         </select>
                     </div>
                 </div>
+                {% endif %}
 
                 <!-- Sort Pills -->
                 <div class="sort-pill-group" role="tablist" aria-label="Sort Games">
