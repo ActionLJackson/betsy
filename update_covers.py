@@ -1526,6 +1526,13 @@ def scrape_covers_consensus_splits(
     """
     now_ny = dt.datetime.now(NY_TZ)
     ref_year = now_ny.year
+    ref_date: Optional[dt.date] = None
+    if date_suffix:
+        try:
+            ref_date = dt.date.fromisoformat(str(date_suffix).strip()[:10])
+            ref_year = ref_date.year
+        except ValueError:
+            pass
     sfx = f"/{date_suffix}" if date_suffix else ""
 
     # Keyed by sports.data.id -> merged consensus dict
@@ -1543,7 +1550,12 @@ def scrape_covers_consensus_splits(
         ]
 
         for url, is_totals, is_top10 in endpoints:
-            parsed_rows = _fetch_consensus_table_rows(url, is_totals=is_totals, ref_year=ref_year)
+            parsed_rows = _fetch_consensus_table_rows(
+                url,
+                is_totals=is_totals,
+                ref_year=ref_year,
+                ref_date=ref_date,
+            )
             for item in parsed_rows:
                 a_nick = item["away_alt"].split()[-1] if item["away_alt"] else ""
                 h_nick = item["home_alt"].split()[-1] if item["home_alt"] else ""
