@@ -1387,7 +1387,7 @@ def estimate_golden_prop_ability(
         "ci_high": ci_high,
         "lean_100_pct": lean_100_pct,
         "is_few_slips": is_few_slips,
-        "is_probable_golden": is_probable_gol1den,
+        "is_probable_golden": is_probable_golden,
         "total_picks": n,
         "over_pct": o_pct,
         "under_pct": u_pct,

@@ -34,6 +34,8 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -488,6 +490,7 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
 
     live_clock: Optional[str] = None
     status_str: Optional[str] = None
+    is_overtime: Optional[bool] = None
     if is_ingame:
         st_el = card.select_one(".ingame-status")
         tm_el = card.select_one(".ingame-time")
@@ -509,12 +512,21 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
         else:
             live_clock = "LIVE"
 
+        if period_clean and re.search(r"\b(?:\d*\s*ot|overtime|so|shootout)\b", period_clean, re.IGNORECASE):
+            is_overtime = True
+
         if live_clock and "half" in live_clock.lower():
             status_str = "halftime"
         else:
             status_str = "inprogress"
     elif is_postgame:
         status_str = "finished"
+        pg_el = card.select_one(".postgame-status, .gamebox-status")
+        pg_txt = pg_el.get_text(" ", strip=True) if pg_el else card.get_text(" ", strip=True)
+        if re.search(r"\bfinal\s*(?:[/\-•(\s]+)\s*(?:\d*\s*ot|overtime|so|shootout)\b", pg_txt, re.IGNORECASE):
+            is_overtime = True
+        elif re.search(r"\bfinal\b", pg_txt, re.IGNORECASE):
+            is_overtime = False
 
     trending_total: Optional[float] = None
     trending_to: Optional[str] = None
@@ -550,6 +562,7 @@ def parse_covers_live_telemetry(card: BeautifulSoup) -> Dict[str, Any]:
         "is_ingame": is_ingame,
         "is_postgame": is_postgame,
         "status": status_str,
+        "is_overtime": is_overtime,
         "away_score": away_score,
         "home_score": home_score,
         "live_clock": live_clock,
@@ -616,6 +629,136 @@ def parse_covers_pregame_card_odds(card: BeautifulSoup, sport: str) -> Dict[str,
     return res
 
 
+_COVERS_AGY_ATTEMPT_FILE = "/tmp/betsy_covers_agy_attempted.json"
+_COVERS_AGY_CALLS_THIS_RUN = 0
+_COVERS_AGY_MAX_PER_RUN = int(os.environ.get("COVERS_AGY_MAX_PER_RUN", "5"))
+
+
+def _disambiguate_covers_matchup_with_agy(
+    cur,
+    resolver: CoversTeamResolver,
+    sport: str,
+    game_date: dt.date,
+    raw_away: str,
+    raw_home: str,
+    candidates: List[Any],
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """
+    Uses `agy --model gemini-4-neon-medium --effort medium` once per unique unmatched
+    Covers matchup to resolve confusing team/school names against unlinked `sports.data` rows,
+    persisting learned aliases into `sports.team_translations` (`source='agy'`).
+    """
+    global _COVERS_AGY_CALLS_THIS_RUN
+    if _COVERS_AGY_CALLS_THIS_RUN >= _COVERS_AGY_MAX_PER_RUN:
+        return None, False
+
+    unlinked = [
+        r for r in candidates
+        if not r[8] and r[2] is not None and getattr(r[2], "date", lambda: game_date)() == game_date
+    ]
+    if not unlinked:
+        return None, False
+
+    key = f"{sport.upper()}|{game_date.isoformat()}|{raw_away.strip().upper()}|{raw_home.strip().upper()}"
+    attempted: Dict[str, Any] = {}
+    try:
+        if os.path.isfile(_COVERS_AGY_ATTEMPT_FILE):
+            attempted = json.loads(Path(_COVERS_AGY_ATTEMPT_FILE).read_text(encoding="utf-8") or "{}")
+    except Exception:
+        attempted = {}
+
+    if key in attempted:
+        return None, False
+
+    agy_bin = shutil.which("agy") or "/usr/local/bin/agy"
+    if not os.path.exists(agy_bin):
+        return None, False
+
+    attempted[key] = dt.datetime.now(NY_TZ).isoformat()
+    try:
+        # Prune old keys if cache grows > 600 entries
+        if len(attempted) > 600:
+            attempted = dict(list(attempted.items())[-400:])
+        Path(_COVERS_AGY_ATTEMPT_FILE).write_text(json.dumps(attempted), encoding="utf-8")
+    except Exception:
+        pass
+
+    cand_lines = [
+        f"- id={r[0]}: away='{r[3]}' @ home='{r[4]}' (date={r[2]})"
+        for r in unlinked[:35]
+    ]
+    prompt = (
+        f"Match this Covers.com {sport.upper()} game on {game_date.isoformat()} to the exact same game in our sports.data table (if present).\n"
+        f"Covers Matchup: away='{raw_away}' @ home='{raw_home}'\n\n"
+        f"Unlinked sports.data candidates on {game_date.isoformat()}:\n"
+        + "\n".join(cand_lines)
+        + "\n\nRespond ONLY with raw JSON: {\"matched_id\": <integer id or null>, \"inverted\": <true if away/home are swapped, else false>}."
+    )
+
+    _COVERS_AGY_CALLS_THIS_RUN += 1
+    try:
+        res = subprocess.run(
+            [
+                agy_bin,
+                "--print",
+                prompt,
+                "--model",
+                "gemini-4-neon-medium",
+                "--effort",
+                "medium",
+                "--dangerously-skip-permissions",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=45,
+            check=False,
+        )
+        txt = (res.stdout or "").strip()
+        m_json = re.search(r"\{.*\}", txt, re.DOTALL)
+        if not m_json:
+            return None, False
+        parsed = json.loads(m_json.group(0))
+        matched_id = parsed.get("matched_id")
+        if matched_id is None:
+            return None, False
+        matched_id = int(matched_id)
+        is_inv = bool(parsed.get("inverted", False))
+        for r in unlinked:
+            if int(r[0]) == matched_id:
+                db_away = (r[3] or "").strip()
+                db_home = (r[4] or "").strip()
+                target_away = db_home if is_inv else db_away
+                target_home = db_away if is_inv else db_home
+                for raw_nm, canon_nm in ((raw_away, target_away), (raw_home, target_home)):
+                    rc = re.sub(r"\s*\(N\)\s*$", "", (raw_nm or "").strip(), flags=re.IGNORECASE).strip()
+                    if rc and canon_nm and rc.upper() != canon_nm.upper():
+                        try:
+                            cur.execute(
+                                """
+                                INSERT INTO sports.team_translations (sport, raw_name, translated_name, source)
+                                VALUES (%s, %s, %s, 'agy')
+                                ON CONFLICT (sport, raw_name) DO NOTHING
+                                """,
+                                (sport.upper(), rc, canon_nm),
+                            )
+                        except Exception:
+                            pass
+                resolver._load_state()
+                print(
+                    f"  🤖 [Covers agy neon-medium] Linked '{raw_away} @ {raw_home}' -> "
+                    f"#{r[0]} '{db_away} @ {db_home}' (inverted={is_inv})"
+                )
+                return {
+                    "id": r[0], "sport": r[1], "date": r[2], "away_team": r[3], "home_team": r[4],
+                    "status": r[5], "is_final": r[6], "start_time_confirmed": r[7],
+                    "covers_id": r[8], "covers_matchup_url": r[9],
+                }, is_inv
+    except Exception as exc:
+        print(f"  [Covers agy warning] {exc}")
+
+    return None, False
+
+
 def find_existing_game_in_db(
     cur,
     resolver: CoversTeamResolver,
@@ -626,6 +769,7 @@ def find_existing_game_in_db(
     covers_id: Optional[str] = None,
     raw_away: str = "",
     raw_home: str = "",
+    allow_agy_name_match: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], bool]:
     """
     Finds an existing row in `sports.data` matching `covers_id` or `(sport, date, away_team, home_team)`.
@@ -698,6 +842,17 @@ def find_existing_game_in_db(
                 "status": r[5], "is_final": r[6], "start_time_confirmed": r[7],
                 "covers_id": r[8], "covers_matchup_url": r[9],
             }, True
+
+    if allow_agy_name_match and candidates and raw_away and raw_home:
+        return _disambiguate_covers_matchup_with_agy(
+            cur,
+            resolver,
+            sport=sp,
+            game_date=game_date,
+            raw_away=raw_away,
+            raw_home=raw_home,
+            candidates=candidates,
+        )
 
     return None, False
 
@@ -962,6 +1117,10 @@ def scrape_covers_sport_matchups(
             covers_id=covers_id,
             raw_away=raw_away,
             raw_home=raw_home,
+            allow_agy_name_match=bool(
+                (live_info["is_ingame"] or live_info["is_postgame"] or not seed_new_games)
+                and not dry_run
+            ),
         )
 
         eff_away_logo = home_logo_url if is_inverted else away_logo_url
@@ -1028,15 +1187,20 @@ def scrape_covers_sport_matchups(
                     close_total_pk = COALESCE(close_total_pk, %s),
                     close_ml_pk = COALESCE(close_ml_pk, %s),
                     status = CASE
-                        WHEN is_final IS TRUE THEN status
+                        WHEN is_final IS TRUE AND away_score IS NOT NULL AND home_score IS NOT NULL THEN status
                         WHEN %s = 'finished' THEN 'finished'
                         WHEN %s IN ('inprogress', 'halftime') THEN %s
                         ELSE status
+                    END,
+                    status_updated_at = CASE
+                        WHEN %s IS NOT NULL AND status IS DISTINCT FROM %s THEN CURRENT_TIMESTAMP
+                        ELSE status_updated_at
                     END,
                     is_final = CASE
                         WHEN %s = 'finished' THEN TRUE
                         ELSE is_final
                     END,
+                    is_overtime = COALESCE(%s, is_overtime),
                     away_score = CASE
                         WHEN %s IS NOT NULL AND (is_final IS NOT TRUE OR away_score IS NULL) THEN %s
                         ELSE away_score
@@ -1079,6 +1243,9 @@ def scrape_covers_sport_matchups(
                     live_info["status"],
                     live_info["status"],
                     live_info["status"],
+                    live_info["status"],
+                    live_info["status"],
+                    live_info["is_overtime"],
                     a_sc,
                     a_sc,
                     h_sc,
@@ -1099,6 +1266,16 @@ def scrape_covers_sport_matchups(
                     f"  🔴 [Covers LIVE] {sport} #{gid}: {existing['away_team']} {a_sc} @ {existing['home_team']} {h_sc} "
                     f"| {live_info['live_clock']} | {live_info['trending_to'] or 'N/A'}"
                 )
+            elif live_info["status"] == "finished" and not existing.get("is_final") and a_sc is not None and h_sc is not None:
+                stats["live_updated"] += 1
+                ot_lbl = " (OT)" if live_info.get("is_overtime") else ""
+                print(
+                    f"  🏁 [Covers FINAL] {sport} #{gid}: {existing['away_team']} {a_sc} @ {existing['home_team']} {h_sc}{ot_lbl}"
+                )
+                try:
+                    cur.execute("SELECT grade_sports_data_game(%s);", (gid,))
+                except Exception as grade_exc:
+                    print(f"  [Covers Grade Warning] #{gid}: {grade_exc}")
         elif seed_new_games and not live_info["is_postgame"] and time_confirmed:
             if dry_run:
                 print(

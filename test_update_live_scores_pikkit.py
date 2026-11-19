@@ -242,6 +242,34 @@ class PikkitScoresTests(unittest.TestCase):
                 updater.update_live_scores(target_date=datetime.date(2026, 9, 5), conn=conn, sync_all=True, dry_run=True)
                 agy_mock.assert_not_called()
 
+    def test_tennis_and_soccer_use_sofascore_and_covers_sports_skip_sofascore(self):
+        conn = MagicMock()
+        conn.autocommit = False
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [
+            (1, 'NBA', 'Celtics', 'Knicks', datetime.datetime(2026, 9, 5, 19, 30), False, None, None, None, True, 'upcoming'),
+            (2, 'TEN', 'Sinner', 'Alcaraz', datetime.datetime(2026, 9, 5, 14, 0), False, None, None, None, True, 'inprogress'),
+            (3, 'SOC', 'Arsenal', 'Chelsea', datetime.datetime(2026, 9, 5, 15, 0), False, None, None, None, True, 'inprogress'),
+        ]
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(patch.object(updater, 'load_team_translations', return_value={}))
+            stack.enter_context(patch.object(updater, 'get_sofascore_session', return_value=MagicMock()))
+            stack.enter_context(patch.object(updater, 'fetch_espn_schedule', return_value=[]))
+            sofa_mock = stack.enter_context(patch.object(updater, 'search_sofascore', return_value=None))
+            source_mock = stack.enter_context(patch.object(updater, 'PikkitScoreSource'))
+            source_mock.return_value.find_by_matchup.return_value = None
+
+            updater.update_live_scores(target_date=datetime.date(2026, 9, 5), conn=conn, sync_all=False, dry_run=True)
+            queried_sports = [c.args[3] for c in sofa_mock.call_args_list]
+            self.assertEqual(queried_sports, ['TEN', 'SOC'])
+
+    def test_default_agy_model_is_neon_medium(self):
+        import inspect
+        sig = inspect.signature(updater.update_live_scores)
+        self.assertEqual(sig.parameters['agy_model'].default, 'gemini-4-neon-medium')
+        self.assertEqual(sig.parameters['agy_effort'].default, 'medium')
+
 
 if __name__ == '__main__':
     unittest.main()

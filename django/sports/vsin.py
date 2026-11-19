@@ -1131,7 +1131,17 @@ def start_background_vsin_scheduler():
                 if not should_run_all and uls.has_unconfirmed_start_times(target_date=today_date):
                     print(f"[vsin-cron] 🕒 Unconfirmed game start times detected for {today_date} -> syncing start times...", flush=True)
                     subprocess.run(
-                        [sys.executable, str(uls_script), "--date", today_date.isoformat(), "--sync-all", "--no-agy"],
+                        [
+                            sys.executable,
+                            str(uls_script),
+                            "--date",
+                            today_date.isoformat(),
+                            "--sync-all",
+                            "--agy-model",
+                            "gemini-4-neon-medium",
+                            "--agy-effort",
+                            "medium",
+                        ],
                         cwd=str(repo_dir),
                         timeout=180,
                         check=False,

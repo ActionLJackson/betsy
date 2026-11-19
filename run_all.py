@@ -519,7 +519,17 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
                 if bg_state is not None and entry is not None:
                     bg_state["rxforum"] = entry
 
-    sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
+    sync_cmd = [
+        sys.executable,
+        "-u",
+        os.path.join(repo_dir, "update_live_scores.py"),
+        "--sync-all",
+        "--today",
+        "--agy-model",
+        "gemini-4-neon-medium",
+        "--agy-effort",
+        "medium",
+    ]
     if dry_run:
         sync_cmd.append("--dry-run")
     primary_tasks = [

@@ -8,9 +8,11 @@ Defaults to TODAY's date.
 import argparse
 from collections import Counter
 import datetime
+import fcntl
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -235,6 +237,9 @@ SOFASCORE_SPORT_MAP = {
     # Soccer
     'SOC': {'football'},
     'SOCCER': {'football'},
+    'WSOC': {'football'},
+    'MLS': {'football'},
+    'FIFA': {'football'},
 }
 
 SOFASCORE_STOPWORDS = {
@@ -264,7 +269,7 @@ def teams_match_sofascore(clean_h, clean_a, ev_h, ev_a):
 
 
 def search_sofascore(session, home, away, sport, target_date, match_index=0, translations=None):
-    if getattr(session, "is_challenge_blocked", False):
+    if getattr(session, "is_challenge_blocked", False) is True:
         return None
 
     clean_h = clean_team_name(home, sport, translations=translations)
@@ -291,8 +296,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
     for q in candidate_queries:
         url = f"https://api.sofascore.com/api/v1/search/all?q={cffi_requests.utils.quote(q)}"
         try:
-            time.sleep(SOFASCORE_DELAY)  # Paced rate limit delay for SofaScore
-            resp = session.get(url, timeout=5)
+            _throttle_sofascore_request()  # Cross-process paced rate limit delay for SofaScore
+            resp = session.get(url, timeout=6)
             if resp.status_code == 403:
                 session.is_challenge_blocked = True
                 print(f"   ⚠️ [SofaScore] 403 Challenge encountered (Rate-limited/Cloudflare). Bypassing further SofaScore queries for this session.")
@@ -346,6 +351,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                                     'query': q,
                                     'day_diff': day_diff
                                 })
+            if matching_events:
+                break
         except Exception:
             pass
 
@@ -360,8 +367,8 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
 
     event_id = target_event['event_id']
     try:
-        time.sleep(SOFASCORE_DELAY)
-        det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=5)
+        _throttle_sofascore_request()
+        det_resp = session.get(f"https://api.sofascore.com/api/v1/event/{event_id}", timeout=6)
         if det_resp.status_code == 200:
             det_entity = det_resp.json().get('event', {})
             status_obj = det_entity.get('status') or {}
@@ -425,13 +432,27 @@ def search_sofascore(session, home, away, sport, target_date, match_index=0, tra
                     target_event['home_score'] = float(assigned_h_sets) if assigned_h_sets is not None else None
                     target_event['away_score'] = float(assigned_a_sets) if assigned_a_sets is not None else None
                     
-                target_event['home_reg_score'] = float(assigned_h_sets) if assigned_h_sets is not None else None
-                target_event['away_reg_score'] = float(assigned_a_sets) if assigned_a_sets is not None else None
+                target_event['home_reg_score'] = int(round(float(assigned_h_sets))) if assigned_h_sets is not None else None
+                target_event['away_reg_score'] = int(round(float(assigned_a_sets))) if assigned_a_sets is not None else None
             else:
                 h_score_obj = det_entity.get('homeScore') or {}
                 a_score_obj = det_entity.get('awayScore') or {}
-                target_event['home_score'] = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
-                target_event['away_score'] = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+                raw_h_sc = h_score_obj.get('display') if h_score_obj.get('display') is not None else h_score_obj.get('current')
+                raw_a_sc = a_score_obj.get('display') if a_score_obj.get('display') is not None else a_score_obj.get('current')
+                ev_h = target_event.get('home', '')
+                ev_a = target_event.get('away', '')
+                clean_h_words = set(re.sub(r'[^a-zA-Z0-9\s]', '', (clean_h or '').lower()).split()) - SOFASCORE_STOPWORDS
+                clean_a_words = set(re.sub(r'[^a-zA-Z0-9\s]', '', (clean_a or '').lower()).split()) - SOFASCORE_STOPWORDS
+                ev_h_words = set(re.sub(r'[^a-zA-Z0-9\s]', '', ev_h.lower()).split()) - SOFASCORE_STOPWORDS
+                ev_a_words = set(re.sub(r'[^a-zA-Z0-9\s]', '', ev_a.lower()).split()) - SOFASCORE_STOPWORDS
+                normal_match = len(clean_h_words & ev_h_words) + len(clean_a_words & ev_a_words)
+                inverted_match = len(clean_h_words & ev_a_words) + len(clean_a_words & ev_h_words)
+                if inverted_match > normal_match:
+                    target_event['home_score'] = raw_a_sc
+                    target_event['away_score'] = raw_h_sc
+                else:
+                    target_event['home_score'] = raw_h_sc
+                    target_event['away_score'] = raw_a_sc
     except Exception:
         pass
 
@@ -464,7 +485,30 @@ ESPN_SPORT_MAP = {
     'MLS': 'soccer/usa.1',
 }
 
-SOFASCORE_DELAY = 1.5  # Rate limit delay for SofaScore to prevent 403s
+SOFASCORE_DELAY = 2.2  # Throttled rate-limit delay for SofaScore (Tennis & Soccer) to prevent 403s
+SOFASCORE_LOCK_FILE = "/tmp/betsy_sofascore_throttle.lock"
+SOFASCORE_LAST_TS_FILE = "/tmp/betsy_sofascore_last_ts.txt"
+
+
+def _throttle_sofascore_request(min_delay: float = SOFASCORE_DELAY) -> None:
+    """Cross-process jittered throttle for SofaScore requests (Tennis & Soccer)."""
+    jitter = round(random.uniform(min_delay, min_delay + 0.7), 2)
+    try:
+        with open(SOFASCORE_LOCK_FILE, "a+", encoding="utf-8") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            now = time.time()
+            last_ts = 0.0
+            try:
+                if os.path.isfile(SOFASCORE_LAST_TS_FILE):
+                    last_ts = float(Path(SOFASCORE_LAST_TS_FILE).read_text(encoding="utf-8").strip() or "0")
+            except Exception:
+                last_ts = 0.0
+            wait_s = jitter - (now - last_ts)
+            if wait_s > 0:
+                time.sleep(wait_s)
+            Path(SOFASCORE_LAST_TS_FILE).write_text(f"{time.time():.3f}", encoding="utf-8")
+    except Exception:
+        time.sleep(jitter)
 
 
 def clean_team_name_fuzzy(name):
@@ -785,15 +829,26 @@ def search_codex_web_fallback(home, away, sport, target_date, conn=None, transla
     return None
 
 
-def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-carbon", effort="low"):
+def _normalize_agy_model_and_effort(model: str, effort: str) -> tuple[str, str]:
+    eff = (effort or "medium").strip().lower()
+    raw = (model or "gemini-4-neon-medium").strip().lower()
+    if raw in ("neon", "gemini-4-neon"):
+        return f"gemini-4-neon-{eff}", eff
+    return model or "gemini-4-neon-medium", eff
+
+
+def search_agy_fallback(home, away, sport, target_date, conn=None, translations=None, model="gemini-4-neon-medium", effort="medium"):
     """
-    Fallback using agy CLI to search the web ONLY for the match association and exact start time.
+    Fallback using agy CLI (--model gemini-4-neon-medium --effort medium) to search the web ONLY
+    for match association, canonical team names, and exact start time.
     Strictly forbidden from determining live scores. Runs ONE TIME per unassociated match.
     """
     global _AGY_CONSECUTIVE_FAILURES, _AGY_DISABLED
 
     if _AGY_DISABLED:
         return None
+
+    eff_model, eff_effort = _normalize_agy_model_and_effort(model, effort)
 
     prompt = (
         f"Search the web for the real {sport} match between '{home}' and '{away}' scheduled on/around {target_date.strftime('%B %d, %Y')}. "
@@ -814,12 +869,10 @@ def search_agy_fallback(home, away, sport, target_date, conn=None, translations=
         return None
 
     try:
-        cmd_primary = [agy_path, "--print", prompt, f"--model={model}", "--dangerously-skip-permissions"]
-        if not any(s in (model or "").lower() for s in ("-high", "-medium", "-low", "-xhigh")):
-            cmd_primary.insert(-1, f"--effort={effort}")
+        cmd_primary = [agy_path, "--print", prompt, "--model", eff_model, "--effort", eff_effort, "--dangerously-skip-permissions"]
         res = subprocess.run(
             cmd_primary,
-            capture_output=True, text=True, timeout=45
+            capture_output=True, text=True, timeout=60
         )
         if res.returncode != 0 or not (res.stdout or "").strip():
             backup_model = "gemini-4-argon-high"
@@ -1250,8 +1303,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview matches without modifying database")
     parser.add_argument("--force", action="store_true", help="Update games even if time is not 00:00:00")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback")
-    parser.add_argument("--agy-model", type=str, default="gemini-4-carbon", help="Model for agy CLI fallback (default: gemini-4-carbon)")
-    parser.add_argument("--agy-effort", type=str, default="low", help="Reasoning effort for agy CLI fallback (default: low)")
+    parser.add_argument("--agy-model", type=str, default="gemini-4-neon-medium", help="Model for agy CLI fallback (default: gemini-4-neon-medium)")
+    parser.add_argument("--agy-effort", type=str, default="medium", help="Reasoning effort for agy CLI fallback (default: medium)")
     args = parser.parse_args()
 
     load_dotenv('.env.local')

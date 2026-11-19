@@ -2721,8 +2721,8 @@ def update_live_scores(
     sync_all=False,
     no_agy=False,
     include_tomorrow=False,
-    agy_model="gemini-4-carbon",
-    agy_effort="low",
+    agy_model="gemini-4-neon-medium",
+    agy_effort="medium",
     check_yesterday=True,
 ):
     """
@@ -2853,7 +2853,7 @@ def update_live_scores(
             sql_conditions.append("(date::time != '00:00:00' OR start_time_confirmed IS TRUE)")
 
     query = f"""
-        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id, start_time_confirmed
+        SELECT id, sport, home_team, away_team, date, is_final, home_score, away_score, pk_id, start_time_confirmed, status
         FROM sports.data
         WHERE {' AND '.join(sql_conditions)}
         ORDER BY date ASC, id ASC;
@@ -2861,6 +2861,7 @@ def update_live_scores(
 
     cur.execute(query, tuple(params))
     games = cur.fetchall()
+    initial_checked_count = len(games)
 
     if not games:
         print(f"=== Live Score Updater ===")
@@ -2888,48 +2889,86 @@ def update_live_scores(
 
     # Detect distinct sports present in candidate games
     active_sports = {g[1].upper().strip() for g in games if g[1]}
+    COVERS_PRIMARY_SPORTS = {
+        "NHL", "NBA", "CBB", "NCAAB", "NFL", "CFB", "NCAAF", "NCAAFB", "MLB", "BASEBALL", "WNBA"
+    }
 
-    session = None if pikkit else get_sofascore_session()
+    matched_count = 0
+    updated_count = 0
+
+    # Primary score, live clock & 'Trending to' updater for main sports via Covers.com
+    covers_active = sorted(active_sports & COVERS_PRIMARY_SPORTS)
+    if not pikkit and covers_active and conn.__class__.__module__.startswith("psycopg2"):
+        try:
+            from update_covers import run_covers_pipeline
+            cov_sports = None if (is_all and len(covers_active) >= 4) else covers_active
+            cov_stats = run_covers_pipeline(
+                target_date=str(target_date) if target_date else None,
+                days=1,
+                sports_filter=cov_sports,
+                seed_new_games=False,
+                live_only=True,
+                dry_run=dry_run,
+            )
+            if not dry_run:
+                before_len = len(games)
+                cur.execute(query, tuple(params))
+                games = cur.fetchall()
+                covers_finalized = max(0, before_len - len(games))
+                matched_count += covers_finalized
+                updated_count += covers_finalized
+                active_sports = {g[1].upper().strip() for g in games if g[1]}
+        except Exception as cov_live_err:
+            print(f"   ⚠️ Covers primary live score sync warning: {cov_live_err}", flush=True)
+
+    # Only initialize SofaScore session when Tennis/Soccer (or non-Covers sports) are present
+    needs_sofascore_session = (not pikkit) and any(
+        s in ("TEN", "TENNIS", "ATP", "WTA") or is_soccer_sport(s)
+        for s in active_sports
+    )
+    session = get_sofascore_session() if needs_sofascore_session else None
     pikkit_source = PikkitScoreSource(conn) if pikkit else None
 
-    # Pre-fetch sport-specific API batches (only for sports with pending games)
+    # Pre-fetch fallback schedules only for games not already satisfied by Covers.com
+    def _row_needs_fallback(g_row) -> bool:
+        st_conf = g_row[9] if len(g_row) > 9 else False
+        st_val = (g_row[10] or "").lower() if len(g_row) > 10 else ""
+        g_dt = g_row[4]
+        needs_st = (g_dt is not None and hasattr(g_dt, "time") and g_dt.time() == datetime.time(0, 0)) or not st_conf
+        if force or dry_run or needs_st:
+            return True
+        if st_val in ("inprogress", "halftime") and g_row[6] is not None and g_row[7] is not None:
+            return False
+        return True
+
+    fallback_sports = {
+        g[1].upper().strip() for g in games if g[1] and _row_needs_fallback(g)
+    }
+
     mlb_cache = {}
-    if not pikkit and (any(s in ('MLB', 'BASEBALL') for s in active_sports) or sport_filter in ('MLB', 'BASEBALL')):
+    if not pikkit and any(s in ('MLB', 'BASEBALL') for s in fallback_sports):
         mlb_cache = fetch_mlb_live_scores(target_date)
 
     espn_caches = {}
-    sports_to_fetch_espn = {s for s in active_sports if s in ESPN_SPORT_MAP} if is_all else ({sport_filter} if sport_filter in ESPN_SPORT_MAP else set())
+    sports_to_fetch_espn = {
+        s for s in fallback_sports
+        if s in ESPN_SPORT_MAP and s not in ('TEN', 'TENNIS', 'ATP', 'WTA') and not is_soccer_sport(s)
+    }
     if sports_to_fetch_espn and not pikkit:
         for esp_sport in sports_to_fetch_espn:
             espn_caches[esp_sport] = fetch_espn_schedule(esp_sport, target_date)
 
     sbd_cache = {}
-    if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP:
+    if not pikkit and not is_all and sport_filter in SBD_SPORT_MAP and sport_filter not in COVERS_PRIMARY_SPORTS:
         sbd_cache = fetch_sbd_events(sport_filter)
 
     euroleague_cache = []
     if not pikkit and (any(s in ('EUR', 'EURO', 'EUROLEAGUE') for s in active_sports) or sport_filter in ('EUR', 'EURO', 'EUROLEAGUE')):
         euroleague_cache = fetch_euroleague_live_scores(target_date)
 
-    sr_tennis_events = []
-    # SPORT RADAR DISABLED FOR NOW: Use SofaScore and StatsAPI
-    # if any(s in ('TEN', 'TENNIS', 'ATP', 'WTA') for s in active_sports) or sport_filter in ('TEN', 'TENNIS', 'ATP', 'WTA'):
-    #     try:
-    #         from sportradar_tennis import fetch_daily_schedule_summaries, fetch_live_summaries, DEFAULT_SR_KEY
-    #         sr_key = os.environ.get("SPORTRADAR_API_KEY", DEFAULT_SR_KEY)
-    #         d_str = target_date.strftime("%Y-%m-%d")
-    #         sr_tennis_events.extend(fetch_daily_schedule_summaries(d_str, sr_key))
-    #         try:
-    #             sr_tennis_events.extend(fetch_live_summaries(sr_key))
-    #         except Exception:
-    #             pass
-    #         print(f"🎾 [Sportradar] Pre-loaded {len(sr_tennis_events)} tennis event summaries for live scoring.", flush=True)
-    #     except Exception as sr_err:
-    #         print(f"   [Sportradar] Warning: {sr_err}", flush=True)
-
-    matched_count = 0
-    updated_count = 0
     matchup_index_map = Counter()
+    sofascore_queries_used = 0
+    sofascore_max_per_run = int(os.environ.get("BETSY_SOFASCORE_MAX_GAMES", "25"))
 
     alerted_game_ids = set()
     try:
@@ -2999,6 +3038,7 @@ def update_live_scores(
     for idx, g_row in enumerate(games, 1):
         gid, g_sport, home, away, current_date, curr_final, curr_h_score, curr_a_score, pk_id = g_row[:9]
         st_confirmed = g_row[9] if len(g_row) > 9 else False
+        curr_status = (g_row[10] or '').lower() if len(g_row) > 10 else ''
         g_sport_up = (g_sport or '').upper()
         if g_sport_up in ('BOX', 'BOXING'):
             continue
@@ -3007,6 +3047,8 @@ def update_live_scores(
             continue
 
         is_soc = is_soccer_sport(g_sport_up)
+        is_ten = g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA')
+        needs_start_time = (current_date.time() == datetime.time(0, 0) or not st_confirmed) and not curr_final
 
         m_key = (home, away)
         match_index = matchup_index_map[m_key]
@@ -3029,114 +3071,96 @@ def update_live_scores(
                 print('   -> No usable Pikkit scores; leaving row unchanged.')
                 continue
 
-        # 0. Check Sportradar Tennis cache (DISABLED FOR NOW)
-        # if g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA') and sr_tennis_events:
-        #     from sportradar_tennis import normalize_competitor_name
-        #     h_toks = normalize_competitor_name(home)
-        #     a_toks = normalize_competitor_name(away)
-        #     for ev in sr_tennis_events:
-        #         se = ev.get("sport_event", {})
-        #         comps = se.get("competitors", [])
-        #         if len(comps) < 2:
-        #             continue
-        #         c1 = normalize_competitor_name(comps[0].get("name", ""))
-        #         c2 = normalize_competitor_name(comps[1].get("name", ""))
-        #         m_dir = bool(c1 & a_toks) and bool(c2 & h_toks)
-        #         m_rev = bool(c1 & h_toks) and bool(c2 & a_toks)
-        #         if m_dir or m_rev:
-        #             st = ev.get("sport_event_status", {})
-        #             st_status = st.get("status")
-        #             m_status = st.get("match_status")
-        #             periods = st.get("period_scores", [])
-        #             is_fin = st_status in ("closed", "ended") or m_status == "ended"
-        #
-        #             c1_games = sum(p.get("home_score", 0) for p in periods)
-        #             c2_games = sum(p.get("away_score", 0) for p in periods)
-        #             a_games = c1_games if m_dir else c2_games
-        #             h_games = c2_games if m_dir else c1_games
-        #             a_sets = st.get("home_score") if m_dir else st.get("away_score")
-        #             h_sets = st.get("away_score") if m_dir else st.get("home_score")
-        #
-        #             raw_time = se.get("start_time")
-        #             dt_est = None
-        #             if raw_time:
-        #                 try:
-        #                     dt_utc = datetime.datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
-        #                     dt_est = dt_utc.astimezone(ZoneInfo("America/New_York"))
-        #                 except Exception:
-        #                     pass
-        #
-        #             result = {
-        #                 "source": "Sportradar",
-        #                 "status_type": "finished" if is_fin else "inprogress",
-        #                 "is_final": is_fin,
-        #                 "home_score": h_games,
-        #                 "away_score": a_games,
-        #                 "home_reg_score": h_sets,
-        #                 "away_reg_score": a_sets,
-        #                 "dt_est": dt_est,
-        #             }
-        #             break
+        # 1. Tennis & Soccer: Primary updates via throttled SofaScore (with Pikkit fallback below)
+        if not result and (is_ten or is_soc):
+            if session is not None and getattr(session, "is_challenge_blocked", False) is not True:
+                can_query_sofascore = (sofascore_queries_used < sofascore_max_per_run) or (gid in alerted_game_ids) or (not is_all)
+                if can_query_sofascore:
+                    sofascore_queries_used += 1
+                    result = search_sofascore(
+                        session, home, away, g_sport, target_date, match_index=match_index, translations=translations
+                    )
+                    if not result and translations and getattr(session, "is_challenge_blocked", False) is not True:
+                        h_trans = translations.get((g_sport_up, home.lower().strip()), home)
+                        a_trans = translations.get((g_sport_up, away.lower().strip()), away)
+                        if h_trans != home or a_trans != away:
+                            print(f"   -> [Translations Fallback] Retrying throttled SofaScore with '{h_trans}' vs '{a_trans}'...")
+                            result = search_sofascore(
+                                session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations
+                            )
+                else:
+                    print(f"   -> [SofaScore Throttle Cap] Reached {sofascore_max_per_run} SofaScore lookups this cycle; deferring to Pikkit/next pass.")
 
-        # 1. CFB, UFC, and Soccer: Prioritize ESPN Scoreboard
-        if not result and g_sport_up in ('CFB', 'NCAAF', 'NCAAFB', 'UFC', 'MMA', 'SOC', 'SOCCER', 'WSOC', 'MLS'):
+            # Secondary Soccer scoreboard fallback if SofaScore missed
+            if not result and is_soc and g_sport_up in ESPN_SPORT_MAP:
+                if g_sport_up not in espn_caches:
+                    espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
+                events = espn_caches.get(g_sport_up, [])
+                if events:
+                    result = match_espn_game(home, away, events, sport=g_sport_up)
 
-            if g_sport_up not in espn_caches:
-                espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
-            events = espn_caches.get(g_sport_up, [])
-            if events:
-                result = match_espn_game(home, away, events, sport=g_sport_up)
-                if not result and translations:
-                    h_tr = translations.get((g_sport_up, home.lower().strip()), home)
-                    a_tr = translations.get((g_sport_up, away.lower().strip()), away)
-                    if h_tr != home or a_tr != away:
-                        result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
-
-            # Fallback to SofaScore for alerted SOC games (or when explicitly running for SOC/CFB)
-            if not result and (not (is_all and is_soc) or gid in alerted_game_ids):
-                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
-                if not result and translations:
-                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
-                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
-                    if h_trans != home or a_trans != away:
-                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
-                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
-
-        # 2. TEN: Exclusively use Pikkit (by user rule: tennis finalization works via Pikkit)
-        elif g_sport_up in ('TEN', 'TENNIS', 'ATP', 'WTA'):
-            if pk_id and str(pk_id).strip():
+        # 2. Main Covers.com Sports (NHL, NBA, CBB, NFL, CFB, MLB, WNBA):
+        #    Covers.com already ran first; never hit SofaScore for these sports.
+        elif not result and g_sport_up in COVERS_PRIMARY_SPORTS:
+            if (
+                not force
+                and not dry_run
+                and not needs_start_time
+                and curr_status in ('inprogress', 'halftime')
+                and curr_h_score is not None
+                and curr_a_score is not None
+            ):
+                matched_count += 1
+                updated_count += 1
+                print(
+                    f"   -> [Covers.com Primary] Live score active ({curr_a_score}-{curr_h_score}, status={curr_status}); syncing live odds.",
+                    flush=True,
+                )
                 try:
-                    if pikkit_source is None:
-                        pikkit_source = PikkitScoreSource(conn)
-                    result = pikkit_source.scores(str(pk_id).strip(), g_sport_up, home, away)
-                    if result:
-                        print(f"   -> [Pikkit Tennis Match] Found score for {home} vs {away} via pk_id {pk_id}.")
-                except Exception as pk_exc:
-                    print(f"   -> [Pikkit Tennis Error]: {pk_exc}")
-            else:
-                print("   -> Tennis game has no pk_id; skipping SofaScore fallback.")
+                    sync_started_game_live_odds_and_analysis(
+                        conn=conn,
+                        gid=gid,
+                        sport=g_sport_up,
+                        home=home,
+                        away=away,
+                        game_date=current_date,
+                        result={
+                            "source": "Covers.com",
+                            "status_type": curr_status,
+                            "is_final": False,
+                            "home_score": curr_h_score,
+                            "away_score": curr_a_score,
+                        },
+                        translations=translations,
+                        dry_run=dry_run,
+                    )
+                except Exception as live_sync_err:
+                    print(f"   -> Live odds & Gemini 4 sync warning for game {gid}: {live_sync_err}")
+                continue
 
-        # 3. MLB: Exclusively use SofaScore (with delay) + official MLB StatsAPI for MLB
-        elif g_sport_up in ('MLB', 'BASEBALL'):
-            if mlb_cache:
+            # Lightweight schedule/score fallback ONLY if Covers missed start time or score
+            if g_sport_up in ('MLB', 'BASEBALL') and mlb_cache:
                 h_norm = normalize_abbr(home)
                 a_norm = normalize_abbr(away)
                 candidates = mlb_cache.get((h_norm, a_norm), [])
                 if candidates:
                     idx_pick = min(match_index, len(candidates) - 1)
                     result = candidates[idx_pick]
-            if not result:
-                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
-                if not result and translations:
-                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
-                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
-                    if h_trans != home or a_trans != away:
-                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
-                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
+            elif g_sport_up in ESPN_SPORT_MAP:
+                if g_sport_up not in espn_caches:
+                    espn_caches[g_sport_up] = fetch_espn_schedule(g_sport_up, target_date)
+                events = espn_caches.get(g_sport_up, [])
+                if events:
+                    result = match_espn_game(home, away, events, sport=g_sport_up)
+                    if not result and translations:
+                        h_tr = translations.get((g_sport_up, home.lower().strip()), home)
+                        a_tr = translations.get((g_sport_up, away.lower().strip()), away)
+                        if h_tr != home or a_tr != away:
+                            result = match_espn_game(h_tr, a_tr, events, sport=g_sport_up)
 
-        # 3. Other sports (NFL, NBA, WNBA, NHL, CBB, EUR, SBD, etc.)
-        else:
-            if not result and g_sport_up in ('EUR', 'EURO', 'EUROLEAGUE') and euroleague_cache:
+        # 3. Other non-Covers sports (UFC, MMA, EUR, CHOCK, CFL, etc.)
+        elif not result:
+            if g_sport_up in ('EUR', 'EURO', 'EUROLEAGUE') and euroleague_cache:
                 result = match_euroleague_game(home, away, current_date, euroleague_cache)
 
             if not result and g_sport_up in ESPN_SPORT_MAP:
@@ -3158,15 +3182,6 @@ def update_live_scores(
                 if candidates:
                     idx_pick = min(match_index, len(candidates) - 1)
                     result = candidates[idx_pick]
-
-            if not result and not (is_all and is_soc):
-                result = search_sofascore(session, home, away, g_sport, target_date, match_index=match_index, translations=translations)
-                if not result and translations:
-                    h_trans = translations.get((g_sport_up, home.lower().strip()), home)
-                    a_trans = translations.get((g_sport_up, away.lower().strip()), away)
-                    if h_trans != home or a_trans != away:
-                        print(f"   -> [Translations Fallback] Retrying SofaScore with '{h_trans}' vs '{a_trans}'...")
-                        result = search_sofascore(session, h_trans, a_trans, g_sport, target_date, match_index=match_index, translations=translations)
 
         # 6. Pikkit targeted fallback if event has pk_id
         if not result and pk_id and pk_id.strip() and not pikkit and g_sport_up not in (
@@ -3397,7 +3412,7 @@ def update_live_scores(
         else:
             print(f"   -> No match found.")
 
-    if sport_filter in ("ALL", "NHL"):
+    if sport_filter in ("ALL", "NHL") and not pikkit and conn.__class__.__module__.startswith("psycopg2"):
         try:
             nhl_updated = sync_nhl_exact_odds(conn, target_date=target_date, dry_run=dry_run)
             if nhl_updated:
@@ -3405,37 +3420,23 @@ def update_live_scores(
         except Exception as nhl_err:
             print(f"   ⚠️ NHL exact odds sync warning: {nhl_err}")
 
-    # Sync Covers.com live clock, period/quarter, and 'Trending to' total projections
-    if sport_filter in ("ALL", "NHL", "NBA", "CBB", "NCAAB", "NFL", "CFB", "NCAAF", "MLB", "WNBA"):
-        try:
-            from update_covers import run_covers_pipeline
-            cov_sports = None if sport_filter == "ALL" else [sport_filter]
-            run_covers_pipeline(
-                target_date=str(target_date) if target_date else None,
-                days=1,
-                sports_filter=cov_sports,
-                seed_new_games=False,
-                live_only=True,
-                dry_run=dry_run,
-            )
-        except Exception as cov_live_err:
-            print(f"   ⚠️ Covers live 'Trending to' sync warning: {cov_live_err}")
-
     if not dry_run:
-        try:
-            cur.execute(
-                """
-                UPDATE sports.data
-                SET is_final = TRUE, status = 'finished'
-                WHERE UPPER(sport) LIKE 'SOC%'
-                  AND home_score IS NOT NULL AND away_score IS NOT NULL
-                  AND (is_final IS NOT TRUE)
-                  AND date < NOW() - INTERVAL '4 hours'
-                """
-            )
-        except Exception:
-            pass
-        grade_ungraded_finished_games(conn=conn, target_dates=[target_date])
+        if not pikkit and any(is_soccer_sport(s) for s in active_sports):
+            try:
+                cur.execute(
+                    """
+                    UPDATE sports.data
+                    SET is_final = TRUE, status = 'finished'
+                    WHERE UPPER(sport) LIKE 'SOC%'
+                      AND home_score IS NOT NULL AND away_score IS NOT NULL
+                      AND (is_final IS NOT TRUE)
+                      AND date < NOW() - INTERVAL '4 hours'
+                    """
+                )
+            except Exception:
+                pass
+        if not pikkit:
+            grade_ungraded_finished_games(conn=conn, target_dates=[target_date])
 
     cur.close()
     if close_conn:
@@ -3445,7 +3446,7 @@ def update_live_scores(
         "status": "ok",
         "sport": sport_filter,
         "target_date": str(target_date),
-        "checked": len(games),
+        "checked": initial_checked_count,
         "matched": matched_count,
         "updated": updated_count if not dry_run else 0,
         "dry_run": dry_run,
@@ -3476,8 +3477,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Perform search without saving changes to DB.")
     parser.add_argument("--pikkit", action="store_true", help="Fetch fresh Pikkit scores using stored pk_id values (no disk cache); skip other APIs and rows without IDs.")
     parser.add_argument("--no-agy", action="store_true", help="Disable agy CLI fallback.")
-    parser.add_argument("--agy-model", default="gemini-4-carbon", help="Model for agy CLI fallback (default: gemini-4-carbon).")
-    parser.add_argument("--agy-effort", default="low", help="Effort for agy CLI fallback (default: low).")
+    parser.add_argument("--agy-model", default="gemini-4-neon-medium", help="Model for agy CLI fallback (default: gemini-4-neon-medium).")
+    parser.add_argument("--agy-effort", default="medium", help="Effort for agy CLI fallback (default: medium).")
     args = parser.parse_args()
 
     now_est = datetime.datetime.now(ZoneInfo('America/New_York'))

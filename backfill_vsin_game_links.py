@@ -551,14 +551,16 @@ def match_picks(use_llm=True, days=1):
     llm_matched_count = 0
     today_str = str(datetime.now().date())
     if use_llm and remaining_unlinked:
-        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-carbon, low effort) on {len(remaining_unlinked)} unmatched past/current picks...")
+        print(f"\nStep 4: Running intelligent LLM matching via agy CLI (gemini-4-neon-medium, medium effort) on {len(remaining_unlinked)} unmatched past/current picks...")
         proc_env = os.environ.copy()
         extra_paths = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
         proc_env["PATH"] = ":".join(extra_paths) + ":" + proc_env.get("PATH", "")
 
         agy_path = shutil.which("agy", path=proc_env["PATH"]) or os.path.expanduser("~/.local/bin/agy")
-        llm_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-carbon")
-        llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-argon-high")
+        raw_match_model = os.environ.get("AGY_MATCH_MODEL", "gemini-4-neon-medium").strip()
+        match_effort = os.environ.get("AGY_MATCH_EFFORT", "medium").strip().lower()
+        llm_model = f"gemini-4-neon-{match_effort}" if raw_match_model.lower() in ("neon", "gemini-4-neon") else raw_match_model
+        llm_backup_model = os.environ.get("AGY_MATCH_BACKUP_MODEL", "gemini-4-argon-medium")
         if llm_backup_model.lower() == "gemini-argon-4-high":
             llm_backup_model = "gemini-4-argon-high"
 
@@ -604,15 +606,13 @@ def match_picks(use_llm=True, days=1):
                     if not candidate_model:
                         continue
                     try:
-                        cmd_args = [agy_path, "--print", prompt, f"--model={candidate_model}", "--dangerously-skip-permissions"]
-                        if not any(s in candidate_model.lower() for s in ("-high", "-medium", "-low", "-xhigh")):
-                            cmd_args.append("--effort=low")
+                        cmd_args = [agy_path, "--print", prompt, "--model", candidate_model, "--effort", match_effort, "--dangerously-skip-permissions"]
                         res = subprocess.run(
                             cmd_args,
                             stdin=subprocess.DEVNULL,
                             capture_output=True,
                             text=True,
-                            timeout=25,
+                            timeout=45,
                             env=proc_env,
                         )
                         if res.returncode == 0 and res.stdout.strip():
