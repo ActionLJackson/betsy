@@ -976,6 +976,7 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
 
         inserted_count = 0
         unlinked_count = 0
+        linked_sd_ids = set()
         for p in picks:
             pick_text = p.get("pick_text", "").strip()
             if not pick_text:
@@ -1022,7 +1023,18 @@ def record_picks_in_db(picks: list[dict], post: dict, dry_run: bool = False) -> 
             inserted_count += 1
             if sports_data_id is None or sports_data_id == 0:
                 unlinked_count += 1
+            else:
+                linked_sd_ids.add(int(sports_data_id))
             print(f"  Recorded pick in temp.picks [mid={mid}, sports_data_id={sports_data_id}, slack_ts={slack_ts}]: {pick_text}")
+
+        # Immediately refresh Pikkit prop markets for all linked games so AI models have fresh prop data
+        if linked_sd_ids:
+            try:
+                from pikkit_props_store import refresh_pikkit_props_for_games
+                pk_res = refresh_pikkit_props_for_games(conn, sorted(linked_sd_ids))
+                print(f"[sicscore] Immediately refreshed Pikkit prop data for linked games: {pk_res}")
+            except Exception as pk_exc:
+                print(f"[sicscore] Warning refreshing Pikkit props for linked games: {pk_exc}")
 
         cur.close()
         conn.close()

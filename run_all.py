@@ -153,7 +153,28 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     just_bootstrapped_dk_circa = False
 
     if in_morning_window or force_morning:
-        print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
+        print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running Covers.com primary game seeding first...")
+        covers_script = os.path.join(repo_dir, "update_covers.py")
+        if os.path.isfile(covers_script):
+            covers_log = os.path.join(repo_dir, "update_covers.log")
+            covers_cmd = [sys.executable, "-u", covers_script, "--days", "2"]
+            if dry_run:
+                covers_cmd.append("--dry-run")
+            try:
+                with open(covers_log, "a", encoding="utf-8") as cf:
+                    subprocess.run(
+                        covers_cmd,
+                        stdout=cf,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=180,
+                    )
+                print(f"✅ Covers.com 7:00 AM primary seeding & consensus sync finished (logged to {os.path.basename(covers_log)}).")
+            except Exception as cov_exc:
+                print(f"⚠️ Warning running Covers.com 7:00 AM seeding: {cov_exc}")
+
         playwright_linux_script = os.path.join(repo_dir, "playwright_linux.sh")
         if sys.platform != "darwin" and os.path.isfile(playwright_linux_script) and not dry_run:
             try:
@@ -481,7 +502,16 @@ def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, 
     #             "log": "update_dk_circa_splits.log",
     #         })
 
+    covers_periodic_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_covers.py"), "--days", "2"]
+    if dry_run:
+        covers_periodic_cmd.append("--dry-run")
+
     primary_tasks.extend([
+        {
+            "name": "Covers.com Matchups, Consensus (Normal & Top 10%) & Live 'Trending to' Monitor",
+            "cmd": covers_periodic_cmd,
+            "log": "update_covers.log",
+        },
         {
             "name": "SportsBettingDime Targeted Monitor",
             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],

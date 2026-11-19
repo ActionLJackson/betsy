@@ -952,7 +952,10 @@ function triggerRefreshScores(btn) {
                             <div class="game-meta">
                                 <span class="pill pill-green">{{ row.sport_prefix }}</span>
                                 {% if row.is_live %}
-                                    <span class="pill pill-live">🔴 LIVE</span>
+                                    <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
+                                    {% if row.trending_to %}
+                                        <span class="pill" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                                    {% endif %}
                                 {% elif row.is_final %}
                                     <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
                                 {% endif %}
@@ -1152,6 +1155,12 @@ function triggerRefreshScores(btn) {
                                                     <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
                                                 </div>
                                             {% endif %}
+                                            {% if row.is_live and market.trending_to %}
+                                                <div class="line-row live-trending-row" style="margin-top: 2px;">
+                                                    <span style="color: #6ee7b7; font-weight: 700; font-size: 0.76rem;">📈 Pace</span>
+                                                    <strong style="color: #6ee7b7; font-size: 0.82rem;">{{ market.trending_to }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
+                                                </div>
+                                            {% endif %}
                                         </div>
                                         <div class="gap-value {% if market.combined_gap > 0 %}gap-positive{% elif market.combined_gap < 0 %}gap-negative{% endif %}">
                                             {{ market.combined_gap_label }}
@@ -1234,7 +1243,10 @@ function triggerRefreshScores(btn) {
                     <div class="game-meta">
                         <span class="pill pill-green">{{ row.sport_prefix }}</span>
                         {% if row.is_live %}
-                            <span class="pill pill-live">🔴 LIVE</span>
+                            <span class="pill pill-live">🔴 LIVE{% if row.live_clock %} • {{ row.live_clock }}{% endif %}</span>
+                            {% if row.trending_to %}
+                                <span class="pill" style="background: rgba(16, 185, 129, 0.22); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 800;" title="Covers Live Total Projection{% if row.covers_cover_by %} • {{ row.covers_cover_by }}{% endif %}">📈 {{ row.trending_to }}</span>
+                            {% endif %}
                         {% elif row.is_final %}
                             <span class="pill pill-final">FINAL{% if row.is_overtime %} OT{% endif %}</span>
                         {% endif %}
@@ -1432,6 +1444,12 @@ function triggerRefreshScores(btn) {
                                             <div class="line-row live-odds-row" style="margin-top: 2px;">
                                                 <span style="color: #38bdf8; font-weight: 700; font-size: 0.76rem;">⚡ Live</span>
                                                 <strong style="color: #38bdf8; font-size: 0.84rem;">{{ market.live_line_label }}</strong>
+                                            </div>
+                                        {% endif %}
+                                        {% if row.is_live and market.trending_to %}
+                                            <div class="line-row live-trending-row" style="margin-top: 2px;">
+                                                <span style="color: #6ee7b7; font-weight: 700; font-size: 0.76rem;">📈 Pace</span>
+                                                <strong style="color: #6ee7b7; font-size: 0.82rem;">{{ market.trending_to }}{% if market.live_clock %} ({{ market.live_clock }}){% endif %}</strong>
                                             </div>
                                         {% endif %}
                                     </div>

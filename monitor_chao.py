@@ -135,6 +135,7 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
         return
 
     # 1. Resolve missing or qualifier-mismatched sports_data_id links
+    linked_for_pikkit = set()
     for mid, vsingameid, sport, pick_text, prop, sd_id, slack_ts, created_at in rows:
         created_date = created_at.strftime("%Y-%m-%d") if created_at else None
         ref_date = target_date if (target_date and created_date and abs((dt.date.fromisoformat(target_date[:10]) - dt.date.fromisoformat(created_date)).days) <= 1) else (created_date or target_date)
@@ -142,6 +143,7 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
             new_sd_id = resolve_game_link(cur, (sport or "NBA").upper(), pick_text, target_date=ref_date)
             if new_sd_id and new_sd_id > 0:
                 cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (new_sd_id, mid))
+                linked_for_pikkit.add(int(new_sd_id))
                 print(f"[monitor_chao] Linked DrChao pick mid={mid} ('{pick_text}') -> sports.data id={new_sd_id}")
         elif not prop:
             # Verify non-prop picks against qualifier mismatches (e.g. 'Georgia' mislinked to 'Georgia ST Panthers')
@@ -153,7 +155,19 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
                 new_sd_id = resolve_game_link(cur, (sport or "NBA").upper(), pick_text, target_date=chk_date)
                 if new_sd_id and new_sd_id > 0 and new_sd_id != sd_id:
                     cur.execute("UPDATE temp.picks SET sports_data_id = %s WHERE mid = %s", (new_sd_id, mid))
+                    linked_for_pikkit.add(int(new_sd_id))
                     print(f"[monitor_chao] Corrected DrChao pick link mid={mid} ('{pick_text}') from id={sd_id} -> id={new_sd_id}")
+        elif prop and sd_id and int(sd_id) > 0:
+            linked_for_pikkit.add(int(sd_id))
+
+    # Immediately refresh Pikkit prop markets for newly linked / prop games so AI models have fresh prop data
+    if linked_for_pikkit:
+        try:
+            from pikkit_props_store import refresh_pikkit_props_for_games
+            pk_res = refresh_pikkit_props_for_games(cur.connection, sorted(linked_for_pikkit))
+            print(f"[monitor_chao] Immediately refreshed Pikkit prop data for linked games: {pk_res}")
+        except Exception as pk_exc:
+            print(f"[monitor_chao] Warning refreshing Pikkit props for linked games: {pk_exc}")
 
     # 2. Resolve missing slack_message_id from #sicscore history if needed
     missing_ts_rows = [r for r in rows if not r[6]]
@@ -188,9 +202,17 @@ def resolve_missing_links_and_threads(cur, target_date: str | None = None) -> No
 
 def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str | None = None) -> list[dict]:
     """
-    Fetches linked DrChao picks along with their sports.data context and splits_features.
+    Fetches linked DrChao picks along with their sports.data context, splits_features,
+    and Pikkit player prop / Golden Prop trajectory telemetry.
     """
+    from pikkit_props_store import (
+        ensure_temp_picks_prop_columns,
+        estimate_golden_prop_ability,
+        parse_pick_text_prop_details,
+    )
     from splits_helper import CONTEXT_COLUMNS, row_to_context
+
+    ensure_temp_picks_prop_columns(cur)
 
     if target_date:
         date_filter_sql = "AND d.date::date = %s::date"
@@ -210,7 +232,9 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
                p.score_claude, p.average_score, p.ai_summary,
                p.prediction_openai_text, p.prediction_gemini_text,
                p.prediction_gpt_oss_text, p.prediction_claude_text,
-               p.result, p.created_at
+               p.result, p.created_at,
+               p.prop_direction, p.pk_total_picks, p.pk_over_picks, p.pk_under_picks,
+               p.pk_over_pct, p.pk_under_pct, p.pk_over_odds, p.pk_under_odds, p.score_50_50
         FROM temp.picks p
         JOIN sports.data d ON p.sports_data_id = d.id
         WHERE p.expert_name = 'DrChao'
@@ -232,6 +256,8 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
         "prediction_openai_text", "prediction_gemini_text",
         "prediction_gpt_oss_text", "prediction_claude_text",
         "result", "created_at",
+        "prop_direction", "pk_total_picks", "pk_over_picks", "pk_under_picks",
+        "pk_over_pct", "pk_under_pct", "pk_over_odds", "pk_under_odds", "score_50_50",
     ]
 
     results = []
@@ -242,10 +268,17 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
         g_row = cur.fetchone()
         item["game"] = row_to_context(g_row) if g_row else {}
 
-        # Also fetch rot and splits_features if available
-        cur.execute("SELECT rot FROM sports.data WHERE id = %s", (item["sports_data_id"],))
-        rot_row = cur.fetchone()
-        item["rot"] = rot_row[0] if rot_row else None
+        # Also fetch rot, status, is_final, start_time_confirmed and splits_features if available
+        cur.execute(
+            "SELECT rot, status, is_final, start_time_confirmed FROM sports.data WHERE id = %s",
+            (item["sports_data_id"],),
+        )
+        meta_row = cur.fetchone()
+        item["rot"] = meta_row[0] if meta_row else None
+        if meta_row and isinstance(item["game"], dict):
+            item["game"]["status"] = meta_row[1]
+            item["game"]["is_final"] = meta_row[2]
+            item["game"]["start_time_confirmed"] = meta_row[3]
 
         cur.execute(
             """
@@ -269,6 +302,26 @@ def fetch_chao_picks_with_games(cur, target_date: str | None = None, sport: str 
             }
         else:
             item["splits_features"] = {}
+
+        if item.get("prop"):
+            parsed_prop = parse_pick_text_prop_details(item.get("pick_text") or "", sport=item.get("sport") or "")
+            eff_dir = item.get("prop_direction") or parsed_prop.get("direction") or "UNDER"
+            item["golden_prop"] = estimate_golden_prop_ability(
+                direction=eff_dir,
+                over_pct=item.get("pk_over_pct"),
+                total_picks=item.get("pk_total_picks"),
+                over_picks=item.get("pk_over_picks"),
+                under_picks=item.get("pk_under_picks"),
+                over_odds_am=item.get("pk_over_odds"),
+                under_odds_am=item.get("pk_under_odds"),
+                game_date=(item.get("game") or {}).get("date"),
+                score_50_50=item.get("score_50_50"),
+                score_openai=item.get("score_openai"),
+                score_claude=item.get("score_claude"),
+                sport=item.get("sport") or "",
+            )
+        else:
+            item["golden_prop"] = None
 
         results.append(item)
     return results
@@ -564,6 +617,43 @@ def build_slack_permalink(
     return f"https://{workspace_domain}.slack.com/archives/{channel_id}/{p_code}"
 
 
+def format_match_start_time(game: dict) -> str:
+    """
+    Formats the match start time in Eastern Time (e.g. '7:30 PM ET' or 'Time TBD' if midnight placeholder).
+    """
+    g_date = (game or {}).get("date")
+    if isinstance(g_date, dt.datetime):
+        if g_date.hour == 0 and g_date.minute == 0 and not (game or {}).get("start_time_confirmed"):
+            return f"{g_date.strftime('%b %-d')} Time TBD"
+        return g_date.strftime("%I:%M %p ET").lstrip("0")
+    if g_date:
+        s = str(g_date).strip()
+        if "00:00:00" in s:
+            return f"{s[:10]} Time TBD"
+        return s
+    return "Time TBD"
+
+
+def has_pick_game_started(pick_item: dict, now_ny: dt.datetime | None = None) -> bool:
+    """
+    Returns True if a pick's game has already started (live/in-progress, halftime, final,
+    or past a confirmed non-midnight kickoff time).
+    """
+    game = (pick_item or {}).get("game") or {}
+    if game.get("is_final") is True:
+        return True
+    status_low = str(game.get("status") or "").strip().lower()
+    if status_low in ("inprogress", "in_progress", "live", "halftime", "finished", "closed", "final", "complete"):
+        return True
+    g_date = game.get("date")
+    if isinstance(g_date, dt.datetime):
+        if g_date.hour == 0 and g_date.minute == 0 and not game.get("start_time_confirmed"):
+            return False
+        ref_now = (now_ny or dt.datetime.now(ZoneInfo("America/New_York"))).replace(tzinfo=None)
+        return ref_now >= g_date.replace(tzinfo=None)
+    return False
+
+
 def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: str = "https://betsy.gpt-bet.com") -> str:
     """
     Formats a single linked Dr. Chao pick as a Betsy Block Kit alert payload string
@@ -574,12 +664,7 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     away = game.get("away_team") or "Away"
     home = game.get("home_team") or "Home"
     rot = pick_item.get("rot") or ""
-    g_date = game.get("date")
-    time_lbl = ""
-    if isinstance(g_date, dt.datetime):
-        time_lbl = g_date.strftime("%I:%M %p ET").lstrip("0")
-    elif g_date:
-        time_lbl = str(g_date)
+    time_lbl = format_match_start_time(game)
 
     pick_text = (pick_item.get("pick_text") or "").strip()
     stars_num, stars_str = extract_stars_label(pick_text)
@@ -604,13 +689,16 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     avg_score = pick_item.get("average_score")
     openai_score = pick_item.get("score_openai")
     oss_score = pick_item.get("score_gpt_oss")
+    claude_score = pick_item.get("score_claude")
 
     model_breakdown = []
     if gem_score is not None:
         model_breakdown.append(f"Gemini 4 Carbon: {float(gem_score):.1f}/10")
     if openai_score is not None:
         model_breakdown.append(f"OpenAI: {float(openai_score):.1f}/10")
-    if oss_score is not None:
+    if claude_score is not None and pick_item.get("prop"):
+        model_breakdown.append(f"Claude: {float(claude_score):.1f}/10")
+    if oss_score is not None and not pick_item.get("prop"):
         model_breakdown.append(f"GPT-OSS: {float(oss_score):.1f}/10")
 
     score_display = f"{float(avg_score):.1f}/10" if avg_score is not None else (
@@ -628,11 +716,19 @@ def build_chao_pick_alert_message(pick_item: dict, alignment: dict, base_url: st
     if rot_str:
         head_parts.append(rot_str)
 
+    comments_parts = [
+        f"Sharp Cash-Tickets: {alignment['sharp_dir_summary']}",
+        f"LM/RLM: {alignment['lm_rlm_summary']}",
+    ]
+    golden_prop = pick_item.get("golden_prop")
+    if isinstance(golden_prop, dict) and golden_prop.get("slack_text"):
+        comments_parts.append(f"🪙 {golden_prop['slack_text']}")
+
     msg_parts = [
         " ".join(head_parts).strip(),
         f"threshold: Dr. Chao ({stars_str}) | {' | '.join(model_breakdown) if model_breakdown else 'AI Pipeline'}",
-        f"comments: Sharp Cash-Tickets: {alignment['sharp_dir_summary']} | LM/RLM: {alignment['lm_rlm_summary']}",
-        f"matchup: {away} @ {home}",
+        f"comments: {' | '.join(comments_parts)}",
+        f"matchup: {away} @ {home} ({time_lbl})",
     ]
     if vol_str:
         msg_parts.append(vol_str)
@@ -711,27 +807,29 @@ def format_ranked_summary_message(
     for_betsy_channel: bool = False,
     thread_summary_permalinks: dict[str, str] | None = None,
     default_summary_permalink: str | None = None,
+    batch_num: int | None = None,
 ) -> str:
     """
     Formats the ranked Best-to-Worst summary of Dr. Chao's plays, noting:
-    1. Dr. Chao's confidence rating (2 Stars vs 1 Star),
-    2. Gemini 4 Carbon's score (and AI Consensus Avg) for each play,
-    3. Whether it matches the sharp cash-tickets direction for most data sources,
-    4. Whether it shows positive RLM or LM in that direction.
-    When `for_betsy_channel=True`, trims each pick to 3 succinct lines and appends
-    a `_read more_` link jumping to the summary at the bottom of the #sicscore thread.
+    1. Match start time for each play,
+    2. Dr. Chao's confidence rating (2 Stars vs 1 Star),
+    3. Gemini 4 Carbon's score (and AI Consensus Avg / 50-50 Prop AI) for each play,
+    4. Whether it matches the sharp cash-tickets direction for most data sources,
+    5. Whether it shows positive RLM or LM in that direction,
+    6. For player props with Pikkit slips, `Prop-ability of being Golden: X%` + Confidence Interval `CI:`.
     """
     ranked = sorted(picks, key=compute_rank_key, reverse=True)
     thread_summary_permalinks = thread_summary_permalinks or {}
+    batch_tag = f" [Batch #{batch_num}]" if (batch_num and batch_num > 1) else ""
 
     lines = []
     if for_betsy_channel:
-        lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
+        lines.append(f"🏆 *Dr. Chao & Betsy's best bets of the day{batch_tag}, (subject to change if latest min info comes in)*")
         lines.append(
             f"📅 _Slate Date: {date_label} | Ranked Best (#1) to Worst (#{len(ranked)}) by Gemini 4 Carbon + Dr. Chao Confidence (2★ vs 1★) + Sharp Market Splits & RLM/LM_"
         )
     else:
-        lines.append("🏆 *Dr. Chao & Betsy's best bets of the day, (subject to change if latest min info comes in)*")
+        lines.append(f"🏆 *Dr. Chao & Betsy's best bets of the day{batch_tag}, (subject to change if latest min info comes in)*")
         lines.append(
             f"📅 _Ranked Summary (Best #1 to Worst #{len(ranked)}) for {date_label} — Factoring Gemini 4 Carbon, Dr. Chao Confidence (2★ vs 1★), Sharp Splits & RLM/LM_"
         )
@@ -741,6 +839,7 @@ def format_ranked_summary_message(
         game = p.get("game") or {}
         away = game.get("away_team") or "Away"
         home = game.get("home_team") or "Home"
+        start_time_lbl = format_match_start_time(game)
         sport = (p.get("sport") or game.get("sport") or "").upper()
         pick_text = (p.get("pick_text") or "").strip()
         stars_num, stars_str = extract_stars_label(pick_text)
@@ -756,14 +855,18 @@ def format_ranked_summary_message(
         avg_sc = p.get("average_score")
         openai_sc = p.get("score_openai")
         oss_sc = p.get("score_gpt_oss")
+        claude_sc = p.get("score_claude")
         align = p.get("alignment") or {}
+        golden_prop = p.get("golden_prop") if isinstance(p.get("golden_prop"), dict) else None
 
         gem_str = f"*{float(gem_sc):.1f}/10*" if gem_sc is not None else "N/A"
         avg_str = f"{float(avg_sc):.2f}/10" if avg_sc is not None else "N/A"
         other_models = []
         if openai_sc is not None:
             other_models.append(f"OpenAI {float(openai_sc):.1f}")
-        if oss_sc is not None:
+        if claude_sc is not None and p.get("prop"):
+            other_models.append(f"Claude {float(claude_sc):.1f}")
+        if oss_sc is not None and not p.get("prop"):
             other_models.append(f"GPT-OSS {float(oss_sc):.1f}")
         others_str = f" ({', '.join(other_models)})" if other_models else ""
 
@@ -779,7 +882,7 @@ def format_ranked_summary_message(
             live_res_tag = " — 🔄 *FADE (<4.0 AI)*" if is_sub_4 else ""
 
         if for_betsy_channel:
-            # Succinct 3-line format for #betsy with _read more_ link to #sicscore thread summary
+            # Succinct format for #betsy with match start time, optional Golden Prop-ability, and _read more_ link
             th_ts = f"{float(p['slack_message_id']):.6f}" if p.get("slack_message_id") else None
             permalink = (
                 (thread_summary_permalinks.get(th_ts) if th_ts else None)
@@ -790,8 +893,10 @@ def format_ranked_summary_message(
             short_sharp = align.get("short_sharp_summary") or align.get("sharp_dir_summary", "N/A")
             short_lm = align.get("short_lm_rlm_summary") or align.get("lm_rlm_summary", "None")
 
-            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_{live_res_tag}")
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home} • 🕒 {start_time_lbl})_{live_res_tag}")
             lines.append(f"   • 🏥 *Chao:* {short_chao_badge} | 🤖 *Carbon:* {gem_str} (Avg `{avg_str}`) | 📊 *Sharp Cash-Tix:* {short_sharp}")
+            if golden_prop and golden_prop.get("slack_text"):
+                lines.append(f"   • 🪙 {golden_prop['slack_text']}")
             lines.append(f"   • 📈 *RLM/LM:* {short_lm}{read_more_str}")
         else:
             sharp_line = (
@@ -799,10 +904,12 @@ def format_ranked_summary_message(
                 if len(ranked) >= 8
                 else align.get("sharp_dir_summary", "N/A")
             )
-            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home})_{live_res_tag}")
+            lines.append(f"{medal} *#{idx}: [{sport}] {pick_text}* _({away} @ {home} • 🕒 {start_time_lbl})_{live_res_tag}")
             lines.append(f"   • 🏥 *Dr. Chao Confidence:* {chao_conf_badge} | 🤖 *Gemini 4 Carbon:* {gem_str} | *AI Consensus Avg:* `{avg_str}`{others_str}")
             lines.append(f"   • 📊 *Sharp Cash-Tickets Direction:* {sharp_line}")
             lines.append(f"   • 📈 *Positive RLM / LM Signs:* {align.get('lm_rlm_summary', 'None')}")
+            if golden_prop and golden_prop.get("slack_text"):
+                lines.append(f"   • 🪙 {golden_prop['slack_text']}")
 
             # Include top 1-line nugget takeaway if available (capped so multi-pick slates never exceed Slack's 4000-char limit)
             summary_bullets = [
@@ -1262,50 +1369,19 @@ def run_chao_monitor(
     state.setdefault("pick_alerts", {})
     state.setdefault("thread_summaries", {})
     state.setdefault("betsy_summaries", {})
+    state.setdefault("ordering_batches", {})
 
-    # Step 1: Ensure every pick has valid pick-specific AI analysis + summary nuggets,
-    # and immediately post/overwrite its thread card as soon as it finishes.
+    # Step 1: Ensure every pick has valid pick-specific AI analysis + summary nuggets
+    # before ranking and posting/editing the batch slots in ranked order.
     reanalyzed_any = False
-    already_posted_in_loop = set()
-    newly_alerted_threads = set()
+    reanalyzed_mids: set[str] = set()
 
     for p in picks:
         mid_key = str(p["mid"])
         if force_reanalyze or not is_pick_analysis_valid(p):
             run_pipeline_for_pick(p, providers=providers, dry_run=dry_run)
             reanalyzed_any = True
-            if not dry_run and not betsy_only:
-                refreshed = fetch_chao_picks_with_games(cur, target_date=target_date, sport=sport)
-                updated_p = next((x for x in refreshed if str(x["mid"]) == mid_key), None)
-                if updated_p:
-                    updated_p["alignment"] = evaluate_market_alignment(updated_p)
-                    thread_ts = updated_p.get("slack_message_id")
-                    thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
-                    existing_reply_ts = (state["pick_alerts"].get(mid_key) or {}).get("reply_ts")
-                    alert_msg = build_chao_pick_alert_message(updated_p, updated_p["alignment"])
-                    action_lbl = f"Overwriting reply_ts={existing_reply_ts}" if existing_reply_ts else f"Posting to thread_ts={thread_ts_str}"
-                    print(f"\n📨 [monitor_chao] {action_lbl} for mid={mid_key} in #{channel}:")
-                    ok, reply_ts = post_to_slack_cmd(
-                        alert_msg,
-                        channel=channel,
-                        reply_to=thread_ts_str,
-                        update_ts=existing_reply_ts,
-                        is_alert=True,
-                        dry_run=dry_run,
-                    )
-                    if ok:
-                        state["pick_alerts"][mid_key] = {
-                            "pick_text": updated_p["pick_text"],
-                            "thread_ts": thread_ts_str,
-                            "reply_ts": reply_ts or existing_reply_ts,
-                            "score_gemini": updated_p.get("score_gemini"),
-                            "average_score": updated_p.get("average_score"),
-                            "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
-                        }
-                        save_state(state)
-                        already_posted_in_loop.add(mid_key)
-                        if thread_ts_str:
-                            newly_alerted_threads.add(thread_ts_str)
+            reanalyzed_mids.add(mid_key)
 
     if reanalyzed_any and not dry_run:
         picks = fetch_chao_picks_with_games(cur, target_date=target_date, sport=sport)
@@ -1316,172 +1392,321 @@ def run_chao_monitor(
     for p in picks:
         p["alignment"] = evaluate_market_alignment(p)
 
-    # Step 3: Post or overwrite each pick's Block Kit alert card into its #sicscore thread
-    if not betsy_only:
-        for p in picks:
-            mid_key = str(p["mid"])
-            if mid_key in already_posted_in_loop:
-                continue
-            thread_ts = p.get("slack_message_id")
-            thread_ts_str = f"{float(thread_ts):.6f}" if thread_ts else None
-            existing_entry = state["pick_alerts"].get(mid_key) or {}
-            existing_reply_ts = existing_entry.get("reply_ts") if isinstance(existing_entry, dict) else None
+    # Step 3: Manage Pre-Game Ordering Batches & In-Place Slot Re-Ordering
+    # While no pick in the active batch has started, any newly arriving picks join the active batch
+    # and all picks in the active batch are re-ordered (#1 Best -> #N Worst) by editing existing
+    # thread message slots in place (--update-ts) and appending any extra slots at the bottom.
+    # Once ANY pick in a batch starts, that batch locks (started=True) and subsequent picks
+    # start a new ordering batch (Batch #2, etc.).
+    now_ny = dt.datetime.now(ZoneInfo("America/New_York"))
+    date_label = target_date or now_ny.strftime("%Y-%m-%d")
+    pick_by_mid: dict[int, dict] = {
+        int(p["mid"]): p for p in picks if p.get("mid") is not None
+    }
 
-            if not force_post and mid_key in state["pick_alerts"]:
-                print(f"[monitor_chao] Pick mid={mid_key} ({p['pick_text']}) already alerted; skipping individual card.")
-                continue
+    batches: list[dict] = state["ordering_batches"].setdefault(date_label, [])
 
-            alert_msg = build_chao_pick_alert_message(p, p["alignment"])
-            action_lbl = f"Overwriting reply_ts={existing_reply_ts}" if existing_reply_ts else f"Posting to thread_ts={thread_ts_str}"
-            print(f"\n📨 [monitor_chao] {action_lbl} for mid={mid_key} to #{channel}:")
-            ok, reply_ts = post_to_slack_cmd(
-                alert_msg,
-                channel=channel,
-                reply_to=thread_ts_str,
-                update_ts=existing_reply_ts,
-                is_alert=True,
+    # Backward-compatibility seed: if no ordering_batches exist for date_label yet,
+    # reconstruct Batch #1 from any picks in `picks` that were already alerted in state["pick_alerts"].
+    if not batches:
+        seeded_picks = [
+            p for p in picks
+            if str(p.get("mid")) in state["pick_alerts"]
+        ]
+        if seeded_picks:
+            seeded_thread_slots: dict[str, list[str]] = {}
+            by_th_seed: dict[str, list[dict]] = {}
+            for p in seeded_picks:
+                if p.get("slack_message_id"):
+                    th_ts = f"{float(p['slack_message_id']):.6f}"
+                    by_th_seed.setdefault(th_ts, []).append(p)
+            for th_ts, th_p_list in by_th_seed.items():
+                ts_set: set[str] = set()
+                for p in th_p_list:
+                    r_ts = (state["pick_alerts"].get(str(p["mid"])) or {}).get("reply_ts")
+                    if r_ts:
+                        ts_set.add(str(r_ts))
+                sum_ts = (state["thread_summaries"].get(th_ts) or {}).get("summary_ts")
+                if sum_ts:
+                    ts_set.add(str(sum_ts))
+                seeded_thread_slots[th_ts] = sorted(ts_set, key=lambda x: float(x))
+
+            existing_betsy_ts = (state["betsy_summaries"].get(date_label) or {}).get("ts")
+            seeded_ranked = sorted(seeded_picks, key=compute_rank_key, reverse=True)
+            batches.append({
+                "batch_num": 1,
+                "started": any(has_pick_game_started(p, now_ny) for p in seeded_picks),
+                "mids": [int(p["mid"]) for p in seeded_ranked],
+                "thread_slots": seeded_thread_slots,
+                "betsy_ts": existing_betsy_ts,
+                "updated_at": now_ny.isoformat(),
+            })
+
+    # Lock any existing unstarted batch where at least one game has now kicked off
+    for b in batches:
+        b_picks_existing = [pick_by_mid[int(m)] for m in (b.get("mids") or []) if int(m) in pick_by_mid]
+        if not b.get("started") and any(has_pick_game_started(p, now_ny) for p in b_picks_existing):
+            b["started"] = True
+            print(
+                f"[monitor_chao] 🔒 Batch #{b.get('batch_num', 1)} locked for {date_label} "
+                f"(at least one pick's game has started)."
+            )
+
+    # Assign any new/unassigned picks to the current active unstarted batch, or start a new batch
+    assigned_mids: set[int] = {
+        int(m) for b in batches for m in (b.get("mids") or [])
+    }
+    unassigned_picks = [
+        p for p in picks
+        if p.get("mid") is not None and int(p["mid"]) not in assigned_mids
+    ]
+
+    if unassigned_picks:
+        if batches and not batches[-1].get("started"):
+            active_batch = batches[-1]
+            active_batch.setdefault("mids", []).extend(int(p["mid"]) for p in unassigned_picks)
+            active_batch["_added_picks"] = True
+            print(
+                f"[monitor_chao] 🔄 Added {len(unassigned_picks)} new pick(s) to unstarted "
+                f"Batch #{active_batch.get('batch_num', 1)} — will re-order all {len(active_batch['mids'])} picks."
+            )
+        else:
+            new_batch_num = len(batches) + 1
+            batches.append({
+                "batch_num": new_batch_num,
+                "started": False,
+                "mids": [int(p["mid"]) for p in unassigned_picks],
+                "thread_slots": {},
+                "betsy_ts": None,
+                "updated_at": now_ny.isoformat(),
+                "_is_new": True,
+            })
+            print(
+                f"[monitor_chao] 🆕 Started ordering Batch #{new_batch_num} with "
+                f"{len(unassigned_picks)} pick(s) for {date_label}."
+            )
+
+    # Process each ordering batch
+    for b in batches:
+        b_num = int(b.get("batch_num") or 1)
+        b_mids_curr = [int(m) for m in (b.get("mids") or []) if int(m) in pick_by_mid]
+        if not b_mids_curr:
+            continue
+
+        b_picks = [pick_by_mid[m] for m in b_mids_curr]
+        is_locked = bool(b.get("started"))
+        added_picks = bool(b.pop("_added_picks", False) or b.pop("_is_new", False))
+        batch_reanalyzed = any(str(m) in reanalyzed_mids for m in b_mids_curr)
+        missing_alerts = any(str(m) not in state["pick_alerts"] for m in b_mids_curr)
+
+        # If the batch has not started yet (or is being initialized/forced), rank picks Best (#1) -> Worst (#N)
+        if not is_locked or added_picks or force_post or batch_reanalyzed or missing_alerts:
+            ranked_b_picks = sorted(b_picks, key=compute_rank_key, reverse=True)
+        else:
+            ranked_b_picks = b_picks
+
+        ranked_b_mids = [int(p["mid"]) for p in ranked_b_picks]
+        order_changed = (ranked_b_mids != b_mids_curr)
+        b["mids"] = ranked_b_mids
+
+        # Group batch picks by #sicscore thread_ts while preserving ranked order
+        by_thread: dict[str, list[dict]] = {}
+        for p in ranked_b_picks:
+            if p.get("slack_message_id"):
+                ts_str = f"{float(p['slack_message_id']):.6f}"
+                by_thread.setdefault(ts_str, []).append(p)
+
+        b_thread_slots: dict[str, list[str]] = b.setdefault("thread_slots", {})
+        thread_summary_permalinks: dict[str, str] = {}
+        default_summary_permalink: str | None = None
+
+        if by_thread:
+            primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
+            for th_ts in sorted(by_thread.keys(), key=float):
+                th_ranked_picks = by_thread[th_ts]
+                th_mids = [int(p["mid"]) for p in th_ranked_picks]
+                th_dates = sorted({
+                    str((p.get("game") or {}).get("date") or "")[:10]
+                    for p in th_ranked_picks
+                    if (p.get("game") or {}).get("date")
+                })
+                th_date_label = "/".join(d for d in th_dates if d) or date_label
+                thread_summary_msg = format_ranked_summary_message(
+                    th_ranked_picks,
+                    date_label=th_date_label,
+                    for_betsy_channel=False,
+                    batch_num=b_num,
+                )
+
+                existing_slots: list[str] = list(b_thread_slots.get(th_ts) or [])
+                desired_slot_count = len(th_ranked_picks) + 1
+                need_thread_update = (not betsy_only) and (
+                    force_post
+                    or added_picks
+                    or order_changed
+                    or batch_reanalyzed
+                    or missing_alerts
+                    or len(existing_slots) < desired_slot_count
+                )
+
+                if need_thread_update:
+                    new_slots: list[str] = []
+                    # Slots 0 .. N-1: Ranked Pick Cards (#1 Best -> #N Worst)
+                    for rank_idx, p in enumerate(th_ranked_picks, start=1):
+                        slot_idx = rank_idx - 1
+                        slot_ts = existing_slots[slot_idx] if slot_idx < len(existing_slots) else None
+                        alert_msg = build_chao_pick_alert_message(p, p["alignment"])
+                        action_lbl = (
+                            f"Editing slot #{rank_idx} (ts={slot_ts})"
+                            if slot_ts
+                            else f"Posting slot #{rank_idx} to thread_ts={th_ts}"
+                        )
+                        print(
+                            f"\n📨 [monitor_chao] [Batch #{b_num}] {action_lbl} "
+                            f"for Rank #{rank_idx} mid={p['mid']} ({p['pick_text']}) in #{channel}:"
+                        )
+                        ok, posted_ts = post_to_slack_cmd(
+                            alert_msg,
+                            channel=channel,
+                            reply_to=th_ts,
+                            update_ts=slot_ts,
+                            is_alert=True,
+                            dry_run=dry_run,
+                        )
+                        effective_ts = posted_ts or slot_ts
+                        if ok and effective_ts:
+                            new_slots.append(effective_ts)
+                            if not dry_run:
+                                state["pick_alerts"][str(p["mid"])] = {
+                                    "pick_text": p["pick_text"],
+                                    "thread_ts": th_ts,
+                                    "reply_ts": effective_ts,
+                                    "batch_num": b_num,
+                                    "rank": rank_idx,
+                                    "score_gemini": p.get("score_gemini"),
+                                    "average_score": p.get("average_score"),
+                                    "sent_at": now_ny.isoformat(),
+                                }
+                        elif slot_ts:
+                            new_slots.append(slot_ts)
+
+                    # Slot N: Ranked Thread Summary at the bottom of this batch
+                    sum_slot_idx = len(th_ranked_picks)
+                    sum_slot_ts = existing_slots[sum_slot_idx] if sum_slot_idx < len(existing_slots) else None
+                    action_verb = "Editing" if sum_slot_ts else "Posting"
+                    print(
+                        f"\n📊 [monitor_chao] [Batch #{b_num}] {action_verb} ranked summary "
+                        f"at slot #{sum_slot_idx + 1} in #{channel} thread {th_ts} (update_ts={sum_slot_ts})..."
+                    )
+                    ok, summary_reply_ts = post_to_slack_cmd(
+                        thread_summary_msg,
+                        channel=channel,
+                        reply_to=th_ts,
+                        update_ts=sum_slot_ts,
+                        is_alert=False,
+                        dry_run=dry_run,
+                    )
+                    effective_sum_ts = summary_reply_ts or sum_slot_ts
+                    if ok and effective_sum_ts:
+                        new_slots.append(effective_sum_ts)
+                        if not dry_run:
+                            plink = build_slack_permalink(SICSCORE_CHANNEL_ID, effective_sum_ts, th_ts)
+                            state["thread_summaries"][th_ts] = {
+                                "sent_at": now_ny.isoformat(),
+                                "summary_ts": effective_sum_ts,
+                                "permalink": plink,
+                                "mids": th_mids,
+                                "batch_num": b_num,
+                            }
+                    elif sum_slot_ts:
+                        new_slots.append(sum_slot_ts)
+
+                    if not dry_run and new_slots:
+                        b_thread_slots[th_ts] = new_slots
+                        b["updated_at"] = now_ny.isoformat()
+                        save_state(state)
+
+            # Build permalink map for this batch's thread summaries
+            for th_ts in by_thread:
+                slots_for_th = b_thread_slots.get(th_ts) or []
+                if len(slots_for_th) >= len(by_thread[th_ts]) + 1:
+                    sum_ts_for_batch = slots_for_th[len(by_thread[th_ts])]
+                    thread_summary_permalinks[th_ts] = build_slack_permalink(
+                        SICSCORE_CHANNEL_ID, sum_ts_for_batch, th_ts
+                    )
+                else:
+                    entry = state["thread_summaries"].get(th_ts)
+                    if isinstance(entry, dict) and entry.get("permalink"):
+                        thread_summary_permalinks[th_ts] = entry["permalink"]
+                    elif isinstance(entry, dict) and entry.get("summary_ts"):
+                        thread_summary_permalinks[th_ts] = build_slack_permalink(
+                            SICSCORE_CHANNEL_ID, entry["summary_ts"], th_ts
+                        )
+
+            default_summary_permalink = thread_summary_permalinks.get(primary_ts) or build_slack_permalink(
+                SICSCORE_CHANNEL_ID, primary_ts, primary_ts
+            )
+
+        # Post or edit this batch's succinct ranked summary in #betsy channel
+        betsy_batch_picks = (
+            ranked_b_picks
+            if target_date
+            else ([p for p in ranked_b_picks if str((p.get("game") or {}).get("date") or "")[:10] >= date_label] or ranked_b_picks)
+        )
+        existing_betsy_ts = b.get("betsy_ts")
+        need_betsy_update = bool(betsy_batch_picks) and (
+            betsy_only
+            or force_post
+            or added_picks
+            or order_changed
+            or batch_reanalyzed
+            or not existing_betsy_ts
+        )
+
+        if need_betsy_update:
+            betsy_summary_msg = format_ranked_summary_message(
+                betsy_batch_picks,
+                date_label=date_label,
+                for_betsy_channel=True,
+                thread_summary_permalinks=thread_summary_permalinks,
+                default_summary_permalink=default_summary_permalink,
+                batch_num=b_num,
+            )
+            if existing_betsy_ts:
+                print(
+                    f"\n✏️ [monitor_chao] [Batch #{b_num}] Editing existing 'Dr. Chao & Betsy's best bets of the day' "
+                    f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(betsy_batch_picks)} ranked pick(s)..."
+                )
+            else:
+                print(
+                    f"\n📢 [monitor_chao] [Batch #{b_num}] Posting succinct 'Dr. Chao & Betsy's best bets of the day' "
+                    f"summary to #{betsy_channel}..."
+                )
+            ok, betsy_ts = post_to_slack_cmd(
+                betsy_summary_msg,
+                channel=betsy_channel,
+                reply_to=None,
+                update_ts=existing_betsy_ts,
+                is_alert=False,
                 dry_run=dry_run,
             )
             if ok and not dry_run:
-                state["pick_alerts"][mid_key] = {
-                    "pick_text": p["pick_text"],
-                    "thread_ts": thread_ts_str,
-                    "reply_ts": reply_ts or existing_reply_ts,
-                    "score_gemini": p.get("score_gemini"),
-                    "average_score": p.get("average_score"),
-                    "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
+                effective_betsy_ts = betsy_ts or existing_betsy_ts
+                b["betsy_ts"] = effective_betsy_ts
+                b["updated_at"] = now_ny.isoformat()
+                state["betsy_summaries"][date_label] = {
+                    "sent_at": now_ny.isoformat(),
+                    "ts": effective_betsy_ts,
+                    "mids": [int(p["mid"]) for p in betsy_batch_picks],
+                    "batch_num": b_num,
                 }
                 save_state(state)
-                if thread_ts_str:
-                    newly_alerted_threads.add(thread_ts_str)
 
-    # Step 4: Group picks by thread_ts and post/edit ranked summary at the bottom of the Dr. Chao thread(s)
-    # and post/edit succinct ranked summary with _read more_ links in #betsy channel
-    date_label = target_date or dt.datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
-    current_mids = sorted(int(p["mid"]) for p in picks if p.get("mid") is not None)
-    by_thread: dict[str, list[dict]] = {}
-    for p in picks:
-        if p.get("slack_message_id"):
-            ts_str = f"{float(p['slack_message_id']):.6f}"
-            by_thread.setdefault(ts_str, []).append(p)
-
-    thread_summary_permalinks: dict[str, str] = {}
-    default_summary_permalink: str | None = None
-
-    if by_thread:
-        primary_ts = max(by_thread.keys(), key=lambda k: (len(by_thread[k]), float(k)))
-        for th_ts in sorted(by_thread.keys(), key=float):
-            th_picks = by_thread[th_ts]
-            th_mids = sorted(int(p["mid"]) for p in th_picks if p.get("mid") is not None)
-            th_dates = sorted({str((p.get("game") or {}).get("date") or "")[:10] for p in th_picks if (p.get("game") or {}).get("date")})
-            th_date_label = "/".join(d for d in th_dates if d) or date_label
-            thread_summary_msg = format_ranked_summary_message(
-                th_picks,
-                date_label=th_date_label,
-                for_betsy_channel=False,
-            )
-            existing_th_entry = state["thread_summaries"].get(th_ts)
-            if not isinstance(existing_th_entry, dict):
-                existing_th_entry = {}
-            existing_th_summary_ts = existing_th_entry.get("summary_ts")
-            prev_th_mids = sorted(int(m) for m in (existing_th_entry.get("mids") or []))
-            th_mids_changed = bool(prev_th_mids != th_mids)
-
-            if not betsy_only and (
-                force_post
-                or th_ts not in state["thread_summaries"]
-                or th_ts in newly_alerted_threads
-                or th_mids_changed
-            ):
-                action_verb = "Editing" if existing_th_summary_ts else "Posting"
-                print(f"\n📊 [monitor_chao] {action_verb} ranked summary in #{channel} thread {th_ts} (update_ts={existing_th_summary_ts})...")
-                ok, summary_reply_ts = post_to_slack_cmd(
-                    thread_summary_msg,
-                    channel=channel,
-                    reply_to=th_ts,
-                    update_ts=existing_th_summary_ts,
-                    is_alert=False,
-                    dry_run=dry_run,
-                )
-                if ok and not dry_run:
-                    final_th_ts = summary_reply_ts or existing_th_summary_ts or th_ts
-                    plink = build_slack_permalink(SICSCORE_CHANNEL_ID, final_th_ts, th_ts)
-                    state["thread_summaries"][th_ts] = {
-                        "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
-                        "summary_ts": final_th_ts,
-                        "permalink": plink,
-                        "mids": th_mids,
-                    }
-                    save_state(state)
-
-        # Build permalink map from stored state or fallback to thread_ts
-        for th_ts in by_thread:
-            entry = state["thread_summaries"].get(th_ts)
-            if isinstance(entry, dict) and entry.get("permalink"):
-                thread_summary_permalinks[th_ts] = entry["permalink"]
-            elif isinstance(entry, dict) and entry.get("summary_ts"):
-                thread_summary_permalinks[th_ts] = build_slack_permalink(SICSCORE_CHANNEL_ID, entry["summary_ts"], th_ts)
-
-        prim_entry = state["thread_summaries"].get(primary_ts)
-        if isinstance(prim_entry, dict) and prim_entry.get("permalink"):
-            default_summary_permalink = prim_entry["permalink"]
-        else:
-            default_summary_permalink = build_slack_permalink(SICSCORE_CHANNEL_ID, primary_ts, primary_ts)
-
-    # Also post or edit the trimmed succinct slate summary with _read more_ links in #betsy channel
-    betsy_picks = (
-        picks
-        if target_date
-        else ([p for p in picks if str((p.get("game") or {}).get("date") or "")[:10] >= date_label] or picks)
-    )
-    betsy_mids = sorted(int(p["mid"]) for p in betsy_picks if p.get("mid") is not None)
-    existing_betsy_entry = state["betsy_summaries"].get(date_label)
-    if not isinstance(existing_betsy_entry, dict):
-        existing_betsy_entry = {}
-    existing_betsy_ts = existing_betsy_entry.get("ts")
-    prev_betsy_mids = sorted(int(m) for m in (existing_betsy_entry.get("mids") or []))
-    betsy_mids_changed = bool(prev_betsy_mids != betsy_mids)
-
-    if betsy_picks and (
-        betsy_only
-        or force_post
-        or reanalyzed_any
-        or date_label not in state["betsy_summaries"]
-        or newly_alerted_threads
-        or betsy_mids_changed
-    ):
-        betsy_summary_msg = format_ranked_summary_message(
-            betsy_picks,
-            date_label=date_label,
-            for_betsy_channel=True,
-            thread_summary_permalinks=thread_summary_permalinks,
-            default_summary_permalink=default_summary_permalink,
-        )
-        if existing_betsy_ts:
-            print(
-                f"\n✏️ [monitor_chao] Editing existing 'Dr. Chao & Betsy's best bets of the day' "
-                f"post (ts={existing_betsy_ts}) in #{betsy_channel} with {len(betsy_picks)} ranked pick(s)..."
-            )
-        else:
-            print(
-                f"\n📢 [monitor_chao] Posting succinct 'Dr. Chao & Betsy's best bets of the day' "
-                f"summary to #{betsy_channel}..."
-            )
-        ok, betsy_ts = post_to_slack_cmd(
-            betsy_summary_msg,
-            channel=betsy_channel,
-            reply_to=None,
-            update_ts=existing_betsy_ts,
-            is_alert=False,
-            dry_run=dry_run,
-        )
-        if ok and not dry_run:
-            state["betsy_summaries"][date_label] = {
-                "sent_at": dt.datetime.now(ZoneInfo("America/New_York")).isoformat(),
-                "ts": betsy_ts or existing_betsy_ts,
-                "mids": betsy_mids,
-            }
-            save_state(state)
+        # If any pick in this batch has already started as of right now, mark it started
+        if not b.get("started") and any(has_pick_game_started(p, now_ny) for p in ranked_b_picks):
+            b["started"] = True
+            if not dry_run:
+                save_state(state)
 
     return 0
 

@@ -426,6 +426,52 @@
     </div>
     {% endif %}
 
+    <!-- Section 6: Golden Prop-ability & Confidence Interval (CI:) Glossary -->
+    <div id="prop-ability-ci" style="margin-bottom: 3.5rem;">
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12); padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div>
+                <h2 style="font-size: 1.5rem; font-weight: 800; color: #ffffff; display: flex; align-items: center; gap: 8px; margin: 0;">
+                    🪙 Prop-ability of being Golden &amp; Confidence Interval (<code>CI:</code>)
+                </h2>
+                <p style="color: var(--muted); font-size: 0.85rem; margin: 0.3rem 0 0;">
+                    Bayesian pre-kickoff probability estimator predicting whether an active Player Prop will qualify for a <strong>#goldmine-props</strong> Golden Prop alert by game time (T-20m to T-30m).
+                </p>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem;">
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(250, 204, 21, 0.3); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.4);">
+                    🪙 Prop-ability of being Golden: X%
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Game-Time Qualification Probability</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    Estimates the probability (<strong>1%&ndash;99%</strong>) that a player prop will meet all <strong>#goldmine-props</strong> Engine criteria by kickoff based on current verified bet-slip split percentage, slip accumulation velocity relative to hours remaining until kickoff, bookmaker juice shading, and 50/50 AI consensus score. Props with <strong>0 slips</strong> omit this metric entirely.
+                </p>
+            </div>
+
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4);">
+                    ⚖️ 100-Centered Early-Slip Lean
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Few-Slips Directional Index (&lt;15 Slips)</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    When only a few bet slips have been tracked (<code>1 &le; slips &lt; 15</code>), the estimator reports a <strong>100%-centered directional lean</strong> alongside the Over/Under split of 100%: values <strong>&gt;100%</strong> (e.g., <code>118%</code>, <code>+18% above 100</code>) indicate early crowd flow is leaning toward the Golden qualification threshold, while values <strong>&lt;100%</strong> (e.g., <code>84%</code>, <code>-16% below 100</code>) indicate early flow is leaning away from the threshold.
+                </p>
+            </div>
+
+            <div class="glossary-card" style="background: var(--panel); border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 14px; padding: 1.5rem;">
+                <span class="pill" style="font-weight: 800; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; background: rgba(74, 222, 128, 0.2); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.4);">
+                    📏 95% Confidence Interval (CI:)
+                </span>
+                <h3 style="font-size: 1.15rem; font-weight: 800; color: #ffffff; margin: 0.75rem 0 0.4rem;">Prediction Strength &amp; Sample Precision</h3>
+                <p style="font-size: 0.84rem; color: var(--muted); line-height: 1.55; margin: 0;">
+                    The <strong><code>CI: [low%&ndash;high%] (&plusmn;W%)</code></strong> range quantifies the statistical strength of the Golden Prop prediction using a Beta-Binomial posterior (<code>n<sub>eff</sub> = slips + 4</code>) combined with pre-kickoff time-horizon variance. A <strong>narrow CI</strong> (<code>&plusmn;5%&ndash;11%</code>, High Confidence) reflects a mature slip sample near game time; a <strong>wide CI</strong> (<code>&plusmn;20%&ndash;38%</code>, Early Sample) warns that a few incoming slips can still swing the trajectory.
+                </p>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 <style>

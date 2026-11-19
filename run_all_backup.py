@@ -1,0 +1,777 @@
+#!/usr/bin/env python3
+"""
+run_all.py
+
+Runs major monitor scripts concurrently in parallel and redirects output to separate log files.
+
+If executed during the morning seeding window (between 7:00 AM and 7:15 AM EST/EDT) or with --force-morning,
+runs the morning data seeding startup scripts in parallel first:
+1. bootstrap_dk_circa_tabs.py (refreshes main DK/Circa tabs, closes stale tabs without games today,
+   checks DK & Circa view=all Other Leagues/Soccer/Tennis, imports games, and keeps tabs open with >=5 / >5 games today)
+2. pikkit_get_today.py
+Also performs morning housekeeping:
+- pikkit_backfill_search.py
+- archive_unlinked_tennis.py
+- archive_splits.py (archives stale todays_splits & aged pikkit_splits into tar.gz)
+- update_live_scores.py --yesterday (morning finalization & grading)
+
+Then continues running targeted update tasks in parallel:
+1. update_game_start_times.py
+2. update_dk_circa_browser.py --within-minutes 90
+3. pikkit_refresh_event.py --all-open --within-minutes 90 (async background)
+4. get_rxforum.py (async background, respects 2:00 AM - 7:00 AM EST quiet hours)
+5. monitor_sbd_all.py --within-minutes 1000
+6. update_sicscore_gametime.py
+7. update_live_scores.py --only-started
+8. monitor_jd.py
+
+Finally runs check_starting_soon_alerts.py at the end.
+"""
+
+import argparse
+import datetime
+import os
+import sys
+import subprocess
+import time
+from zoneinfo import ZoneInfo
+
+from chrome_hourly_lifecycle import (
+    is_chrome_hourly_session_active,
+    is_vsin_paused_by_hourly_schedule,
+    should_trigger_hourly_chrome_slot,
+    shutdown_chrome_after_hourly_run,
+    start_chrome_and_load_julian_cookies,
+)
+from pikkit_lock import is_pikkit_busy
+from pikkit_probe_event_range import load_dotenv
+from vsin_captcha_guard import is_vsin_captcha_tripped
+
+
+def is_vsin_paused():
+    val = (
+        os.getenv("VSIN_PAUSED")
+        or os.getenv("VSIN_SPLITS_PAUSED")
+        or os.getenv("SKIP_DK_CIRCA_SCRAPING")
+    )
+    if str(val or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if is_vsin_paused_by_hourly_schedule():
+        return True
+    if is_vsin_captcha_tripped(probe_chrome=True, caller="run_all.py"):
+        return True
+    return False
+
+
+def is_morning_seeding_window():
+    """Checks if current US/Eastern time is between 7:00 AM and 7:15 AM EST/EDT."""
+    try:
+        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
+        return now_est.hour == 7 and 0 <= now_est.minute <= 15
+    except Exception as e:
+        print(f"Warning: Failed to evaluate Eastern time window: {e}")
+        return False
+
+
+def check_unlinked_upcoming_games(upcoming_hours: float = 4.0) -> int:
+    """Checks sports.data for unfinalized major sports games in the next N hours lacking pk_id and not previously missed."""
+    try:
+        from pikkit_refresh_event import DB_DSN
+        import psycopg2
+        with psycopg2.connect(os.environ.get("SPORTS_DB_DSN", DB_DSN)) as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS sports.pikkit_search_misses (
+                        game_id INTEGER PRIMARY KEY,
+                        sport VARCHAR(32),
+                        away_team VARCHAR(128),
+                        home_team VARCHAR(128),
+                        attempted_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                    );
+                    SELECT count(*) FROM sports.data d
+                    WHERE (d.pk_id IS NULL OR d.pk_id = '')
+                      AND (d.is_final IS NOT TRUE)
+                      AND UPPER(d.sport) IN ('CFB', 'NFL', 'MLB', 'NHL', 'NBA', 'WNBA', 'CBB', 'NCAAB')
+                      AND d.date >= (NOW() - INTERVAL '15 minutes')
+                      AND d.date <= (NOW() + (%s || ' hours')::interval)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM sports.pikkit_search_misses m WHERE m.game_id = d.id
+                      )
+                """, (float(upcoming_hours),))
+                res = cur.fetchone()
+                return res[0] if res else 0
+    except Exception:
+        return 0
+
+
+def run_tasks_in_parallel(tasks, repo_dir, env):
+    processes = []
+    print("Starting tasks in parallel asynchronously:")
+    for task in tasks:
+        log_path = os.path.join(repo_dir, task["log"])
+        print(f" - {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
+        try:
+            f = open(log_path, "w", encoding="utf-8")
+            proc = subprocess.Popen(
+                task["cmd"],
+                stdout=f,
+                stderr=subprocess.STDOUT,
+                cwd=repo_dir,
+                env=env,
+            )
+            processes.append((task, proc, f))
+        except Exception as e:
+            print(f"Failed to start {task['name']}: {e}")
+
+    active_processes = list(processes)
+    while active_processes:
+        for item in list(active_processes):
+            task, proc, f = item
+            retcode = proc.poll()
+            if retcode is not None:
+                print(f"Finished: {task['name']} (Exit Code: {retcode})")
+                f.close()
+                active_processes.remove(item)
+        time.sleep(0.5)
+
+    print("Parallel task execution complete.")
+
+
+def start_background_task(task, repo_dir, env):
+    log_path = os.path.join(repo_dir, task["log"])
+    print(f" - [Async Background] {task['name']}: {' '.join(task['cmd'])} -> Logging to {task['log']}")
+    try:
+        f = open(log_path, "w", encoding="utf-8")
+        proc = subprocess.Popen(
+            task["cmd"],
+            stdout=f,
+            stderr=subprocess.STDOUT,
+            cwd=repo_dir,
+            env=env,
+        )
+        return {"task": task, "proc": proc, "file": f}
+    except Exception as e:
+        print(f"Failed to start background task {task['name']}: {e}")
+        return None
+
+
+def run_cycle(repo_dir, env, force_morning=False, dry_run=False, bg_state=None, wait_for_bg=False, enable_vsin=False, enable_sharpapi=False, skip_browser_splits=False, no_browser_reload=False, skip_jd=False, skip_backfill=False, skip_rxforum=False):
+    in_morning_window = is_morning_seeding_window()
+    self_started_hourly_chrome = False
+    if not skip_browser_splits and not is_chrome_hourly_session_active() and should_trigger_hourly_chrome_slot():
+        self_started_hourly_chrome = start_chrome_and_load_julian_cookies(
+            caller="run_all.py",
+            ensure_main_tabs=False,
+        )
+
+    vsin_paused = is_vsin_paused()
+    dk_circa_skipped = bool(skip_browser_splits or vsin_paused)
+
+    if in_morning_window or force_morning:
+        print("\n🌅 Morning Seeding Window Detected (7:00 AM - 7:15 AM EST). Running morning startup scripts in parallel...")
+        startup_tasks = []
+        # Commented out VSiN/DK browser morning bootstrap per user request; SharpAPI DraftKings seeding is now primary baseline:
+        # if not skip_browser_splits:
+        #     if vsin_paused:
+        #         print("⏸️ [VSiN Pause / CAPTCHA Guard] DraftKings & Circa Browser Tab Bootstrap & Seeding is PAUSED. Skipping.")
+        #     else:
+        #         bootstrap_tabs_script = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.py")
+        #         if os.path.exists(bootstrap_tabs_script):
+        #             bt_cmd = [sys.executable, "-u", bootstrap_tabs_script]
+        #             if dry_run:
+        #                 bt_cmd.append("--dry-run")
+        #             if force_morning:
+        #                 bt_cmd.append("--force")
+        #             else:
+        #                 bt_cmd.append("--check-marker")
+        #             startup_tasks.append({
+        #                 "name": "DraftKings & Circa 7:00 AM Tab Bootstrap & Other/Soccer/Tennis Seeding",
+        #                 "cmd": bt_cmd,
+        #                 "log": "bootstrap_dk_circa_tabs.log",
+        #             })
+        sharp_morning_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")]
+        if dry_run:
+            sharp_morning_cmd.append("--dry-run")
+        startup_tasks.append({
+            "name": "SharpAPI DraftKings Baseline Seeding & Splits",
+            "cmd": sharp_morning_cmd,
+            "log": "update_sharpapi_splits.log",
+        })
+        pk_today_cmd = [sys.executable, "-u", os.path.join(repo_dir, "pikkit_get_today.py")]
+        if dk_circa_skipped:
+            pk_today_cmd.extend(["--upsert", "--refresh-list"])
+        startup_tasks.append({
+            "name": "Pikkit Import Today",
+            "cmd": pk_today_cmd,
+            "log": "pikkit_get_today.log",
+        })
+        run_tasks_in_parallel(startup_tasks, repo_dir, env)
+        print("✅ Morning startup seeding tasks completed successfully.\n")
+
+        # Pikkit Search Backfill: Fill in missing game associations via Pikkit search
+        backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+        if os.path.isfile(backfill_script):
+            backfill_log = os.path.join(repo_dir, "pikkit_backfill_search.log")
+            print("🔍 Running morning Pikkit Backfill Search for missing game associations...")
+            backfill_cmd = [sys.executable, "-u", backfill_script]
+            if not force_morning:
+                backfill_cmd.append("--check-marker")
+            else:
+                backfill_cmd.append("--force")
+            try:
+                with open(backfill_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        backfill_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning Pikkit Backfill Search finished (logged to {os.path.basename(backfill_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning Pikkit Backfill Search failed to execute: {e}\n")
+
+        # Archive tennis games lacking pk_id to sports.tennis
+        archive_tennis_script = os.path.join(repo_dir, "archive_unlinked_tennis.py")
+        if os.path.isfile(archive_tennis_script):
+            print("🎾 Archiving tennis games without pk_id to sports.tennis...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", archive_tennis_script],
+                    cwd=repo_dir,
+                    env=env,
+                    check=False,
+                )
+            except Exception as e:
+                print(f"⚠️ Warning: Failed to execute archive_unlinked_tennis.py: {e}\n")
+
+        # Archive stale splits from todays_splits and aged Pikkit responses
+        archive_splits_script = os.path.join(repo_dir, "archive_splits.py")
+        if os.path.isfile(archive_splits_script):
+            print("📦 Running morning archival of stale todays_splits and Pikkit responses...")
+            try:
+                subprocess.run(
+                    [sys.executable, "-u", archive_splits_script, "--archive-pikkit", "--days", "3", "--pikkit-days", "3"],
+                    cwd=repo_dir,
+                    env=env,
+                    check=False,
+                )
+            except Exception as e:
+                print(f"⚠️ Warning: Failed to execute archive_splits.py: {e}\n")
+
+        # Morning Live Score & Grading Finalization for Yesterday's Games
+        scoring_script = os.path.join(repo_dir, "update_live_scores.py")
+        if os.path.isfile(scoring_script):
+            scoring_log = os.path.join(repo_dir, "update_live_scores_morning.log")
+            print("🏆 Running morning score finalization for yesterday's games...")
+            score_cmd = [sys.executable, "-u", scoring_script, "--yesterday", "--no-agy"]
+            try:
+                with open(scoring_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        score_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning score finalization finished (logged to {os.path.basename(scoring_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning score finalization failed to execute: {e}\n")
+
+        # Morning Alert Recap & agy carbon-4-high Post-Mortem per Sport Channel
+        morning_summary_script = os.path.join(repo_dir, "morning_alert_summary.py")
+        if os.path.isfile(morning_summary_script):
+            summary_log = os.path.join(repo_dir, "morning_alert_summary.log")
+            print("📊 Running morning alert recap & agy carbon-4-high post-mortem summary...")
+            summary_cmd = [sys.executable, "-u", morning_summary_script]
+            if dry_run:
+                summary_cmd.append("--dry-run")
+            try:
+                with open(summary_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        summary_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                    )
+                print(f"✅ Morning alert summary finished (logged to {os.path.basename(summary_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Morning alert summary failed to execute: {e}\n")
+ op    elif dk_circa_skipped:
+        # When DraftKings & Circa browser scraping is skipped or paused (e.g. VSiN CAPTCHA guard
+        # or SKIP_DK_CIRCA_SCRAPING=1), run pikkit_get_today.py --upsert --refresh-list periodically
+        # (at most once per hour) so today's games stay seeded and linked for SBD, PlayerProps, and Pikkit.
+        upsert_marker = "/tmp/betsy_pikkit_today_upsert_ts.txt"
+        should_run_pk_upsert = True
+        try:
+            if os.path.exists(upsert_marker):
+                with open(upsert_marker, "r", encoding="utf-8") as mf:
+                    last_ts = float(mf.read().strip() or "0")
+                if (time.time() - last_ts) < 3600:
+                    should_run_pk_upsert = False
+        except Exception:
+            should_run_pk_upsert = True
+
+        pk_today_script = os.path.join(repo_dir, "pikkit_get_today.py")
+        if should_run_pk_upsert and os.path.isfile(pk_today_script):
+            pk_today_log = os.path.join(repo_dir, "pikkit_get_today.log")
+            print("🔄 [DK/Circa Skipped Fallback] Running periodic Pikkit Today import & upsert (--upsert --refresh-list)...")
+            pk_today_cmd = [sys.executable, "-u", pk_today_script, "--upsert", "--refresh-list"]
+            if dry_run:
+                pk_today_cmd.append("--dry-run")
+            try:
+                with open(pk_today_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        pk_today_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=180,
+                    )
+                with open(upsert_marker, "w", encoding="utf-8") as mf:
+                    mf.write(str(time.time()))
+                print(f"✅ Periodic Pikkit Today upsert finished (logged to {os.path.basename(pk_today_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Periodic Pikkit Today upsert failed: {e}\n")
+
+    # Targeted Pre-Kickoff Pikkit Backfill:
+    # If any upcoming major sports games in the next 4 hours lack pk_id (e.g. FCS college football,
+    # rescheduled games, or late-posted matchups), run a targeted search pass so they are linked
+    # and refreshed BEFORE check_starting_soon_alerts.py evaluates them.
+    backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+    if os.path.isfile(backfill_script) and not skip_backfill:
+        unlinked_count = check_unlinked_upcoming_games(upcoming_hours=4.0)
+        if unlinked_count > 0:
+            print(f"\n🔍 Found {unlinked_count} upcoming major game(s) in next 4h lacking pk_id. Running targeted Pikkit search backfill...")
+            backfill_log = os.path.join(repo_dir, "pikkit_backfill_search.log")
+            backfill_cmd = [
+                sys.executable, "-u", backfill_script,
+                "--upcoming-hours", "4",
+                "--sport", "CFB,NFL,MLB,NHL,NBA,WNBA,CBB",
+                "--delay", "10.0",
+                "--limit", "6",
+            ]
+            if dry_run:
+                backfill_cmd.append("--dry-run")
+            try:
+                with open(backfill_log, "a", encoding="utf-8") as f:
+                    subprocess.run(
+                        backfill_cmd,
+                        stdout=f,
+                        stderr=subprocess.STDOUT,
+                        cwd=repo_dir,
+                        env=env,
+                        check=False,
+                        timeout=120,
+                    )
+                print(f"✅ Targeted Pre-Kickoff Pikkit Backfill finished (logged to {os.path.basename(backfill_log)}).\n")
+            except Exception as e:
+                print(f"⚠️ Warning: Targeted Pre-Kickoff Pikkit Backfill failed: {e}\n")
+
+    # Pikkit Targeted Refresh runs asynchronously in the background so check_starting_soon_alerts.py
+    # does NOT get delayed waiting for rate-limited Pikkit network calls.
+    pikkit_task = {
+        "name": "Pikkit Targeted Event Refresh",
+        "cmd": [sys.executable, "-u", os.path.join(repo_dir, "pikkit_refresh_event.py"), "--all-open", "--within-minutes", "90"],
+        "log": "pikkit_refresh_event.log",
+    }
+
+    pikkit_bg = None
+    pikkit_busy, pikkit_meta = is_pikkit_busy()
+    if pikkit_busy:
+        pid = pikkit_meta.get("pid", "unknown")
+        caller = pikkit_meta.get("caller", "unknown")
+        print(f"\n⚡ Pikkit refresh is already active in background (PID: {pid}, caller: {caller}). Skipping background spawn...")
+    else:
+        if bg_state and bg_state.get("pikkit"):
+            try:
+                bg_state["pikkit"]["file"].close()
+            except Exception:
+                pass
+        print("\n⚡ Starting Pikkit refresh in background...")
+        entry = start_background_task(pikkit_task, repo_dir, env)
+        if bg_state is not None:
+            bg_state["pikkit"] = entry
+        pikkit_bg = entry
+
+    # TheRx Forum Service Plays Monitor runs asynchronously in background, respecting quiet hours (2:00 AM - 7:00 AM EST)
+    # and skipping when Chrome is intentionally shut down between hourly runs.
+    rxforum_script = os.path.join(repo_dir, "get_rxforum.py")
+    if os.path.exists(rxforum_script) and not skip_rxforum and not vsin_paused:
+        now_est = datetime.datetime.now(ZoneInfo("America/New_York"))
+        is_quiet = datetime.time(2, 0) <= now_est.time() < datetime.time(7, 0)
+        if is_quiet:
+            print("\n🌙 [Quiet Hours] Skipping get_rxforum.py (quiet hours 2:00 AM - 7:00 AM EST).")
+        else:
+            rx_running = False
+            if bg_state and bg_state.get("rxforum"):
+                prev_entry = bg_state["rxforum"]
+                if prev_entry["proc"].poll() is None:
+                    rx_running = True
+                    print(f"\n⚡ RX Forum monitor is already active in background (PID: {prev_entry['proc'].pid}). Skipping spawn...")
+                else:
+                    try:
+                        prev_entry["file"].close()
+                    except Exception:
+                        pass
+            if not rx_running:
+                rxforum_cmd = [sys.executable, "-u", rxforum_script]
+                if dry_run:
+                    rxforum_cmd.append("--dry-run")
+                rxforum_task = {
+                    "name": "TheRx Forum Service Plays Monitor",
+                    "cmd": rxforum_cmd,
+                    "log": "get_rxforum.log",
+                }
+                print("\n⚡ Starting TheRx Forum monitor in background...")
+                entry = start_background_task(rxforum_task, repo_dir, env)
+                if bg_state is not None:
+                    bg_state["rxforum"] = entry
+
+    sync_cmd = [sys.executable, "-u", os.path.join(repo_dir, "update_live_scores.py"), "--sync-all", "--today", "--no-agy"]
+    if dry_run:
+        sync_cmd.append("--dry-run")
+    primary_tasks = [
+        {
+            "name": "Game Start Times & Live Scores Monitor",
+            "cmd": sync_cmd,
+            "log": "update_live_scores.log",
+        },
+    ]
+
+    if enable_sharpapi:
+        primary_tasks.append({
+            "name": "SharpAPI Splits & Live Odds Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sharpapi_splits.py")],
+            "log": "update_sharpapi_splits.log",
+        })
+
+    # TODO: Disable temporarily becaues it causes us to get banned
+    # if enable_vsin:
+    #     if is_vsin_paused():
+    #         print("\n⏸️ [VSiN Pause] update_dk_circa_splits.py is PAUSED until 4:28 AM EDT tomorrow (throttled). Skipping.")
+    #     else:
+    #         primary_tasks.append({
+    #             "name": "Targeted DraftKings & Circa Splits Update (Legacy VSiN)",
+    #             "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_dk_circa_splits.py"), "--within-minutes", "90"],
+    #             "log": "update_dk_circa_splits.log",
+    #         })
+
+    primary_tasks.extend([
+        {
+            "name": "SportsBettingDime Targeted Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "monitor_sbd_all.py"), "--within-minutes", "1000"],
+            "log": "monitor_sbd_all.log",
+        },
+        {
+            "name": "PlayerProps.ai Splits Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_playerprops_splits.py"), "--days", "3"],
+            "log": "update_playerprops_splits.log",
+        },
+        {
+            "name": "SICScore Gametime Health Grades Monitor",
+            "cmd": [sys.executable, "-u", os.path.join(repo_dir, "update_sicscore_gametime.py")],
+            "log": "update_sicscore_gametime.log",
+        },
+    ])
+
+    # Commented out 15-minute DraftKings & Circa browser polling per user request;
+    # instead we use SharpAPI for DraftKings/BetMGM + an 8:00 AM & once-hourly Circa drop alternating VSiN users:
+    # if not dk_circa_skipped:
+    #     if just_bootstrapped_dk_circa:
+    #         print("⏭️ [Dedup] bootstrap_dk_circa_tabs.py just refreshed DK & Circa in this cycle; skipping redundant update_dk_circa_browser.py reload.")
+    #     else:
+    #         browser_splits_script = os.path.join(repo_dir, "update_dk_circa_browser.py")
+    #         if os.path.exists(browser_splits_script):
+    #             bs_cmd = [sys.executable, "-u", browser_splits_script]
+    #             if no_browser_reload:
+    #                 bs_cmd.append("--no-reload")
+    #             if dry_run:
+    #                 bs_cmd.append("--dry-run")
+    #             primary_tasks.append({
+    #                 "name": "DraftKings & Circa Browser Splits Monitor",
+    #                 "cmd": bs_cmd,
+    #                 "log": "update_dk_circa_browser.log",
+    #             })
+    # else:
+    #     print("⏸️ [VSiN Pause / CAPTCHA Guard] Skipping update_dk_circa_browser.py.")
+
+    # 8:00 AM EST & Hourly Circa Data Drop alternating VSiN users (even hours = julian, odd hours = pickalerts)
+    now_ny_circa = datetime.datetime.now(ZoneInfo("America/New_York"))
+    if not dk_circa_skipped and not is_vsin_captcha_tripped() and (now_ny_circa.hour >= 8 or now_ny_circa.hour < 2):
+        hourly_circa_slot = now_ny_circa.strftime("%Y-%m-%d_%H")
+        circa_slot_marker = "/tmp/betsy_circa_hourly_slot.txt"
+        already_ran_circa_hour = False
+        if os.path.exists(circa_slot_marker):
+            try:
+                with open(circa_slot_marker, "r", encoding="utf-8") as cmf:
+                    if cmf.read().strip() == hourly_circa_slot:
+                        already_ran_circa_hour = True
+            except Exception:
+                pass
+        if not already_ran_circa_hour:
+            alt_user = "julian" if (now_ny_circa.hour % 2 == 0) else "pickalerts"
+            env["VSIN_COOKIE_USER"] = alt_user
+            circa_script = os.path.join(repo_dir, "monitor_circa_all.py")
+            if os.path.exists(circa_script):
+                print(f"\n🏛️ [Hourly Circa Drop] Scheduling Circa splits fetch for slot {hourly_circa_slot}:00 EST (VSiN user={alt_user})...")
+                primary_tasks.append({
+                    "name": f"Hourly Circa Splits Drop (user={alt_user})",
+                    "cmd": [sys.executable, "-u", circa_script, "print"],
+                    "log": "monitor_circa_all.log",
+                })
+                if not dry_run:
+                    try:
+                        with open(circa_slot_marker, "w", encoding="utf-8") as cmf:
+                            cmf.write(hourly_circa_slot)
+                    except Exception:
+                        pass
+
+    run_posterity_soc_ten = False
+    if not dk_circa_skipped and not (in_morning_window or force_morning):
+        try:
+            from bootstrap_dk_circa_tabs import should_run_posterity_soccer_tennis_now
+            run_posterity_soc_ten = should_run_posterity_soccer_tennis_now()
+        except Exception as pst_exc:
+            print(f"⚠️ Warning checking posterity soccer/tennis window: {pst_exc}")
+
+    jd_script = os.path.join(repo_dir, "monitor_jd.py")
+    jd_enabled = os.environ.get("VSIN_ENABLE_JD", "0").strip().lower() in ("1", "true", "yes") or run_posterity_soc_ten
+    if os.path.exists(jd_script) and not skip_jd and jd_enabled and not vsin_paused and not is_vsin_captcha_tripped():
+        primary_tasks.append({
+            "name": "VSiN NHL Picks Monitor (J.D.)",
+            "cmd": [sys.executable, "-u", jd_script],
+            "log": "monitor_jd.log",
+            "channel": "vsin-nhl-ai-sorted",
+        })
+
+    chao_script = os.path.join(repo_dir, "monitor_chao.py")
+    if os.path.exists(chao_script):
+        chao_cmd = [sys.executable, "-u", chao_script]
+        if dry_run:
+            chao_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "Dr. Chao Official Picks AI Pipeline & Thread Monitor",
+            "cmd": chao_cmd,
+            "log": "monitor_chao.log",
+        })
+
+    nba_live_scanner_script = os.path.join(repo_dir, "betsy_nba_live_scanner.py")
+    if os.path.exists(nba_live_scanner_script):
+        nba_scanner_cmd = [sys.executable, "-u", nba_live_scanner_script]
+        if dry_run:
+            nba_scanner_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "NBA Shot Quality Luck & Rotation Live Edge Scanner",
+            "cmd": nba_scanner_cmd,
+            "log": "betsy_nba_live_scanner.log",
+        })
+
+    # Disabled Tennis Live Scanner posting to #betsy-live per user request
+    # tennis_live_scanner_script = os.path.join(repo_dir, "betsy_tennis_live_scanner.py")
+
+    covers_refs_script = os.path.join(repo_dir, "update_covers_referees.py")
+    if os.path.exists(covers_refs_script):
+        primary_tasks.append({
+            "name": "Covers NBA/NFL Referee Stats & Crew Assignments Sync",
+            "cmd": [sys.executable, "-u", covers_refs_script],
+            "log": "update_covers_referees.log",
+        })
+
+    dk_props_script = os.path.join(repo_dir, "update_dk_prop_splits.py")
+    if os.path.exists(dk_props_script):
+        dk_props_cmd = [sys.executable, "-u", dk_props_script, "--max-requests", "8"]
+        if dry_run:
+            dk_props_cmd.append("--dry-run")
+        primary_tasks.append({
+            "name": "DraftKings Prop Differentials & Pikkit Prop Splits Sync",
+            "cmd": dk_props_cmd,
+            "log": "update_dk_prop_splits.log",
+        })
+
+    print("\nRunning primary monitor tasks in parallel:")
+    run_tasks_in_parallel(primary_tasks, repo_dir, env)
+    print("All parallel primary monitor tasks completed.")
+
+    # Execute check_starting_soon_alerts.py immediately without waiting for Pikkit
+    print("\n🚨 Running check_starting_soon_alerts.py immediately (independent of Pikkit refresh)...")
+    alert_script = os.path.join(repo_dir, "check_starting_soon_alerts.py")
+    cmd = [sys.executable, "-u", alert_script]
+    if dry_run:
+        cmd.append("--dry-run")
+    try:
+        res = subprocess.run(cmd, cwd=repo_dir, env=env)
+        print(f"Finished check_starting_soon_alerts.py (Exit Code: {res.returncode})")
+    except Exception as e:
+        print(f"Failed to execute check_starting_soon_alerts.py: {e}")
+
+    # Commented out VSiN browser posterity Soccer/Tennis tab scraper per user request:
+    # if run_posterity_soc_ten and not is_vsin_captcha_tripped():
+    #     bootstrap_tabs_script = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.py")
+    #     if os.path.exists(bootstrap_tabs_script):
+    #         print("\n🌿 [Posterity Window] Fetching once-daily Soccer & Tennis snapshot during lowest 30-90m game-density window...")
+    #         pst_cmd = [sys.executable, "-u", bootstrap_tabs_script, "--posterity-soccer-tennis"]
+    #         if dry_run:
+    #             pst_cmd.append("--dry-run")
+    #         pst_log = os.path.join(repo_dir, "bootstrap_dk_circa_tabs.log")
+    #         try:
+    #             with open(pst_log, "a", encoding="utf-8") as pf:
+    #                 subprocess.run(pst_cmd, stdout=pf, stderr=subprocess.STDOUT, cwd=repo_dir, env=env, check=False, timeout=420)
+    #             archive_tennis_script = os.path.join(repo_dir, "archive_unlinked_tennis.py")
+    #             if os.path.isfile(archive_tennis_script):
+    #                 subprocess.run([sys.executable, "-u", archive_tennis_script], cwd=repo_dir, env=env, check=False, timeout=60)
+    #             print("✅ [Posterity Window] Completed once-daily Soccer & Tennis posterity snapshot.")
+    #         except Exception as pst_err:
+    #             print(f"⚠️ Warning running posterity Soccer/Tennis snapshot: {pst_err}")
+
+    # Launch non-blocking OpenAI + Claude prop AI scorer for upcoming curated props (VSiN, DrChao, DK Differential)
+    if os.path.exists(dk_props_script) and not dry_run:
+        try:
+            prop_ai_task = {
+                "name": "Curated Player Props OpenAI + Claude Scorer",
+                "cmd": [sys.executable, "-u", dk_props_script, "--sync-only", "--run-ai", "--ai-limit", "3"],
+                "log": "prop_ai_pipeline.log",
+            }
+            start_background_task(prop_ai_task, repo_dir, env)
+            print("🤖 Launched background OpenAI + Claude scorer for upcoming curated props.")
+        except Exception as prop_ai_exc:
+            print(f"Warning launching background prop AI scorer: {prop_ai_exc}")
+
+    # Parallel #ref-ai-totals, #goldmine-props, & #propawinnabaego alert scanners
+    for extra_script, extra_label in (
+        ("check_ref_ai_totals.py", "Parallel Covers Referee + Market/AI Totals (#ref-ai-totals)"),
+        ("check_goldmine_props.py", "Pure Mathematical LOO Sweetspot Props (#goldmine-props)"),
+        ("check_propawinnabaego.py", "3-Factor Consensus Props + Gold Bar Overlap (#propawinnabaego)"),
+    ):
+        extra_path = os.path.join(repo_dir, extra_script)
+        if os.path.exists(extra_path):
+            extra_cmd = [sys.executable, "-u", extra_path]
+            if dry_run:
+                extra_cmd.append("--dry-run")
+            try:
+                subprocess.run(extra_cmd, cwd=repo_dir, env=env, check=False)
+            except Exception as e:
+                print(f"Warning running {extra_label}: {e}")
+
+    # Synchronize Splits Lake & Warm Features for games starting or finished (only if SharpAPI enabled)
+    if enable_sharpapi:
+        sync_script = os.path.join(repo_dir, "sync_splits_lake_and_features.py")
+        if os.path.exists(sync_script):
+            print("\n🌊 Synchronizing Splits Lake and sports.splits_features...")
+            try:
+                res = subprocess.run([sys.executable, "-u", sync_script, "--today"], cwd=repo_dir, env=env)
+                print(f"Finished Splits Lake & Features Sync (Exit Code: {res.returncode})")
+            except Exception as e:
+                print(f"Failed to execute Splits Lake sync: {e}")
+
+    if wait_for_bg and pikkit_bg:
+        if pikkit_bg["proc"].poll() is None:
+            print("\nWaiting for background Pikkit refresh to finish before exiting...")
+            pikkit_bg["proc"].wait()
+            try:
+                pikkit_bg["file"].close()
+            except Exception:
+                pass
+            print(f"Pikkit refresh completed (Exit Code: {pikkit_bg['proc'].returncode}).")
+
+    if self_started_hourly_chrome:
+        shutdown_chrome_after_hourly_run(caller="run_all.py", mark_hour_done=True)
+
+    print("All cycle steps completed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run Betsy monitors in parallel and check starting-soon alerts.")
+    parser.add_argument("--force-morning", "--morning", action="store_true", help="Force run morning seeding scripts.")
+    parser.add_argument("--loop", nargs="?", const=15, type=int, default=None, help="Run continuously every N minutes (default: 15).")
+    parser.add_argument("--interval", type=int, default=None, help="Interval in minutes when running in a loop.")
+    parser.add_argument("--dry-run", action="store_true", help="Pass --dry-run to alert checks.")
+    parser.add_argument("--wait-pikkit", action="store_true", help="Wait for background Pikkit refresh before exiting single run.")
+    parser.add_argument("--enable-vsin", action="store_true", help="Enable legacy VSiN web scraping.")
+    parser.add_argument("--enable-sharpapi", action="store_true", help="Enable SharpAPI monitors, start times, scores, and splits lake sync (disabled by default).")
+    parser.add_argument("--skip-browser-splits", "--skip-dk-circa", dest="skip_browser_splits", action="store_true", help="Skip polling splits from Chrome debugging browser.")
+    parser.add_argument("--no-browser-reload", action="store_true", help="Do not reload browser tabs when updating splits.")
+    parser.add_argument("--skip-jd", action="store_true", help="Skip VSiN NHL J.D. picks monitor.")
+    parser.add_argument("--skip-rxforum", action="store_true", help="Skip TheRx forum service plays monitor.")
+    parser.add_argument("--skip-backfill", action="store_true", help="Skip pre-kickoff Pikkit search backfill for upcoming games.")
+    parser.add_argument("--backfill-pikkit", action="store_true", help="Manually run pikkit_backfill_search.py.")
+    args = parser.parse_args()
+
+    load_dotenv()
+    repo_dir = os.path.dirname(os.path.realpath(__file__))
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["VSIN_CRON_ENABLED"] = "0"
+    env["RUN_ALL_CRON"] = "0"
+
+    if not args.backfill_pikkit and not args.dry_run:
+        try:
+            import fcntl
+            run_all_lock_fd = open("/tmp/betsy_run_all.lock", "w")
+            os.set_inheritable(run_all_lock_fd.fileno(), False)
+            fcntl.flock(run_all_lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            run_all_lock_fd.write(str(os.getpid()))
+            run_all_lock_fd.flush()
+        except BlockingIOError:
+            print("⚡ Another run_all.py process is already active (/tmp/betsy_run_all.lock held); exiting.")
+            return
+        except Exception as lock_exc:
+            print(f"Warning: Could not acquire /tmp/betsy_run_all.lock: {lock_exc}")
+
+    if args.backfill_pikkit:
+        backfill_script = os.path.join(repo_dir, "pikkit_backfill_search.py")
+        print("🔍 Manually running pikkit_backfill_search.py...")
+        subprocess.run([sys.executable, "-u", backfill_script, "--force"], cwd=repo_dir, env=env)
+        return
+
+    interval_minutes = args.interval or args.loop
+    enable_sharpapi = args.enable_sharpapi or os.getenv("ENABLE_SHARPAPI", "1").lower() in ("1", "true", "yes")
+
+    if interval_minutes is not None:
+        interval_seconds = max(30, interval_minutes * 60)
+        print(f"\n🔄 Running in continuous loop every {interval_minutes} minutes...")
+        bg_state = {}
+        while True:
+            cycle_start = time.monotonic()
+            run_cycle(
+                repo_dir, env,
+                force_morning=args.force_morning,
+                dry_run=args.dry_run,
+                bg_state=bg_state,
+                enable_vsin=args.enable_vsin,
+                enable_sharpapi=enable_sharpapi,
+                skip_browser_splits=args.skip_browser_splits,
+                no_browser_reload=args.no_browser_reload,
+                skip_jd=args.skip_jd,
+                skip_backfill=args.skip_backfill,
+                skip_rxforum=args.skip_rxforum,
+            )
+            elapsed = time.monotonic() - cycle_start
+            sleep_duration = max(5, interval_seconds - elapsed)
+            next_run_time = datetime.datetime.now() + datetime.timedelta(seconds=sleep_duration)
+            print(f"\n⏳ Cycle took {elapsed:.1f}s. Sleeping {sleep_duration:.1f}s until next run at {next_run_time.strftime('%I:%M:%S %p')}...\n")
+            time.sleep(sleep_duration)
+    else:
+        run_cycle(
+            repo_dir, env,
+            force_morning=args.force_morning,
+            dry_run=args.dry_run,
+            wait_for_bg=args.wait_pikkit,
+            enable_vsin=args.enable_vsin,
+            enable_sharpapi=enable_sharpapi,
+            skip_browser_splits=args.skip_browser_splits,
+            no_browser_reload=args.no_browser_reload,
+            skip_jd=args.skip_jd,
+            skip_backfill=args.skip_backfill,
+            skip_rxforum=args.skip_rxforum,
+        )
+
+
+if __name__ == "__main__":
+    main()

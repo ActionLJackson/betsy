@@ -55,6 +55,47 @@ PP_SPLIT_SCHEMA_STATEMENTS = (
     "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_pp_ml integer",
 )
 
+COVERS_SCHEMA_STATEMENTS = (
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_id text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_contest_id text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_matchup_url text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_covers integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_covers_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS tickets_covers_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_covers integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_covers_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_covers_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS picks_covers integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS picks_covers_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS picks_covers_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_picks_covers integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_picks_covers_t integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS top10_picks_covers_ml integer",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS live_clock text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS trending_total double precision",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS trending_to text",
+    "ALTER TABLE sports.data ADD COLUMN IF NOT EXISTS covers_cover_by text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_id text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_contest_id text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_matchup_url text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_covers integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_covers_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS tickets_covers_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_covers integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_covers_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_covers_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS picks_covers integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS picks_covers_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS picks_covers_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_picks_covers integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_picks_covers_t integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS top10_picks_covers_ml integer",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS live_clock text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS trending_total double precision",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS trending_to text",
+    "ALTER TABLE sports.tennis ADD COLUMN IF NOT EXISTS covers_cover_by text",
+)
+
 
 from kickoff_cutoff import freeze_split_col_sql
 
@@ -292,6 +333,50 @@ def ensure_pp_split_columns(cursor):
             cursor.execute(statement)
 
 
+def ensure_covers_columns(cursor):
+    cursor.execute("""
+        SELECT count(*) FROM information_schema.columns 
+        WHERE table_schema = 'sports' AND table_name = 'data'
+          AND column_name IN ('covers_id', 'tickets_covers', 'top10_covers', 'trending_to', 'live_clock')
+    """)
+    row = cursor.fetchone()
+    if not row or row[0] < 5:
+        for statement in COVERS_SCHEMA_STATEMENTS:
+            cursor.execute(statement)
+
+
+def _expand_db_team_aliases(cursor, sport: str, team_name: str) -> list[str]:
+    if not team_name:
+        return []
+    aliases = {team_name}
+    st_v1 = re.sub(r"\bST\b", "State", team_name)
+    st_v2 = re.sub(r"\bState\b", "ST", team_name, flags=re.IGNORECASE)
+    aliases.update([st_v1, st_v2])
+    try:
+        cursor.execute(
+            """
+            SELECT raw_name, translated_name
+            FROM sports.team_translations
+            WHERE (UPPER(sport) = UPPER(%s) OR UPPER(sport) LIKE UPPER(%s) || '%%')
+              AND (UPPER(raw_name) = ANY(%s) OR UPPER(translated_name) = ANY(%s))
+            """,
+            (
+                sport or "",
+                (sport or "")[:3],
+                [a.upper() for a in aliases if a],
+                [a.upper() for a in aliases if a],
+            ),
+        )
+        for r_name, t_name in cursor.fetchall():
+            if r_name:
+                aliases.add(r_name.strip())
+            if t_name:
+                aliases.add(t_name.strip())
+    except Exception:
+        pass
+    return sorted(a for a in aliases if a)
+
+
 def parse_vsin_section_date(header_cell, now=None):
     """Parse VSiN's abbreviated section date and handle year boundaries."""
     now = now or dt.datetime.now()
@@ -347,8 +432,14 @@ def upsert_dk_game(cursor, **values):
             values.setdefault('away_aliases', [values.get('away_team')])
             values.setdefault('home_aliases', [values.get('home_team')])
     else:
-        values.setdefault('away_aliases', [values.get('away_team')])
-        values.setdefault('home_aliases', [values.get('home_team')])
+        values.setdefault(
+            'away_aliases',
+            _expand_db_team_aliases(cursor, sport, values.get('away_team')) or [values.get('away_team')],
+        )
+        values.setdefault(
+            'home_aliases',
+            _expand_db_team_aliases(cursor, sport, values.get('home_team')) or [values.get('home_team')],
+        )
 
     cursor.execute(UPSERT_DK_GAME_SQL, values)
     return cursor.fetchone()

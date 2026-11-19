@@ -349,8 +349,12 @@ def update_pick_analysis_db(score_column, text_column, score, analysis_text, sla
         f"SET {score_column} = %s, {text_column} = %s "
         f"WHERE slack_message_id = %s"
     )
+    db_dsn = (
+        os.environ.get("SPORTS_DB_DSN")
+        or f"dbname='sports' user='postgres' host='{os.environ.get('PGHOST', 'localhost')}' port='{os.environ.get('PGPORT', '5432')}'"
+    )
     try:
-        with psycopg2.connect("dbname='sports' user='postgres' host='localhost' port='5432'") as conn:
+        with psycopg2.connect(db_dsn) as conn:
             with conn.cursor() as cursor:
                 cursor.execute(sql, (score, analysis_text, slack_message_id))
                 print(f"Updated DB temp.picks row count: {cursor.rowcount}")
@@ -480,6 +484,7 @@ def parse_alert_line(line):
         "knn_10": "",
         "record": "",
         "bovada_url": "",
+        "covers_url": "",
         "original_url": "",
         "underdog_url": "",
         "cash": "",
@@ -600,6 +605,7 @@ def parse_alert_line(line):
         "ai_summary": r"\bai_summary:\s*(?P<value>[\s\S]+?)" + DELIMITER_LOOKAHEAD,
         "url": r"\burl:\s*(?P<value>https?://\S+)",
         "bovada_url": r"\bbovada_url:\s*(?P<value>https?://\S+)",
+        "covers_url": r"\bcovers_url:\s*(?P<value>https?://\S+)",
         "original_url": r"\boriginal_url:\s*(?P<value>https?://\S+)",
         "underdog_url": r"\bunderdog_url:\s*(?P<value>https?://\S+)",
         "pg_pct": r"\bpg%:\s+(?P<value>-?\d+(?:\.\d+)?)",
@@ -1168,6 +1174,129 @@ def get_bovada_sport_fallback_url(sport):
     return "https://www.bovada.lv/sports"
 
 
+COVERS_SPORT_PATHS = {
+    "NFL": "sports/nfl/matchups",
+    "FOOTBALL": "sports/nfl/matchups",
+    "CFB": "sports/ncaaf/matchups",
+    "NCAAF": "sports/ncaaf/matchups",
+    "NCAAFB": "sports/ncaaf/matchups",
+    "NBA": "sports/nba/matchups",
+    "BASKETBALL": "sports/nba/matchups",
+    "CBB": "sports/ncaab/matchups",
+    "NCAAB": "sports/ncaab/matchups",
+    "WNBA": "sports/wnba/matchups",
+    "WNB": "sports/wnba/matchups",
+    "MLB": "sports/mlb/matchups",
+    "BASEBALL": "sports/mlb/matchups",
+    "NHL": "sports/nhl/matchups",
+    "HOCKEY": "sports/nhl/matchups",
+    "CFL": "sports/cfl/matchups",
+    "SOC": "sport/soccer",
+    "SOCCER": "sport/soccer",
+    "UFC": "ufc",
+    "MMA": "ufc",
+}
+
+
+def get_covers_sport_fallback_url(sport):
+    sport_up = (sport or "").strip().upper()
+    path = COVERS_SPORT_PATHS.get(sport_up)
+    if path:
+        return f"https://www.covers.com/{path}"
+    return "https://www.covers.com/sports/nhl/matchups"
+
+
+def resolve_covers_matchup_url(pick):
+    """
+    Resolves the exact Covers Matchup URL for an alert pick from:
+    1) explicit `pick['covers_url']`,
+    2) `sports.data.covers_matchup_url` by game_id (parsed from `pick['url']` or `pick['original_url']`),
+    3) `temp.picks -> sports.data.covers_matchup_url` by VSiN mid,
+    4) `sports.data.covers_matchup_url` by team/opponent names on recent games,
+    5) fallback to the sport's Covers Matchups page (`https://www.covers.com/sports/<league>/matchups`).
+    """
+    explicit = (pick.get("covers_url") or "").strip()
+    if explicit and "covers.com" in explicit:
+        return explicit
+
+    raw_pick_url = (pick.get("url") or pick.get("original_url") or "").strip()
+    game_id = None
+    vsin_mid = None
+    if raw_pick_url:
+        m_game = re.search(r"/games/(\d+)/", raw_pick_url)
+        if m_game:
+            game_id = int(m_game.group(1))
+        m_vsin = re.search(r"/vsin/(\d+)/", raw_pick_url)
+        if m_vsin:
+            vsin_mid = int(m_vsin.group(1))
+
+    try:
+        import psycopg2
+        db_dsn = (
+            os.environ.get("SPORTS_DB_DSN")
+            or f"dbname='sports' user='postgres' host='{os.environ.get('PGHOST', 'localhost')}' port='{os.environ.get('PGPORT', '5432')}'"
+        )
+        with psycopg2.connect(db_dsn) as conn:
+            with conn.cursor() as cur:
+                if game_id is not None:
+                    cur.execute(
+                        "SELECT covers_matchup_url, covers_id, sport FROM sports.data WHERE id = %s",
+                        (game_id,),
+                    )
+                    r = cur.fetchone()
+                    if r:
+                        if r[0]:
+                            return r[0]
+                        if r[1]:
+                            return f"https://www.covers.com/sports/game/{r[1]}"
+                if vsin_mid is not None:
+                    cur.execute(
+                        """
+                        SELECT d.covers_matchup_url, d.covers_id, COALESCE(d.sport, p.sport)
+                        FROM temp.picks p
+                        LEFT JOIN sports.data d ON d.id = p.sports_data_id
+                        WHERE p.mid = %s
+                        """,
+                        (vsin_mid,),
+                    )
+                    r = cur.fetchone()
+                    if r:
+                        if r[0]:
+                            return r[0]
+                        if r[1]:
+                            return f"https://www.covers.com/sports/game/{r[1]}"
+                # Try matching by team/opponent or matchup string on today/upcoming games
+                t1 = (pick.get("team") or "").strip()
+                t2 = (pick.get("opponent") or "").strip()
+                if not t1 and pick.get("matchup"):
+                    mparts = re.split(r"\s+(?:@|vs\.?|at)\s+", pick["matchup"], maxsplit=1)
+                    if len(mparts) == 2:
+                        t1, t2 = mparts[0].strip(), mparts[1].strip()
+                if t1:
+                    cur.execute(
+                        """
+                        SELECT covers_matchup_url, covers_id
+                        FROM sports.data
+                        WHERE date >= CURRENT_DATE - INTERVAL '1 day'
+                          AND (covers_matchup_url IS NOT NULL OR covers_id IS NOT NULL)
+                          AND (away_team ILIKE %s OR home_team ILIKE %s)
+                        ORDER BY ABS(EXTRACT(EPOCH FROM (date - NOW()))) ASC
+                        LIMIT 1
+                        """,
+                        (f"%{t1}%", f"%{t1}%"),
+                    )
+                    r = cur.fetchone()
+                    if r:
+                        if r[0]:
+                            return r[0]
+                        if r[1]:
+                            return f"https://www.covers.com/sports/game/{r[1]}"
+    except Exception:
+        pass
+
+    return get_covers_sport_fallback_url(pick.get("sport"))
+
+
 def get_underdog_sport_fallback_url(sport):
     sport_up = (sport or "NHL").strip().upper()
     if sport_up in ("NHL", "NBA", "NFL", "CFB", "MLB", "CBB", "WNBA", "UFC", "SOC"):
@@ -1178,31 +1307,7 @@ def get_underdog_sport_fallback_url(sport):
 def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_opportunity=False, is_live_in_play=False):
     mid = stable_alert_mid(pick, line)
     elements = []
-    bovada_url = (pick.get("bovada_url") or "").strip()
-    raw_pick_url = (pick.get("url") or "").strip()
-    if not bovada_url and raw_pick_url:
-        m_game = re.search(r"/games/(\d+)/(?:analysis/)?([^/#?]+)/([^/#?]+)", raw_pick_url)
-        if m_game:
-            bovada_url = (
-                f"https://betsy.gpt-bet.com/betsy/bovada-bet/{m_game.group(1)}/"
-                f"?stake=250&market={m_game.group(2)}&pick={m_game.group(3)}"
-            )
-    if not bovada_url:
-        bovada_url = get_bovada_sport_fallback_url(pick.get("sport"))
-
-    # Preserve #betsy_outcome=...&betsy_stake=250 hash fragments for Tampermonkey auto-cart;
-    # never append ?stake=250 after a '#' hash fragment.
-    if "betsy_stake=" not in bovada_url and "stake=" not in bovada_url:
-        if "bovada.lv" in bovada_url:
-            bov_hash_sep = "&" if "#" in bovada_url else "#"
-            bovada_url = f"{bovada_url}{bov_hash_sep}betsy_stake=250"
-        elif "#" in bovada_url:
-            base_bov, hash_bov = bovada_url.split("#", 1)
-            bov_sep = "&" if "?" in base_bov else "?"
-            bovada_url = f"{base_bov}{bov_sep}stake=250#{hash_bov}"
-        else:
-            bov_sep = "&" if "?" in bovada_url else "?"
-            bovada_url = f"{bovada_url}{bov_sep}stake=250"
+    covers_url = resolve_covers_matchup_url(pick)
 
     norm_chan = (channel_name or "").strip().lstrip("#").lower()
     is_in_betsy_live = norm_chan in ("betsy-live", "c09p9r5n2s1", "c0c2jcdntlk")
@@ -1238,9 +1343,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
-            "url": bovada_url,
-            "action_id": f"open_bovada_{mid}",
+            "text": {"type": "plain_text", "text": "🟠 Covers Matchup", "emoji": True},
+            "url": covers_url,
+            "action_id": f"open_covers_{mid}",
         })
         elements.append({
             "type": "button",
@@ -1261,9 +1366,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
         })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
-            "url": bovada_url,
-            "action_id": f"open_bovada_{mid}",
+            "text": {"type": "plain_text", "text": "🟠 Covers Matchup", "emoji": True},
+            "url": covers_url,
+            "action_id": f"open_covers_{mid}",
         })
         if pick.get("original_url"):
             orig_clean = re.sub(r"([?&])autorun=live(&?)", lambda m: m.group(1) if m.group(2) else "", pick["original_url"])
@@ -1285,9 +1390,9 @@ def build_alert_analysis_actions(pick, line, channel_name=None, is_live_betting_
             })
         elements.append({
             "type": "button",
-            "text": {"type": "plain_text", "text": "🎰 Bet $250 on Bovada", "emoji": True},
-            "url": bovada_url,
-            "action_id": f"open_bovada_{mid}",
+            "text": {"type": "plain_text", "text": "🟠 Covers Matchup", "emoji": True},
+            "url": covers_url,
+            "action_id": f"open_covers_{mid}",
         })
 
     # Only show "Post to #sport" clone button if we're diverting the alert to #betsy-knn for verification

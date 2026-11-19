@@ -25,11 +25,12 @@ else
     LOCAL_FILES+=("$SNAPSHOT_FILE")
   else
     python3 -c "
-import sys, psycopg2
+import os, sys, psycopg2
 sys.path.insert(0, '${REPO_DIR}')
 from fundamental_knn_helper import generate_game_fundamental_knn_context
 try:
-    conn = psycopg2.connect('dbname=sports user=postgres host=localhost port=5432')
+    dsn = os.environ.get('SPORTS_DB_DSN') or f\"dbname=sports user=postgres host={os.environ.get('PGHOST', 'localhost')} port={os.environ.get('PGPORT', '5432')}\"
+    conn = psycopg2.connect(dsn)
     conn.autocommit = True
     fn = generate_game_fundamental_knn_context(conn.cursor(), '${GAME_ID}', '', '', '''${GAME}''', context_id='${GAME_ID}', write_missing_context=True)
     if fn:

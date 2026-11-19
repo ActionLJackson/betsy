@@ -346,6 +346,12 @@ def run_upcoming_curated_prop_ai(conn, ai_limit: int = 3, dry_run: bool = False)
               AND d.date <= (NOW() AT TIME ZONE 'America/New_York') + INTERVAL '240 minutes'
               AND (p.score_openai IS NULL OR p.score_claude IS NULL)
               AND COALESCE(p.prop_source, 'vsin') IN ('chao', 'dk_diff', 'pikkit_fade', 'jd', 'vsin')
+              AND NOT EXISTS (
+                  SELECT 1 FROM pg_locks
+                  WHERE locktype = 'advisory'
+                    AND classid = 774100
+                    AND objid = (p.mid::bigint & 2147483647)::int
+              )
             ORDER BY
               CASE COALESCE(p.prop_source, 'vsin')
                 WHEN 'chao' THEN 1

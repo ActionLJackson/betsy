@@ -126,8 +126,8 @@ DATABASES = {
         'ENGINE': 'django.db.backends.postgresql_psycopg2',
         'NAME': 'sports',
         'USER': 'postgres',
-        'HOST': 'localhost',
-        'PORT': '5432',
+        'HOST': os.environ.get('DB_HOST', os.environ.get('PGHOST', 'localhost')),
+        'PORT': os.environ.get('DB_PORT', os.environ.get('PGPORT', '5432')),
     }
 }
 

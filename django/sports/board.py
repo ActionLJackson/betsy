@@ -623,6 +623,7 @@ def fetch_board_rows(board_date=None, sport="ALL", is_historical=False, start_da
     attach_vsin_picks(board_rows, model_type=ai_model)
     apply_vsin_consensus(board_rows)
     attach_health_grades(board_rows)
+    attach_covers_telemetry(board_rows)
     return board_rows
 
 
@@ -1362,6 +1363,74 @@ def attach_health_grades(rows):
             r["health_gap_tooltip"] = ""
 
 
+def attach_covers_telemetry(rows):
+    """
+    Attaches Covers.com live game clock/period (`live_clock`), live total pace projection
+    (`trending_to` / `trending_total`), live spread margin (`covers_cover_by`), and
+    `covers_matchup_url` onto board rows.
+    """
+    if not rows:
+        return
+    game_ids = [r["id"] for r in rows if r.get("id")]
+    if not game_ids:
+        return
+
+    covers_by_id = {}
+    try:
+        placeholders = ", ".join(["%s"] * len(game_ids))
+        sql = f"""
+            SELECT id, live_clock, trending_total, trending_to, covers_cover_by, covers_matchup_url, covers_id
+            FROM sports.data
+            WHERE id IN ({placeholders})
+        """
+        with connection.cursor() as cursor:
+            cursor.execute(sql, game_ids)
+            for row_data in cursor.fetchall():
+                if row_data and row_data[0] is not None:
+                    covers_by_id[row_data[0]] = {
+                        "live_clock": row_data[1],
+                        "trending_total": row_data[2],
+                        "trending_to": row_data[3],
+                        "covers_cover_by": row_data[4],
+                        "covers_matchup_url": row_data[5],
+                        "covers_id": row_data[6],
+                    }
+    except Exception:
+        pass
+
+    for r in rows:
+        gid = r.get("id")
+        info = covers_by_id.get(gid) or {}
+        raw = r.get("raw") or {}
+        live_clock = info.get("live_clock") or raw.get("live_clock") or r.get("live_clock")
+        trending_total = info.get("trending_total") if info.get("trending_total") is not None else raw.get("trending_total")
+        trending_to = info.get("trending_to") or raw.get("trending_to") or r.get("trending_to")
+        if not trending_to and trending_total is not None:
+            try:
+                t_val = float(trending_total)
+                t_str = f"{int(t_val)}" if t_val % 1 == 0 else f"{t_val:g}"
+                trending_to = f"Trending to {t_str}"
+            except (ValueError, TypeError):
+                pass
+        covers_cover_by = info.get("covers_cover_by") or raw.get("covers_cover_by") or r.get("covers_cover_by")
+        covers_matchup_url = info.get("covers_matchup_url") or raw.get("covers_matchup_url") or r.get("covers_matchup_url")
+
+        r["live_clock"] = live_clock if not r.get("is_final") else None
+        r["trending_total"] = trending_total
+        r["trending_to"] = trending_to
+        r["covers_cover_by"] = covers_cover_by
+        r["covers_matchup_url"] = covers_matchup_url
+
+        for m in r.get("markets") or []:
+            if m.get("key") == "total":
+                m["trending_to"] = trending_to
+                m["trending_total"] = trending_total
+                m["live_clock"] = r["live_clock"]
+            elif m.get("key") == "spread":
+                m["covers_cover_by"] = covers_cover_by
+                m["live_clock"] = r["live_clock"]
+
+
 def normalize_board_row(raw):
     markets = [build_market(raw, spec) for spec in MARKET_SPECS]
     source_badges = []
@@ -1568,6 +1637,11 @@ def normalize_board_row(raw):
         "close_ml": raw.get("close_ml"),
         "close_spread_pk": raw.get("close_spread_pk"),
         "close_total_pk": raw.get("close_total_pk"),
+        "live_clock": raw.get("live_clock") if not is_final else None,
+        "trending_total": raw.get("trending_total"),
+        "trending_to": raw.get("trending_to") or (f"Trending to {int(float(raw['trending_total'])) if float(raw['trending_total']) % 1 == 0 else float(raw['trending_total'])}" if raw.get("trending_total") is not None else None),
+        "covers_cover_by": raw.get("covers_cover_by"),
+        "covers_matchup_url": raw.get("covers_matchup_url"),
         "raw": raw,
     }
 

@@ -1119,6 +1119,284 @@ def sync_pikkit_props_to_temp_picks(conn, days: int = 35) -> Dict[str, int]:
     return stats
 
 
+GOLDEN_PROP_CI_GLOSSARY_URL = "https://betsy.gpt-bet.com/betsy/decision-tree/glossary/#prop-ability-ci"
+
+
+def refresh_pikkit_props_for_games(conn, sports_data_ids: List[int], sync_days: int = 7) -> Dict[str, Any]:
+    """
+    Immediately refreshes Pikkit event & player prop data for newly linked `sports_data_ids`
+    and syncs `sports.pikkit_prop_markets` onto `temp.picks` so AI models have up-to-the-minute
+    Pikkit prop splits in their prompt context.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    clean_ids = sorted({int(x) for x in (sports_data_ids or []) if x is not None and int(x) > 0})
+    summary: Dict[str, Any] = {"refreshed_events": 0, "synced_picks": 0, "sports_data_ids": clean_ids}
+    if not clean_ids:
+        return summary
+
+    repo_dir = Path(__file__).resolve().parent
+    missing_pk_sports = set()
+    rows_to_refresh = []
+
+    try:
+        with conn.cursor() as cur:
+            ensure_pikkit_prop_table(cur)
+            ensure_temp_picks_prop_columns(cur)
+            cur.execute(
+                """
+                SELECT id, pk_id, sport, away_team, home_team, date, is_final
+                FROM sports.data
+                WHERE id = ANY(%s)
+                """,
+                (clean_ids,),
+            )
+            for r in cur.fetchall():
+                sd_id, pk_id, sp, aw, hm, gdate, is_fin = r
+                if is_fin:
+                    continue
+                if pk_id and str(pk_id).strip():
+                    rows_to_refresh.append((int(sd_id), str(pk_id).strip(), str(sp or "")))
+                elif sp:
+                    missing_pk_sports.add(str(sp).strip().upper())
+    except Exception as exc:
+        print(f"[pikkit_props_store] Warning querying sports.data for Pikkit prop refresh: {exc}")
+
+    # 1. If any linked game lacks a pk_id, run pikkit_get_today.py for that sport to link & seed props
+    for sp in sorted(missing_pk_sports):
+        try:
+            cmd = [sys.executable, str(repo_dir / "pikkit_get_today.py"), "--sport", sp]
+            subprocess.run(cmd, cwd=str(repo_dir), timeout=45, check=False)
+        except Exception as exc:
+            print(f"[pikkit_props_store] Warning running pikkit_get_today for {sp}: {exc}")
+
+    if missing_pk_sports:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, pk_id, sport
+                    FROM sports.data
+                    WHERE id = ANY(%s) AND pk_id IS NOT NULL AND pk_id <> ''
+                    """,
+                    (clean_ids,),
+                )
+                seen_sd = {x[0] for x in rows_to_refresh}
+                for sd_id, pk_id, sp in cur.fetchall():
+                    if int(sd_id) not in seen_sd:
+                        rows_to_refresh.append((int(sd_id), str(pk_id).strip(), str(sp or "")))
+        except Exception:
+            pass
+
+    # 2. Immediately refresh each linked game's Pikkit event payload & prop markets
+    for sd_id, pk_id, sp in rows_to_refresh:
+        try:
+            cmd = [
+                sys.executable,
+                str(repo_dir / "pikkit_refresh_event.py"),
+                "--sports-data-id",
+                str(sd_id),
+                "--sleep",
+                "10",
+            ]
+            res = subprocess.run(cmd, cwd=str(repo_dir), timeout=40, check=False)
+            if res.returncode == 0:
+                summary["refreshed_events"] += 1
+        except Exception as exc:
+            print(f"[pikkit_props_store] Warning refreshing Pikkit event for sports_data_id={sd_id}: {exc}")
+
+    # 3. Sync Pikkit prop markets onto temp.picks
+    try:
+        sync_stats = sync_pikkit_props_to_temp_picks(conn, days=sync_days)
+        summary["synced_picks"] = sync_stats.get("matched_pikkit", 0)
+    except Exception as exc:
+        print(f"[pikkit_props_store] Warning syncing Pikkit props to temp.picks: {exc}")
+
+    return summary
+
+
+def estimate_golden_prop_ability(
+    direction: Optional[str] = None,
+    over_pct: Optional[float] = None,
+    total_picks: Optional[int] = None,
+    over_picks: Optional[int] = None,
+    under_picks: Optional[int] = None,
+    over_odds_am: Optional[int] = None,
+    under_odds_am: Optional[int] = None,
+    game_date: Optional[datetime] = None,
+    score_50_50: Optional[float] = None,
+    score_openai: Optional[float] = None,
+    score_claude: Optional[float] = None,
+    sport: str = "",
+    ci_url: str = GOLDEN_PROP_CI_GLOSSARY_URL,
+    *,
+    prop_direction: Optional[str] = None,
+    under_pct: Optional[float] = None,
+    over_odds: Optional[int] = None,
+    under_odds: Optional[int] = None,
+    hours_to_start: Optional[float] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Estimates the % chance that a player prop will qualify as a 'Golden' prop (#goldmine-props)
+    by game time given current Pikkit crowd split numbers, slip volume, time remaining until kickoff,
+    book odds shading, and AI 50/50 score.
+
+    Rules:
+    - If there are NO slips (`total_picks is None or total_picks <= 0`), returns `None` (leave it out entirely).
+    - If there are only a few slips (`1 <= total_picks < 15`), indicates which way it is leaning by
+      putting the directional percentage on either side of 100 (`>100%` = leaning toward Golden threshold,
+      `<100%` = leaning away from Golden threshold, plus the `Over X% / Under Y%` split of 100%)
+      and indicates prediction strength via the 95% confidence interval (`<ci_url|CI:>`).
+    """
+    import math
+
+    if direction is None and prop_direction is not None:
+        direction = prop_direction
+    if over_odds_am is None and over_odds is not None:
+        over_odds_am = over_odds
+    if under_odds_am is None and under_odds is not None:
+        under_odds_am = under_odds
+
+    n = int(total_picks or 0)
+    if n <= 0 and (over_picks or under_picks):
+        n = int(over_picks or 0) + int(under_picks or 0)
+    if over_pct is None and under_pct is not None:
+        over_pct = 100.0 - float(under_pct)
+    elif over_pct is None and n > 0 and over_picks is not None:
+        over_pct = (100.0 * float(over_picks)) / float(n)
+    if n <= 0 or over_pct is None:
+        return None
+
+    o_pct = max(0.0, min(100.0, float(over_pct)))
+    u_pct = round(100.0 - o_pct, 1)
+    p_dir = (direction or "UNDER").strip().upper()
+    sp = (sport or "NBA").strip().upper()
+
+    # Determine hours remaining until game time
+    hours_rem = float(hours_to_start) if hours_to_start is not None else 3.0
+    if hours_to_start is None and isinstance(game_date, datetime):
+        now_ny = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        g_naive = game_date.replace(tzinfo=None)
+        if g_naive.hour == 0 and g_naive.minute == 0:
+            hours_rem = 6.0
+        else:
+            hours_rem = max(0.0, (g_naive - now_ny).total_seconds() / 3600.0)
+
+    # Project game-time slip volume N_T0 based on pre-game arrival curve
+    projected_slips = int(round(n * (1.0 + 0.40 * min(18.0, max(0.0, hours_rem)))))
+
+    # Target crowd threshold & minimum game-time slips for #goldmine-props qualification:
+    # - UNDER prop: contrarian fade requires Public Over % >= 72% (Engine 3B, >=25 slips) or >= 94% (Engine 1, >=44 slips)
+    # - OVER prop: contrarian fade requires Public Under % >= 55% (Over % <= 45%, Engine 3C, >=20 slips) or >= 75% (Engine 2, >=32 slips)
+    if p_dir == "UNDER":
+        fav_crowd_pct = o_pct
+        target_crowd_pct = 72.0
+        sniper_crowd_pct = 94.0 if sp == "NBA" else 93.5
+        target_slips = 25
+        book_shade_bonus = 0.06 if (under_odds_am is not None and -128 <= int(under_odds_am) <= -101) else 0.0
+    else:
+        fav_crowd_pct = u_pct
+        target_crowd_pct = 55.0
+        sniper_crowd_pct = 75.0
+        target_slips = 20
+        book_shade_bonus = 0.06 if (over_odds_am is not None and -135 <= int(over_odds_am) <= -101) else 0.0
+
+    # Bayesian Beta posterior shrinkage toward prior (Over 75% / Under 25% empirical retail baseline)
+    prior_weight = 4.0
+    prior_fav = 75.0 if p_dir == "UNDER" else 25.0
+    post_fav_pct = (n * fav_crowd_pct + prior_weight * prior_fav) / (n + prior_weight)
+    post_sd_pct = 100.0 * math.sqrt(
+        max(0.01, (post_fav_pct / 100.0) * (1.0 - post_fav_pct / 100.0)) / (n + prior_weight + 1.0)
+    )
+    # Add drift uncertainty for remaining hours until kickoff
+    drift_sd_pct = min(14.0, 2.2 * math.sqrt(max(0.0, min(16.0, hours_rem))))
+    eff_sd_pct = math.sqrt(post_sd_pct ** 2 + drift_sd_pct ** 2)
+
+    # Normal CDF approximation via math.erf for P(Crowd_T0 >= target_crowd_pct)
+    z_target = (post_fav_pct - target_crowd_pct) / max(1.0, eff_sd_pct)
+    p_crowd = 0.5 * (1.0 + math.erf(z_target / math.sqrt(2.0)))
+
+    z_sniper = (post_fav_pct - sniper_crowd_pct) / max(1.0, eff_sd_pct)
+    p_sniper = 0.5 * (1.0 + math.erf(z_sniper / math.sqrt(2.0)))
+
+    # Probability of reaching minimum game-time slip threshold (target_slips)
+    if n >= target_slips:
+        p_vol = 0.98
+    else:
+        vol_ratio = projected_slips / float(max(1, target_slips))
+        p_vol = max(0.15, min(0.96, 1.0 - math.exp(-1.45 * vol_ratio)))
+
+    # AI 50/50 factor if available
+    ai_val = compute_50_50_prop_score(score_openai, score_claude) if score_50_50 is None else float(score_50_50)
+    ai_mult = 1.0
+    if ai_val is not None:
+        if p_dir == "UNDER" and ai_val >= 7.4:
+            # Engine 3A already qualifies at 50/50 AI >= 7.4
+            p_crowd = max(p_crowd, 0.88)
+        elif ai_val >= 7.0:
+            ai_mult = 1.08
+        elif ai_val < 5.5:
+            ai_mult = 0.65
+
+    raw_prob = min(0.99, max(0.01, (0.78 * p_crowd * p_vol + 0.22 * p_sniper * p_vol + book_shade_bonus) * ai_mult))
+    prob_pct = int(round(100.0 * raw_prob))
+
+    # 95% Confidence Interval width scales inversely with sqrt(n) and shrinks as game time approaches
+    ci_half_width = int(round(max(4.0, min(42.0, 196.0 * (eff_sd_pct / 100.0)))))
+    ci_low = max(1, prob_pct - ci_half_width)
+    ci_high = min(99, prob_pct + ci_half_width)
+
+    # 100-centered directional lean percentage:
+    # 100% = right on the Golden crowd threshold; >100% (e.g. 114%) = leaning Golden; <100% (e.g. 86%) = leaning non-Golden
+    lean_100_pct = round(100.0 + (fav_crowd_pct - target_crowd_pct), 1)
+    is_few_slips = n < 15
+    is_probable_golden = prob_pct >= 25 or fav_crowd_pct >= (target_crowd_pct - 10.0) or (ai_val is not None and ai_val >= 7.0)
+
+    ci_link = f"<{ci_url}|CI:>"
+    if is_few_slips:
+        lean_dir = "Golden lean" if lean_100_pct >= 100.0 else "Below Golden threshold"
+        slack_str = (
+            f"Prop-ability of being Golden: *{prob_pct}%* "
+            f"_(Early {n}-slip lean: `{lean_100_pct:.0f}%` [{lean_dir} vs 100% baseline; "
+            f"Over `{o_pct:.0f}%` / Under `{u_pct:.0f}%`] | {ci_link} `±{ci_half_width}%` [`{ci_low}%–{ci_high}%`])_"
+        )
+        plain_str = (
+            f"Prop-ability of being Golden: {prob_pct}% "
+            f"(Early {n}-slip lean: {lean_100_pct:.0f}% [{lean_dir} vs 100% baseline; "
+            f"Over {o_pct:.0f}% / Under {u_pct:.0f}%] | CI: ±{ci_half_width}% [{ci_low}%–{ci_high}%])"
+        )
+    else:
+        slack_str = (
+            f"Prop-ability of being Golden: *{prob_pct}%* "
+            f"_(Over `{o_pct:.1f}%` / Under `{u_pct:.1f}%` on `{n}` slips, `{lean_100_pct:.0f}%` Golden index | "
+            f"{ci_link} `±{ci_half_width}%` [`{ci_low}%–{ci_high}%`])_"
+        )
+        plain_str = (
+            f"Prop-ability of being Golden: {prob_pct}% "
+            f"(Over {o_pct:.1f}% / Under {u_pct:.1f}% on {n} slips, {lean_100_pct:.0f}% Golden index | "
+            f"CI: ±{ci_half_width}% [{ci_low}%–{ci_high}%])"
+        )
+
+    return {
+        "prob_pct": prob_pct,
+        "ci_half_width": ci_half_width,
+        "ci_low": ci_low,
+        "ci_high": ci_high,
+        "lean_100_pct": lean_100_pct,
+        "is_few_slips": is_few_slips,
+        "is_probable_golden": is_probable_gol1den,
+        "total_picks": n,
+        "over_pct": o_pct,
+        "under_pct": u_pct,
+        "slack_text": slack_str,
+        "slack_line": slack_str,
+        "plain_text": plain_str,
+    }
+
+
 def format_prop_market_telemetry_markdown(
     cur,
     pick_text: str,
@@ -1128,7 +1406,8 @@ def format_prop_market_telemetry_markdown(
 ) -> str:
     """
     Returns a Markdown section containing Pikkit pre-game prop crowd splits (Over % vs Under %,
-    slip count, Contrarian Crowd Delta) and DraftKings line/odds differential for AI prompt injection.
+    slip count, Contrarian Crowd Delta), Golden Prop probability + CI, and DraftKings line/odds
+    differential for AI prompt injection.
     """
     try:
         ensure_temp_picks_prop_columns(cur)
@@ -1136,12 +1415,14 @@ def format_prop_market_telemetry_markdown(
         if mid is not None:
             cur.execute(
                 """
-                SELECT prop_source, player_name, prop_stat_type, prop_direction, prop_line,
-                       pk_prop_line, pk_over_picks, pk_under_picks, pk_total_picks,
-                       pk_over_pct, pk_under_pct, pk_crowd_delta, pk_over_odds, pk_under_odds,
-                       dk_prop_line, dk_prop_odds, dk_consensus_line, dk_line_diff, dk_edge_pct
-                FROM temp.picks
-                WHERE mid = %s
+                SELECT p.prop_source, p.player_name, p.prop_stat_type, p.prop_direction, p.prop_line,
+                       p.pk_prop_line, p.pk_over_picks, p.pk_under_picks, p.pk_total_picks,
+                       p.pk_over_pct, p.pk_under_pct, p.pk_crowd_delta, p.pk_over_odds, p.pk_under_odds,
+                       p.dk_prop_line, p.dk_prop_odds, p.dk_consensus_line, p.dk_line_diff, p.dk_edge_pct,
+                       p.score_50_50, p.score_openai, p.score_claude, d.date
+                FROM temp.picks p
+                LEFT JOIN sports.data d ON d.id = p.sports_data_id
+                WHERE p.mid = %s
                 """,
                 (int(mid),),
             )
@@ -1161,13 +1442,15 @@ def format_prop_market_telemetry_markdown(
                 pk_line, pk_o, pk_u, pk_tot,
                 pk_o_pct, pk_u_pct, pk_delta, pk_o_am, pk_u_am,
                 dk_line, dk_odds, dk_cons, dk_diff, dk_edge,
+                s50, s_oai, s_cld, g_date,
             ) = row
+            eff_dir = p_dir or parsed.get("direction")
             lines.append(
                 f"- **Parsed Prop Target**: `{p_name or parsed.get('player_name') or 'Player'}` — "
-                f"`{p_dir or parsed.get('direction')}` `{p_line if p_line is not None else parsed.get('line_value')}` "
+                f"`{eff_dir}` `{p_line if p_line is not None else parsed.get('line_value')}` "
                 f"`{p_stat or parsed.get('stat_type')}` (Source: `{p_src or 'curated'}`)"
             )
-            if pk_o_pct is not None:
+            if pk_o_pct is not None and (pk_tot or 0) > 0:
                 delta_str = f"{pk_delta:+.1f}%" if pk_delta is not None else "N/A"
                 stance = "CONTRARIAN FADE OF PUBLIC" if (pk_delta or 0) >= 20 else ("RIDING PUBLIC CROWD" if (pk_delta or 0) <= -20 else "BALANCED")
                 lines.append(
@@ -1176,6 +1459,22 @@ def format_prop_market_telemetry_markdown(
                     f"(Pikkit Line: `{pk_line}`, Odds O/U: `{pk_o_am}/{pk_u_am}`)"
                 )
                 lines.append(f"- **Pick vs. Crowd Popularity Delta**: `{delta_str}` ({stance})")
+                golden_est = estimate_golden_prop_ability(
+                    direction=eff_dir,
+                    over_pct=pk_o_pct,
+                    total_picks=pk_tot,
+                    over_picks=pk_o,
+                    under_picks=pk_u,
+                    over_odds_am=pk_o_am,
+                    under_odds_am=pk_u_am,
+                    game_date=g_date,
+                    score_50_50=s50,
+                    score_openai=s_oai,
+                    score_claude=s_cld,
+                    sport=sport,
+                )
+                if golden_est:
+                    lines.append(f"- **Golden Prop Trajectory (`#goldmine-props`)**: `{golden_est['plain_text']}`")
             if dk_line is not None or dk_diff is not None or dk_edge is not None:
                 lines.append(
                     f"- **DraftKings Prop Line & Differential**: DK Line `{dk_line if dk_line is not None else p_line}` "

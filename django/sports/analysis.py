@@ -743,12 +743,17 @@ def run_attempt(attempt_id):
     # If Grok is requested but disabled via marker file, skip and launch GPT-OSS fallback
     if attempt.provider == "grok" and is_grok_disabled():
         now = timezone.now()
-        ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+        updated = ModelAnalysisAttempt.objects.filter(
+            pk=attempt.pk,
+            status=ModelAnalysisAttempt.STATUS_PENDING,
+        ).update(
             status=ModelAnalysisAttempt.STATUS_FAILED,
             started_at=now,
             completed_at=now,
             error_message="Grok skipped (.grok_disabled marker active - credits exhausted). Falling back to GPT-OSS.",
         )
+        if not updated:
+            return
         # Ensure GPT-OSS is triggered as fallback under its own provider (clean DB isolation)
         has_oss = ModelAnalysisAttempt.objects.filter(
             snapshot_id=attempt.snapshot_id,
@@ -758,13 +763,8 @@ def run_attempt(attempt_id):
             queue_provider(attempt.snapshot, "gpt_oss", requested_by=attempt.requested_by)
         return
 
-    now = timezone.now()
-    ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-        status=ModelAnalysisAttempt.STATUS_RUNNING,
-        started_at=now,
-        completed_at=None,
-        error_message="",
-    )
+    if attempt.status != ModelAnalysisAttempt.STATUS_PENDING:
+        return
 
     context_name = f"analysis_snapshot_{attempt.snapshot_id}_{attempt.pk}.md"
     context_path = REPO_DIR / "todays_splits" / context_name
@@ -777,6 +777,7 @@ def run_attempt(attempt_id):
 
     is_agy_provider = PROVIDER_CLI_MAP.get(attempt.provider) == "agy"
     provider_lock = PROVIDER_LOCKS.get(attempt.provider, Lock())
+    claimed_by_us = False
 
     try:
         with provider_lock:
@@ -784,7 +785,22 @@ def run_attempt(attempt_id):
             # Other CLIs (codex, claude, grok) run concurrently in parallel.
             cli_lock = agy_execution_lock() if is_agy_provider else nullcontext()
             with cli_lock:
-                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(started_at=timezone.now())
+                # Atomically claim only after acquiring execution slot so queued rows stay STATUS_PENDING
+                # in PostgreSQL and peer workers (e.g. Neo) can pick them up immediately.
+                claimed = ModelAnalysisAttempt.objects.filter(
+                    pk=attempt_id,
+                    status=ModelAnalysisAttempt.STATUS_PENDING,
+                ).update(
+                    status=ModelAnalysisAttempt.STATUS_RUNNING,
+                    started_at=timezone.now(),
+                    completed_at=None,
+                    error_message="",
+                )
+                if not claimed:
+                    return
+                claimed_by_us = True
+                attempt = ModelAnalysisAttempt.objects.select_related("snapshot").get(pk=attempt_id)
+
                 context_path.parent.mkdir(parents=True, exist_ok=True)
                 raw_db = (attempt.snapshot.raw_data or {}).get("database") or {}
                 if not raw_db and attempt.snapshot.sports_data_id:
@@ -808,152 +824,155 @@ def run_attempt(attempt_id):
                     "",
                     context_name,
                 ]
-            with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log_file:
-                try:
-                    proc = subprocess.Popen(
-                        command,
-                        cwd=provider_dir,
-                        env=env,
-                        stdout=log_file,
-                        stderr=subprocess.STDOUT,
-                    )
-                    with ACTIVE_PROCESSES_LOCK:
-                        ACTIVE_PROCESSES[attempt.pk] = proc
+                with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log_file:
                     try:
-                        proc.communicate(timeout=timeout)
-                    finally:
+                        proc = subprocess.Popen(
+                            command,
+                            cwd=provider_dir,
+                            env=env,
+                            stdout=log_file,
+                            stderr=subprocess.STDOUT,
+                        )
                         with ACTIVE_PROCESSES_LOCK:
-                            ACTIVE_PROCESSES.pop(attempt.pk, None)
-                except subprocess.TimeoutExpired:
-                    with ACTIVE_PROCESSES_LOCK:
-                        proc = ACTIVE_PROCESSES.pop(attempt.pk, None)
-                    kill_process(proc)
-                    ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-                        status=ModelAnalysisAttempt.STATUS_TIMED_OUT,
-                        error_message=f"{provider['label']} timed out after {timeout} seconds.",
-                        completed_at=timezone.now(),
-                    )
-                    return
-                output_tail = log_tail(log_file)
+                            ACTIVE_PROCESSES[attempt.pk] = proc
+                        try:
+                            proc.communicate(timeout=timeout)
+                        finally:
+                            with ACTIVE_PROCESSES_LOCK:
+                                ACTIVE_PROCESSES.pop(attempt.pk, None)
+                    except subprocess.TimeoutExpired:
+                        with ACTIVE_PROCESSES_LOCK:
+                            proc = ACTIVE_PROCESSES.pop(attempt.pk, None)
+                        kill_process(proc)
+                        ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+                            status=ModelAnalysisAttempt.STATUS_TIMED_OUT,
+                            error_message=f"{provider['label']} timed out after {timeout} seconds.",
+                            completed_at=timezone.now(),
+                        )
+                        return
+                    output_tail = log_tail(log_file)
 
-            # Check if attempt was canceled by user while running
-            current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
-            if current_status not in ACTIVE_STATUSES:
-                return
+                content = ""
+                if approval_path.is_file():
+                    content = approval_path.read_text(encoding="utf-8", errors="replace").strip()
 
-            content = ""
-            if approval_path.is_file():
-                content = approval_path.read_text(encoding="utf-8", errors="replace").strip()
-            if proc.returncode != 0 or not content:
-                error = output_tail or f"{provider['label']} exited with code {proc.returncode}."
-                
-                # Check for Grok 429 / exhaustion in output
-                if attempt.provider == "grok":
-                    err_lower = (output_tail or "").lower()
-                    if any(m in err_lower for m in ("429", "resource_exhausted", "resourceexhausted", "credits", "quota", "balance", "too many requests")):
-                        set_grok_disabled("429 / resources exhausted")
-                        has_oss = ModelAnalysisAttempt.objects.filter(
-                            snapshot_id=attempt.snapshot_id,
-                            provider="gpt_oss"
-                        ).exists()
-                        if not has_oss:
-                            queue_provider(attempt.snapshot, "gpt_oss", requested_by=attempt.requested_by)
-
-                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-                    status=ModelAnalysisAttempt.STATUS_FAILED,
-                    error_message=error,
-                    completed_at=timezone.now(),
-                )
-            else:
-                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
-                    status=ModelAnalysisAttempt.STATUS_COMPLETE,
-                    score=score_from_text(content),
-                    analysis_text=content,
-                    error_message="",
-                    completed_at=timezone.now(),
-                )
-                try:
-                    sync_snapshot_to_temp_picks(attempt.snapshot)
-                except Exception as sync_exc:
-                    print(f"[analysis] Warning: sync_snapshot_to_temp_picks failed: {sync_exc}", file=sys.stderr)
-            
-            # 1. Main 3 models completion trigger -> generate AI summary immediately (do not wait for Grok or Fable)
-            main_active_left = ModelAnalysisAttempt.objects.filter(
-                snapshot_id=attempt.snapshot_id,
-                provider__in=MAIN_PROVIDERS,
-                status__in=ACTIVE_STATUSES
-            ).exists()
-            if not main_active_left and attempt.provider in MAIN_PROVIDERS:
-                try:
-                    generate_and_save_ai_summary(attempt.snapshot)
-                except Exception as sum_exc:
-                    print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
-
-            # 2. Secondary models completion trigger (Grok & Claude Fable) -> generate super_grok_fable_summary
-            sec_active_left = ModelAnalysisAttempt.objects.filter(
-                snapshot_id=attempt.snapshot_id,
-                provider__in=SECONDARY_PROVIDERS,
-                status__in=ACTIVE_STATUSES
-            ).exists()
-            if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
-                try:
-                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
-                except Exception as sec_exc:
-                    print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
-
-            # 3. All 5 models completion trigger -> generate all summaries if no active models remain
-            all_active_left = ModelAnalysisAttempt.objects.filter(
-                snapshot_id=attempt.snapshot_id,
-                status__in=ACTIVE_STATUSES
-            ).exists()
-            if not all_active_left:
-                try:
-                    generate_and_save_ai_summary(attempt.snapshot)
-                except Exception as sum_exc:
-                    print(f"[analysis] Warning: Final AI summary generation failed: {sum_exc}", file=sys.stderr)
-                try:
-                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
-                except Exception as sec_exc:
-                    print(f"[analysis] Warning: Final super grok/fable summary failed: {sec_exc}", file=sys.stderr)
-                try:
-                    generate_and_save_full_summary(attempt.snapshot)
-                except Exception as full_exc:
-                    print(f"[analysis] Warning: Final full 5-model summary failed: {full_exc}", file=sys.stderr)
-
-    except Exception as exc:
+        # Check if attempt was canceled by user while running
         current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
-        if current_status in ACTIVE_STATUSES:
+        if current_status not in ACTIVE_STATUSES:
+            return
+
+        if proc.returncode != 0 or not content:
+            error = output_tail or f"{provider['label']} exited with code {proc.returncode}."
+
+            # Check for Grok 429 / exhaustion in output
+            if attempt.provider == "grok":
+                err_lower = (output_tail or "").lower()
+                if any(m in err_lower for m in ("429", "resource_exhausted", "resourceexhausted", "credits", "quota", "balance", "too many requests")):
+                    set_grok_disabled("429 / resources exhausted")
+                    has_oss = ModelAnalysisAttempt.objects.filter(
+                        snapshot_id=attempt.snapshot_id,
+                        provider="gpt_oss"
+                    ).exists()
+                    if not has_oss:
+                        queue_provider(attempt.snapshot, "gpt_oss", requested_by=attempt.requested_by)
+
             ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
                 status=ModelAnalysisAttempt.STATUS_FAILED,
-                error_message=f"{type(exc).__name__}: {exc}",
+                error_message=error,
                 completed_at=timezone.now(),
             )
-            main_active_left = ModelAnalysisAttempt.objects.filter(
-                snapshot_id=attempt.snapshot_id,
-                provider__in=MAIN_PROVIDERS,
-                status__in=ACTIVE_STATUSES
-            ).exists()
-            if not main_active_left and attempt.provider in MAIN_PROVIDERS:
-                try:
-                    generate_and_save_ai_summary(attempt.snapshot)
-                except Exception as sum_exc:
-                    print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
-            
-            sec_active_left = ModelAnalysisAttempt.objects.filter(
-                snapshot_id=attempt.snapshot_id,
-                provider__in=SECONDARY_PROVIDERS,
-                status__in=ACTIVE_STATUSES
-            ).exists()
-            if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
-                try:
-                    generate_and_save_super_grok_fable_summary(attempt.snapshot)
-                except Exception as sec_exc:
-                    print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
+        else:
+            ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+                status=ModelAnalysisAttempt.STATUS_COMPLETE,
+                score=score_from_text(content),
+                analysis_text=content,
+                error_message="",
+                completed_at=timezone.now(),
+            )
+            try:
+                sync_snapshot_to_temp_picks(attempt.snapshot)
+            except Exception as sync_exc:
+                print(f"[analysis] Warning: sync_snapshot_to_temp_picks failed: {sync_exc}", file=sys.stderr)
+
+        # 1. Main 3 models completion trigger -> generate AI summary immediately (do not wait for Grok or Fable)
+        main_active_left = ModelAnalysisAttempt.objects.filter(
+            snapshot_id=attempt.snapshot_id,
+            provider__in=MAIN_PROVIDERS,
+            status__in=ACTIVE_STATUSES
+        ).exists()
+        if not main_active_left and attempt.provider in MAIN_PROVIDERS:
+            try:
+                generate_and_save_ai_summary(attempt.snapshot)
+            except Exception as sum_exc:
+                print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
+
+        # 2. Secondary models completion trigger (Grok & Claude Fable) -> generate super_grok_fable_summary
+        sec_active_left = ModelAnalysisAttempt.objects.filter(
+            snapshot_id=attempt.snapshot_id,
+            provider__in=SECONDARY_PROVIDERS,
+            status__in=ACTIVE_STATUSES
+        ).exists()
+        if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
+            try:
+                generate_and_save_super_grok_fable_summary(attempt.snapshot)
+            except Exception as sec_exc:
+                print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
+
+        # 3. All 5 models completion trigger -> generate all summaries if no active models remain
+        all_active_left = ModelAnalysisAttempt.objects.filter(
+            snapshot_id=attempt.snapshot_id,
+            status__in=ACTIVE_STATUSES
+        ).exists()
+        if not all_active_left:
+            try:
+                generate_and_save_ai_summary(attempt.snapshot)
+            except Exception as sum_exc:
+                print(f"[analysis] Warning: Final AI summary generation failed: {sum_exc}", file=sys.stderr)
+            try:
+                generate_and_save_super_grok_fable_summary(attempt.snapshot)
+            except Exception as sec_exc:
+                print(f"[analysis] Warning: Final super grok/fable summary failed: {sec_exc}", file=sys.stderr)
+            try:
+                generate_and_save_full_summary(attempt.snapshot)
+            except Exception as full_exc:
+                print(f"[analysis] Warning: Final full 5-model summary failed: {full_exc}", file=sys.stderr)
+
+    except Exception as exc:
+        if claimed_by_us:
+            current_status = ModelAnalysisAttempt.objects.filter(pk=attempt.pk).values_list("status", flat=True).first()
+            if current_status in ACTIVE_STATUSES:
+                ModelAnalysisAttempt.objects.filter(pk=attempt.pk).update(
+                    status=ModelAnalysisAttempt.STATUS_FAILED,
+                    error_message=f"{type(exc).__name__}: {exc}",
+                    completed_at=timezone.now(),
+                )
+                main_active_left = ModelAnalysisAttempt.objects.filter(
+                    snapshot_id=attempt.snapshot_id,
+                    provider__in=MAIN_PROVIDERS,
+                    status__in=ACTIVE_STATUSES
+                ).exists()
+                if not main_active_left and attempt.provider in MAIN_PROVIDERS:
+                    try:
+                        generate_and_save_ai_summary(attempt.snapshot)
+                    except Exception as sum_exc:
+                        print(f"[analysis] Warning: Auto AI summary generation failed: {sum_exc}", file=sys.stderr)
+
+                sec_active_left = ModelAnalysisAttempt.objects.filter(
+                    snapshot_id=attempt.snapshot_id,
+                    provider__in=SECONDARY_PROVIDERS,
+                    status__in=ACTIVE_STATUSES
+                ).exists()
+                if not sec_active_left and attempt.provider in SECONDARY_PROVIDERS:
+                    try:
+                        generate_and_save_super_grok_fable_summary(attempt.snapshot)
+                    except Exception as sec_exc:
+                        print(f"[analysis] Warning: Auto super grok/fable summary failed: {sec_exc}", file=sys.stderr)
     finally:
-        try:
-            context_path.unlink()
-        except FileNotFoundError:
-            pass
+        if claimed_by_us:
+            try:
+                context_path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def generate_and_save_ai_summary(snapshot):

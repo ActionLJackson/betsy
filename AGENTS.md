@@ -61,6 +61,7 @@
 `run_all.py` orchestrates Betsy's background processing:
 
 ## 1. Morning Seeding Routine (7:00 AM - 7:15 AM EST or `--force-morning`)
+- `update_covers.py --days 2`: First choice at 7:00 AM to seed `sports.data` with canonical team names and verified match start times (`start_time_confirmed = TRUE`) across `NHL`, `NBA`, `CBB`, `NFL`, `CFB`, `MLB`, and `WNBA` from `https://www.covers.com/sports/<league>/matchups`, plus pre-game Normal & Top 10% consensus splits from `https://contests.covers.com/consensus`.
 - `bootstrap_dk_circa_tabs.py`: Refreshes main DK & Circa browser tabs, seeds games from view=all Other Leagues, Soccer, Tennis.
 - `pikkit_get_today.py`: Pulls today's Pikkit events and links them.
 - Morning housekeeping: `pikkit_backfill_search.py`, `archive_unlinked_tennis.py`, `archive_splits.py`.
@@ -68,12 +69,13 @@
 - Morning alerts recap: `morning_alert_summary.py`.
 
 ## 2. 15-Minute Periodic Tasks (Run Concurrently in Parallel)
+- `update_covers.py --days 2`: Updates Covers pre-game Normal & Top 10% consensus % and raw pick counts (`tickets_covers*`, `top10_covers*`, `picks_covers*`, `top10_picks_covers*`), live game clock/period (`live_clock`), and live `"Trending to"` total projections (`trending_to`, `trending_total`).
 - `update_game_start_times.py`: Syncs start times from primary book feeds.
 - `update_dk_circa_browser.py`: Canonical DK & Circa handle and ticket percentages.
 - `monitor_sbd_all.py`: SportsBettingDime consensus splits and SBD IDs.
 - `update_playerprops_splits.py --days 3`: PlayerProps.ai public splits and 12:00 AM start time resolver.
 - `update_sicscore_gametime.py`: Team health grades and SICScore injury metrics.
-- `update_live_scores.py --only-started`: Live scores, statuses, and live in-play betting alerts.
+- `update_live_scores.py --only-started`: Live scores, statuses, Covers live `"Trending to"`, and live in-play betting alerts.
 - `monitor_jd.py`: JD consensus signal monitoring.
 - Background asynchronous jobs: `pikkit_refresh_event.py`, `get_rxforum.py`.
 
@@ -169,6 +171,13 @@ Stores all scheduled, live, and final matches along with betting splits, odds, j
   - Populated every 15 min via `update_playerprops_splits.py --days 3`.
   - Splits: `tickets_pp` (int %), `cash_pp` (int %), `tickets_pp_ml` (int %), `cash_pp_ml` (int %), `tickets_pp_t` (int %), `cash_pp_t` (int %)
   - Auto-resolves unconfirmed `12:00 AM` (`00:00:00`) start dates to verified match times (`date = verified_time`, `start_time_confirmed = TRUE`).
+* **Covers.com Consensus (Normal & Top 10%), Raw Picks & Live "Trending to" Telemetry**:
+  - Populated via `update_covers.py` (stored in `sports.data` and `data_lake/covers/`; consensus splits are for the data lake and not displayed as a split source on the board, while `live_clock` and `trending_to` are displayed with the live score on the board).
+  - Identifiers & Links: `covers_id` (text), `covers_contest_id` (text), `covers_matchup_url` (text)
+  - Normal Consensus % (Away % for side/ML, Over % for total): `tickets_covers`, `tickets_covers_t`, `tickets_covers_ml` (int %)
+  - Top 10% Consensus %: `top10_covers`, `top10_covers_t`, `top10_covers_ml` (int %)
+  - Raw Pick Counts: `picks_covers`, `picks_covers_t`, `picks_covers_ml`, `top10_picks_covers`, `top10_picks_covers_t`, `top10_picks_covers_ml` (int)
+  - Live In-Game Telemetry: `live_clock` (text, e.g. `'4th • 08:21'`), `trending_total` (float, e.g. `263.0`), `trending_to` (text, e.g. `'Trending to 263 (o236)'`), `covers_cover_by` (text)
 * **Generic Juice & Live Odds**:
   - `juice_spread`, `juice_total`, `juice_moneyline` (int)
   - `live_spread` (float), `live_spread_juice` (int), `live_total` (float), `live_total_juice` (int), `live_moneyline` (float)

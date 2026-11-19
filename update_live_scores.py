@@ -3405,6 +3405,22 @@ def update_live_scores(
         except Exception as nhl_err:
             print(f"   ⚠️ NHL exact odds sync warning: {nhl_err}")
 
+    # Sync Covers.com live clock, period/quarter, and 'Trending to' total projections
+    if sport_filter in ("ALL", "NHL", "NBA", "CBB", "NCAAB", "NFL", "CFB", "NCAAF", "MLB", "WNBA"):
+        try:
+            from update_covers import run_covers_pipeline
+            cov_sports = None if sport_filter == "ALL" else [sport_filter]
+            run_covers_pipeline(
+                target_date=str(target_date) if target_date else None,
+                days=1,
+                sports_filter=cov_sports,
+                seed_new_games=False,
+                live_only=True,
+                dry_run=dry_run,
+            )
+        except Exception as cov_live_err:
+            print(f"   ⚠️ Covers live 'Trending to' sync warning: {cov_live_err}")
+
     if not dry_run:
         try:
             cur.execute(

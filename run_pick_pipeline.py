@@ -24,12 +24,17 @@ from pikkit_props_store import (
     ensure_pikkit_prop_table,
     ensure_temp_picks_prop_columns,
     parse_pick_text_prop_details,
+    refresh_pikkit_props_for_games,
     sync_pikkit_props_to_temp_picks,
 )
 
 
 REPO_DIR = Path(__file__).resolve().parent
-DB_DSN = "dbname='sports' user='postgres' host='localhost' port='5432'"
+DB_DSN = (
+    os.environ.get("SPORTS_DB_DSN")
+    or f"dbname='sports' user='postgres' host='{os.environ.get('PGHOST', 'localhost')}' port='{os.environ.get('PGPORT', '5432')}'"
+)
+PICK_AI_ADVISORY_CLASS_ID = 774100
 PROVIDERS = (
     ("openai", "openai-business-v2.sh", "OPENAI_ANALYSIS_TIMEOUT", 900),
     ("gemini", "gemini3-free-v2.sh", "GEMINI_ANALYSIS_TIMEOUT", 1800),
@@ -443,9 +448,21 @@ def main():
         return 1
 
     context_file = ""
+    advisory_locked_mid = None
     try:
         conn.autocommit = True
         cursor = conn.cursor()
+        if not args.skip_models and not args.overwrite_scores:
+            lock_mid = int(mid) & 0x7FFFFFFF
+            cursor.execute(
+                "SELECT pg_try_advisory_lock(%s::int, %s::int)",
+                (PICK_AI_ADVISORY_CLASS_ID, lock_mid),
+            )
+            locked_row = cursor.fetchone()
+            if not (locked_row and locked_row[0]):
+                print(f"[run_pick_pipeline] mid={mid} is already locked by another AI worker; skipping duplicate run.")
+                return 0
+            advisory_locked_mid = lock_mid
         ensure_pick_columns(cursor)
         try:
             slack_message_id = float(args.slack_message_id) if args.slack_message_id else None
@@ -500,7 +517,10 @@ def main():
 
         if is_prop:
             try:
-                sync_pikkit_props_to_temp_picks(conn, days=7)
+                if linked_sd_id:
+                    refresh_pikkit_props_for_games(conn, [int(linked_sd_id)], sync_days=7)
+                else:
+                    sync_pikkit_props_to_temp_picks(conn, days=7)
             except Exception as prop_sync_exc:
                 print(f"[run_pick_pipeline] Warning: sync_pikkit_props_to_temp_picks failed: {prop_sync_exc}")
 
@@ -692,6 +712,15 @@ def main():
             )
         return 0 if any(code == 0 for code in return_codes.values()) else 1
     finally:
+        if advisory_locked_mid is not None:
+            try:
+                with conn.cursor() as unlock_cur:
+                    unlock_cur.execute(
+                        "SELECT pg_advisory_unlock(%s::int, %s::int)",
+                        (PICK_AI_ADVISORY_CLASS_ID, advisory_locked_mid),
+                    )
+            except Exception:
+                pass
         conn.close()
         if context_file and context_file != "NO_DB_CONTEXT.md":
             try:
