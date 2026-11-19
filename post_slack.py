@@ -2004,6 +2004,7 @@ def main(argv=None):
     parser.add_argument('--alert', action='store_true', help='Post the message with an experimental Block Kit alert layout')
     parser.add_argument('--snippet', action='store_true', help='Upload the message as a single collapsible Slack text snippet instead of multiple messages')
     parser.add_argument('--snippet-title', type=str, default=None, help='Title for the Slack text snippet when --snippet is used')
+    parser.add_argument('--force-service-plays', action='store_true', default=False, help='Bypass #ai-service-plays capper allowlist filter')
     parser.add_argument('--dry-run', action='store_true', default=False, help='Print what would be posted without actually posting')
 
     # Custom Expert Pick blocks arguments
@@ -2073,6 +2074,29 @@ def main(argv=None):
         resolved_channel = clean_channel
     else:
         resolved_channel = CHANNEL_ID_MAP.get(clean_channel, f"#{clean_channel}")
+
+    # Enforce #ai-service-plays (C0AKB9QPHJ8) capper allowlist on top-level service play posts
+    if (
+        resolved_channel == CHANNEL_ID_MAP.get("ai-service-plays", "C0AKB9QPHJ8")
+        and not reply_to_ts
+        and not getattr(args, "update_ts", None)
+        and not args.alert
+        and not getattr(args, "force_service_plays", False)
+        and int(args.result) == 0
+        and args.score is None
+    ):
+        try:
+            if REPO_DIR not in sys.path:
+                sys.path.insert(0, REPO_DIR)
+            from service_plays_filter import is_message_allowed_for_ai_service_plays
+            if not is_message_allowed_for_ai_service_plays(message, expert_name=args.expert_name):
+                print(
+                    f"[post_slack] Paused #ai-service-plays post (not an allowed capper): "
+                    f"{(args.expert_name or message[:80]).strip()!r}"
+                )
+                return
+        except Exception as filt_exc:
+            print(f"[post_slack] Warning checking service_plays_filter: {filt_exc}")
 
     try:
         if getattr(args, "update_ts", None):

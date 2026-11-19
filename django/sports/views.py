@@ -1629,8 +1629,17 @@ def props_board(request):
                 messages.error(request, f"Could not save submission: {post_exc}")
         return redirect("props_board")
 
+    preview_mode = (request.GET.get("preview") or request.GET.get("view") or "").lower().strip()
+    is_non_admin_preview = (
+        preview_mode in ("vip", "free", "public", "public_paid", "public-paid", "free_paid", "free-paid", "freepaid")
+        or any(seg in getattr(request, "path", "") for seg in ("/vip", "/free", "/public"))
+    )
+    can_view_past_results = bool(is_admin_user(request.user) and not is_non_admin_preview)
+
     selected_tab = (request.GET.get("tab") or "active").lower().strip()
     if selected_tab not in ("active", "completed", "pikkit_markets", "columns"):
+        selected_tab = "active"
+    if not can_view_past_results and selected_tab == "completed":
         selected_tab = "active"
 
     selected_source = (request.GET.get("source") or "ALL").lower().strip()
@@ -1655,8 +1664,17 @@ def props_board(request):
     today = date.today()
     yesterday_iso = (today - timedelta(days=1)).isoformat()
     today_iso = today.isoformat()
-    date_choices = [("ALL", "Today & Upcoming (or Yest+Today on Past Results)")]
-    for offset in range(-7, 4):
+    if not can_view_past_results and selected_date != "ALL" and selected_date < today_iso:
+        selected_date = "ALL"
+
+    if can_view_past_results:
+        date_choices = [("ALL", "Today & Upcoming (or Yest+Today on Past Results)")]
+        date_offsets = range(-7, 4)
+    else:
+        date_choices = [("ALL", "Today & Upcoming")]
+        date_offsets = range(0, 4)
+
+    for offset in date_offsets:
         d = today + timedelta(days=offset)
         iso = d.isoformat()
         lbl = f"{iso} (Today)" if offset == 0 else (f"{iso} (Yesterday)" if offset == -1 else (f"{iso} (Tomorrow)" if offset == 1 else iso))
@@ -2133,8 +2151,12 @@ def props_board(request):
         r["stars_align_reason"] = st_reason
 
     # Compute KPI metrics & Past Results Lookback Windows (Period, 7d, 14d, 30d, 90d)
-    active_all = [r for r in curated_props if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}]
-    settled_all = [r for r in curated_props if (r.get("result_label") or "").upper() in {"WIN", "LOSS"}]
+    active_all = [
+        r for r in curated_props
+        if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}
+        and (can_view_past_results or not r.get("event_date") or r.get("event_date") >= today_iso)
+    ]
+    settled_all = [r for r in curated_props if (r.get("result_label") or "").upper() in {"WIN", "LOSS"}] if can_view_past_results else []
 
     def _wl_stats(subset):
         w = sum(1 for x in subset if (x.get("result_label") or "").upper() == "WIN")
@@ -2208,6 +2230,8 @@ def props_board(request):
         is_comp = (r.get("result_label") or "").upper() in {"WIN", "LOSS", "PUSH"}
         if selected_tab == "active" and is_comp:
             continue
+        if not can_view_past_results and (is_comp or (r.get("event_date") and r.get("event_date") < today_iso)):
+            continue
         if selected_tab == "completed" and not is_comp:
             continue
         sp = (r.get("sport") or "").upper()
@@ -2221,6 +2245,12 @@ def props_board(request):
 
     # Filter curated_props for display
     rows = list(curated_props)
+    if not can_view_past_results:
+        rows = [
+            r for r in rows
+            if (r.get("result_label") or "").upper() not in {"WIN", "LOSS", "PUSH"}
+            and (not r.get("event_date") or r.get("event_date") >= today_iso)
+        ]
     if game_id_int is not None:
         rows = [r for r in rows if r.get("sports_data_id") == game_id_int]
     if selected_source != "ALL":
@@ -2292,7 +2322,13 @@ def props_board(request):
     if selected_tab == "pikkit_markets":
         try:
             with connection.cursor() as cur:
-                where_clauses = ["COALESCE(game_date, created_at::timestamp) >= CURRENT_DATE - INTERVAL '7 days'"]
+                if can_view_past_results:
+                    where_clauses = ["COALESCE(game_date, created_at::timestamp) >= CURRENT_DATE - INTERVAL '7 days'"]
+                else:
+                    where_clauses = [
+                        "COALESCE(game_date, created_at::timestamp)::date >= CURRENT_DATE",
+                        "over_outcome IS NULL",
+                    ]
                 params = []
                 if game_id_int is not None:
                     where_clauses.append("sports_data_id = %s")
@@ -2402,13 +2438,19 @@ def props_board(request):
     seen_gm_texts = set()
     try:
         with connection.cursor() as cur:
-            gm_where = ["created_at >= NOW() - INTERVAL '7 days'"]
+            if can_view_past_results:
+                gm_where = ["g.created_at >= NOW() - INTERVAL '7 days'"]
+            else:
+                gm_where = [
+                    "COALESCE(d.date::date, g.created_at::date) >= CURRENT_DATE",
+                    "COALESCE(d.is_final, FALSE) = FALSE",
+                ]
             gm_params = []
             if game_id_int is not None:
-                gm_where.append("sports_data_id = %s")
+                gm_where.append("g.sports_data_id = %s")
                 gm_params.append(game_id_int)
             if selected_sport != "ALL":
-                gm_where.append("UPPER(sport) = %s")
+                gm_where.append("UPPER(g.sport) = %s")
                 gm_params.append(selected_sport)
             cur.execute(
                 f"""
@@ -2470,7 +2512,14 @@ def props_board(request):
     col_nba_live = []
     try:
         with connection.cursor() as cur:
-            nba_where = ["UPPER(l.sport) = 'NBA'", "l.alerted_at >= NOW() - INTERVAL '14 days'"]
+            if can_view_past_results:
+                nba_where = ["UPPER(l.sport) = 'NBA'", "l.alerted_at >= NOW() - INTERVAL '14 days'"]
+            else:
+                nba_where = [
+                    "UPPER(l.sport) = 'NBA'",
+                    "COALESCE(d.date::date, l.alerted_at::date) >= CURRENT_DATE",
+                    "COALESCE(d.is_final, FALSE) = FALSE",
+                ]
             nba_params = []
             if game_id_int is not None:
                 nba_where.append("l.game_id = %s")
@@ -2521,15 +2570,18 @@ def props_board(request):
                 })
 
             # Also include today's active/upcoming NBA games being monitored by the Shot-Quality scanner
+            nba_date_floor = "CURRENT_DATE - INTERVAL '1 day'" if can_view_past_results else "CURRENT_DATE"
+            nba_final_clause = "" if can_view_past_results else "AND COALESCE(is_final, FALSE) = FALSE"
             cur.execute(
-                """
+                f"""
                 SELECT id, away_team, home_team, date, status, is_final,
                        away_score, home_score, line_spread_dk, live_spread,
                        tickets_circa, cash_circa, tickets_pk, cash_pk, sharpmush_jc
                 FROM sports.data
                 WHERE UPPER(sport) = 'NBA'
-                  AND date::date >= CURRENT_DATE - INTERVAL '1 day'
+                  AND date::date >= {nba_date_floor}
                   AND date::date <= CURRENT_DATE + INTERVAL '1 day'
+                  {nba_final_clause}
                 ORDER BY CASE WHEN status IN ('inprogress', 'halftime', 'live') THEN 0 ELSE 1 END, date ASC
                 LIMIT 20;
                 """
@@ -2587,7 +2639,14 @@ def props_board(request):
     try:
         with connection.cursor() as cur:
             # 1) Pull any triggered NHL live intermission alerts from sports.live_opportunity_alerts
-            nhl_alert_where = ["UPPER(l.sport) = 'NHL'", "l.alerted_at >= NOW() - INTERVAL '14 days'"]
+            if can_view_past_results:
+                nhl_alert_where = ["UPPER(l.sport) = 'NHL'", "l.alerted_at >= NOW() - INTERVAL '14 days'"]
+            else:
+                nhl_alert_where = [
+                    "UPPER(l.sport) = 'NHL'",
+                    "COALESCE(d.date::date, l.alerted_at::date) >= CURRENT_DATE",
+                    "COALESCE(d.is_final, FALSE) = FALSE",
+                ]
             nhl_alert_params = []
             if game_id_int is not None:
                 nhl_alert_where.append("l.game_id = %s")
@@ -2822,12 +2881,13 @@ def props_board(request):
 
     context = {
         "rows": rows[:limit],
+        "can_view_past_results": can_view_past_results,
         "pa_columns": pa_columns,
         "today_games_list": today_games_list,
         "pikkit_market_rows": pikkit_market_rows,
         "kpi": kpi,
         "sport_tabs": sport_tabs,
-        "past_lookback": past_lookback,
+        "past_lookback": past_lookback if can_view_past_results else None,
         "selected_lookback": selected_lookback,
         "selected_tab": selected_tab,
         "selected_source": selected_source,

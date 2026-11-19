@@ -361,7 +361,7 @@
 <!-- Sport Tabs Bar -->
 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 14px;">
     {% for st in sport_tabs %}
-        <a href="?tab={{ selected_tab }}&sport={{ st.code }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}&lookback={{ selected_lookback }}{% if selected_game_id %}&game_id={{ selected_game_id }}{% endif %}"
+        <a href="?tab={{ selected_tab }}&sport={{ st.code }}&source={{ selected_source }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}{% if can_view_past_results %}&lookback={{ selected_lookback }}{% endif %}{% if selected_game_id %}&game_id={{ selected_game_id }}{% endif %}{% if is_vip_preview %}&preview=vip{% endif %}"
            style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px; text-decoration: none; font-weight: 800; font-size: 12.5px; transition: all 0.15s ease;
                   {% if selected_sport == st.code %}background: linear-gradient(135deg, #7c3aed, #2563eb); color: #ffffff; border: 1px solid rgba(196, 181, 253, 0.7); box-shadow: 0 2px 10px rgba(124, 58, 237, 0.35);{% else %}background: rgba(30, 41, 59, 0.85); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);{% endif %}">
             <span>{{ st.label }}</span>
@@ -370,7 +370,7 @@
     {% endfor %}
 </div>
 
-{% if selected_tab == 'completed' %}
+{% if selected_tab == 'completed' and can_view_past_results %}
 <!-- Past Results & Long-Term Lookback Cards (Selected Date Period + 7d, 14d, 30d, 90d) -->
 <div style="margin-bottom: 16px;">
     <div style="font-size: 12px; font-weight: 800; color: #fde047; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
@@ -431,6 +431,7 @@
             {% if kpi.active_stars %} · <span style="color: #e9d5ff; font-weight: 800;">🌟 {{ kpi.active_stars }} Stars Align</span>{% endif %}
         </div>
     </div>
+    {% if can_view_past_results %}
     <div class="props-kpi-card highlight-gold">
         <div class="props-kpi-label" style="color: #fde047;">⭐ 50/50 OAI+Claude ≥ 7.0 (Unders)</div>
         <div class="props-kpi-val" style="color: #6ee7b7;">{{ kpi.s50_unders.record }} <span style="font-size: 15px;">({{ kpi.s50_unders.win_pct }})</span></div>
@@ -446,6 +447,7 @@
         <div class="props-kpi-val">{{ kpi.cld_high.record }} <span style="font-size: 15px; color: #94a3b8;">({{ kpi.cld_high.win_pct }})</span></div>
         <div class="props-kpi-sub">Net: <strong>{{ kpi.cld_high.units }}</strong> across {{ kpi.cld_high.total }} graded props</div>
     </div>
+    {% endif %}
 </div>
 {% endif %}
 
@@ -475,19 +477,21 @@
 <!-- Mini-Tabs: Active Props vs Past Results (Same Table Layout) -->
 <div class="tabs-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2d3748; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
     <div class="browser-tabs" style="display: flex; gap: 4px; flex-wrap: wrap;">
-        <a href="?tab=active&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+        <a href="?tab=active&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}{% if is_vip_preview %}&preview=vip{% endif %}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'active' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'active' %}#fde047{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            ⚡ Active Prop Picks (Sorted by Edge)
         </a>
+        {% if can_view_past_results %}
         <a href="?tab=completed&lookback={{ selected_lookback }}&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
            style="padding: 10px 18px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 800; font-size: 13.5px; background: {% if selected_tab == 'completed' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'completed' %}#6ee7b7{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            🏆 Past Results &amp; Lookback (7d / 14d / 30d / 90d)
         </a>
-        <a href="?tab=pikkit_markets&sport={{ selected_sport }}&date={{ selected_date }}"
+        {% endif %}
+        <a href="?tab=pikkit_markets&sport={{ selected_sport }}&date={{ selected_date }}{% if is_vip_preview %}&preview=vip{% endif %}"
            style="padding: 10px 16px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 700; font-size: 13px; background: {% if selected_tab == 'pikkit_markets' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'pikkit_markets' %}#7dd3fc{% else %}#a0aec0{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            📊 Raw Pikkit &amp; DK Market Explorer
         </a>
-        <a href="?tab=columns&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}"
+        <a href="?tab=columns&source={{ selected_source }}&sport={{ selected_sport }}&direction={{ selected_direction }}&date={{ selected_date }}&sort={{ selected_sort }}{% if is_vip_preview %}&preview=vip{% endif %}"
            style="padding: 10px 14px; border-radius: 8px 8px 0 0; text-decoration: none; font-weight: 600; font-size: 12.5px; background: {% if selected_tab == 'columns' %}#1a202c{% else %}#2d3748{% endif %}; color: {% if selected_tab == 'columns' %}#d8b4fe{% else %}#94a3b8{% endif %}; border: 1px solid #2d3748; border-bottom: none;">
            🏛️ Situational &amp; Live Columns
         </a>
@@ -508,6 +512,9 @@
 <!-- Filters -->
 <form class="filters" method="get" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px;">
     <input type="hidden" name="tab" value="{{ selected_tab }}" />
+    {% if is_vip_preview %}
+        <input type="hidden" name="preview" value="vip" />
+    {% endif %}
     {% if selected_game_id %}
         <input type="hidden" name="game_id" value="{{ selected_game_id }}" />
     {% endif %}
@@ -731,7 +738,7 @@
                 <th>Pikkit Crowd Split (Over / Under)</th>
                 <th>💎 DK vs FD Differential</th>
                 <th style="text-align: center;">⭐ 50/50 AI</th>
-                <th>Outcome</th>
+                {% if can_view_past_results %}<th>Outcome</th>{% endif %}
             </tr>
         </thead>
         <tbody>
@@ -789,6 +796,7 @@
                         <span class="ai-pill ai-pill-na">—</span>
                     {% endif %}
                 </td>
+                {% if can_view_past_results %}
                 <td>
                     {% if pm.over_outcome == 1 %}
                         <span class="pill" style="background: rgba(245, 158, 11, 0.2); color: #fcd34d;">OVER ({{ pm.actual_stat }})</span>
@@ -798,10 +806,11 @@
                         <span class="muted">Pending</span>
                     {% endif %}
                 </td>
+                {% endif %}
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7" class="empty-state">No Pikkit prop market rows matched the selected filters.</td>
+                <td colspan="{% if can_view_past_results %}7{% else %}6{% endif %}" class="empty-state">No Pikkit prop market rows matched the selected filters.</td>
             </tr>
             {% endfor %}
         </tbody>
@@ -978,7 +987,7 @@
                 </td>
                 <td>
                     <div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-start;">
-                        {% if row.result_label %}
+                        {% if can_view_past_results and row.result_label %}
                             <span class="pill {{ row.result_class }}" style="font-weight: 800; font-size: 11px;">{{ row.result_display|default:row.result_label }}</span>
                         {% endif %}
                         <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">

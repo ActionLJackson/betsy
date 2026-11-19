@@ -33,6 +33,8 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
 
+from service_plays_filter import is_message_allowed_for_ai_service_plays
+
 REPO_DIR = os.path.dirname(os.path.realpath(__file__))
 DB_DSN = os.environ.get("SPORTS_DB_DSN", "dbname='sports' user='postgres' host='localhost' port='5432'")
 STATE_FILE = os.path.join(REPO_DIR, "rxforum_state.json")
@@ -223,10 +225,7 @@ def main():
                         save_daily_state(state)
                     if i < 1:
                         message = f"forum not found for {datestring} — ignoring for the rest of today."
-                        print(f"  Alerting Slack (once for {day_key}): {message}")
-                        if not args.dry_run:
-                            post_slack_path = os.path.join(REPO_DIR, "post_slack.py")
-                            subprocess.call([sys.executable, post_slack_path, message, "ai-service-plays"])
+                        print(f"  [rxforum] {message} (Slack notice suppressed while #ai-service-plays filter is active)")
                     continue
 
                 clean_forum = forum
@@ -274,6 +273,8 @@ def main():
 
                             if re.findall(r'Posting guidelines', message, flags=re.IGNORECASE):
                                 print("    Posting guidelines, ignoring.")
+                            elif not is_message_allowed_for_ai_service_plays(message, conn=conn):
+                                print(f"    Skipping #ai-service-plays post (not an allowed capper): #{mid}")
                             else:
                                 if not args.dry_run:
                                     post_slack_path = os.path.join(REPO_DIR, "post_slack.py")

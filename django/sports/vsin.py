@@ -2167,6 +2167,10 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             except Exception:
                 pass
 
+        if str(repo_dir) not in sys.path:
+            sys.path.insert(0, str(repo_dir))
+        from service_plays_filter import is_capper_allowed_for_ai_service_plays
+
         for row in markdown_rows:
             mid = row.get("mid")
             if not mid:
@@ -2177,6 +2181,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
             sport = row.get("sport", "")
             is_prop = row.get("is_prop", False)
             result_label = row.get("result_label", "")
+            capper_allowed_slack = is_capper_allowed_for_ai_service_plays(expert, conn=conn)
 
             outcome = None
             if result_label == "WIN":
@@ -2223,7 +2228,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
 
             if not db_row:
                 slack_ts = None
-                if post_to_slack and slack_client:
+                if post_to_slack and slack_client and capper_allowed_slack:
                     try:
                         warning_text = ""
                         g_dt = row.get("game_datetime") or parse_match_datetime(row.get("event_date"), row.get("event_time"))
@@ -2236,7 +2241,7 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                         slack_resp = slack_client.chat_postMessage(channel="C0AKB9QPHJ8", text=msg)
                         if slack_resp and slack_resp.get("ts"):
                             slack_ts = float(slack_resp["ts"])
-                            print(f"[vsin] Posted pick to #ai-service-plays: ts={slack_ts}")
+                            print(f"[vsin] Posted pick to #ai-service-plays: ts={slack_ts} ({expert})")
                     except Exception as slack_err:
                         print(f"[vsin] Error posting pick to Slack: {slack_err}")
 
@@ -2255,8 +2260,8 @@ def refresh_vsin_picks_with_slack(post_to_slack=True, random_sleep=False, min_sl
                 prev_prop = db_row[3] if len(db_row) > 3 else is_prop
                 is_prop_row = prev_prop if prev_prop is not None else is_prop
 
-                # If pick exists in DB without a Slack post ID, and game hasn't started yet, post it now
-                if post_to_slack and slack_client and not prev_slack_id:
+                # If pick exists in DB without a Slack post ID, capper is allowed, and game hasn't started yet, post it now
+                if post_to_slack and slack_client and not prev_slack_id and capper_allowed_slack:
                     g_dt = row.get("game_datetime") or parse_match_datetime(row.get("event_date"), row.get("event_time"))
                     from zoneinfo import ZoneInfo
                     now_edt = datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None)

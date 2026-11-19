@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""
+service_plays_filter.py
+=======================
+Controls which handicappers / service-play posts are permitted to post to
+Slack `#ai-service-plays` (`C0AKB9QPHJ8`).
+
+Active policy (enabled by default; set `AI_SERVICE_PLAYS_FILTER_ENABLED=0` to unpause all):
+  1. Explicit allowlist:
+       - "Steve Fezzik" (plus RX Forum spelling aliases: Fezzik / Fezzic / Fezzick)
+       - "Zachary Cohen" / "Zach Cohen"
+       - Any comma-separated names in `AI_SERVICE_PLAYS_ALLOWLIST`
+  2. Dynamic Long-Term History qualifier (`temp.picks` + `sports.data` outcomes):
+       - Automatically allows any capper (excluding `DrChao`, who posts to `#sicsports`)
+         with >= 100 graded plays and >= 57.5% win rate (either overall across all
+         graded plays or across full-game Sides/Totals).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from typing import Dict, Optional, Set, Tuple
+
+AI_SERVICE_PLAYS_CHANNEL_ID = "C0AKB9QPHJ8"
+MIN_LONG_TERM_PLAYS = int(os.getenv("AI_SERVICE_PLAYS_MIN_PLAYS", "100"))
+MIN_LONG_TERM_WIN_PCT = float(os.getenv("AI_SERVICE_PLAYS_MIN_WIN_PCT", "57.5"))
+
+# Canonical normalized expert names always allowed on #ai-service-plays
+BASE_ALLOWED_EXPERTS: Set[str] = {
+    "steve fezzik",
+    "fezzik",
+    "zachary cohen",
+    "zach cohen",
+}
+
+# Regex patterns for matching unstructured RX Forum posts
+BASE_RXFORUM_PATTERNS = [
+    r"\bsteve\s+fezzik\b",
+    r"\bfezzik\b",
+    r"\bfezzic\b",
+    r"\bfezzick\b",
+    r"\bzachary\s+cohen\b",
+    r"\bzach\s+cohen\b",
+]
+
+# Experts routed to dedicated channels (never auto-promoted into #ai-service-plays)
+DEDICATED_CHANNEL_EXPERTS: Set[str] = {
+    "drchao",
+    "dr. chao",
+    "dr chao",
+    "david chao",
+}
+
+_DYNAMIC_CACHE: Tuple[float, Dict[str, dict]] = (0.0, {})
+_CACHE_TTL_SECONDS = 900.0  # 15 minutes
+
+
+def is_filter_enabled() -> bool:
+    val = os.getenv("AI_SERVICE_PLAYS_FILTER_ENABLED", "1").strip().lower()
+    return val not in ("0", "false", "no", "off")
+
+
+def _norm_name(name: Optional[str]) -> str:
+    if not name:
+        return ""
+    cleaned = re.sub(r"\s+", " ", str(name).strip().lower())
+    return cleaned
+
+
+def _env_extra_allowed() -> Set[str]:
+    raw = os.getenv("AI_SERVICE_PLAYS_ALLOWLIST", "")
+    if not raw.strip():
+        return set()
+    return {_norm_name(part) for part in raw.split(",") if _norm_name(part)}
+
+
+def get_long_term_qualified_cappers(
+    conn=None,
+    min_plays: int = MIN_LONG_TERM_PLAYS,
+    min_win_pct: float = MIN_LONG_TERM_WIN_PCT,
+    force_refresh: bool = False,
+) -> Dict[str, dict]:
+    """
+    Returns `{normalized_name: {"name": ..., "wins": ..., "losses": ..., "plays": ..., "win_pct": ..., "scope": ...}}`
+    for all cappers in `temp.picks` meeting `plays >= min_plays` and `win_pct >= min_win_pct`.
+    Checks both All-Plays (`result IS NOT NULL`) and Full-Game Sides/Totals (`NOT COALESCE(prop, FALSE)`).
+    """
+    global _DYNAMIC_CACHE
+    now = time.time()
+    cached_ts, cached_map = _DYNAMIC_CACHE
+    if not force_refresh and cached_ts > 0 and (now - cached_ts) < _CACHE_TTL_SECONDS:
+        return cached_map
+
+    qualified: Dict[str, dict] = {}
+    own_conn = False
+    db_conn = conn
+    try:
+        if db_conn is None:
+            import psycopg2
+            dsn = os.environ.get(
+                "SPORTS_DB_DSN",
+                "dbname='sports' user='postgres' host='localhost' port='5432'",
+            )
+            db_conn = psycopg2.connect(dsn, connect_timeout=4)
+            own_conn = True
+
+        # If Django sports app is already initialized (e.g. inside vsin_background_scheduler),
+        # include dynamic sports.data full-game grading via merge_vsin_picks + build_vsin_historical_analysis
+        used_django_grading = False
+        if "django.conf" in __import__("sys").modules:
+            try:
+                from django.conf import settings as dj_settings
+                if getattr(dj_settings, "configured", False):
+                    from sports.models import VsinPick
+                    from sports.vsin import merge_vsin_picks, build_vsin_historical_analysis
+                    db_rows = list(VsinPick.objects.all().order_by("-created_at", "-mid"))
+                    all_sd_ids = [
+                        p.sports_data_id for p in db_rows if p.sports_data_id and p.sports_data_id > 0
+                    ]
+                    games_map = {}
+                    if all_sd_ids and db_conn is not None:
+                        score_cols = [
+                            "id", "home_team", "away_team", "sport", "date",
+                            "away_score", "home_score", "away_reg_score", "home_reg_score",
+                            "status", "is_final", "close", "close_t", "close_ml", "total",
+                            "line_spread_dk", "line_total_dk", "line_moneyline_dk",
+                            "close_spread_pk", "close_total_pk", "close_ml_pk",
+                            "cover", "cover_t", "cover_ml",
+                        ]
+                        with db_conn.cursor() as gcur:
+                            gcur.execute(
+                                f"SELECT {', '.join(score_cols)} FROM sports.data WHERE id = ANY(%s);",
+                                (list(set(all_sd_ids)),),
+                            )
+                            cols = [d[0] for d in gcur.description]
+                            for r in gcur.fetchall():
+                                games_map[r[0]] = dict(zip(cols, r))
+                    all_merged = merge_vsin_picks([], db_rows, games_map=games_map)
+                    for scope_key, subset in (
+                        ("all_plays", all_merged),
+                        ("sides_totals", [r for r in all_merged if not r.get("is_prop")]),
+                    ):
+                        ha = build_vsin_historical_analysis(subset, selected_model="all")
+                        for e in ha.get("experts", []):
+                            exp_name = e.get("name") or ""
+                            norm = _norm_name(exp_name)
+                            if not norm or norm in DEDICATED_CHANNEL_EXPERTS or norm in qualified:
+                                continue
+                            dec = int(e.get("wins", 0)) + int(e.get("losses", 0))
+                            if dec >= min_plays:
+                                pct = (100.0 * int(e["wins"])) / dec
+                                if pct >= min_win_pct:
+                                    qualified[norm] = {
+                                        "name": exp_name,
+                                        "wins": int(e["wins"]),
+                                        "losses": int(e["losses"]),
+                                        "plays": dec,
+                                        "win_pct": round(pct, 2),
+                                        "scope": scope_key,
+                                    }
+                    used_django_grading = True
+            except Exception:
+                used_django_grading = False
+
+        if not used_django_grading:
+            with db_conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT
+                        TRIM(expert_name) AS exp_name,
+                        COUNT(*) FILTER (WHERE result IS NOT NULL) AS all_n,
+                        COUNT(*) FILTER (WHERE result IS TRUE) AS all_w,
+                        COUNT(*) FILTER (WHERE result IS FALSE) AS all_l,
+                        COUNT(*) FILTER (WHERE result IS NOT NULL AND NOT COALESCE(prop, FALSE)) AS fg_n,
+                        COUNT(*) FILTER (WHERE result IS TRUE AND NOT COALESCE(prop, FALSE)) AS fg_w,
+                        COUNT(*) FILTER (WHERE result IS FALSE AND NOT COALESCE(prop, FALSE)) AS fg_l
+                    FROM temp.picks
+                    WHERE expert_name IS NOT NULL
+                      AND TRIM(expert_name) != ''
+                      AND LOWER(TRIM(expert_name)) NOT IN ('unknown expert', 'dk differential')
+                    GROUP BY TRIM(expert_name)
+                    HAVING COUNT(*) FILTER (WHERE result IS NOT NULL) >= %s
+                    """,
+                    (min_plays,),
+                )
+                for exp_name, all_n, all_w, all_l, fg_n, fg_w, fg_l in cur.fetchall():
+                    norm = _norm_name(exp_name)
+                    if not norm or norm in DEDICATED_CHANNEL_EXPERTS:
+                        continue
+                    all_dec = int(all_w or 0) + int(all_l or 0)
+                    if all_dec >= min_plays:
+                        all_pct = (100.0 * int(all_w)) / all_dec
+                        if all_pct >= min_win_pct:
+                            qualified[norm] = {
+                                "name": exp_name,
+                                "wins": int(all_w),
+                                "losses": int(all_l),
+                                "plays": all_dec,
+                                "win_pct": round(all_pct, 2),
+                                "scope": "all_plays",
+                            }
+                            continue
+                    fg_dec = int(fg_w or 0) + int(fg_l or 0)
+                    if fg_dec >= min_plays:
+                        fg_pct = (100.0 * int(fg_w)) / fg_dec
+                        if fg_pct >= min_win_pct:
+                            qualified[norm] = {
+                                "name": exp_name,
+                                "wins": int(fg_w),
+                                "losses": int(fg_l),
+                                "plays": fg_dec,
+                                "win_pct": round(fg_pct, 2),
+                                "scope": "sides_totals",
+                            }
+        _DYNAMIC_CACHE = (now, qualified)
+    except Exception as exc:
+        print(f"[service_plays_filter] DB lookup warning (using cached/static allowlist): {exc}")
+    finally:
+        if own_conn and db_conn is not None:
+            try:
+                db_conn.close()
+            except Exception:
+                pass
+
+    return qualified
+
+
+def is_capper_allowed_for_ai_service_plays(expert_name: Optional[str], conn=None) -> bool:
+    """
+    Returns True if `expert_name` is allowed to post to `#ai-service-plays`.
+    """
+    if not is_filter_enabled():
+        return True
+    norm = _norm_name(expert_name)
+    if not norm:
+        return False
+    allowed = BASE_ALLOWED_EXPERTS | _env_extra_allowed()
+    if norm in allowed:
+        return True
+    # Handle "Steve Fezzik (VSiN)" or show suffixes if ever present
+    for base_name in allowed:
+        if re.search(rf"\b{re.escape(base_name)}\b", norm):
+            return True
+    dyn = get_long_term_qualified_cappers(conn=conn)
+    if norm in dyn:
+        return True
+    for q_norm in dyn:
+        if len(q_norm) >= 5 and re.search(rf"\b{re.escape(q_norm)}\b", norm):
+            return True
+    return False
+
+
+def is_message_allowed_for_ai_service_plays(
+    message: Optional[str],
+    expert_name: Optional[str] = None,
+    conn=None,
+) -> bool:
+    """
+    Evaluates whether a raw message or RX Forum post is allowed to post to `#ai-service-plays`.
+    - If `expert_name` is provided, checks `is_capper_allowed_for_ai_service_plays`.
+    - If `message` is in VSiN `"<Expert> -- <Pick>"` format, extracts `<Expert>` and checks it.
+    - Otherwise (e.g., RX Forum post), checks for explicit Fezzik / Zach Cohen patterns
+      or any dynamically qualified >=100-play, >=57.5% long-term capper name.
+    """
+    if not is_filter_enabled():
+        return True
+    if expert_name:
+        return is_capper_allowed_for_ai_service_plays(expert_name, conn=conn)
+    txt = (message or "").strip()
+    if not txt:
+        return False
+
+    # Check VSiN "<Expert> -- <Pick>" prefix (strip Slack bold * if present)
+    if " -- " in txt:
+        prefix = txt.split(" -- ", 1)[0].replace("*", "").strip()
+        if prefix and len(prefix) <= 45:
+            return is_capper_allowed_for_ai_service_plays(prefix, conn=conn)
+
+    low = txt.lower()
+    for pat in BASE_RXFORUM_PATTERNS:
+        if re.search(pat, low, flags=re.IGNORECASE):
+            return True
+
+    for extra in _env_extra_allowed():
+        if extra and re.search(rf"\b{re.escape(extra)}\b", low):
+            return True
+
+    dyn = get_long_term_qualified_cappers(conn=conn)
+    for q_norm in dyn:
+        if len(q_norm) >= 5 and re.search(rf"\b{re.escape(q_norm)}\b", low):
+            return True
+
+    return False
